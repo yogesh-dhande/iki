@@ -713,7 +713,7 @@ function Pager({
             onPage(page + 1);
           }}
         >
-          Next{after === undefined ? "" : ` ${after.toLocaleString()}`}
+          {after ? `Next ${after.toLocaleString()}` : "Next"}
           <span aria-hidden="true"> →</span>
         </Button>
       </div>

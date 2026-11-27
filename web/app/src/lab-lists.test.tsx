@@ -929,7 +929,7 @@ describe("a list's page", () => {
     await waitFor(() => {
       expect(rows()).toHaveLength(50);
     });
-    expect(within(pages).getByRole("button", { name: "Next 0" })).toHaveAttribute(
+    expect(within(pages).getByRole("button", { name: "Next" })).toHaveAttribute(
       "aria-disabled",
       "true",
     );
