@@ -39,6 +39,7 @@ Callers check permissions first (:mod:`iki_server.entities.access`).
 from __future__ import annotations
 
 import datetime as dt
+import json
 import uuid
 from collections import defaultdict
 from collections.abc import Iterable, Iterator, Mapping, Sequence
@@ -81,6 +82,7 @@ from iki_server.entities.values import (
     read_value,
     row_columns,
     shape,
+    subtypes,
 )
 from iki_server.org.models import Project, registry_of
 from iki_server.org.services import Refused
@@ -111,6 +113,7 @@ __all__ = [
     "prepare",
     "provenance",
     "register_entry",
+    "registered",
     "set_archived",
     "unlink",
     "update",
@@ -455,6 +458,61 @@ def _find_entry(form: Shape, project: Project, given: Mapping[str, Any]) -> Enti
             }
         )
     return entry
+
+
+def registered(user: User, project: Project, type_name: str, values: Mapping[str, Any]) -> Entity:
+    """The entry of ``type_name``, or of one of its subtypes, whose identity is ``values``,
+    in the project's registry: as registering it would find it (ADR 0324). A run's output
+    refers to it as ``{"$entry": …}``. Raises :class:`Invalid` saying why there's none, or
+    :class:`Refused` if it was superseded."""
+    if type_name not in registry.types():
+        raise Invalid({"type": [f"There's no entity type {type_name}."]})
+    form = shape(type_name)
+    if not form.has_entries:
+        raise Invalid({"type": [f"{type_name} has no identity, so it has no registry entries."]})
+    fields = form.fields()
+    refs = access.refs_for(user, project)
+    given: dict[str, Any] = {}
+    errors: dict[str, list[str]] = {}
+    for name, value in values.items():
+        f = fields.get(name)
+        if f is None:
+            errors[name] = [f"{type_name} has no field `{name}`."]
+            continue
+        try:
+            given[name] = _row_ids(f, form.field_value(f, value, refs))
+        except ValueError as error:
+            errors.update(problems_of(name, error))
+    if errors:
+        raise Invalid(errors)
+    digest = identity_digest(form, given)
+    entry = Entity.objects.filter(registry_id=registry_of(project), identity_hash=digest).first()
+    said = ", ".join(f"{name.replace('_', ' ')} {_said(v)}" for name, v in values.items())
+    if entry is None:
+        raise Invalid(
+            {
+                "type": [
+                    f"It refers to the {type_name} with {said}, which isn't registered: "
+                    "register it first."
+                ]
+            }
+        )
+    if entry.superseded_by_id is not None:
+        raise Refused(superseded(entry))
+    if entry.type not in subtypes(type_name):
+        raise Invalid(
+            {
+                "type": [
+                    f"The {type_name} with {said} is registered as a {entry.type} "
+                    f"({entry.hrid}), which isn't one."
+                ]
+            }
+        )
+    return entry
+
+
+def _said(value: Any) -> str:  # noqa: ANN401 - an identity's value as a run gave it
+    return value if isinstance(value, str) else json.dumps(value, sort_keys=True)
 
 
 def lock_identity(entity_type: EntityType, registry_id: Any, digest: str) -> None:  # noqa: ANN401 - a UUID

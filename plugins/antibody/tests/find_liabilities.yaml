@@ -1,4 +1,4 @@
-# Run with `iki plugin test plugins/antibody --with plugins/dna --with plugins/protein` (ADR 0093).
+# Run with `iki plugin test plugins/antibody --with plugins/oligo --with plugins/dna --with plugins/protein` (ADR 0093).
 #
 # The chains here are made up, numbered as `number_chains` would have left them, so each
 # rule is in one place: `server/tests/test_antibody_liabilities.py` screens real chains,

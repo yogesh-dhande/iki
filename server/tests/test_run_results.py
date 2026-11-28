@@ -595,6 +595,67 @@ def test_a_reference_to_a_create_that_couldnt_be_written_says_so(world: World, s
     )
 
 
+def _entry(sequence: str, **more: Any) -> dict[str, Any]:
+    return {"$entry": {"type": "acme/protein.Protein", "values": {"sequence": sequence, **more}}}
+
+
+def test_a_new_entity_refers_to_a_registered_entry_by_its_identity(world: World, s3: Any) -> None:
+    """ADR 0324: a run that knows what it means, but not its ID, names it by its identity,
+    and the reference holds the registry's entry, as one by its ID would."""
+    gpu, run, job = _predicting(world)
+    # Insulin's B chain (UniProt P01308, residues 25-54), registered in the project first.
+    chain_b = "FVNQHLCGSHLVEALYLVCGERGFFYTPKT"
+    known = protein(api_as(world, "editor"), world.project, name="x")
+    registered = create(
+        api_as(world, "editor"), world.project, {"sequence": chain_b}, "acme/protein.Protein"
+    ).json()
+    structure = _structure(gpu, job, run)
+    # Written as a registration would take it: lower case is the same identity.
+    structure["values"]["chains"] = [_entry(chain_b.lower()), _entry(known["values"]["sequence"])]
+    body = done(gpu, job, output(creates=[structure]))
+    assert body["run_status"] == "succeeded", body
+    effects = api_as(world, "runner").get(f"/runs/{run['id']}").json()["effects"]
+    (made,) = [e["entity"] for e in effects if e["kind"] == "created"]
+    chains = api_as(world, "runner").get(f"/entities/{made}").json()["values"]["chains"]
+    assert chains == [registered["entry"]["id"], known["entry"]["id"]]
+    # It refers to them, so it creates and changes nothing of theirs.
+    assert [e["type"] for e in effects] == ["acme/protein.ProteinStructure"]
+
+
+def test_a_reference_by_identity_to_what_isnt_registered_fails_saying_what(
+    world: World, s3: Any
+) -> None:
+    gpu, run, job = _predicting(world)
+    structure = _structure(gpu, job, run)
+    structure["values"]["chains"] = [_entry("MKWVTFISLL")]
+    errors = _failed(gpu, job, output(creates=[structure]))
+    assert errors == {
+        "#/creates/0/values/chains/0": "It refers to the acme/protein.Protein with sequence "
+        "MKWVTFISLL, which isn't registered: register it first."
+    }
+    assert not Entity.objects.filter(type="acme/protein.ProteinStructure").exists()
+
+
+def test_a_reference_by_identity_gives_exactly_the_identity(world: World, s3: Any) -> None:
+    """Its values are what a registration would take as its identity: no more, no less,
+    of a type with one."""
+    gpu, run, job = _predicting(world)
+    structure = _structure(gpu, job, run)
+    structure["values"]["chains"] = [
+        _entry("MKV", hazard="none"),
+        {"$entry": {"type": "acme/protein.Protein", "values": {}}},
+        {"$entry": {"type": "acme/protein.ProteinStructure", "values": {"method": "predicted"}}},
+    ]
+    errors = _failed(gpu, job, output(creates=[structure]))
+    assert set(errors) == {
+        "#/creates/0/values/chains/0/$entry/values/hazard",
+        "#/creates/0/values/chains/1/$entry/values",
+        "#/creates/0/values/chains/2/$entry/type",
+    }
+    assert "sequence" in errors["#/creates/0/values/chains/1/$entry/values"]
+    assert "no identity" in errors["#/creates/0/values/chains/2/$entry/type"]
+
+
 # --- Result files ------------------------------------------------------------------------------
 
 

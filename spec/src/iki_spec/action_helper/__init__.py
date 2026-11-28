@@ -38,9 +38,10 @@ SOURCE = FilePath(__file__).with_name(FILE_NAME)
 #: Every published version's SHA-256, by version.
 PUBLISHED: dict[str, str] = {
     "1.0.0": "b5ea701aefea2428197c2c1ff4451eaa9cb2bea6996926bcaee8815e3defcc9a",
+    "1.1.0": "22540a0dd83f25229e55942aa4c3fd87eb6a388664e4dd92db1a57842ab832cc",
 }
 #: The version :data:`SOURCE` is.
-CURRENT = "1.0.0"
+CURRENT = "1.1.0"
 #: Directories a plugin's copy is never looked for in: tools' and packages' own.
 _SKIPPED = {"node_modules", "__pycache__", "web"}
 

@@ -8,6 +8,14 @@ GC content counts G, C and S (G or C) among the bases whose pairing is known (A,
 G, T, U, S and W); other IUPAC codes, such as N, are left out of it. A sequence with
 none has no GC content.
 
+A primer is an oligonucleotide (ADR 0323): its bases, and what its strand is (its
+`strand_chemistry`), are computed by the oligo plugin from the monomers it's made of. Its
+melting temperatures and checks are computed only when its strand is unmodified DNA, and of
+its bases alone: a group at its ends, a 5′ biotin or a dye, isn't counted, as the parameters
+describe the strand. A modified strand (a phosphorothioate, a 2′-modified sugar,
+5-methylcytosine) or an RNA one gets its GC content and longest run, which are of its bases,
+and a note saying why the rest are empty.
+
 A primer carries two melting temperatures, each under its own stated conditions.
 
 `melting_temperature` is the packaged oligo measurement, the same number the server and the
@@ -99,41 +107,120 @@ def composition(bases: str) -> dict[str, float]:
     return values
 
 
-def primers(entities: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Each primer's length and GC content, and the checks the module computes, in one
-    call: compiling the module costs more than folding a plate of oligos."""
+#: A primer's checks that need its strand to be unmodified DNA: SantaLucia's and Primer3's
+#: parameters are for natural DNA.
+THERMODYNAMIC = (
+    "melting_temperature",
+    "buffer_melting_temperature",
+    "hairpin_free_energy",
+    "self_dimer_free_energy",
+    "end_stability",
+)
+DNA = "dna"
+
+
+def _and(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} and {items[-1]}"
+
+
+#: What each check is called in a note, by its field.
+CHECK_NAMES = {
+    "melting_temperature": "melting temperature",
+    "buffer_melting_temperature": "Tm in PCR buffer",
+    "hairpin_free_energy": "hairpin",
+    "self_dimer_free_energy": "self-dimer",
+    "end_stability": "3′ end stability",
+}
+
+
+def _note(values: dict[str, Any], bases: str, chemistry: str | None, mods: list[str]) -> str:
+    """How a primer's checks were computed, or why they weren't."""
+    ends = [m for m in mods if m.startswith(("5′ ", "3′ "))]
+    if chemistry == DNA:
+        ambiguous = sorted({b for b in bases.upper() if b not in "ACGT"})
+        if ambiguous:
+            missing = [CHECK_NAMES[f] for f in THERMODYNAMIC if values.get(f) is None]
+            return (
+                f"Its bases have the ambiguity codes {_and(ambiguous)}, so it's a mixture "
+                "of strands, each with its own thermodynamics"
+                + (f": its {_and(missing)} weren't computed" if missing else "")
+                + ". Its GC content counts the bases whose pairing is known."
+            )
+        if ends:
+            return (
+                f"Of its bases alone: its {_and(ends)} isn't counted, as SantaLucia's and "
+                "Primer3's parameters describe the strand."
+            )
+        return "Of its bases: its strand is natural DNA."
+    if chemistry == "rna":
+        what = "its strand is RNA, and these are DNA's parameters"
+    else:
+        inside = [m for m in mods if m not in ends]
+        what = (
+            "its strand has modifications no nearest-neighbour parameters describe: " + _and(inside)
+            if inside
+            else "its strand isn't natural DNA, which the parameters describe"
+        )
+    return (
+        "Its melting temperatures, hairpin, self-dimer and 3′ end stability weren't "
+        f"computed: {what}. Its GC content and longest run are of its bases."
+    )
+
+
+def primers(entities: list[dict[str, Any]]) -> list[dict[str, Any] | None]:
+    """Each primer's GC content and the checks the module computes, in one call:
+    compiling the module costs more than folding a plate of oligos. None for one whose
+    bases the oligo plugin hasn't computed yet: it's worked out again when they are."""
+    ready = [e for e in entities if (e.get("values") or {}).get("bases")]
     asked = [
         {
             "hrid": entity["hrid"],
             "name": entity.get("values", {}).get("name") or "",
             "bases": entity["values"]["bases"],
         }
-        for entity in entities
+        for entity in ready
     ]
-    answer = oligos.call("iki_check_oligos", {"oligos": asked})
+    answer = oligos.call("iki_check_oligos", {"oligos": asked}) if asked else {"oligos": []}
     if "error" in answer:
         raise RuntimeError(f"The primer checks were refused: {answer['error']}")
     by_hrid = {checked["oligo"]: checked for checked in answer["oligos"]}
-    out = []
+    out: list[dict[str, Any] | None] = []
     for entity in entities:
-        bases = entity["values"]["bases"]
-        values: dict[str, Any] = composition(bases)
-        tm = melting_temperature(bases)
-        if tm is not None:
-            values["melting_temperature"] = tm
+        given = entity.get("values") or {}
+        bases = given.get("bases")
+        if not bases:
+            out.append(None)
+            continue
+        chemistry = given.get("strand_chemistry")
+        values: dict[str, Any] = {}
+        gc = gc_content(bases)
+        if gc is not None:
+            values["gc_content"] = gc
         checked = by_hrid.get(entity["hrid"], {})
-        for key, field in CHECKED.items():
-            if checked.get(key) is not None:
-                values[field] = (
-                    round(checked[key], 2) if isinstance(checked[key], float) else checked[key]
-                )
-        for kind, field in (
-            ("hairpin", "hairpin_free_energy"),
-            ("self_dimer", "self_dimer_free_energy"),
-        ):
-            structure = checked.get(kind)
-            if structure is not None:
-                values[field] = round(structure["free_energy"], 2)
+        if checked.get("longest_run") is not None:
+            values["longest_run"] = checked["longest_run"]
+        if chemistry == DNA:
+            tm = melting_temperature(bases)
+            if tm is not None:
+                values["melting_temperature"] = tm
+            for key, field in CHECKED.items():
+                if checked.get(key) is not None and field != "longest_run":
+                    values[field] = (
+                        round(checked[key], 2) if isinstance(checked[key], float) else checked[key]
+                    )
+            for kind, field in (
+                ("hairpin", "hairpin_free_energy"),
+                ("self_dimer", "self_dimer_free_energy"),
+            ):
+                structure = checked.get(kind)
+                if structure is not None:
+                    values[field] = round(structure["free_energy"], 2)
+        # Each check it hasn't is empty, so working it out again gives the same values.
+        for field in THERMODYNAMIC:
+            values.setdefault(field, None)
+        values["thermodynamics_note"] = _note(
+            values, bases, chemistry, list(given.get("modifications") or [])
+        )
         out.append(values)
     return out
 
@@ -141,15 +228,18 @@ def primers(entities: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def compute(kind: str, run: iki.Run) -> iki.Output:
     name = {"composition": "sequence", "primers": "primer"}[kind]
     entities = run.inputs(name)
-    computed = (
-        primers(entities)
+    computed: list[dict[str, Any] | None] = (
+        list(primers(entities))
         if kind == "primers"
         else [composition(entity["values"]["bases"]) for entity in entities]
     )
     out = run.output()
     for done, (entity, values) in enumerate(zip(entities, computed, strict=True), start=1):
-        out.update(name, entity, values)
-        print(f"{entity['hrid']}: {', '.join(f'{k} {v}' for k, v in values.items())}")
+        if values is None:
+            print(f"{entity['hrid']}: its bases aren't computed yet")
+        else:
+            out.update(name, entity, values)
+            print(f"{entity['hrid']}: {', '.join(f'{k} {v}' for k, v in values.items())}")
         iki.progress(done / len(entities), f"{done} of {len(entities)}")
     return out
 

@@ -103,7 +103,11 @@ def test_they_migrate_forwards_and_back_and_store_entities(tmp_path: Path, datab
             construct_id="PUC-19",
             features=[{"type": "rep_origin", "start": 1, "end": 4, "strand": "forward"}],
         )
-        primer = make("iki/dna.Primer", bases="ACG", target=str(puc.pk))
+        # A primer is an oligonucleotide, by its HELM (ADR 0323).
+        primer = make(
+            "iki/dna.Primer", helm="RNA1{[dR](A)P.[dR](C)P.[dR](G)}$$$$V2.0",
+            target=str(puc.pk),
+        )
         assert Ext_iki_dna_DNASequence.objects.get(entity_id=puc.pk).construct_id == "PUC-19"
         assert make("acme/example.Sample", name="Reference vial").hrid.startswith("ASMP-")
         sample = make(
@@ -705,6 +709,74 @@ def test_one_molecule_in_several_databases_records_keeps_each_projects_accession
         assert found["registered"] == [True, False]
         assert found["reused"] is True
         assert found["accessions"] == [one, two, one]
+
+
+def test_a_primer_is_an_oligonucleotide(tmp_path: Path, database: str) -> None:
+    """ADR 0323: one molecule is one registry entry, whichever plugin registers it. A plain
+    primer registered as an oligonucleotide is refused as a primer, naming its entry; a
+    5′-biotin primer is a primer, and another entry; a search of oligonucleotides finds
+    primers, and one of primers only them."""
+    out = tmp_path / "build"
+    built = iki("plugin", "build", *build_order(PLUGINS / "dna"), "--output", out, cwd=ROOT)
+    assert built.returncode == 0, built.stdout + built.stderr
+    migrate(out, database)
+    sync(out, database)
+    result = orm(
+        out,
+        database,
+        """
+        from iki_server.accounts.models import User
+        from iki_server.entities import search, services
+        from iki_server.org.models import ProjectMembership, ProjectRole
+
+        alice = User.objects.create_user("alice@example.com")
+        ProjectMembership.objects.create(project=project, user=alice, role=ProjectRole.EDITOR)
+
+        def make(type_name, helm, **values):
+            return services.create(alice, type_name, project, {"helm": helm, **values}).entity
+
+        m13 = "RNA1{[dR](G)P.[dR](T)P.[dR](A)P.[dR](A)P.[dR](A)P.[dR](A)P.[dR](C)}$$$$V2.0"
+        biotin = (
+            "RNA1{P.[dR](G)P.[dR](T)P.[dR](A)P.[dR](A)P.[dR](A)P.[dR](A)P.[dR](C)}"
+            "|CHEM1{[5BioTEG]}$RNA1,CHEM1,1:R1-1:R1$$$V2.0"
+        )
+        oligo = make("iki/oligo.Oligonucleotide", m13, name="as an oligo")
+        try:
+            make("iki/dna.Primer", m13, direction="forward")
+            refused = None
+        except services.Invalid as invalid:
+            refused = invalid.errors
+        labelled = make("iki/dna.Primer", biotin, direction="forward", purpose="probe")
+        try:
+            make("iki/dna.Primer", biotin + "x", purpose="siRNA")
+            bad_purpose = None
+        except services.Invalid as invalid:
+            bad_purpose = sorted(invalid.errors)
+
+        def found(type_name):
+            s = search.Search(type=type_name, project=project.pk)
+            return sorted(str(e.pk) for e in search.queryset(alice, s))
+
+        result = {
+            "refused": refused, "oligo": oligo.hrid,
+            "labelled": [labelled.type, labelled.hrid.split("-")[0]],
+            "oligos": found("iki/oligo.Oligonucleotide"),
+            "expected_oligos": sorted(str(e.pk) for e in (oligo, labelled)),
+            "primers": found("iki/dna.Primer"), "expected_primers": [str(labelled.pk)],
+            "bad_purpose": bad_purpose,
+        }
+        """,
+    )
+    assert result["refused"] == {
+        "type": [
+            f"This is registered already, as a iki/oligo.Oligonucleotide ({result['oligo']}): "
+            "register it as one."
+        ]
+    }
+    assert result["labelled"] == ["iki/dna.Primer", "PRM"]
+    assert result["oligos"] == result["expected_oligos"]
+    assert result["primers"] == result["expected_primers"]
+    assert "purpose" in result["bad_purpose"]
 
 
 def test_an_oligonucleotide_is_its_canonical_helm(tmp_path: Path, database: str) -> None:

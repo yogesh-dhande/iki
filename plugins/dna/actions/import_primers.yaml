@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=https://ikisci.org/schemas/manifest/v1
+apiVersion: iki/v1
+kind: Action
+name: import_primers
+label: Import primers from a CSV file
+description: >-
+  Registers each row of a CSV file as a primer, as Register a primer does, such as a
+  synthesis order sheet. Its first line names its columns: bases (5′ to 3′, IUPAC codes)
+  or helm for each primer, and name, direction (forward or reverse), description, vendor
+  and order_number if it has them. Each records the row it came from, with its SHA-256.
+  One registered already is found again.
+params:
+  file:
+    type: file
+    label: CSV file
+    required: true
+    media_types: [text/csv, text/plain]
+    max_size: 10MiB
+  on_error:
+    type: enum
+    label: Rows that can't be imported
+    values: [fail, skip]
+    default: fail
+    description: >-
+      Fail: import nothing, and name each row that can't be. Skip: import the rest, and
+      name the rows left out.
+effects:
+  creates:
+    - { type: Primer, cardinality: many }
+runs_on: { tier: backend, environment: sequence-tools }
+command: [python, ./scripts/register_primers.py, import]
+deterministic: true
+metrics:
+  primers: { label: Primers, description: The primers it registered or found again. }
+  skipped: { label: Skipped, description: The rows it couldn't import and left out. }
+timeout: 30m

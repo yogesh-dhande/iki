@@ -1,6 +1,7 @@
 # 0201. A primer's checks use each field's own published parameter set
 
 - Status: Accepted
+- Refined by [0323](0323-a-primer-is-an-oligonucleotide.md): the checks are computed when the strand is unmodified DNA, of its bases alone
 - Date: 2026-11-23
 - Amended: 2026-11-23 — the buffer temperature is its own field (see
   [Two temperatures, each named](#two-temperatures-each-named)), and the checks

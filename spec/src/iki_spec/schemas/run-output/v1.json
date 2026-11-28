@@ -142,7 +142,7 @@
         },
         "values": {
           "type": "object",
-          "description": "Its fields' values. A ref field (or an item of a list of refs) may be `{\"$create\": \"<key>\"}`: the entity an earlier create with that key made or reused."
+          "description": "Its fields' values. A ref field (or an item of a list of refs) may be `{\"$create\": \"<key>\"}`: the entity an earlier create with that key made or reused; or `{\"$entry\": {\"type\": \"<type>\", \"values\": {…}}}`: the registry entry of that type, or a subtype, whose identity is those values, exactly its identity fields (ADR 0324)."
         },
         "receipt": {
           "description": "For a create that declares receive_into: the starting amount and location within the input container. Only fresh inline creates can receive material.",
@@ -220,7 +220,7 @@
     "kind": { "const": "RunOutput" },
     "updates": {
       "type": "object",
-      "description": "By input name (one the action declares it updates): the entities it was given there, and the new values of fields the action declares.",
+      "description": "By input name (one the action declares it updates): the entities it was given there, and the new values of fields the action declares. A ref field may refer to a registered entry by its identity, `{\"$entry\": …}`, as a create's may (ADR 0324).",
       "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,62}$" },
       "additionalProperties": {
         "type": "array",

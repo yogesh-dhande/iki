@@ -1,4 +1,4 @@
-# Run with `iki plugin test plugins/complex --with plugins/dna --with plugins/protein --with plugins/small_molecule --with plugins/antibody` (ADR 0093).
+# Run with `iki plugin test plugins/complex --with plugins/oligo --with plugins/dna --with plugins/protein --with plugins/small_molecule --with plugins/antibody` (ADR 0093).
 apiVersion: iki/v1
 kind: ActionTest
 name: hemoglobin_a

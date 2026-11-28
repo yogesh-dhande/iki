@@ -1,0 +1,172 @@
+# Run with `iki plugin test plugins/dna` (ADR 0093).
+apiVersion: iki/v1
+kind: ActionTest
+name: a_primer_is_registered_by_its_bases_as_natural_dna
+description: >-
+  NEB's M13/pUC forward (-20) sequencing primer (#S1201S), GTAAAACGACGGCCAGT: its HELM is
+  each base on a 2′-deoxyribose, joined by phosphates, and it refers to those five
+  monomers of the registry's library by their identity (ADR 0323, 0324).
+action: register_primer
+params:
+  bases: GTAAAACGACGGCCAGT
+  name: M13/pUC forward (-20)
+  direction: forward
+expect:
+  output:
+    creates:
+      - type: iki/dna.Primer
+        values:
+          name: M13/pUC forward (-20)
+          direction: forward
+          purpose: primer
+          helm: "RNA1{[dR](G)P.[dR](T)P.[dR](A)P.[dR](A)P.[dR](A)P.[dR](A)P.[dR](C)P.[dR](G)P.[dR](A)P.[dR](C)P.[dR](G)P.[dR](G)P.[dR](C)P.[dR](C)P.[dR](A)P.[dR](G)P.[dR](T)}$$$$V2.0"
+          monomers:
+            - { $entry: { type: iki/oligo.Monomer, values: { polymer_type: RNA, symbol: dR } } }
+            - { $entry: { type: iki/oligo.Monomer, values: { polymer_type: RNA, symbol: G } } }
+            - { $entry: { type: iki/oligo.Monomer, values: { polymer_type: RNA, symbol: P } } }
+            - { $entry: { type: iki/oligo.Monomer, values: { polymer_type: RNA, symbol: T } } }
+            - { $entry: { type: iki/oligo.Monomer, values: { polymer_type: RNA, symbol: A } } }
+            - { $entry: { type: iki/oligo.Monomer, values: { polymer_type: RNA, symbol: C } } }
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: a_degenerate_base_is_a_mixture_of_the_bases_it_stands_for
+description: >-
+  The 16S V4 forward primer 515F of Parada et al. (Environ. Microbiol. 18, 1403, 2016),
+  GTGYCAGCMGCCGCGGTAA: Y is C or T, and M is A or C, as IUPAC codes them
+  (Cornish-Bowden 1985), each a mixture at its base, as mixed phosphoramidites make it.
+action: register_primer
+params:
+  bases: gtgycagcmgccgcggtaa
+  name: 515F (Parada)
+expect:
+  output:
+    creates:
+      - type: iki/dna.Primer
+        values:
+          name: 515F (Parada)
+          helm: "RNA1{[dR](G)P.[dR](T)P.[dR](G)P.[dR](C+T)P.[dR](C)P.[dR](A)P.[dR](G)P.[dR](C)P.[dR](A+C)P.[dR](G)P.[dR](C)P.[dR](C)P.[dR](G)P.[dR](C)P.[dR](G)P.[dR](G)P.[dR](T)P.[dR](A)P.[dR](A)}$$$$V2.0"
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: a_modified_primer_is_registered_by_its_helm
+description: >-
+  M13 reverse (-27) with 6-FAM on a C6 amino linker at its 5′ phosphate, as a
+  sequencing or qPCR primer is labelled: still a primer, and a different one from the
+  plain primer. It refers to the dye in the registry's library too.
+action: register_primer
+params:
+  helm: "RNA1{P.[dR](A)P.[dR](G)P.[dR](C)P.[dR](G)P.[dR](G)P.[dR](A)P.[dR](T)P.[dR](A)P.[dR](A)P.[dR](C)P.[dR](A)P.[dR](A)P.[dR](T)P.[dR](T)P.[dR](T)P.[dR](C)P.[dR](A)P.[dR](C)P.[dR](A)P.[dR](C)P.[dR](A)P.[dR](G)P.[dR](G)P.[dR](A)}|CHEM1{[5FAM]}$RNA1,CHEM1,1:R1-1:R1$$$V2.0"
+  name: 6-FAM M13 reverse (-27)
+  direction: reverse
+expect:
+  output:
+    creates:
+      - type: iki/dna.Primer
+        values:
+          name: 6-FAM M13 reverse (-27)
+          direction: reverse
+          helm: "RNA1{P.[dR](A)P.[dR](G)P.[dR](C)P.[dR](G)P.[dR](G)P.[dR](A)P.[dR](T)P.[dR](A)P.[dR](A)P.[dR](C)P.[dR](A)P.[dR](A)P.[dR](T)P.[dR](T)P.[dR](T)P.[dR](C)P.[dR](A)P.[dR](C)P.[dR](A)P.[dR](C)P.[dR](A)P.[dR](G)P.[dR](G)P.[dR](A)}|CHEM1{[5FAM]}$RNA1,CHEM1,1:R1-1:R1$$$V2.0"
+          monomers:
+            - { $entry: { type: iki/oligo.Monomer, values: { polymer_type: RNA, symbol: P } } }
+            - { $entry: { type: iki/oligo.Monomer, values: { polymer_type: RNA, symbol: dR } } }
+            - { $entry: { type: iki/oligo.Monomer, values: { polymer_type: RNA, symbol: A } } }
+            - { $entry: { type: iki/oligo.Monomer, values: { polymer_type: RNA, symbol: G } } }
+            - { $entry: { type: iki/oligo.Monomer, values: { polymer_type: RNA, symbol: C } } }
+            - { $entry: { type: iki/oligo.Monomer, values: { polymer_type: RNA, symbol: T } } }
+            - { $entry: { type: iki/oligo.Monomer, values: { polymer_type: CHEM, symbol: 5FAM } } }
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: a_dna_primer_has_no_uracil
+description: >-
+  U is RNA's base. A primer with deoxyuridine, as a USER cloning primer has, is a modified
+  primer, and is given by its HELM, so it's refused, saying so.
+action: register_primer
+params:
+  bases: ACGUACGT
+expect:
+  error: "Its base 4 is 'U': U is RNA's"
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: a_primer_is_its_bases_or_its_helm
+description: Both at once could disagree, so one is refused.
+action: register_primer
+params:
+  bases: ACGT
+  helm: "RNA1{[dR](A)P.[dR](C)P.[dR](G)P.[dR](T)}$$$$V2.0"
+expect:
+  error: "Give its bases or its HELM, not both."
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: an_order_sheet_registers_each_row_as_a_primer
+description: >-
+  NEB's M13/pUC sequencing pair as an order sheet lists them, with the vendor and
+  catalogue numbers: two primers, each recording its row, and a direction however it's
+  capitalised.
+action: import_primers
+params:
+  file: { $file: primers }
+files: { primers: tests/data/primers.csv }
+expect:
+  output:
+    creates:
+      - type: iki/dna.Primer
+        values:
+          name: M13/pUC forward (-20)
+          direction: forward
+          vendor: NEB
+          order_number: S1201S
+          helm: "RNA1{[dR](G)P.[dR](T)P.[dR](A)P.[dR](A)P.[dR](A)P.[dR](A)P.[dR](C)P.[dR](G)P.[dR](A)P.[dR](C)P.[dR](G)P.[dR](G)P.[dR](C)P.[dR](C)P.[dR](A)P.[dR](G)P.[dR](T)}$$$$V2.0"
+        origin: { source: CSV file, id: M13/pUC forward (-20) }
+      - type: iki/dna.Primer
+        values:
+          name: M13/pUC reverse
+          direction: reverse
+          vendor: NEB
+          order_number: S1233S
+          helm: "RNA1{[dR](C)P.[dR](A)P.[dR](G)P.[dR](G)P.[dR](A)P.[dR](A)P.[dR](A)P.[dR](C)P.[dR](A)P.[dR](G)P.[dR](C)P.[dR](T)P.[dR](A)P.[dR](T)P.[dR](G)P.[dR](A)P.[dR](C)}$$$$V2.0"
+        origin: { source: CSV file, id: M13/pUC reverse }
+    metrics: { primers: 2, skipped: 0 }
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: an_order_sheet_with_a_bad_row_imports_nothing
+description: >-
+  The 16S V4 pair 515F/806R (Parada 2016, Apprill 2015) and a row with RNA's U: by
+  default the import fails whole, naming the row, so a sheet isn't half imported.
+action: import_primers
+params:
+  file: { $file: primers }
+files: { primers: tests/data/primers-with-a-bad-row.csv }
+expect:
+  error: "1 of its primers can't be imported, so none was. Line 4 (U in a DNA primer): Its base 4 is 'U'"
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: an_order_sheets_bad_rows_can_be_skipped
+description: The same sheet, skipping what can't be imported, and saying what was.
+action: import_primers
+params:
+  file: { $file: primers }
+  on_error: skip
+files: { primers: tests/data/primers-with-a-bad-row.csv }
+expect:
+  output:
+    creates:
+      - type: iki/dna.Primer
+        values:
+          name: 515F (Parada)
+          direction: forward
+          helm: "RNA1{[dR](G)P.[dR](T)P.[dR](G)P.[dR](C+T)P.[dR](C)P.[dR](A)P.[dR](G)P.[dR](C)P.[dR](A+C)P.[dR](G)P.[dR](C)P.[dR](C)P.[dR](G)P.[dR](C)P.[dR](G)P.[dR](G)P.[dR](T)P.[dR](A)P.[dR](A)}$$$$V2.0"
+      - type: iki/dna.Primer
+        values:
+          name: 806R (Apprill)
+          direction: reverse
+          helm: "RNA1{[dR](G)P.[dR](G)P.[dR](A)P.[dR](C)P.[dR](T)P.[dR](A)P.[dR](C)P.[dR](A+C+G+T)P.[dR](A+C+G)P.[dR](G)P.[dR](G)P.[dR](G)P.[dR](T)P.[dR](A+T)P.[dR](T)P.[dR](C)P.[dR](T)P.[dR](A)P.[dR](A)P.[dR](T)}$$$$V2.0"
+    messages:
+      - level: warning
+        text: "Line 4 (U in a DNA primer): Its base 4 is 'U': U is RNA's: a primer with deoxyuridine is a modified one, given by its HELM."
+    metrics: { primers: 2, skipped: 1 }

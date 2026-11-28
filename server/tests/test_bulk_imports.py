@@ -1000,6 +1000,41 @@ def test_a_line_refers_only_to_a_keyed_create(world: World) -> None:
     ).exists()
 
 
+def test_a_line_refers_to_a_registered_entry_by_its_identity(world: World) -> None:
+    """ADR 0324: lines refer to an organism registered before the run by its taxon, and
+    one the registry hasn't got fails the import, naming it, with nothing written."""
+    from iki_server.entities import services
+
+    human = services.create(
+        world.users["editor"], "iki/core.Organism", world.project, {"taxon_id": 9606}
+    ).entity
+    by_taxon = {"$entry": {"type": "iki/core.Organism", "values": {"taxon_id": 9606}}}
+    run, _ = started(
+        world,
+        lambda f: lines(
+            *(protein(s, f"K{n}", f, organism=by_taxon) for n, s in enumerate(KINASES[:2]))
+        ),
+    )
+    body = finished(world, run)
+    assert body["status"] == "succeeded", body.get("error")
+    found = {
+        e["values"]["organism"]
+        for e in api_as(world, "editor")
+        .get("/entities", type="acme/protein.Protein")
+        .json()["items"]
+    }
+    assert found == {str(Entity.objects.get(pk=human.pk).entry_id)}
+    mouse = {"$entry": {"type": "iki/core.Organism", "values": {"taxon_id": 10090}}}
+    run, _ = started(world, lambda f: lines(protein(KINASES[3], "K3", f, organism=mouse)))
+    body = finished(world, run)
+    assert body["status"] == "failed"
+    problems = {e["pointer"]: e["detail"] for e in body["error"]["errors"]}
+    assert problems == {
+        "#/creates_file/1/values/organism": "It refers to the iki/core.Organism with taxon id "
+        "10090, which isn't registered: register it first."
+    }
+
+
 def _staged_tables() -> list[Any]:
     """Lines still staged: none, once an import has ended and been cleared."""
     from iki_server.runs.models import ImportLine

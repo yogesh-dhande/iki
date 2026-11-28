@@ -482,8 +482,8 @@ origin on the other strand still matches its plan.
 From the repository root:
 
 ```sh
-uv run iki plugin validate plugins/plasmid --with plugins/dna
-uv run iki plugin test plugins/plasmid --with plugins/dna
+uv run iki plugin validate plugins/plasmid --with plugins/oligo --with plugins/dna
+uv run iki plugin test plugins/plasmid --with plugins/oligo --with plugins/dna
 cd plugins && uv run iki plugin makemigrations plasmid --with dna   # after changing a manifest
 ```
 

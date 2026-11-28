@@ -59,7 +59,7 @@ from typing import (
 
 #: This helper's version. A new one is published with Iki when what it does changes; the
 #: run input and output it reads and writes are v1.
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 API_VERSION = "iki/v1"
 #: The most output.json may hold, as the worker reads it; larger results go in files.
 MAX_OUTPUT_BYTES = 2_500_000
@@ -82,6 +82,7 @@ __all__ = [
     "Output",
     "Refused",
     "Run",
+    "entry",
     "fail",
     "is_a",
     "main",
@@ -157,6 +158,14 @@ def ref(entity: Mapping[str, Any]) -> str:
     """What a reference field takes to name ``entity``: its registry entry's ID if it's
     registered, or else its record's."""
     return str(entity.get("entry_id") or entity["id"])
+
+
+def entry(type: str, **identity: Any) -> Dict[str, Any]:
+    """What a reference field takes to name the registry entry of ``type`` whose identity is
+    ``identity``, such as ``entry("iki/oligo.Monomer", polymer_type="RNA", symbol="dR")``:
+    Iki finds it as it writes the results, and fails them if it isn't registered
+    (ADR 0324). Give each of the type's identity's fields, and no others."""
+    return {"$entry": {"type": type, "values": dict(identity)}}
 
 
 class Run(Dict[str, Any]):

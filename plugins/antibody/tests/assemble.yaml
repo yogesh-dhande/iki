@@ -1,4 +1,4 @@
-# Run with `iki plugin test plugins/antibody --with plugins/dna --with plugins/protein` (ADR 0093).
+# Run with `iki plugin test plugins/antibody --with plugins/oligo --with plugins/dna --with plugins/protein` (ADR 0093).
 apiVersion: iki/v1
 kind: ActionTest
 name: trastuzumab

@@ -4,27 +4,21 @@ kind: EntityType
 name: Primer
 label: Primer
 label_plural: Primers
-extends: iki/core.Sequence
-schema_version: 2
+extends: iki/oligo.Oligonucleotide
+schema_version: 3
 description: >-
-  An oligonucleotide primer. Two with the same bases are the same primer, so
-  ordering one again finds its
-  registry entry.
+  An oligonucleotide primer or probe: an oligonucleotide (ADR 0323), so its canonical
+  HELM is its identity and ordering one again finds its registry entry, whichever plugin
+  registered it. A 5′-biotin or 6-FAM primer is a primer too, and a different one from
+  its plain primer. Its weight, formula and ε260 are its oligonucleotide's; its melting
+  temperatures and checks are computed when its strand is unmodified DNA.
 hrid: { prefix: PRM }
-identity: [bases]
-# The fields Iki reads its residues by (ADR 0284).
-roles: { residues: bases }
+# Its identity, residues (its HELM) and formula are its oligonucleotide's.
+refines:
+  purpose: { values: [primer, probe], default: primer }
 fields:
-  bases:
-    type: string
-    format: dna_sequence
-    required: true
-    immutable: true
-    max_length: 200
-    description: The bases, 5′ to 3′, in IUPAC codes.
   direction: { type: enum, values: [forward, reverse] }
   target: { type: ref, to: DNASequence, description: The sequence it binds. }
-  length: { registry: derived, type: quantity, unit: "{b}", computed: true, indexed: true }
   gc_content: { registry: derived, type: quantity, unit: "%", computed: true, min: 0, max: 100 }
   melting_temperature:
     type: quantity
@@ -91,6 +85,16 @@ fields:
       Its longest run of one base. Four or more G in a row can stack into a
       quadruplex, and a long run of any base makes synthesis and priming less
       specific.
+  thermodynamics_note:
+    type: text
+    registry: derived
+    label: How its checks were computed
+    max_length: 2000
+    computed: true
+    description: >-
+      Which of its bases its melting temperatures and checks are of, or why they
+      weren't computed: they're computed when its strand is unmodified DNA, and a
+      group at its ends, such as a 5′ biotin or a dye, isn't counted (ADR 0323).
   vendor: { type: string, max_length: 200 }
   order_number: { type: string, max_length: 100 }
 display:

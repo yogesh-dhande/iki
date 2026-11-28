@@ -21,6 +21,7 @@ The launcher's access is checked again: a run doesn't outlive the role that star
 from __future__ import annotations
 
 import datetime as dt
+import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -54,7 +55,7 @@ from iki_server.runs.models import (
 )
 from iki_server.runs.services import TIER_PERMISSIONS
 from iki_spec import outputs, schemas
-from iki_spec.model import Action, Creates, Software, action_from_dict
+from iki_spec.model import Action, Creates, Software, action_from_dict, qualify
 
 __all__ = [
     "Check",
@@ -115,6 +116,9 @@ class Check:
     external_keys: dict[tuple[str, str], str] = field(default_factory=dict)
     #: Project record → first inline create with a supplied external match key (ADR 0082).
     external_creates: dict[UUID, str] = field(default_factory=dict)
+    #: (type, identity as JSON) → the entry an ``$entry`` names, or why there's none, found
+    #: once for every create and line that names it (ADR 0324).
+    entries: dict[tuple[str, str], UUID | str] = field(default_factory=dict)
     _files: set[UUID] | None = None
     _inputs_read: bool = False
 
@@ -229,9 +233,10 @@ def checked(run: ActionRun, document: Mapping[str, Any]) -> Checked:
     for row in RunInput.objects.filter(run=run).order_by("name", "position"):
         inputs.setdefault(row.name, {})[row.entity_id] = row.revision
     check = Check(run, action_from_dict(run.spec), inputs)
-    for problem in outputs.created_refs_in_updates(
-        check.action, document.get("updates") or {}, INSTALLED
-    ):
+    for problem in [
+        *outputs.created_refs_in_updates(check.action, document.get("updates") or {}, INSTALLED),
+        *outputs.entry_refs_in_updates(check.action, document.get("updates") or {}, INSTALLED),
+    ]:
         check.error(problem.pointer, problem.detail)
     updates = _updates(check, document.get("updates") or {})
     creates = _creates(
@@ -456,6 +461,7 @@ def _creates(check: Check, given: list[Mapping[str, Any]]) -> list[_Create]:
     for index, item in enumerate(given):
         at = ("creates", index)
         outputs.keys(item, at, keys, INSTALLED, check.error)
+        outputs.check_entry_refs(check.action, item, at, INSTALLED, check.error)
         create = _create(check, item, at, counts)
         if create is not None:
             out.append(create)
@@ -621,11 +627,14 @@ def _write_updates(check: Check, updates: list[_Update]) -> list[RunEffect]:
             raise Rejected(
                 "not_allowed", f"{user.name} can no longer edit {entity.hrid}, which it updates."
             )
+        values = with_entries(check, update.pointer, entity.type, update.values)
+        if values is None:
+            continue
         try:
             saved = entities.update(
                 user,
                 entity,
-                update.values,
+                values,
                 expected_revision=(
                     entity.revision
                     if update.expected_revision is None
@@ -659,10 +668,49 @@ def _write_updates(check: Check, updates: list[_Update]) -> list[RunEffect]:
     return effects
 
 
+def with_entries(
+    check: Check, at: str, type_name: str, values: Mapping[str, Any]
+) -> dict[str, Any] | None:
+    """``values`` with each ``{"$entry": …}`` replaced by the ID of the registry entry it
+    names (ADR 0324), found as registering its identity would find it, as the results are
+    written; or None, with each one that isn't registered noted."""
+    out = dict(values)
+    found_all = True
+    for name, ref, where in outputs.entry_refs({"type": type_name, "values": out}, INSTALLED):
+        here = "/".join((at, "values", name, *map(str, where)))
+        type_of = ref.type if "." in ref.type else qualify(ref.type, check.action.plugin)
+        cached = (type_of, json.dumps(ref.values, sort_keys=True, default=str))
+        if cached not in check.entries:
+            try:
+                check.entries[cached] = entities.registered(
+                    check.run.requested_by, check.run.project, type_of, ref.values
+                ).pk
+            except Invalid as error:
+                check.entries[cached] = " ".join(
+                    m for messages in error.errors.values() for m in messages
+                )
+            except Refused as error:
+                check.entries[cached] = str(error)
+        entry = check.entries[cached]
+        if isinstance(entry, str):
+            check.error(here, entry)
+            found_all = False
+        elif where:
+            out[name] = list(out[name])
+            out[name][where[0]] = str(entry)
+        else:
+            out[name] = str(entry)
+    return out if found_all else None
+
+
 def _with_created(check: Check, create: _Create, made: dict[str, UUID]) -> dict[str, Any] | None:
     """Its values with each ``{"$create": key}`` replaced by the entity that create made,
-    or None (with the problem noted) if that create couldn't be written."""
-    values = dict(create.values)
+    and each ``{"$entry": …}`` by the entry it names, or None (with the problem noted) if
+    that create couldn't be written or there's no such entry."""
+    resolved = with_entries(check, create.pointer, create.type, create.values)
+    if resolved is None:
+        return None
+    values = resolved
     refs = created_refs({"type": create.type, "values": values})
     for name, key, where in refs:
         if key not in made:

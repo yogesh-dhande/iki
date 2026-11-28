@@ -1,6 +1,7 @@
 # 0145. A registry of HELM monomers
 
 - Status: Accepted
+- Refined by [0323](0323-a-primer-is-an-oligonucleotide.md) (a base may be a mixture of natural bases) and [0324](0324-a-run-refers-to-a-registered-entry-by-its-identity.md) (another plugin refers to a monomer by its identity)
 - Date: 2026-11-18
 - Refines: [0115](0115-registries-keep-identities-projects-keep-records.md), [0143](0143-a-registry-fact-can-be-fixed.md)
 

@@ -3556,7 +3556,8 @@ output over the 2.5 MB the worker reads and numbers JSON can't hold, keeps
 the first 100 messages with every error, and prints `iki.Refused`'s reason,
 or that of an exception class given as `refuse=`, as the run's `::error`.
 `out.create("Chain", …)` qualifies a type of the plugin's own; `iki.ref`
-names an input by its registry entry if it has one; `iki.progress` prints
+names an input by its registry entry if it has one, and `iki.entry(type,
+**identity)` a registered entry by its identity (`$entry`, below); `iki.progress` prints
 `::progress`; `run.out_dir` is `IKI_OUT_DIR`. Compare an entity's type with
 `iki.is_a`, which reads its `types`, never by its name.
 
@@ -3743,6 +3744,23 @@ It becomes the ID of the entity that create made, or the project's record it
 found; a reference to a type with an identity holds its registry entry. A
 create can refer only to those before it, and, in a job that runs several
 runs at once, only to its own run's.
+
+A ref field can refer to a registered entry the run knows only by what it is,
+by its identity: `{"$entry": {"type": "<type>", "values": {…}}}`, whose values
+are exactly the type's identity fields
+([ADR 0324](../docs/adr/0324-a-run-refers-to-a-registered-entry-by-its-identity.md)).
+The dna plugin's primers refer to the oligo plugin's monomers this way, which the
+action helper writes as `iki.entry("iki/oligo.Monomer", polymer_type="RNA", symbol="dR")`:
+
+```json
+{ "$entry": { "type": "iki/oligo.Monomer", "values": { "polymer_type": "RNA", "symbol": "dR" } } }
+```
+
+Iki finds it in the project's registry, as registering it would, when it writes
+the results: of that type or a subtype, and not superseded. One that isn't
+registered fails the run, naming it, so it must be registered first. It's
+allowed in `creates`, a creates file's lines and `updates`, and refers to an
+entry only, never creates one.
 
 A create of an entry registered already fills the entry's empty fields, and a
 fact that differs is refused (ADR 0115). `fills` names fields that only fill:

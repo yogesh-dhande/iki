@@ -1327,43 +1327,66 @@ def dna_actions(alice: requests.Session, project: dict[str, Any]) -> None:
         fail(f"iki/dna.fetch_sequences isn't available to run: {fetch}")
     # New bases each time, so each check registers new entities.
     bases = "".join(secrets.choice("ACGT") for _ in range(40))
-    primer = bases[:20]
-    expected = {
-        "iki/dna.compute_composition": ("iki/dna.DNASequence", "sequence", bases, {"length": 40}),
-        "iki/dna.primer_properties": ("iki/dna.Primer", "primer", primer, {"length": 20}),
-    }
-    for action, (kind, name, sequence, values) in expected.items():
-        made = api_call(
-            alice,
-            "POST",
-            "/entities",
-            {"type": kind, "project": project["id"], "values": {"bases": sequence}},
-        )
-        if made.status_code not in (200, 201):
-            fail(f"registering a {kind} answered HTTP {made.status_code}: {made.text[:300]}")
-        entity = made.json()
-        if not entity.get("registered") or not entity.get("entry"):
-            fail(f"a new {kind} wasn't registered: {entity}")
-        launched = api_call(
-            alice,
-            "POST",
-            f"/actions/{action}/runs",
-            {"project": project["id"], "inputs": {name: entity["id"]}},
-        )
-        if launched.status_code != 201:
-            fail(f"launching {action} answered HTTP {launched.status_code}: {launched.text[:300]}")
-        run = followed(alice, launched.json())
-        if run["status"] != "succeeded":
-            fail(f"{run['hrid']} ({action}) {run['status']}: {run['error']}")
-        got = api_call(alice, "GET", f"/entities/{entity['id']}").json()["values"]
-        gc = round(100 * sum(b in "GC" for b in sequence) / len(sequence), 2)
-        if got.get("length") != values["length"] or got.get("gc_content") != gc:
-            fail(f"{run['hrid']} wrote {got}, not length {values['length']} and GC {gc}%")
-        if action == "iki/dna.primer_properties" and not isinstance(
-            got.get("melting_temperature"), (int, float)
-        ):
-            fail(f"{run['hrid']} wrote no melting temperature: {got}")
-        ok(f"{action} ran on the cluster's backend worker ({run['hrid']}) and wrote {got}")
+    made = api_call(
+        alice,
+        "POST",
+        "/entities",
+        {"type": "iki/dna.DNASequence", "project": project["id"], "values": {"bases": bases}},
+    )
+    if made.status_code not in (200, 201):
+        fail(f"registering a DNA sequence answered HTTP {made.status_code}: {made.text[:300]}")
+    entity = made.json()
+    if not entity.get("registered") or not entity.get("entry"):
+        fail(f"a new DNA sequence wasn't registered: {entity}")
+    action = "iki/dna.compute_composition"
+    run = launch(alice, project, action, {"sequence": entity["id"]})
+    got = record(alice, entity["id"])["values"]
+    gc = round(100 * sum(b in "GC" for b in bases) / len(bases), 2)
+    if got.get("length") != 40 or got.get("gc_content") != gc:
+        fail(f"{run['hrid']} wrote {got}, not length 40 and GC {gc}%")
+    ok(f"{action} ran on the cluster's backend worker ({run['hrid']}) and wrote {got}")
+    primer = registered_primer(alice, project, bases[:20], "Atlas check primer")
+    got = primer["values"]
+    gc = round(100 * sum(b in "GC" for b in bases[:20]) / 20, 2)
+    if got.get("gc_content") != gc or got.get("thermodynamics_note") != (
+        "Of its bases: its strand is natural DNA."
+    ):
+        fail(f"{primer['hrid']}'s checks wrote {got}, not GC {gc}% of natural DNA")
+    ok(
+        f"iki/dna.register_primer registered {primer['hrid']} as an oligonucleotide, and its "
+        f"calculations wrote {got['molecular_weight']} g/mol and Tm "
+        f"{got['melting_temperature']} C"
+    )
+
+
+def monomer_library(alice: requests.Session, project: dict[str, Any]) -> None:
+    """The oligo plugin's monomer library, which a primer's HELM refers to (ADR 0323)."""
+    run = launch(alice, project, "iki/oligo.register_monomer_library", {}, within=300)
+    ok(f"iki/oligo.register_monomer_library registered the HELM monomers ({run['hrid']})")
+
+
+def registered_primer(
+    alice: requests.Session, project: dict[str, Any], bases: str, name: str
+) -> dict[str, Any]:
+    """A primer registered by its bases, once its calculations have run: the oligo
+    plugin's (its bases, weight and strand) and then the dna plugin's (its Tms and
+    checks), which the first's values wake (ADR 0310, 0323)."""
+    run = launch(alice, project, "iki/dna.register_primer", {}, {"bases": bases, "name": name})
+    made = [e for e in run["effects"] if e["type"] == "iki/dna.Primer"]
+    if len(made) != 1 or made[0]["kind"] not in ("created", "reused"):
+        fail(f"{run['hrid']} (iki/dna.register_primer) made {run['effects']}, not a primer")
+    deadline = time.monotonic() + 180
+    while time.monotonic() < deadline:
+        primer = record(alice, made[0]["entity"])
+        values = primer["values"]
+        if values.get("bases") == bases and values.get("thermodynamics_note"):
+            if values.get("strand_chemistry") != "dna" or not isinstance(
+                values.get("melting_temperature"), (int, float)
+            ):
+                fail(f"{primer['hrid']}'s calculations wrote {values}")
+            return primer
+        time.sleep(2)
+    fail(f"{made[0]['entity']}'s calculations didn't write its bases and Tm within 180 seconds")
 
 
 def strain_stocks(
@@ -5328,21 +5351,13 @@ def read_bases(alice: requests.Session, project: dict[str, Any], plasmid: dict[s
         f"{len(values['orfs'])} ORFs of at least 75 codons, bla 1626..2486 on the reverse "
         "strand, 286 codons from ATG"
     )
-    primers = []
-    for bases, name in ((M13_FORWARD, "M13/pUC forward (-20)"), (M13_REVERSE, "M13/pUC reverse")):
-        made = api_call(
-            alice,
-            "POST",
-            "/entities",
-            {
-                "type": "iki/dna.Primer",
-                "project": project["id"],
-                "values": {"bases": bases, "name": name},
-            },
+    primers = [
+        registered_primer(alice, project, bases, name)
+        for bases, name in (
+            (M13_FORWARD, "M13/pUC forward (-20)"),
+            (M13_REVERSE, "M13/pUC reverse"),
         )
-        if made.status_code not in (200, 201):
-            fail(f"registering {name} answered HTTP {made.status_code}: {made.text[:300]}")
-        primers.append(made.json())
+    ]
     run = launch(
         alice,
         project,
@@ -7234,6 +7249,7 @@ def budget_warns(project: dict[str, Any]) -> None:
 
 def product_scenarios(alice: requests.Session, project: dict[str, Any]) -> None:
     """Run the scientific checks for the product lock in the newly created Atlas project."""
+    monomer_library(alice, project)
     dna_actions(alice, project)
     reads_aligned(alice, project)
     sequences_aligned(alice, project)

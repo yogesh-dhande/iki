@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import struct
 import subprocess
 import sys
@@ -79,6 +80,11 @@ def ok(tmp_path: Path, data: bytes, **given: Any) -> tuple[str, dict[str, Any]]:
 def sequence(output: dict[str, Any]) -> dict[str, Any]:
     (found,) = [c for c in output["creates"] if c["type"] == "iki/dna.DNASequence"]
     return dict(found)
+
+
+def bases_of(helm: str) -> str:
+    """The bases of a primer of natural DNA's HELM, 5′ to 3′."""
+    return "".join(re.findall(r"\[dR\]\(([ACGT])\)", helm))
 
 
 def primers(output: dict[str, Any]) -> list[dict[str, Any]]:
@@ -321,19 +327,21 @@ def test_primers_are_registered_and_bound_where_snapgene_shows_them(tmp_path: Pa
     # Each primer is its own record, of all its bases, tail and all, bound to the
     # sequence the file is of.
     key = found["key"]
-    assert [p["values"] for p in primers(output)] == [
-        {
-            "name": "XhoI-hht2(US)-Fwd",
-            "bases": "AAAAAACTCGAGGAAAAGCTTCAAC",
-            "direction": "forward",
-            "target": {"$create": key},
-        },
-        {
-            "name": "XmaI-hht2(Cter)-Rev",
-            "bases": "AAAAAACCCGGGAGAACGCTCACCACG",
-            "direction": "reverse",
-            "target": {"$create": key},
-        },
+    # Each is an oligonucleotide by its HELM, made of the registry's monomers (ADR 0323).
+    made = [p["values"] for p in primers(output)]
+    assert [{k: v for k, v in p.items() if k not in ("helm", "monomers")} for p in made] == [
+        {"name": "XhoI-hht2(US)-Fwd", "direction": "forward", "target": {"$create": key}},
+        {"name": "XmaI-hht2(Cter)-Rev", "direction": "reverse", "target": {"$create": key}},
+    ]
+    assert [bases_of(p["helm"]) for p in made] == [
+        "AAAAAACTCGAGGAAAAGCTTCAAC",
+        "AAAAAACCCGGGAGAACGCTCACCACG",
+    ]
+    assert made[0]["helm"].startswith("RNA1{[dR](A)P.[dR](A)P.")
+    assert made[0]["helm"].endswith("P.[dR](A)P.[dR](A)P.[dR](C)}$$$$V2.0")
+    assert made[0]["monomers"] == [
+        {"$entry": {"type": "iki/oligo.Monomer", "values": {"polymer_type": "RNA", "symbol": s}}}
+        for s in ("dR", "A", "P", "C", "T", "G")
     ]
     origin = primers(output)[0]["origin"]
     assert (origin["source"], origin["id"], origin["file"]) == (
@@ -523,7 +531,7 @@ def test_a_single_stranded_file_is_single_stranded(tmp_path: Path) -> None:
 
 def test_a_primer_that_cant_be_a_primer_is_left_out_but_still_binds(tmp_path: Path) -> None:
     site = '<BindingSite location="0-9" boundStrand="0" annealedBases="ACGTACGTAC"/>'
-    long = "A" * 190 + "ACGTACGTAC" + "A"
+    long = "A" * 590 + "ACGTACGTAC" + "A"
     given = (
         f'<Primer name="odd" sequence="ACGTXACGTAC">{site}</Primer>'
         f'<Primer name="long" sequence="{long}">{site}</Primer>'
@@ -534,8 +542,8 @@ def test_a_primer_that_cant_be_a_primer_is_left_out_but_still_binds(tmp_path: Pa
     assert messages(output) == [
         "p: primer odd isn't kept as a primer: its bases have 'X' at base 5, which isn't an "
         "IUPAC base. Its binding sites are kept as features.",
-        "p: primer long isn't kept as a primer: it's 201 bases, and a primer is at most "
-        "200. Its binding sites are kept as features.",
+        "p: primer long isn't kept as a primer: it's 601 bases, and a primer is at most "
+        "600. Its binding sites are kept as features.",
     ]
 
 

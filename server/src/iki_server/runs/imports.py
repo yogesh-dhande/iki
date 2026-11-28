@@ -686,9 +686,13 @@ def _standing_in(
     imported: RunImport,
     create: Any,  # noqa: ANN401 - results' create
 ) -> dict[str, Any] | None:
-    """The line's values with each ``$create`` staged as its stand-in; None (noting why)
-    if one is in its type's identity, whose hash is staged with the line."""
-    values = dict(create.values)
+    """The line's values with each ``$create`` staged as its stand-in, and each ``$entry``
+    as the entry it names (ADR 0324); None (noting why) if a ``$create`` is in its type's
+    identity, whose hash is staged with the line, or there's no such entry."""
+    resolved = results.with_entries(check, create.pointer, create.type, create.values)
+    if resolved is None:
+        return None
+    values = resolved
     identity = set(identity_of(shape(create.type).entity_type))
     for name, key, where in results.created_refs({"type": create.type, "values": values}):
         if name in identity:

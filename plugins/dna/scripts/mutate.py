@@ -17,6 +17,7 @@ from typing import Any
 import iki_action as iki
 import mutations
 import primers
+import strands
 from sequences import reverse_complement
 
 #: The translation tables a design may name, by the NCBI number each is (ADR 0172 uses
@@ -241,7 +242,7 @@ def run(given: dict[str, Any]) -> dict[str, Any]:
                     "key": f"primer-{done}-{which}",
                     "derived_from": [design["id"]],
                     "values": {
-                        "bases": primer.bases,
+                        **strands.primer_values(bases=primer.bases),
                         "direction": primer.direction,
                         "target": template["id"],
                         "name": f"{name} {change.said} {primer.role}",

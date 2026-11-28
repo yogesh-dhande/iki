@@ -2,8 +2,8 @@
 
 - ``register``: an oligonucleotide from its HELM.
 - ``import``: oligonucleotides from a CSV or SDF file of HELM.
-- ``compute``: an oligonucleotide's weight, formula, extinction and bases, from the
-  monomers it lists (for one registered without this plugin's actions).
+- ``compute``: an oligonucleotide's weight, formula, extinction, bases and strand
+  chemistry, from the monomers it lists (for one registered without this plugin's actions).
 - ``library``: the HELM monomer library the plugin seeds the registry from.
 - ``monomers``: a monomer's structure checked, and what's computed from it.
 - ``duplex``: a duplex of two strands registered, with its duplex region and overhangs.
@@ -168,22 +168,36 @@ def computed(helm_text: str, resolve: Resolver) -> tuple[dict[str, Any], list[ch
     chemistry.check_joined(read)
     keys = chemistry.unique_keys(read)
     monomers = resolve(keys)
-    built = chemistry.build(read, monomers)
+    built = chemistry.assemble(read, monomers)
     units = [n for n in chemistry.nucleotides(built) if n.nucleotide]
-    e = chemistry.extinction(built)
     values: dict[str, Any] = {
         "bases": chemistry.bases(built),
         "length": len(units),
-        "molecular_formula": chemistry.formula(built.mol),
-        "molecular_weight": round(chemistry.average_weight(built.mol), 2),
-        "monoisotopic_mass": round(chemistry.monoisotopic_mass(built.mol), 4),
-        "extinction_note": e.note,
+        "strand_chemistry": chemistry.strand_chemistry(built),
         "modifications": chemistry.modifications(built),
         "positions": chemistry.positions(built),
     }
+    if built.mol is None:
+        # A degenerate strand is many molecules (ADR 0323): no one formula, weight or ε260.
+        at = chemistry.mixed(read)
+        where = f"base {at[0]}" if len(at) == 1 else f"bases {_and(str(n) for n in at)}"
+        values["extinction_note"] = (
+            f"Not computed: its {where} {'is a mixture' if len(at) == 1 else 'are mixtures'}, "
+            "so it's a mixture of molecules, with no one formula, weight or ε260."
+        )
+        return values, [monomers[k] for k in keys]
+    e = chemistry.extinction(built)
+    values.update(
+        {
+            "molecular_formula": chemistry.formula(built.molecule),
+            "molecular_weight": round(chemistry.average_weight(built.molecule), 2),
+            "monoisotopic_mass": round(chemistry.monoisotopic_mass(built.molecule), 4),
+            "extinction_note": e.note,
+        }
+    )
     if e.value is not None:
         values["extinction_260"] = e.value
-    sodium = chemistry.sodium_salt_weight(built.mol)
+    sodium = chemistry.sodium_salt_weight(built.molecule)
     if sodium is not None:
         values["molecular_weight_sodium"] = round(sodium, 2)
     return values, [monomers[k] for k in keys]
@@ -216,7 +230,10 @@ def register(run: Mapping[str, Any]) -> dict[str, Any]:
     except chemistry.HelmError as why:
         raise Refused(str(why)) from None
     v = oligo["values"]
-    print(f"{v['bases']}: {v['molecular_formula']}, {v['molecular_weight']} g/mol")
+    if "molecular_formula" in v:
+        print(f"{v['bases']}: {v['molecular_formula']}, {v['molecular_weight']} g/mol")
+    else:
+        print(f"{v['bases']}: a mixture of molecules, with no one formula")
     return {"creates": [*resolve.creates(), oligo]}
 
 
