@@ -15,44 +15,24 @@ class Migration(iki.Migration):
 
     operations = [
         iki.CreateModel(
-            name='Deliverable',
-            fields=[
-                ('entity', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to=iki.ENTITY)),
-                ('outcome', iki.TextField()),
-                ('material', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
-                ('report', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.FILE)),
-            ],
-            table='iki__requests_deliverable',
-            bases=(iki.ENTITY,),
-        ),
-        iki.CreateModel(
             name='Deliverable_History',
             fields=[
                 ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
                 ('entity_id', iki.UUIDField()),
                 ('revision', iki.PositiveIntegerField()),
+                ('request', iki.UUIDField(db_column='request_id', null=True)),
                 ('outcome', iki.TextField(null=True)),
                 ('report', iki.UUIDField(db_column='report_id', null=True)),
                 ('material', iki.UUIDField(db_column='material_id', null=True)),
+                ('notes', iki.TextField(null=True)),
+                ('review', iki.TextField(null=True)),
+                ('review_procedure', iki.TextField(null=True)),
+                ('review_flow', iki.TextField(null=True)),
             ],
             table='iki__requests_deliverable__history',
         ),
         iki.AppendOnly(
             model_name='Deliverable_History',
-        ),
-        iki.CreateModel(
-            name='PlainDeliverable_History',
-            fields=[
-                ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
-                ('entity_id', iki.UUIDField()),
-                ('revision', iki.PositiveIntegerField()),
-                ('request', iki.UUIDField(db_column='request_id', null=True)),
-                ('status', iki.TextField(null=True)),
-            ],
-            table='iki__requests_plaindeliverable__history',
-        ),
-        iki.AppendOnly(
-            model_name='PlainDeliverable_History',
         ),
         iki.CreateModel(
             name='Request',
@@ -66,49 +46,12 @@ class Migration(iki.Migration):
                 ('priority', iki.TextField(db_default='routine', null=True)),
                 ('scheduled_on', iki.DateField(null=True)),
                 ('service_notes', iki.TextField(null=True)),
+                ('review_procedure', iki.CharField(db_index=True, max_length=160, null=True)),
+                ('review_flow', iki.CharField(db_index=True, max_length=50, null=True)),
                 ('analyst', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.USER)),
             ],
             table='iki__requests_request',
             bases=(iki.ENTITY,),
-        ),
-        iki.CreateModel(
-            name='PlainRequest_History',
-            fields=[
-                ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
-                ('entity_id', iki.UUIDField()),
-                ('revision', iki.PositiveIntegerField()),
-            ],
-            table='iki__requests_plainrequest__history',
-        ),
-        iki.AppendOnly(
-            model_name='PlainRequest_History',
-        ),
-        iki.CreateModel(
-            name='QCDeliverable_History',
-            fields=[
-                ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
-                ('entity_id', iki.UUIDField()),
-                ('revision', iki.PositiveIntegerField()),
-                ('request', iki.UUIDField(db_column='request_id', null=True)),
-                ('notes', iki.TextField(null=True)),
-                ('review', iki.TextField(null=True)),
-            ],
-            table='iki__requests_qcdeliverable__history',
-        ),
-        iki.AppendOnly(
-            model_name='QCDeliverable_History',
-        ),
-        iki.CreateModel(
-            name='QCRequest_History',
-            fields=[
-                ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
-                ('entity_id', iki.UUIDField()),
-                ('revision', iki.PositiveIntegerField()),
-            ],
-            table='iki__requests_qcrequest__history',
-        ),
-        iki.AppendOnly(
-            model_name='QCRequest_History',
         ),
         iki.CreateModel(
             name='Request_History',
@@ -128,37 +71,13 @@ class Migration(iki.Migration):
                 ('scheduled_on', iki.DateField(null=True)),
                 ('analyst', iki.UUIDField(db_column='analyst_id', null=True)),
                 ('service_notes', iki.TextField(null=True)),
+                ('review_procedure', iki.TextField(null=True)),
+                ('review_flow', iki.TextField(null=True)),
             ],
             table='iki__requests_request__history',
         ),
         iki.AppendOnly(
             model_name='Request_History',
-        ),
-        iki.CreateModel(
-            name='ResearchDeliverable_History',
-            fields=[
-                ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
-                ('entity_id', iki.UUIDField()),
-                ('revision', iki.PositiveIntegerField()),
-                ('request', iki.UUIDField(db_column='request_id', null=True)),
-                ('review', iki.TextField(null=True)),
-            ],
-            table='iki__requests_researchdeliverable__history',
-        ),
-        iki.AppendOnly(
-            model_name='ResearchDeliverable_History',
-        ),
-        iki.CreateModel(
-            name='ResearchRequest_History',
-            fields=[
-                ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
-                ('entity_id', iki.UUIDField()),
-                ('revision', iki.PositiveIntegerField()),
-            ],
-            table='iki__requests_researchrequest__history',
-        ),
-        iki.AppendOnly(
-            model_name='ResearchRequest_History',
         ),
         iki.CreateModel(
             name='WorkItem_History',
@@ -178,83 +97,20 @@ class Migration(iki.Migration):
             model_name='WorkItem_History',
         ),
         iki.CreateModel(
-            name='PlainDeliverable',
+            name='Deliverable',
             fields=[
-                ('deliverable_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__requests.deliverable')),
-                ('status', iki.StateField(db_comment='A state field (ADR 0125): one of recorded, delivered.', db_default='recorded', locking=['delivered'], states=['recorded', 'delivered'])),
-            ],
-            table='iki__requests_plaindeliverable',
-            bases=('iki__requests.deliverable',),
-        ),
-        iki.CreateModel(
-            name='QCDeliverable',
-            fields=[
-                ('deliverable_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__requests.deliverable')),
+                ('entity', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to=iki.ENTITY)),
+                ('outcome', iki.TextField()),
                 ('notes', iki.TextField(null=True)),
-                ('review', iki.StateField(db_comment='A state field (ADR 0125): one of recorded, submitted, reviewed, released.', db_default='recorded', locking=['submitted', 'reviewed', 'released'], states=['recorded', 'submitted', 'reviewed', 'released'])),
+                ('review', iki.CharField(db_comment="A review state (ADR 0301): one of its pinned procedure flow's states.", max_length=50)),
+                ('review_procedure', iki.CharField(db_index=True, max_length=160, null=True)),
+                ('review_flow', iki.CharField(db_index=True, max_length=50, null=True)),
+                ('material', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
+                ('report', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.FILE)),
+                ('request', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__requests.request')),
             ],
-            table='iki__requests_qcdeliverable',
-            bases=('iki__requests.deliverable',),
-        ),
-        iki.CreateModel(
-            name='ResearchDeliverable',
-            fields=[
-                ('deliverable_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__requests.deliverable')),
-                ('review', iki.StateField(db_comment='A state field (ADR 0125): one of recorded, signed_off.', db_default='recorded', locking=['signed_off'], states=['recorded', 'signed_off'])),
-            ],
-            table='iki__requests_researchdeliverable',
-            bases=('iki__requests.deliverable',),
-        ),
-        iki.CreateModel(
-            name='PlainRequest',
-            fields=[
-                ('request_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__requests.request')),
-            ],
-            table='iki__requests_plainrequest',
-            bases=('iki__requests.request',),
-        ),
-        iki.CreateModel(
-            name='QCRequest',
-            fields=[
-                ('request_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__requests.request')),
-            ],
-            table='iki__requests_qcrequest',
-            bases=('iki__requests.request',),
-        ),
-        iki.CreateModel(
-            name='Request_materials',
-            fields=[
-                ('pk', iki.CompositePrimaryKey('entity', 'position')),
-                ('entity', iki.ForeignKey(db_column='entity_id', on_delete=iki.CASCADE, related_name='+', to='iki__requests.request')),
-                ('position', iki.PositiveIntegerField()),
-            ],
-            table='iki__requests_request__materials',
-        ),
-        iki.CreateModel(
-            name='Request_records',
-            fields=[
-                ('pk', iki.CompositePrimaryKey('entity', 'position')),
-                ('entity', iki.ForeignKey(db_column='entity_id', on_delete=iki.CASCADE, related_name='+', to='iki__requests.request')),
-                ('position', iki.PositiveIntegerField()),
-            ],
-            table='iki__requests_request__records',
-        ),
-        iki.CreateModel(
-            name='Request_tubes',
-            fields=[
-                ('pk', iki.CompositePrimaryKey('entity', 'position')),
-                ('entity', iki.ForeignKey(db_column='entity_id', on_delete=iki.CASCADE, related_name='+', to='iki__requests.request')),
-                ('position', iki.PositiveIntegerField()),
-            ],
-            table='iki__requests_request__tubes',
-        ),
-        iki.CreateModel(
-            name='ResearchRequest',
-            fields=[
-                ('request_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__requests.request')),
-            ],
-            table='iki__requests_researchrequest',
-            bases=('iki__requests.request',),
+            table='iki__requests_deliverable',
+            bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
             name='WorkItem',
@@ -264,44 +120,40 @@ class Migration(iki.Migration):
                 ('scheduled_on', iki.DateField(null=True)),
                 ('notes', iki.TextField(null=True)),
                 ('status', iki.StateField(db_comment='A state field (ADR 0125): one of queued, scheduled, running, done, cancelled.', db_default='queued', states=['queued', 'scheduled', 'running', 'done', 'cancelled'])),
-                ('request', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
+                ('request', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__requests.request')),
             ],
             table='iki__requests_workitem',
             bases=(iki.ENTITY,),
         ),
-        iki.AddConstraint(
-            model_name='deliverable',
-            constraint=iki.CheckConstraint(condition=iki.Q(('outcome__in', ['fulfilled', 'unsuccessful'])), name='iki__requests_deliverable__outcome__values'),
+        iki.CreateModel(
+            name='Request_materials',
+            fields=[
+                ('pk', iki.CompositePrimaryKey('entity', 'position')),
+                ('entity', iki.ForeignKey(db_column='entity_id', on_delete=iki.CASCADE, related_name='+', to='iki__requests.request')),
+                ('position', iki.PositiveIntegerField()),
+                ('item', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
+            ],
+            table='iki__requests_request__materials',
         ),
-        iki.AddField(
-            model_name='plaindeliverable',
-            name='request',
-            field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__requests.plainrequest'),
+        iki.CreateModel(
+            name='Request_records',
+            fields=[
+                ('pk', iki.CompositePrimaryKey('entity', 'position')),
+                ('entity', iki.ForeignKey(db_column='entity_id', on_delete=iki.CASCADE, related_name='+', to='iki__requests.request')),
+                ('position', iki.PositiveIntegerField()),
+                ('item', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
+            ],
+            table='iki__requests_request__records',
         ),
-        iki.AddField(
-            model_name='qcdeliverable',
-            name='request',
-            field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__requests.qcrequest'),
-        ),
-        iki.AddField(
-            model_name='request_materials',
-            name='item',
-            field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY),
-        ),
-        iki.AddField(
-            model_name='request_records',
-            name='item',
-            field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY),
-        ),
-        iki.AddField(
-            model_name='request_tubes',
-            name='item',
-            field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__inventory.tube'),
-        ),
-        iki.AddField(
-            model_name='researchdeliverable',
-            name='request',
-            field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__requests.researchrequest'),
+        iki.CreateModel(
+            name='Request_tubes',
+            fields=[
+                ('pk', iki.CompositePrimaryKey('entity', 'position')),
+                ('entity', iki.ForeignKey(db_column='entity_id', on_delete=iki.CASCADE, related_name='+', to='iki__requests.request')),
+                ('position', iki.PositiveIntegerField()),
+                ('item', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__inventory.tube')),
+            ],
+            table='iki__requests_request__tubes',
         ),
         iki.AddIndex(
             model_name='request',
@@ -310,6 +162,14 @@ class Migration(iki.Migration):
         iki.AddIndex(
             model_name='request',
             index=iki.GinIndex(iki.SearchVector(iki.Left('service_notes', 100000), config='simple'), name='service_no_fts_6abcdd0be33b2c7'),
+        ),
+        iki.AddIndex(
+            model_name='request',
+            index=iki.GinIndex(fields=['review_procedure'], name='review_pro_trgm_0c015392995b01', opclasses=['gin_trgm_ops']),
+        ),
+        iki.AddIndex(
+            model_name='request',
+            index=iki.GinIndex(fields=['review_flow'], name='review_flo_trgm_e1068dac679782', opclasses=['gin_trgm_ops']),
         ),
         iki.AddConstraint(
             model_name='request',
@@ -339,6 +199,58 @@ class Migration(iki.Migration):
             model_name='request',
             constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('service_notes'), 1), name='iki__requests_request__service_notes__not_empty'),
         ),
+        iki.AddConstraint(
+            model_name='request',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_procedure'), 1), name='iki__requests_request__review_procedure__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='request',
+            constraint=iki.CheckConstraint(condition=iki.Q(('review_procedure__regex', '[\\r\\n]'), negated=True), name='iki__requests_request__review_procedure__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='request',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_flow'), 1), name='iki__requests_request__review_flow__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='request',
+            constraint=iki.CheckConstraint(condition=iki.Q(('review_flow__regex', '[\\r\\n]'), negated=True), name='iki__requests_request__review_flow__one_line'),
+        ),
+        iki.AddIndex(
+            model_name='deliverable',
+            index=iki.GinIndex(iki.SearchVector(iki.Left('notes', 100000), config='simple'), name='notes_fts_1ccfe84fdc4e0f026dd8'),
+        ),
+        iki.AddIndex(
+            model_name='deliverable',
+            index=iki.GinIndex(fields=['review_procedure'], name='review_pro_trgm_1072b4c2df5d36', opclasses=['gin_trgm_ops']),
+        ),
+        iki.AddIndex(
+            model_name='deliverable',
+            index=iki.GinIndex(fields=['review_flow'], name='review_flo_trgm_a76dda4faa5d2a', opclasses=['gin_trgm_ops']),
+        ),
+        iki.AddConstraint(
+            model_name='deliverable',
+            constraint=iki.CheckConstraint(condition=iki.Q(('outcome__in', ['fulfilled', 'unsuccessful'])), name='iki__requests_deliverable__outcome__values'),
+        ),
+        iki.AddConstraint(
+            model_name='deliverable',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('notes'), 1), name='iki__requests_deliverable__notes__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='deliverable',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_procedure'), 1), name='iki__requests_deliverable__review_procedure__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='deliverable',
+            constraint=iki.CheckConstraint(condition=iki.Q(('review_procedure__regex', '[\\r\\n]'), negated=True), name='iki__requests_deliverable__review_procedure__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='deliverable',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_flow'), 1), name='iki__requests_deliverable__review_flow__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='deliverable',
+            constraint=iki.CheckConstraint(condition=iki.Q(('review_flow__regex', '[\\r\\n]'), negated=True), name='iki__requests_deliverable__review_flow__one_line'),
+        ),
         iki.AddIndex(
             model_name='workitem',
             index=iki.GinIndex(iki.SearchVector(iki.Left('notes', 100000), config='simple'), name='notes_fts_1e3c1b1f8d4eebd8200c'),
@@ -360,22 +272,6 @@ class Migration(iki.Migration):
             constraint=iki.CheckConstraint(condition=iki.Q(('status__in', ['queued', 'scheduled', 'running', 'done', 'cancelled'])), name='iki__requests_workitem__status__known'),
         ),
         iki.AddConstraint(
-            model_name='plaindeliverable',
-            constraint=iki.CheckConstraint(condition=iki.Q(('status__in', ['recorded', 'delivered'])), name='iki__requests_plaindeliverable__status__known'),
-        ),
-        iki.AddIndex(
-            model_name='qcdeliverable',
-            index=iki.GinIndex(iki.SearchVector(iki.Left('notes', 100000), config='simple'), name='notes_fts_df3d35fc1f7622198a56'),
-        ),
-        iki.AddConstraint(
-            model_name='qcdeliverable',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('notes'), 1), name='iki__requests_qcdeliverable__notes__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='qcdeliverable',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review__in', ['recorded', 'submitted', 'reviewed', 'released'])), name='iki__requests_qcdeliverable__review__known'),
-        ),
-        iki.AddConstraint(
             model_name='request_materials',
             constraint=iki.CheckConstraint(condition=iki.Q(('position__lt', 50)), name='iki__requests_request__materials__position__max_items'),
         ),
@@ -386,9 +282,5 @@ class Migration(iki.Migration):
         iki.AddConstraint(
             model_name='request_tubes',
             constraint=iki.CheckConstraint(condition=iki.Q(('position__lt', 96)), name='iki__requests_request__tubes__position__max_items'),
-        ),
-        iki.AddConstraint(
-            model_name='researchdeliverable',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review__in', ['recorded', 'signed_off'])), name='iki__requests_researchdeliverable__review__known'),
         ),
     ]

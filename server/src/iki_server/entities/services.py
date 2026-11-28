@@ -84,8 +84,16 @@ from iki_server.entities.values import (
 )
 from iki_server.org.models import Project, registry_of
 from iki_server.org.services import Refused
+from iki_server.reviews import pins
 from iki_server.setup import starter_flows
-from iki_spec.model import LIST_LABEL, EntityType, Field, names_people, stored_in_list_table
+from iki_spec.model import (
+    LIST_LABEL,
+    PINNED_FIELDS,
+    EntityType,
+    Field,
+    names_people,
+    stored_in_list_table,
+)
 
 __all__ = [
     "Invalid",
@@ -111,6 +119,10 @@ __all__ = [
 
 
 #: Why a state field isn't set with a record's other values.
+PINNED_BY_SERVER = (
+    "is set by Iki when the record is created, from the review procedure its project chose "
+    "(ADR 0302), and never changes."
+)
 STATE_SET_ALONE = (
     "is a state field: it's set on its own, by someone with one of its states' lab roles "
     "(ADR 0125). New records start in its initial state."
@@ -898,6 +910,8 @@ def prepare(
             errors[name] = ["is recorded by the amounts ledger when material is drawn into it."]
         elif f.cel is not None:
             errors[name] = [computing.REFUSED]
+        elif name in PINNED_FIELDS and pins.review_of(type_name) is not None:
+            errors[name] = [PINNED_BY_SERVER]
         elif f.computed and not by_run:
             errors[name] = ["is computed: only actions set it."]
         elif f.type == "state":
@@ -926,8 +940,11 @@ def prepare(
     if errors:
         raise Invalid(errors)
 
-    def checks(values: Mapping[str, Any]) -> Mapping[str, list[str]]:
-        """What its stock and its request need (ADR 0132), of its values once computed."""
+    def checks(values: dict[str, Any]) -> Mapping[str, list[str]]:
+        """What its stock and its request need (ADR 0132), of its values once computed;
+        then the procedure its project chose, stamped on them for the record's life (ADR
+        0302): after the request checks, so a result for a request not sent here says so
+        first, and before its rules, which read it."""
         from iki_server.amounts import stock
 
         errors = stock.check_item(type_name, project, values)
@@ -935,6 +952,8 @@ def prepare(
             errors = requests.check_work_item(project, type_name, values)
         if not errors and not defer_result_check:
             errors = requests.check_result(project, type_name, values)
+        if not errors:
+            values.update(pins.stamp(project, type_name, values))
         return errors
 
     if not check_rules:
@@ -1053,7 +1072,7 @@ def update(
             and locked.locked_by
             and locked.released_review_revision is None
         ):
-            returns = states.on_edit(states.state_fields(locked.type), states.values_of(locked))
+            returns = states.on_edit(states.state_fields_of(locked), states.values_of(locked))
         if not returns or set(locked.locked_by) != returns.keys():
             why = states.locked_why(locked)
             if why:

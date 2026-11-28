@@ -17,11 +17,11 @@ class Migration(iki.Migration):
         iki.CreateModel(
             name='SequencingDeliverable',
             fields=[
-                ('qcdeliverable_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__requests.qcdeliverable')),
+                ('deliverable_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__requests.deliverable')),
                 ('run_accession', iki.CharField(max_length=30, null=True)),
             ],
             table='acme__sequencing_service_sequencingdeliverable',
-            bases=('iki__requests.qcdeliverable',),
+            bases=('iki__requests.deliverable',),
         ),
         iki.CreateModel(
             name='SequencingDeliverable_History',
@@ -40,11 +40,11 @@ class Migration(iki.Migration):
         iki.CreateModel(
             name='SequencingRequest',
             fields=[
-                ('qcrequest_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__requests.qcrequest')),
+                ('request_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__requests.request')),
                 ('method', iki.TextField()),
             ],
             table='acme__sequencing_service_sequencingrequest',
-            bases=('iki__requests.qcrequest',),
+            bases=('iki__requests.request',),
         ),
         iki.CreateModel(
             name='SequencingRequest_History',

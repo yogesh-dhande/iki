@@ -1382,12 +1382,6 @@
       "AppliedStarterOut": {
         "properties": {
           "flow": {
-            "enum": [
-              "author_signed",
-              "research",
-              "regulated_qc",
-              "record_only"
-            ],
             "title": "Flow",
             "type": "string"
           },
@@ -17429,6 +17423,35 @@
         "title": "Page[PreviewRowOut]",
         "type": "object"
       },
+      "Page_ProcedureOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProcedureOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as cursor for the next page; null at the end.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[ProcedureOut]",
+        "type": "object"
+      },
       "Page_ProjectCalculationOut_": {
         "properties": {
           "items": {
@@ -20912,6 +20935,7 @@
             "precondition_required": "#/components/schemas/Plain428Problem",
             "preflight_needs_every_project": "#/components/schemas/Plain403Problem",
             "preflight_unavailable": "#/components/schemas/Plain409Problem",
+            "procedure_not_chosen": "#/components/schemas/ProcedureNotChosenProblem",
             "purged": "#/components/schemas/PurgedProblem",
             "rate_limited": "#/components/schemas/Plain429Problem",
             "refused": "#/components/schemas/RefusedProblem",
@@ -20992,6 +21016,9 @@
           },
           {
             "$ref": "#/components/schemas/Plain422Problem"
+          },
+          {
+            "$ref": "#/components/schemas/ProcedureNotChosenProblem"
           },
           {
             "$ref": "#/components/schemas/ChooseProjectProblem"
@@ -21153,6 +21180,7 @@
             "moves_plan_changed": "#/components/schemas/MovesPlanChangedProblem",
             "outside_api_not_approved": "#/components/schemas/OutsideApiNotApprovedProblem",
             "preflight_unavailable": "#/components/schemas/Plain409Problem",
+            "procedure_not_chosen": "#/components/schemas/ProcedureNotChosenProblem",
             "refused": "#/components/schemas/RefusedProblem",
             "scan_ambiguous": "#/components/schemas/ScanAmbiguousProblem",
             "scan_unavailable": "#/components/schemas/Plain409Problem",
@@ -21168,6 +21196,9 @@
           },
           {
             "$ref": "#/components/schemas/RefusedProblem"
+          },
+          {
+            "$ref": "#/components/schemas/ProcedureNotChosenProblem"
           },
           {
             "$ref": "#/components/schemas/ChooseProjectProblem"
@@ -21386,6 +21417,243 @@
         "required": [
           "detail"
         ],
+        "type": "object"
+      },
+      "ProcedureFlowOut": {
+        "properties": {
+          "final": {
+            "title": "Final",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "route": {
+            "description": "Its states in order: the first is where records start.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Route",
+            "type": "array"
+          },
+          "states": {
+            "description": "Every state its records can be in.",
+            "items": {
+              "type": "string"
+            },
+            "title": "States",
+            "type": "array"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "summary",
+          "route",
+          "states",
+          "final"
+        ],
+        "title": "ProcedureFlowOut",
+        "type": "object"
+      },
+      "ProcedureNotChosenProblem": {
+        "description": "`procedure_not_chosen` (409): No review procedure is chosen for the record's type in its project, or as the deployment's default: a project's Admin chooses one in its starters (ADR 0302).",
+        "properties": {
+          "code": {
+            "enum": [
+              "procedure_not_chosen"
+            ],
+            "type": "string"
+          },
+          "detail": {
+            "description": "What went wrong, for people.",
+            "type": "string"
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/ProblemError"
+            },
+            "type": "array"
+          },
+          "request_id": {
+            "description": "The request's ID, which helps an administrator find it.",
+            "type": "string"
+          },
+          "status": {
+            "description": "The HTTP status.",
+            "enum": [
+              409
+            ],
+            "type": "integer"
+          },
+          "title": {
+            "description": "The HTTP status's phrase.",
+            "type": "string"
+          },
+          "type": {
+            "description": "`about:blank`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code",
+          "detail"
+        ],
+        "type": "object"
+      },
+      "ProcedureOut": {
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "flows": {
+            "items": {
+              "$ref": "#/components/schemas/ProcedureFlowOut"
+            },
+            "title": "Flows",
+            "type": "array"
+          },
+          "id": {
+            "description": "`plugin.name@version`, such as `iki/core.result_review@1`.",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/ProcedureSlotOut"
+            },
+            "title": "Slots",
+            "type": "array"
+          },
+          "states": {
+            "items": {
+              "$ref": "#/components/schemas/ProcedureStateOut"
+            },
+            "title": "States",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "slots",
+          "states",
+          "flows"
+        ],
+        "title": "ProcedureOut",
+        "type": "object"
+      },
+      "ProcedureSlotOut": {
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "ProcedureSlotOut",
+        "type": "object"
+      },
+      "ProcedureStateOut": {
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "locks": {
+            "title": "Locks",
+            "type": "boolean"
+          },
+          "set_by": {
+            "description": "The slots whose holders set it.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Set By",
+            "type": "array"
+          },
+          "signed": {
+            "title": "Signed",
+            "type": "boolean"
+          },
+          "signer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who may sign it, or who may not, in words: from its `maker` and `independent_of`.",
+            "title": "Signer"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "set_by",
+          "locks",
+          "signed"
+        ],
+        "title": "ProcedureStateOut",
         "type": "object"
       },
       "ProjectCalculationCan": {
@@ -25994,6 +26262,288 @@
           "released_states"
         ],
         "title": "ResultTypeOut",
+        "type": "object"
+      },
+      "ReviewChoiceIn": {
+        "additionalProperties": false,
+        "properties": {
+          "binding": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Lab roles for some of its slots; the rest play their `iki/lab_roles` role.",
+            "title": "Binding"
+          },
+          "flow": {
+            "maxLength": 63,
+            "minLength": 1,
+            "title": "Flow",
+            "type": "string"
+          },
+          "procedure": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Procedure",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "description": "Why. Required for the deployment's default.",
+            "maxLength": 2000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "procedure",
+          "flow"
+        ],
+        "title": "ReviewChoiceIn",
+        "type": "object"
+      },
+      "ReviewChoiceOut": {
+        "properties": {
+          "binding": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Each slot, to the lab role that plays it.",
+            "title": "Binding",
+            "type": "object"
+          },
+          "chosen_at": {
+            "format": "date-time",
+            "title": "Chosen At",
+            "type": "string"
+          },
+          "chosen_by": {
+            "format": "uuid",
+            "title": "Chosen By",
+            "type": "string"
+          },
+          "entity_type": {
+            "title": "Entity Type",
+            "type": "string"
+          },
+          "flow": {
+            "title": "Flow",
+            "type": "string"
+          },
+          "procedure": {
+            "title": "Procedure",
+            "type": "string"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for the deployment's default.",
+            "title": "Project"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "starter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starter"
+          }
+        },
+        "required": [
+          "entity_type",
+          "project",
+          "procedure",
+          "flow",
+          "binding",
+          "chosen_by",
+          "chosen_at"
+        ],
+        "title": "ReviewChoiceOut",
+        "type": "object"
+      },
+      "ReviewChoicesOut": {
+        "properties": {
+          "default": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewChoiceOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deployment's default."
+          },
+          "effective": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewChoiceOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the project's next record is pinned to: its choice for the type or an ancestor, else the deployment's. Null: creating one is refused."
+          },
+          "entity_type": {
+            "title": "Entity Type",
+            "type": "string"
+          },
+          "fitting": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "description": "Each installed procedure that fits the type, with the flows that do.",
+            "title": "Fitting",
+            "type": "object"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewChoiceOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project's own choice, when a project is given."
+          }
+        },
+        "required": [
+          "entity_type",
+          "default",
+          "fitting"
+        ],
+        "title": "ReviewChoicesOut",
+        "type": "object"
+      },
+      "ReviewClearIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "title": "ReviewClearIn",
+        "type": "object"
+      },
+      "ReviewFlowOut": {
+        "properties": {
+          "chosen": {
+            "description": "The project's current choice for the type.",
+            "title": "Chosen",
+            "type": "boolean"
+          },
+          "default": {
+            "description": "The deployment's default for the type.",
+            "title": "Default",
+            "type": "boolean"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FlowFieldOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The review field as a record pinned to it has it: its states, who sets each, what they sign and who must be someone else, as the server enforces them. Null for a type that only opens work for others."
+          },
+          "flow": {
+            "description": "The procedure's flow, such as `regulated_qc`.",
+            "title": "Flow",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "pinned": {
+            "description": "The pin asked for with `procedure` and `flow`.",
+            "title": "Pinned",
+            "type": "boolean"
+          },
+          "procedure": {
+            "description": "The review procedure, as `plugin.name@version`.",
+            "title": "Procedure",
+            "type": "string"
+          },
+          "procedure_label": {
+            "title": "Procedure Label",
+            "type": "string"
+          },
+          "starter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The installed starter that offers it, if one does.",
+            "title": "Starter"
+          },
+          "suggested": {
+            "description": "Its starter's plugin suggests it.",
+            "title": "Suggested",
+            "type": "boolean"
+          },
+          "summary": {
+            "description": "What the flow asks of people, in a sentence or two.",
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "procedure",
+          "procedure_label",
+          "flow",
+          "label",
+          "summary",
+          "starter",
+          "suggested",
+          "chosen",
+          "default",
+          "pinned",
+          "field"
+        ],
+        "title": "ReviewFlowOut",
         "type": "object"
       },
       "ReviewedCountLine": {
@@ -34063,12 +34613,6 @@
         "additionalProperties": false,
         "properties": {
           "flow": {
-            "enum": [
-              "author_signed",
-              "research",
-              "regulated_qc",
-              "record_only"
-            ],
             "title": "Flow",
             "type": "string"
           },
@@ -34096,6 +34640,14 @@
             "title": "Role Assignments",
             "type": "object"
           },
+          "slots": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "For a plugin's starter: each slot to the qualified lab role that plays it in this project, where not the starter's (ADR 0304).",
+            "title": "Slots",
+            "type": "object"
+          },
           "version": {
             "description": "Installed starter version shown at setup.",
             "minLength": 1,
@@ -34111,6 +34663,140 @@
           "plan"
         ],
         "title": "StarterApplyIn",
+        "type": "object"
+      },
+      "StarterChoiceOut": {
+        "properties": {
+          "chosen_at": {
+            "format": "date-time",
+            "title": "Chosen At",
+            "type": "string"
+          },
+          "chosen_by": {
+            "title": "Chosen By",
+            "type": "string"
+          },
+          "flow": {
+            "title": "Flow",
+            "type": "string"
+          },
+          "procedure": {
+            "description": "The review procedure chosen, as `plugin.name@version`.",
+            "title": "Procedure",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "slots": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Each slot to the lab role that plays it.",
+            "title": "Slots",
+            "type": "object"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version of the starter that made it; null if it was chosen through `PUT /review-choices` or by another starter.",
+            "title": "Version"
+          }
+        },
+        "required": [
+          "procedure",
+          "flow",
+          "version",
+          "slots",
+          "chosen_by",
+          "chosen_at",
+          "reason"
+        ],
+        "title": "StarterChoiceOut",
+        "type": "object"
+      },
+      "StarterDefaultClearIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "StarterDefaultClearIn",
+        "type": "object"
+      },
+      "StarterDefaultIn": {
+        "additionalProperties": false,
+        "properties": {
+          "flow": {
+            "title": "Flow",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why: a deployment's default is a controlled procedure change.",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "slots": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Each slot to the qualified lab role that plays it, where not the starter's (ADR 0304).",
+            "title": "Slots",
+            "type": "object"
+          },
+          "version": {
+            "description": "Installed starter version shown at setup.",
+            "minLength": 1,
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "flow",
+          "reason"
+        ],
+        "title": "StarterDefaultIn",
+        "type": "object"
+      },
+      "StarterDefaultOut": {
+        "properties": {
+          "default": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StarterChoiceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "starter": {
+            "title": "Starter",
+            "type": "string"
+          }
+        },
+        "required": [
+          "starter",
+          "default"
+        ],
+        "title": "StarterDefaultOut",
         "type": "object"
       },
       "StarterFilters": {
@@ -34154,13 +34840,18 @@
       },
       "StarterFlowOut": {
         "properties": {
+          "apart": {
+            "description": "For a plugin's starter: the pairs of `steps` whose people must differ, as the procedure's `independent_of` says (ADR 0301). The people chosen must be able to sign every step with each pair apart.",
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Apart",
+            "type": "array"
+          },
           "id": {
-            "enum": [
-              "author_signed",
-              "research",
-              "regulated_qc",
-              "record_only"
-            ],
             "title": "Id",
             "type": "string"
           },
@@ -34204,6 +34895,14 @@
             "description": "The result type's states in this flow, where its one state field has a route per flow. Null: all of them.",
             "title": "States"
           },
+          "steps": {
+            "description": "For a plugin's starter: each state a record must be moved to, after the first, with the slots whose roles may set it.",
+            "items": {
+              "$ref": "#/components/schemas/StarterStepOut"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
           "summary": {
             "description": "What the flow asks of people, in a sentence or two.",
             "title": "Summary",
@@ -34216,7 +34915,9 @@
           "result_type",
           "required_roles",
           "independent_roles",
-          "summary"
+          "summary",
+          "steps",
+          "apart"
         ],
         "title": "StarterFlowOut",
         "type": "object"
@@ -34233,6 +34934,28 @@
               }
             ],
             "description": "Current choice in the requested project, if applied there."
+          },
+          "chosen": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StarterChoiceOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a plugin's starter: the project's current choice for its type, whether this starter, another or `PUT /review-choices` made it. `applied` is set when this starter did."
+          },
+          "default": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StarterChoiceOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a plugin's starter: the deployment's default for its type, whoever set it. It applies in every project that hasn't chosen."
           },
           "description": {
             "title": "Description",
@@ -34251,6 +34974,7 @@
             "type": "string"
           },
           "id": {
+            "description": "A plugin's starter, qualified (`iki/plate_assays.dose_response`), or one of the server's own recipes (`experiment-review`).",
             "title": "Id",
             "type": "string"
           },
@@ -34258,12 +34982,44 @@
             "title": "Label",
             "type": "string"
           },
+          "procedure": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The review procedure it applies, as `plugin.name@version` (ADR 0303).",
+            "title": "Procedure"
+          },
           "roles": {
             "items": {
               "$ref": "#/components/schemas/StarterRoleOut"
             },
             "title": "Roles",
             "type": "array"
+          },
+          "slots": {
+            "description": "For a plugin's starter: the parts its flows have. None for a recipe.",
+            "items": {
+              "$ref": "#/components/schemas/StarterSlotOut"
+            },
+            "title": "Slots",
+            "type": "array"
+          },
+          "suggested": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The flow its plugin suggests, shown chosen at first.",
+            "title": "Suggested"
           },
           "types": {
             "description": "Qualified types the starter uses.",
@@ -34283,11 +35039,16 @@
           "version",
           "label",
           "description",
+          "procedure",
+          "suggested",
           "governs",
           "flows",
           "roles",
           "types",
-          "applied"
+          "applied",
+          "slots",
+          "chosen",
+          "default"
         ],
         "title": "StarterOut",
         "type": "object"
@@ -34378,12 +35139,6 @@
         "additionalProperties": false,
         "properties": {
           "flow": {
-            "enum": [
-              "author_signed",
-              "research",
-              "regulated_qc",
-              "record_only"
-            ],
             "title": "Flow",
             "type": "string"
           },
@@ -34403,6 +35158,14 @@
             },
             "description": "Each qualified lab role and the project membership IDs receiving it.",
             "title": "Role Assignments",
+            "type": "object"
+          },
+          "slots": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "For a plugin's starter: each slot to the qualified lab role that plays it in this project, where not the starter's (ADR 0304).",
+            "title": "Slots",
             "type": "object"
           },
           "version": {
@@ -34429,12 +35192,6 @@
             "type": "boolean"
           },
           "flow": {
-            "enum": [
-              "author_signed",
-              "research",
-              "regulated_qc",
-              "record_only"
-            ],
             "title": "Flow",
             "type": "string"
           },
@@ -34460,6 +35217,19 @@
             "title": "Project",
             "type": "string"
           },
+          "replaces": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project's current choice for the type, which applying replaces, where another starter or the API made it.",
+            "title": "Replaces"
+          },
           "result_type": {
             "title": "Result Type",
             "type": "string"
@@ -34473,6 +35243,14 @@
               "type": "array"
             },
             "title": "Role Assignments",
+            "type": "object"
+          },
+          "slots": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "For a plugin's starter: each slot to the lab role that plays it.",
+            "title": "Slots",
             "type": "object"
           },
           "starter": {
@@ -34496,6 +35274,78 @@
           "plan"
         ],
         "title": "StarterSetupOut",
+        "type": "object"
+      },
+      "StarterSlotOut": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "description": "The procedure's slot, such as `reviewer` (ADR 0304).",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "minimum_project_role": {
+            "enum": [
+              "viewer",
+              "editor"
+            ],
+            "title": "Minimum Project Role",
+            "type": "string"
+          },
+          "role": {
+            "description": "The qualified lab role that plays it: in the project, as its current choice bound it, else as the starter does.",
+            "title": "Role",
+            "type": "string"
+          },
+          "starter_role": {
+            "description": "The role the starter binds it to.",
+            "title": "Starter Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "description",
+          "role",
+          "starter_role",
+          "minimum_project_role"
+        ],
+        "title": "StarterSlotOut",
+        "type": "object"
+      },
+      "StarterStepOut": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "slots": {
+            "description": "The slots whose roles may set it: any one of them.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Slots",
+            "type": "array"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "label",
+          "slots"
+        ],
+        "title": "StarterStepOut",
         "type": "object"
       },
       "StateCan": {
@@ -36063,7 +36913,7 @@
       "TypeFlowOut": {
         "properties": {
           "fields": {
-            "description": "The live state fields, including inherited ones.",
+            "description": "The live state fields, including inherited ones, but not a reviewed type's review field: that's each of `review.flows`.",
             "items": {
               "$ref": "#/components/schemas/FlowFieldOut"
             },
@@ -36074,6 +36924,17 @@
             "title": "Label",
             "type": "string"
           },
+          "review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TypeReviewOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a reviewed type (ADR 0306): the flows its records can follow."
+          },
           "type": {
             "description": "Qualified entity type name.",
             "title": "Type",
@@ -36083,7 +36944,8 @@
         "required": [
           "type",
           "label",
-          "fields"
+          "fields",
+          "review"
         ],
         "title": "TypeFlowOut",
         "type": "object"
@@ -36216,6 +37078,55 @@
           "required"
         ],
         "title": "TypeNotificationOut",
+        "type": "object"
+      },
+      "TypeReviewOut": {
+        "properties": {
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The state field its procedure drives; null for a type that only opens work for others.",
+            "title": "Field"
+          },
+          "flows": {
+            "description": "Each flow a record could be pinned to: offered by an installed starter, the project's choice, the deployment's default, or the pin asked for.",
+            "items": {
+              "$ref": "#/components/schemas/ReviewFlowOut"
+            },
+            "title": "Flows",
+            "type": "array"
+          },
+          "follows": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The reference whose record's procedure it follows, if it's pinned by one.",
+            "title": "Follows"
+          },
+          "on_send": {
+            "description": "Its procedure is chosen by the project it's sent to, such as a request's by the service, and pinned as it's sent, not when it's made (ADR 0305).",
+            "title": "On Send",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "field",
+          "follows",
+          "on_send",
+          "flows"
+        ],
+        "title": "TypeReviewOut",
         "type": "object"
       },
       "TypeStorageOut": {
@@ -51083,7 +51994,7 @@
     },
     "/api/v1/entity-types/{name}/flow": {
       "get": {
-        "description": "The declared flow, independent of any record or current assignment (ADR 0198).",
+        "description": "The declared flow, independent of any record or current assignment (ADR 0198). A\nreviewed type's review field is drawn once for each flow its records can follow\n(ADR 0306): with `project`, as that project binds its parts, and marking its choice;\nwith `procedure` and `flow`, such as a record's pin, that one too.",
         "operationId": "iki_server_api_entities_get_type_flow",
         "parameters": [
           {
@@ -51093,6 +52004,55 @@
             "schema": {
               "title": "Name",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
+            }
+          },
+          {
+            "in": "query",
+            "name": "procedure",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Procedure"
+            }
+          },
+          {
+            "in": "query",
+            "name": "flow",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Flow"
             }
           }
         ],
@@ -67091,6 +68051,441 @@
         ]
       }
     },
+    "/api/v1/review-choices/{name}": {
+      "get": {
+        "operationId": "iki_server_api_reviews_get_choices",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewChoicesOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "A type's review procedure choices",
+        "tags": [
+          "reviews"
+        ]
+      },
+      "put": {
+        "description": "Without ``project``: the deployment's default, for Org Admins, with a reason. With\nit: the project's choice, for its Admins. Records already made keep their procedure.",
+        "operationId": "iki_server_api_reviews_put_choice",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewChoiceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewChoicesOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Choose a type's review procedure",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
+    "/api/v1/review-choices/{name}/clear": {
+      "post": {
+        "operationId": "iki_server_api_reviews_clear_choice",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewClearIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewChoicesOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Clear a type's review procedure choice",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
+    "/api/v1/review-procedures": {
+      "get": {
+        "operationId": "iki_server_api_reviews_list_procedures",
+        "parameters": [
+          {
+            "description": "From the previous page's next_cursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From the previous page's next_cursor.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ProcedureOut_"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List installed review procedures",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
     "/api/v1/run-approvals/{approval_id}": {
       "get": {
         "description": "A request an app made, acting for someone, for runs that need their approval.",
@@ -71569,17 +72964,17 @@
         ]
       }
     },
-    "/api/v1/starters/{starter}/apply": {
+    "/api/v1/starters/{name}/apply": {
       "post": {
-        "description": "Apply the reviewed flow and role grants to the project.\nIf what applying does changed since the preview, as when another Admin removed a grant or\napplied it first, nothing changes and it answers 409 `starter_plan_changed` with `plan`,\nwhat applying would do now, for review (ADR 0207). Reapplying a setup that's in place\nchanges nothing. Changing the flow applies to records opened from now on, such as\nnew fits or release cases. Existing ones keep their flow.",
+        "description": "Apply the reviewed flow and role grants to the project.\nIf what applying does changed since the preview, as when another Admin removed a grant or\napplied it first, nothing changes and it answers 409 `starter_plan_changed` with `plan`,\nwhat applying would do now, for review (ADR 0207). Reapplying a setup that's in place\nchanges nothing. A plugin's starter is the project's choice for its type: new records\nare pinned to it, and records already made keep their procedure (ADR 0302).",
         "operationId": "iki_server_api_starters_apply_starter",
         "parameters": [
           {
             "in": "path",
-            "name": "starter",
+            "name": "name",
             "required": true,
             "schema": {
-              "title": "Starter",
+              "title": "Name",
               "type": "string"
             }
           }
@@ -71673,17 +73068,225 @@
         ]
       }
     },
-    "/api/v1/starters/{starter}/preview": {
+    "/api/v1/starters/{name}/default": {
       "post": {
-        "description": "Preview the version, review flow and role grants for the project.",
+        "description": "For Org Admins: every project that hasn't chosen pins new records of the starter's\ntype to this flow, its slots played by these roles (ADR 0302). Needs a reason, kept\nwith the change in the audit log. Projects that chose keep their choice, and records\nalready made keep their procedure.",
+        "operationId": "iki_server_api_starters_set_default",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StarterDefaultIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StarterDefaultOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Set a starter as the deployment's default",
+        "tags": [
+          "starters"
+        ]
+      }
+    },
+    "/api/v1/starters/{name}/default/clear": {
+      "post": {
+        "description": "For Org Admins, with a reason. Projects that haven't chosen can't create the type's\nrecords until they do (409 `procedure_not_chosen`).",
+        "operationId": "iki_server_api_starters_clear_default",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StarterDefaultClearIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StarterDefaultOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Clear the deployment's default a starter set",
+        "tags": [
+          "starters"
+        ]
+      }
+    },
+    "/api/v1/starters/{name}/preview": {
+      "post": {
+        "description": "Preview the review flow, who plays each of its parts and the role grants for the\nproject, and which current choice for its type it replaces.",
         "operationId": "iki_server_api_starters_preview_starter",
         "parameters": [
           {
             "in": "path",
-            "name": "starter",
+            "name": "name",
             "required": true,
             "schema": {
-              "title": "Starter",
+              "title": "Name",
               "type": "string"
             }
           }

@@ -17,11 +17,11 @@ class Migration(iki.Migration):
         iki.CreateModel(
             name='SequencingRequest',
             fields=[
-                ('plainrequest_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__requests.plainrequest')),
+                ('request_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__requests.request')),
                 ('project_rank', iki.BigIntegerField(null=True)),
             ],
             table='acme__request_priority_sequencingrequest',
-            bases=('iki__requests.plainrequest',),
+            bases=('iki__requests.request',),
         ),
         iki.CreateModel(
             name='SequencingRequest_History',

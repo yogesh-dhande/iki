@@ -2049,7 +2049,10 @@ export interface paths {
         };
         /**
          * A type's state fields and possible transitions
-         * @description The declared flow, independent of any record or current assignment (ADR 0198).
+         * @description The declared flow, independent of any record or current assignment (ADR 0198). A
+         *     reviewed type's review field is drawn once for each flow its records can follow
+         *     (ADR 0306): with `project`, as that project binds its parts, and marking its choice;
+         *     with `procedure` and `flow`, such as a record's pin, that one too.
          */
         get: operations["iki_server_api_entities_get_type_flow"];
         put?: never;
@@ -4414,6 +4417,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/review-choices/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A type's review procedure choices */
+        get: operations["iki_server_api_reviews_get_choices"];
+        /**
+         * Choose a type's review procedure
+         * @description Without ``project``: the deployment's default, for Org Admins, with a reason. With
+         *     it: the project's choice, for its Admins. Records already made keep their procedure.
+         */
+        put: operations["iki_server_api_reviews_put_choice"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/review-choices/{name}/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Clear a type's review procedure choice */
+        post: operations["iki_server_api_reviews_clear_choice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/review-procedures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List installed review procedures */
+        get: operations["iki_server_api_reviews_list_procedures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/run-approvals/{approval_id}": {
         parameters: {
             query?: never;
@@ -5112,7 +5171,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/starters/{starter}/apply": {
+    "/api/v1/starters/{name}/apply": {
         parameters: {
             query?: never;
             header?: never;
@@ -5127,8 +5186,8 @@ export interface paths {
          *     If what applying does changed since the preview, as when another Admin removed a grant or
          *     applied it first, nothing changes and it answers 409 `starter_plan_changed` with `plan`,
          *     what applying would do now, for review (ADR 0207). Reapplying a setup that's in place
-         *     changes nothing. Changing the flow applies to records opened from now on, such as
-         *     new fits or release cases. Existing ones keep their flow.
+         *     changes nothing. A plugin's starter is the project's choice for its type: new records
+         *     are pinned to it, and records already made keep their procedure (ADR 0302).
          */
         post: operations["iki_server_api_starters_apply_starter"];
         delete?: never;
@@ -5137,7 +5196,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/starters/{starter}/preview": {
+    "/api/v1/starters/{name}/default": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set a starter as the deployment's default
+         * @description For Org Admins: every project that hasn't chosen pins new records of the starter's
+         *     type to this flow, its slots played by these roles (ADR 0302). Needs a reason, kept
+         *     with the change in the audit log. Projects that chose keep their choice, and records
+         *     already made keep their procedure.
+         */
+        post: operations["iki_server_api_starters_set_default"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/starters/{name}/default/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Clear the deployment's default a starter set
+         * @description For Org Admins, with a reason. Projects that haven't chosen can't create the type's
+         *     records until they do (409 `procedure_not_chosen`).
+         */
+        post: operations["iki_server_api_starters_clear_default"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/starters/{name}/preview": {
         parameters: {
             query?: never;
             header?: never;
@@ -5148,7 +5251,8 @@ export interface paths {
         put?: never;
         /**
          * Preview a starter choice
-         * @description Preview the version, review flow and role grants for the project.
+         * @description Preview the review flow, who plays each of its parts and the role grants for the
+         *     project, and which current choice for its type it replaces.
          */
         post: operations["iki_server_api_starters_preview_starter"];
         delete?: never;
@@ -6800,11 +6904,8 @@ export interface components {
         };
         /** AppliedStarterOut */
         AppliedStarterOut: {
-            /**
-             * Flow
-             * @enum {string}
-             */
-            flow: "author_signed" | "research" | "regulated_qc" | "record_only";
+            /** Flow */
+            flow: string;
             /** Version */
             version: string;
         };
@@ -14193,6 +14294,16 @@ export interface components {
              */
             next_cursor: string | null;
         };
+        /** Page[ProcedureOut] */
+        Page_ProcedureOut_: {
+            /** Items */
+            items: components["schemas"]["ProcedureOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
         /** Page[ProjectCalculationOut] */
         Page_ProjectCalculationOut_: {
             /** Items */
@@ -15577,7 +15688,7 @@ export interface components {
             outcome?: ("create" | "register" | "add" | "reuse" | "same" | "problem")[] | null;
         };
         /** @description An RFC 9457 problem: how every error is described (ADR 0027). `code` is stable, for programs, and says which members it carries (ADR 0290); `detail` is for people. */
-        Problem: components["schemas"]["Plain400Problem"] | components["schemas"]["Plain401Problem"] | components["schemas"]["Plain403Problem"] | components["schemas"]["Plain404Problem"] | components["schemas"]["Plain405Problem"] | components["schemas"]["Plain406Problem"] | components["schemas"]["Plain413Problem"] | components["schemas"]["Plain415Problem"] | components["schemas"]["ValidationFailedProblem"] | components["schemas"]["Plain429Problem"] | components["schemas"]["Plain500Problem"] | components["schemas"]["Plain503Problem"] | components["schemas"]["Plain428Problem"] | components["schemas"]["StaleProblem"] | components["schemas"]["Plain409Problem"] | components["schemas"]["RefusedProblem"] | components["schemas"]["Plain422Problem"] | components["schemas"]["ChooseProjectProblem"] | components["schemas"]["PurgedProblem"] | components["schemas"]["HoldReasonRequiredProblem"] | components["schemas"]["ClearReasonRequiredProblem"] | components["schemas"]["GuardRefusedProblem"] | components["schemas"]["SheetProblemsProblem"] | components["schemas"]["InputsOutsideProjectProblem"] | components["schemas"]["OutsideApiNotApprovedProblem"] | components["schemas"]["ConsentRequiredProblem"] | components["schemas"]["Plain410Problem"] | components["schemas"]["ScanAmbiguousProblem"] | components["schemas"]["MovesPlanChangedProblem"] | components["schemas"]["CountUnregisteredChoiceProblem"] | components["schemas"]["StarterPlanChangedProblem"];
+        Problem: components["schemas"]["Plain400Problem"] | components["schemas"]["Plain401Problem"] | components["schemas"]["Plain403Problem"] | components["schemas"]["Plain404Problem"] | components["schemas"]["Plain405Problem"] | components["schemas"]["Plain406Problem"] | components["schemas"]["Plain413Problem"] | components["schemas"]["Plain415Problem"] | components["schemas"]["ValidationFailedProblem"] | components["schemas"]["Plain429Problem"] | components["schemas"]["Plain500Problem"] | components["schemas"]["Plain503Problem"] | components["schemas"]["Plain428Problem"] | components["schemas"]["StaleProblem"] | components["schemas"]["Plain409Problem"] | components["schemas"]["RefusedProblem"] | components["schemas"]["Plain422Problem"] | components["schemas"]["ProcedureNotChosenProblem"] | components["schemas"]["ChooseProjectProblem"] | components["schemas"]["PurgedProblem"] | components["schemas"]["HoldReasonRequiredProblem"] | components["schemas"]["ClearReasonRequiredProblem"] | components["schemas"]["GuardRefusedProblem"] | components["schemas"]["SheetProblemsProblem"] | components["schemas"]["InputsOutsideProjectProblem"] | components["schemas"]["OutsideApiNotApprovedProblem"] | components["schemas"]["ConsentRequiredProblem"] | components["schemas"]["Plain410Problem"] | components["schemas"]["ScanAmbiguousProblem"] | components["schemas"]["MovesPlanChangedProblem"] | components["schemas"]["CountUnregisteredChoiceProblem"] | components["schemas"]["StarterPlanChangedProblem"];
         /** @description A 400 problem: one of these codes. */
         Problem400: components["schemas"]["Plain400Problem"];
         /** @description A 401 problem: one of these codes. */
@@ -15591,7 +15702,7 @@ export interface components {
         /** @description A 406 problem: one of these codes. */
         Problem406: components["schemas"]["Plain406Problem"];
         /** @description A 409 problem: one of these codes. */
-        Problem409: components["schemas"]["Plain409Problem"] | components["schemas"]["RefusedProblem"] | components["schemas"]["ChooseProjectProblem"] | components["schemas"]["GuardRefusedProblem"] | components["schemas"]["InputsOutsideProjectProblem"] | components["schemas"]["OutsideApiNotApprovedProblem"] | components["schemas"]["ConsentRequiredProblem"] | components["schemas"]["ScanAmbiguousProblem"] | components["schemas"]["MovesPlanChangedProblem"] | components["schemas"]["CountUnregisteredChoiceProblem"] | components["schemas"]["StarterPlanChangedProblem"];
+        Problem409: components["schemas"]["Plain409Problem"] | components["schemas"]["RefusedProblem"] | components["schemas"]["ProcedureNotChosenProblem"] | components["schemas"]["ChooseProjectProblem"] | components["schemas"]["GuardRefusedProblem"] | components["schemas"]["InputsOutsideProjectProblem"] | components["schemas"]["OutsideApiNotApprovedProblem"] | components["schemas"]["ConsentRequiredProblem"] | components["schemas"]["ScanAmbiguousProblem"] | components["schemas"]["MovesPlanChangedProblem"] | components["schemas"]["CountUnregisteredChoiceProblem"] | components["schemas"]["StarterPlanChangedProblem"];
         /** @description A 410 problem: one of these codes. */
         Problem410: components["schemas"]["PurgedProblem"] | components["schemas"]["Plain410Problem"];
         /** @description A 412 problem: one of these codes. */
@@ -15624,6 +15735,99 @@ export interface components {
             pointer?: string;
             /** @description The plugin's rule it breaks, if it's a rule's (ADR 0127). */
             rule?: string;
+        };
+        /** ProcedureFlowOut */
+        ProcedureFlowOut: {
+            /** Final */
+            final: string;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /**
+             * Route
+             * @description Its states in order: the first is where records start.
+             */
+            route: string[];
+            /**
+             * States
+             * @description Every state its records can be in.
+             */
+            states: string[];
+            /** Summary */
+            summary: string;
+        };
+        /** @description `procedure_not_chosen` (409): No review procedure is chosen for the record's type in its project, or as the deployment's default: a project's Admin chooses one in its starters (ADR 0302). */
+        ProcedureNotChosenProblem: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "procedure_not_chosen";
+            /** @description What went wrong, for people. */
+            detail: string;
+            errors?: components["schemas"]["ProblemError"][];
+            /** @description The request's ID, which helps an administrator find it. */
+            request_id?: string;
+            /**
+             * @description The HTTP status.
+             * @enum {integer}
+             */
+            status: 409;
+            /** @description The HTTP status's phrase. */
+            title: string;
+            /** @description `about:blank`. */
+            type: string;
+        };
+        /** ProcedureOut */
+        ProcedureOut: {
+            /** Description */
+            description?: string | null;
+            /** Flows */
+            flows: components["schemas"]["ProcedureFlowOut"][];
+            /**
+             * Id
+             * @description `plugin.name@version`, such as `iki/core.result_review@1`.
+             */
+            id: string;
+            /** Label */
+            label: string;
+            /** Slots */
+            slots: components["schemas"]["ProcedureSlotOut"][];
+            /** States */
+            states: components["schemas"]["ProcedureStateOut"][];
+        };
+        /** ProcedureSlotOut */
+        ProcedureSlotOut: {
+            /** Description */
+            description?: string | null;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+        };
+        /** ProcedureStateOut */
+        ProcedureStateOut: {
+            /** Description */
+            description?: string | null;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Locks */
+            locks: boolean;
+            /**
+             * Set By
+             * @description The slots whose holders set it.
+             */
+            set_by: string[];
+            /** Signed */
+            signed: boolean;
+            /**
+             * Signer
+             * @description Who may sign it, or who may not, in words: from its `maker` and `independent_of`.
+             */
+            signer?: string | null;
         };
         /** ProjectCalculationCan */
         ProjectCalculationCan: {
@@ -17689,6 +17893,136 @@ export interface components {
              * @description The states that send it back to the asking project, where it stays.
              */
             released_states: string[];
+        };
+        /** ReviewChoiceIn */
+        ReviewChoiceIn: {
+            /**
+             * Binding
+             * @description Lab roles for some of its slots; the rest play their `iki/lab_roles` role.
+             */
+            binding?: {
+                [key: string]: string;
+            } | null;
+            /** Flow */
+            flow: string;
+            /** Procedure */
+            procedure: string;
+            /**
+             * Reason
+             * @description Why. Required for the deployment's default.
+             * @default
+             */
+            reason: string;
+        };
+        /** ReviewChoiceOut */
+        ReviewChoiceOut: {
+            /**
+             * Binding
+             * @description Each slot, to the lab role that plays it.
+             */
+            binding: {
+                [key: string]: string;
+            };
+            /**
+             * Chosen At
+             * Format: date-time
+             */
+            chosen_at: string;
+            /**
+             * Chosen By
+             * Format: uuid
+             */
+            chosen_by: string;
+            /** Entity Type */
+            entity_type: string;
+            /** Flow */
+            flow: string;
+            /** Procedure */
+            procedure: string;
+            /**
+             * Project
+             * @description Null for the deployment's default.
+             */
+            project: string | null;
+            /** Reason */
+            reason?: string | null;
+            /** Starter */
+            starter?: string | null;
+        };
+        /** ReviewChoicesOut */
+        ReviewChoicesOut: {
+            /** @description The deployment's default. */
+            default: components["schemas"]["ReviewChoiceOut"] | null;
+            /** @description What the project's next record is pinned to: its choice for the type or an ancestor, else the deployment's. Null: creating one is refused. */
+            effective?: components["schemas"]["ReviewChoiceOut"] | null;
+            /** Entity Type */
+            entity_type: string;
+            /**
+             * Fitting
+             * @description Each installed procedure that fits the type, with the flows that do.
+             */
+            fitting: {
+                [key: string]: string[];
+            };
+            /** @description The project's own choice, when a project is given. */
+            project?: components["schemas"]["ReviewChoiceOut"] | null;
+        };
+        /** ReviewClearIn */
+        ReviewClearIn: {
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
+        /** ReviewFlowOut */
+        ReviewFlowOut: {
+            /**
+             * Chosen
+             * @description The project's current choice for the type.
+             */
+            chosen: boolean;
+            /**
+             * Default
+             * @description The deployment's default for the type.
+             */
+            default: boolean;
+            /** @description The review field as a record pinned to it has it: its states, who sets each, what they sign and who must be someone else, as the server enforces them. Null for a type that only opens work for others. */
+            field: components["schemas"]["FlowFieldOut"] | null;
+            /**
+             * Flow
+             * @description The procedure's flow, such as `regulated_qc`.
+             */
+            flow: string;
+            /** Label */
+            label: string;
+            /**
+             * Pinned
+             * @description The pin asked for with `procedure` and `flow`.
+             */
+            pinned: boolean;
+            /**
+             * Procedure
+             * @description The review procedure, as `plugin.name@version`.
+             */
+            procedure: string;
+            /** Procedure Label */
+            procedure_label: string;
+            /**
+             * Starter
+             * @description The installed starter that offers it, if one does.
+             */
+            starter: string | null;
+            /**
+             * Suggested
+             * @description Its starter's plugin suggests it.
+             */
+            suggested: boolean;
+            /**
+             * Summary
+             * @description What the flow asks of people, in a sentence or two.
+             */
+            summary: string;
         };
         /** ReviewedCountLine */
         ReviewedCountLine: {
@@ -21257,11 +21591,8 @@ export interface components {
         };
         /** StarterApplyIn */
         StarterApplyIn: {
-            /**
-             * Flow
-             * @enum {string}
-             */
-            flow: "author_signed" | "research" | "regulated_qc" | "record_only";
+            /** Flow */
+            flow: string;
             /**
              * Plan
              * @description The `plan` its preview returned: what you reviewed. If what applying does has changed since, nothing is applied (409 `starter_plan_changed`, with the `plan` it would apply now).
@@ -21281,10 +21612,81 @@ export interface components {
                 [key: string]: string[];
             };
             /**
+             * Slots
+             * @description For a plugin's starter: each slot to the qualified lab role that plays it in this project, where not the starter's (ADR 0304).
+             */
+            slots?: {
+                [key: string]: string;
+            };
+            /**
              * Version
              * @description Installed starter version shown at setup.
              */
             version: string;
+        };
+        /** StarterChoiceOut */
+        StarterChoiceOut: {
+            /**
+             * Chosen At
+             * Format: date-time
+             */
+            chosen_at: string;
+            /** Chosen By */
+            chosen_by: string;
+            /** Flow */
+            flow: string;
+            /**
+             * Procedure
+             * @description The review procedure chosen, as `plugin.name@version`.
+             */
+            procedure: string;
+            /** Reason */
+            reason: string;
+            /**
+             * Slots
+             * @description Each slot to the lab role that plays it.
+             */
+            slots: {
+                [key: string]: string;
+            };
+            /**
+             * Version
+             * @description The version of the starter that made it; null if it was chosen through `PUT /review-choices` or by another starter.
+             */
+            version: string | null;
+        };
+        /** StarterDefaultClearIn */
+        StarterDefaultClearIn: {
+            /** Reason */
+            reason: string;
+        };
+        /** StarterDefaultIn */
+        StarterDefaultIn: {
+            /** Flow */
+            flow: string;
+            /**
+             * Reason
+             * @description Why: a deployment's default is a controlled procedure change.
+             */
+            reason: string;
+            /**
+             * Slots
+             * @description Each slot to the qualified lab role that plays it, where not the starter's (ADR 0304).
+             */
+            slots?: {
+                [key: string]: string;
+            };
+            /**
+             * Version
+             * @description Installed starter version shown at setup.
+             */
+            version: string;
+        };
+        /** StarterDefaultOut */
+        StarterDefaultOut: {
+            default: components["schemas"]["StarterChoiceOut"] | null;
+            /** Starter */
+            starter: string;
         };
         /** StarterFilters */
         StarterFilters: {
@@ -21308,10 +21710,12 @@ export interface components {
         /** StarterFlowOut */
         StarterFlowOut: {
             /**
-             * Id
-             * @enum {string}
+             * Apart
+             * @description For a plugin's starter: the pairs of `steps` whose people must differ, as the procedure's `independent_of` says (ADR 0301). The people chosen must be able to sign every step with each pair apart.
              */
-            id: "author_signed" | "research" | "regulated_qc" | "record_only";
+            apart: string[][];
+            /** Id */
+            id: string;
             /**
              * Independent Roles
              * @description Required roles whose signatures must come from different people: each group of them needs at least as many people as it has roles.
@@ -21335,6 +21739,11 @@ export interface components {
              */
             states?: string[] | null;
             /**
+             * Steps
+             * @description For a plugin's starter: each state a record must be moved to, after the first, with the slots whose roles may set it.
+             */
+            steps: components["schemas"]["StarterStepOut"][];
+            /**
              * Summary
              * @description What the flow asks of people, in a sentence or two.
              */
@@ -21344,6 +21753,10 @@ export interface components {
         StarterOut: {
             /** @description Current choice in the requested project, if applied there. */
             applied: components["schemas"]["AppliedStarterOut"] | null;
+            /** @description For a plugin's starter: the project's current choice for its type, whether this starter, another or `PUT /review-choices` made it. `applied` is set when this starter did. */
+            chosen: components["schemas"]["StarterChoiceOut"] | null;
+            /** @description For a plugin's starter: the deployment's default for its type, whoever set it. It applies in every project that hasn't chosen. */
+            default: components["schemas"]["StarterChoiceOut"] | null;
             /** Description */
             description: string;
             /** Flows */
@@ -21353,12 +21766,30 @@ export interface components {
              * @description The records the project's choice applies to from now on, such as `release cases`. Those already opened keep the flow they were opened with.
              */
             governs: string;
-            /** Id */
+            /**
+             * Id
+             * @description A plugin's starter, qualified (`iki/plate_assays.dose_response`), or one of the server's own recipes (`experiment-review`).
+             */
             id: string;
             /** Label */
             label: string;
+            /**
+             * Procedure
+             * @description The review procedure it applies, as `plugin.name@version` (ADR 0303).
+             */
+            procedure: string | null;
             /** Roles */
             roles: components["schemas"]["StarterRoleOut"][];
+            /**
+             * Slots
+             * @description For a plugin's starter: the parts its flows have. None for a recipe.
+             */
+            slots: components["schemas"]["StarterSlotOut"][];
+            /**
+             * Suggested
+             * @description The flow its plugin suggests, shown chosen at first.
+             */
+            suggested: string | null;
             /**
              * Types
              * @description Qualified types the starter uses.
@@ -21409,11 +21840,8 @@ export interface components {
         };
         /** StarterSetupIn */
         StarterSetupIn: {
-            /**
-             * Flow
-             * @enum {string}
-             */
-            flow: "author_signed" | "research" | "regulated_qc" | "record_only";
+            /** Flow */
+            flow: string;
             /**
              * Project
              * Format: uuid
@@ -21428,6 +21856,13 @@ export interface components {
                 [key: string]: string[];
             };
             /**
+             * Slots
+             * @description For a plugin's starter: each slot to the qualified lab role that plays it in this project, where not the starter's (ADR 0304).
+             */
+            slots?: {
+                [key: string]: string;
+            };
+            /**
              * Version
              * @description Installed starter version shown at setup.
              */
@@ -21440,11 +21875,8 @@ export interface components {
              * @description Whether applying this choice would change anything (preview), or did (apply).
              */
             changed: boolean;
-            /**
-             * Flow
-             * @enum {string}
-             */
-            flow: "author_signed" | "research" | "regulated_qc" | "record_only";
+            /** Flow */
+            flow: string;
             /**
              * Grants To Add
              * @description Lab role grants missing when the setup was checked, by membership ID.
@@ -21462,16 +21894,69 @@ export interface components {
              * Format: uuid
              */
             project: string;
+            /**
+             * Replaces
+             * @description The project's current choice for the type, which applying replaces, where another starter or the API made it.
+             */
+            replaces?: {
+                [key: string]: unknown;
+            } | null;
             /** Result Type */
             result_type: string;
             /** Role Assignments */
             role_assignments: {
                 [key: string]: string[];
             };
+            /**
+             * Slots
+             * @description For a plugin's starter: each slot to the lab role that plays it.
+             */
+            slots?: {
+                [key: string]: string;
+            };
             /** Starter */
             starter: string;
             /** Version */
             version: string;
+        };
+        /** StarterSlotOut */
+        StarterSlotOut: {
+            /** Description */
+            description: string;
+            /**
+             * Id
+             * @description The procedure's slot, such as `reviewer` (ADR 0304).
+             */
+            id: string;
+            /** Label */
+            label: string;
+            /**
+             * Minimum Project Role
+             * @enum {string}
+             */
+            minimum_project_role: "viewer" | "editor";
+            /**
+             * Role
+             * @description The qualified lab role that plays it: in the project, as its current choice bound it, else as the starter does.
+             */
+            role: string;
+            /**
+             * Starter Role
+             * @description The role the starter binds it to.
+             */
+            starter_role: string;
+        };
+        /** StarterStepOut */
+        StarterStepOut: {
+            /** Label */
+            label: string;
+            /**
+             * Slots
+             * @description The slots whose roles may set it: any one of them.
+             */
+            slots: string[];
+            /** State */
+            state: string;
         };
         /**
          * StateCan
@@ -22235,11 +22720,13 @@ export interface components {
         TypeFlowOut: {
             /**
              * Fields
-             * @description The live state fields, including inherited ones.
+             * @description The live state fields, including inherited ones, but not a reviewed type's review field: that's each of `review.flows`.
              */
             fields: components["schemas"]["FlowFieldOut"][];
             /** Label */
             label: string;
+            /** @description For a reviewed type (ADR 0306): the flows its records can follow. */
+            review: components["schemas"]["TypeReviewOut"] | null;
             /**
              * Type
              * @description Qualified entity type name.
@@ -22317,6 +22804,29 @@ export interface components {
              * @description When it's sent, in words.
              */
             when: string;
+        };
+        /** TypeReviewOut */
+        TypeReviewOut: {
+            /**
+             * Field
+             * @description The state field its procedure drives; null for a type that only opens work for others.
+             */
+            field: string | null;
+            /**
+             * Flows
+             * @description Each flow a record could be pinned to: offered by an installed starter, the project's choice, the deployment's default, or the pin asked for.
+             */
+            flows: components["schemas"]["ReviewFlowOut"][];
+            /**
+             * Follows
+             * @description The reference whose record's procedure it follows, if it's pinned by one.
+             */
+            follows: string | null;
+            /**
+             * On Send
+             * @description Its procedure is chosen by the project it's sent to, such as a request's by the service, and pinned as it's sent, not when it's made (ADR 0305).
+             */
+            on_send: boolean;
         };
         /**
          * TypeStorageOut
@@ -30578,7 +31088,11 @@ export interface operations {
     };
     iki_server_api_entities_get_type_flow: {
         parameters: {
-            query?: never;
+            query?: {
+                project?: string | null;
+                procedure?: string | null;
+                flow?: string | null;
+            };
             header?: never;
             path: {
                 name: string;
@@ -39694,6 +40208,268 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    iki_server_api_reviews_get_choices: {
+        parameters: {
+            query?: {
+                project?: string | null;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewChoicesOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_reviews_put_choice: {
+        parameters: {
+            query?: {
+                project?: string | null;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewChoiceIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewChoicesOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_reviews_clear_choice: {
+        parameters: {
+            query?: {
+                project?: string | null;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewClearIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewChoicesOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_reviews_list_procedures: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_ProcedureOut_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     iki_server_api_runs_get_run_approval: {
         parameters: {
             query?: never;
@@ -42457,7 +43233,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                starter: string;
+                name: string;
             };
             cookie?: never;
         };
@@ -42524,12 +43300,156 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    iki_server_api_starters_set_default: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StarterDefaultIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StarterDefaultOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_starters_clear_default: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StarterDefaultClearIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StarterDefaultOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     iki_server_api_starters_preview_starter: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                starter: string;
+                name: string;
             };
             cookie?: never;
         };

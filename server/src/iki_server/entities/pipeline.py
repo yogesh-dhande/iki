@@ -194,8 +194,9 @@ class Committed:
 
 
 #: An operation's own checks of a new record's values, computed ones included: each
-#: field's errors.
-Checks = Callable[[Mapping[str, Any]], Mapping[str, list[str]]]
+#: field's errors. It may add the values the server sets once they pass, such as the
+#: review procedure a record is pinned to (ADR 0302).
+Checks = Callable[[dict[str, Any]], Mapping[str, list[str]]]
 
 
 def evaluate(plan: Plan, *, core: bool = True, checks: Checks | None = None) -> Checked:

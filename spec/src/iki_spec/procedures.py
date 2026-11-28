@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from iki_spec.model import (
@@ -389,6 +389,12 @@ def misfits(
     return out
 
 
+def route(flow: ReviewFlow, review: ReviewSpec | None) -> tuple[str, ...]:
+    """The states a type's records pass through in ``flow``, in order: for a derived
+    record, the flow's first and final states (ADR 0301)."""
+    return _route(flow, review)
+
+
 def _route(flow: ReviewFlow, review: ReviewSpec | None) -> tuple[str, ...]:
     if review is not None and review.derived and len(flow.route) > 1:
         return (flow.route[0], flow.route[-1])
@@ -424,6 +430,12 @@ def default_binding(procedure: ReviewProcedure, roles: Collection[str]) -> dict[
         for slot in procedure.slots
         if f"{SHARED_ROLES}.{slot}" in roles
     }
+
+
+def _signature(signature: Signature, review: ReviewSpec | None, state: str) -> Signature:
+    """A state's signature, attesting to what the type says its signers do, if it says."""
+    own = review.statements.get(state) if review is not None else None
+    return replace(signature, statement=own) if own else signature
 
 
 def compile_flow(
@@ -467,9 +479,12 @@ def compile_flow(
         if maker is not None:
             guards["maker"] = maker_guard(field, maker, flow.open, labels)
         if independence:
-            guards["independent"] = exclusion_guard(
+            compiled = exclusion_guard(
                 field, independence, open=flow.open, labels=labels, people=people
             )
+            if review is not None and review.independent_of:
+                compiled = replace(compiled, reads=review.reads)
+            guards["independent"] = compiled
         if review is not None:
             for gname, extra in review.guards.items():
                 on = set(extra.on)
@@ -487,7 +502,9 @@ def compile_flow(
             locks=st.locks,
             reason=st.reason if reentered else None,
             on_edit=st.on_edit if st.on_edit in names else None,
-            signatures=(st.signature,) if st.signature is not None else (),
+            signatures=(_signature(st.signature, review, name),)
+            if st.signature is not None
+            else (),
             guards=guards,
             maker=maker,
             independent_of=independence,

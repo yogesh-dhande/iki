@@ -33,6 +33,7 @@ workflows/           # kind: Workflow
 triggers/            # kind: Trigger
 components/          # kind: Component, with each one's JavaScript module
 procedures/          # kind: ReviewProcedure
+starters/            # kind: Starter
 migrations/          # made by `iki plugin makemigrations`, committed and reviewed
 ```
 
@@ -60,19 +61,12 @@ settings:
   uniprot_mirror: { type: string, format: uri, default: "https://rest.uniprot.org" }
 ```
 
-`starters` names the project setup recipes a plugin ships, each at an exact
-version, such as `starters: { lot-release-testing: "1.0.0" }` (ADR 0198). A
-starter lets a project's Admin choose a review procedure, such as **Research**
-or **Regulated QC**, and grant the lab roles it needs. The recipes are Iki's
-own, so only Iki's plugins declare starters. A lab plugin's `starters` does
-nothing, and the validator warns of it (`unknown-starter`).
-
-A lab plugin that offers more than one review procedure lets each deployment
-choose one instead. Declare an `enum` setting of the procedures, copy its value
-onto each result when the action records it (an immutable, computed field),
-and have the result's state guards read that field. Each result then keeps
-the procedure it was recorded under. The lots plugin's `verification_flow`
-setting and its plasmid verification's `review_flow` field are an example.
+`starters` names the project setup recipes Iki's own plugins ship, each at an
+exact version, such as `starters: { lot-release-testing: "1.0.0" }` (ADR 0198).
+The recipes are Iki's, so a lab plugin's `starters` does nothing, and the
+validator warns of it (`unknown-starter`). To let a project choose how one of
+its types is reviewed, any plugin declares a `kind: Starter` in `starters/`
+instead ([Starters](#starters)).
 
 ### Names
 
@@ -193,6 +187,21 @@ own by the short name, and another plugin's in full, which needs that plugin
 under `dependencies` (`undeclared-dependency`), so several plugins can share
 one QA role. Naming a role nobody declares is `unknown-role`; two roles with
 the same label are a warning, `duplicate-role-label`.
+
+Iki's `iki/lab_roles` plugin declares the roles most labs share: Analyst,
+Reviewer, QA, Engineer and Coordinator. A procedure's slots are bound to them
+by default
+([ADR 0304](../docs/adr/0304-lab-roles-are-shared-and-a-procedures-slots-are-bound-at-setup.md)).
+A plugin that uses them and declares its own role of the same name says why
+it's separate, with `distinct:`, or it's a warning, `generic-role`:
+
+```yaml
+roles:
+  qa:
+    label: Lot QA
+    description: Decides a lot's disposition.
+    distinct: A certificate's approver doesn't gain the right to release a lot.
+```
 
 ## Entity types
 
@@ -926,6 +935,19 @@ review:
   or `{by: field}`: the procedure of the record a required, immutable
   reference names. `review: {opens: true}` is a type with no review of its
   own that pins one for the records that follow it.
+- The server stamps both when a record is created
+  ([ADR 0302](../docs/adr/0302-a-project-chooses-each-types-review-procedure-and-the-server-pins-it.md)),
+  from its project's choice for the type or its nearest ancestor with one,
+  else the deployment's default an Org Admin set with a reason. With
+  neither, the create is refused, 409 `procedure_not_chosen`, whether it
+  comes from the API, a spreadsheet, an import or an action's run, which is
+  refused whole. No writer sets them, and they never change: a project that
+  changes its choice changes only what new records are pinned to.
+  `GET /api/v1/review-choices/{type}` says what applies and which installed
+  procedures fit. `GET /api/v1/entity-types/{type}/flow` draws each flow its
+  records can follow, compiled as the server enforces it, and the type's page,
+  each record's page and its starter draw from it
+  ([ADR 0306](../docs/adr/0306-a-types-flow-is-drawn-from-its-procedures.md)).
 - `needs`: `open`, the state its actions write in (`recorded` unless said);
   `final`, the states its readers take as complete; `states`, others it
   names; `locks`, `signed` or `final`; and `slots`, those its fields and
@@ -933,6 +955,15 @@ review:
   these states.
 - `independent_of` adds people to every state that declares independence.
   `guards` add conditions `on` named states, `signed` or `final`.
+  `statements` give what its signers attest to at a signed state it needs, in
+  its own words, by state, such as a deliverable's `released`: “I release the
+  independently reviewed deliverable to the requesting project.” The
+  procedure's statement is used for the others.
+- A request type that opens review (`opens: true`) is pinned as it's sent to a
+  service, from the service project's choice for the type, not where it's made
+  ([ADR 0305](../docs/adr/0305-a-type-is-a-kind-of-work-not-a-review-procedure.md)).
+  A service that hasn't chosen can't receive it (409 `procedure_not_chosen`),
+  and its deliverables follow the procedure it was sent under.
 - `derived: true` re-issues a record already reviewed under the same flow,
   such as a certificate of analysis: its route is the flow's first and final
   states.
@@ -941,6 +972,53 @@ review:
   states its guards are on. One that doesn't is refused, saying which need
   it misses.
 - A type is reviewed once in its lineage: its subtypes follow its review.
+
+### Starters
+
+A starter is how a project's Admin chooses a type's review procedure, and
+gives the lab roles it needs
+([ADR 0303](../docs/adr/0303-a-plugin-declares-its-starters.md)). A plugin
+declares it in `starters/`, for its own types or a dependency's:
+
+```yaml
+apiVersion: iki/v1
+kind: Starter
+name: search_review
+version: 1.0.0
+label: Proteomics search results
+description: Choose how newly imported search results are reviewed, and who signs them.
+governs: ProteomicsResult
+procedure: iki/core.result_review@1
+flows: [research, regulated_qc, record_only]
+suggested: research
+summaries:
+  research: A reviewer who didn't import or edit the results signs them off.
+slots:
+  analyst: { minimum: editor }
+  reviewer: { minimum: viewer }
+  qa: { minimum: viewer }
+```
+
+- It's `plugin.name` elsewhere: `iki/proteomics.search_review`.
+  Its semver `version` is what setup previews and applies.
+- `governs` is a reviewed type that's pinned at create, or that opens work
+  (`opens: true`). The procedure must fit it and every type that follows it
+  (`procedure-misfit`).
+- `flows` are those a project may choose, `suggested` is shown chosen at
+  first, and never applied by itself.
+- Each slot its flows use says the least project role someone playing it
+  needs (`starter-slot-minimum`), and may name the lab role that plays it,
+  `role: acme/qms.second_reviewer`, instead of the `iki/lab_roles` role of its
+  name.
+- What it doesn't say is read from the procedure: the roles each flow needs,
+  who must be different people, and its states. Applying it is the project's
+  choice for the type: new records are pinned to it, and records already made
+  keep theirs
+  ([ADR 0302](../docs/adr/0302-a-project-chooses-each-types-review-procedure-and-the-server-pins-it.md)).
+- A project's Admin applies it in Project settings → Starters, and may bind a
+  slot to another declared lab role there. An Org Admin may make it the
+  deployment's default for its type, with a reason, in Admin → Review
+  procedures: every project that hasn't chosen follows the default.
 
 ### Notifications
 
@@ -1110,7 +1188,7 @@ A lab's own request type adds what its service keeps of each request:
 
 ```yaml
 # types/sequencing_request.yaml
-extends: iki/requests.PlainRequest
+extends: iki/requests.Request
 service:
   request:
     service_fields: [project_rank] # the service's, besides its parent's
@@ -1600,7 +1678,7 @@ rules and guards read what they have. The column, its search and its graph edges
 the declaring type's.
 
 ```yaml
-extends: iki/requests.QCDeliverable
+extends: iki/requests.Deliverable
 refines:
   request: { to: AnalyticalRequest } # so a rule can read record.request.analyses
 ```
@@ -1774,9 +1852,9 @@ admits, so a migration made with a newer Iki still runs on the older
 releases the plugin works with. It refuses a migration that needs a model
 of Iki's the anchor's release hasn't got, naming the release that adds it.
 
-| Release | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 0.1     | `0001_iki_0_1`         | iki__core `0007_complex_bond_sources`, iki_accounts `0005_placeholders`, iki_amounts `0005_amount_revision`, iki_audit `0006_via_calculation`, iki_bundles `0007_export_scanned_blobs`, iki_core `0001_rate_limit`, iki_entities `0031_one_uniqueness`, iki_files `0011_file_scan_results`, iki_graph `0004_used_edges`, iki_notifications `0002_notifications_about_records`, iki_oauth `0005_delegations`, iki_org `0008_registry_roles`, iki_plugins `0007_preflight_baseline`, iki_runs `0057_calculations`, iki_scim `0001_initial`, iki_searches `0002_searches_of_every_project`, iki_setup `0006_separate_starter_configuration`, iki_signatures `0005_signing_terms`, iki_spreadsheets `0005_import_headers`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
+| Release | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.1     | `0001_iki_0_1`         | iki__core `0007_complex_bond_sources`, iki_accounts `0005_placeholders`, iki_amounts `0005_amount_revision`, iki_audit `0006_via_calculation`, iki_bundles `0007_export_scanned_blobs`, iki_core `0001_rate_limit`, iki_entities `0031_one_uniqueness`, iki_files `0011_file_scan_results`, iki_graph `0004_used_edges`, iki_notifications `0002_notifications_about_records`, iki_oauth `0005_delegations`, iki_org `0008_registry_roles`, iki_plugins `0007_preflight_baseline`, iki_reviews `0001_review_procedures`, iki_runs `0057_calculations`, iki_scim `0001_initial`, iki_searches `0002_searches_of_every_project`, iki_setup `0006_separate_starter_configuration`, iki_signatures `0005_signing_terms`, iki_spreadsheets `0005_import_headers`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
 
 A patch release adds nothing plugins depend on, so its migrations come
 after its minor release's anchor.

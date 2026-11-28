@@ -65,9 +65,10 @@ class Migration(iki.Migration):
                 ('format', iki.TextField(null=True)),
                 ('version', iki.CharField(max_length=120, null=True)),
                 ('summary', iki.JSONField(null=True)),
-                ('review_flow', iki.TextField(null=True)),
                 ('notes', iki.TextField(null=True)),
-                ('review', iki.StateField(db_comment='A state field (ADR 0125): one of recorded, signed_off, submitted, reviewed, released.', db_default='recorded', locking=['signed_off', 'submitted', 'reviewed', 'released'], states=['recorded', 'signed_off', 'submitted', 'reviewed', 'released'])),
+                ('review', iki.CharField(db_comment="A review state (ADR 0301): one of its pinned procedure flow's states.", max_length=50)),
+                ('review_procedure', iki.CharField(db_index=True, max_length=160, null=True)),
+                ('review_flow', iki.CharField(db_index=True, max_length=50, null=True)),
                 ('dataset', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__proteomics.proteomicsdataset')),
             ],
             table='iki__proteomics_proteomicsresult',
@@ -88,9 +89,10 @@ class Migration(iki.Migration):
                 ('format', iki.TextField(null=True)),
                 ('version', iki.TextField(null=True)),
                 ('summary', iki.JSONField(null=True)),
-                ('review_flow', iki.TextField(null=True)),
                 ('notes', iki.TextField(null=True)),
                 ('review', iki.TextField(null=True)),
+                ('review_procedure', iki.TextField(null=True)),
+                ('review_flow', iki.TextField(null=True)),
             ],
             table='iki__proteomics_proteomicsresult__history',
         ),
@@ -192,6 +194,14 @@ class Migration(iki.Migration):
             model_name='proteomicsresult',
             index=iki.GinIndex(iki.SearchVector(iki.Left('notes', 100000), config='simple'), name='notes_fts_4f8b2f922c5c0dec4032'),
         ),
+        iki.AddIndex(
+            model_name='proteomicsresult',
+            index=iki.GinIndex(fields=['review_procedure'], name='review_pro_trgm_ef341e21f42571', opclasses=['gin_trgm_ops']),
+        ),
+        iki.AddIndex(
+            model_name='proteomicsresult',
+            index=iki.GinIndex(fields=['review_flow'], name='review_flo_trgm_686f3263da5a52', opclasses=['gin_trgm_ops']),
+        ),
         iki.AddConstraint(
             model_name='proteomicsresult',
             constraint=iki.CheckConstraint(condition=iki.Q(('dataset_revision__gte', 1)), name='iki__proteomics_proteomicsresult__dataset_revision__min'),
@@ -218,10 +228,6 @@ class Migration(iki.Migration):
         ),
         iki.AddConstraint(
             model_name='proteomicsresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review_flow__in', ['research', 'regulated_qc', 'record_only'])), name='iki__proteomics_proteomicsresult__review_flow__values'),
-        ),
-        iki.AddConstraint(
-            model_name='proteomicsresult',
             constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('notes'), 1), name='iki__proteomics_proteomicsresult__notes__not_empty'),
         ),
         iki.AddConstraint(
@@ -230,7 +236,19 @@ class Migration(iki.Migration):
         ),
         iki.AddConstraint(
             model_name='proteomicsresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review__in', ['recorded', 'signed_off', 'submitted', 'reviewed', 'released'])), name='iki__proteomics_proteomicsresult__review__known'),
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_procedure'), 1), name='iki__proteomics_proteomicsresult__review_procedure__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='proteomicsresult',
+            constraint=iki.CheckConstraint(condition=iki.Q(('review_procedure__regex', '[\\r\\n]'), negated=True), name='iki__proteomics_proteomicsresult__review_procedure__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='proteomicsresult',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_flow'), 1), name='iki__proteomics_proteomicsresult__review_flow__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='proteomicsresult',
+            constraint=iki.CheckConstraint(condition=iki.Q(('review_flow__regex', '[\\r\\n]'), negated=True), name='iki__proteomics_proteomicsresult__review_flow__one_line'),
         ),
         iki.AddConstraint(
             model_name='proteomicsdataset_raw_files',

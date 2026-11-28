@@ -362,7 +362,7 @@ const RANKING: Schemas["ProjectTriggerOut"] = {
   plugin: "acme/request_priority",
   label: "Rank requests as they arrive",
   on: "request.received",
-  type: "iki/requests.PlainRequest",
+  type: "iki/requests.Request",
   action: "acme/request_priority.rank_requests",
   action_label: "Rank requests by project",
   input: "requests",
