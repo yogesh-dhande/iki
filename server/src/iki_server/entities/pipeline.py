@@ -28,7 +28,7 @@ and a bulk import's set-based inserts, each of which says why.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -178,15 +178,21 @@ class Committed:
 # --- Evaluating -------------------------------------------------------------------------------
 
 
-def evaluate(plan: Plan, *, core: bool = True) -> Checked:
+#: An operation's own checks of a new record's values, computed ones included: each
+#: field's errors.
+Checks = Callable[[Mapping[str, Any]], Mapping[str, list[str]]]
+
+
+def evaluate(plan: Plan, *, core: bool = True, checks: Checks | None = None) -> Checked:
     """Checks ``plan`` before anything of it is written: clears the results of the checks
     reading what it changes, works its computed values out and checks its rules. Raises
     :class:`Invalid` for a rule it breaks that refuses, :class:`checking.Held` for one
     that holds when it has no hold reason, or :class:`Refused` for a locking state a rule
     would hold. ``core``: whether the core types' rules are checked too, which a bulk
-    import checks a chunk at a time (ADR 0056)."""
+    import checks a chunk at a time (ADR 0056). ``checks``: a new record's operation's
+    own, run once its computed values are worked out, before its rules."""
     if plan.new:
-        return _evaluate_new(plan, core=core)
+        return _evaluate_new(plan, core=core, checks=checks)
     from iki_server.runs import triggers
 
     type_name = plan.type_name
@@ -232,13 +238,15 @@ def evaluate(plan: Plan, *, core: bool = True) -> Checked:
     return Checked(holding=holding, found=found, rechecks=rechecks, changed=changing)
 
 
-def _evaluate_new(plan: Plan, *, core: bool) -> Checked:
+def _evaluate_new(plan: Plan, *, core: bool, checks: Checks | None) -> Checked:
     """A new record's plan, every rule of its type read."""
     unworked: dict[str, list[str]] = {}
     try:
         computing.fill(plan.type_name, [plan.values])
     except Invalid as error:
         unworked = dict(error.errors)
+    if checks is not None and (errors := checks(plan.values)):
+        raise Invalid(dict(errors))
     if core and plan.project is not None and plan.user is not None:
         errors = rules.check(plan.user, plan.form.entity_type, plan.project, plan.values.get)
         if errors:
