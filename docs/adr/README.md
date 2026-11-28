@@ -55,7 +55,7 @@ supersedes the old one, and update the old one's status.
 | [0024](0024-project-access-and-org-admin-boundaries.md) | Project access comes only from membership | Accepted |
 | [0025](0025-append-only-audit-log-and-database-roles.md) | An append-only audit log, and an app role that can't change the schema | Accepted |
 | [0026](0026-saml-and-scim-provisioning.md) | SAML sign-in, and SCIM provisioning that decides who has access | Accepted (links by stable ID or verified email, amended by [0151](0151-a-first-sign-in-links-by-what-the-provider-vouches-for.md)) |
-| [0027](0027-rest-api-conventions-and-service-accounts.md) | REST API conventions, and service accounts | Accepted (preconditions amended by [0289](0289-a-change-names-the-revision-it-replaces-in-if-match.md); collections and filters amended by [0291](0291-every-collection-is-a-page-and-filters-share-one-glossary.md)) |
+| [0027](0027-rest-api-conventions-and-service-accounts.md) | REST API conventions, and service accounts | Accepted (preconditions amended by [0289](0289-a-change-names-the-revision-it-replaces-in-if-match.md); collections and filters amended by [0291](0291-every-collection-is-a-page-and-filters-share-one-glossary.md); problem codes amended by [0290](0290-every-problem-code-is-declared-and-described-by-its-code.md)) |
 | [0028](0028-oauth-authorization-server.md) | Iki is its own OAuth 2.1 server; Org Admins approve apps; people choose scopes and projects | Accepted (project choice extended to the organization by [0152](0152-a-token-given-some-projects-acts-only-in-them.md)) |
 | [0029](0029-react-web-app.md) | The web app: React pages served by Iki, beside server-rendered ones | Accepted |
 | [0030](0030-tasks-live-updates-and-notifications.md) | Background tasks on Postgres, live updates over SSE, and notifications | Accepted (email choices amended by [0129](0129-types-declare-their-notifications.md)) |
@@ -299,6 +299,7 @@ supersedes the old one, and update the old one's status.
 | [0287](0287-scripts-read-and-write-runs-with-one-vendored-helper.md) | Scripts read and write runs with one vendored helper | Accepted (extended by [0288](0288-plugins-share-readers-from-the-runtime-each-release-ships.md)) |
 | [0288](0288-plugins-share-readers-from-the-runtime-each-release-ships.md) | Plugins share readers from the runtime each release ships | Accepted |
 | [0289](0289-a-change-names-the-revision-it-replaces-in-if-match.md) | A change names the revision it replaces, in If-Match | Accepted |
+| [0290](0290-every-problem-code-is-declared-and-described-by-its-code.md) | Every problem code is declared, and described by its code | Accepted |
 | [0291](0291-every-collection-is-a-page-and-filters-share-one-glossary.md) | Every collection is a page, and filters share one glossary | Accepted |
 | [0292](0292-a-registry-role-is-one-grant-scoped-to-the-registry-or-a-list.md) | A registry role is one grant, scoped to the registry or to a list | Accepted |
 | [0293](0293-a-plugin-made-for-one-iki-release-keeps-working-on-the-next.md) | A plugin made for one Iki release keeps working on the next | Accepted |
