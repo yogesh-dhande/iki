@@ -12,7 +12,7 @@
  * (`useRevisioned`, ADR 0300), and keeps both in the history.
  */
 
-import { ApiError, isStale, unwrap, type Problem, type Schemas } from "@ikisci/sdk";
+import { isApiError, isStale, unwrap, type Problem, type Schemas } from "@ikisci/sdk";
 import { buttonState } from "@ikisci/ui/button";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
@@ -20,7 +20,14 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "rea
 
 import { fieldErrors, iki, problemOf, useApiMutation } from "../api";
 import { BoxMap, MapLegend, slotKey } from "../box-map";
-import { entityQuery, personName, typeLabel, typesQuery, type EntityType } from "../entities";
+import {
+  entityQuery,
+  lineageOf,
+  personName,
+  typeLabel,
+  typesQuery,
+  type EntityType,
+} from "../entities";
 import { usePageTitle } from "../layout";
 import {
   HistoryDisclosure,
@@ -328,7 +335,7 @@ function versionOf(receipt: Receipt, fix: Fix | undefined): string {
 
 /** Put-away positions that changed since Complete's were shown (409): shown again. */
 function isPlanChanged(error: unknown): boolean {
-  return error instanceof ApiError && error.problem.code === "moves_plan_changed";
+  return isApiError(error, "moves_plan_changed");
 }
 
 /**
@@ -491,12 +498,7 @@ function boxCaption(box: Container, free: number): string {
 
 /** A type and each it extends, as the server checks what a box holds. */
 function lineage(types: readonly EntityType[], name: string): Set<string> {
-  const out = new Set<string>();
-  for (let at: string | null | undefined = name; at && !out.has(at);) {
-    out.add(at);
-    at = types.find((t) => t.name === at)?.extends;
-  }
-  return out;
+  return new Set(lineageOf(name, types));
 }
 
 /** The lines whose version changed between two readings of a receipt, or that came or went. */
@@ -876,8 +878,8 @@ function OpenReceipt({ receipt: initial, request }: { receipt: Receipt; request:
         const preview = await previewReceiptPlacement(id, plan.revision, { put_away });
         if (
           !preview.plan ||
-          preview.items.length !== plan.put_away.length ||
-          preview.items.some(
+          preview.moves.length !== plan.put_away.length ||
+          preview.moves.some(
             (item, i) => item.problems.length || item.to?.position !== plan.put_away[i]?.position,
           )
         ) {
@@ -988,7 +990,7 @@ function OpenReceipt({ receipt: initial, request }: { receipt: Receipt; request:
     const into = shownBox?.hrid;
     const shown = receipt;
     const showPlacement = (moves: Schemas["MovesOut"]) => {
-      const changes: StaleItem[] = moves.items.flatMap((item, i) => {
+      const changes: StaleItem[] = moves.moves.flatMap((item, i) => {
         const before = plan.put_away[i];
         if (!before || (!item.problems.length && before.position === item.to?.position)) return [];
         return [
@@ -1029,11 +1031,7 @@ function OpenReceipt({ receipt: initial, request }: { receipt: Receipt; request:
         void client.invalidateQueries({ queryKey: STORAGE });
       },
       onError: (error) => {
-        if (
-          error instanceof ApiError &&
-          error.problem.code === "moves_plan_changed" &&
-          error.problem.moves
-        ) {
+        if (isApiError(error, "moves_plan_changed")) {
           showPlacement(error.problem.moves);
           return;
         }

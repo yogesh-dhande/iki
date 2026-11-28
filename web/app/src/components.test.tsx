@@ -9,13 +9,8 @@ import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { START_TIMEOUT_MS } from "./component-frame";
-import {
-  entityTabs,
-  EVERY_RECORD,
-  lineageOf,
-  pinnedRevision,
-  type PluginComponent,
-} from "./components";
+import { entityTabs, EVERY_RECORD, pinnedRevision, type PluginComponent } from "./components";
+import { lineageOf } from "./entities";
 import { entity, PROTEIN, PROTEIN_ID, renderApp, STRUCTURE, withTypes } from "./entity-fixtures";
 import { ACTION } from "./run-fixtures";
 import { answer, calls, page, project } from "./test-server";
@@ -34,7 +29,12 @@ const RESIDUES: PluginComponent = {
   frame: `/plugin-components/iki/protein.residues/${"ab".repeat(32)}/`,
 };
 
-const CHILD = { ...STRUCTURE, name: "iki/protein.Mutant", extends: "iki/protein.Protein" };
+const CHILD = {
+  ...STRUCTURE,
+  name: "iki/protein.Mutant",
+  extends: "iki/protein.Protein",
+  ancestors: ["iki/protein.Protein", "iki/core.Entity"],
+};
 
 const EVIDENCE: PluginComponent = {
   ...RESIDUES,
@@ -59,13 +59,13 @@ const EVIDENCE_PATH = "/api/v1/components/iki/equipment.instrument_uses/entities
 /** A protein's page, with a tab on every record whose search finds `found` for it. */
 function onEvidence(found: unknown[]) {
   onResidues();
-  answer("GET /api/v1/components", [RESIDUES, EVIDENCE]);
+  answer("GET /api/v1/components", page([RESIDUES, EVIDENCE]));
   answer(`POST ${EVIDENCE_PATH}`, page(found));
 }
 
 function onResidues() {
   withTypes();
-  answer("GET /api/v1/components", [RESIDUES]);
+  answer("GET /api/v1/components", page([RESIDUES]));
   answer("GET /api/v1/entities/PRT-000001", entity());
 }
 
@@ -96,6 +96,7 @@ describe("tabs", () => {
     expect(lineageOf("iki/protein.Mutant", types)).toEqual([
       "iki/protein.Mutant",
       "iki/protein.Protein",
+      "iki/core.Entity",
     ]);
     expect(entityTabs("iki/protein.Mutant", types, [RESIDUES])).toEqual([
       { component: RESIDUES, label: "Residues", slot: RESIDUES.slots[0] },
@@ -156,7 +157,7 @@ describe("tabs", () => {
 
   it("say so when there's no such component for the entity", async () => {
     onResidues();
-    answer("GET /api/v1/components", []);
+    answer("GET /api/v1/components", page([]));
     await renderApp("/entities/PRT-000001/components/iki/protein.residues/");
     expect(await screen.findByRole("heading", { name: "Not found" })).toBeInTheDocument();
   });
@@ -263,9 +264,9 @@ describe("an action it offers", () => {
 
   async function open(can: string[]) {
     withTypes();
-    answer("GET /api/v1/components", [OFFERING]);
+    answer("GET /api/v1/components", page([OFFERING]));
     answer("GET /api/v1/entities/PRT-000001", entity());
-    answer("GET /api/v1/actions", [ACTION]);
+    answer("GET /api/v1/actions", page([ACTION]));
     answer(
       "GET /api/v1/projects",
       page([project({ can: { ...project().can, run: can as never } })]),

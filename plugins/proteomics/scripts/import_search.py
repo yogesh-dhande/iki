@@ -3,18 +3,19 @@
 from __future__ import annotations
 
 import csv
-import gzip
 import hashlib
 import json
 import math
-import os
 import re
-import zlib
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
+
+import iki_action as iki
+
+from iki_runtime import text
 
 MISSING = {"", "null", "na", "nan", "n/a"}
 PREVIEW_ROWS = 12
@@ -34,18 +35,13 @@ PARQUET = b"PAR1"
 @contextmanager
 def lines_at(path: Path) -> Iterator[Iterable[str]]:
     with path.open("rb") as source:
-        start = source.peek(4)[:4]
+        start = source.read(4)
     if start == PARQUET:
         raise ValueError(
             "This is a Parquet file. Import the report as tab-separated text: convert a "
             "Parquet main report to TSV with its column names unchanged."
         )
-    compressed = start[:2] == b"\x1f\x8b"
-    with (
-        gzip.open(path, "rt", encoding="utf-8-sig", newline="")
-        if compressed
-        else path.open(encoding="utf-8-sig", newline="")
-    ) as source:
+    with text.open_text(path) as source:
         yield source
 
 
@@ -458,7 +454,7 @@ class Seen:
 
 
 def identity(record: dict[str, Any]) -> str:
-    return str(record.get("entry_id") or record["id"])
+    return str(iki.ref(record))
 
 
 def result(run: dict[str, Any], artifact: Path) -> dict[str, Any]:
@@ -544,8 +540,6 @@ def result(run: dict[str, Any], artifact: Path) -> dict[str, Any]:
             )
     values = dataset["values"]
     return {
-        "apiVersion": "iki/v1",
-        "kind": "RunOutput",
         "creates": [
             {
                 "type": "iki/proteomics.ProteomicsResult",
@@ -580,17 +574,9 @@ def result(run: dict[str, Any], artifact: Path) -> dict[str, Any]:
     }
 
 
-def main() -> None:
-    run = json.loads(Path(os.environ["IKI_INPUT"]).read_text(encoding="utf-8"))
-    output = Path(os.environ["IKI_OUTPUT"])
-    artifacts = Path(os.environ["IKI_OUT_DIR"])
-    try:
-        document = result(run, artifacts / "identifications.jsonl")
-    except (EOFError, OSError, ValueError, zlib.error) as error:
-        print(f"::error {error}", flush=True)
-        raise SystemExit(1) from None
-    output.write_text(json.dumps(document, allow_nan=False), encoding="utf-8")
+def import_report(run: iki.Run) -> dict[str, Any]:
+    return result(run, run.out_dir / "identifications.jsonl")
 
 
 if __name__ == "__main__":
-    main()
+    iki.main(import_report, refuse=(ValueError, *text.UNREADABLE))

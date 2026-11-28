@@ -1156,6 +1156,45 @@ def test_a_registrars_change_clears_every_holders_check_in_the_same_queries(
     assert counts[0] == counts[1]
 
 
+def test_any_change_the_pipeline_writes_to_an_entry_reaches_its_holders(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An operation that changes an entry's values gets the fan-out by committing them
+    (ADR 0281): one written straight through the pipeline, as a new operation would,
+    clears each holder's check result as a registrar's curation does."""
+    from iki_server.entities import pipeline
+    from iki_server.entities.models import RevisionKind
+
+    _with_recheck(monkeypatch)
+    values = {"sequence": "MKVLLLA", "hazard": "bsl1"}
+    mine = create(api_as(world), world.project, values, PROTEIN).json()
+    theirs = create(api_as(world, "outsider"), _rival(world), values, PROTEIN).json()
+    for record in (mine, theirs):
+        _weighed(world, record)
+    entry = Entity.objects.get(pk=mine["id"]).entry_id
+    with transaction.atomic():
+        locked = pipeline.lock_entry(entry, ["hazard"])
+        form = shape(locked.type)
+        plan = pipeline.Plan(
+            user=world.users["auditor"],
+            form=form,
+            kind=RevisionKind.CURATED,
+            entity=locked,
+            rows=entity_services.Rows(form, None, entity_services.specific(locked)),
+            values={"hazard": "bsl2"},
+            reason="Biosafety committee, 2026-11-17",
+        )
+        pipeline.commit(plan, None)
+    for record, who in ((mine, "editor"), (theirs, "outsider")):
+        now = api_as(world, who).get(f"/entities/{record['id']}").json()["values"]
+        assert (now["hazard"], now["molecular_weight"]) == ("bsl2", None)
+        assert now["summary"] == "Needs re-verification"
+        assert (_last(record).user, _last(record).reason) == (
+            world.users["auditor"],
+            "Biosafety committee, 2026-11-17",
+        )
+
+
 @pytest.mark.parametrize("by", ["editing", "registering"])
 def test_a_holders_new_fact_clears_what_another_projects_check_read_of_it(
     world: World, monkeypatch: pytest.MonkeyPatch, by: str

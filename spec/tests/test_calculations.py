@@ -259,6 +259,19 @@ def test_a_calculation_creates_nothing_and_updates_only_what_it_keeps(tmp_path: 
     assert codes(make(tmp_path, action)) == ["keeps-creates", "keeps-updates-other"]
 
 
+def test_a_calculation_is_sent_what_it_reads(tmp_path: Path) -> None:
+    """An input that reads only some of its fields (ADR 0284) is sent those and its
+    references: a calculation reading another of the record's own fields isn't given it."""
+    narrowed = DOSE.replace(
+        "include: [method, reagent, standard] }",
+        "include: [method, reagent, standard], reads: [note] }",
+    )
+    message = only(make(tmp_path, narrowed), "keeps-read-not-sent")
+    assert "not `amount`" in message, message
+    # Sent it, it's fine; what it reads through its references comes with them.
+    assert codes(make(tmp_path, narrowed.replace("reads: [note]", "reads: [amount]"))) == []
+
+
 def test_a_recheck_clears_only_what_it_can(tmp_path: Path) -> None:
     """An edit of what it reads clears what it wrote, and notes why in a text field it
     writes: an assay's verdict, cleared with its result."""

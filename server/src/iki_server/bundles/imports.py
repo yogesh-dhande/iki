@@ -931,7 +931,7 @@ class _Planner:
         return {
             "count": len(items),
             "here": sum(1 for i in items if i["here"]),
-            "items": items[:OUTSIDE_SHOWN],
+            "first": items[:OUTSIDE_SHOWN],
         }
 
 
@@ -980,7 +980,7 @@ def _title(line: dict[str, Any], values: dict[str, Any]) -> str:
         return str(line["hrid"])
     try:
         return titles.render(
-            registry.display_title(entity_type),
+            registry.effective(entity_type.qualified_name).display_title,
             values,
             line["hrid"],
             shape(line["type"]).fields(),

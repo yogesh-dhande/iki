@@ -3,10 +3,17 @@
  * where a record is, its location history, receipts and reconciliations.
  */
 
-import { ifMatch, unwrap, type Problem, type Schemas } from "@ikisci/sdk";
+import {
+  ifMatch,
+  isProblem,
+  unwrap,
+  type Problem,
+  type ProblemOf,
+  type Schemas,
+} from "@ikisci/sdk";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
-import { iki } from "./api";
+import { everyPage, iki } from "./api";
 import { fetchPageRead } from "./page-reads";
 
 export type Shape = Schemas["ShapeOut"];
@@ -39,7 +46,10 @@ export const STORAGE = ["storage"] as const;
 
 export const placesQuery = queryOptions({
   queryKey: [...STORAGE, "places"],
-  queryFn: async ({ signal }) => unwrap(await iki.GET("/api/v1/storage/places", { signal })),
+  queryFn: ({ signal }) =>
+    everyPage(async (page) =>
+      unwrap(await iki.GET("/api/v1/storage/places", { params: { query: page }, signal })),
+    ),
 });
 
 /** A container's page's address: `?at=A1`, the position it opens on. */
@@ -92,12 +102,14 @@ export type CheckedOut = Schemas["CheckedOutOut"];
 export function checkedOutQuery(custodian?: string) {
   return queryOptions({
     queryKey: [...STORAGE, "checked-out", custodian ?? "all"],
-    queryFn: async ({ signal }) =>
-      unwrap(
-        await iki.GET("/api/v1/storage/checked-out", {
-          params: { query: custodian ? { custodian } : {} },
-          signal,
-        }),
+    queryFn: ({ signal }) =>
+      everyPage(async (page) =>
+        unwrap(
+          await iki.GET("/api/v1/storage/checked-out", {
+            params: { query: { ...(custodian ? { custodian } : {}), ...page } },
+            signal,
+          }),
+        ),
       ),
   });
 }
@@ -169,13 +181,13 @@ async function historyPage(
   const cancel = signal ? { signal } : {};
   return parent === "receipts"
     ? unwrap(
-        await iki.GET("/api/v1/receipts/{receipt_id}/history", {
+        await iki.GET("/api/v1/receipts/{receipt_id}/observations", {
           params: { path: { receipt_id: id }, query },
           ...cancel,
         }),
       )
     : unwrap(
-        await iki.GET("/api/v1/reconciliations/{reconciliation_id}/history", {
+        await iki.GET("/api/v1/reconciliations/{reconciliation_id}/observations", {
           params: { path: { reconciliation_id: id }, query },
           ...cancel,
         }),
@@ -380,7 +392,7 @@ export type Reviewed = Schemas["ReviewedCountLine"];
 
 /** The lines a refused count or receipt change names: the ones to review, at their versions now. */
 export function affectedLines(problem: Problem | undefined): Reviewed[] | null {
-  return problem?.affected_lines ?? null;
+  return isProblem(problem, "stale") ? (problem.affected_lines ?? null) : null;
 }
 
 /**
@@ -426,7 +438,7 @@ export async function cancelCount(
 
 /** The records a scanned code names, among those its reader can read. */
 export async function scanFor(code: string): Promise<ScanMatch[]> {
-  return unwrap(await iki.GET("/api/v1/storage/scan", { params: { query: { code } } })).items;
+  return unwrap(await iki.GET("/api/v1/storage/scan", { params: { query: { code } } })).matches;
 }
 
 // --- Which tube a scan identifies ---------------------------------------------------------------
@@ -478,7 +490,7 @@ export function scanRefusal(problem: Problem | undefined): ScanRefusal | null {
   if (!problem) return null;
   if (problem.code === "scan_unavailable") return { kind: "refused" };
   if (problem.code === "scan_ambiguous") {
-    const candidates = problem.candidates ?? [];
+    const { candidates } = problem;
     // Without its candidates, a choice can't be offered: it's said as a refusal.
     return candidates.length
       ? { kind: "ambiguous", candidates, index: problem.index ?? null }
@@ -491,7 +503,7 @@ export function scanRefusal(problem: Problem | undefined): ScanRefusal | null {
 export type UnregisteredIntent = NonNullable<Schemas["ScanIn"]["unregistered"]>;
 
 /** An earlier slot where a count saw the same unregistered label, at the version offered. */
-export type UnregisteredSource = NonNullable<Problem["observations"]>[number];
+export type UnregisteredSource = ProblemOf<"count_unregistered_choice">["observations"][number];
 
 /**
  * A count scan of an unregistered label already seen in another slot: nothing was saved,
@@ -508,7 +520,7 @@ export interface UnregisteredChoice {
 export function unregisteredChoice(problem: Problem | undefined): UnregisteredChoice | null {
   if (problem?.code !== "count_unregistered_choice") return null;
   if (typeof problem.index !== "number" || !problem.position) return null;
-  return { index: problem.index, position: problem.position, sources: problem.observations ?? [] };
+  return { index: problem.index, position: problem.position, sources: problem.observations };
 }
 
 /**

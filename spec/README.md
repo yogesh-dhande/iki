@@ -227,6 +227,74 @@ display:
 | `identity`              | Fields that make an entity the same as another. Each must be `immutable`, and one `required`. See below.                                                                               |
 | `display.title`         | Text with `{{ a or b or "text" }}` parts, naming fields or `hrid`.                                                                                                                     |
 | `display.viewers`       | Iki's own viewers, each a tab on its entities' pages, configured by naming fields. See Viewers.                                                                                        |
+| `refines`               | Narrows fields it inherits: see What a subtype inherits.                                                                                                                               |
+| `roles`                 | The field playing each role Iki knows: `residues` and `formula`. See Roles.                                                                                                            |
+
+### Roles
+
+Some things Iki knows about whatever type a record is: a sequence's residues,
+a molecule's formula, what a lot or a tube is of. A type says which of its
+fields plays each (ADR 0284), and alignments, composition, runs and agents
+read it by that, whatever the field is called:
+
+```yaml
+name: Oligonucleotide
+extends: iki/core.Sequence
+roles: { residues: helm, formula: molecular_formula }
+```
+
+- `residues` is a string field with a sequence `format` (`dna_sequence`,
+  `rna_sequence`, `protein_sequence` or `helm`), which gives their alphabet
+  (`role-field`). Every concrete type extending `iki/core.Sequence` names one,
+  its own or a parent's (`residues-unbound`, ADR 0285).
+- `formula` is a string field with its molecular formula.
+- What a record is of is its amount's `material` (see Amounts).
+
+A subtype has its ancestors' roles, and can't name another field for one
+(`role-rebound`): whatever reads a DNA sequence's residues reads a plasmid's.
+A type's roles are in its API description, and in each run input's `roles`.
+
+### What a subtype inherits
+
+A subtype declares only what it adds: `extends` gives it the rest, and each
+key follows one inheritance policy (ADR 0282), which the manifest schema
+states in its description of the key. The parts of `draws` and `service` are
+inherited each on its own (ADR 0294), so each part has one:
+
+| Policy       | A subtype…                                                                | Keys                                                                                                                                                        |
+| ------------ | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `own`        | has its own, never its parent's                                           | `name`, `label`, `label_plural`, `description`, `schema_version`, `extends`, `abstract`, `hrid`, `annotations`                                              |
+| `nearest`    | has its nearest ancestor's, unless it declares its own, which replaces it | `display.title`, `display.viewers`, `exports`, `storage`, `due`, `service.result`, `service.work_item`, `draws.target`, `draws.received`, `stock_catalogue` |
+| `once`       | has the one its lineage declares, and can't declare another               | `identity`, `amount`, `review`                                                                                                                              |
+| `accumulate` | has every ancestor's and its own, none named as an ancestor's is          | `fields`, `rules`, `notifications`, `draws.guards`, `roles`, `sample`                                                                                       |
+| `narrow`     | has its parent's, and may only narrow it                                  | `refines`, `draws.purposes`                                                                                                                                 |
+| `merge`      | has its nearest ancestor's, with what it adds                             | `service.request` (its service fields)                                                                                                                      |
+
+`iki plugin build` writes each type's **effective declaration**, every field
+its records have and every inherited block resolved by these policies, into
+the plugin's `manifest.json` under `effective`, with `sources` naming the type
+each part comes from (`fields.material`: `iki/requests.Deliverable`). Iki reads
+only that, so what a reviewer reads there is what its records get.
+
+**A subtype narrows a field it inherits** (ADR 0283): `refines` names the field
+and gives any of `required: true`, `values` (some of an enum's), `min` or `max`
+(within its parent's bounds), `default` (one it allows), `to` (fewer types, for
+a reference) and `roles` (for a list of rows). Each of its records is one of its
+parent's too, so it can't widen anything (`refines-wider`), nor narrow a field
+it declares itself (`refines-own-field`) or that no ancestor has
+(`refines-unknown-field`). A narrowing of a narrowing is held to the nearer one.
+Forms, imports, runs and the API check the narrowed field, and the database
+holds `required`, `values`, `min` and `max` with a trigger on the declaring
+type's table, for the subtype's records only; records already there that don't
+fit stop the deploy, named.
+
+```yaml
+extends: iki/lots.ProteinLot
+refines:
+  material: { required: true } # every GMP lot names what it was made from
+  purity: { min: 95 }
+  grade: { values: [gmp] }
+```
 
 ### Identities and registries
 
@@ -1235,8 +1303,8 @@ as its `material` and matches the item's unit. An open order contributes
 its ordered packs less the packs already received. A missing received
 count means zero.
 
-A project reader can page through `GET /api/v1/projects/{project_id}/stock`,
-the item's `/stock/{item_id}/lots` and the project's `/stock/orders`.
+A project reader can page through `GET /api/v1/projects/{project_id}/stock/items`,
+each item's `/stock/items/{item_id}/lots` and the project's `/stock/orders`.
 Physical stock is the current ledger balance of its lots. Stored stock
 is in a container and checked in. Available stock must also pass routine
 draw guards and hold, archive and expiry checks. A reader sees a container's
@@ -1824,6 +1892,7 @@ name: predict_structure_with_alphafold
 inputs: # leave out for actions that import or fetch
   protein: { type: iki/protein.Protein, schema_version: ">=2" } # cardinality: one (default) or many
   # include: [encoded_by] # references whose entities the run reads too (ADR 0105)
+  # reads: [sequence, name] # only these fields of its entities, and their roles' (ADR 0284)
   # ranking: { type: ServedProject, cardinality: many, from_project: true } # not chosen
 params:
   model_preset: { type: enum, values: [monomer, multimer], default: monomer }
@@ -1870,7 +1939,8 @@ on it. The validator checks that:
 - every `derived_from` and `updates` names an input
 - an input's `schema_version` (`>=2`, `>=2,<4`, spaces allowed) admits its type's
   `schema_version`, as a dependency's `types:` constraint does (`input-schema-unsatisfied`)
-- an input's `include` names references of its type, its own or a parent's
+- an input's `include` names references of its type, its own or a parent's,
+  and its `reads` names fields of it (`reads-unknown-field`)
 - a create's `match_on` is a unique field of the type, its own, a parent's,
   or one this plugin's extension adds, and its `on_match` has a `match_on`
 - params follow the rules for settings, and also take `date`, `quantity`
@@ -1892,6 +1962,13 @@ the run keeps them. Whoever launches it must be able to read them, and they
 must be in its project, which the launch can add them to as it does inputs.
 They count in what makes two runs identical, so a change to one runs it again.
 Only the input's own references are included, not theirs.
+
+An input that `reads` some fields gets only those of each entity it's given
+(ADR 0284), with the fields its roles name (its material, residues and
+formula) and the references it includes: a search of 100,000 compounds by
+their SMILES reads `[smiles]`, not every Molfile. Without `reads`, it gets
+every field. References and files in fields it doesn't read aren't sent, and
+its project needn't be able to read them.
 
 An input `from_project` isn't chosen by whoever launches the run, a trigger
 or a workflow's step: each run is given every record of its type its
@@ -2051,6 +2128,35 @@ micromamba takes a conda-lock file by its name, so it ends in `-lock.yml`
 (`conda-lock-name`), and every package in it has its URL and SHA-256. Requirements can't
 include other files or editable packages. Volumes mount on the container and
 vm tiers only, at absolute paths that don't overlap.
+
+Readers that every plugin would otherwise write for itself come in Iki's plugin
+runtime, `iki_runtime` ([ADR 0288](../docs/adr/0288-plugins-share-readers-from-the-runtime-each-release-ships.md)):
+`iki_runtime.text` opens a file decompressed by its first bytes (gzip and BGZF,
+bzip2, xz), `iki_runtime.fastq` reads FASTQ, wrapped or not, and `iki_runtime.airr`
+reads AIRR rearrangements and a row's locus, and `iki_runtime.helm` reads HELM with
+iki-wasm, as Iki reads it, into its canonical reading. An environment Iki builds declares
+it, and gets the copy its Iki release ships, which isn't listed in the requirements file:
+
+```yaml
+python: { version: "3.12", requirements: requirements.txt, iki_runtime: true }
+# or, into the conda environment's Python
+conda: { lockfile: conda/tools-lock.yml, iki_runtime: true }
+# with its HELM reader, and wasmtime==51.0.0 pinned in the requirements
+python: { version: "3.12", requirements: requirements.txt, iki_runtime: { helm: true } }
+```
+
+The wheel's SHA-256 is part of the environment's build, so an Iki upgrade that changes
+it rebuilds the environment, and a worker installs no other bytes. A script that imports
+`iki_runtime`, or imports a module beside it that does, in an environment that doesn't
+declare it is refused (`runtime-not-installed`), and so is one that imports
+`iki_runtime.helm` where it isn't `{ helm: true }`. With its HELM reader, iki-wasm's
+module goes into the environment at `share/iki-runtime/iki_wasm.wasm`, compiled there
+for its machine, and its SHA-256 is part of the build too; the requirements pin
+wasmtime, which runs it (`helm-needs-wasmtime`). An image installs it from PyPI at its
+Iki's version (`pip install iki-plugin-runtime==0.4.0`), and so does the Python that
+`iki plugin test` runs a plugin's commands with; an image that reads HELM puts iki-wasm's
+module, from its Iki's iki-spec, at that place under its Python's prefix or names it in
+`$IKI_RUNTIME_WASM`.
 
 An environment with a container or VM tier can set `customer_image_required: true` in
 place of `image`. The deployment supplies the digest for those tiers in an
@@ -2377,7 +2483,9 @@ as `reference.field` (`keeps-read-not-included`). Every reference the input
 includes is read (`keeps-reference-unread`): naming one alone, such as
 `protein`, says it reads only which record it names. A read can't be a state
 field (`keeps-read-state`), nor one of the fields it writes
-(`keeps-read-written`).
+(`keeps-read-written`). An input that [`reads`](#what-a-command-reads) only
+some of its fields is sent each own field the calculation reads
+(`keeps-read-not-sent`).
 
 A calculation runs on any edit, so it runs on the `backend` tier
 (`keeps-not-backend`), is `deterministic` (`keeps-not-deterministic`), and
@@ -3239,6 +3347,7 @@ When a worker leases a job, it gets the run input and writes it to
         "hrid": "PRT-000042",
         "type": "iki/protein.Protein",
         "types": ["iki/protein.Protein", "iki/core.Sequence", "iki/core.Entity"],
+        "roles": { "residues": { "field": "sequence", "alphabet": "protein" } },
         "schema_version": 1,
         "revision": 3,
         "values": { "sequence": "MKV…" }
@@ -3261,6 +3370,18 @@ When a worker leases a job, it gets the run input and writes it to
 ```
 
 The worker keeps the lease and its control credentials outside the command’s input.
+
+Each entity, an input's or one it includes, says what it is (ADR 0284).
+`types` is its type, then each type that extends, nearest first, ending with
+`iki/core.Entity`: an input takes its type's subtypes too, so a lab's
+`acme/gmp.GmpProteinLot` arrives where an action takes `iki/lots.ProteinLot`.
+Compare with `types`, never with `type`: `"iki/lots.ProteinLot" in
+lot["types"]`. `roles` names the field playing each role its type has, its
+own or a parent's: `material`, what its amount is of (`id` for the record
+itself); `residues`, its sequence's field and `alphabet` (`dna`, `rna`,
+`protein` or `helm`); and `formula`, its molecular formula's. Read them by
+these, as a lab's own types name their fields their own way:
+`lot["values"][lot["roles"]["material"]]`, not `lot["values"]["protein"]`.
 
 A request between projects (ADR 0132) also has `request`: the project that
 asked (`asking_project`) and the service it was sent to (`service`, null
@@ -3323,6 +3444,48 @@ the attempt. Before failing, it can say why with a line like
 `::error Record 3 (pUC19) has no bases`: the last one is what the run's
 page shows. On SIGTERM (a cancel, its timeout, or the machine stopping)
 it has 10 seconds to stop.
+
+A Python command does all of this with Iki's action helper, `iki_action.py`
+([ADR 0287](../docs/adr/0287-scripts-read-and-write-runs-with-one-vendored-helper.md)):
+one standard-library file, Python 3.8 or later, that a plugin keeps unchanged
+beside its scripts, so it runs in any image, including ones a lab brings.
+`iki plugin vendor .` writes the version the CLI has, and
+`iki plugin validate` refuses a copy that isn't a version Iki published
+(`action-helper-changed`) and warns of an earlier one
+(`action-helper-outdated`).
+
+```python
+import iki_action as iki
+
+
+def store(run: iki.Run) -> iki.Output:
+    sample = run.input("sample")  # exactly one, or the run is refused
+    if sample["values"].get("storage"):
+        raise iki.Refused(f"{sample.hrid} is stored already.")  # its ::error line
+    out = run.output()
+    out.update("sample", sample, {"storage": run.params["location"]})
+    out.create("Label", {"sample": sample.id})  # acme/example.Label
+    return out
+
+
+if __name__ == "__main__":
+    iki.main(store)  # or iki.main({"store": store, ...}) by the first argument
+```
+
+`iki.main` reads `IKI_INPUT`, runs the function and writes what it returns
+(an `Output`, or run output's fields as a dict) to `IKI_OUTPUT`. It refuses
+output over the 2.5 MB the worker reads and numbers JSON can't hold, keeps
+the first 100 messages with every error, and prints `iki.Refused`'s reason,
+or that of an exception class given as `refuse=`, as the run's `::error`.
+`out.create("Chain", …)` qualifies a type of the plugin's own; `iki.ref`
+names an input by its registry entry if it has one; `iki.progress` prints
+`::progress`; `run.out_dir` is `IKI_OUT_DIR`. Compare an entity's type with
+`iki.is_a`, which reads its `types`, never by its name.
+
+An input too large to hold at once, such as 100,000 compounds each with its
+Molfile, is streamed: `iki.main(fn, streamed=("compounds",))` reads the rest of
+the run with that input's list left empty, and `run.stream("compounds")` reads
+its records one at a time, holding only the one in hand.
 
 A `checkpointable` action saves its progress in `IKI_CHECKPOINT_DIR`
 ([ADR 0069](../docs/adr/0069-checkpointable-runs-resume.md)). While the command
@@ -3724,6 +3887,8 @@ Every problem has a stable `code`, shown in brackets and in `--format json`:
 | `notification-when`, `notification-field`, `notification-values`, `notification-recipients`, `notification-where`, `notification-message`, `notification-shadows-parent`, `notification-in-registry`; `notification-repeats-ready` (warning)                                                                                                                                                                                                                                                                                                                                                                                                                                      | Notifications                   |
 | `service-field-inherited`, `service-field-refers`, `service-field-unique`, `service-field-immutable`, `service-field-required`, `request-sends-not-a-reference`, `request-sends-service-field`, `request-with-identity`, `request-redeclared`, `result-with-identity`, `result-is-a-request`, `result-of-not-a-request`, `result-of-changes`, `result-released-without-states`, `result-released-initial`, `result-release-on-edit`, `result-release-lock`                                                                                                                                                                                                                        | Requests between projects       |
 | `amount-unit`, `amount-concentration`, `amount-aliquots`, `amount-twice`, `amount-on-identity`, `holds-without-amount`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Amounts                         |
+| `role-field`, `role-rebound`, `residues-unbound`, `reads-unknown-field`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Roles and what a run reads      |
+| `refines-unknown-field`, `refines-own-field`, `refines-wider`, `refines-computed`, `refines-not-enum`, `refines-not-a-number`, `refines-not-whole`, `refines-default`, `refines-default-outside`, `refines-not-a-reference`, `refines-not-rows`, `refines-drops-role`                                                                                                                                                                                                                                                                                                                                                                                                             | Narrowing an inherited field    |
 | `duplicate-type`, `unknown-type`, `extends-cycle`, `field-shadows-parent`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Types                           |
 | `missing-hrid`, `hrid-on-abstract`, `duplicate-hrid-prefix`; `reserved-hrid-prefix` (warning)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | HRIDs                           |
 | `unknown-field`, `identity-type`, `identity-not-fixed`, `identity-not-required`, `identity-removed`, `identity-inherited`, `identity-redeclared`, `identity-under-concrete`, `registry-without-identity`, `registry-on-identity`, `registry-fact-free-text`, `registry-refers-to-record`                                                                                                                                                                                                                                                                                                                                                                                          | Identities                      |
@@ -3744,10 +3909,10 @@ Every problem has a stable `code`, shown in brackets and in `--format json`:
 | `self-hosted-apis`, `api-in-network`, `api-credential-is-secret`, `api-credential-header`, `webhook-needs-header`, `webhook-header`, `webhook-secret-is-credential`, `api-status-twice`, `api-polls-too-often`, `api-job-timeout`, `unknown-api`, `batch-parks`, `deterministic-with-api`; `unused-api` (warning)                                                                                                                                                                                                                                                                                                                                                                 | Outside APIs                    |
 | `workflow-unknown-action`, `workflow-unknown-input`, `workflow-unknown-param`, `workflow-input-missing`, `workflow-param-missing`, `workflow-unknown-reference`, `workflow-unknown-step`, `workflow-wrong-type`, `workflow-many-into-one`, `workflow-each-takes-many`, `workflow-unknown-metric`, `workflow-condition-type`, `workflow-condition-each`, `workflow-invalid-param`, `workflow-cycle`, `duplicate-workflow`, `workflow-input-from-project`                                                                                                                                                                                                                           | Workflows                       |
 | `trigger-unknown-action`, `trigger-unknown-input`, `trigger-input-ambiguous`, `trigger-input-missing`, `trigger-wrong-type`, `trigger-fields-not-updated`, `trigger-state-not-state-changed`, `trigger-state-field-missing`, `trigger-not-a-state-field`, `trigger-field-is-state`, `trigger-unknown-param`, `trigger-invalid-param`, `trigger-param-missing`, `trigger-type-missing`, `trigger-schedule-missing`, `trigger-schedule-invalid`, `trigger-schedule-never`, `trigger-schedule-entity`, `trigger-schedule-not-scheduled`, `trigger-timezone-unknown`, `duplicate-trigger`, `trigger-received-not-a-request`, `trigger-input-from-project`, `trigger-runs-calculation` | Triggers                        |
-| `keeps-unknown-input`, `keeps-not-updated`, `keeps-updates-other`, `keeps-input-missing`, `keeps-param-missing`, `keeps-not-backend`, `keeps-not-deterministic`, `keeps-creates`, `keeps-reaches-out`, `keeps-read-not-included`, `keeps-reference-unread`, `keeps-read-state`, `keeps-read-written`, `keeps-recheck`, `calculation-cycle`; `keeps-reads-undeclared` (from `iki plugin test`)                                                                                                                                                                                                                                                                                     | Calculations                    |
+| `keeps-unknown-input`, `keeps-not-updated`, `keeps-updates-other`, `keeps-input-missing`, `keeps-param-missing`, `keeps-not-backend`, `keeps-not-deterministic`, `keeps-creates`, `keeps-reaches-out`, `keeps-read-not-included`, `keeps-reference-unread`, `keeps-read-state`, `keeps-read-written`, `keeps-read-not-sent`, `keeps-recheck`, `calculation-cycle`; `keeps-reads-undeclared` (from `iki plugin test`)                                                                                                                                                                                                                                                              | Calculations                    |
 | `duplicate-component`, `element-twice`, `component-too-big`, `missing-file`, `unreadable-file`, `symlink`, `slot-needs-entities`, `slot-twice`, `home-not-personal`, `tab-on-every-record`, `unknown-operator`, `unsortable-field`, `unknown-context`, `context-misplaced`, `search-too-big`                                                                                                                                                                                                                                                                                                                                                                                      | Components                      |
 | `duplicate-environment`, `environment-needs-image`, `environment-needs-packages`, `unused-packages`, `unused-image` and `unused-environment` (warnings)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Environments                    |
-| `requirements-unpinned`, `requirements-include`, `conda-not-explicit`, `conda-unpinned`, `conda-lock-name`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Pinned packages                 |
+| `requirements-unpinned`, `requirements-include`, `conda-not-explicit`, `conda-unpinned`, `conda-lock-name`, `runtime-not-installed`, `helm-needs-wasmtime`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Pinned packages                 |
 | `volumes-wrong-tier`, `overlapping-mounts`, `volume-needs-setup`, `setup-calls-api`, `setup-fills-nothing` (warning)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Volumes and setup               |
 | `not-a-test`, `duplicate-test`, `unknown-action`, `unknown-param`, `missing-param`, `unknown-input`, `missing-input`, `input-count`, `wrong-type`, `unknown-field`, `unknown-file`, `missing-file`, `unknown-setting`, `not-a-request`                                                                                                                                                                                                                                                                                                                                                                                                                                            | Action tests                    |
 | `duplicate-template`, `duplicate-binding`, `unknown-kind`, `wrong-provisioner`, `gpu-wrong-tier`, `limit-needs-persistent`, `fallback-without-spot`, `root-disk-too-small`, `volume-strategy-unsupported`, `fast-restore-wrong-strategy`, `volume-option-kubernetes-only`, `snapshot-class-wrong-strategy`, `mixed-currencies`; `unpriced-template` (warning)                                                                                                                                                                                                                                                                                                                     | Compute templates               |

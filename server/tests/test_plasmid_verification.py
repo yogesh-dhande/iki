@@ -16,7 +16,7 @@ from test_signatures import begin, ready, signed, standing
 from test_states import roles
 
 from iki_server.audit.models import AuditEvent
-from iki_server.entities import access, checking, services, states
+from iki_server.entities import access, checking, pipeline, services, states
 from iki_server.entities.models import Entity, Revision
 from iki_server.entities.values import shape, to_json
 from iki_server.files.models import Blob, File
@@ -210,7 +210,7 @@ def exercise_review(blob: Blob) -> None:
     flag = Recalculation.objects.select_related("run").get(action=check, entity=checked)
     assert flag.run is not None, flag.why
     assert flag.run.requested_by == analyst and flag.run.via == "calculation"
-    assert latest["verification_note"] == services.RECHECK_NOTE
+    assert latest["verification_note"] == pipeline.RECHECK_NOTE
 
     # Resolve the actual pinned references under the editor's permissions.
     visible = access.visible
@@ -226,7 +226,7 @@ def exercise_review(blob: Blob) -> None:
         edit(checked, {"method": "gateway_bp"})
     current = services.current_values_of([checked])[checked.pk]
     assert current["matches_product"] is None
-    assert current["verification_note"] == services.RECHECK_NOTE
+    assert current["verification_note"] == pipeline.RECHECK_NOTE
     waiting = Recalculation.objects.get(pk=flag.pk)
     assert waiting.run is None and "backbone" in waiting.why
 

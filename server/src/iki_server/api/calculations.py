@@ -15,15 +15,16 @@ from uuid import UUID
 from django.core.exceptions import PermissionDenied
 from django.db.models import Count
 from django.http import HttpRequest, HttpResponse
-from ninja import Field, Router, Schema
+from ninja import Field, Query, Router, Schema
 
 from iki_server.accounts.models import User
 from iki_server.api import preconditions
 from iki_server.api.common import caller, project
+from iki_server.api.pagination import PageParams, page_sorted
 from iki_server.api.preconditions import IfMatch, IfNoneMatch
 from iki_server.api.problems import Problem
 from iki_server.api.runs import Tier
-from iki_server.api.schemas import PersonRef
+from iki_server.api.schemas import Page, PersonRef
 from iki_server.org import permissions
 from iki_server.org.models import Project
 from iki_server.org.services import Refused
@@ -75,10 +76,18 @@ def _calculation_out(calc: calculations.Calculation) -> dict[str, Any]:
     }
 
 
-@router.get("/calculations", response=list[CalculationOut], summary="Installed calculations")
-def list_calculations(request: HttpRequest) -> list[dict[str, Any]]:
+def _page(params: PageParams) -> dict[str, Any]:
+    return page_sorted(
+        calculations.calculations().values(), params, by=("name",), key=lambda c: (c.name,)
+    )
+
+
+@router.get("/calculations", response=Page[CalculationOut], summary="Installed calculations")
+def list_calculations(request: HttpRequest, params: Query[PageParams]) -> dict[str, Any]:
+    """By name."""
     caller(request)
-    return [_calculation_out(c) for c in calculations.calculations().values()]
+    found = _page(params)
+    return {**found, "items": [_calculation_out(c) for c in found["items"]]}
 
 
 # --- In a project ------------------------------------------------------------------------------
@@ -107,7 +116,9 @@ class ProjectCalculationOut(CalculationOut):
     can: ProjectCalculationCan
 
 
-def _project_out(me: User, found: Project) -> list[dict[str, Any]]:
+def _project_out(
+    me: User, found: Project, installed: list[calculations.Calculation]
+) -> list[dict[str, Any]]:
     rows = calculations.in_project(found)
     admin = permissions.can(me, permissions.Action.PROJECT_TRIGGERS_MANAGE, found)
     flagged = dict(
@@ -117,7 +128,8 @@ def _project_out(me: User, found: Project) -> list[dict[str, Any]]:
         .values_list("action", "n")
     )
     out = []
-    for name, calc in calculations.calculations().items():
+    for calc in installed:
+        name = calc.name
         row = rows.get(name)
         enabled = row is None or row.enabled
         out.append(
@@ -151,18 +163,21 @@ def _state(row: ProjectCalculation | None) -> dict[str, Any]:
 
 @router.get(
     "/projects/{project_id}/calculations",
-    response=list[ProjectCalculationOut],
+    response=Page[ProjectCalculationOut],
     summary="Calculations in a project",
 )
-def project_calculations(request: HttpRequest, project_id: UUID) -> list[dict[str, Any]]:
-    """Every installed calculation, and whether it's on in the project."""
+def project_calculations(
+    request: HttpRequest, project_id: UUID, params: Query[PageParams]
+) -> dict[str, Any]:
+    """Every installed calculation, by name, and whether it's on in the project."""
     me = caller(request)
     found = project(me, project_id, permissions.Action.PROJECT_READ)
-    return _project_out(me, found)
+    paged = _page(params)
+    return {**paged, "items": _project_out(me, found, paged["items"])}
 
 
 def _one(me: User, found: Project, name: str, response: HttpResponse) -> dict[str, Any]:
-    out = next(c for c in _project_out(me, found) if c["name"] == name)
+    [out] = _project_out(me, found, [_installed(name)])
     if out["revision"] is not None:
         preconditions.tagged(response, out["revision"])
     return out
@@ -226,7 +241,7 @@ def _change(
             ) from None
         raise preconditions.stale(stale.current) from None
     except Refused as error:
-        raise Problem(422, str(error), code="invalid") from None
+        raise Problem(409, str(error), code="refused") from None
 
 
 @router.post(

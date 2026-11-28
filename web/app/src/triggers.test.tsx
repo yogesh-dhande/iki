@@ -127,8 +127,8 @@ function onProject(
 ): void {
   withTypes();
   answer("GET /api/v1/projects", page([project()]));
-  answer(`GET /api/v1/projects/${KINASE.id}/calculations`, calculations);
-  answer(`GET /api/v1/projects/${KINASE.id}/triggers`, triggers);
+  answer(`GET /api/v1/projects/${KINASE.id}/calculations`, page(calculations));
+  answer(`GET /api/v1/projects/${KINASE.id}/triggers`, page(triggers));
   answer(`GET /api/v1/projects/${KINASE.id}/trigger-firings`, page(firings));
 }
 

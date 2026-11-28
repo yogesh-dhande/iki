@@ -105,7 +105,7 @@ def test_selected_rows_use_the_worker_artifact_directory(tmp_path, monkeypatch):
     monkeypatch.setenv("IKI_OUT_DIR", str(artifacts))
     monkeypatch.setattr("sys.argv", ["import_result.py", "counts"])
 
-    SCRIPT["main"]()
+    SCRIPT["iki"].main(SCRIPT["import_report"])
 
     assert output.is_file()
     assert (artifacts / "selected.tsv").read_text().splitlines()[1] == "YDL248W\t679"
@@ -115,10 +115,10 @@ DATA = Path(__file__).parent / "data"
 
 
 def report_of(path, read, selector=""):
-    """A report read as the action reads it: through report_lines, so a gzip or BGZF
-    file is decompressed by the same code as on a worker."""
+    """A report read as the action reads it: through the plugin runtime's open_text, so a
+    gzip or BGZF file is decompressed by the same code as on a worker."""
     output = io.StringIO()
-    with SCRIPT["report_lines"](path) as lines:
+    with SCRIPT["text"].open_text(path) as lines:
         report = read(lines, selector, csv.writer(output, delimiter="\t"))
     return report, list(csv.reader(io.StringIO(output.getvalue()), delimiter="\t"))
 

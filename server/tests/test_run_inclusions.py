@@ -94,6 +94,19 @@ def test_a_run_reads_what_its_inputs_references_name_as_of_launch(world: World) 
         "iki/core.Entity",
     ]
     assert chains[0]["entry_id"] == abl["entry"]["id"]
+    # Each says what it is, its type's ancestors' too, and which field holds what Iki knows
+    # of it (ADR 0284), so an action reads a lab's subtype as it does its own type.
+    assert chains[0]["types"] == [
+        "acme/protein.Protein",
+        "acme/dna.Sequence",
+        "iki/core.Sequence",
+        "iki/core.Entity",
+    ]
+    assert chains[0]["roles"] == {"residues": {"field": "sequence", "alphabet": "protein"}}
+    assert given["types"] == ["acme/protein.ProteinStructure", "iki/core.Entity"]
+    assert "roles" not in given
+    # The action reads only the structure's coordinates, and the chains it includes.
+    assert set(given["values"]) == {"structure", "chains"}
 
 
 @pytest.mark.parametrize("through_reference", [False, True])
@@ -466,7 +479,7 @@ def test_a_run_reads_the_lab_list_option_its_record_names(
     project = str(world.project.pk)
     methods = editor.get("/lists/acme/protein.PurificationMethod/options", project=project)
     assert methods.status_code == 200, methods.content
-    protein_a = next(o for o in methods.json() if o["code"] == "protein_a")
+    protein_a = next(o for o in methods.json()["items"] if o["code"] == "protein_a")
     made = editor.post(
         "/entities",
         {
@@ -561,7 +574,7 @@ def runs_reading_everything(world: World) -> list[ActionRun]:
     project = str(world.project.pk)
     methods = editor.get("/lists/acme/protein.PurificationMethod/options", project=project)
     assert methods.status_code == 200, methods.content
-    protein_a = next(o for o in methods.json() if o["code"] == "protein_a")
+    protein_a = next(o for o in methods.json()["items"] if o["code"] == "protein_a")
     prep = create(
         editor, world.project, {"name": "Anti-HER2 prep 12", "method": protein_a["id"]}, PREP
     )

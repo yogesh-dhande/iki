@@ -28,7 +28,16 @@ from typing import TYPE_CHECKING
 
 from iki_spec import schemas
 from iki_spec.components import EVERY_RECORD
-from iki_spec.model import Action, EntityType, Field, Keeps, included_reference, reads_through
+from iki_spec.effective import carried
+from iki_spec.model import (
+    Action,
+    EntityType,
+    Field,
+    Input,
+    Keeps,
+    included_reference,
+    reads_through,
+)
 
 if TYPE_CHECKING:
     from iki_spec import validate as _validate
@@ -121,6 +130,7 @@ class _Rules:
         if target is None:
             return  # reported on the input
         self.reads(action, keeps, put.include, target, frozenset(writes or ()), source)
+        self.sent(keeps, put, target, source)
         if keeps.recheck:
             self.recheck(keeps, target, writes or (), source)
 
@@ -233,6 +243,26 @@ class _Rules:
                     hint=f"Add `{reference}.<field>` to `reads` for each field of it it reads, "
                     f"or `{reference}` alone if it reads only which record it names; or stop "
                     "including it.",
+                )
+
+    def sent(self, keeps: Keeps, put: Input, target: EntityType, source: Document) -> None:
+        """An input that ``reads`` some of its fields (ADR 0284) is sent only those, its
+        roles' and its references: each of the record's own fields a calculation reads
+        is among them, or its run would work the values out without it."""
+        carries = carried(self.s.effective_of(target), put.reads, put.include)
+        if carries is None:
+            return
+        for index, read in enumerate(keeps.reads):
+            reference, _ = reads_through(read, put.include)
+            name = read if reference is None else reference.partition(".")[0]
+            if name not in carries:
+                self.add(
+                    "keeps-read-not-sent",
+                    f"`{keeps.input}` reads only some of its fields, and not `{name}`, so the "
+                    "run isn't given what the calculation reads.",
+                    source,
+                    ("keeps", keeps.input, "reads", index),
+                    hint=f"Add `{name}` to `inputs.{keeps.input}.reads`.",
                 )
 
     def read_field(

@@ -158,9 +158,7 @@ def calculation(name: str) -> Calculation | None:
 
 def of_type(entity_type: str) -> list[Calculation]:
     """The calculations a record of ``entity_type`` has: those of it, or of a parent."""
-    from iki_server.runs.services import is_a
-
-    return [c for c in calculations().values() if is_a(entity_type, c.type)]
+    return [c for c in calculations().values() if registry.is_a(entity_type, c.type)]
 
 
 def rechecks(entity_type: str, changed: Collection[str]) -> list[Calculation]:
@@ -210,6 +208,10 @@ def holding() -> Iterator[None]:
     """Works out what the changes made inside need once they're all made, in the same
     transaction: a new record once it's in its project, an entry's records once their
     rechecks are cleared, so each run reads its record as the save leaves it."""
+    if _held.get() is not None:
+        # Inside another save's: its work waits for that save to be done.
+        yield
+        return
     held: list[Callable[[], None]] = []
     token = _held.set(held)
     try:
@@ -334,15 +336,9 @@ def moved(user: User, record: Entity, facts: Collection[str]) -> None:
     for calc in calculations().values():
         heads = {ref.partition(".")[0] for ref in calc.through} | set(calc.through)
         reading = [
-            r for r in referrers if services_is_a(r.type, calc.type) and through[r.pk] & heads
+            r for r in referrers if registry.is_a(r.type, calc.type) and through[r.pk] & heads
         ]
         _work_out(user, reading, calc, why)
-
-
-def services_is_a(entity_type: str, wanted: str) -> bool:
-    from iki_server.runs.services import is_a
-
-    return is_a(entity_type, wanted)
 
 
 def _what(entity: Entity, revision: Revision, read: Collection[str]) -> str:

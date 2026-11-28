@@ -300,7 +300,9 @@ def test_a_change_by_someone_who_cant_run_it_flags_the_record(
 def calculations_of(world: World, who: str = "viewer") -> dict[str, dict[str, Any]]:
     found = api_as(world, who).get(f"/projects/{world.project.pk}/calculations")
     assert found.status_code == 200, found.content
-    return {c["name"]: c for c in found.json()}
+    # A page, by name: the fixture plugins have fewer than a page's worth.
+    assert found.json()["next_cursor"] is None
+    return {c["name"]: c for c in found.json()["items"]}
 
 
 def test_an_admin_turns_one_off_in_a_project_with_a_reason(
@@ -330,6 +332,12 @@ def test_an_admin_turns_one_off_in_a_project_with_a_reason(
         admin.post(f"{url}/disable", {"reason": ""}, headers={"If-None-Match": "*"}),
         422,
         "validation_failed",
+    )
+    # A reason of nothing but spaces isn't one.
+    problem(
+        admin.post(f"{url}/disable", {"reason": "   "}, headers={"If-None-Match": "*"}),
+        409,
+        "refused",
     )
     off = admin.post(f"{url}/disable", reason, headers={"If-None-Match": "*"})
     assert off.status_code == 200, off.content

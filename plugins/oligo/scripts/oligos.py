@@ -20,21 +20,18 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
-import os
 import re
-import sys
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
 import chemistry
-import helm
+import iki_action as iki
 
 MONOMER = "iki/oligo.Monomer"
 OLIGO = "iki/oligo.Oligonucleotide"
 DUPLEX = "iki/oligo.Duplex"
 MAX_MESSAGES = 100
-MAX_OUTPUT_BYTES = 2_500_000
 #: The most an import registers at once.
 MAX_IMPORT = 2_000
 SDF_END = re.compile(r"^\$\$\$\$[ \t]*\r?$", re.MULTILINE)
@@ -43,20 +40,7 @@ SDF_END = re.compile(r"^\$\$\$\$[ \t]*\r?$", re.MULTILINE)
 CSV_LINE = re.compile(r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+\Z")
 
 
-class Refused(Exception):  # noqa: N818 - reads as "the run is refused"
-    """What keeps a run from doing what it was asked."""
-
-
-def run_input() -> dict[str, Any]:
-    loaded: dict[str, Any] = json.loads(Path(os.environ["IKI_INPUT"]).read_text("utf-8"))
-    return loaded
-
-
-def write_output(output: Mapping[str, Any]) -> None:
-    text = json.dumps({"apiVersion": "iki/v1", "kind": "RunOutput", **output})
-    if len(text.encode("utf-8")) > MAX_OUTPUT_BYTES:
-        raise Refused("What it registers is over the 2.5 MB a run's output holds: give it fewer.")
-    Path(os.environ["IKI_OUTPUT"]).write_text(text, encoding="utf-8")
+Refused = iki.Refused
 
 
 def _and(items: Iterable[str]) -> str:
@@ -180,7 +164,7 @@ def _monomer_key(key: tuple[str, str]) -> str:
 
 def computed(helm_text: str, resolve: Resolver) -> tuple[dict[str, Any], list[chemistry.Monomer]]:
     """What's computed from an oligonucleotide's HELM: its values, and its monomers."""
-    read = helm.read(helm_text)
+    read = chemistry.read(helm_text)
     chemistry.check_joined(read)
     keys = chemistry.unique_keys(read)
     monomers = resolve(keys)
@@ -229,7 +213,7 @@ def register(run: Mapping[str, Any]) -> dict[str, Any]:
         oligo = oligo_create(params["helm"].strip(), resolve, extra)
     except chemistry.MissingError as missing:
         raise Refused(resolve.explain(missing)) from None
-    except helm.HelmError as why:
+    except chemistry.HelmError as why:
         raise Refused(str(why)) from None
     v = oligo["values"]
     print(f"{v['bases']}: {v['molecular_formula']}, {v['molecular_weight']} g/mol")
@@ -383,7 +367,7 @@ def import_file(run: Mapping[str, Any]) -> dict[str, Any]:
             resolve.used = before
             problems.append(f"Row {number}: {resolve.explain(missing)}")
             continue
-        except helm.HelmError as why:
+        except chemistry.HelmError as why:
             resolve.used = before
             problems.append(f"Row {number}: {why}")
             continue
@@ -439,7 +423,7 @@ def compute(run: Mapping[str, Any]) -> dict[str, Any]:
                 )
             )
             continue
-        except helm.HelmError as why:
+        except chemistry.HelmError as why:
             messages.append(message("error", f"{entity['hrid']}: {why}", entity["id"]))
             continue
         extra = sorted({m.label for m in resolve.given.values()} - {m.label for m in used})
@@ -680,13 +664,5 @@ COMMANDS = {
 }
 
 
-def main() -> None:
-    try:
-        write_output(COMMANDS[sys.argv[1]](run_input()))
-    except Refused as why:
-        print(f"::error {why}", flush=True)
-        sys.exit(1)
-
-
 if __name__ == "__main__":
-    main()
+    iki.main(COMMANDS)

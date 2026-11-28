@@ -10,7 +10,7 @@ from org_world import build_world
 from test_plugin_migrations import database, iki, made, migrate, orm, sync
 from test_states import put, roles, set_
 
-from iki_server.entities import services, states
+from iki_server.entities import pipeline, services, states
 from iki_server.entities.models import Entity
 from iki_server.notifications import declared, watches
 from iki_server.notifications.models import Notification, WatchMode
@@ -111,7 +111,7 @@ def exercise_review() -> None:
         edit("mixed", {"method": "gateway_lr"})
     result = services.current_values_of([reviewed])[reviewed.pk]
     assert result["matches_product"] is None
-    assert result["verification_note"] == services.RECHECK_NOTE
+    assert result["verification_note"] == pipeline.RECHECK_NOTE
     recheck = Recalculation.objects.get(entity=reviewed, action=CHECK)
     assert recheck.run is None and "Comparison worker unavailable" in recheck.why
     refused("admin", "verified", "the_plan_still_matches")

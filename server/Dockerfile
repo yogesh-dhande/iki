@@ -119,6 +119,18 @@ RUN pnpm --filter @ikisci/app build:web \
  && test -f /src/server/src/iki_server/web/static/app/manifest.json \
  && test -f /src/server/src/iki_server/web/static/viewers/manifest.json
 
+# --- The plugin runtime's wheel (ADR 0288), which iki-spec carries ------------
+# runtime/pyproject.toml pins its build backend exactly, so this is the same file the
+# release publishes to PyPI.
+FROM ${PYTHON_IMAGE} AS plugin-runtime
+COPY --from=uv /uv /usr/local/bin/uv
+ENV UV_PYTHON_DOWNLOADS=never \
+    UV_PYTHON=/usr/local/bin/python3
+WORKDIR /src
+COPY runtime runtime
+RUN uv build --quiet --wheel --out-dir /artifacts runtime \
+ && test "$(find /artifacts -name 'iki_plugin_runtime-*-py3-none-any.whl' | wc -l)" -eq 1
+
 # --- Build: resolve the locked dependencies into a virtualenv ----------------
 FROM ${PYTHON_IMAGE} AS build
 ARG TARGETARCH
@@ -142,6 +154,7 @@ COPY spec/pyproject.toml spec/README.md spec/LICENSE spec/NOTICE spec/
 COPY spec/backend spec/backend
 COPY codegen/pyproject.toml codegen/README.md codegen/LICENSE codegen/NOTICE codegen/
 COPY sdk/python/pyproject.toml sdk/python/README.md sdk/python/LICENSE sdk/python/NOTICE sdk/python/
+COPY runtime/pyproject.toml runtime/README.md runtime/LICENSE runtime/NOTICE runtime/
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --package iki-server --extra c --no-install-workspace
 COPY server/src server/src
@@ -152,10 +165,17 @@ COPY --from=web /src/server/src/iki_server/web/static/viewers server/src/iki_ser
 # The server checks apps' expressions, and plugins' rules, with the module browsers run
 # them with (ADR 0090, ADR 0127), through iki-spec.
 COPY --from=verified-wasm /artifacts/iki_wasm.wasm /artifacts/dna-annotation.wasm /artifacts/oligo-measurement.wasm /artifacts/rust-standard-library.html spec/src/iki_spec/
+# With its pin, which `iki deploy build` checks it against again before an environment
+# gets it for the plugin runtime's HELM reader (ADR 0288). A checkout's module, cargo's
+# build on its own host, has no pin beside it: its bytes differ from the pin's by paths.
+COPY server/iki_wasm.wasm.sha256 spec/src/iki_spec/
 # And the modules first-party plugins' actions call (ADR 0200). iki-spec carries them
 # because `iki deploy build` exports a plugin with `git archive`, which has each module's
 # tracked digest but not its bytes; the CLI takes them from here and checks them again.
 COPY --from=verified-wasm /artifacts/plasmid-tools.wasm /artifacts/oligo-checks.wasm spec/src/iki_spec/modules/
+# And the plugin runtime's wheel, which `iki deploy build` installs into the environments
+# that declare it (ADR 0288).
+COPY --from=plugin-runtime /artifacts/ spec/src/iki_spec/plugin_runtime/
 # And the iki-writer SDK (ADR 0230): the build script `iki deploy build` gives the plugin
 # image's writer builder, and this Iki's iki-writer, which writers pinned to it build
 # against.
@@ -164,7 +184,8 @@ COPY worker/crates/iki-writer/src spec/src/iki_spec/writers/sdk/iki-writer/src
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --package iki-server --extra c --no-editable \
  && /opt/iki/venv/bin/python -c "from iki_spec import wasm; assert wasm.WASM.is_file(), wasm.WASM" \
- && /opt/iki/venv/bin/python -c "from iki_spec import modules; assert all(modules.module(m) for m in ('plasmid-tools.wasm', 'oligo-checks.wasm')), modules.BUILT"
+ && /opt/iki/venv/bin/python -c "from iki_spec import modules; assert all(modules.module(m) for m in ('plasmid-tools.wasm', 'oligo-checks.wasm')), modules.BUILT" \
+ && /opt/iki/venv/bin/python -c "from iki_spec import plugin_runtime; plugin_runtime.wheel()"
 # Keep native code outside the portable Python wheel. The server verifies this
 # image-owned pair before it loads the module to evaluate a guard.
 COPY --from=verified-wasm --chmod=0444 /artifacts/${TARGETARCH}/iki_wasm.cwasm /artifacts/${TARGETARCH}/iki_wasm.json /opt/iki/wasm/

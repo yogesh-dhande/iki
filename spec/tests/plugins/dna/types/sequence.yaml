@@ -16,6 +16,7 @@ hrid: { prefix: DNA }
 annotations:
   gxp_classification: GAMP 5 category 4
 identity: [bases]
+roles: { residues: bases }
 fields:
   bases: { type: string, format: dna_sequence, required: true, immutable: true }
   topology:
