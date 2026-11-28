@@ -366,6 +366,7 @@ def _undeclared_reads(
     keeps = test.action.keeps
     assert keeps is not None  # noqa: S101 - only a calculation's tests are checked
     own, through = keeps.split(test.action.inputs[keeps.input].include)
+    written = {f for u in test.action.updates if u.input == keeps.input for f in u.fields}
     records = given["inputs"].get(keeps.input) or []
     unread: dict[str, tuple[str | None, str]] = {}
     for record in records:
@@ -398,14 +399,97 @@ def _undeclared_reads(
                         was = holder["values"][name]
                         holder["values"][name] = [] if isinstance(was, list) else None
             code, stdout, _ = _execute(test, emptied, work, directory, worker)
-        if _result(code, stdout) != expected:
+        # The field emptied is compared on its own: leaving it as it was, or writing what
+        # it held, or clearing it once it's empty, isn't reading it.
+        skip = name if reference is None and name in written else None
+        result = _result(code, stdout)
+        was = _settled(expected, records, keeps.input, written, skip)
+        got = _settled(result, emptied["inputs"][keeps.input], keeps.input, written, skip)
+        if skip is not None and got == was:
+            got, was = _rewritten(result, expected, records, keeps.input, skip), True
+        if got != was and reference is None and name in written:
+            problems.append(
+                f"keeps-reads-undeclared: emptying `{shown}` changed its result, so it reads "
+                f"the `{name}` it writes. A calculation works out what it writes from what it "
+                "reads, every time, so it doesn't read it: give the same result whatever "
+                f"`{name}` held."
+            )
+        elif got != was:
             where = f"what `{reference}` names" if reference else f"`{keeps.input}`"
             problems.append(
                 f"keeps-reads-undeclared: emptying `{shown}` changed its result, so it reads "
-                f"{where}'s `{name}`, and `keeps.{keeps.input}.reads` doesn't say so. Add "
+                f"the `{name}` of {where}, and `keeps.{keeps.input}.reads` doesn't say so. Add "
                 f"`{shown}` to it, or a change to it won't work the record out again."
             )
     return problems
+
+
+def _settled(
+    result: Any,  # noqa: ANN401 - JSON data
+    records: list[dict[str, Any]],
+    kept: str,
+    written: set[str],
+    skip: str | None = None,
+) -> Any:  # noqa: ANN401 - JSON data
+    """``result`` with what it updates of the kept records as they'd hold it after: what
+    it writes over what they had, but ``skip``, which :func:`_rewritten` compares. A run
+    that clears a value, and one that leaves a value already empty as it is, leave the
+    record the same."""
+    if not isinstance(result, dict) or not isinstance(result.get("updates"), dict):
+        return result
+    after = {
+        r["id"]: {
+            n: v for n, v in r["values"].items() if n in written and n != skip and not _empty(v)
+        }
+        for r in records
+    }
+    for update in result["updates"].get(kept) or []:
+        held = after.setdefault(update["entity"], {})
+        for name, value in update["values"].items():
+            if name == skip:
+                continue
+            if _empty(value):
+                held.pop(name, None)
+            else:
+                held[name] = value
+    return {**result, "updates": {**result["updates"], kept: after}}
+
+
+#: A field a run left as it was.
+_LEFT = object()
+
+
+def _rewritten(
+    result: Any,  # noqa: ANN401 - JSON data
+    expected: Any,  # noqa: ANN401 - JSON data
+    records: list[dict[str, Any]],
+    kept: str,
+    name: str,
+) -> bool:
+    """Whether a run with ``name`` emptied leaves each record with what the run with it
+    held does: what it held, by leaving it or writing it again, or empty, by clearing it
+    or leaving it empty."""
+
+    def wrote(output: Any) -> dict[Any, Any]:  # noqa: ANN401 - JSON data
+        if not isinstance(output, dict) or not isinstance(output.get("updates"), dict):
+            return {}
+        return {
+            u["entity"]: None if _empty(u["values"][name]) else u["values"][name]
+            for u in output["updates"].get(kept) or []
+            if name in u["values"]
+        }
+
+    held = {
+        r["id"]: None if _empty(r["values"].get(name)) else r["values"].get(name) for r in records
+    }
+    before, after = wrote(expected), wrote(result)
+    for record in held.keys() | before.keys() | after.keys():
+        value = held.get(record)
+        b, a = before.get(record, _LEFT), after.get(record, _LEFT)
+        same = a == b or (b is _LEFT and a == value) or (a is _LEFT and b is None)
+        if not same:
+            return False
+    return True
 
 
 def _empty(value: Any) -> bool:  # noqa: ANN401 - JSON data

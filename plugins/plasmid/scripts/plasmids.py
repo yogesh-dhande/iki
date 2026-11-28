@@ -126,13 +126,11 @@ def annotate(run: dict[str, Any]) -> dict[str, Any]:
             "promoters": [],
         }
         values.update(library.implied(hits))
-        # Its length and its topology are its registry entry's, the same for every
-        # project: a run fills each where it's empty, and never writes over what the
-        # entry has (ADR 0115).
-        if values_of(plasmid).get("length") is None:
-            values["length"] = len(bases)
-        if values_of(plasmid).get("topology") is None:
-            values["topology"] = topology
+        # Its length and its topology are its registry entry's, worked out from its
+        # sequence every time, as a calculation's values are (ADR 0310): the entry keeps
+        # what it has, as a derived fact is the identity's (ADR 0115).
+        values["length"] = len(bases)
+        values["topology"] = topology
         updates.append({"entity": plasmid["id"], "values": values})
         found = ", ".join(f"{hit.part.name} {hit.start}..{hit.end}" for hit in hits) or "nothing"
         print(f"{plasmid['hrid']}: {len(bases)} bp, {topology}, {len(hits)} parts found: {found}")

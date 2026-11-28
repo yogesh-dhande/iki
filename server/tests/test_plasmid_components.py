@@ -461,9 +461,9 @@ def _place(page: Page, runs: list[str]) -> None:
 def test_a_plasmid_not_annotated_yet_says_how_and_offers_its_annotation(
     browser: Browser, frame_server: str
 ) -> None:
-    # The trigger that annotates each new plasmid is a project's, and off until someone
-    # turns it on (ADR 0080): the map names the action rather than promising it runs,
-    # and offers it where the person viewing it may run it (ADR 0170).
+    # Annotating is a calculation (ADR 0310), run as a project gets the plasmid, by
+    # whoever made the change, where they may: until it has, the map names the action and
+    # offers it where the person viewing it may run it (ADR 0170).
     context = browser.new_context()
     page = watch(context.new_page())
     entity = {"hrid": "PLS-000003", "values": {"length": 4000}}
@@ -472,8 +472,7 @@ def test_a_plasmid_not_annotated_yet_says_how_and_offers_its_annotation(
     status.wait_for(timeout=30_000)
     assert status.text_content() == (
         "Its map isn't drawn yet: it's drawn once the plasmid is annotated from the library, "
-        "by Annotate a plasmid from the library. A project can run it on each plasmid it "
-        "gets, with its trigger Annotate each new plasmid from the library."
+        "by Annotate a plasmid from the library. Iki runs it on each plasmid a project gets."
     )
     run = page.get_by_role("button", name="Run annotation")
     assert run.count() == 0
