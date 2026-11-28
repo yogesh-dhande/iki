@@ -124,7 +124,7 @@ def served() -> dict[str, Any]:
                     "field": None if review.opens else review.field,
                     "follows": review.by,
                     # A request is pinned as it's sent, by the service's choice (ADR 0305).
-                    "on_send": review.opens and spec.request is not None,
+                    "on_send": review.opens and spec.service.request is not None,
                     "flows": flows,
                 }
             types.append(drawn)

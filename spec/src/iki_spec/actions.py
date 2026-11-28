@@ -9,6 +9,7 @@ supports its tier, and that what an environment installs is pinned.
 
 from __future__ import annotations
 
+import ast
 import re
 from pathlib import Path as FilePath
 from typing import TYPE_CHECKING, Any
@@ -100,13 +101,14 @@ def read_action(plugin: str, body: dict[str, Any], document: Document) -> Action
     return Action(
         plugin=plugin,
         name=name,
+        annotations=dict(body.get("annotations") or {}),
         label=body.get("label") or name.replace("_", " ").capitalize(),
         description=body.get("description"),
         inputs={
             n: Input(
                 name=n,
                 type=qualify(spec["type"], plugin),
-                schema=spec.get("schema"),
+                schema_version=spec.get("schema_version"),
                 cardinality=spec.get("cardinality", "one"),
                 max=spec.get("max"),
                 optional=bool(spec.get("optional", False)),
@@ -114,6 +116,7 @@ def read_action(plugin: str, body: dict[str, Any], document: Document) -> Action
                 description=spec.get("description"),
                 include=tuple(spec.get("include") or ()),
                 from_project=bool(spec.get("from_project", False)),
+                reads=tuple(spec.get("reads") or ()),
             )
             for n, spec in (body.get("inputs") or {}).items()
         },
@@ -127,12 +130,14 @@ def read_action(plugin: str, body: dict[str, Any], document: Document) -> Action
                 cardinality=c.get("cardinality", "one"),
                 derived_from=tuple(c.get("derived_from", ())),
                 match_on=c.get("match_on"),
+                on_match=c.get("on_match", "update"),
                 receive_into=c.get("receive_into"),
             )
             for c in effects.get("creates", ())
         ),
         updates=tuple(
-            Updates(input=u["input"], fields=tuple(u["fields"])) for u in effects.get("updates", ())
+            Updates(input=n, fields=tuple(u["fields"]))
+            for n, u in (effects.get("updates") or {}).items()
         ),
         tier=runs_on["tier"],
         environment=runs_on["environment"],
@@ -175,11 +180,14 @@ def read_action(plugin: str, body: dict[str, Any], document: Document) -> Action
 
 def read_environment(plugin: str, body: dict[str, Any], document: Document) -> Environment:
     python = body.get("python") or {}
+    # `true`, or `{ helm: true }` for the HELM reader too (ADR 0288).
+    runtime = python.get("iki_runtime", (body.get("conda") or {}).get("iki_runtime", False))
     setup = body.get("setup") or {}
     name = body["name"]
     return Environment(
         plugin=plugin,
         name=name,
+        annotations=dict(body.get("annotations") or {}),
         label=body.get("label") or name.replace("-", " ").capitalize(),
         description=body.get("description"),
         tiers=tuple(body["tiers"]),
@@ -190,6 +198,8 @@ def read_environment(plugin: str, body: dict[str, Any], document: Document) -> E
         python_version=python.get("version"),
         requirements=python.get("requirements"),
         conda_lockfile=(body.get("conda") or {}).get("lockfile"),
+        iki_runtime=runtime is True or isinstance(runtime, dict),
+        iki_runtime_helm=isinstance(runtime, dict) and runtime.get("helm") is True,
         volumes={
             n: Volume(
                 name=n,
@@ -325,6 +335,19 @@ class _Rules:
             text = self.file(env.requirements, source, ("python", "requirements"))
             if text is not None:
                 self.requirements(text, source)
+                if env.iki_runtime_helm and not any(
+                    re.match(r"wasmtime\s*==", line, re.IGNORECASE)
+                    for _, line in _logical_lines(text)
+                ):
+                    self.add(
+                        "helm-needs-wasmtime",
+                        "It installs the plugin runtime's HELM reader, which runs iki-wasm "
+                        "with wasmtime, and its requirements don't pin wasmtime.",
+                        source,
+                        ("python", "iki_runtime"),
+                        hint="Add `wasmtime` to the requirements, pinned and hashed: Iki's own "
+                        "plugins pin wasmtime==51.0.0.",
+                    )
         if env.conda_lockfile is not None:
             text = self.file(env.conda_lockfile, source, ("conda", "lockfile"))
             if text is not None:
@@ -628,19 +651,20 @@ class _Rules:
         target = self.s.reference(put.type, source, (*path, "type"))
         if (
             target is not None
-            and put.schema is not None
-            and not _validate.satisfies(target.schema_version, put.schema)
+            and put.schema_version is not None
+            and not _validate.satisfies(target.schema_version, put.schema_version)
         ):
             self.add(
                 "input-schema-unsatisfied",
                 f"`{put.type}` is at schema version {target.schema_version}, which "
-                f"`{put.schema}` doesn't allow.",
+                f"`{put.schema_version}` doesn't allow.",
                 source,
-                (*path, "schema"),
+                (*path, "schema_version"),
                 hint="Update the action for the new version, then the constraint.",
             )
         if target is not None:
             self.include(put, target, source, path)
+            self.reads(put, target, source, path)
         if put.from_project and put.cardinality != "many":
             self.add(
                 "from-project-one",
@@ -686,6 +710,21 @@ class _Rules:
             else:
                 self.curated(found, source, where)
 
+    def reads(self, put: Input, target: EntityType, source: Document, path: Path) -> None:
+        """An input's `reads` (ADR 0284): fields of its type, its own or a parent's, as each
+        entity a run is given is one of its type's."""
+        fields = {n: f for n, (f, _) in self.s.all_fields(target).items() if not f.removed}
+        for index, name in enumerate(put.reads):
+            if name not in fields:
+                self.add(
+                    "reads-unknown-field",
+                    f"`{put.type}` has no field `{name}`: a run's entities may be of its "
+                    "subtypes, but each has its fields.",
+                    source,
+                    (*path, "reads", index),
+                    hint=schemas._did_you_mean(name, sorted(fields)),
+                )
+
     def curated(self, f: Field, source: Document, path: Path) -> None:
         """An included lab list's values a calculation can work from or branch on, its
         enums, numbers and Booleans, are fixed once an option is added (ADR 0143): what a
@@ -695,7 +734,7 @@ class _Rules:
         ref = f.items if f.type == "list" and f.items is not None else f
         for target in ref.to:
             listed = self.s.types.get(target)
-            if listed is None or not listed.is_list:
+            if listed is None or not listed.is_lab_list:
                 continue
             changeable = sorted(
                 n
@@ -750,7 +789,7 @@ class _Rules:
         fields = {n: f for n, (f, _) in self.s.all_fields(target).items()}
         names = {target.qualified_name, *(a.qualified_name for a in self.s.ancestors(target))}
         for extension in self.s.plugin.extensions:
-            if extension.extends_type in names:
+            if extension.adds_to in names:
                 fields.update(extension.fields)
         found = fields.get(name)
         if found is None:
@@ -767,7 +806,7 @@ class _Rules:
                 "unique fields can be matched on.",
                 source,
                 path,
-                hint=f"Mark `{name}` `unique: true` (and `indexed: true`).",
+                hint=f"Mark `{name}` `unique: true`.",
             )
         elif found.registry is not None:
             self.add(
@@ -841,22 +880,21 @@ class _Rules:
                 self.receipt(action, creates, target, source, (*path, "receive_into"))
             if creates.match_on is not None and target is not None:
                 self.match_on(creates.match_on, target, source, (*path, "match_on"))
-        seen: dict[str, int] = {}
-        for index, updates in enumerate(action.updates):
-            path = ("effects", "updates", index)
-            if updates.input not in action.inputs:
-                self.unknown_input(action, updates.input, source, (*path, "input"))
-                continue
-            if updates.input in seen:
+            if creates.on_match != "update" and creates.match_on is None:
                 self.add(
-                    "duplicate-updates",
-                    f"`{updates.input}` is updated twice (in update {seen[updates.input] + 1} "
-                    "too).",
+                    "on-match-without-match-on",
+                    "`on_match` says what a create that matches an entity does, and this one "
+                    "matches on no field.",
                     source,
-                    (*path, "input"),
-                    hint="List all the fields it sets in one.",
+                    (*path, "on_match"),
+                    hint="Give `match_on`, a unique field, or drop `on_match`.",
                 )
-            seen[updates.input] = index
+        # Keyed by input, so an input can't be updated twice.
+        for updates in action.updates:
+            path = ("effects", "updates", updates.input)
+            if updates.input not in action.inputs:
+                self.unknown_input(action, updates.input, source, path)
+                continue
             self.updated_fields(action.inputs[updates.input], updates, source, path)
         if not action.creates and not action.updates and not action.artifacts:
             self.add(
@@ -888,9 +926,9 @@ class _Rules:
         fields = {n: f for n, (f, _) in self.s.all_fields(target).items()}
         lineage = [target, *self.s.ancestors(target)]
         chain = {t.qualified_name for t in lineage}
-        ledger_fields = {t.draws_received for t in lineage if t.draws_received}
+        ledger_fields = {t.draws.received for t in lineage if t.draws.received}
         for extension in self.plugin.extensions:
-            if extension.extends_type in chain:
+            if extension.adds_to in chain:
                 fields.update(extension.fields)
         for index, name in enumerate(updates.fields):
             f = fields.get(name)
@@ -922,6 +960,15 @@ class _Rules:
                     where,
                     hint="Read it as an input instead, or trigger the action on "
                     "`entity.state_changed`.",
+                )
+            elif f.cel is not None:
+                self.add(
+                    "updates-cel-computed",
+                    f"`{name}` is worked out from its record's own values at every save "
+                    "(ADR 0297): no one sets it, not even a run.",
+                    source,
+                    where,
+                    hint="Update the fields it's worked out from instead.",
                 )
             elif f.immutable:
                 self.add(
@@ -979,6 +1026,7 @@ class _Rules:
             path: Path = ("command", index)
             if argument.startswith("./"):
                 self.file(argument[2:], source, path)
+                self.runtime(action, argument[2:], source, path)
             elif argument.startswith("/") and action.tier == "backend":
                 self.add(
                     "absolute-path-on-backend",
@@ -988,6 +1036,45 @@ class _Rules:
                     path,
                     hint="Name a file in the plugin with `./`, such as `./scripts/run.py`.",
                 )
+
+    def runtime(self, action: Action, script: str, source: Document, path: Path) -> None:
+        """A script that imports the plugin runtime runs where it's installed (ADR 0288):
+        in an environment Iki builds that declares it, with its HELM reader if it imports
+        ``iki_runtime.helm``. An image's is the image's own."""
+        env = self.plugin.environments.get(action.environment)
+        if env is None or (env.iki_runtime and env.iki_runtime_helm):
+            return
+        if env.requirements is None and env.conda_lockfile is None:
+            return
+        target = self.root / script
+        if target.suffix != ".py" or not self._inside(target) or not target.is_file():
+            return
+        imported = _imports_runtime(target)
+        section = "python" if env.requirements is not None else "conda"
+        if "iki_runtime" in imported and not env.iki_runtime:
+            self.add(
+                "runtime-not-installed",
+                f"`{script}` imports `iki_runtime`, and the `{env.name}` environment it runs "
+                "in doesn't install it.",
+                source,
+                path,
+                hint=f"Add `iki_runtime: true` to `{env.name}`'s `{section}`"
+                + (
+                    ", as `iki_runtime: { helm: true }` for its HELM reader."
+                    if "helm" in imported
+                    else "."
+                ),
+            )
+        elif "helm" in imported and not env.iki_runtime_helm:
+            self.add(
+                "runtime-not-installed",
+                f"`{script}` imports `iki_runtime.helm`, which reads HELM with iki-wasm's "
+                f"module, and the `{env.name}` environment it runs in doesn't install it.",
+                source,
+                path,
+                hint=f"Write `iki_runtime: {{ helm: true }}` in `{env.name}`'s `{section}`, and "
+                "pin wasmtime in its packages.",
+            )
 
     def reach(self, action: Action, source: Document) -> None:
         if action.tier == "self_hosted":
@@ -1167,3 +1254,41 @@ def _drives(f: Field) -> bool:
     a Boolean, or a list of them."""
     kind = f.items.type if f.type == "list" and f.items is not None else f.type
     return kind in {"enum", "bool", "int", "float", "quantity"}
+
+
+def _imports_runtime(script: FilePath) -> set[str]:
+    """What of the plugin runtime ``script``, or a module beside it that it imports (as
+    ``python script`` finds them), imports: ``iki_runtime`` for any of it, and ``helm``
+    as well for ``iki_runtime.helm``, which needs more than the package."""
+    seen: set[FilePath] = set()
+    pending = [script]
+    found: set[str] = set()
+    while pending:
+        file = pending.pop()
+        if file in seen:
+            continue
+        seen.add(file)
+        try:
+            tree = ast.parse(file.read_bytes())
+        except (OSError, SyntaxError, ValueError):
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+                names = [node.module]
+                if node.module == "iki_runtime":
+                    names += [f"iki_runtime.{alias.name}" for alias in node.names]
+            else:
+                continue
+            for name in names:
+                parts = name.split(".")
+                if parts[0] == "iki_runtime":
+                    found.add("iki_runtime")
+                    if parts[1:2] == ["helm"]:
+                        found.add("helm")
+                    continue
+                local = script.parent / f"{parts[0]}.py"
+                if local.is_file() and not local.is_symlink():
+                    pending.append(local)
+    return found

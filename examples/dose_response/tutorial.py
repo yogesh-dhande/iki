@@ -111,7 +111,7 @@ def configure(
     reviewer: str,
     qa: str | None,
 ) -> None:
-    catalogue = {s["id"]: s for s in api.request("GET", f"/starters?project={core}")}
+    catalogue = {s["id"]: s for s in pages(api, "/starters", project=core)}
     for name in STARTERS:
         starter = catalogue.get(name)
         if not starter or starter["version"] != VERSION:

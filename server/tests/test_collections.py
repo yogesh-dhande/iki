@@ -52,7 +52,7 @@ def secret(world: World) -> Project:
 
 
 def test_collections_are_a_core_type(world: World) -> None:
-    types = api_as(world, "viewer").get("/entity-types").json()
+    types = api_as(world, "viewer").every("/entity-types")
     found = next(t for t in types if t["name"] == "iki/core.Collection")
     assert {f["name"] for f in found["fields"]} >= {"name", "description", "members", "search"}
     made = collection(api_as(world), world).json()
@@ -262,7 +262,7 @@ def test_a_fixed_list_has_a_limit(world: World, monkeypatch: pytest.MonkeyPatch)
     editor = api_as(world)
     protein(editor, world.project, "abl1", "Homo sapiens")
     protein(editor, world.project, "egfr", "Homo sapiens")
-    body = problem(make(editor, world, HUMAN, "members"), 409, "too_many")
+    body = problem(make(editor, world, HUMAN, "members"), 422, "too_many")
     assert body["detail"].startswith("Its search finds more than 1 entities")
 
 

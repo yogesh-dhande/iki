@@ -20,7 +20,7 @@
 import json
 import re
 from collections import defaultdict
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime
@@ -30,7 +30,7 @@ from uuid import UUID
 
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import F, Q, QuerySet
+from django.db.models import Case, F, Q, QuerySet, Value, When, prefetch_related_objects
 from django.http import HttpRequest, HttpResponse, StreamingHttpResponse
 from ninja import Field, HeaderEx, P, Query, Router, Schema, Status
 from pydantic import ConfigDict, ValidationError, field_serializer
@@ -38,9 +38,17 @@ from pydantic import ConfigDict, ValidationError, field_serializer
 from iki_server.accounts.models import User
 from iki_server.amounts import eligibility
 from iki_server.amounts.models import DrawPurpose
-from iki_server.api import common, csvs
+from iki_server.api import common, csvs, preconditions
 from iki_server.api.common import caller, project, require
-from iki_server.api.pagination import DEFAULT_LIMIT, MAX_LIMIT, PageParams, page
+from iki_server.api.pagination import (
+    DEFAULT_LIMIT,
+    MAX_LIMIT,
+    PageParams,
+    page,
+    page_by,
+    page_sorted,
+)
+from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import (
     AgentOut,
@@ -173,9 +181,18 @@ class OverlapOut(Schema):
     per: list[str] = Field(description="Ranges only clash with the same values of these.")
 
 
+class WhileOut(Schema):
+    field: str = Field(description="The state, enum or bool field it counts records by.")
+    states: list[str] = Field(
+        description="The values of `field` that count: states, an enum's values, or `true` "
+        "or `false`."
+    )
+
+
 class RuleOut(Schema):
     """A rule its records keep at every save (ADR 0127): a CEL `check`, or one the
-    database holds (`unique` together, ranges that don't overlap)."""
+    database holds (`unique` together, ranges that don't overlap). A unique field is a
+    one-field `unique` rule named for it (ADR 0082)."""
 
     name: str = Field(description="Its name; an extension's is `plugin:name`.")
     plugin: str
@@ -196,14 +213,26 @@ class RuleOut(Schema):
         "save that breaks it needs `hold_reason`.",
     )
     unique: list[str] = Field(
-        default_factory=list, description="No two of a project's records share these together."
+        default_factory=list,
+        description="No two of a project's records share these together, or with `within` "
+        "`registry`, no two entries in a registry.",
+    )
+    within: Literal["project", "registry"] | None = Field(
+        None,
+        description="For `unique`: where no two share the values, a project's records or a "
+        "registry's entries.",
+    )
+    key_field: str | None = Field(
+        None,
+        description="The field whose `unique: true` this rule is: a key, which lookups and "
+        "a run's `match_on` use (ADR 0082).",
     )
     no_overlap: OverlapOut | None = None
-    while_: dict[str, list[str]] = Field(
-        default_factory=dict,
+    while_: WhileOut | None = Field(
+        None,
         alias="while",
-        description="For `unique` and `no_overlap`: only records with one of these values of "
-        "each field count.",
+        description="For `unique` and `no_overlap`: only records whose `field` is in one of "
+        "these `states` count.",
     )
 
 
@@ -356,7 +385,19 @@ class FieldOut(Schema):
     plugin: str = Field(description="The plugin that defines the field.")
     required: bool
     immutable: bool = Field(description="Can be set once, and can't change after.")
-    computed: bool = Field(description="Set only by actions.")
+    computed: bool = Field(
+        description="Set by Iki, never by a person: by actions' runs, or worked out from "
+        "the record's own values at every save, by `cel` (ADR 0297)."
+    )
+    cel: str | None = Field(
+        None,
+        description="A computed field's CEL expression, which Iki works its value out by at "
+        "every save, over `record` (ADR 0297). Null for a field people or runs set.",
+    )
+    cel_reads: list[str] = Field(
+        default_factory=list,
+        description="The record's fields `cel` reads: changing one changes this field.",
+    )
     reason_on_clear: bool | None = Field(
         None, description="True when clearing this Boolean requires a reason."
     )
@@ -514,7 +555,7 @@ ExportFormat = Annotated[
         min_length=1,
         max_length=200,
         pattern=r"^[a-z0-9][a-z0-9._/-]*$",
-        examples=["genbank", "acme/liquid_handling.tecan-worklist"],
+        examples=["genbank", "acme/liquid_handling.tecan_worklist"],
     ),
 ]
 
@@ -629,7 +670,7 @@ class RequestTypeOut(Schema):
         description="The reference whose records the service receives against what was "
         "sent, such as its tubes (ADR 0180).",
     )
-    receives_by: list[str] = Field(
+    received_by: list[str] = Field(
         default_factory=list,
         description="The lab roles in the service that receive it: any of its Editors, if none.",
     )
@@ -725,7 +766,24 @@ class EntityTypeOut(Schema):
         "among its ancestors."
     )
     subtypes: list[str] = Field(description="The types that extend it, at any depth.")
-    hrid_prefix: str | None
+    roles: dict[str, Any] = Field(
+        default_factory=dict,
+        description="The field playing each role it has (ADR 0284), its own or a parent's, "
+        "as a run's input gives them: `material` (what its amount is of: `id` or a field), "
+        "`residues` (`field` and `alphabet`: dna, rna, protein or helm) and `formula`. Read a "
+        "sequence's residues or a molecule's formula by these, whatever its type calls the "
+        "field.",
+    )
+    hrid_prefix: str | None = Field(
+        description="The prefix of its entities' HRIDs, such as PRT. None for an abstract type, "
+        "and for a lab list, whose options are named by their code and numbered in the one "
+        "sequence every list's options share (ADR 0295)."
+    )
+    annotations: dict[str, str] = Field(
+        default_factory=dict,
+        description="Its lab's own metadata about the type, by name, such as its owner or "
+        "validation status (ADR 0293): shown, never acted on.",
+    )
     identity: list[str] = Field(
         description="The fields that tell two entities apart. With one, its entities are "
         "projects' records of registry entries (ADR 0115): one entry per identity in a "
@@ -962,6 +1020,18 @@ class SupersededOut(Schema):
     by_id: UUID
     at: datetime
     reason: str
+    carries: list[str] | None = Field(
+        None,
+        description="For a replacement of another type (ADR 0165), which a record can't "
+        "become: the fields whose values a move gives the project's new record of it, those "
+        "the two types' records share. The rest stay with this record, which the move "
+        "archives. None for one of its own type, which the record moves to whole.",
+    )
+    held: bool = Field(
+        False,
+        description="The record's project has a record of the replacement, which a move "
+        "can't go onto: the one a move to an entry of another type made, say.",
+    )
 
 
 class EntryRefOut(Schema):
@@ -1092,10 +1162,12 @@ class AmountOut(Schema):
         description="The state field whose state holds it, such as quarantine: none of it is "
         "drawn, transferred or split off until that changes. None if nothing holds it."
     )
+    revision: int = Field(
+        ge=1,
+        description="One more with each movement. Its ETag: send it as If-Match to recount it.",
+    )
     updated_at: datetime = Field(
-        description="The balance revision. Send this exact string in If-Balance-Revision "
-        "when recording an absolute count.",
-        json_schema_extra={"format": "date-time"},
+        description="When it last moved.", json_schema_extra={"format": "date-time"}
     )
 
     @field_serializer("updated_at")
@@ -1373,15 +1445,26 @@ class EntityProjectOut(Schema):
     linked_at: datetime
 
 
+#: The most types a filter names.
+MAX_TYPES = 20
+
+
+def typed(names: list[str]) -> dict[str, Any]:
+    """A search's ``type`` and ``types`` for a ``type`` filter's types: one is a search of
+    that type, its fields' conditions and columns its own; several are any one of them, as a
+    reference to several types names them (ADR 0136)."""
+    if len(names) == 1:
+        return {"type": names[0]}
+    return {"types": tuple(names)}
+
+
 class EntityFilters(PageParams):
-    type: str | None = Field(None, description="This type and its subtypes.")
-    types: list[str] | None = Field(
-        None,
-        max_length=20,
-        description="Any one of these types, and their subtypes, as a reference to several "
-        "types names them (ADR 0136). Not with `type`.",
+    type: list[str] = Field(
+        default_factory=list,
+        max_length=MAX_TYPES,
+        description="Only these types and their subtypes: repeat it for several.",
     )
-    exact_type: bool = Field(False, description="Only the type itself, not its subtypes.")
+    exact_type: bool = Field(False, description="Only the types themselves, not subtypes.")
     project: UUID | None = Field(None, description="Entities that belong to this project.")
     archived: bool | None = None
     q: str | None = Field(
@@ -1499,6 +1582,8 @@ def field_out(name: str, f: SpecField, plugin: str) -> dict[str, Any]:
         "detached": plugin in registry.detached(),
         "link": unique.link(f, plugin),
         "computed": f.computed,
+        "cel": f.cel,
+        "cel_reads": list(f.cel_reads),
         "reason_on_clear": f.reason_on_clear or None,
         "unit": f.unit,
         "unit_symbol": units.symbol(f.unit) if f.unit else None,
@@ -1624,11 +1709,13 @@ def _type_out(entity_type: EntityType) -> dict[str, Any]:
         "extends": entity_type.extends if entity_type.extends != "iki/core.Entity" else None,
         "abstract": entity_type.abstract,
         "sample": name in registry.sample_types(),
-        "lab_list": entity_type.is_list,
+        "lab_list": entity_type.is_lab_list,
         "detached": services.frozen(form) is not None,
         "ancestors": list(registry.effective(name).ancestors),
+        "roles": registry.effective(name).run_roles(),
         "subtypes": sorted(subtypes(name) - {name}),
         "hrid_prefix": entity_type.hrid_prefix,
+        "annotations": entity_type.annotations,
         "identity": list(owner.identity) if owner is not None else [],
         "fields": fields,
         "values_schema": schema.for_type(name),
@@ -1687,6 +1774,8 @@ def _rule_out(rule: Rule) -> dict[str, Any]:
         "reads": list(rule.reads),
         "hold": {"reviewed_by": list(rule.hold)} if rule.hold else None,
         "unique": list(rule.unique),
+        "within": rule.within if rule.unique else None,
+        "key_field": rule.unique[0] if rule.from_field else None,
         "no_overlap": {
             "from": rule.no_overlap[0],
             "to": rule.no_overlap[1],
@@ -1694,7 +1783,9 @@ def _rule_out(rule: Rule) -> dict[str, Any]:
         }
         if rule.no_overlap
         else None,
-        "while": {name: list(values) for name, values in rule.only_while},
+        "while": {"field": rule.only_while[0][0], "states": list(rule.only_while[0][1])}
+        if rule.only_while
+        else None,
     }
 
 
@@ -1706,7 +1797,7 @@ def _request_type_out(name: str) -> dict[str, Any] | None:
         "service_fields": list(spec.service_fields),
         "sends": list(spec.sends),
         "receives": spec.receives,
-        "receives_by": list(spec.receives_by),
+        "received_by": list(spec.received_by),
     }
 
 
@@ -1806,14 +1897,15 @@ def _display(unit: str | None, display_unit: str | None) -> dict[str, float | No
 
 @router.get(
     "/entity-types",
-    response=list[EntityTypeOut],
+    response=Page[EntityTypeOut],
     summary="The installed entity types",
     by_alias=True,
 )
-def list_types(request: HttpRequest) -> list[dict[str, Any]]:
+def list_types(request: HttpRequest, params: Query[PageParams]) -> dict[str, Any]:
     """Every type the deployment's plugins define, abstract ones included, by name."""
     caller(request)
-    return [_type_out(t) for _, t in sorted(_types().items())]
+    found = page_sorted(_types().items(), params, by=("name",), key=lambda t: (t[0],))
+    return {**found, "items": [_type_out(t) for _, t in found["items"]]}
 
 
 @router.get(
@@ -2000,9 +2092,12 @@ def _gone(user: User, ref: str) -> None:
 
 
 def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
+    # Their projects, for their states' and signatures' checks: one read for the page.
+    prefetch_related_objects(entities, "owner_project")
     # Read these versions before the values. A concurrent change may show newer values
     # alongside an older version, which the review or signature then refuses.
     entries = _entries_of(user, entities)
+    holding = _holding(user, entities, entries)
     held, breaches = _holds_of(user, entities, entries)
     recalculations: dict[UUID, list[str]] = defaultdict(list)
     for entity_id, action in (
@@ -2041,6 +2136,8 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
         e.owner_project_id for e in entities if eligibility.purpose_roles(e.type)
     }
     permissions.remember_roles(user, [p for p in projects.values() if p.pk in restricted_projects])
+    offered = states.options_of(user, entities, values, history=signed_history)
+    signs = _signs_can(user, entities, values, signing, offered)
     out = []
     for entity in entities:
         fields = shape(entity.type).fields()
@@ -2063,7 +2160,7 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
             and storage.spec(entity.type) is not None
             and storage.holds_material(user, entity)
         )
-        transitions = states.options(user, entity, values[entity.pk], history=signed_history)
+        transitions = offered.get(entity.pk, {})
         mine = ids_in(fields, values[entity.pk])
         shown = {
             name: to_json(fields[name], value, readable_refs=refs)
@@ -2095,7 +2192,7 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
                 ]
                 if entity.owner_project_id in readers
                 else [],
-                "entry": entries.get(entity.entry_id) if entity.entry_id is not None else None,
+                "entry": _entry_of(entity, entries, holding),
                 "needs_recalculation": recalculations.get(entity.pk, []),
                 "holds": held.get(entity.pk, []),
                 "breaches": breaches.get(entity.pk, []),
@@ -2122,7 +2219,7 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
                     if draw_amount
                     else [],
                     "states": _states_can(transitions),
-                    "sign": _sign_can(user, entity, values[entity.pk], signing, transitions),
+                    "sign": signs.get(entity.pk, []),
                     "take": take.get(entity.pk, []) if entity.type not in frozen else [],
                 },
             }
@@ -2291,21 +2388,27 @@ class _Signing:
         return self._cant[0]
 
 
-def _sign_can(
+def _signs_can(
     user: User,
-    entity: Entity,
-    values: dict[str, Any],
+    entities: list[Entity],
+    values: Mapping[Any, dict[str, Any]],
     signing: _Signing,
-    transitions: dict[str, list[states.Option]],
-) -> list[dict[str, Any]]:
-    out = []
-    for change in sig_changes.signed(transitions, values):
-        slots = sig_services.slots(
-            user, entity, change, given=signing.given(entity), cant=signing.cant(), values=values
-        )
+    offered: Mapping[Any, dict[str, list[states.Option]]],
+) -> dict[Any, list[dict[str, Any]]]:
+    """What each record's signed states need, and whether ``user`` may give them: their
+    guards and holds checked for the whole page at once."""
+    wanted = [
+        sig_services.Signable(entity, change, signing.given(entity), values[entity.pk])
+        for entity in entities
+        for change in sig_changes.signed(offered.get(entity.pk, {}), values[entity.pk])
+    ]
+    found = sig_services.slots_of(user, wanted, cant=signing.cant()) if wanted else []
+    out: dict[Any, list[dict[str, Any]]] = defaultdict(list)
+    for each, slots in zip(wanted, found, strict=True):
+        change = each.change
         allowed = any(s.why_not is None for s in slots)
         open_slots = [s for s in slots if s.signature is None]
-        out.append(
+        out[each.entity.pk].append(
             {
                 "field": change.field,
                 "field_label": change.field_label,
@@ -2347,6 +2450,39 @@ def _slot_out(slot: Any) -> dict[str, Any]:  # noqa: ANN401 - a signatures.servi
     }
 
 
+def _holding(
+    user: User, entities: list[Entity], entries: Mapping[Any, Mapping[str, Any]]
+) -> set[tuple[Any, Any]]:
+    """Of these records whose entries were superseded, (replacement, project) for each whose
+    project has a record of its entry's replacement the user can read."""
+    wanted = {
+        (found["superseded"]["by_id"], e.owner_project_id)
+        for e in entities
+        if (found := entries.get(e.entry_id)) is not None and found["superseded"] is not None
+    }
+    if not wanted:
+        return set()
+    rows = access.visible(user).filter(
+        entry_id__in={r for r, _ in wanted}, owner_project_id__in={p for _, p in wanted}
+    )
+    return set(rows.values_list("entry_id", "owner_project_id")) & wanted
+
+
+def _entry_of(
+    entity: Entity, entries: Mapping[Any, Mapping[str, Any]], holding: set[tuple[Any, Any]]
+) -> dict[str, Any] | None:
+    """A record's entry, as ``EntryRefOut``: with whether its project has a record of the
+    entry's replacement, if it was superseded."""
+    found = entries.get(entity.entry_id) if entity.entry_id is not None else None
+    if found is None or found["superseded"] is None:
+        return dict(found) if found is not None else None
+    by = found["superseded"]["by_id"]
+    return {
+        **found,
+        "superseded": {**found["superseded"], "held": (by, entity.owner_project_id) in holding},
+    }
+
+
 def _entries_of(user: User, entities: list[Entity]) -> dict[Any, dict[str, Any]]:
     """The registry entries these records are of (ADR 0115), as ``EntryRefOut``."""
     ids = {e.entry_id for e in entities if e.entry_id is not None}
@@ -2359,6 +2495,7 @@ def _entries_of(user: User, entities: list[Entity]) -> dict[Any, dict[str, Any]]
     for row in rows:
         superseded = None
         if row.superseded_by_id is not None:
+            from iki_server.entities import entries
             from iki_server.entities.entries import supersession
 
             found = supersession(row)
@@ -2375,6 +2512,9 @@ def _entries_of(user: User, entities: list[Entity]) -> dict[Any, dict[str, Any]]
                 "by_id": row.superseded_by_id,
                 "at": found.at,
                 "reason": found.reason,
+                "carries": list(entries.carried(row.type, found.replacement.type))
+                if found.replacement.type != row.type
+                else None,
             }
         out[row.pk] = {
             "id": row.pk,
@@ -2486,7 +2626,7 @@ def _lookup(
             out["superseded"] = e.superseded_by_id is not None
         return out
 
-    listed = access.list_types()
+    listed = registry.lab_lists()
     named = lists.names_of([e.pk for e in entries if e.type in listed])
 
     refs: dict[Any, dict[str, Any]] = {}
@@ -2558,7 +2698,7 @@ def _title(entity: Entity, values: dict[str, Any]) -> str:
 
 
 def _etag(entity: Entity) -> str:
-    return f'"{entity.revision}"'
+    return preconditions.etag(entity.revision)
 
 
 def _plain(value: Decimal) -> str:
@@ -2580,6 +2720,7 @@ def _amount(entity: Entity, amount: Any, values: dict[str, Any]) -> dict[str, An
         "label": wanted.label,
         "display": amounts.displayed(wanted, amount.value),
         "held_by": amounts.held(entity, values),
+        "revision": amount.revision,
         "updated_at": amount.updated_at,
     }
 
@@ -2597,8 +2738,7 @@ def list_entities(request: HttpRequest, filters: Query[EntityFilters]) -> dict[s
     if filters.project:
         project(me, filters.project)
     wanted = search.Search(
-        type=filters.type,
-        types=tuple(filters.types or ()),
+        **typed(filters.type),
         exact_type=filters.exact_type,
         project=filters.project,
         archived=filters.archived,
@@ -2685,8 +2825,14 @@ EXPORT_PAGE = 500
 
 
 class SearchCsvParams(Schema):
-    type: str | None = Field(None, description="This type and its subtypes.")
-    exact_type: bool = Field(False, description="Only the type itself, not its subtypes.")
+    type: list[str] = Field(
+        default_factory=list,
+        max_length=MAX_TYPES,
+        description="Only these types and their subtypes: repeat it for several. With one, "
+        "``where`` and ``columns`` may name its fields; with several, only those every entity "
+        "has.",
+    )
+    exact_type: bool = Field(False, description="Only the types themselves, not subtypes.")
     project: UUID | None = Field(None, description="Entities that belong to this project.")
     archived: bool | None = None
     q: str | None = Field(
@@ -2744,7 +2890,7 @@ def search_csv(request: HttpRequest, params: Query[SearchCsvParams]) -> Streamin
     place = project(me, params.project) if params.project else None
     where = _where_of(params.where)
     wanted = search.Search(
-        type=params.type,
+        **typed(params.type),
         exact_type=params.exact_type,
         project=params.project,
         archived=params.archived,
@@ -2756,15 +2902,16 @@ def search_csv(request: HttpRequest, params: Query[SearchCsvParams]) -> Streamin
         descending=params.descending,
         then=tuple((t.removeprefix("-"), t.startswith("-")) for t in params.then),
     )
-    entity_type = registry.types().get(params.type) if params.type else None
-    typed = entity_type if entity_type is not None and params.type != "iki/core.Entity" else None
+    one = params.type[0] if len(params.type) == 1 else None
+    entity_type = registry.types().get(one) if one else None
+    of_type = entity_type if entity_type is not None and one != "iki/core.Entity" else None
     # Each page is read in one snapshot (ADR 0207): a row's values are those of the revision
     # and time it ends with, whatever's committed while the page is read.
     with snapshot(), _searching(parameters=True):
         found = search.queryset(me, wanted)
         try:
             table = search_exports.columns(
-                _type_out(typed) if typed is not None else None,
+                _type_out(of_type) if of_type is not None else None,
                 params.columns,
                 projects=place is None,
             )
@@ -2772,7 +2919,7 @@ def search_csv(request: HttpRequest, params: Query[SearchCsvParams]) -> Streamin
             raise search.SearchError([(f"#/columns/{error.index}", str(error))]) from error
         rows, cursor = search.page(found, wanted, None, EXPORT_PAGE)
         first = _table_rows(me, rows)
-    name = _download_name(place, typed)
+    name = _download_name(place, of_type)
     with transaction.atomic():
         audit.record(
             "search.exported",
@@ -2906,45 +3053,50 @@ def _searching(*, parameters: bool = False) -> Iterator[None]:
 
 
 #: More entities than one value of a unique field has across the projects a person reads.
-LOOKUP_LIMIT = 100
 
 
-class LookupParams(Schema):
-    type: str = Field(description="The entity type, such as `iki/protein.Protein`; subtypes count.")
-    field: str = Field(description="One of the type's unique fields, such as `lims_id`.")
+class LookupParams(PageParams):
+    type: list[str] = Field(
+        min_length=1,
+        max_length=MAX_TYPES,
+        description="The entity types, such as `iki/protein.Protein`, each with its subtypes: "
+        "repeat it for several.",
+    )
+    field: str = Field(description="A unique field of each type, such as `lims_id`.")
     value: str = Field(min_length=1, max_length=600)
     project: UUID | None = Field(None, description="Only entities that belong to this project.")
 
 
-@router.get("/entities/lookup", response=list[EntityOut], summary="Entities by an external ID")
-def lookup_entities(request: HttpRequest, params: Query[LookupParams]) -> list[dict[str, Any]]:
+@router.get("/entities/lookup", response=Page[EntityOut], summary="Entities by an external ID")
+def lookup_entities(request: HttpRequest, params: Query[LookupParams]) -> dict[str, Any]:
     """The entities you can read of ``type`` (or a subtype) whose unique ``field`` is
     ``value``, such as the record's ID in a LIMS (ADR 0082). Each project has at most one of
     its own, so with ``project`` you get its own and any linked into it. Oldest first."""
     me = caller(request)
-    type_name, field, project_id = params.type, params.field, params.project
-    if type_name not in _types():
-        raise Problem(404, f"There’s no entity type {type_name}.")
-    form = shape(type_name)
-    spec = form.fields().get(field)
-    if spec is None or not spec.unique:
-        raise Problem(
-            422,
-            f"`{field}` isn’t a unique field of {type_name}.",
-            code="validation_failed",
-            errors=[{"parameter": "field", "detail": "isn't a unique field of the type."}],
-        )
+    field, project_id = params.field, params.project
+    matching = Q(pk__in=[])
+    for type_name in params.type:
+        if type_name not in _types():
+            raise Problem(404, f"There’s no entity type {type_name}.")
+        form = shape(type_name)
+        spec = form.fields().get(field)
+        if spec is None or not spec.unique:
+            raise Problem(
+                422,
+                f"`{field}` isn’t a unique field of {type_name}.",
+                code="validation_failed",
+                errors=[{"parameter": "field", "detail": "isn't a unique field of the type."}],
+            )
+        rows = unique.holders(unique.key(form.part_of(field).model, field), params.value)
+        # A unique registry fact is its entries' (ADR 0115): their records are what's found.
+        matching |= (Q(pk__in=rows) | Q(entry__in=rows)) & Q(type__in=subtypes(type_name))
     if project_id is not None:
         project(me, project_id)
-    rows = unique.holders(unique.key(form.part_of(field).model, field), params.value)
-    # A unique registry fact is its entries' (ADR 0115): their records are what's found.
-    entities = access.visible(me).filter(
-        Q(pk__in=rows) | Q(entry__in=rows), type__in=subtypes(type_name)
-    )
+    entities = access.visible(me).filter(matching)
     if project_id is not None:
         entities = entities.filter(links__project_id=project_id)
-    picked = list(entities.select_related("created_by").order_by("created_at", "pk")[:LOOKUP_LIMIT])
-    return _out(me, picked)
+    found = page_by(entities.select_related("created_by"), params, by=("created_at", "pk"))
+    return {**found, "items": _out(me, found["items"])}
 
 
 class TypeCountOut(Schema):
@@ -3005,6 +3157,7 @@ def count_entities(request: HttpRequest, project: UUID | None = None) -> dict[st
     "/entities/{ref}",
     response={200: EntityOut, 304: None},
     summary="An entity, by ID or HRID",
+    openapi_extra=preconditions.reads(),
 )
 def get_entity(
     request: HttpRequest,
@@ -3135,31 +3288,18 @@ def _created(me: User, saved: services.Saved, response: HttpResponse) -> Any:  #
     return Status(200 if saved.reused else 201, out)
 
 
-def _expected(if_match: str | None) -> int:
-    if if_match is None:
-        raise Problem(
-            428,
-            "Send If-Match with the ETag you read, so you can’t overwrite someone else’s change.",
-            code="precondition_required",
-        )
-    tags = _etags(if_match)
-    numbers = [int(t.strip('"')) for t in tags if t.strip('"').isdigit() and t.startswith('"')]
-    if len(numbers) != 1 or len(tags) != 1:
-        raise Problem(
-            412,
-            'If-Match must be the one ETag you read, such as "3".',
-            code="precondition_failed",
-        )
-    return numbers[0]
-
-
-@router.patch("/entities/{ref}", response=EntityOut, summary="Change, archive or restore")
+@router.patch(
+    "/entities/{ref}",
+    response=EntityOut,
+    summary="Change, archive or restore",
+    openapi_extra=preconditions.changes(),
+)
 def patch_entity(
     request: HttpRequest,
     ref: str,
     payload: EntityPatch,
     response: HttpResponse,
-    if_match: HeaderEx[str | None, P(alias="If-Match")] = None,
+    if_match: IfMatch = None,
 ) -> dict[str, Any]:
     """Send only the values to change and the ETag you read. If `can.correct` is true,
     changing a value requires a reason. Each locking state returns to its declared `on_edit`
@@ -3172,7 +3312,7 @@ def patch_entity(
         # A request's service changes only its own fields (ADR 0132): archiving is the
         # asking project's.
         require(me, access.edit_action(entity.type), owner)
-    expected = _expected(if_match)
+    expected = preconditions.expected(if_match)
     try:
         with transaction.atomic():
             # Locked for the whole request, so its steps can't interleave with another's.
@@ -3213,13 +3353,7 @@ def patch_entity(
     except PermissionDenied as denied:
         raise Problem(403, str(denied)) from None
     except services.Stale as stale:
-        raise Problem(
-            412,
-            f"Someone changed it since you read it: it’s at revision {stale.current} now. "
-            "Read it again, then make your change.",
-            code="stale",
-            headers={"ETag": f'"{stale.current}"'},
-        ) from None
+        raise preconditions.stale_revision(stale.current) from None
     except Invalid as error:
         raise _invalid(error) from None
     return _one(me, _find(me, str(entity.pk)), response)
@@ -3233,6 +3367,7 @@ def _current(entity: Entity) -> int:
     "/entities/{ref}/states/{field}",
     response=EntityOut,
     summary="Set one of a record's state fields",
+    openapi_extra=preconditions.changes(),
 )
 def set_entity_state(
     request: HttpRequest,
@@ -3241,7 +3376,7 @@ def set_entity_state(
     payload: StateIn,
     response: HttpResponse,
     project: UUID | None = None,
-    if_match: HeaderEx[str | None, P(alias="If-Match")] = None,
+    if_match: IfMatch = None,
 ) -> dict[str, Any]:
     """Sets one of the record's state fields (ADR 0125) to one of its states, from any other,
     as a revision of its own, with your reason. It needs one of the state's lab roles in the
@@ -3252,7 +3387,7 @@ def set_entity_state(
     for it. Send If-Match with the ETag you read."""
     me = caller(request)
     entity = _find(me, ref, project)
-    expected = _expected(if_match)
+    expected = preconditions.expected(if_match)
     try:
         states.set_state(
             me, entity, field, payload.state, expected_revision=expected, reason=payload.reason
@@ -3266,14 +3401,17 @@ def set_entity_state(
             409, str(refused), code="guard_refused", extensions={"guard": refused.guard}
         ) from None
     except services.Stale as stale:
-        raise Problem(
-            412,
-            f"Someone changed it since you read it: it’s at revision {stale.current} now. "
-            "Read it again, then make your change.",
-            code="stale",
-            headers={"ETag": f'"{stale.current}"'},
-        ) from None
+        raise preconditions.stale_revision(stale.current) from None
     except Invalid as error:
+        if getattr(error, "broken", ()):
+            # It breaks the type's rules (ADR 0127): each named, as for a save.
+            found = _invalid(error)
+            if isinstance(error, checking.Held):
+                found.detail = (
+                    "It breaks rules that hold records for review. To set it anyway, say why "
+                    "in `reason`: the record is held until it's reviewed."
+                )
+            raise found from None
         raise Problem(
             422,
             "Setting that state needs more.",
@@ -3289,6 +3427,7 @@ def set_entity_state(
     "/entities/{ref}/holds/{hold_id}/review",
     response=EntityOut,
     summary="Review a hold",
+    openapi_extra=preconditions.changes(),
 )
 def review_hold(
     request: HttpRequest,
@@ -3296,7 +3435,7 @@ def review_hold(
     hold_id: UUID,
     payload: HoldReviewIn,
     response: HttpResponse,
-    if_match: Annotated[str | None, HeaderEx(alias="If-Match")] = None,
+    if_match: IfMatch = None,
     project: UUID | None = None,
 ) -> dict[str, Any]:
     """Reviews a rule's hold on the record (ADR 0127), with why it may stand. Send the
@@ -3306,7 +3445,7 @@ def review_hold(
     whoever saved what held it: `holds[].can_review` says whether you may."""
     me = caller(request)
     entity = _find(me, ref, project)
-    expected = _expected(if_match)
+    expected = preconditions.expected(if_match)
     try:
         holds.review(
             me,
@@ -3321,11 +3460,9 @@ def review_hold(
     except PermissionDenied as denied:
         raise Problem(403, str(denied)) from None
     except holds.ReviewChanged as changed:
-        raise Problem(
-            412,
+        raise preconditions.stale(
+            changed.current,
             "The record, hold or its rules changed. Read the record again before reviewing.",
-            code="hold_changed",
-            headers={"ETag": f'"{changed.current}"'},
         ) from None
     except Invalid as error:
         raise Problem(
@@ -3414,21 +3551,17 @@ class ProjectChangeOut(RevisionOut):
     entity: ChangedOut = Field(description="The record it changed.")
 
 
-class ChangesParams(Schema):
-    limit: int = Field(10, ge=1, le=50, description="How many, newest first.")
-
-
 @router.get(
     "/projects/{project_id}/changes",
-    response=list[ProjectChangeOut],
+    response=Page[ProjectChangeOut],
     summary="A project's latest changes",
     by_alias=True,
 )
 def project_changes(
     request: HttpRequest,
     project_id: UUID,
-    params: Query[ChangesParams],
-) -> list[dict[str, Any]]:
+    params: Query[PageParams],
+) -> dict[str, Any]:
     """Newest first: the latest revisions of the records in the project (its own, and those
     linked into it) that you can read, as its Entities tab lists them, each with the record
     it changed. Its records' own revisions: a registry entry's curation is on the entry's
@@ -3437,13 +3570,14 @@ def project_changes(
     me = caller(request)
     found = project(me, project_id, Action.PROJECT_READ)
     records = search.queryset(me, search.Search(project=found.pk)).values("pk")
-    revisions = list(
-        Revision.objects.filter(entity__in=records)
-        .select_related("user", "agent", "entity")
-        # Revisions' IDs are UUIDv7, in the order they were made, imported ones' included:
-        # newest first by the primary key's index, without sorting the project's history.
-        .order_by("-id")[: params.limit]
+    # Revisions' IDs are UUIDv7, in the order they were made, imported ones' included:
+    # newest first by the primary key's index, without sorting the project's history.
+    paged = page(
+        Revision.objects.filter(entity__in=records).select_related("user", "agent", "entity"),
+        params,
+        newest_first=True,
     )
+    revisions = paged["items"]
     entities = list({r.entity_id: r.entity for r in revisions}.values())
     values = services.current_values_of(entities) if entities else {}
     submitted = _submissions(me, revisions)
@@ -3472,7 +3606,7 @@ def project_changes(
                 },
             }
         )
-    return out
+    return {**paged, "items": out}
 
 
 def _holds_opened(
@@ -3869,17 +4003,21 @@ class OriginOut(Schema):
 
 @router.get(
     "/entities/{ref}/origins",
-    response=list[OriginOut],
+    response=Page[OriginOut],
     summary="Where it was imported from",
 )
-def get_origins(request: HttpRequest, ref: str) -> list[dict[str, Any]]:
+def list_origins(request: HttpRequest, ref: str, params: Query[PageParams]) -> dict[str, Any]:
     """The records runs imported it from, newest first: a public database's, or one in a
     file. An entity found again by a later import lists each."""
     me = caller(request)
     entity = _find(me, ref)
-    rows = list(
-        ExternalOrigin.objects.filter(entity=entity).select_related("run", "file").order_by("-id")
+    paged = page(
+        ExternalOrigin.objects.filter(entity=entity).select_related("run", "file"),
+        params,
+        key="id",
+        newest_first=True,
     )
+    rows = paged["items"]
     runs = set(
         visible_runs(me).filter(pk__in={r.run_id for r in rows}).values_list("pk", flat=True)
     )
@@ -3888,7 +4026,7 @@ def get_origins(request: HttpRequest, ref: str) -> list[dict[str, Any]]:
         .filter(pk__in={r.file_id for r in rows if r.file_id})
         .values_list("pk", flat=True)
     )
-    return [
+    items = [
         {
             "source": row.source,
             "id": row.identifier,
@@ -3912,6 +4050,7 @@ def get_origins(request: HttpRequest, ref: str) -> list[dict[str, Any]]:
         }
         for row in rows
     ]
+    return {**paged, "items": items}
 
 
 def _made(made: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -3951,24 +4090,28 @@ class MakingOut(Schema):
 
 
 @router.get(
-    "/entities/{ref}/making",
-    response=list[MakingOut],
+    "/entities/{ref}/makings",
+    response=Page[MakingOut],
     summary="How it was made",
 )
-def get_making(request: HttpRequest, ref: str) -> list[dict[str, Any]]:
-    """How it was made, and who says so (ADR 0106), one tool at a time, Iki's own records
-    first: a run of an action that lists its software, or what a record it was imported
-    from says. Empty when it was made by hand, or its source doesn't say."""
+def list_makings(request: HttpRequest, ref: str, params: Query[PageParams]) -> dict[str, Any]:
+    """How it was made, and who says so (ADR 0106), one making (a tool) at a time, Iki's own
+    records first: a run of an action that lists its software, or what a record it was
+    imported from says. Empty when it was made by hand, or its source doesn't say."""
     me = caller(request)
     entity = _find(me, ref)
-    rows = list(
-        EntityMaking.objects.filter(entity=entity).select_related("run", "origin").order_by("id")
+    paged = page_by(
+        EntityMaking.objects.filter(entity=entity)
+        .select_related("run", "origin")
+        .annotate(by_source=Case(When(by=MadeBy.IKI, then=Value(0)), default=Value(1))),
+        params,
+        by=("by_source", "id"),
     )
+    rows = paged["items"]
     runs = set(
         visible_runs(me).filter(pk__in={r.run_id for r in rows}).values_list("pk", flat=True)
     )
-    rows.sort(key=lambda r: (r.by != MadeBy.IKI, r.id))
-    return [
+    items = [
         {
             "by": row.by,
             "kind": row.kind,
@@ -3994,6 +4137,7 @@ def get_making(request: HttpRequest, ref: str) -> list[dict[str, Any]]:
         }
         for row in rows
     ]
+    return {**paged, "items": items}
 
 
 class BundleOriginOut(Schema):
@@ -4015,27 +4159,29 @@ class BundleOriginOut(Schema):
 
 @router.get(
     "/entities/{ref}/bundles",
-    response=list[BundleOriginOut],
+    response=Page[BundleOriginOut],
     summary="Which bundles it was imported from",
 )
-def get_bundle_origins(request: HttpRequest, ref: str) -> list[dict[str, Any]]:
+def list_bundle_origins(
+    request: HttpRequest, ref: str, params: Query[PageParams]
+) -> dict[str, Any]:
     """The imports from other deployments that made it here, or added to its history,
     newest first (ADR 0096)."""
     from iki_server.bundles.models import EntityPlan, ImportEntity, ImportState
 
     me = caller(request)
     entity = _find(me, ref)
-    rows = (
+    paged = page_by(
         ImportEntity.objects.filter(
             entity_id=entity.pk,
             bundle_import__state=ImportState.APPLIED,
             action__in=[EntityPlan.NEW, EntityPlan.UPDATE],
-        )
-        .select_related("bundle_import__project__team", "bundle_import__applied_by")
-        .order_by("-bundle_import__applied_at")
+        ).select_related("bundle_import__project__team", "bundle_import__applied_by"),
+        params,
+        by=("-bundle_import__applied_at", "-pk"),
     )
     out = []
-    for row in rows:
+    for row in paged["items"]:
         made = row.bundle_import
         out.append(
             {
@@ -4053,7 +4199,7 @@ def get_bundle_origins(request: HttpRequest, ref: str) -> list[dict[str, Any]]:
                 "project_slug": made.project.slug,
             }
         )
-    return out
+    return {**paged, "items": out}
 
 
 # --- Projects ------------------------------------------------------------------------------------
@@ -4070,21 +4216,23 @@ def _link_out(link: ProjectLink, entity: Entity) -> dict[str, Any]:
 
 @router.get(
     "/entities/{ref}/projects",
-    response=list[EntityProjectOut],
+    response=Page[EntityProjectOut],
     summary="The projects an entity belongs to",
 )
-def list_entity_projects(request: HttpRequest, ref: str) -> list[dict[str, Any]]:
-    """Only the projects you can see."""
+def list_entity_projects(
+    request: HttpRequest, ref: str, params: Query[PageParams]
+) -> dict[str, Any]:
+    """Only the projects you can see, in the order it joined them."""
     me = caller(request)
     entity = _find(me, ref)
-    links = (
+    links = page_by(
         ProjectLink.objects.filter(
             entity=entity, project__in=permissions.visible_projects(me).values("pk")
-        )
-        .select_related("project", "linked_by")
-        .order_by("linked_at", "pk")
+        ).select_related("project", "linked_by"),
+        params,
+        by=("linked_at", "pk"),
     )
-    return [_link_out(link, entity) for link in links]
+    return {**links, "items": [_link_out(link, entity) for link in links["items"]]}
 
 
 @router.put(

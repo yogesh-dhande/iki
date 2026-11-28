@@ -20,14 +20,15 @@ import httpx2
 
 from iki import auth
 from iki.errors import (
-    Conflict,
     IkiError,
     ImportFailed,
     NotSignedIn,
     RunFailed,
+    Stale,
     TimedOut,
     from_response,
 )
+from iki.preconditions import if_match, if_none_match_any
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -54,6 +55,7 @@ if TYPE_CHECKING:
         GraphOut,
         IkiIdConfirmationIn,
         IntakeOut,
+        MakingOut,
         MeOut,
         MovementOut,
         NotificationOut,
@@ -170,6 +172,23 @@ class Results[T]:
         from iki import frames
 
         return self._frame(items) if self._frame else frames.records(items)
+
+
+#: Items per page, as the API's own default: every list takes ``limit`` (1-100).
+DEFAULT_LIMIT = 50
+
+
+def _pages[T](
+    client: Client,
+    path: str,
+    params: Mapping[str, Any] | None = None,
+    *,
+    limit: int = DEFAULT_LIMIT,
+    frame: Callable[[builtins.list[T]], pd.DataFrame] | None = None,
+) -> Results[T]:
+    """A collection the API pages (ADR 0291), read a page of ``limit`` at a time."""
+    sent = {**(params or {}), "limit": limit}
+    return Results(lambda c: client.request("GET", path, params={**sent, "cursor": c}), frame)
 
 
 class Client:
@@ -400,7 +419,7 @@ class Entities(_Part):
         run: str | None = None,
         archived: bool | None = False,
         exact_type: bool = False,
-        page_size: int = 100,
+        limit: int = DEFAULT_LIMIT,
     ) -> Results[EntityOut]:
         """Entities you can read, a page at a time.
 
@@ -439,7 +458,7 @@ class Entities(_Part):
             "run": run,
             "archived": archived,
             "exact_type": exact_type,
-            "limit": page_size,
+            "limit": limit,
         }
         body = {k: v for k, v in body.items() if v is not None}
 
@@ -455,24 +474,30 @@ class Entities(_Part):
 
     def lookup(
         self,
-        type: str,
+        type: str | Sequence[str],
         field: str,
         value: str,
         *,
         project: str | Mapping[str, Any] | None = None,
-    ) -> list[EntityOut]:
-        """Find the entities whose unique `field` equals `value`, with at most one match
-        per readable project. For example, find a tube by barcode::
+        limit: int = DEFAULT_LIMIT,
+    ) -> Results[EntityOut]:
+        """Find the entities of `type` (one or several, each with its subtypes) whose unique
+        `field` equals `value`, with at most one match per readable project, oldest first.
+        For example, find a tube by barcode::
 
             iki.entities.lookup(
                 "iki/inventory.Tube", "barcode", "TUBE-0042", project="kinase-atlas"
-            )
+            ).first()
         """
         client = self._client
-        params = {"type": type, "field": field, "value": value}
+        params: dict[str, Any] = {
+            "type": [type] if isinstance(type, str) else list(type),
+            "field": field,
+            "value": value,
+        }
         if project is not None:
             params["project"] = client._project_id(project)
-        return cast("list[EntityOut]", client.request("GET", "/entities/lookup", params=params))
+        return _pages(client, "/entities/lookup", params, limit=limit)
 
     def get(self, ref: str, *, project: str | Mapping[str, Any] | None = None) -> EntityOut:
         """An entity, by its ID or HRID (``PRT-000123``). A registry ID such as
@@ -518,14 +543,20 @@ class Entities(_Part):
             body["amount"] = _quantity(amount)
         return cast("CreatedOut", self._client.request("POST", "/entities", json=body))
 
-    def move(self, ref: str, *, reason: str) -> EntityOut:
+    def move(self, ref: str, *, revision: int, reason: str) -> EntityOut:
         """Moves a record of a superseded registry entry to the entry that replaced it,
         with its data, history and runs; the project's records that refer to the old
-        entry then refer to the new one, each with the reason."""
+        entry then refer to the new one, each with the reason. To an entry of another
+        type (ADR 0165) it returns the project's new record of it, with the values the
+        two types' records share, and archives this one. ``revision`` is the record's you
+        read: if it changed since, :class:`iki.Stale` is raised."""
         return cast(
             "EntityOut",
             self._client.request(
-                "POST", _path("/entities/{ref}/move", ref=ref), json={"reason": reason}
+                "POST",
+                _path("/entities/{ref}/move", ref=ref),
+                json={"reason": reason},
+                headers=if_match(revision),
             ),
         )
 
@@ -562,7 +593,7 @@ class Entities(_Part):
                 "POST",
                 _path("/entities/{ref}/holds/{hold}/review", ref=ref, hold=hold),
                 json={"reason": reason, "review_version": review_version},
-                headers={"If-Match": f'"{revision}"'},
+                headers=if_match(revision),
             ),
         )
 
@@ -594,7 +625,7 @@ class Entities(_Part):
                 "POST",
                 _path("/entities/{ref}/states/{field}", ref=ref, field=field),
                 json={"state": state, "reason": reason},
-                headers={"If-Match": f'"{revision}"'},
+                headers=if_match(revision),
             ),
         )
 
@@ -608,7 +639,7 @@ class Entities(_Part):
                 "POST",
                 _path("/entities/{ref}/take", ref=ref),
                 json={"field": field, "reason": reason},
-                headers={"If-Match": f'"{revision}"'},
+                headers=if_match(revision),
             ),
         )
 
@@ -625,7 +656,7 @@ class Entities(_Part):
         the records its ``sends`` fields name, such as its samples. ``revision`` as for
         :meth:`update`::
 
-            core = iki.projects.services("kinase-atlas", type="iki/requests.Request")[0]
+            core = iki.projects.services("kinase-atlas", type="iki/requests.Request").first()
             iki.entities.submit("REQ-000003", core["project"], revision=1, reason="Lot 12")
         """
         return cast(
@@ -634,7 +665,7 @@ class Entities(_Part):
                 "POST",
                 _path("/entities/{ref}/submit", ref=ref),
                 json={"service": self._client._project_id(service), "reason": reason},
-                headers={"If-Match": f'"{revision}"'},
+                headers=if_match(revision),
             ),
         )
 
@@ -681,7 +712,7 @@ class Entities(_Part):
                 "PATCH",
                 _path("/entities/{ref}", ref=ref),
                 json=body,
-                headers={"If-Match": f'"{revision}"'},
+                headers=if_match(revision),
             ),
         )
 
@@ -692,12 +723,11 @@ class Entities(_Part):
             "AmountOut", self._client.request("GET", _path("/entities/{ref}/amount", ref=ref))
         )
 
-    def movements(self, ref: str) -> Results[MovementOut]:
+    def movements(self, ref: str, *, limit: int = DEFAULT_LIMIT) -> Results[MovementOut]:
         """Its amount's ledger, newest first: each draw, transfer, split and adjustment,
         who made it and why."""
-        client = self._client
         path = _path("/entities/{ref}/amount/movements", ref=ref)
-        return Results(lambda c: client.request("GET", path, params={"cursor": c}))
+        return _pages(self._client, path, limit=limit)
 
     def draw(
         self,
@@ -728,9 +758,17 @@ class Entities(_Part):
         body = {"to": to, "amount": _quantity(amount), "reason": reason}
         return self._move(ref, "transfer", body)
 
-    def adjust(self, ref: str, amount: Quantity, *, reason: str) -> AmountMovedOut:
-        """Sets how much there is to what it was found to be, saying why."""
-        return self._move(ref, "adjust", {"amount": _quantity(amount), "reason": reason})
+    def adjust(
+        self, ref: str, amount: Quantity, *, revision: int | None, reason: str
+    ) -> AmountMovedOut:
+        """Sets how much there is to what it was found to be, saying why. ``revision`` is
+        the amount's you read (its ``amount["revision"]``), or None if it had none
+        recorded: if it changed since, :class:`iki.Stale` is raised and nothing is
+        recorded, so recount it."""
+        headers = if_none_match_any() if revision is None else if_match(revision)
+        return self._move(
+            ref, "adjust", {"amount": _quantity(amount), "reason": reason}, headers=headers
+        )
 
     def split(
         self,
@@ -762,19 +800,27 @@ class Entities(_Part):
             self._client.request("POST", _path("/entities/{ref}/aliquots", ref=ref), json=body),
         )
 
-    def _move(self, ref: str, how: str, body: dict[str, Any]) -> AmountMovedOut:
+    def _move(
+        self,
+        ref: str,
+        how: str,
+        body: dict[str, Any],
+        *,
+        headers: Mapping[str, str] | None = None,
+    ) -> AmountMovedOut:
         return cast(
             "AmountMovedOut",
             self._client.request(
-                "POST", _path("/entities/{ref}/amount/" + how, ref=ref), json=body
+                "POST",
+                _path("/entities/{ref}/amount/" + how, ref=ref),
+                json=body,
+                headers=headers,
             ),
         )
 
-    def history(self, ref: str) -> Results[RevisionOut]:
+    def history(self, ref: str, *, limit: int = DEFAULT_LIMIT) -> Results[RevisionOut]:
         """Its revisions, newest first: who changed what, when, how and why."""
-        client = self._client
-        path = _path("/entities/{ref}/revisions", ref=ref)
-        return Results(lambda c: client.request("GET", path, params={"cursor": c}))
+        return _pages(self._client, _path("/entities/{ref}/revisions", ref=ref), limit=limit)
 
     def revision(self, ref: str, number: int) -> RevisionDetailOut:
         """The record's values at that numbered revision, with its changes and provenance."""
@@ -792,13 +838,16 @@ class Entities(_Part):
             self._client.request("GET", _path("/entities/{ref}/provenance", ref=ref)),
         )
 
-    def origins(self, ref: str) -> builtins.list[OriginOut]:
+    def origins(self, ref: str, *, limit: int = DEFAULT_LIMIT) -> Results[OriginOut]:
         """Where runs imported it from, newest first: a database's record (its version,
         link and when it was fetched) or a record in a file."""
-        return cast(
-            "builtins.list[OriginOut]",
-            self._client.request("GET", _path("/entities/{ref}/origins", ref=ref)),
-        )
+        return _pages(self._client, _path("/entities/{ref}/origins", ref=ref), limit=limit)
+
+    def makings(self, ref: str, *, limit: int = DEFAULT_LIMIT) -> Results[MakingOut]:
+        """How it was made, one tool at a time (ADR 0106), Iki's own records first:
+        ``by`` is ``iki`` for a run that made it, ``source`` for what an imported record
+        says."""
+        return _pages(self._client, _path("/entities/{ref}/makings", ref=ref), limit=limit)
 
     def upstream(
         self,
@@ -809,7 +858,7 @@ class Entities(_Part):
         type: str | Sequence[str] | None = None,
         archived: bool | None = None,
         project: str | Mapping[str, Any] | None = None,
-        page_size: int = 100,
+        limit: int = DEFAULT_LIMIT,
     ) -> Walk:
         """Everything it was derived from that you can read (ADR 0123), nearest first: what
         its references name, what the runs that made it read, and on, up to `depth` edges.
@@ -819,7 +868,7 @@ class Entities(_Part):
             for item in iki.entities.upstream("SAM-000004"):
                 print(item["depth"], item["entity"]["hrid"])
         """
-        return self._walk("upstream", ref, depth, edges, type, archived, project, page_size)
+        return self._walk("upstream", ref, depth, edges, type, archived, project, limit)
 
     def downstream(
         self,
@@ -830,14 +879,14 @@ class Entities(_Part):
         type: str | Sequence[str] | None = None,
         archived: bool | None = None,
         project: str | Mapping[str, Any] | None = None,
-        page_size: int = 100,
+        limit: int = DEFAULT_LIMIT,
     ) -> Walk:
         """Everything derived from it that you can read (ADR 0123), nearest first: what
         refers to it, what runs made from it, and on: what a stock withdrawal affects::
 
             iki.entities.downstream("TUB-000001", type="iki/inventory.Tube").to_pandas()
         """
-        return self._walk("downstream", ref, depth, edges, type, archived, project, page_size)
+        return self._walk("downstream", ref, depth, edges, type, archived, project, limit)
 
     def upstream_csv(self, ref: str, **filters: Any) -> builtins.list[dict[str, str]]:  # noqa: ANN401
         """Everything :meth:`upstream` finds at once, as the CSV download has it."""
@@ -892,11 +941,11 @@ class Entities(_Part):
         type: str | Sequence[str] | None,
         archived: bool | None,
         project: str | Mapping[str, Any] | None,
-        page_size: int,
+        limit: int,
     ) -> Walk:
         client = self._client
         path = _path(f"/entities/{{ref}}/{direction}", ref=ref)
-        params = {**self._params(depth, edges, type, archived, project), "limit": page_size}
+        params = {**self._params(depth, edges, type, archived, project), "limit": limit}
         return Walk(
             lambda c: client.request("GET", path, params={**params, "cursor": c}),
         )
@@ -953,7 +1002,7 @@ class Work(_Part):
         type: str | Sequence[str] | None = None,
         state: Mapping[str, str | Sequence[str]] | None = None,
         sort: Literal["due", "updated"] = "due",
-        page_size: int = 50,
+        limit: int = DEFAULT_LIMIT,
     ) -> Results[WorkItemOut]:
         """Everything assigned to you now, across your projects: soonest due first, or
         latest changed. Each has its ``entity``, the ``fields`` naming you and when it's
@@ -964,7 +1013,7 @@ class Work(_Part):
             for item in client.work.mine(type="iki/samples.ReviewedSample", state=in_review):
                 print(item["entity"]["hrid"], item["due"])
         """
-        return self._list("/me/work", project, type, state, sort, page_size)
+        return self._list("/me/work-items", project, type, state, sort, limit)
 
     def open(
         self,
@@ -973,11 +1022,11 @@ class Work(_Part):
         type: str | Sequence[str] | None = None,
         state: Mapping[str, str | Sequence[str]] | None = None,
         sort: Literal["due", "updated"] = "due",
-        page_size: int = 50,
+        limit: int = DEFAULT_LIMIT,
     ) -> Results[WorkItemOut]:
         """Records nobody is assigned that one of your lab roles could take, with
         :meth:`Entities.take`."""
-        return self._list("/me/work/open", project, type, state, sort, page_size)
+        return self._list("/me/open-work-items", project, type, state, sort, limit)
 
     def _list(
         self,
@@ -986,7 +1035,7 @@ class Work(_Part):
         type: str | Sequence[str] | None,
         state: Mapping[str, str | Sequence[str]] | None,
         sort: str,
-        page_size: int,
+        limit: int,
     ) -> Results[WorkItemOut]:
         client = self._client
         projects = (
@@ -1006,7 +1055,7 @@ class Work(_Part):
                 for s in ([states] if isinstance(states, str) else states)
             ],
             "sort": sort,
-            "limit": page_size,
+            "limit": limit,
         }
         return Results(lambda c: client.request("GET", path, params={**params, "cursor": c}))
 
@@ -1016,17 +1065,16 @@ class Notifications(_Part):
     (ADR 0129). An agent that works for you can read what you were told, and the people
     you asked it to keep an eye on records for."""
 
-    def list(self, *, unread: bool | None = None, page_size: int = 50) -> Results[NotificationOut]:
+    def list(
+        self, *, unread: bool | None = None, limit: int = DEFAULT_LIMIT
+    ) -> Results[NotificationOut]:
         """Newest first. Each says what it's about (``kind``), who caused it (``actor``,
         and ``agent`` if one acted for them), and the ``records`` it tells of that you can
         read now."""
-        params: dict[str, Any] = {"limit": page_size}
+        params: dict[str, Any] = {}
         if unread is not None:
             params["unread"] = unread
-        client = self._client
-        return Results(
-            lambda c: client.request("GET", "/notifications", params={**params, "cursor": c})
-        )
+        return _pages(self._client, "/notifications", params, limit=limit)
 
     def mark_read(
         self, notification: str | Mapping[str, Any], read: bool = True
@@ -1096,12 +1144,10 @@ class Entries(_Part):
         """An entry, by its ID or HRID, with the records of it in projects you can read."""
         return cast("EntryOut", self._client.request("GET", _path("/entries/{ref}", ref=ref)))
 
-    def history(self, ref: str) -> Results[RevisionOut]:
+    def history(self, ref: str, *, limit: int = DEFAULT_LIMIT) -> Results[RevisionOut]:
         """Its revisions, newest first. For changes through projects you can't read,
         only what was set: not who or when."""
-        client = self._client
-        path = _path("/entries/{ref}/revisions", ref=ref)
-        return Results(lambda c: client.request("GET", path, params={"cursor": c}))
+        return _pages(self._client, _path("/entries/{ref}/revisions", ref=ref), limit=limit)
 
     def add_to(
         self,
@@ -1134,19 +1180,42 @@ class Entries(_Part):
                 "PATCH",
                 _path("/entries/{ref}", ref=ref),
                 json={"values": dict(values), "reason": reason},
-                headers={"If-Match": f'"{revision}"'},
+                headers=if_match(revision),
             ),
         )
 
-    def supersede(self, ref: str, *, replacement: str, reason: str) -> EntryOut:
-        """For its registry's registrars: replaces a mistaken entry with `replacement`, for
-        good. Its holding projects are told, to move their records."""
+    def supersede(
+        self,
+        ref: str,
+        *,
+        revision: int,
+        reason: str,
+        replacement: str | None = None,
+        type: str | None = None,
+        values: Mapping[str, Any] | None = None,
+    ) -> EntryOut:
+        """For its registry's registrars: replaces a mistaken entry, for good, with
+        `replacement`, an entry registered already, or with a new entry of its identity as
+        `type`, another type of it (ADR 0165), such as a protein complex's chains as the
+        antibody they are. `values` are the new entry's: those its `can.supersede_as` names
+        for the type. Its holding projects are told, to move their records. `revision` is
+        the entry's you read: if it changed since, :class:`iki.Stale` is raised."""
+        if (replacement is None) == (type is None):
+            raise ValueError("Give the replacement's ID, or the type to register it as.")
+        if values is not None and type is None:
+            raise ValueError("Values are for a new entry: give its type.")
+        body: dict[str, Any] = {"reason": reason}
+        if type is None:
+            body["replacement"] = replacement
+        else:
+            body.update(type=type, values=dict(values or {}))
         return cast(
             "EntryOut",
             self._client.request(
                 "POST",
                 _path("/entries/{ref}/supersede", ref=ref),
-                json={"replacement": replacement, "reason": reason},
+                json=body,
+                headers=if_match(revision),
             ),
         )
 
@@ -1187,8 +1256,9 @@ class Signatures(_Part):
 class Types(_Part):
     """The installed entity types."""
 
-    def list(self) -> builtins.list[EntityTypeOut]:
-        return cast("builtins.list[EntityTypeOut]", self._client.request("GET", "/entity-types"))
+    def list(self, *, limit: int = DEFAULT_LIMIT) -> Results[EntityTypeOut]:
+        """Every installed type, by name."""
+        return _pages(self._client, "/entity-types", limit=limit)
 
     def get(self, name: str) -> EntityTypeOut:
         """A type, such as ``iki/protein.Protein``: its fields, units and rules."""
@@ -1201,11 +1271,14 @@ class Projects(_Part):
     """Projects you can see."""
 
     def list(
-        self, *, member: bool | None = None, archived: bool | None = False
+        self,
+        *,
+        member: bool | None = None,
+        archived: bool | None = False,
+        limit: int = DEFAULT_LIMIT,
     ) -> Results[ProjectOut]:
-        client = self._client
         params = {"member": member, "archived": archived}
-        return Results(lambda c: client.request("GET", "/projects", params={**params, "cursor": c}))
+        return _pages(self._client, "/projects", params, limit=limit)
 
     def get(self, project: str) -> ProjectOut:
         """A project, by its ID or its slug (``kinase-atlas``)."""
@@ -1214,7 +1287,7 @@ class Projects(_Part):
                 "ProjectOut",
                 self._client.request("GET", _path("/projects/{id}", id=project)),
             )
-        for found in self.list(archived=None):
+        for found in self.list(archived=None, limit=100):
             if found["slug"] == project:
                 return found
         raise IkiError(f"No project {project!r} that you can see.")
@@ -1239,32 +1312,29 @@ class Projects(_Part):
             ),
         )
 
-    def services(self, project: str, *, type: str | None = None) -> builtins.list[ServiceOut]:
-        """The projects that take requests from this one (ADR 0132), of ``type`` if given:
-        where its requests can go, with the request types each takes."""
+    def services(
+        self,
+        project: str,
+        *,
+        type: str | Sequence[str] | None = None,
+        limit: int = DEFAULT_LIMIT,
+    ) -> Results[ServiceOut]:
+        """The projects that take requests from this one (ADR 0132), by name, of one of
+        ``type`` if given: where its requests can go, with the request types each takes."""
         found = self._client._project_id(project)
-        return cast(
-            "builtins.list[ServiceOut]",
-            self._client.request(
-                "GET", _path("/projects/{id}/services", id=found), params={"type": type}
-            ),
-        )
+        types = [type] if isinstance(type, str) else list(type or ())
+        path = _path("/projects/{id}/services", id=found)
+        return _pages(self._client, path, {"type": types}, limit=limit)
 
-    def sent_to(self, project: str) -> builtins.list[ProjectRef]:
+    def sent_to(self, project: str, *, limit: int = DEFAULT_LIMIT) -> Results[ProjectRef]:
         """The services a project has sent requests to (ADR 0132), by name."""
         found = self._client._project_id(project)
-        return cast(
-            "builtins.list[ProjectRef]",
-            self._client.request("GET", _path("/projects/{id}/sent-to", id=found)),
-        )
+        return _pages(self._client, _path("/projects/{id}/sent-to", id=found), limit=limit)
 
-    def sent_from(self, project: str) -> builtins.list[ProjectRef]:
+    def sent_from(self, project: str, *, limit: int = DEFAULT_LIMIT) -> Results[ProjectRef]:
         """The projects that have sent requests to a service (ADR 0132), by name."""
         found = self._client._project_id(project)
-        return cast(
-            "builtins.list[ProjectRef]",
-            self._client.request("GET", _path("/projects/{id}/sent-from", id=found)),
-        )
+        return _pages(self._client, _path("/projects/{id}/sent-from", id=found), limit=limit)
 
     def intake(self, project: str) -> IntakeOut:
         """What a project takes as a service (ADR 0132): request types, and who from."""
@@ -1316,9 +1386,10 @@ class Costs(_Part):
             ),
         )
 
-    def budgets(self) -> builtins.list[BudgetOut]:
-        """Every budget (ADR 0071), with what's been spent of it this month."""
-        return cast("builtins.list[BudgetOut]", self._client.request("GET", "/compute/budgets"))
+    def budgets(self, *, limit: int = DEFAULT_LIMIT) -> Results[BudgetOut]:
+        """Every budget (ADR 0071), the organization's first, with what's been spent of it
+        this month."""
+        return _pages(self._client, "/compute/budgets", limit=limit)
 
     def records(
         self, *, since: str | date | None = None, until: str | date | None = None
@@ -1333,12 +1404,10 @@ class Costs(_Part):
 class Actions(_Part):
     """The installed actions."""
 
-    def list(self, *, takes: Sequence[str] = ()) -> builtins.list[ActionOut]:
-        """Every action, or those that take entities of each of the types in `takes`."""
-        return cast(
-            "builtins.list[ActionOut]",
-            self._client.request("GET", "/actions", params={"takes": list(takes)}),
-        )
+    def list(self, *, takes: Sequence[str] = (), limit: int = DEFAULT_LIMIT) -> Results[ActionOut]:
+        """Every action, by name, or those that take entities of each of the types in
+        `takes`."""
+        return _pages(self._client, "/actions", {"takes": list(takes)}, limit=limit)
 
     def get(self, name: str) -> ActionOut:
         """An action, such as ``iki/protein.compute_properties``: its inputs, params,
@@ -1442,20 +1511,21 @@ class Runs(_Part):
         project: str | Mapping[str, Any] | None = None,
         action: str | None = None,
         status: str | None = None,
+        workflow_run: str | None = None,
+        limit: int = DEFAULT_LIMIT,
     ) -> Results[RunOut]:
-        """Runs you can read, newest first."""
+        """Runs you can read, newest first; a workflow run's steps (``workflow_run``, its ID
+        or HRID) in launch order."""
         client = self._client
         params = {
             "project": client._project_id(project) if project is not None else None,
             "action": action,
             "status": status,
+            "workflow_run": workflow_run,
         }
         from iki import frames
 
-        return Results(
-            lambda c: client.request("GET", "/runs", params={**params, "cursor": c}),
-            frames.runs,
-        )
+        return _pages(client, "/runs", params, limit=limit, frame=frames.runs)
 
     def reproduce(
         self, ref: str | Mapping[str, Any], *, reason: str = "", consent: Iterable[str] = ()
@@ -1473,14 +1543,14 @@ class Runs(_Part):
             ),
         )
 
-    def api_calls(self, ref: str | Mapping[str, Any]) -> Results[ApiCallOut]:
+    def api_calls(
+        self, ref: str | Mapping[str, Any], *, limit: int = DEFAULT_LIMIT
+    ) -> Results[ApiCallOut]:
         """Its calls to outside APIs, and the polls and cancels of jobs it waited on,
         oldest first, as the egress proxy recorded them (ADR 0130): the model and version
         each answer said answered, the declared parameters and usage, SHA-256 hashes of
         what was sent and answered, and the cost."""
-        client = self._client
-        path = _path("/runs/{r}/api-calls", r=_ref(ref))
-        return Results(lambda c: client.request("GET", path, params={"cursor": c}))
+        return _pages(self._client, _path("/runs/{r}/api-calls", r=_ref(ref)), limit=limit)
 
     def cancel(self, ref: str | Mapping[str, Any], *, reason: str = "") -> RunOut:
         """Cancels a run: at once if it hasn't started, else its worker stops it."""
@@ -1491,20 +1561,18 @@ class Runs(_Part):
             ),
         )
 
-    def attempts(self, ref: str | Mapping[str, Any]) -> builtins.list[RunAttemptOut]:
+    def attempts(
+        self, ref: str | Mapping[str, Any], *, limit: int = DEFAULT_LIMIT
+    ) -> Results[RunAttemptOut]:
         """Its attempts, oldest first: where each ran and how it ended."""
-        return cast(
-            "builtins.list[RunAttemptOut]",
-            self._client.request("GET", _path("/runs/{r}/attempts", r=_ref(ref))),
-        )
+        return _pages(self._client, _path("/runs/{r}/attempts", r=_ref(ref)), limit=limit)
 
-    def artifacts(self, ref: str | Mapping[str, Any]) -> builtins.list[RunArtifactOut]:
+    def artifacts(
+        self, ref: str | Mapping[str, Any], *, limit: int = DEFAULT_LIMIT
+    ) -> Results[RunArtifactOut]:
         """Files its command wrote that its action keeps, each attempt's, by attempt then
         path, with when each is deleted (ADR 0068). A deleted one keeps its record."""
-        return cast(
-            "builtins.list[RunArtifactOut]",
-            self._client.request("GET", _path("/runs/{r}/artifacts", r=_ref(ref))),
-        )
+        return _pages(self._client, _path("/runs/{r}/artifacts", r=_ref(ref)), limit=limit)
 
     def download_artifact(
         self,
@@ -1628,7 +1696,7 @@ class Files(_Part):
         self,
         *,
         sort: FileSort = "newest",
-        page_size: int = 100,
+        limit: int = DEFAULT_LIMIT,
         **filters: Unpack[FileFilters],
     ) -> Results[FileRowOut]:
         """Files you can read, a page at a time. ``q`` matches part of the name, or of what
@@ -1640,12 +1708,8 @@ class Files(_Part):
         HRID). ``accepts`` and ``max_size`` narrow results to what a file field takes.
         Sorting by acquisition places unknown dates last.
         """
-        params = {**self._filters(**filters), "sort": sort, "limit": page_size}
-        return Results(
-            lambda cursor: self._client.request(
-                "GET", "/files", params={**params, "cursor": cursor}
-            )
-        )
+        params = {**self._filters(**filters), "sort": sort}
+        return _pages(self._client, "/files", params, limit=limit)
 
     def count(self, **filters: Unpack[FileFilters]) -> FileCountOut:
         """Count files matching the same filters as ``list``. ``total`` stops at 1,000.
@@ -1661,7 +1725,7 @@ class Files(_Part):
         *,
         records_cursor: str | None = None,
         runs_cursor: str | None = None,
-        page_size: int = 100,
+        limit: int = DEFAULT_LIMIT,
     ) -> FileWithUses:
         """Metadata, origin and samples, with the records and runs that use this file.
         ``facts`` gives what the file states of its instrument, serial number, operator,
@@ -1678,10 +1742,10 @@ class Files(_Part):
             {
                 **detail,
                 "records": self._client.request(
-                    "GET", path + "/records", params={"cursor": records_cursor, "limit": page_size}
+                    "GET", path + "/records", params={"cursor": records_cursor, "limit": limit}
                 ),
                 "runs": self._client.request(
-                    "GET", path + "/runs", params={"cursor": runs_cursor, "limit": page_size}
+                    "GET", path + "/runs", params={"cursor": runs_cursor, "limit": limit}
                 ),
             },
         )
@@ -2050,6 +2114,7 @@ class Spreadsheets(_Part):
         *,
         outcome: Sequence[str] = (),
         revision: int | None = None,
+        limit: int = DEFAULT_LIMIT,
     ) -> Results[PreviewRowOut]:
         """What its preview found, row by row: ``outcome`` narrows them (``problem``,
         ``register``, ``add``, ``reuse``, ``same`` or ``create``). Pass the reviewed import or its
@@ -2063,7 +2128,10 @@ class Spreadsheets(_Part):
         )
         return Results(
             lambda c: client.request(
-                "GET", path, params={"outcome": list(outcome) or None, "cursor": c}, headers=headers
+                "GET",
+                path,
+                params={"outcome": list(outcome) or None, "limit": limit, "cursor": c},
+                headers=headers,
             )
         )
 
@@ -2095,25 +2163,27 @@ class Spreadsheets(_Part):
             )
         return ended
 
-    def discard(self, imported: str | Mapping[str, Any]) -> None:
-        self._client.request("DELETE", _path("/spreadsheet-imports/{i}", i=_id(imported)))
+    def discard(self, imported: str | Mapping[str, Any], *, revision: int | None = None) -> None:
+        """Discards it before it's committed, at ``revision`` (as for :meth:`change`)."""
+        self._client.request(
+            "DELETE",
+            _path("/spreadsheet-imports/{i}", i=_id(imported)),
+            headers=_if_match(imported, revision),
+        )
 
     def mappings(
         self,
         project: str | Mapping[str, Any],
         *,
-        type: str | None = None,
-    ) -> builtins.list[SavedMappingOut]:
-        """The project's saved mappings, for ``type`` if given."""
+        type: str | Sequence[str] | None = None,
+        limit: int = DEFAULT_LIMIT,
+    ) -> Results[SavedMappingOut]:
+        """The project's saved mappings, by type and name: into ``type`` (one or several)
+        if given."""
         client = self._client
-        return cast(
-            "builtins.list[SavedMappingOut]",
-            client.request(
-                "GET",
-                _path("/projects/{p}/spreadsheet-mappings", p=client._project_id(project)),
-                params={"type": type},
-            ),
-        )
+        types = [type] if isinstance(type, str) else list(type or ())
+        path = _path("/projects/{p}/spreadsheet-mappings", p=client._project_id(project))
+        return _pages(client, path, {"type": types}, limit=limit)
 
     def save_mapping(
         self,
@@ -2121,33 +2191,58 @@ class Spreadsheets(_Part):
         name: str,
         *,
         revision: int | None = None,
-        replace: str | Mapping[str, Any] | None = None,
-        target_revision: int | None = None,
     ) -> SavedMappingOut:
         """Keeps its mapping at ``revision`` (as for :meth:`change`) in its project, by its
-        headers, for the next sheet like it. To replace a template pass its reviewed
-        object, or its ID and target_revision. Read the import again after linking a
-        different template before approving it."""
-        body: dict[str, Any] = {"name": name}
-        if replace is not None:
-            reviewed = replace.get("revision") if isinstance(replace, Mapping) else target_revision
-            if type(reviewed) is not int or reviewed < 1:
-                raise IkiError("Give the reviewed template or its ID and positive target_revision.")
-            if target_revision is not None and (
-                type(target_revision) is not int or target_revision != reviewed
-            ):
-                raise IkiError("The target_revision must match the reviewed template.")
-            body.update(replace=_id(replace), target_revision=reviewed)
-        elif target_revision is not None:
-            raise IkiError("Give the template to replace with its target_revision.")
+        headers, for the next sheet like it. To replace a saved mapping, use
+        :meth:`replace_mapping`. Read the import again after linking a different template
+        before approving it."""
         return cast(
             "SavedMappingOut",
             self._client.request(
                 "POST",
                 _path("/spreadsheet-imports/{i}/mappings", i=_id(imported)),
-                json=body,
+                json={"name": name},
                 headers=_if_match(imported, revision),
             ),
+        )
+
+    def replace_mapping(
+        self,
+        mapping: str | Mapping[str, Any],
+        imported: str | Mapping[str, Any],
+        *,
+        name: str | None = None,
+        revision: int | None = None,
+        import_revision: int | None = None,
+    ) -> SavedMappingOut:
+        """Replaces a saved mapping with an import's mapping. ``revision`` is the saved
+        mapping's you agreed to replace, and ``import_revision`` the import's whose
+        mapping you reviewed: give each, or each as you read it. If either changed since,
+        :class:`iki.Stale` is raised and nothing changes. ``name`` keeps its own unless
+        given."""
+        if name is None:
+            if not isinstance(mapping, Mapping):
+                raise IkiError("Give the saved mapping as you read it, or its new name.")
+            name = str(mapping["name"])
+        reviewed = _revision_of(imported, import_revision)
+        return cast(
+            "SavedMappingOut",
+            self._client.request(
+                "PUT",
+                _path("/spreadsheet-mappings/{m}", m=_id(mapping)),
+                json={"name": name, "import": _id(imported), "import_revision": reviewed},
+                headers=_if_match(mapping, revision),
+            ),
+        )
+
+    def delete_mapping(
+        self, mapping: str | Mapping[str, Any], *, revision: int | None = None
+    ) -> None:
+        """Deletes a saved mapping, at ``revision``, or as you read it."""
+        self._client.request(
+            "DELETE",
+            _path("/spreadsheet-mappings/{m}", m=_id(mapping)),
+            headers=_if_match(mapping, revision),
         )
 
     def _until(
@@ -2171,7 +2266,7 @@ class Spreadsheets(_Part):
             delay = min(delay * 1.5, poll)
             found = self.get(str(found["id"]))
             if preview_revision is not None and found["revision"] != preview_revision:
-                raise Conflict(
+                raise Stale(
                     412,
                     f"Preview revision {preview_revision} was superseded by revision "
                     f"{found['revision']}. Review the current preview before importing it.",
@@ -2184,15 +2279,21 @@ def _id(imported: str | Mapping[str, Any]) -> str:
     return str(imported["id"]) if isinstance(imported, Mapping) else imported
 
 
-def _if_match(imported: str | Mapping[str, Any], revision: int | None) -> dict[str, str]:
-    """If-Match for a step of an import: the revision given, or the import's as it was read."""
-    if revision is None and isinstance(imported, Mapping):
-        revision = int(imported["revision"])
+def _revision_of(read: str | Mapping[str, Any], revision: int | None) -> int:
+    """The revision a change of an import or a saved mapping is made from: the one given,
+    or its own as it was read."""
+    if revision is None and isinstance(read, Mapping):
+        revision = int(read["revision"])
     if revision is None:
         raise IkiError(
-            "Give the import as you read it, or its revision: a step is made from what you saw."
+            "Give it as you read it, or its revision: a change is made from what you saw."
         )
-    return {"If-Match": f'"{revision}"'}
+    return revision
+
+
+def _if_match(read: str | Mapping[str, Any], revision: int | None) -> dict[str, str]:
+    """If-Match for a change of an import or a saved mapping (see :func:`_revision_of`)."""
+    return if_match(_revision_of(read, revision))
 
 
 def _download(

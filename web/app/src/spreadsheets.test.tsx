@@ -24,7 +24,7 @@ import {
   type SheetColumn,
   type SheetImport,
 } from "./spreadsheets";
-import { answer, calls, CLEAN_SCAN, page, problem, respond, type Sent } from "./test-server";
+import { answer, calls, CLEAN_SCAN, made, page, problem, respond, type Sent } from "./test-server";
 
 // jsdom lays nothing out; the grid draws the rows that fit in its scrolling region.
 const sizes = { clientHeight: 600, clientWidth: 1000, offsetHeight: 600, offsetWidth: 1000 };
@@ -299,7 +299,7 @@ describe("where an import starts", () => {
     answer("GET /api/v1/projects", page([KINASE]));
     answer("POST /api/v1/entities/search", page([entity()]));
     answer("GET /api/v1/entities/counts", { types: [], total: 1 });
-    answer("GET /api/v1/saved-searches", []);
+    answer("GET /api/v1/saved-searches", page([]));
     await renderApp(`/projects/kinase-atlas/entities/?type=${PROTEIN.name}`);
     const link = await screen.findByRole("link", { name: "Import" });
     expect(link.getAttribute("href")).toBe(
@@ -313,7 +313,7 @@ describe("where an import starts", () => {
     answer("GET /api/v1/projects", page([viewing]));
     answer("POST /api/v1/entities/search", page([entity()]));
     answer("GET /api/v1/entities/counts", { types: [], total: 1 });
-    answer("GET /api/v1/saved-searches", []);
+    answer("GET /api/v1/saved-searches", page([]));
     await renderApp(`/projects/kinase-atlas/entities/?type=${PROTEIN.name}`);
     await screen.findByRole("table");
     expect(screen.queryByRole("link", { name: "Import" })).toBeNull();
@@ -380,9 +380,10 @@ describe("where an import starts", () => {
     };
     answer("GET /api/v1/files", page([workbook]));
     answer("GET /api/v1/files/count", { total: 1, more_than_total: false });
-    answer("GET /api/v1/files/formats", [
-      { id: "iki/core.xlsx", label: "Excel", media_type: workbook.media_type, count: 1 },
-    ]);
+    answer(
+      "GET /api/v1/files/formats",
+      page([{ id: "iki/core.xlsx", label: "Excel", media_type: workbook.media_type, count: 1 }]),
+    );
     answer(`POST /api/v1/projects/${KINASE.id}/spreadsheet-imports`, respond(201, sheet()));
     answer(`GET ${BASE}`, sheet());
     const { router, user } = await renderApp(
@@ -668,17 +669,18 @@ describe("an import's steps", () => {
         updated_by: PERSON,
         updated_at: original.updated_at,
       };
-      answer(lookup, [target]);
+      answer(lookup, page([target]));
       const detail =
         which === "source"
           ? "The source sheet changed. Review its mapping."
           : "The saved mapping changed. Review the current mapping.";
-      answer(`POST ${BASE}/mappings`, () =>
-        problem(
-          which === "deleted" ? 404 : which === "source" ? 412 : 409,
-          which === "source" ? "stale" : which === "target" ? "stale_template" : "not_found",
-          detail,
-        ),
+      // Replacing it is a PUT of the saved mapping, from its revision, naming the import
+      // reviewed (ADR 0289): either changed is 412, and one deleted 404.
+      const mappingAt = (mapping: string) => `/api/v1/spreadsheet-mappings/${mapping}`;
+      const replaced = () =>
+        calls("PUT").filter((c) => c.path.startsWith("/api/v1/spreadsheet-mappings/"));
+      answer(`PUT ${mappingAt(match.id)}`, () =>
+        which === "deleted" ? problem(404, "not_found", detail) : problem(412, "stale", detail),
       );
       const { user } = await renderApp(`/projects/kinase-atlas/entities/import/${ID}/`);
       await user.click(await screen.findByRole("button", { name: "Next: columns" }));
@@ -710,26 +712,34 @@ describe("an import's steps", () => {
       answer(`GET ${BASE}`, latest);
       answer(
         lookup,
-        which === "source"
-          ? [target]
-          : [
-              {
-                ...target,
-                ...changedMatch,
-                id: which === "deleted" ? ID : match.id,
-                columns: [{ header: "Current target label", field: "name" }],
-                locale: { ...original.locale, decimal: "comma" },
-              },
-            ],
+        page(
+          which === "source"
+            ? [target]
+            : [
+                {
+                  ...target,
+                  ...changedMatch,
+                  id: which === "deleted" ? ID : match.id,
+                  columns: [{ header: "Current target label", field: "name" }],
+                  locale: { ...original.locale, decimal: "comma" },
+                },
+              ],
+        ),
       );
       await act(async () => {
         await queryClient.invalidateQueries();
       });
       await user.click(dialog.getByRole("button", { name: "Save changes" }));
       await dialog.findByText(detail);
-      const first = { name: match.name, replace: match.id, target_revision: 3 };
-      expect(calls("POST", `${BASE}/mappings`)[0]?.headers.get("If-Match")).toBe('"2"');
-      expect(calls("POST", `${BASE}/mappings`).map((c) => c.body)).toEqual([first]);
+      const first = {
+        "If-Match": '"3"',
+        name: match.name,
+        import: ID,
+        import_revision: 2,
+      };
+      expect(replaced().map((c) => c.path)).toEqual([mappingAt(match.id)]);
+      expect(replaced().map(made)).toEqual([first]);
+      expect(calls("POST", `${BASE}/mappings`)).toHaveLength(0);
       expect(dialog.getByRole("button", { name: "Save changes" })).toHaveAttribute(
         "aria-disabled",
         "true",
@@ -747,13 +757,14 @@ describe("an import's steps", () => {
         );
         const current = within(dialog.getByRole("region", { name: "Current saved mapping" }));
         expect(current.getByRole("rowheader", { name: "Current target label" })).toBeVisible();
-        expect(calls("POST", `${BASE}/mappings`)).toHaveLength(1);
-        answer(`POST ${BASE}/mappings`, respond(201, {}));
+        expect(replaced()).toHaveLength(1);
+        answer(`PUT ${mappingAt(ID)}`, respond(200, {}));
         await user.click(dialog.getByRole("button", { name: "Save changes" }));
         await waitFor(() => {
-          expect(calls("POST", `${BASE}/mappings`).map((c) => c.body)).toEqual([
+          expect(replaced().map((c) => c.path)).toEqual([mappingAt(match.id), mappingAt(ID)]);
+          expect(replaced().map(made)).toEqual([
             first,
-            { name: match.name, replace: ID, target_revision: 4 },
+            { "If-Match": '"4"', name: match.name, import: ID, import_revision: latest.revision },
           ]);
         });
         return;
@@ -771,21 +782,19 @@ describe("an import's steps", () => {
           name: which === "source" ? "Current source label" : "Name",
         }),
       ).toBeVisible();
-      expect(calls("POST", `${BASE}/mappings`)).toHaveLength(1);
-      answer(`POST ${BASE}/mappings`, respond(201, {}));
+      expect(replaced()).toHaveLength(1);
+      answer(`PUT ${mappingAt(match.id)}`, respond(200, {}));
       await user.click(dialog.getByRole("button", { name: "Save changes" }));
       await waitFor(() => {
-        expect(calls("POST", `${BASE}/mappings`).map((c) => c.body)).toEqual([
+        expect(replaced().map(made)).toEqual([
           first,
           {
+            "If-Match": `"${String(changedMatch.revision)}"`,
             name: changedMatch.name,
-            replace: match.id,
-            target_revision: changedMatch.revision,
+            import: ID,
+            import_revision: latest.revision,
           },
         ]);
-        expect(calls("POST", `${BASE}/mappings`)[1]?.headers.get("If-Match")).toBe(
-          `"${String(latest.revision)}"`,
-        );
       });
     },
   );
@@ -1015,7 +1024,7 @@ describe("an import's steps", () => {
     onImport({ ...PREVIEWED, state: "imported", run, can: {} });
     answer("POST /api/v1/entities/search", page([entity()]));
     answer("GET /api/v1/entities/counts", { types: [], total: 1 });
-    answer("GET /api/v1/saved-searches", []);
+    answer("GET /api/v1/saved-searches", page([]));
     const { user } = await renderApp(`/projects/kinase-atlas/entities/import/${ID}/`);
     expect(
       await screen.findByText("Imported 4 rows of kinases.xlsx into Kinase Atlas."),

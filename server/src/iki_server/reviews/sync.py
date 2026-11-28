@@ -165,7 +165,7 @@ def tables() -> list[Table]:
                 procedure=_column(model, "review_procedure"),
                 flow=_column(model, "review_flow"),
                 state=None if t.review.opens else _column(model, t.review.field),
-                at_send=registry.effective(t.qualified_name).request is not None,
+                at_send=registry.effective(t.qualified_name).service.request is not None,
             )
         )
     return out

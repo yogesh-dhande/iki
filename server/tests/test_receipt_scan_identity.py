@@ -5,7 +5,7 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
-from api_client import Api
+from api_client import Api, seen
 from test_requests import ASK, Lab, _member, submit, takes
 from test_storage import BOX, box, made, moved, tube
 from test_storage import lab as lab
@@ -66,7 +66,7 @@ def test_a_receipt_requires_a_choice_between_matching_checklist_lines(lab: Lab) 
     result = accepted.json()
     assert set(result) == {"found", "line", "receipt"} and result["found"] == "matched"
     assert str(ReceiptLine.objects.get(pk=result["line"]).entity_id) == second["id"]
-    (event,) = receiver.get(path + "/history").json()["items"]
+    (event,) = receiver.get(path + "/observations").json()["items"]
     assert event["after"]["scan"] == {
         "code": "SAME",
         "identity_basis": "vendor",
@@ -74,7 +74,7 @@ def test_a_receipt_requires_a_choice_between_matching_checklist_lines(lab: Lab) 
         "chosen": True,
     }
     assert receiver.post(path + "/scan", {"code": "SAME"}).status_code == 409
-    assert receiver.get(path + "/history").json()["items"] == [event]
+    assert receiver.get(path + "/observations").json()["items"] == [event]
     explicit = receiver.post(path + "/scan", {"code": first["hrid"], "mode": "iki_id"})
     assert explicit.status_code == 200 and explicit.json()["receipt"]["outcomes"]["matched"] == 2
 
@@ -98,7 +98,7 @@ def test_unexpected_ambiguous_receipt_label_is_saved_without_an_identity(lab: La
         assert saved["outcome"] == "extra" and saved["code"] == code and saved["entity"] == entity
         again = receiver.post(path + "/scan", {"code": code})
         assert again.json() == {**result, "found": "again"}
-        (event,) = receiver.get(path + "/history", line_id=result["line"]).json()["items"]
+        (event,) = receiver.get(path + "/observations", line_id=result["line"]).json()["items"]
         if entity is None:
             assert "entity_id" not in event["after"]
         else:
@@ -144,7 +144,7 @@ def test_unrecognized_explicit_identity_never_creates_an_extra(lab: Lab) -> None
     assert answers[0].json()["detail"] == answers[1].json()["detail"]
     assert (
         receiver.get(path).json() == before
-        and receiver.get(path + "/history").json()["items"] == []
+        and receiver.get(path + "/observations").json()["items"] == []
     )
 
 
@@ -159,15 +159,15 @@ def test_receiving_can_resolve_a_destination_barcode_and_refuses_unreviewed_dupl
     made(receiver, other, BOX, values)
     observed = receiver.post(path + "/scan", {"code": "TO-RECEIVE"}).json()
     reviewed = receiver.patch(
-        path, {"plan_revision": observed["receipt"]["plan_revision"], "handed_over_by": "Courier"}
+        path, {"handed_over_by": "Courier"}, headers=seen(observed["receipt"]["revision"])
     ).json()
     place = {"line": observed["line"], "to": "INCOMING", "position": "A1"}
-    body = {"plan_revision": reviewed["plan_revision"], "put_away": [place]}
-    refused = receiver.post(path + "/complete", body)
+    body: dict[str, Any] = {"put_away": [place]}
+    refused = receiver.post(path + "/complete", body, headers=seen(reviewed["revision"]))
     assert refused.status_code == 409
     assert receiver.get(path).json() == reviewed
     body["put_away"] = [{**place, "to_choice": target["id"]}]
-    accepted = receiver.post(path + "/complete", body)
+    accepted = receiver.post(path + "/complete", body, headers=seen(reviewed["revision"]))
     assert accepted.status_code == 200, accepted.content
     assert accepted.json()["lines"][0]["put_away"]["id"] == target["id"]
 
@@ -198,10 +198,11 @@ def test_receiving_accepts_the_same_box_identifiers_as_the_destination_preview(l
         placement.append({"line": found["line"], "position": f"A{index}", **name})
     reviewed = receiver.patch(
         path,
-        {"plan_revision": receiver.get(path).json()["plan_revision"], "handed_over_by": "Courier"},
+        {"handed_over_by": "Courier"},
+        headers=seen(receiver.get(path).json()["revision"]),
     ).json()
     result = receiver.post(
-        path + "/complete", {"plan_revision": reviewed["plan_revision"], "put_away": placement}
+        path + "/complete", {"put_away": placement}, headers=seen(reviewed["revision"])
     )
     assert result.status_code == 200, result.content
     assert {line["put_away"]["id"] for line in result.json()["lines"]} == {target["id"]}
@@ -222,12 +223,12 @@ def test_a_destination_vendor_barcode_equal_to_another_box_id_requires_a_choice(
     )
     scanned = receiver.post(path + "/scan", {"code": "DOMICILE"}).json()
     reviewed = receiver.patch(
-        path, {"handed_over_by": "Courier", "plan_revision": scanned["receipt"]["plan_revision"]}
+        path, {"handed_over_by": "Courier"}, headers=seen(scanned["receipt"]["revision"])
     ).json()
     item = {"line": scanned["line"], "to": direct["id"], "position": "A1"}
-    approval = {"plan_revision": reviewed["plan_revision"], "put_away": [item]}
+    approval: dict[str, Any] = {"put_away": [item]}
     before = AuditEvent.objects.count()
-    refused = receiver.post(path + "/complete", approval)
+    refused = receiver.post(path + "/complete", approval, headers=seen(reviewed["revision"]))
     assert refused.status_code == 409, refused.content
     assert {candidate["id"] for candidate in refused.json()["candidates"]} == {
         vendor["id"],
@@ -235,7 +236,7 @@ def test_a_destination_vendor_barcode_equal_to_another_box_id_requires_a_choice(
     }
     assert receiver.get(path).json() == reviewed and AuditEvent.objects.count() == before
     approval["put_away"] = [{**item, "to_choice": vendor["id"]}]
-    accepted = receiver.post(path + "/complete", approval)
+    accepted = receiver.post(path + "/complete", approval, headers=seen(reviewed["revision"]))
     assert accepted.status_code == 200, accepted.content
     assert accepted.json()["lines"][0]["put_away"]["id"] == vendor["id"]
     assert receiver.get(f"/storage/containers/{direct['id']}").json()["contents"] == []
@@ -259,7 +260,7 @@ def test_receipt_history_preserves_the_input_and_matching_path_without_relabelli
         reply = receiver.post(path + "/scan", {"code": code, "mode": mode})
         assert reply.status_code == 200 and reply.json()["found"] == "matched"
         found = reply.json()
-        event = receiver.get(path + "/history").json()["items"][0]
+        event = receiver.get(path + "/observations").json()["items"][0]
         assert event["line_id"] == found["line"]
         assert event["after"]["scan"] == {
             "code": code,
@@ -273,12 +274,12 @@ def test_receipt_history_preserves_the_input_and_matching_path_without_relabelli
             f"{path}/lines/{found['line']}",
             {
                 "outcome": None,
-                "line_revision": found["receipt"]["lines"][0]["line_revision"],
                 "reason": "Rechecked the label at delivery",
             },
+            headers=seen(found["receipt"]["lines"][0]["revision"]),
         )
         assert cleared.status_code == 200, cleared.content
-        amendment = receiver.get(path + "/history").json()["items"][0]
+        amendment = receiver.get(path + "/observations").json()["items"][0]
         assert amendment["before"] == event["after"] and "scan" not in amendment["after"]
         assert "entity_id" not in amendment["after"]
 
@@ -291,17 +292,17 @@ def test_receipt_history_preserves_the_input_and_matching_path_without_relabelli
     )
     assert updated.status_code == 200, updated.content
     assert receiver.post(path + "/scan", {"code": specimen["hrid"]}).json()["found"] == "matched"
-    events = receiver.get(path + "/history").json()["items"]
+    events = receiver.get(path + "/observations").json()["items"]
     assert events[0]["after"]["scan"]["identity_basis"] == "hrid_and_vendor"
     assert events[-1]["after"]["scan"]["code"] == scans[0][0]
 
     # The historical link gates both halves of every amendment, even following a purge.
     ProjectLink.objects.filter(entity_id=specimen["id"], project=lab.core).delete()
-    hidden = receiver.get(path + "/history").json()["items"]
+    hidden = receiver.get(path + "/observations").json()["items"]
     assert len(hidden) == len(events)
     for event in hidden:
         for state in (event["before"], event["after"]):
             assert state["code"] == "" and "scan" not in state and "entity_id" not in state
     assert canonical not in str(hidden) and specimen["id"] not in str(hidden)
     Entity.objects.filter(pk=specimen["id"]).update(purged_at=datetime.now(UTC))
-    assert receiver.get(path + "/history").json()["items"] == hidden
+    assert receiver.get(path + "/observations").json()["items"] == hidden

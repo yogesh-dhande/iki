@@ -16,6 +16,7 @@ from django.core.exceptions import PermissionDenied
 from django.db import connection, transaction
 from django.utils import timezone
 from first_party_dependencies import PLUGINS, ROOT, build_order
+from iki_test_plugins import run_output
 from org_world import build_world
 from scan_fixtures import clean_blob
 from test_plugin_migrations import database, django, iki, migrate, sync
@@ -50,7 +51,7 @@ def schedule_input() -> dict[str, Any]:
     study.update(id="study", revision=1)
     study["values"]["lot"] = "lot"
     study["values"]["assignments"][0]["tube"] = "tube"
-    study["included"]["lot"][0].update(id="lot", material_field="of")
+    study["included"]["lot"][0].update(id="lot", roles={"material": "of"})
     study["included"]["assignments.tube"] = [{"id": "tube", "values": {"contents": "lot"}}]
     return {"inputs": {"study": [study]}}
 
@@ -69,12 +70,12 @@ def test_schedule_checks_the_material_declared_by_the_lot(
     schedule = runpy.run_path(str(PLUGIN / "scripts" / "stability.py"))["schedule"]
     study = schedule_input["inputs"]["study"][0]
     lot = study["included"]["lot"][0]
-    lot.update(type=type_name, material_field=material_field, values={material_field: "other"})
+    lot.update(type=type_name, roles={"material": material_field}, values={material_field: "other"})
     with pytest.raises(ValueError, match="material"):
         schedule(schedule_input)
     lot["values"][material_field] = study["values"]["material"]
     assert len(schedule(schedule_input)["creates"]) == 1
-    del lot["material_field"]
+    del lot["roles"]
     with pytest.raises(ValueError, match="material"):
         schedule(schedule_input)
 
@@ -83,7 +84,7 @@ def test_schedule_uses_the_physical_isolate_as_the_material(schedule_input: dict
     schedule = runpy.run_path(str(PLUGIN / "scripts" / "stability.py"))["schedule"]
     study = schedule_input["inputs"]["study"][0]
     lot = study["included"]["lot"][0]
-    lot.update(type="iki/lots.StrainIsolate", material_field="id", values={"strain": "design"})
+    lot.update(type="iki/lots.StrainIsolate", roles={"material": "id"}, values={"strain": "design"})
     for material in ("design", "other-isolate"):
         study["values"]["material"] = material
         with pytest.raises(ValueError, match="material does not match"):
@@ -172,7 +173,7 @@ def exercise_stability() -> None:
             item,
             amounts.Given.of({"value": 100, "unit": "uL"}),
             reason="Fixture",
-            expected_revision=amounts.UNRECORDED_REVISION,
+            expected_revision=None,
         )
 
     tool = PREFIX + "stability-tools"
@@ -192,7 +193,8 @@ def exercise_stability() -> None:
 
     def commit(run: ActionRun, output: dict[str, Any]) -> None:
         with transaction.atomic():
-            results.commit(ActionRun.objects.select_for_update().get(pk=run.pk), output)
+            locked = ActionRun.objects.select_for_update().get(pk=run.pk)
+            results.commit(locked, run_output(output))
 
     today = dt.datetime.now(dt.UTC).date()
 
@@ -392,7 +394,7 @@ def exercise_stability() -> None:
         solution,
         amounts.Given.of({"value": 100, "unit": "uL"}),
         reason="Fixture",
-        expected_revision=amounts.UNRECORDED_REVISION,
+        expected_revision=None,
     )
     storage.move(editor, [storage.Wanted(solution, container, "A3")], reason="Place it")
     accelerated = {"code": "accelerated", "label": "Accelerated", "temperature": 40}

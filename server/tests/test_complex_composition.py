@@ -53,6 +53,30 @@ INSULIN_A = "GIVEQCCTSICSLYQLENYCN"
 INSULIN_B = "FVNQHLCGSHLVEALYLVCGERGFFYTPKT"
 
 
+#: Each part type's roles, as a run's input gives them (ADR 0284): its residues' field
+#: and alphabet, and its formula's field.
+ROLES: dict[str, dict[str, Any]] = {
+    "iki/protein.Protein": {"residues": {"field": "sequence", "alphabet": "protein"}},
+    "iki/dna.DNASequence": {"residues": {"field": "bases", "alphabet": "dna"}},
+    "iki/oligo.Oligonucleotide": {
+        "residues": {"field": "helm", "alphabet": "helm"},
+        "formula": "molecular_formula",
+    },
+    "iki/small_molecule.Compound": {"formula": "molecular_formula"},
+    "iki/antibody.Antibody": {"formula": "molecular_formula"},
+    "iki/complex.ProteinComplex": {"formula": "molecular_formula"},
+}
+
+
+def with_roles(entity: dict[str, Any]) -> dict[str, Any]:
+    """The entity, and those it includes, with their types' roles and lineage."""
+    type_ = entity.get("type", "")
+    out = {**entity, "roles": ROLES.get(type_, {}), "types": [type_, "iki/core.Entity"]}
+    if "included" in entity:
+        out["included"] = {k: [with_roles(e) for e in v] for k, v in entity["included"].items()}
+    return out
+
+
 def uuid(n: int) -> str:
     return f"00000000-0000-7000-8003-{n:012d}"
 
@@ -119,7 +143,7 @@ def insulin_with_its_antibody(n: int) -> dict[str, Any]:
 
 def run(tmp_path: Path, complexes: list[dict[str, Any]]) -> tuple[int, str, dict[str, Any]]:
     given = tmp_path / "input.json"
-    given.write_text(json.dumps({"inputs": {"complex": complexes}}))
+    given.write_text(json.dumps({"inputs": {"complex": [with_roles(c) for c in complexes]}}))
     out = tmp_path / "output.json"
     ran = subprocess.run(  # noqa: S603 - the plugin's own script
         [sys.executable, str(SCRIPTS / "composition.py")],
@@ -224,10 +248,13 @@ def test_a_formula_that_isnt_neutral_or_isnt_weighed_is_refused(formula: str) ->
 def test_a_dna_sequence_weighs_as_biopython_weighs_it(
     bases: str, strandedness: str, topology: str
 ) -> None:
-    part = {
-        "id": uuid(1),
-        "values": {"bases": bases, "strandedness": strandedness, "topology": topology},
-    }
+    part = with_roles(
+        {
+            "id": uuid(1),
+            "type": "iki/dna.DNASequence",
+            "values": {"bases": bases, "strandedness": strandedness, "topology": topology},
+        }
+    )
     formula, chains = composition._dna(part)
     double, circular = strandedness == "double", topology == "circular"
     assert chains == (2 if double else 1)
@@ -235,8 +262,11 @@ def test_a_dna_sequence_weighs_as_biopython_weighs_it(
         weight(bases, double_stranded=double, circular=circular, monoisotopic=True),
         abs=1e-4,
     )
+    # Biopython weighs its nucleotides with the atomic weights of 2005 (carbon 12.0107,
+    # hydrogen 1.00794), so its average is 8 ppm above CIAAW's of 2024; the formula is
+    # what the monoisotopic mass checks.
     assert composition.mass(formula, composition.AVERAGE) == pytest.approx(
-        weight(bases, double_stranded=double, circular=circular), abs=1e-2
+        weight(bases, double_stranded=double, circular=circular), rel=1e-5
     )
 
 
@@ -270,17 +300,19 @@ def test_an_isotope_labelled_formula_as_the_oligo_plugin_keeps_it_is_weighed() -
         "values": {"name": "13C5-uridine", "molecular_formula": formula},
     }
     made = composition.composition(
-        {
-            "id": uuid(1),
-            "type": "iki/complex.ProteinComplex",
-            "types": ["iki/complex.ProteinComplex", "iki/core.Complex", "iki/core.Entity"],
-            "values": {
-                "name": "A chain with a labelled uridine",
-                "components": [{"part": p["id"], "copies": 1} for p in (chain, labelled)],
-                "bonds": [],
-            },
-            "included": {"components.part": [chain, labelled]},
-        }
+        with_roles(
+            {
+                "id": uuid(1),
+                "type": "iki/complex.ProteinComplex",
+                "types": ["iki/complex.ProteinComplex", "iki/core.Complex", "iki/core.Entity"],
+                "values": {
+                    "name": "A chain with a labelled uridine",
+                    "components": [{"part": p["id"], "copies": 1} for p in (chain, labelled)],
+                    "bonds": [],
+                },
+                "included": {"components.part": [chain, labelled]},
+            }
+        )
     )
     values = made["update"]["values"]
     assert "[13C]5" in values["molecular_formula"]
@@ -297,8 +329,8 @@ def test_an_isotope_labelled_formula_as_the_oligo_plugin_keeps_it_is_weighed() -
 
 def test_a_labs_own_kind_of_protein_is_weighed_by_its_sequence() -> None:
     """The complex's parts may be of a lab's type that extends Protein, which has its
-    sequence and no formula: it's weighed as the protein is, not refused for want of a
-    formula no action computes for it."""
+    sequence and no formula: it's weighed as the protein is, by the residues role it
+    inherits, not refused for want of a formula no action computes for it."""
 
     def insulin(type_name: str, *extends: str) -> dict[str, Any]:
         chains = [
@@ -306,6 +338,8 @@ def test_a_labs_own_kind_of_protein_is_weighed_by_its_sequence() -> None:
                 "id": uuid(n),
                 "type": type_name,
                 "types": [type_name, *extends, "iki/core.Sequence", "iki/core.Entity"],
+                # A subtype has its ancestors' roles (ADR 0284).
+                "roles": ROLES["iki/protein.Protein"],
                 "values": {"name": name, "sequence": sequence},
             }
             for n, name, sequence in ((2, "A chain", INSULIN_A), (3, "B chain", INSULIN_B))

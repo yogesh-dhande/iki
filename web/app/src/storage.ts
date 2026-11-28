@@ -3,11 +3,18 @@
  * where a record is, its location history, receipts and reconciliations.
  */
 
-import { unwrap, type Problem, type Schemas } from "@ikisci/sdk";
+import {
+  ifMatch,
+  isProblem,
+  unwrap,
+  type Problem,
+  type ProblemOf,
+  type Schemas,
+} from "@ikisci/sdk";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
-import { iki } from "./api";
-import type { EntityType } from "./entities";
+import { everyPage, iki } from "./api";
+import { fetchPageRead } from "./page-reads";
 
 export type Shape = Schemas["ShapeOut"];
 export type Container = Schemas["ContainerOut"];
@@ -34,14 +41,22 @@ export type Finding = ReconciliationLine["finding"];
 export type Resolution = "moved" | "removed" | "placed" | "kept";
 export type LabelSize = Schemas["LabelSizeOut"];
 export type PreparedLabel = Schemas["LabelOut"];
-export type TypeStorage = Schemas["TypeStorageOut"];
 
 export const STORAGE = ["storage"] as const;
 
 export const placesQuery = queryOptions({
   queryKey: [...STORAGE, "places"],
-  queryFn: async ({ signal }) => unwrap(await iki.GET("/api/v1/storage/places", { signal })),
+  queryFn: ({ signal }) =>
+    everyPage(async (page) =>
+      unwrap(await iki.GET("/api/v1/storage/places", { params: { query: page }, signal })),
+    ),
 });
+
+/** A container's page's address: `?at=A1`, the position it opens on. */
+export function validateContainerSearch(search: Record<string, unknown>): { at?: string } {
+  const at = typeof search["at"] === "string" ? search["at"].slice(0, 8) : undefined;
+  return at ? { at } : {};
+}
 
 export function containerQuery(ref: string) {
   return queryOptions({
@@ -87,35 +102,32 @@ export type CheckedOut = Schemas["CheckedOutOut"];
 export function checkedOutQuery(custodian?: string) {
   return queryOptions({
     queryKey: [...STORAGE, "checked-out", custodian ?? "all"],
-    queryFn: async ({ signal }) =>
-      unwrap(
-        await iki.GET("/api/v1/storage/checked-out", {
-          params: { query: custodian ? { custodian } : {} },
-          signal,
-        }),
+    queryFn: ({ signal }) =>
+      everyPage(async (page) =>
+        unwrap(
+          await iki.GET("/api/v1/storage/checked-out", {
+            params: { query: { ...(custodian ? { custodian } : {}), ...page } },
+            signal,
+          }),
+        ),
       ),
   });
 }
 
-/** What was received into someone's custody without a location, and isn't put away yet. */
-export const awaitingPutAwayQuery = queryOptions({
+/** What was received into someone's custody without a location, and isn't put away yet:
+ * longest held first, a page at a time ("Show more"), so a long backlog stays quick to open. */
+export const awaitingPutAwayQuery = infiniteQueryOptions({
   queryKey: [...STORAGE, "awaiting-put-away"],
-  queryFn: async ({ signal }) =>
-    unwrap(await iki.GET("/api/v1/storage/awaiting-put-away", { signal })),
+  initialPageParam: undefined as string | undefined,
+  queryFn: async ({ pageParam, signal }) =>
+    unwrap(
+      await iki.GET("/api/v1/storage/awaiting-put-away", {
+        params: { query: pageParam ? { cursor: pageParam } : {} },
+        signal,
+      }),
+    ),
+  getNextPageParam: (last) => last.next_cursor ?? undefined,
 });
-
-export function reconciliationsQuery(ref: string) {
-  return queryOptions({
-    queryKey: [...STORAGE, "reconciliations", ref.toUpperCase()],
-    queryFn: async ({ signal }) =>
-      unwrap(
-        await iki.GET("/api/v1/storage/containers/{ref}/reconciliations", {
-          params: { path: { ref } },
-          signal,
-        }),
-      ),
-  });
-}
 
 export const labelSizesQuery = queryOptions({
   queryKey: [...STORAGE, "label-sizes"],
@@ -146,13 +158,6 @@ export function reconciliationQuery(id: string) {
   });
 }
 
-export function receiptQuery(id: string) {
-  return queryOptions({
-    queryKey: [...STORAGE, "receipt", id],
-    queryFn: async ({ signal }) => readReceipt(id, signal),
-  });
-}
-
 export async function readReceipt(id: string, signal?: AbortSignal): Promise<Receipt> {
   return unwrap(
     await iki.GET("/api/v1/receipts/{receipt_id}", {
@@ -176,13 +181,13 @@ async function historyPage(
   const cancel = signal ? { signal } : {};
   return parent === "receipts"
     ? unwrap(
-        await iki.GET("/api/v1/receipts/{receipt_id}/history", {
+        await iki.GET("/api/v1/receipts/{receipt_id}/observations", {
           params: { path: { receipt_id: id }, query },
           ...cancel,
         }),
       )
     : unwrap(
-        await iki.GET("/api/v1/reconciliations/{reconciliation_id}/history", {
+        await iki.GET("/api/v1/reconciliations/{reconciliation_id}/observations", {
           params: { path: { reconciliation_id: id }, query },
           ...cancel,
         }),
@@ -230,9 +235,10 @@ export async function changesSince(
 /** A correction's reason: 1–2,000 characters once trimmed. */
 export const REASON_MAX = 2000;
 
-/** What a correction carries: the line version the person reviewed, and why. */
+/** What a correction carries: the line revision the person reviewed (sent as If-Match), and
+ * why. */
 export interface Correction {
-  line_revision: number;
+  revision: number;
   reason: string;
 }
 
@@ -256,17 +262,21 @@ export async function scanReceipt(
 
 /**
  * A line's outcome and condition note. The first is sent as it is; a change to what was
- * recorded carries the version seen and why. A first one may answer that someone else had
- * already checked it: theirs stands.
+ * recorded carries the revision seen (If-Match) and why. A first one may answer that
+ * someone else had already checked it: theirs stands.
  */
 export async function checkReceiptLine(
   receipt: string,
   line: string,
   check: Schemas["ReceiptLineIn"],
+  revision?: number,
 ): Promise<ReceiptCheck> {
   return unwrap(
     await iki.PATCH("/api/v1/receipts/{receipt_id}/lines/{line_id}", {
-      params: { path: { receipt_id: receipt, line_id: line } },
+      params: {
+        path: { receipt_id: receipt, line_id: line },
+        ...(revision === undefined ? {} : { header: ifMatch(revision) }),
+      },
       body: check,
     }),
   );
@@ -279,8 +289,11 @@ export async function removeReceiptLine(
 ): Promise<Receipt> {
   return unwrap(
     await iki.DELETE("/api/v1/receipts/{receipt_id}/lines/{line_id}", {
-      params: { path: { receipt_id: receipt, line_id: line } },
-      body: correction,
+      params: {
+        path: { receipt_id: receipt, line_id: line },
+        header: ifMatch(correction.revision),
+      },
+      body: { reason: correction.reason },
     }),
   );
 }
@@ -292,19 +305,25 @@ export async function restoreReceiptLine(
 ): Promise<Receipt> {
   return unwrap(
     await iki.POST("/api/v1/receipts/{receipt_id}/lines/{line_id}/restore", {
-      params: { path: { receipt_id: receipt, line_id: line } },
-      body: correction,
+      params: {
+        path: { receipt_id: receipt, line_id: line },
+        header: ifMatch(correction.revision),
+      },
+      body: { reason: correction.reason },
     }),
   );
 }
 
+/* A receipt's own changes are made from the receipt's revision the person reviewed. */
+
 export async function describeReceipt(
   receipt: string,
+  revision: number,
   handoff: Schemas["ReceiptIn"],
 ): Promise<Receipt> {
   return unwrap(
     await iki.PATCH("/api/v1/receipts/{receipt_id}", {
-      params: { path: { receipt_id: receipt } },
+      params: { path: { receipt_id: receipt }, header: ifMatch(revision) },
       body: handoff,
     }),
   );
@@ -312,11 +331,12 @@ export async function describeReceipt(
 
 export async function cancelReceipt(
   receipt: string,
+  revision: number,
   cancel: Schemas["CancelReceiptIn"],
 ): Promise<Receipt> {
   return unwrap(
     await iki.POST("/api/v1/receipts/{receipt_id}/cancel", {
-      params: { path: { receipt_id: receipt } },
+      params: { path: { receipt_id: receipt }, header: ifMatch(revision) },
       body: cancel,
     }),
   );
@@ -324,23 +344,45 @@ export async function cancelReceipt(
 
 export async function previewReceiptPlacement(
   receipt: string,
+  revision: number,
   choice: Schemas["ReceiptPlacementIn"],
 ): Promise<Schemas["MovesOut"]> {
   return unwrap(
     await iki.POST("/api/v1/receipts/{receipt_id}/put-away/preview", {
-      params: { path: { receipt_id: receipt } },
+      params: { path: { receipt_id: receipt }, header: ifMatch(revision) },
       body: choice,
     }),
   );
 }
 
+/** Why each of a receipt's accepted lines can't go in a box at all, if it can't, before a well
+ * is chosen: completing checks the same again. Keyed by the receipt's revision and the box, and
+ * outside STORAGE: a storage write (completing this receipt, say) mustn't ask it again of a
+ * receipt that's no longer open. */
+export function placeableQuery(receipt: string, revision: number, box: string) {
+  return queryOptions({
+    queryKey: ["receipt-placeable", receipt, revision, box],
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await iki.POST("/api/v1/receipts/{receipt_id}/put-away/placeable", {
+          params: { path: { receipt_id: receipt }, header: ifMatch(revision) },
+          body: { box },
+          fetch: fetchPageRead,
+          signal,
+        }),
+      ),
+    staleTime: 0,
+  });
+}
+
 export async function completeReceipt(
   receipt: string,
+  revision: number,
   approval: Schemas["CompleteReceiptIn"],
 ): Promise<Receipt> {
   return unwrap(
     await iki.POST("/api/v1/receipts/{receipt_id}/complete", {
-      params: { path: { receipt_id: receipt } },
+      params: { path: { receipt_id: receipt }, header: ifMatch(revision) },
       body: approval,
     }),
   );
@@ -350,7 +392,7 @@ export type Reviewed = Schemas["ReviewedCountLine"];
 
 /** The lines a refused count or receipt change names: the ones to review, at their versions now. */
 export function affectedLines(problem: Problem | undefined): Reviewed[] | null {
-  return problem?.affected_lines ?? null;
+  return isProblem(problem, "stale") ? (problem.affected_lines ?? null) : null;
 }
 
 /**
@@ -366,14 +408,16 @@ export async function scanCount(count: string, scans: Schemas["ScansIn"]): Promi
   );
 }
 
+/** A decision on a count's line, made from the line's revision the person reviewed. */
 export async function resolveCountLine(
   count: string,
   line: string,
+  revision: number,
   decision: Schemas["ResolveIn"],
 ): Promise<Reconciliation> {
   return unwrap(
     await iki.PATCH("/api/v1/reconciliations/{reconciliation_id}/lines/{line_id}", {
-      params: { path: { reconciliation_id: count, line_id: line } },
+      params: { path: { reconciliation_id: count, line_id: line }, header: ifMatch(revision) },
       body: decision,
     }),
   );
@@ -381,11 +425,12 @@ export async function resolveCountLine(
 
 export async function cancelCount(
   count: string,
+  revision: number,
   cancel: Schemas["CancelReconciliationIn"],
 ): Promise<Reconciliation> {
   return unwrap(
     await iki.POST("/api/v1/reconciliations/{reconciliation_id}/cancel", {
-      params: { path: { reconciliation_id: count } },
+      params: { path: { reconciliation_id: count }, header: ifMatch(revision) },
       body: cancel,
     }),
   );
@@ -393,7 +438,7 @@ export async function cancelCount(
 
 /** The records a scanned code names, among those its reader can read. */
 export async function scanFor(code: string): Promise<ScanMatch[]> {
-  return unwrap(await iki.GET("/api/v1/storage/scan", { params: { query: { code } } })).items;
+  return unwrap(await iki.GET("/api/v1/storage/scan", { params: { query: { code } } })).matches;
 }
 
 // --- Which tube a scan identifies ---------------------------------------------------------------
@@ -445,7 +490,7 @@ export function scanRefusal(problem: Problem | undefined): ScanRefusal | null {
   if (!problem) return null;
   if (problem.code === "scan_unavailable") return { kind: "refused" };
   if (problem.code === "scan_ambiguous") {
-    const candidates = problem.candidates ?? [];
+    const { candidates } = problem;
     // Without its candidates, a choice can't be offered: it's said as a refusal.
     return candidates.length
       ? { kind: "ambiguous", candidates, index: problem.index ?? null }
@@ -458,7 +503,7 @@ export function scanRefusal(problem: Problem | undefined): ScanRefusal | null {
 export type UnregisteredIntent = NonNullable<Schemas["ScanIn"]["unregistered"]>;
 
 /** An earlier slot where a count saw the same unregistered label, at the version offered. */
-export type UnregisteredSource = NonNullable<Problem["observations"]>[number];
+export type UnregisteredSource = ProblemOf<"count_unregistered_choice">["observations"][number];
 
 /**
  * A count scan of an unregistered label already seen in another slot: nothing was saved,
@@ -475,7 +520,7 @@ export interface UnregisteredChoice {
 export function unregisteredChoice(problem: Problem | undefined): UnregisteredChoice | null {
   if (problem?.code !== "count_unregistered_choice") return null;
   if (typeof problem.index !== "number" || !problem.position) return null;
-  return { index: problem.index, position: problem.position, sources: problem.observations ?? [] };
+  return { index: problem.index, position: problem.position, sources: problem.observations };
 }
 
 /**
@@ -530,15 +575,6 @@ export {
   positionLabel,
   rowLabel,
 } from "@ikisci/science/box-map";
-
-/** Where its type says its records are kept, or hold others: none, for any other. */
-export function storageOf(type: EntityType | undefined): TypeStorage | null {
-  return type?.storage ?? null;
-}
-
-export function isContainer(type: EntityType | undefined): boolean {
-  return !!type?.storage?.holds.length;
-}
 
 /** A step's name: its title, or its HRID. */
 export function stepName(step: Pick<Step, "hrid" | "title">): string {

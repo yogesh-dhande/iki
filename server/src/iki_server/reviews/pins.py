@@ -15,7 +15,7 @@ slots bound to the lab roles its project chose for them.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from functools import cache, lru_cache
 from typing import TYPE_CHECKING, Any
@@ -71,10 +71,11 @@ def review_of(type_name: str) -> tuple[str, ReviewSpec] | None:
     """The type in ``type_name``'s lineage that declares its review, and the review."""
     if type_name not in registry.types() or type_name == "iki/core.Entity":
         return None
-    e = registry.effective(type_name)
-    if e.review is None:
-        return None
-    return e.sources["review"], e.review
+    types = registry.types()
+    for name in registry.effective(type_name).chain:
+        if (review := types[name].review) is not None:
+            return name, review
+    return None
 
 
 @cache
@@ -149,7 +150,9 @@ def at_send(type_name: str) -> bool:
     choice, rather than as they're created: a request's (ADR 0305)."""
     found = review_of(type_name)
     return (
-        found is not None and found[1].opens and registry.effective(type_name).request is not None
+        found is not None
+        and found[1].opens
+        and registry.effective(type_name).service.request is not None
     )
 
 
@@ -186,6 +189,25 @@ def pin_of(entity: Entity) -> Pin | None:
     if not row or not row["review_procedure"]:
         return None
     return Pin(row["review_procedure"], row["review_flow"])
+
+
+def pins_of(entities: Iterable[Entity]) -> dict[Any, Pin | None]:
+    """:func:`pin_of` for many records, by id: one read for each reviewed type."""
+    from iki_server.entities.values import shape
+
+    out: dict[Any, Pin | None] = {}
+    by_type: dict[str, list[Any]] = {}
+    for entity in entities:
+        out[entity.pk] = None
+        if entity.registry_id is None and review_of(entity.type) is not None:
+            by_type.setdefault(entity.type, []).append(entity.pk)
+    for type_name, ids in by_type.items():
+        part = shape(type_name).part_of("review_procedure")
+        rows = part.model._default_manager.filter(pk__in=ids).values("pk", *PINNED_FIELDS)
+        for row in rows:
+            if row["review_procedure"]:
+                out[row["pk"]] = Pin(row["review_procedure"], row["review_flow"])
+    return out
 
 
 def binding(project_id: Any, type_name: str, qualified: str) -> dict[str, str]:  # noqa: ANN401 - a UUID

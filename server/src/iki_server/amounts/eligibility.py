@@ -20,13 +20,13 @@ from iki_spec.model import Guard
 @cache
 def draw_guards(type_name: str) -> tuple[Guard, ...]:
     """The type's draw guards, including every ancestor's."""
-    return tuple(registry.effective(type_name).draw_guards.values())
+    return tuple(registry.effective(type_name).draws.guards.values())
 
 
 @cache
 def purpose_roles(type_name: str) -> dict[str, tuple[str, ...]]:
     """For each declared draw purpose, the roles on the nearest declaring type."""
-    return dict(registry.effective(type_name).draw_purposes)
+    return dict(registry.effective(type_name).draws.purposes)
 
 
 def purpose_refusal(

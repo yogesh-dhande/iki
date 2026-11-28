@@ -55,12 +55,12 @@ from iki_server.entities.models import (
     Request,
     Revision,
 )
-from iki_server.entities.values import Invalid, is_list_table, shape
+from iki_server.entities.values import Invalid, shape
 from iki_server.org import permissions
 from iki_server.org.models import Project
 from iki_server.org.permissions import Action
 from iki_server.org.services import Refused
-from iki_spec.model import Field, RequestSpec, ResultSpec, WorkItemSpec
+from iki_spec.model import Field, RequestSpec, ResultSpec, WorkItemSpec, stored_in_list_table
 
 __all__ = [
     "ASKER",
@@ -101,7 +101,7 @@ def spec_of(type_name: str) -> RequestSpec | None:
     aren't."""
     if type_name not in registry.types():
         return None
-    return registry.effective(type_name).request
+    return registry.effective(type_name).service.request
 
 
 @cache
@@ -109,7 +109,7 @@ def result_spec(type_name: str) -> ResultSpec | None:
     """What makes ``type_name``'s records a request's results, its own or an ancestor's."""
     if type_name not in registry.types():
         return None
-    return registry.effective(type_name).result
+    return registry.effective(type_name).service.result
 
 
 @cache
@@ -117,7 +117,7 @@ def work_item_spec(type_name: str) -> WorkItemSpec | None:
     """What makes this type an internal work item, including an inherited declaration."""
     if type_name not in registry.types():
         return None
-    return registry.effective(type_name).work_item
+    return registry.effective(type_name).service.work_item
 
 
 def work_item_types() -> list[str]:
@@ -271,15 +271,18 @@ def accepted_by(type_name: str) -> list[str]:
     return list(registry.effective(type_name).chain)
 
 
-def services_for(asking: Project, type_name: str | None = None) -> QuerySet[Project]:
-    """The projects that take requests (of ``type_name``, or any) from ``asking``: in its
-    registry, not archived, and naming it or taking requests from the whole registry."""
+def services_for(asking: Project, type_names: Sequence[str] = ()) -> QuerySet[Project]:
+    """The projects that take requests (of one of ``type_names``, or any) from ``asking``:
+    in its registry, not archived, and naming it or taking requests from the whole
+    registry."""
     named = IntakeSource.objects.filter(intake_id=OuterRef("pk"), project=asking)
     intakes = Intake.objects.filter(project_id=OuterRef("pk")).filter(
         Q(from_registry=True) | Exists(named)
     )
-    if type_name is not None:
-        intakes = intakes.filter(types__overlap=accepted_by(type_name))
+    if type_names:
+        intakes = intakes.filter(
+            types__overlap=sorted({n for t in type_names for n in accepted_by(t)})
+        )
     else:
         intakes = intakes.exclude(types=[])
     return (
@@ -291,7 +294,7 @@ def services_for(asking: Project, type_name: str | None = None) -> QuerySet[Proj
 
 
 def accepts(service: Project, asking: Project, type_name: str) -> bool:
-    return services_for(asking, type_name).filter(pk=service.pk).exists()
+    return services_for(asking, [type_name]).filter(pk=service.pk).exists()
 
 
 @dataclass(frozen=True)
@@ -842,7 +845,7 @@ def check_result(
             request
             and request.completed_field
             and states.values_of(found.entity).get(request.completed_field)
-            == request.completed_state
+            in request.completed_states
         ):
             return {spec.of: ["This request has already been delivered."]}
         answering = answered_by(found.entity.type)
@@ -1055,14 +1058,14 @@ def guarded_tables() -> list[Guarded]:
                 sorted(
                     str(getattr(part.model._meta.get_field(n), "column", n))
                     for n, f in part.fields.items()
-                    if n in service and not f.removed and not is_list_table(f)
+                    if n in service and not f.removed and not stored_in_list_table(f)
                 )
             )
             table = part.model._meta.db_table
             if table not in out or columns:
                 out[table] = Guarded(table, columns)
             for n, f in part.fields.items():
-                if not f.removed and is_list_table(f):
+                if not f.removed and stored_in_list_table(f):
                     listed = part.list_model(n)._meta.db_table
                     out[listed] = Guarded(listed, (), SERVICE if n in service else ASKER)
     return sorted(out.values(), key=lambda g: g.table)

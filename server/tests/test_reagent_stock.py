@@ -48,6 +48,12 @@ PREFIX = "iki/reagents."
 Attempt = tuple[ActionRun, dict[str, Any]]
 
 
+def supplier(who: Any, world: World, name: str) -> str:
+    """The registry's supplier of that name (iki/inventory.Supplier), its ID."""
+    made = services.create(who, "iki/inventory.Supplier", world.project, {"name": name})
+    return str(made.entity.pk)
+
+
 def test_supplier_receipts_keep_the_order_inventory_and_storage_consistent(
     tmp_path: Path, database: str
 ) -> None:
@@ -139,7 +145,7 @@ def exercise() -> None:
     # and all stock movements are synthetic. Source: https://ecatalog.corning.com/life-sciences/b2b/us/en/p/430790
     product = {
         "name": "Corning 15 mL centrifuge tubes",
-        "supplier": "Corning",
+        "supplier": supplier(editor, world, "Corning"),
         "catalogue_number": "430790",
         "stock_unit": "1",
         "pack_size": 500,
@@ -175,7 +181,7 @@ def exercise() -> None:
     base = f"/projects/{world.project.pk}/stock"
 
     def summary(physical: int, stored: int, available: int, outstanding: int) -> None:
-        page = api.get(base)
+        page = api.get(base + "/items")
         assert page.status_code == 200, page.content
         (row,) = page.json()["items"]
         assert row["id"] == str(item.pk)
@@ -190,7 +196,7 @@ def exercise() -> None:
         assert sum(line["outstanding_packs"] for line in pending.json()["items"]) == outstanding
         assert all(line["item_id"] == str(item.pk) for line in pending.json()["items"])
         assert row["low"] == (available <= 100)
-        filtered = api.get(base, low_only="true").json()["items"]
+        filtered = api.get(base + "/items", low_only="true").json()["items"]
         assert [i["id"] for i in filtered] == ([str(item.pk)] if available <= 100 else [])
 
     summary(0, 0, 0, 0)
@@ -199,7 +205,7 @@ def exercise() -> None:
     assert Notification.objects.filter(
         recipient=world.users["runner"], entity=item, project=world.project, kind="stock.low"
     ).exists()
-    assert api_as(world, "outsider").get(base).status_code in (403, 404)
+    assert api_as(world, "outsider").get(base + "/items").status_code in (403, 404)
     commit(
         prepare(
             world,
@@ -306,10 +312,10 @@ def exercise() -> None:
     signed(world, "admin", str(second.pk), "released", field="disposition")
     summary(1100, 1100, 1100, 0)
     assert stock_alerts.send_alerts() == 0
-    detail = api.get(base + f"/{item.pk}/lots")
+    detail = api.get(base + f"/items/{item.pk}/lots")
     assert detail.status_code == 200, detail.content
     assert {r["container_id"] for r in detail.json()["items"]} == {str(east.pk), str(west.pk)}
-    assert api_as(world, "outsider").get(base + f"/{item.pk}/lots").status_code in (403, 404)
+    assert api_as(world, "outsider").get(base + f"/items/{item.pk}/lots").status_code in (403, 404)
 
     # Changing custody affects availability immediately. Checking an item out keeps its slot.
     checked = api_as(world).post(
@@ -358,7 +364,7 @@ def exercise() -> None:
     with pytest.raises(amounts.Wrong, match="expiry"):
         amounts.draw(editor, expired, amounts.Given(Decimal(1), "1"))
     assert Amount.objects.get(entity=expired).value == 500
-    by_id = {row["id"]: row for row in api.get(base + f"/{item.pk}/lots").json()["items"]}
+    by_id = {row["id"]: row for row in api.get(base + f"/items/{item.pk}/lots").json()["items"]}
     assert by_id[str(second.pk)]["checked_out"]
     assert by_id[str(expired.pk)]["expired"] and by_id[str(expired.pk)]["held"]
     assert by_id[str(expired.pk)]["expires_on"] == today.isoformat()
@@ -379,14 +385,14 @@ def exercise() -> None:
             world.project,
             {
                 "name": "Synthetic sealing film",
-                "supplier": "Synthetic supplier",
+                "supplier": supplier(editor, world, "Synthetic supplier"),
                 "catalogue_number": "SYN-FILM-1",
                 "stock_unit": "1",
                 "pack_size": 100,
             },
         ).entity.pk
     )
-    (row,) = [i for i in api.get(base).json()["items"] if i["id"] == str(film.pk)]
+    (row,) = [i for i in api.get(base + "/items").json()["items"] if i["id"] == str(film.pk)]
     assert (row["threshold"], row["low"]) == (None, False)
     # The tubes are low again after the draws above; the film is never low.
     assert stock_alerts.send_alerts() == 1
@@ -475,6 +481,7 @@ def catalogue() -> None:
         role=PREFIX + "stock_manager",
     )
     editor = world.users["editor"]
+    synthetic = supplier(editor, world, "Synthetic supplier")
 
     def stocked(numbers: range, threshold: float | None) -> None:
         # Synthetic catalogue entries for a lab's buffers and plastics; none has stock yet.
@@ -485,7 +492,7 @@ def catalogue() -> None:
                 world.project,
                 {
                     "name": f"Synthetic PBS pH 7.4, 500 mL, item {n}",
-                    "supplier": "Synthetic supplier",
+                    "supplier": synthetic,
                     "catalogue_number": f"SYN-PBS-{n:03}",
                     "stock_unit": "1",
                     "pack_size": 1,
@@ -569,7 +576,7 @@ def critical() -> None:
         "StockItem",
         {
             "name": "Synthetic anti-human IgG HRP detection antibody",
-            "supplier": "Synthetic Antibodies Inc.",
+            "supplier": supplier(editor, world, "Synthetic Antibodies Inc."),
             "catalogue_number": "SYN-HRP-100",
             "stock_unit": "mL",
             "pack_size": 1,
@@ -579,7 +586,7 @@ def critical() -> None:
         "StockItem",
         {
             "name": "Synthetic 1.5 mL tubes",
-            "supplier": "Synthetic Plastics Inc.",
+            "supplier": supplier(editor, world, "Synthetic Plastics Inc."),
             "catalogue_number": "SYN-T15",
             "stock_unit": "1",
             "pack_size": 500,

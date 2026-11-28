@@ -11,7 +11,7 @@ class Migration(migrations.Migration):
     initial = True
 
     dependencies = [
-        ("iki_org", "0008_list_curators"),
+        ("iki_org", "0008_registry_roles"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

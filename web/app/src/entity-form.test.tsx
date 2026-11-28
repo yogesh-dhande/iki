@@ -4,6 +4,7 @@
  */
 
 import type { Schemas } from "@ikisci/sdk";
+import { focusManager } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -100,7 +101,7 @@ function sample(overrides: Partial<Schemas["EntityOut"]> = {}): Schemas["EntityO
 
 function onLab(): void {
   signedIn();
-  answer("GET /api/v1/entity-types", [PROTEIN, SAMPLE]);
+  answer("GET /api/v1/entity-types", page([PROTEIN, SAMPLE]));
   answer("GET /api/v1/projects", page([KINASE]));
 }
 
@@ -120,7 +121,7 @@ describe("creating an entity", () => {
     );
     answer("GET /api/v1/entities/SMP-000001", sample());
     answer("GET /api/v1/entities/SMP-000001/provenance", {});
-    answer("GET /api/v1/entities/SMP-000001/projects", []);
+    answer("GET /api/v1/entities/SMP-000001/projects", page([]));
     const { user, router } = await renderApp(
       "/projects/kinase-atlas/entities/new/?type=lab.Sample",
     );
@@ -179,7 +180,7 @@ describe("creating an entity", () => {
         field({ name: "assays", label: "Assays", type: "list", items: "enum", values: assays }),
       ],
     };
-    answer("GET /api/v1/entity-types", [PROTEIN, typed]);
+    answer("GET /api/v1/entity-types", page([PROTEIN, typed]));
     answer("GET /api/v1/projects", page([KINASE]));
     answer(
       "POST /api/v1/entities",
@@ -187,7 +188,7 @@ describe("creating an entity", () => {
     );
     answer("GET /api/v1/entities/SMP-000001", sample());
     answer("GET /api/v1/entities/SMP-000001/provenance", {});
-    answer("GET /api/v1/entities/SMP-000001/projects", []);
+    answer("GET /api/v1/entities/SMP-000001/projects", page([]));
     const { user } = await renderApp("/projects/kinase-atlas/entities/new/?type=lab.Sample");
     await user.type(screen.getByRole("textbox", { name: "Name" }), "Plasma A");
     await user.type(screen.getByRole("textbox", { name: "Code" }), "P-1");
@@ -262,7 +263,7 @@ describe("creating an entity", () => {
       answer("POST /api/v1/entities", respond(status, made));
       answer("GET /api/v1/entities/PRT-000001", record());
       answer(`GET /api/v1/entities/${PROTEIN_ID}/provenance`, {});
-      answer(`GET /api/v1/entities/${PROTEIN_ID}/projects`, []);
+      answer(`GET /api/v1/entities/${PROTEIN_ID}/projects`, page([]));
       answer(`GET /api/v1/entries/${ENTRY.id}/revisions`, page([]));
     }
 
@@ -470,7 +471,7 @@ describe("choosing a reference as it's typed", () => {
     );
     answer("GET /api/v1/entities/SMP-000001", sample());
     answer("GET /api/v1/entities/SMP-000001/provenance", {});
-    answer("GET /api/v1/entities/SMP-000001/projects", []);
+    answer("GET /api/v1/entities/SMP-000001/projects", page([]));
     await user.type(source, "abl");
     await release("abl");
     await user.click(await screen.findByRole("option", { name: /ABL2 kinase/ }));
@@ -570,7 +571,7 @@ describe("editing an entity", () => {
     onLab();
     answer("GET /api/v1/entities/SMP-000001", current);
     answer("GET /api/v1/entities/SMP-000001/provenance", {});
-    answer("GET /api/v1/entities/SMP-000001/projects", []);
+    answer("GET /api/v1/entities/SMP-000001/projects", page([]));
     answer("GET /api/v1/entities", page([]));
   }
 
@@ -663,12 +664,12 @@ describe("editing an entity", () => {
       revision: 3,
       values: { ...sample().values, count: 9, name: "Plasma (theirs)" },
     });
-    answer("GET /api/v1/entities/" + SAMPLE_ID, theirs);
-    answer("PATCH /api/v1/entities/" + SAMPLE_ID, (call: { headers: Headers }) =>
-      call.headers.get("If-Match") === '"2"'
-        ? problem(412, "stale", "Someone changed it since you read it.")
-        : sample({ revision: 4 }),
-    );
+    // Someone else saved first: Iki refuses the old revision, and the page reads theirs.
+    answer("PATCH /api/v1/entities/" + SAMPLE_ID, (call: { headers: Headers }) => {
+      if (call.headers.get("If-Match") !== '"2"') return sample({ revision: 4 });
+      answer("GET /api/v1/entities/SMP-000001", theirs);
+      return problem(412, "stale", "Someone changed it since you read it.");
+    });
     const { user } = await renderApp("/entities/SMP-000001/edit/");
     const name = screen.getByRole("textbox", { name: "Name" });
     await user.clear(name);
@@ -719,30 +720,74 @@ describe("editing an entity", () => {
 
   it("keeps a draft visible if someone releases the record before the save", async () => {
     onSample();
-    answer(
-      "GET /api/v1/entities/" + SAMPLE_ID,
-      sample({
-        revision: 4,
-        locked: true,
-        locked_by: ["review"],
-        can: { ...sample().can, edit: false, correct: false },
-      }),
-    );
-    answer("PATCH /api/v1/entities/" + SAMPLE_ID, problem(412, "stale", "Someone changed it."));
+    const released = sample({
+      revision: 4,
+      locked: true,
+      locked_by: ["review"],
+      can: { ...sample().can, edit: false, correct: false },
+    });
+    answer("PATCH /api/v1/entities/" + SAMPLE_ID, () => {
+      answer("GET /api/v1/entities/SMP-000001", released);
+      return problem(412, "stale", "Someone changed it.");
+    });
     const { user } = await renderApp("/entities/SMP-000001/edit/");
     await user.type(screen.getByRole("textbox", { name: "Name" }), "B");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
-    expect(
-      await screen.findByText(
-        "You can no longer edit this record. Your unsaved values are shown below.",
-      ),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "SMP-000001 was locked while you were editing, so nothing can be saved.",
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("What you typed is still below, to copy.");
     expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Plasma AB");
     expect(screen.getByRole("button", { name: "Save changes" })).toHaveAttribute(
       "aria-disabled",
       "true",
     );
     expect(calls("PATCH")).toHaveLength(1);
+  });
+
+  it("says at once that it was locked, by whom, keeps what was typed, and sends nothing", async () => {
+    onSample();
+    const { user } = await renderApp("/entities/SMP-000001/edit/");
+    const name = screen.getByRole("textbox", { name: "Name" });
+    await user.clear(name);
+    await user.type(name, "Plasma B");
+    // A reviewer locks it; the tab coming back reads it again.
+    answer(
+      "GET /api/v1/entities/SMP-000001",
+      sample({
+        revision: 3,
+        locked: true,
+        locked_by: ["status"],
+        can: { ...sample().can, edit: false, correct: false },
+      }),
+    );
+    answer(`GET /api/v1/entities/SMP-000001/revisions/3`, {
+      number: 3,
+      kind: "state_changed",
+      user: { id: "u2", name: "Ravi Iyer", email: "ravi@example.com" },
+      created_at: new Date(Date.now() - 120_000).toISOString(),
+      state: {
+        field: { name: "status", label: "Status" },
+        from: { name: "in_review", label: "In review" },
+        to: { name: "reviewed", label: "Reviewed" },
+        signatures: [],
+      },
+    });
+    await act(async () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await Promise.resolve();
+    });
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "SMP-000001 was locked while you were editing, so nothing can be saved.",
+    );
+    expect(await within(alert).findByText(/Ravi Iyer set its Status to Reviewed/)).toBeVisible();
+    expect(name).toHaveValue("Plasma B");
+    const save = screen.getByRole("button", { name: "Save changes" });
+    expect(save).toHaveAttribute("aria-disabled", "true");
+    await user.click(save);
+    expect(calls("PATCH")).toEqual([]);
   });
 });
 
@@ -751,7 +796,7 @@ describe("archiving and restoring", () => {
     onLab();
     answer("GET /api/v1/entities/SMP-000001", sample());
     answer("GET /api/v1/entities/SMP-000001/provenance", {});
-    answer("GET /api/v1/entities/SMP-000001/projects", []);
+    answer("GET /api/v1/entities/SMP-000001/projects", page([]));
     answer(
       "PATCH /api/v1/entities/" + SAMPLE_ID,
       sample({ revision: 3, archived: true, archived_at: "2026-03-16T09:00:00Z" }),
@@ -775,7 +820,7 @@ describe("archiving and restoring", () => {
     onLab();
     answer("GET /api/v1/entities/SMP-000001", sample());
     answer("GET /api/v1/entities/SMP-000001/provenance", {});
-    answer("GET /api/v1/entities/SMP-000001/projects", []);
+    answer("GET /api/v1/entities/SMP-000001/projects", page([]));
     // Someone else renamed it while this dialog was open: Iki refuses the old revision.
     const theirs = sample({
       revision: 3,
@@ -853,7 +898,7 @@ describe("file fields", () => {
     vi.stubGlobal("XMLHttpRequest", Storage);
     Object.assign(timing, { retry: 1, poll: 1, maxPoll: 1 });
     signedIn();
-    answer("GET /api/v1/entity-types", [PROTEIN, STRUCTURE]);
+    answer("GET /api/v1/entity-types", page([PROTEIN, STRUCTURE]));
     answer("GET /api/v1/projects", page([KINASE]));
     answer("GET /api/v1/entities", page([]));
     answer("GET /api/v1/files", page([]));
@@ -909,7 +954,7 @@ describe("file fields", () => {
       entity({ hrid: "PST-000001", type: "iki/protein.ProteinStructure", values: {} }),
     );
     answer("GET /api/v1/entities/PST-000001/provenance", {});
-    answer("GET /api/v1/entities/PST-000001/projects", []);
+    answer("GET /api/v1/entities/PST-000001/projects", page([]));
     const { user } = await renderApp(
       "/projects/kinase-atlas/entities/new/?type=iki/protein.ProteinStructure",
     );
@@ -949,7 +994,7 @@ describe("file fields", () => {
         },
       },
     };
-    answer("GET /api/v1/entity-types", [PROTEIN, traces]);
+    answer("GET /api/v1/entity-types", page([PROTEIN, traces]));
     answer("GET /api/v1/projects", page([KINASE]));
     answer("GET /api/v1/entities", page([]));
     answer("GET /api/v1/files", page([]));
@@ -1048,7 +1093,7 @@ describe("file fields", () => {
         },
       },
     };
-    answer("GET /api/v1/entity-types", [PROTEIN, chains]);
+    answer("GET /api/v1/entity-types", page([PROTEIN, chains]));
     answer("GET /api/v1/projects", page([KINASE]));
     answer("GET /api/v1/entities", page([]));
     answer("GET /api/v1/files", page([]));
@@ -1094,7 +1139,7 @@ describe("file fields", () => {
         },
       },
     };
-    answer("GET /api/v1/entity-types", [PROTEIN, strict]);
+    answer("GET /api/v1/entity-types", page([PROTEIN, strict]));
     answer("GET /api/v1/projects", page([KINASE]));
     answer("GET /api/v1/entities", page([]));
     answer("GET /api/v1/files", page([]));
@@ -1137,7 +1182,7 @@ describe("a detached plugin's data", () => {
 
   it("says so on its entities, which can't be edited", async () => {
     signedIn();
-    answer("GET /api/v1/entity-types", [PROTEIN, DETACHED]);
+    answer("GET /api/v1/entity-types", page([PROTEIN, DETACHED]));
     answer("GET /api/v1/projects", page([KINASE]));
     answer(
       "GET /api/v1/entities/SMP-000001",
@@ -1153,7 +1198,7 @@ describe("a detached plugin's data", () => {
       }),
     );
     answer("GET /api/v1/entities/SMP-000001/provenance", {});
-    answer("GET /api/v1/entities/SMP-000001/projects", []);
+    answer("GET /api/v1/entities/SMP-000001/projects", page([]));
     answer("GET /api/v1/entities", page([]));
     const { user } = await renderApp("/entities/SMP-000001/");
     expect(await screen.findByRole("note")).toHaveTextContent(
@@ -1167,7 +1212,7 @@ describe("a detached plugin's data", () => {
 
   it("isn't offered as a type to create", async () => {
     signedIn();
-    answer("GET /api/v1/entity-types", [PROTEIN, DETACHED]);
+    answer("GET /api/v1/entity-types", page([PROTEIN, DETACHED]));
     answer("GET /api/v1/projects", page([KINASE]));
     answer("GET /api/v1/entities", page([]));
     await renderApp("/projects/kinase-atlas/entities/new/");
@@ -1182,7 +1227,7 @@ describe("a detached plugin's data", () => {
 
   it("keeps an extension's values, out of the form", async () => {
     signedIn();
-    answer("GET /api/v1/entity-types", [PROTEIN, EXTENDED]);
+    answer("GET /api/v1/entity-types", page([PROTEIN, EXTENDED]));
     answer("GET /api/v1/projects", page([KINASE]));
     await renderApp("/projects/kinase-atlas/entities/new/?type=lab.Sample");
     expect(screen.queryByRole("textbox", { name: "LIMS ID" })).not.toBeInTheDocument();
@@ -1214,7 +1259,7 @@ describe("a purged plugin's data", () => {
       }),
     );
     answer("GET /api/v1/entities/SMP-000001/provenance", {});
-    answer("GET /api/v1/entities/SMP-000001/projects", []);
+    answer("GET /api/v1/entities/SMP-000001/projects", page([]));
     answer("GET /api/v1/entities", page([]));
     await renderApp("/entities/SMP-000001/");
     const link = await screen.findByRole("link", { name: "DNA-000007" });

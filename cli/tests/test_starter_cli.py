@@ -1,12 +1,13 @@
 """Assay administrators use the same starter contracts from the CLI and the web app."""
 
 import json
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 import pytest
 
 from iki import Client, Conflict, Forbidden
+from iki.schema import Problem
 from iki_cli.main import main
 
 PROJECT = str(UUID(int=1))
@@ -48,11 +49,15 @@ def _signed_in(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_list_installed_starters(
     project: str | None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    def request(client: Client, method: str, path: str, **kwargs: Any) -> list[dict[str, Any]]:
+    def request(client: Client, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
         assert client.url == "https://service.example"
         assert (method, path) == ("GET", "/starters")
-        assert kwargs["params"] == ({"project": project} if project else {})
-        return [STARTER]
+        assert kwargs["params"] == {
+            **({"project": project} if project else {}),
+            "limit": 100,
+            "cursor": None,
+        }
+        return {"items": [STARTER], "next_cursor": None}
 
     monkeypatch.setattr(Client, "request", request)
     args = ["starter", "list", "--project", project] if project else ["starter", "list", "--json"]
@@ -70,6 +75,24 @@ def test_list_installed_starters(
             assert item in output
     else:
         assert json.loads(output) == [STARTER]
+
+
+def test_listing_starters_follows_every_page(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    later = {**STARTER, "id": "plasmid-qc", "applied": None}
+    pages: dict[str | None, dict[str, Any]] = {
+        None: {"items": [STARTER], "next_cursor": "c2"},
+        "c2": {"items": [later]},
+    }
+
+    def request(client: Client, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
+        page = pages[kwargs["params"]["cursor"]]
+        return {"next_cursor": None, **page}
+
+    monkeypatch.setattr(Client, "request", request)
+    assert main(["starter", "list", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == [STARTER, later]
 
 
 @pytest.mark.parametrize(
@@ -191,7 +214,7 @@ def test_a_changed_plan_applies_nothing_and_shows_what_applying_does_now(
     def changed(*args: Any, **kwargs: Any) -> None:
         detail = "What applying does changed since it was previewed."
         problem = {"status": 409, "code": "starter_plan_changed", "detail": detail, "plan": now}
-        raise Conflict(409, detail, code="starter_plan_changed", problem=problem)
+        raise Conflict(409, detail, code="starter_plan_changed", problem=cast("Problem", problem))
 
     monkeypatch.setattr(Client, "request", changed)
     args = [

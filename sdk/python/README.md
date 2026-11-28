@@ -76,7 +76,9 @@ found.to_pandas(limit=1000)  # a DataFrame, indexed by HRID
 
 abl1 = iki.entities.get("PRT-000123")
 # Look up a tube by its unique barcode in an Inventory project.
-tubes = iki.entities.lookup("iki/inventory.Tube", "barcode", "TUBE-0042", project="kinase-atlas")
+tube = iki.entities.lookup(
+    "iki/inventory.Tube", "barcode", "TUBE-0042", project="kinase-atlas"
+).first()
 
 made = iki.entities.create(
     "iki/protein.Protein",
@@ -85,8 +87,8 @@ made = iki.entities.create(
     reason="From the paper's table 2",
 )
 
-# A change names the revision you read. If someone changed it since,
-# iki.Conflict is raised and nothing changes: read it again, then decide.
+# A change names the revision you read, sent as If-Match. If someone changed it
+# since, iki.Stale is raised and nothing changes: read it again, then decide.
 iki.entities.update(
     "PRT-000123", {"name": "ABL1 kinase"}, revision=abl1["revision"], reason="Full name"
 )
@@ -147,7 +149,7 @@ client.notifications.watch("SAM-000013")  # or "muted", or "default"
 
 # Requests between projects (ADR 0132): sent to a core that takes them, for good,
 # with the samples it names. The core writes its own fields; you write yours.
-core = iki.projects.services("kinase-atlas", type="iki/requests.Request")[0]
+core = iki.projects.services("kinase-atlas", type="iki/requests.Request").first()
 lot = {"title": "Lot 12", "materials": [sample["id"]]}
 asked = iki.entities.create("iki/requests.Request", lot, project="kinase-atlas")
 iki.entities.submit(asked["hrid"], core["project"], revision=asked["revision"], reason="Lot 12")
@@ -310,7 +312,7 @@ dates or ISO date strings. `sample` and `run`
 take an ID or HRID. Use `accepts` and `max_size` (bytes) to match a field
 or action parameter. Omit `project` to include every file you can read.
 `list` accepts `sort` (`newest`, `oldest`, `name`, `name_desc`, `acquired`
-or `acquired_oldest`) and `page_size` (1–100). The default order is newest
+or `acquired_oldest`) and `limit` (1–100, 50 by default). The default order is newest
 added first. `acquired` puts the latest acquisition first. Both acquisition
 sorts put unknown dates last.
 
@@ -323,8 +325,8 @@ file was added: `instrument`, `manufacturer`, `serial`, `instrument_name`, `oper
 `@RG` lines' standard tags, such as `ID`, `SM` and `LB`. For a registration,
 `origin["uri"]` and `origin["version"]` identify the object. Each page has
 its own `next_cursor`. Pass these to `get(file_id, records_cursor=...,
-runs_cursor=...)` to continue the corresponding page. Set `page_size` to
-limit each page. An unreadable or unknown file raises `iki.NotFound`.
+runs_cursor=...)` to continue the corresponding page. Set `limit` to
+size each page. An unreadable or unknown file raises `iki.NotFound`.
 
 ### Register an object in place
 
@@ -450,14 +452,14 @@ template = iki.spreadsheets.save_mapping(imported, "Core facility manifest")
 Pass the import returned by each step to the next one. Every new preview gets
 its own import revision, even if the sheet and mapping stayed the same. Reading
 rows with `rows(sheet)` keeps every page on that preview. If someone changes it
-before you finish reviewing or committing it, the SDK raises `iki.Conflict`.
+before you finish reviewing or committing it, the SDK raises `iki.Stale`.
 Read the current import, review its preview and decide whether to commit it.
 
-To replace a saved template, pass both the import you reviewed and the template
-you intend to replace. For example, after reviewing the entries returned by
+To replace a saved template, pass both the template you intend to replace and
+the import you reviewed. For example, after reviewing the entries returned by
 `iki.spreadsheets.mappings(project)`, call
-`iki.spreadsheets.save_mapping(sheet, template["name"], replace=template)`.
-The server checks the import revision and the template revision together.
+`iki.spreadsheets.replace_mapping(template, sheet)`.
+The server checks the template revision and the import revision together.
 Saving a mapping on an open import can change its recorded mapping source.
 Read that import again before previewing it.
 
@@ -465,11 +467,11 @@ Importing requires project Editor access and the `write` scope. In the REST
 API, start with `POST /projects/{id}/spreadsheet-imports`, then send `PATCH`
 and `POST …/preview` on `/spreadsheet-imports/{id}` with the import's
 `If-Match` precondition. Use the new ETag returned by the preview for
-`GET …/rows` and `POST …/commit`. To replace a template, send the source
-import's ETag in `If-Match` on `POST …/mappings` and include `name`,
-`replace` (the template ID) and `target_revision` in the body. HTTP 412
-identifies a changed import. HTTP 409 with `stale_template` identifies a
-changed template. Both refusals leave the saved mapping untouched.
+`GET …/rows` and `POST …/commit`. To replace a template, send
+`PUT /spreadsheet-mappings/{id}` with the template's ETag in `If-Match`, and
+`name`, `import` and `import_revision` (the import whose mapping you reviewed)
+in the body. HTTP 412 `stale` says either changed, and leaves the saved
+mapping untouched.
 
 ## Errors
 
@@ -477,19 +479,47 @@ When Iki refuses something, you get an `iki.ApiError` that says why, with a
 `code` for programs, `errors` for invalid input, and a `request_id` to quote to
 your administrator. Its subclasses let you catch what you'd handle differently:
 
-| Exception         | When                                                          |
-| ----------------- | ------------------------------------------------------------- |
-| `iki.Invalid`     | What you sent isn't valid; `errors` says what, field by field |
-| `iki.NotFound`    | There's no such thing, or you can't see it                    |
-| `iki.Forbidden`   | Your role, or your sign-in's scopes, don't allow it           |
-| `iki.Conflict`    | It can't be done now, or it changed since your revision       |
-| `iki.RateLimited` | Too many requests, even after waiting as Iki asked            |
-| `iki.NotSignedIn` | No sign-in, or it has expired: run `iki.login()`              |
-| `iki.RunFailed`   | A run you waited for didn't succeed                           |
-| `iki.TimedOut`    | The wait expired while the run or file check was in progress  |
+| Exception                  | When                                                          |
+| -------------------------- | ------------------------------------------------------------- |
+| `iki.Invalid`              | What you sent isn't valid; `errors` says what, field by field |
+| `iki.NotFound`             | There's no such thing, or you can't see it                    |
+| `iki.Forbidden`            | Your role, or your sign-in's scopes, don't allow it           |
+| `iki.Conflict`             | It can't be done as things are now                            |
+| `iki.Stale`                | It changed since the revision you named (412): read it again  |
+| `iki.PreconditionRequired` | A change didn't name the revision it replaces (428)           |
+| `iki.RateLimited`          | Too many requests, even after waiting as Iki asked            |
+| `iki.NotSignedIn`          | No sign-in, or it has expired: run `iki.login()`              |
+| `iki.RunFailed`            | A run you waited for didn't succeed                           |
+| `iki.TimedOut`             | The wait expired while the run or file check was in progress  |
 
 Requests that Iki asks you to slow down for are sent again after waiting as
 long as it says.
+
+Every code, its status and the members it carries are in Iki's OpenAPI
+description (ADR 0290), and `error.problem` is typed from it: compare its
+`code`, and a type checker knows what else it holds.
+
+```python
+try:
+    iki.entities.set_state("SAM-000012", "status", "released", revision=4)
+except iki.Conflict as error:
+    problem = error.problem
+    if problem["code"] == "guard_refused":
+        print(f"{problem['guard']} refused it: {problem['detail']}")
+```
+
+## Lists
+
+Every list the API answers is paged (ADR 0291), and every method that reads one
+returns a `Results`: iterate over it and it fetches each page as you reach it,
+following the API's `next_cursor`. `limit` sets how many each page holds, 1–100,
+50 by default. `first()` reads one page at most, and `to_pandas()` makes a
+DataFrame.
+
+```python
+for action in iki.actions.list(takes=["iki/protein.Protein"], limit=100):
+    print(action["name"])
+```
 
 ## Types
 

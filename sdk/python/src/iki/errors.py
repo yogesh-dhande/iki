@@ -14,10 +14,13 @@ cases you'd handle differently::
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal, NotRequired, TypedDict, cast
+
+from iki.schema import ConsentStatementOut, Problem, ProblemError
 
 __all__ = [
     "ApiError",
+    "ClientProblem",
     "Conflict",
     "ConsentRequired",
     "FieldError",
@@ -28,10 +31,14 @@ __all__ = [
     "NotApproved",
     "NotFound",
     "NotSignedIn",
+    "PreconditionRequired",
     "RateLimited",
     "RunFailed",
     "SignInFailed",
+    "Stale",
     "TimedOut",
+    "is_precondition_required",
+    "is_stale",
 ]
 
 
@@ -49,18 +56,35 @@ class SignInFailed(IkiError):
 
 @dataclass(frozen=True)
 class FieldError:
-    """One thing wrong with what was sent."""
+    """One thing wrong with what was sent: a body field, by its JSON Pointer, or a query
+    or path parameter, by its name."""
 
-    #: Where, as a JSON Pointer into the request (``#/values/sequence``).
-    pointer: str
+    #: Where in the body, as a JSON Pointer (``#/values/sequence``); None for a parameter.
+    pointer: str | None
     detail: str
     #: The plugin's rule it breaks, if it's a rule's.
     rule: str | None = None
     #: The rule holds records for review: saving with a ``hold_reason`` keeps it.
     hold: bool = False
+    #: The query or path parameter it's about (``cursor``, ``project``), if it's one's.
+    parameter: str | None = None
 
     def __str__(self) -> str:
-        return f"{self.pointer}: {self.detail}"
+        where = f"parameter {self.parameter}" if self.parameter else self.pointer or "#"
+        return f"{where}: {self.detail}"
+
+
+class ClientProblem(TypedDict):
+    """What the SDK makes of an answer that isn't a problem, such as a proxy's error page:
+    ``unexpected_response``, with the status it came with."""
+
+    type: Literal["about:blank"]
+    title: str
+    status: int
+    detail: str
+    code: Literal["unexpected_response"]
+    errors: NotRequired[list[ProblemError]]
+    request_id: NotRequired[str]
 
 
 class ApiError(IkiError):
@@ -74,7 +98,7 @@ class ApiError(IkiError):
         code: str = "",
         errors: tuple[FieldError, ...] = (),
         request_id: str = "",
-        problem: dict[str, Any] | None = None,
+        problem: Problem | ClientProblem | None = None,
     ) -> None:
         self.status = status
         self.detail = detail
@@ -84,8 +108,14 @@ class ApiError(IkiError):
         self.errors = errors
         #: Quote it to your administrator: it finds this request in Iki's logs.
         self.request_id = request_id
-        #: The whole problem document, as the API sent it.
-        self.problem = problem or {}
+        #: The whole problem document, as the API sent it (ADR 0290): its ``code`` says
+        #: which members it has, so a type checker narrows it by the code::
+        #:
+        #:     if error.problem["code"] == "scan_ambiguous":
+        #:         choose(error.problem["candidates"])
+        self.problem: Problem | ClientProblem = problem or ClientProblem(
+            type="about:blank", title="", status=status, detail=detail, code="unexpected_response"
+        )
         super().__init__(self._message())
 
     def _message(self) -> str:
@@ -110,7 +140,28 @@ class Forbidden(ApiError):
 
 class Conflict(ApiError):
     """It can't be done as things are (409), or it changed since the revision you
-    named (412): read it again, then decide."""
+    named (412, :class:`Stale`): read it again, then decide."""
+
+
+class Stale(Conflict):
+    """It changed since the revision you named (412), and nothing was changed: read it
+    again, then decide (ADR 0289). For a change of several things, the problem says which
+    changed (``stale``, ``affected_lines``)."""
+
+
+class PreconditionRequired(ApiError):
+    """The change replaces what's recorded, but didn't say which revision it replaces
+    (428): pass the ``revision`` you read."""
+
+
+def is_stale(error: BaseException) -> bool:
+    """Whether a change was refused because what it named changed since it was read."""
+    return isinstance(error, ApiError) and error.status == 412
+
+
+def is_precondition_required(error: BaseException) -> bool:
+    """Whether a change was refused for not naming the revision it replaces."""
+    return isinstance(error, ApiError) and error.status == 428
 
 
 class ConsentRequired(Conflict):
@@ -119,14 +170,14 @@ class ConsentRequired(Conflict):
     ``consent=`` naming each API."""
 
     @property
-    def statements(self) -> list[dict[str, Any]]:
-        found = self.problem.get("consent") or []
-        return [s for s in found if isinstance(s, dict)]
+    def statements(self) -> list[ConsentStatementOut]:
+        problem = self.problem
+        return list(problem["consent"]) if problem["code"] == "consent_required" else []
 
     @property
     def apis(self) -> list[str]:
         """What ``consent=`` names, to agree to every statement."""
-        return [str(s.get("api")) for s in self.statements]
+        return [s["api"] for s in self.statements]
 
 
 class NotApproved(Conflict):
@@ -135,7 +186,8 @@ class NotApproved(Conflict):
 
     @property
     def approvers(self) -> list[str]:
-        return [str(a) for a in self.problem.get("approvers") or []]
+        problem = self.problem
+        return list(problem["approvers"]) if problem["code"] == "outside_api_not_approved" else []
 
 
 class RateLimited(ApiError):
@@ -186,8 +238,9 @@ _BY_STATUS: dict[int, type[ApiError]] = {
     403: Forbidden,
     404: NotFound,
     409: Conflict,
-    412: Conflict,
+    412: Stale,
     422: Invalid,
+    428: PreconditionRequired,
     429: RateLimited,
 }
 
@@ -199,14 +252,15 @@ _BY_CODE: dict[str, type[ApiError]] = {
 
 def from_response(status: int, body: Any) -> ApiError:  # noqa: ANN401 - JSON
     """The error for a response the API refused, from its problem document."""
-    problem = body if isinstance(body, dict) else {}
+    problem: dict[str, Any] = body if isinstance(body, dict) else {}
     detail = str(problem.get("detail") or problem.get("title") or f"Iki answered {status}.")
     errors = tuple(
         FieldError(
-            pointer=str(e.get("pointer", "#")),
+            pointer=str(e["pointer"]) if e.get("pointer") else None if e.get("parameter") else "#",
             detail=str(e.get("detail", "")),
             rule=str(e["rule"]) if e.get("rule") else None,
             hold=bool(e.get("hold")),
+            parameter=str(e["parameter"]) if e.get("parameter") else None,
         )
         for e in problem.get("errors") or []
         if isinstance(e, dict)
@@ -218,5 +272,5 @@ def from_response(status: int, body: Any) -> ApiError:  # noqa: ANN401 - JSON
         code=str(problem.get("code") or ""),
         errors=errors,
         request_id=str(problem.get("request_id") or ""),
-        problem=problem,
+        problem=cast("Problem", problem) if isinstance(problem.get("code"), str) else None,
     )

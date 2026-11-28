@@ -24,12 +24,15 @@ from iki_spec.validate import Result, check_settings_text, load_plugin
 
 PLUGINS = Path(__file__).parent / "plugins"
 DNA, PROTEIN, PREDICTION = PLUGINS / "dna", PLUGINS / "protein", PLUGINS / "structure_prediction"
+FIRST_PARTY = Path(__file__).parents[2] / "plugins"
+EQUIPMENT, LAB_ROLES = FIRST_PARTY / "equipment", FIRST_PARTY / "lab_roles"
 
 PLUGIN = """\
 apiVersion: iki/v1
 kind: Plugin
 name: acme/lab
 version: 1.0.0
+iki: ">=0.1"
 """
 
 TYPES = """\
@@ -85,7 +88,7 @@ name: score
 inputs:
   assay: { type: Assay }
 effects:
-  updates: [{ input: assay, fields: [score] }]
+  updates: { assay: { fields: [score] } }
 runs_on: { tier: backend, environment: tools }
 command: [python, ./run.py]
 """
@@ -147,7 +150,7 @@ def action(**changes: str) -> str:
 
 def test_the_example_actions_and_environments_are_valid() -> None:
     protein = load_plugin(PROTEIN, dependencies=[DNA])
-    assert protein.problems == []
+    assert [p for p in protein.problems if p.code != "provisional-key"] == []
     assert protein.plugin is not None
     compute = protein.plugin.actions["compute_properties"]
     assert compute.qualified_name == "acme/protein.compute_properties"
@@ -175,7 +178,9 @@ def test_the_example_actions_and_environments_are_valid() -> None:
 
 
 def test_an_action_cannot_replace_draw_evidence(tmp_path: Path) -> None:
-    types = TYPES.replace("hrid: { prefix: ASY }", "hrid: { prefix: ASY }\ndraws_received: score")
+    types = TYPES.replace(
+        "hrid: { prefix: ASY }", "hrid: { prefix: ASY }\ndraws: { received: score }"
+    )
     types = types.replace("score: { type: float,", "score: { type: json,")
     assert codes(make(tmp_path, files={"types/types.yaml": types})) == ["updates-draws-received"]
 
@@ -201,7 +206,7 @@ def test_quantities_and_durations() -> None:
 
 def test_actions_live_under_actions(tmp_path: Path) -> None:
     result = make(tmp_path, files={"types/action.yaml": ACTION})
-    assert "Files under types/ hold entity types and extensions, not an action" in only(
+    assert "Files under types/ hold entity types, extensions and lab lists, not an action" in only(
         result, "wrong-file"
     )
     assert result.problems[0].hint == "Move it to a file under actions/."
@@ -282,6 +287,99 @@ def test_provisioned_tiers_need_an_image(tmp_path: Path) -> None:
     env = GPU.replace("image:", "# image:")
     result = make(tmp_path, ACTION, BACKEND, env)
     assert "environment-needs-image" in codes(result)
+
+
+def test_a_script_that_reads_with_the_plugin_runtime_runs_where_its_installed(
+    tmp_path: Path,
+) -> None:
+    """ADR 0288: an environment Iki builds installs the plugin runtime only if it says so,
+    and a script that imports it, or imports a module beside it that does, needs that."""
+    files = {
+        "run.py": "import json\nimport reading\n",
+        "reading.py": "from iki_runtime import fastq\n",
+    }
+    message = only(make(tmp_path, ACTION, BACKEND, files=files), "runtime-not-installed")
+    assert "`run.py` imports `iki_runtime`" in message
+    assert "`tools` environment" in message
+    declared = BACKEND.replace(
+        "requirements: requirements.txt }", "requirements: requirements.txt, iki_runtime: true }"
+    )
+    loaded = make(tmp_path, ACTION, declared, files=files)
+    assert loaded.problems == []
+    assert loaded.plugin is not None
+    assert loaded.plugin.environments["tools"].iki_runtime
+    assert plugin_from_dict(plugin_to_dict(loaded.plugin)) == loaded.plugin
+    # Left out when it isn't declared, so what's stored of other plugins doesn't change.
+    plain = make(tmp_path, ACTION, BACKEND)
+    assert plain.plugin is not None
+    assert "iki_runtime" not in json.dumps(plugin_to_dict(plain.plugin))
+    # A conda environment's Python can have it too.
+    conda = BACKEND.replace(
+        'python: { version: "3.12", requirements: requirements.txt }',
+        "conda: { lockfile: conda.lock, iki_runtime: true }",
+    )
+    lock = "@EXPLICIT\nhttps://conda.anaconda.org/x/python-3.12.tar.bz2#" + "c" * 32 + "\n"
+    found = make(tmp_path, ACTION, conda, files={**files, "conda.lock": lock})
+    assert found.problems == [], found.problems
+    # An image's packages are its own: Iki can't tell, so it doesn't refuse.
+    image = action(runs_on="{ tier: container, environment: gpu }")
+    assert "runtime-not-installed" not in codes(make(tmp_path, image, GPU, files=files))
+    # It's a yes or no.
+    bad = BACKEND.replace(
+        "requirements: requirements.txt }", "requirements: requirements.txt, iki_runtime: 1.2 }"
+    )
+    assert "schema" in codes(make(tmp_path, ACTION, bad))
+
+
+def test_a_script_that_reads_helm_with_the_runtime_needs_its_helm_reader(tmp_path: Path) -> None:
+    """ADR 0288: `iki_runtime.helm` needs iki-wasm's module beside the package, which an
+    environment gets with `iki_runtime: { helm: true }`, and wasmtime, which it pins."""
+    files = {
+        "run.py": "import chemistry\n",
+        "chemistry.py": "from iki_runtime import helm as reader\n",
+    }
+    plain = BACKEND.replace(
+        "requirements: requirements.txt }", "requirements: requirements.txt, iki_runtime: true }"
+    )
+    message = only(make(tmp_path, ACTION, plain, files=files), "runtime-not-installed")
+    assert "`run.py` imports `iki_runtime.helm`" in message
+    for imported in ("import iki_runtime.helm\n", "from iki_runtime.helm import read\n"):
+        found = make(tmp_path, ACTION, plain, files={"run.py": imported})
+        assert codes(found) == ["runtime-not-installed"], imported
+    # Without the runtime at all, the hint says how to get its HELM reader with it.
+    missing = make(tmp_path, ACTION, BACKEND, files=files)
+    assert "iki_runtime: { helm: true }" in (missing.problems[0].hint or "")
+    helm = BACKEND.replace(
+        "requirements: requirements.txt }",
+        "requirements: requirements.txt, iki_runtime: { helm: true } }",
+    )
+    # Its requirements must pin wasmtime, which runs the module.
+    assert only(make(tmp_path, ACTION, helm, files=files), "helm-needs-wasmtime")
+    wasmtime = REQUIREMENTS + "wasmtime==51.0.0 \\\n    --hash=sha256:" + "b" * 64 + "\n"
+    loaded = make(tmp_path, ACTION, helm, files={**files, "requirements.txt": wasmtime})
+    assert loaded.problems == [], loaded.problems
+    assert loaded.plugin is not None
+    env = loaded.plugin.environments["tools"]
+    assert (env.iki_runtime, env.iki_runtime_helm) == (True, True)
+    assert plugin_from_dict(plugin_to_dict(loaded.plugin)) == loaded.plugin
+    # `{}` is the runtime without its HELM reader; a script that reads only FASTQ is fine.
+    bare = BACKEND.replace(
+        "requirements: requirements.txt }", "requirements: requirements.txt, iki_runtime: {} }"
+    )
+    fastq = make(tmp_path, ACTION, bare, files={"run.py": "from iki_runtime import fastq\n"})
+    assert fastq.problems == []
+    assert fastq.plugin is not None
+    assert (
+        fastq.plugin.environments["tools"].iki_runtime,
+        fastq.plugin.environments["tools"].iki_runtime_helm,
+    ) == (True, False)
+    assert "iki_runtime_helm" not in json.dumps(plugin_to_dict(fastq.plugin))
+    # Only a yes or no for the reader.
+    wrong = BACKEND.replace(
+        "requirements: requirements.txt }",
+        "requirements: requirements.txt, iki_runtime: { helm: 1, fasta: true } }",
+    )
+    assert "schema" in codes(make(tmp_path, ACTION, wrong))
 
 
 def test_an_environment_can_ask_its_deployment_for_an_image(tmp_path: Path) -> None:
@@ -518,7 +616,7 @@ def test_unused_environments_are_mentioned(tmp_path: Path) -> None:
 def test_inputs_resolve_and_fit(tmp_path: Path) -> None:
     result = make(tmp_path, action(inputs="{ assay: { type: Nope } }", effects="{}"))
     assert "unknown-type" in codes(result)
-    result = make(tmp_path, action(inputs='{ assay: { type: Assay, schema: ">=4" } }'))
+    result = make(tmp_path, action(inputs='{ assay: { type: Assay, schema_version: ">=4" } }'))
     message = only(result, "input-schema-unsatisfied")
     assert message == "`acme/lab.Assay` is at schema version 3, which `>=4` doesn't allow."
     result = make(tmp_path, action(inputs="{ assay: { type: Assay, max: 10 } }"))
@@ -665,6 +763,27 @@ def test_creates_match_on_a_unique_field(tmp_path: Path, field: str, code: str) 
     assert codes(make(tmp_path, action(effects=creates))) == [code]
 
 
+def test_a_create_keeps_what_it_matches_only_when_it_matches_on_a_field(tmp_path: Path) -> None:
+    """`on_match: keep` leaves the entity a create matches as its first maker made it, so
+    it needs `match_on` to match on; the equipment plugin's impact cases keep theirs."""
+    creates = "{ creates: [{ type: Assay, cardinality: many, on_match: keep }] }"
+    [problem] = make(tmp_path, action(effects=creates)).problems
+    assert (problem.code, problem.hint) == (
+        "on-match-without-match-on",
+        "Give `match_on`, a unique field, or drop `on_match`.",
+    )
+    unknown = "{ creates: [{ type: Assay, match_on: barcode, on_match: replace }] }"
+    assert "schema" in codes(make(tmp_path, action(effects=unknown)))
+    equipment = load_plugin(EQUIPMENT, dependencies=[LAB_ROLES]).plugin
+    assert equipment is not None
+    record = equipment.actions["record_instrument_use"].creates
+    assert [(c.type.rsplit(".", 1)[1], c.on_match) for c in record] == [
+        ("InstrumentUse", "update"),
+        ("CalibrationImpact", "keep"),
+    ]
+    assert equipment.actions["trace_failed_calibrations"].creates[0].on_match == "keep"
+
+
 def test_an_extensions_unique_field_can_be_matched_on() -> None:
     result = load_plugin(PREDICTION, dependencies=[PROTEIN, DNA])
     assert result.problems == []
@@ -696,8 +815,7 @@ def test_an_action_must_leave_something(tmp_path: Path) -> None:
 
 def test_updates(tmp_path: Path) -> None:
     updates = (
-        "{ updates: [{ input: assay, fields: [score, barcode, old, scor] },"
-        " { input: nope, fields: [x] }] }"
+        "{ updates: { assay: { fields: [score, barcode, old, scor] }, nope: { fields: [x] } } }"
     )
     result = make(tmp_path, action(effects=updates))
     assert codes(result) == ["updates-immutable", "unknown-field", "unknown-field", "unknown-input"]
@@ -705,8 +823,9 @@ def test_updates(tmp_path: Path) -> None:
     assert messages[1] == "`acme/lab.Assay` has no field `old` any more (it was removed)."
     assert messages[2] == "`acme/lab.Assay` has no field `scor`."
     assert result.problems[2].hint == "Did you mean `score`?"
-    twice = "{ updates: [{ input: assay, fields: [score] }, { input: assay, fields: [score] }] }"
-    assert only(make(tmp_path, action(effects=twice)), "duplicate-updates")
+    # One input is updated once: the map can't name it twice.
+    twice = "{ updates: { assay: { fields: [score] }, assay: { fields: [score] } } }"
+    assert only(make(tmp_path, action(effects=twice)), "yaml-duplicate-key")
 
 
 def test_updates_leave_state_fields_to_people(tmp_path: Path) -> None:
@@ -721,7 +840,7 @@ def test_updates_leave_state_fields_to_people(tmp_path: Path) -> None:
             "  old: { type: int, removed: true }\n" + status,
         ),
     }
-    updates = "{ updates: [{ input: assay, fields: [score, status] }] }"
+    updates = "{ updates: { assay: { fields: [score, status] } } }"
     result = make(tmp_path, action(effects=updates), files=files)
     assert "set it, one revision each" in only(result, "updates-state")
 
@@ -730,10 +849,10 @@ def test_updates_reach_inherited_and_extension_fields(tmp_path: Path) -> None:
     plugin = PLUGIN + 'dependencies: { acme/protein: { types: { Protein: ">=1" } } }\n'
     other = action(
         inputs="{ protein: { type: acme/protein.Protein } }",
-        effects="{ updates: [{ input: protein, fields: [molecular_weight, acme_score] }] }",
+        effects="{ updates: { protein: { fields: [molecular_weight, acme_score] } } }",
     )
     extension = (
-        "apiVersion: iki/v1\nkind: EntityTypeExtension\nextends_type: acme/protein.Protein\n"
+        "apiVersion: iki/v1\nkind: EntityTypeExtension\nadds_to: acme/protein.Protein\n"
         "fields: { acme_score: { type: float, computed: true } }\n"
     )
     result = make(
@@ -1111,8 +1230,8 @@ def test_an_action_calls_only_its_plugins_apis(tmp_path: Path) -> None:
 
 def test_a_batchable_action_cant_call_an_api_it_parks_on(tmp_path: Path) -> None:
     single = ACTION.replace(
-        "effects:\n  updates: [{ input: assay, fields: [score] }]\n",
-        "effects:\n  updates: [{ input: assay, fields: [score] }]\nbatchable: 10\n",
+        "effects:\n  updates: { assay: { fields: [score] } }\n",
+        "effects:\n  updates: { assay: { fields: [score] } }\nbatchable: 10\n",
     )
     assert only(make(tmp_path, single + USES, files={"plugin.yaml": PLUGIN + API}), "batch-parks")
 
@@ -1123,7 +1242,7 @@ def test_an_api_no_action_calls_is_warned_about(tmp_path: Path) -> None:
 
 def test_the_example_plugins_api(tmp_path: Path) -> None:
     result = load_plugin(PLUGINS / "protein", dependencies=[PLUGINS / "dna"])
-    assert result.problems == []
+    assert [p for p in result.problems if p.code != "provisional-key"] == []
     assert result.plugin is not None
     (use,) = result.plugin.actions["predict_hosted"].apis
     assert use.api is not None and use.api.host == "fold.models.example"

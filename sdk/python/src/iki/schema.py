@@ -50,6 +50,10 @@ class ActionApiOut(TypedDict):
 
 
 class ActionFilters(TypedDict):
+    #: From the previous page's next_cursor.
+    cursor: NotRequired[str | None]
+    #: Items per page.
+    limit: NotRequired[int]
     #: Only actions with an input that takes entities of each of these types, such as `takes=iki/dna.Primer`. An input takes its own type and every type that extends it.
     takes: NotRequired[list[str]]
 
@@ -179,9 +183,11 @@ class AmountOut(TypedDict):
     held_by: str | None
     #: What its type calls it, such as Volume.
     label: str
+    #: One more with each movement. Its ETag: send it as If-Match to recount it.
+    revision: int
     #: The unit its type keeps it in.
     unit: str
-    #: The balance revision. Send this exact string in If-Balance-Revision when recording an absolute count.
+    #: When it last moved.
     updated_at: str
     #: How much there is, exactly, in `unit`.
     value: str
@@ -673,14 +679,10 @@ class CancelIn(TypedDict):
 
 
 class CancelReceiptIn(TypedDict):
-    #: The receipt revision you reviewed.
-    plan_revision: int
     reason: str
 
 
 class CancelReconciliationIn(TypedDict):
-    #: The revision of the reconciliation plan being reviewed.
-    plan_revision: int
     #: Why this count is being cancelled.
     reason: str
 
@@ -737,14 +739,9 @@ class ChangedOut(TypedDict):
     type: str
 
 
-class ChangesParams(TypedDict):
-    #: How many, newest first.
-    limit: NotRequired[int]
-
-
 class CheckInIn(TypedDict):
+    check_ins: list[CheckInItemIn]
     confirmations: NotRequired[dict[str, str | IkiIdConfirmationIn]]
-    items: list[CheckInItemIn]
     reason: NotRequired[str]
 
 
@@ -762,6 +759,15 @@ class CheckOutIn(TypedDict):
     records: list[str]
     #: Who has them: you, if null.
     to: NotRequired[str | None]
+
+
+class CheckedOutFilters(TypedDict):
+    #: From the previous page's next_cursor.
+    cursor: NotRequired[str | None]
+    #: Whose: yours, if left out.
+    custodian: NotRequired[str | None]
+    #: Items per page.
+    limit: NotRequired[int]
 
 
 class CheckedOutOut(TypedDict):
@@ -804,6 +810,40 @@ class CheckpointOut(TypedDict):
     size: int
 
 
+class ChooseProjectProblem(TypedDict):
+    """`choose_project` (409): The HRID names a record in several projects you can read: say which, with `?project=`, or name it by its ID."""
+    code: Literal['choose_project']
+    #: What went wrong, for people.
+    detail: str
+    #: What's wrong, and where: a body field or a parameter.
+    errors: NotRequired[list[ProblemError]]
+    records: list[dict[str, Any]]
+    #: The request's ID, which helps an administrator find it.
+    request_id: NotRequired[str]
+    #: The HTTP status.
+    status: Literal[409]
+    #: The HTTP status's phrase.
+    title: str
+    #: `about:blank`.
+    type: str
+
+
+class ClearReasonRequiredProblem(TypedDict):
+    """`clear_reason_required` (422): Clearing this flag needs a reason."""
+    code: Literal['clear_reason_required']
+    #: What went wrong, for people.
+    detail: str
+    errors: list[ProblemError]
+    #: The request's ID, which helps an administrator find it.
+    request_id: NotRequired[str]
+    #: The HTTP status.
+    status: Literal[422]
+    #: The HTTP status's phrase.
+    title: str
+    #: `about:blank`.
+    type: str
+
+
 class CollectionIn(TypedDict):
     description: NotRequired[str | None]
     #: `search`: a dynamic collection, holding whatever its search finds when it's read. `members`: a fixed list of what it finds for you now (at most 10,000).
@@ -844,8 +884,6 @@ class CompleteReceiptIn(TypedDict):
     missing_rest: NotRequired[bool]
     #: The put-away preview hash. Required when choosing the next free position.
     plan: NotRequired[str | None]
-    #: The receipt revision you reviewed.
-    plan_revision: int
     put_away: NotRequired[list[PutAwayIn]]
 
 
@@ -854,8 +892,6 @@ class CompleteReconciliationIn(TypedDict):
     missing_rest: NotRequired[bool]
     #: Completion note. Defaults to empty.
     note: NotRequired[str | None]
-    #: The revision of the reconciliation plan being reviewed.
-    plan_revision: int
 
 
 class ComponentEntitiesIn(TypedDict):
@@ -967,6 +1003,24 @@ class ConsentOut(TypedDict):
     via: str
 
 
+class ConsentRequiredProblem(TypedDict):
+    """`consent_required` (409): The launch sends data to outside APIs: launch again with `consent` naming each `api` to agree (ADR 0130)."""
+    code: Literal['consent_required']
+    consent: list[ConsentStatementOut]
+    #: What went wrong, for people.
+    detail: str
+    #: What's wrong, and where: a body field or a parameter.
+    errors: NotRequired[list[ProblemError]]
+    #: The request's ID, which helps an administrator find it.
+    request_id: NotRequired[str]
+    #: The HTTP status.
+    status: Literal[409]
+    #: The HTTP status's phrase.
+    title: str
+    #: `about:blank`.
+    type: str
+
+
 class ConsentStatementOut(TypedDict):
     #: The API, by qualified name, such as `iki/protein.fold`.
     api: str
@@ -1029,6 +1083,15 @@ class ContentUrlOut(TypedDict):
     url: str
 
 
+class ContributorParams(TypedDict):
+    #: From the previous page's next_cursor.
+    cursor: NotRequired[str | None]
+    #: Items per page.
+    limit: NotRequired[int]
+    #: Whose record, as for reading it.
+    project: NotRequired[str | None]
+
+
 class CostGroupOut(TypedDict):
     amount: float
     currency: str | None
@@ -1069,6 +1132,26 @@ class CountScanEvidenceOut(TypedDict):
     position: str
     scanned_at: str
     scanned_by: UserOut
+
+
+class CountUnregisteredChoiceProblem(TypedDict):
+    """`count_unregistered_choice` (409): An unregistered tube may be one seen earlier in the count: choose one of `observations`, or say it's new."""
+    code: Literal['count_unregistered_choice']
+    #: What went wrong, for people.
+    detail: str
+    #: What's wrong, and where: a body field or a parameter.
+    errors: NotRequired[list[ProblemError]]
+    index: int
+    observations: list[dict[str, Any]]
+    position: str
+    #: The request's ID, which helps an administrator find it.
+    request_id: NotRequired[str]
+    #: The HTTP status.
+    status: Literal[409]
+    #: The HTTP status's phrase.
+    title: str
+    #: `about:blank`.
+    type: str
 
 
 class CountsOut(TypedDict):
@@ -1330,7 +1413,7 @@ class EntityFilters(TypedDict):
     collection: NotRequired[str | None]
     #: From the previous page's next_cursor.
     cursor: NotRequired[str | None]
-    #: Only the type itself, not its subtypes.
+    #: Only the types themselves, not subtypes.
     exact_type: NotRequired[bool]
     #: Items per page.
     limit: NotRequired[int]
@@ -1340,10 +1423,8 @@ class EntityFilters(TypedDict):
     q: NotRequired[str | None]
     #: What this run (its ID or HRID) wrote, or found already written: a spreadsheet import's records, say.
     run: NotRequired[str | None]
-    #: This type and its subtypes.
-    type: NotRequired[str | None]
-    #: Any one of these types, and their subtypes, as a reference to several types names them (ADR 0136). Not with `type`.
-    types: NotRequired[list[str] | None]
+    #: Only these types and their subtypes: repeat it for several.
+    type: NotRequired[list[str]]
 
 
 class EntityIn(TypedDict):
@@ -1433,6 +1514,8 @@ class EntityTypeOut(TypedDict):
     amount: NotRequired[TypeAmountOut | None]
     #: The types it extends, nearest first, ending with `iki/core.Entity`: its records are each of theirs too (ADR 0282). A type is another when the other is it or among its ancestors.
     ancestors: list[str]
+    #: Its lab's own metadata about the type, by name, such as its owner or validation status (ADR 0293): shown, never acted on.
+    annotations: NotRequired[dict[str, str]]
     description: str | None
     #: Its plugin is detached (ADR 0091): its entities can be read, not changed, and no new ones can be made.
     detached: bool
@@ -1442,6 +1525,7 @@ class EntityTypeOut(TypedDict):
     exports: NotRequired[list[FileExportOut | ProteinExportOut | CompoundExportOut | SignedReportExportOut | PluginExportOut]]
     extends: str | None
     fields: list[FieldOut]
+    #: The prefix of its entities' HRIDs, such as PRT. None for an abstract type, and for a lab list, whose options are named by their code and numbered in the one sequence every list's options share (ADR 0295).
     hrid_prefix: str | None
     #: The fields that tell two entities apart. With one, its entities are projects' records of registry entries (ADR 0115): one entry per identity in a registry, one record of it per project.
     identity: list[str]
@@ -1458,6 +1542,8 @@ class EntityTypeOut(TypedDict):
     request: NotRequired[RequestTypeOut | None]
     #: Its records are a request's results (ADR 0132), which the service owns and releases back to the asking project.
     result: NotRequired[ResultTypeOut | None]
+    #: The field playing each role it has (ADR 0284), its own or a parent's, as a run's input gives them: `material` (what its amount is of: `id` or a field), `residues` (`field` and `alphabet`: dna, rna, protein or helm) and `formula`. Read a sequence's residues or a molecule's formula by these, whatever its type calls the field.
+    roles: NotRequired[dict[str, Any]]
     #: What its rules' `check` reads, as the schemas iki-wasm evaluates them against: so a form checks them as you type, as the server will.
     rule_variables: NotRequired[dict[str, Any] | None]
     #: The rules its records keep at every save (ADR 0127): its own, its parents' and those extensions add.
@@ -1477,6 +1563,8 @@ class EntityTypeOut(TypedDict):
 class EntryCan(TypedDict):
     #: Change its facts and supersede it: its registrars.
     curate: bool
+    #: For its registrars: the other types its identity can be registered as (ADR 0165), as POST /entries/{ref}/supersede with `type` does, by a new entry of one that it hands its identity to. Types under one identity share entries: a protein complex's chains registered as an antibody are that antibody.
+    supersede_as: NotRequired[list[SupersedeAsOut]]
 
 
 class EntryOut(TypedDict):
@@ -1585,6 +1673,15 @@ class EstimateOut(TypedDict):
     typical: float | None
 
 
+class EventFilters(TypedDict):
+    #: From the previous page's next_cursor.
+    cursor: NotRequired[str | None]
+    #: Items per page.
+    limit: NotRequired[int]
+    #: A project's webhooks', or the organization's.
+    scope: NotRequired[Literal['project', 'org']]
+
+
 class EventOut(TypedDict):
     agent: AgentOut | None
     client: str
@@ -1689,6 +1786,10 @@ class ExportSearchIn(TypedDict):
     where: NotRequired[Condition | None]
 
 
+class ExtraReasonIn(TypedDict):
+    reason: str
+
+
 class FacetParams(TypedDict):
     accepts: NotRequired[list[str]]
     acquired_from: NotRequired[str | None]
@@ -1709,7 +1810,11 @@ class FieldOut(TypedDict):
     assignment_field: str | None
     #: The states of `assignment_field` in which it's their work.
     assignment_states: list[str]
-    #: Set only by actions.
+    #: A computed field's CEL expression, which Iki works its value out by at every save, over `record` (ADR 0297). Null for a field people or runs set.
+    cel: NotRequired[str | None]
+    #: The record's fields `cel` reads: changing one changes this field.
+    cel_reads: NotRequired[list[str]]
+    #: Set by Iki, never by a person: by actions' runs, or worked out from the record's own values at every save, by `cel` (ADR 0297).
     computed: bool
     description: str | None
     #: Its plugin is detached (ADR 0091): it keeps its value, which can't change.
@@ -2050,6 +2155,23 @@ FlowTransitionOut = TypedDict(
 )
 
 
+class FormatFacetParams(TypedDict):
+    accepts: NotRequired[list[str]]
+    acquired_from: NotRequired[str | None]
+    acquired_to: NotRequired[str | None]
+    #: From the previous page's next_cursor.
+    cursor: NotRequired[str | None]
+    format: NotRequired[list[str]]
+    #: Items per page.
+    limit: NotRequired[int]
+    max_size: NotRequired[int | None]
+    project: NotRequired[str | None]
+    #: Part of its name, or of what it states (its instrument, serial number, operator, software, protocol or read groups), in any case.
+    q: NotRequired[str]
+    run: NotRequired[str | None]
+    sample: NotRequired[str | None]
+
+
 class FormatOut(TypedDict):
     count: int
     #: The declared format ID, when installed.
@@ -2179,6 +2301,25 @@ class GuardOut(TypedDict):
     name: str
     #: It applies only while this is true.
     when: NotRequired[str | None]
+
+
+class GuardRefusedProblem(TypedDict):
+    """`guard_refused` (409): A plugin's guard (ADR 0128) refused the state."""
+    code: Literal['guard_refused']
+    #: What went wrong, for people.
+    detail: str
+    #: What's wrong, and where: a body field or a parameter.
+    errors: NotRequired[list[ProblemError]]
+    #: The guard that refused it.
+    guard: str
+    #: The request's ID, which helps an administrator find it.
+    request_id: NotRequired[str]
+    #: The HTTP status.
+    status: Literal[409]
+    #: The HTTP status's phrase.
+    title: str
+    #: `about:blank`.
+    type: str
 
 
 class HandOverIn(TypedDict):
@@ -2370,6 +2511,22 @@ with a reason.
     why_not: NotRequired[str | None]
 
 
+class HoldReasonRequiredProblem(TypedDict):
+    """`hold_reason_required` (422): A rule holds the record for review: save again with a `hold_reason` to keep it."""
+    code: Literal['hold_reason_required']
+    #: What went wrong, for people.
+    detail: str
+    errors: list[ProblemError]
+    #: The request's ID, which helps an administrator find it.
+    request_id: NotRequired[str]
+    #: The HTTP status.
+    status: Literal[422]
+    #: The HTTP status's phrase.
+    title: str
+    #: `about:blank`.
+    type: str
+
+
 class HoldReviewIn(TypedDict):
     #: Why the record may stand as it is.
     reason: str
@@ -2529,10 +2686,10 @@ class ImportOut(TypedDict):
 class ImportOutside(TypedDict):
     #: The entities its values refer to that aren't in it.
     count: int
+    #: The first 200.
+    first: list[OutsideRef]
     #: How many of them are here.
     here: int
-    #: The first 200.
-    items: list[OutsideRef]
 
 
 class ImportPersonOut(TypedDict):
@@ -2555,6 +2712,8 @@ class ImportPlan(TypedDict):
     outside: ImportOutside
     #: What keeps it from being applied.
     problems: list[str]
+    #: The signing keys it brings that this deployment doesn't trust yet: importing trusts each for the signatures it brings, and records it in the audit log. None can sign for this deployment.
+    signing_keys: list[ImportSigningKey]
     types: list[ImportType]
 
 
@@ -2564,6 +2723,15 @@ class ImportRunRef(TypedDict):
     message: str
     progress: float | None
     status: str
+
+
+class ImportSigningKey(TypedDict):
+    #: The deployment it signs for, as the bundle says.
+    deployment: str
+    #: The Ed25519 public key, as signatures name it.
+    key: str
+    #: Whether that's the deployment the bundle is from; otherwise one it vouches for.
+    source: bool
 
 
 class ImportSource(TypedDict):
@@ -2667,6 +2835,24 @@ class InputOut(TypedDict):
     max: int | None
     name: str
     optional: bool
+    type: str
+
+
+class InputsOutsideProjectProblem(TypedDict):
+    """`inputs_outside_project` (409): Some inputs aren't in the run's project."""
+    code: Literal['inputs_outside_project']
+    #: What went wrong, for people.
+    detail: str
+    entities: list[dict[str, Any]]
+    #: What's wrong, and where: a body field or a parameter.
+    errors: NotRequired[list[ProblemError]]
+    #: The request's ID, which helps an administrator find it.
+    request_id: NotRequired[str]
+    #: The HTTP status.
+    status: Literal[409]
+    #: The HTTP status's phrase.
+    title: str
+    #: `about:blank`.
     type: str
 
 
@@ -2831,14 +3017,6 @@ class ListCan(TypedDict):
     curate: bool
 
 
-class ListCuratorOut(TypedDict):
-    appointed_at: str
-    appointed_by: UserOut | None
-    #: The list's type, such as iki/lots.LotMethod.
-    list: str
-    user: UserOut
-
-
 class ListOut(TypedDict):
     can: ListCan
     description: str | None
@@ -2850,8 +3028,19 @@ class ListOut(TypedDict):
     options: int
     plugin: str
     registry: RegistryRef
-    #: The list's type, such as iki/lots.LotMethod.
+    #: The list's type, such as iki/lots.PurityMethod.
     type: str
+
+
+class ListsParams(TypedDict):
+    #: From the previous page's next_cursor.
+    cursor: NotRequired[str | None]
+    #: Items per page.
+    limit: NotRequired[int]
+    #: A project you read, by ID: its registry's lists, which its records pick from.
+    project: NotRequired[str | None]
+    #: A registry you can see, by ID: for its registrars, its lists' curators and Org Admins, who may read none of its projects.
+    registry: NotRequired[str | None]
 
 
 class LocationOut(TypedDict):
@@ -2868,23 +3057,22 @@ class LocationOut(TypedDict):
     stored: bool
 
 
-class LocationsOut(TypedDict):
-    #: Where files may be registered, such as s3://lab/.
-    locations: list[str]
-
-
 class LogParams(TypedDict):
     #: Bytes of UTF-8 to skip, such as a `next_offset`.
     offset: NotRequired[int]
 
 
 class LookupParams(TypedDict):
-    #: One of the type's unique fields, such as `lims_id`.
+    #: From the previous page's next_cursor.
+    cursor: NotRequired[str | None]
+    #: A unique field of each type, such as `lims_id`.
     field: str
+    #: Items per page.
+    limit: NotRequired[int]
     #: Only entities that belong to this project.
     project: NotRequired[str | None]
-    #: The entity type, such as `iki/protein.Protein`; subtypes count.
-    type: str
+    #: The entity types, such as `iki/protein.Protein`, each with its subtypes: repeat it for several.
+    type: list[str]
     value: str
 
 
@@ -2927,6 +3115,15 @@ class MakingSourceOut(TypedDict):
     source: str
     url: str
     version: str
+
+
+class MappingFilters(TypedDict):
+    #: From the previous page's next_cursor.
+    cursor: NotRequired[str | None]
+    #: Items per page.
+    limit: NotRequired[int]
+    #: Only mappings into these types: repeat it for several.
+    type: NotRequired[list[str]]
 
 
 class MarkAllIn(TypedDict):
@@ -2997,6 +3194,8 @@ class MetricOut(TypedDict):
 class MoveIn(TypedDict):
     #: Why the holder is moving it.
     reason: str
+    #: For a replacement of another type (ADR 0165): the new record's own values, beside those it carries from this one (`entry.superseded.carries`).
+    values: NotRequired[dict[str, Any]]
 
 
 class MoveItemIn(TypedDict):
@@ -3108,7 +3307,7 @@ class MovementsOut(TypedDict):
 class MovesIn(TypedDict):
     #: Proof for each selected record that requires confirmation, keyed by its ID or HRID. Scan a unique label or a record UUID link, or explicitly enter its printed HRID.
     confirmations: NotRequired[dict[str, str | IkiIdConfirmationIn]]
-    items: list[MoveItemIn]
+    moves: list[MoveItemIn]
     #: The `plan` a preview of these moves returned: what was reviewed. They're made only if they'd still do exactly that, each record from where it was shown and to the position shown; otherwise nothing moves (409 `moves_plan_changed`, with `moves`, what they'd do now). Without it, a null position is the next free one when it's made.
     plan: NotRequired[str | None]
     #: Say what each move would do, changing nothing.
@@ -3120,11 +3319,29 @@ class MovesIn(TypedDict):
 class MovesOut(TypedDict):
     #: Every move was made. False for a preview.
     done: bool
-    items: list[PlannedOut]
+    moves: list[PlannedOut]
     #: The moves' operation, once they're made.
     operation: str | None
     #: A preview's: identifies what it shows, to send with the moves. Null once they're made.
     plan: str | None
+
+
+class MovesPlanChangedProblem(TypedDict):
+    """`moves_plan_changed` (409): What the moves do changed since they were previewed: review `moves`, then confirm."""
+    code: Literal['moves_plan_changed']
+    #: What went wrong, for people.
+    detail: str
+    #: What's wrong, and where: a body field or a parameter.
+    errors: NotRequired[list[ProblemError]]
+    moves: MovesOut
+    #: The request's ID, which helps an administrator find it.
+    request_id: NotRequired[str]
+    #: The HTTP status.
+    status: Literal[409]
+    #: The HTTP status's phrase.
+    title: str
+    #: `about:blank`.
+    type: str
 
 
 class MySigningOut(TypedDict):
@@ -3141,14 +3358,18 @@ class MySigningOut(TypedDict):
 
 
 class NameableFilters(TypedDict):
+    #: From the previous page's next_cursor.
+    cursor: NotRequired[str | None]
+    #: With `field`: only those that field of this entity type can name.
+    entity_type: NotRequired[str | None]
+    #: With `entity_type`: one of its person fields.
     field: NotRequired[str | None]
+    #: Items per page.
     limit: NotRequired[int]
     #: Part of their name or email address.
     q: NotRequired[str]
     #: Only those holding this lab role in the project, qualified.
     role: NotRequired[str | None]
-    #: With `field`: only those that field of this type can name.
-    type: NotRequired[str | None]
 
 
 class NameableOut(TypedDict):
@@ -3265,7 +3486,11 @@ class OpenOrder(TypedDict):
 class OptionFilters(TypedDict):
     #: Every option, archived and superseded ones too, as curators see them.
     archived: NotRequired[bool]
-    #: A project you read, by ID or slug: its registry's lists, which its records pick from.
+    #: From the previous page's next_cursor.
+    cursor: NotRequired[str | None]
+    #: Items per page.
+    limit: NotRequired[int]
+    #: A project you read, by ID: its registry's lists, which its records pick from.
     project: NotRequired[str | None]
     #: Only options whose label or code has this in it.
     q: NotRequired[str | None]
@@ -3286,7 +3511,7 @@ class OptionIn(TypedDict):
 
 
 class OptionMoveIn(TypedDict):
-    #: The project whose records move, by ID or slug.
+    #: The project whose records move, by ID.
     project: str
     #: Why: each record's history keeps it.
     reason: str
@@ -3303,6 +3528,7 @@ class OptionOut(TypedDict):
     #: Its identity in the list, which never changes: what exports give for it.
     code: str
     description: str
+    #: Its page's address, such as OPTION-000123, from the one sequence every list's options share (ADR 0295). It's shown by its label and named by its code.
     hrid: str
     #: What a record's reference to it holds.
     id: str
@@ -3347,6 +3573,8 @@ class OptionSupersedeIn(TypedDict):
 class OrderIn(TypedDict):
     #: Every option's code, archived and superseded ones too, in the new order.
     codes: list[str]
+    #: Each option's revision as you read it, by code: every option's. An option changed, added or removed since answers 412, as a second curator's order would otherwise undo the first's.
+    expected_revisions: NotRequired[dict[str, int] | None]
     #: Why: every project's dropdowns follow it.
     reason: str
 
@@ -3402,6 +3630,25 @@ class OutputErrorOut(TypedDict):
     pointer: str
 
 
+class OutsideApiNotApprovedProblem(TypedDict):
+    """`outside_api_not_approved` (409): The action calls outside APIs this project hasn't approved (ADR 0130)."""
+    apis: list[str]
+    approvers: list[str]
+    code: Literal['outside_api_not_approved']
+    #: What went wrong, for people.
+    detail: str
+    #: What's wrong, and where: a body field or a parameter.
+    errors: NotRequired[list[ProblemError]]
+    #: The request's ID, which helps an administrator find it.
+    request_id: NotRequired[str]
+    #: The HTTP status.
+    status: Literal[409]
+    #: The HTTP status's phrase.
+    title: str
+    #: `about:blank`.
+    type: str
+
+
 class OutsideApiOut(TypedDict):
     #: The actions that call it.
     actions: list[ApiActionOut]
@@ -3450,14 +3697,50 @@ class OverviewOut(TypedDict):
     workers: list[WorkersOut]
 
 
+class PageActionOut(TypedDict):
+    items: list[ActionOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
 class PageApiCallOut(TypedDict):
     items: list[ApiCallOut]
     #: Pass as cursor for the next page; null at the end.
     next_cursor: str | None
 
 
+class PageAwaitingPutAwayOut(TypedDict):
+    items: list[AwaitingPutAwayOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
 class PageBatchOut(TypedDict):
     items: list[BatchOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
+class PageBudgetOut(TypedDict):
+    items: list[BudgetOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
+class PageBundleOriginOut(TypedDict):
+    items: list[BundleOriginOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
+class PageCheckedOutOut(TypedDict):
+    items: list[CheckedOutOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
+class PageComponentOut(TypedDict):
+    items: list[ComponentOut]
     #: Pass as cursor for the next page; null at the end.
     next_cursor: str | None
 
@@ -3474,8 +3757,38 @@ class PageEffectOut(TypedDict):
     next_cursor: str | None
 
 
+class PageEntityAppOut(TypedDict):
+    items: list[EntityAppOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
 class PageEntityOut(TypedDict):
     items: list[EntityOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
+class PageEntityProjectOut(TypedDict):
+    items: list[EntityProjectOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
+class PageEntityTypeOut(TypedDict):
+    items: list[EntityTypeOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
+class PageEnvironmentVolumesOut(TypedDict):
+    items: list[EnvironmentVolumesOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
+class PageEventTypeOut(TypedDict):
+    items: list[EventTypeOut]
     #: Pass as cursor for the next page; null at the end.
     next_cursor: str | None
 
@@ -3488,6 +3801,12 @@ class PageExportOut(TypedDict):
 
 class PageFiringOut(TypedDict):
     items: list[FiringOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
+class PageFormatOut(TypedDict):
+    items: list[FormatOut]
     #: Pass as cursor for the next page; null at the end.
     next_cursor: str | None
 
@@ -3516,8 +3835,38 @@ class PageImportPersonOut(TypedDict):
     next_cursor: str | None
 
 
+class PageInstalledFormatOut(TypedDict):
+    items: list[InstalledFormatOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
 class PageInventoryOut(TypedDict):
     items: list[InventoryOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
+class PageLabRoleOut(TypedDict):
+    items: list[LabRoleOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
+class PageListOut(TypedDict):
+    items: list[ListOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
+class PageMakingOut(TypedDict):
+    items: list[MakingOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
+class PageNameableOut(TypedDict):
+    items: list[NameableOut]
     #: Pass as cursor for the next page; null at the end.
     next_cursor: str | None
 
@@ -3534,6 +3883,24 @@ class PageOpenOrder(TypedDict):
     next_cursor: str | None
 
 
+class PageOptionOut(TypedDict):
+    items: list[OptionOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
+class PageOriginOut(TypedDict):
+    items: list[OriginOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
+class PageOutsideApiOut(TypedDict):
+    items: list[OutsideApiOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
 class PageParams(TypedDict):
     #: From the previous page's next_cursor.
     cursor: NotRequired[str | None]
@@ -3541,8 +3908,20 @@ class PageParams(TypedDict):
     limit: NotRequired[int]
 
 
+class PagePlaceOut(TypedDict):
+    items: list[PlaceOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
 class PagePreviewRowOut(TypedDict):
     items: list[PreviewRowOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
+class PageProjectChangeOut(TypedDict):
+    items: list[ProjectChangeOut]
     #: Pass as cursor for the next page; null at the end.
     next_cursor: str | None
 
@@ -3559,14 +3938,56 @@ class PageProjectOut(TypedDict):
     next_cursor: str | None
 
 
+class PageProjectRef(TypedDict):
+    items: list[ProjectRef]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
+class PageProjectRoleOut(TypedDict):
+    items: list[ProjectRoleOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
+class PageProjectTriggerOut(TypedDict):
+    items: list[ProjectTriggerOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
 class PageQuarantineOut(TypedDict):
     items: list[QuarantineOut]
     #: Pass as cursor for the next page; null at the end.
     next_cursor: str | None
 
 
+class PageQuotaOut(TypedDict):
+    items: list[QuotaOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
+class PageQuotaScopeOut(TypedDict):
+    items: list[QuotaScopeOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
+class PageReconciliationOut(TypedDict):
+    items: list[ReconciliationOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
 class PageRecordExportOut(TypedDict):
     items: list[RecordExportOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
+class PageRegistrationLocationOut(TypedDict):
+    items: list[RegistrationLocationOut]
     #: Pass as cursor for the next page; null at the end.
     next_cursor: str | None
 
@@ -3589,8 +4010,26 @@ class PageRegistryOut(TypedDict):
     next_cursor: str | None
 
 
+class PageRegistryRoleOut(TypedDict):
+    items: list[RegistryRoleOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
 class PageRevisionOut(TypedDict):
     items: list[RevisionOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
+class PageRunArtifactOut(TypedDict):
+    items: list[RunArtifactOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
+class PageRunAttemptOut(TypedDict):
+    items: list[RunAttemptOut]
     #: Pass as cursor for the next page; null at the end.
     next_cursor: str | None
 
@@ -3601,8 +4040,26 @@ class PageRunOut(TypedDict):
     next_cursor: str | None
 
 
+class PageSavedMappingOut(TypedDict):
+    items: list[SavedMappingOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
+class PageSavedSearchOut(TypedDict):
+    items: list[SavedSearchOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
 class PageServiceAccountOut(TypedDict):
     items: list[ServiceAccountOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
+class PageServiceOut(TypedDict):
+    items: list[ServiceOut]
     #: Pass as cursor for the next page; null at the end.
     next_cursor: str | None
 
@@ -3619,8 +4076,20 @@ class PageSlurmAccountOut(TypedDict):
     next_cursor: str | None
 
 
+class PageSlurmClusterOut(TypedDict):
+    items: list[SlurmClusterOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
 class PageSpreadsheetImportOut(TypedDict):
     items: list[SpreadsheetImportOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
+class PageStarterOut(TypedDict):
+    items: list[StarterOut]
     #: Pass as cursor for the next page; null at the end.
     next_cursor: str | None
 
@@ -3651,6 +4120,12 @@ class PageTeamOut(TypedDict):
 
 class PageTeamRef(TypedDict):
     items: list[TeamRef]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
+class PageTriggerOut(TypedDict):
+    items: list[TriggerOut]
     #: Pass as cursor for the next page; null at the end.
     next_cursor: str | None
 
@@ -3697,6 +4172,12 @@ class PageWorkerRegistrationOut(TypedDict):
     next_cursor: str | None
 
 
+class PageWorkflowOut(TypedDict):
+    items: list[WorkflowOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
 class PageWorkflowRunOut(TypedDict):
     items: list[WorkflowRunOut]
     #: Pass as cursor for the next page; null at the end.
@@ -3711,7 +4192,11 @@ class ParamOut(TypedDict):
     assignment_field: str | None
     #: The states of `assignment_field` in which it's their work.
     assignment_states: list[str]
-    #: Set only by actions.
+    #: A computed field's CEL expression, which Iki works its value out by at every save, over `record` (ADR 0297). Null for a field people or runs set.
+    cel: NotRequired[str | None]
+    #: The record's fields `cel` reads: changing one changes this field.
+    cel_reads: NotRequired[list[str]]
+    #: Set by Iki, never by a person: by actions' runs, or worked out from the record's own values at every save, by `cel` (ADR 0297).
     computed: bool
     #: What it is when not given.
     default: NotRequired[Any]
@@ -3828,6 +4313,15 @@ class PersonRef(TypedDict):
     name: str
 
 
+class PlaceFilters(TypedDict):
+    #: From the previous page's next_cursor.
+    cursor: NotRequired[str | None]
+    #: Items per page.
+    limit: NotRequired[int]
+    #: Only this project's.
+    project: NotRequired[str | None]
+
+
 class PlaceOut(TypedDict):
     archived: bool
     #: For a lab list's option (ADR 0270): its code, its identity in the list, which never changes when it's relabelled.
@@ -3863,6 +4357,267 @@ class PlaceSearchIn(TypedDict):
     where: NotRequired[Condition | None]
 
 
+class PlaceableLineOut(TypedDict):
+    line: str
+    #: Why its record can't be put in the box at all; null if it can.
+    problem: str | None
+
+
+class Plain400Problem(TypedDict):
+    """A 400 problem that carries no more members: `bad_request`: The request couldn't be read.; `invalid_json`: The request body isn't valid JSON."""
+    code: Literal['bad_request', 'invalid_json']
+    #: What went wrong, for people.
+    detail: str
+    #: What's wrong, and where: a body field or a parameter.
+    errors: NotRequired[list[ProblemError]]
+    #: The request's ID, which helps an administrator find it.
+    request_id: NotRequired[str]
+    #: The HTTP status.
+    status: Literal[400]
+    #: The HTTP status's phrase.
+    title: str
+    #: `about:blank`.
+    type: str
+
+
+class Plain401Problem(TypedDict):
+    """A 401 problem that carries no more members: `not_authenticated`: Sign in, or send a token.; `invalid_token`: The token is unknown, expired or revoked."""
+    code: Literal['not_authenticated', 'invalid_token']
+    #: What went wrong, for people.
+    detail: str
+    #: What's wrong, and where: a body field or a parameter.
+    errors: NotRequired[list[ProblemError]]
+    #: The request's ID, which helps an administrator find it.
+    request_id: NotRequired[str]
+    #: The HTTP status.
+    status: Literal[401]
+    #: The HTTP status's phrase.
+    title: str
+    #: `about:blank`.
+    type: str
+
+
+class Plain403Problem(TypedDict):
+    """A 403 problem that carries no more members: `forbidden`: You don't have permission to do that.; `insufficient_scope`: The token's scopes don't allow it.; `token_limited_to_projects`: The token is limited to some projects, and this reaches beyond them.; `csrf_failed`: A request signed in with the session lacked its CSRF token.; `web_only`: Only a person in Iki's web app can do this; tokens can't.; `cannot_sign`: You can't sign this, as `detail` says.; `preflight_needs_every_project`: The preflight reads every project, so it needs an Org Admin."""
+    code: Literal['forbidden', 'insufficient_scope', 'token_limited_to_projects', 'csrf_failed', 'web_only', 'cannot_sign', 'preflight_needs_every_project']
+    #: What went wrong, for people.
+    detail: str
+    #: What's wrong, and where: a body field or a parameter.
+    errors: NotRequired[list[ProblemError]]
+    #: The request's ID, which helps an administrator find it.
+    request_id: NotRequired[str]
+    #: The HTTP status.
+    status: Literal[403]
+    #: The HTTP status's phrase.
+    title: str
+    #: `about:blank`.
+    type: str
+
+
+class Plain404Problem(TypedDict):
+    """A 404 problem that carries no more members: `not_found`: There's nothing here, or you can't see it.; `no_export`: No installed plugin writes that format for this record.; `no_data`: The format holds none of this record's fields as data.; `no_field`: The type has no such field.; `no_sequence`: The record has no sequence to write.; `no_structure`: The record has no structure to write.; `sequence_unreadable`: The record's sequence can't be read for this format.; `report_not_issued`: The report hasn't been issued, so it isn't exported."""
+    code: Literal['not_found', 'no_export', 'no_data', 'no_field', 'no_sequence', 'no_structure', 'sequence_unreadable', 'report_not_issued']
+    #: What went wrong, for people.
+    detail: str
+    #: What's wrong, and where: a body field or a parameter.
+    errors: NotRequired[list[ProblemError]]
+    #: The request's ID, which helps an administrator find it.
+    request_id: NotRequired[str]
+    #: The HTTP status.
+    status: Literal[404]
+    #: The HTTP status's phrase.
+    title: str
+    #: `about:blank`.
+    type: str
+
+
+class Plain405Problem(TypedDict):
+    """A 405 problem that carries no more members: `method_not_allowed`: This method isn't supported here."""
+    code: Literal['method_not_allowed']
+    #: What went wrong, for people.
+    detail: str
+    #: What's wrong, and where: a body field or a parameter.
+    errors: NotRequired[list[ProblemError]]
+    #: The request's ID, which helps an administrator find it.
+    request_id: NotRequired[str]
+    #: The HTTP status.
+    status: Literal[405]
+    #: The HTTP status's phrase.
+    title: str
+    #: `about:blank`.
+    type: str
+
+
+class Plain406Problem(TypedDict):
+    """A 406 problem that carries no more members: `not_acceptable`: Iki can't answer in the format the request accepts."""
+    code: Literal['not_acceptable']
+    #: What went wrong, for people.
+    detail: str
+    #: What's wrong, and where: a body field or a parameter.
+    errors: NotRequired[list[ProblemError]]
+    #: The request's ID, which helps an administrator find it.
+    request_id: NotRequired[str]
+    #: The HTTP status.
+    status: Literal[406]
+    #: The HTTP status's phrase.
+    title: str
+    #: `about:blank`.
+    type: str
+
+
+class Plain409Problem(TypedDict):
+    """A 409 problem that carries no more members: `conflict`: It conflicts with what's recorded now.; `signatures_required`: The state needs signatures it doesn't have yet.; `artifact_not_kept`: The artifact didn't finish uploading.; `file_scanning`: The file is being scanned: try again after `Retry-After`.; `file_quarantined`: The scanner found malware in the file, so it's held.; `file_not_scanned`: The scanner couldn't inspect the file, so it's held.; `scan_unavailable`: The scan can't be used here, as `detail` says.; `stale_plan`: The bundle's import plan changed since it was made: plan again.; `preflight_unavailable`: The upgrade's preflight can't run now."""
+    code: Literal['conflict', 'signatures_required', 'artifact_not_kept', 'file_scanning', 'file_quarantined', 'file_not_scanned', 'scan_unavailable', 'stale_plan', 'preflight_unavailable']
+    #: What went wrong, for people.
+    detail: str
+    #: What's wrong, and where: a body field or a parameter.
+    errors: NotRequired[list[ProblemError]]
+    #: The request's ID, which helps an administrator find it.
+    request_id: NotRequired[str]
+    #: The HTTP status.
+    status: Literal[409]
+    #: The HTTP status's phrase.
+    title: str
+    #: `about:blank`.
+    type: str
+
+
+class Plain410Problem(TypedDict):
+    """A 410 problem that carries no more members: `artifact_deleted`: The artifact was deleted once its retention was over."""
+    code: Literal['artifact_deleted']
+    #: What went wrong, for people.
+    detail: str
+    #: What's wrong, and where: a body field or a parameter.
+    errors: NotRequired[list[ProblemError]]
+    #: The request's ID, which helps an administrator find it.
+    request_id: NotRequired[str]
+    #: The HTTP status.
+    status: Literal[410]
+    #: The HTTP status's phrase.
+    title: str
+    #: `about:blank`.
+    type: str
+
+
+class Plain413Problem(TypedDict):
+    """A 413 problem that carries no more members: `too_large`: The request is larger than Iki takes."""
+    code: Literal['too_large']
+    #: What went wrong, for people.
+    detail: str
+    #: What's wrong, and where: a body field or a parameter.
+    errors: NotRequired[list[ProblemError]]
+    #: The request's ID, which helps an administrator find it.
+    request_id: NotRequired[str]
+    #: The HTTP status.
+    status: Literal[413]
+    #: The HTTP status's phrase.
+    title: str
+    #: `about:blank`.
+    type: str
+
+
+class Plain415Problem(TypedDict):
+    """A 415 problem that carries no more members: `unsupported_media_type`: The body's content type isn't one Iki reads."""
+    code: Literal['unsupported_media_type']
+    #: What went wrong, for people.
+    detail: str
+    #: What's wrong, and where: a body field or a parameter.
+    errors: NotRequired[list[ProblemError]]
+    #: The request's ID, which helps an administrator find it.
+    request_id: NotRequired[str]
+    #: The HTTP status.
+    status: Literal[415]
+    #: The HTTP status's phrase.
+    title: str
+    #: `about:blank`.
+    type: str
+
+
+class Plain422Problem(TypedDict):
+    """A 422 problem that carries no more members: `too_many`: It would reach more than Iki does at once: narrow it.; `search_too_slow`: The search took too long: narrow it.; `writer_refused`: The plugin's writer refused the record: `detail` says why.; `writer_failed`: The plugin's writer failed: tell whoever looks after it.; `invalid_manifest`: The plugin's manifest is invalid, as `detail` says.; `component_misdeclared`: The component's declaration doesn't work here: tell its plugin's maintainer.; `not_shown_here`: The component isn't shown in that place."""
+    code: Literal['too_many', 'search_too_slow', 'writer_refused', 'writer_failed', 'invalid_manifest', 'component_misdeclared', 'not_shown_here']
+    #: What went wrong, for people.
+    detail: str
+    #: What's wrong, and where: a body field or a parameter.
+    errors: NotRequired[list[ProblemError]]
+    #: The request's ID, which helps an administrator find it.
+    request_id: NotRequired[str]
+    #: The HTTP status.
+    status: Literal[422]
+    #: The HTTP status's phrase.
+    title: str
+    #: `about:blank`.
+    type: str
+
+
+class Plain428Problem(TypedDict):
+    """A 428 problem that carries no more members: `precondition_required`: Send `If-Match` with the one ETag you read, or `If-None-Match: *`."""
+    code: Literal['precondition_required']
+    #: What went wrong, for people.
+    detail: str
+    #: What's wrong, and where: a body field or a parameter.
+    errors: NotRequired[list[ProblemError]]
+    #: The request's ID, which helps an administrator find it.
+    request_id: NotRequired[str]
+    #: The HTTP status.
+    status: Literal[428]
+    #: The HTTP status's phrase.
+    title: str
+    #: `about:blank`.
+    type: str
+
+
+class Plain429Problem(TypedDict):
+    """A 429 problem that carries no more members: `rate_limited`: Too many requests: wait for `Retry-After` seconds.; `too_many_exports`: Too many exports are waiting: export more once one is ready."""
+    code: Literal['rate_limited', 'too_many_exports']
+    #: What went wrong, for people.
+    detail: str
+    #: What's wrong, and where: a body field or a parameter.
+    errors: NotRequired[list[ProblemError]]
+    #: The request's ID, which helps an administrator find it.
+    request_id: NotRequired[str]
+    #: The HTTP status.
+    status: Literal[429]
+    #: The HTTP status's phrase.
+    title: str
+    #: `about:blank`.
+    type: str
+
+
+class Plain500Problem(TypedDict):
+    """A 500 problem that carries no more members: `internal_error`: Something went wrong on Iki's side: the request ID finds it."""
+    code: Literal['internal_error']
+    #: What went wrong, for people.
+    detail: str
+    #: What's wrong, and where: a body field or a parameter.
+    errors: NotRequired[list[ProblemError]]
+    #: The request's ID, which helps an administrator find it.
+    request_id: NotRequired[str]
+    #: The HTTP status.
+    status: Literal[500]
+    #: The HTTP status's phrase.
+    title: str
+    #: `about:blank`.
+    type: str
+
+
+class Plain503Problem(TypedDict):
+    """A 503 problem that carries no more members: `unavailable`: Iki can't do this right now: try again after `Retry-After`.; `sandbox_unavailable`: The export sandbox is busy or away: try again shortly.; `helm_unavailable`: HELM can't be read right now: try again shortly.; `storage_not_configured`: This deployment has no file storage set up.; `storage_unavailable`: Iki can't reach its file storage: try again shortly."""
+    code: Literal['unavailable', 'sandbox_unavailable', 'helm_unavailable', 'storage_not_configured', 'storage_unavailable']
+    #: What went wrong, for people.
+    detail: str
+    #: What's wrong, and where: a body field or a parameter.
+    errors: NotRequired[list[ProblemError]]
+    #: The request's ID, which helps an administrator find it.
+    request_id: NotRequired[str]
+    #: The HTTP status.
+    status: Literal[503]
+    #: The HTTP status's phrase.
+    title: str
+    #: `about:blank`.
+    type: str
+
+
 class PlannedOut(TypedDict):
     #: Where it is now: null if nowhere.
     from_place: EndOut | None
@@ -3874,6 +4629,8 @@ class PlannedOut(TypedDict):
 
 class PluginCandidateIn(TypedDict):
     apiVersion: Literal['iki/v1']
+    #: The effective declarations the build wrote beside it (ADR 0282). The check resolves them again from the plugin's types, so what's here isn't read.
+    effective: NotRequired[dict[str, Any] | None]
     #: The plugin object in the built manifest.json.
     plugin: dict[str, Any]
 
@@ -3955,6 +4712,22 @@ class PreviewRowParams(TypedDict):
     outcome: NotRequired[list[Literal['create', 'register', 'add', 'reuse', 'same', 'problem']] | None]
 
 
+class ProblemError(TypedDict):
+    """One thing wrong with the request: a body field, by its JSON Pointer, or a query or path parameter, by its name. Each has one of the two."""
+    #: What's wrong there, for people.
+    detail: str
+    #: The rule holds the record for review rather than refusing it: saving with a `hold_reason` keeps it.
+    hold: NotRequired[bool]
+    #: For a sheet's `sheet_problems`: what kind of problem it is.
+    kind: NotRequired[str]
+    #: The query or path parameter: `cursor`, `project`.
+    parameter: NotRequired[str]
+    #: Where in the body, as a JSON Pointer: `#/values/sequence`.
+    pointer: NotRequired[str]
+    #: The plugin's rule it breaks, if it's a rule's (ADR 0127).
+    rule: NotRequired[str]
+
+
 class ProcedureFlowOut(TypedDict):
     final: str
     id: str
@@ -3983,12 +4756,12 @@ class ProcedureSlotOut(TypedDict):
 
 
 class ProcedureStateOut(TypedDict):
-    #: The slots whose holders set it.
-    by: list[str]
     description: NotRequired[str | None]
     id: str
     label: str
     locks: bool
+    #: The slots whose holders set it.
+    set_by: list[str]
     signed: bool
     #: Who may sign it, or who may not, in words: from its `maker` and `independent_of`.
     signer: NotRequired[str | None]
@@ -4232,6 +5005,24 @@ class ProteinExportOut(TypedDict):
     sequence: str
 
 
+class PurgedProblem(TypedDict):
+    """`purged` (410): The record was purged with its plugin's data (ADR 0092): its tombstone comes with it."""
+    code: Literal['purged']
+    #: What went wrong, for people.
+    detail: str
+    entity: dict[str, Any]
+    #: What's wrong, and where: a body field or a parameter.
+    errors: NotRequired[list[ProblemError]]
+    #: The request's ID, which helps an administrator find it.
+    request_id: NotRequired[str]
+    #: The HTTP status.
+    status: Literal[410]
+    #: The HTTP status's phrase.
+    title: str
+    #: `about:blank`.
+    type: str
+
+
 class PutAwayIn(TypedDict):
     line: str
     #: Null: its next free one.
@@ -4249,10 +5040,10 @@ class QuarantineFilters(TypedDict):
     limit: NotRequired[int]
     #: Part of a file's name, or the start of its SHA-256.
     q: NotRequired[str]
+    #: Infected findings released as false positives, rather than what's held now.
+    released: NotRequired[bool]
     #: Only malware findings, or only inspections that couldn't finish.
     state: NotRequired[Literal['infected', 'not_scanned'] | None]
-    #: Held now, or infected findings released as false positives.
-    status: NotRequired[Literal['held', 'released']]
 
 
 class QuarantineOut(TypedDict):
@@ -4392,23 +5183,26 @@ class ReassignOut(TypedDict):
     why: str
 
 
+class ReceiptBoxIn(TypedDict):
+    #: The box's ID, HRID or label.
+    box: str
+    box_choice: NotRequired[str | None]
+    box_mode: NotRequired[ScanMode]
+
+
 class ReceiptIn(TypedDict):
     #: Who handed it over: a courier and waybill, a person.
     handed_over_by: NotRequired[str | None]
     #: Omit to keep the current note. Send null, an empty string, or whitespace to clear it.
     note: NotRequired[str | None]
-    #: The receipt revision you reviewed.
-    plan_revision: int
     #: Defaults to empty. Required when correcting existing handoff information.
     reason: NotRequired[str | None]
 
 
 class ReceiptLineIn(TypedDict):
-    #: Version of the line being corrected.
-    line_revision: NotRequired[int | None]
     #: Omit to keep the current note. Send null, an empty string, or whitespace to clear it.
     note: NotRequired[str | None]
-    #: Null clears an expected line. First observations can omit line_revision.
+    #: Null clears an expected line, which takes its If-Match.
     outcome: Literal['matched', 'missing', 'extra', 'damaged', 'rejected'] | None
     #: Defaults to empty. Required to change an existing outcome or replace a saved note.
     reason: NotRequired[str | None]
@@ -4421,8 +5215,6 @@ class ReceiptLineOut(TypedDict):
     entity: str | None
     expected: bool
     id: str
-    #: The version of this line’s saved observation.
-    line_revision: int
     note: str
     outcome: Literal['matched', 'missing', 'extra', 'damaged', 'rejected'] | None
     #: Where it was put away, once completed.
@@ -4430,6 +5222,8 @@ class ReceiptLineOut(TypedDict):
     #: It was accepted in custody without placement when this receipt completed.
     received_unplaced: bool
     ref: RefOut | None
+    #: One more with each change to its observation. Its ETag: send it as If-Match to correct, remove or restore it.
+    revision: int
 
 
 class ReceiptOut(TypedDict):
@@ -4444,22 +5238,20 @@ class ReceiptOut(TypedDict):
     note: str
     #: How many lines are each outcome, and `unchecked`.
     outcomes: dict[str, int]
-    #: The receipt revision shown for review.
-    plan_revision: int
     #: The service receiving it.
     project: str
     received_by: UserOut | None
     #: Removed extras kept for review and restoration.
     removed_lines: list[ReceiptLineOut]
     request: StepOut
+    #: One more with each change to it or its lines. Its ETag: send it as If-Match to describe, complete or cancel it.
+    revision: int
     started_at: str
     started_by: UserOut
     status: Literal['open', 'completed', 'cancelled']
 
 
 class ReceiptPlacementIn(TypedDict):
-    #: The receipt revision you reviewed.
-    plan_revision: int
     put_away: NotRequired[list[PutAwayIn]]
 
 
@@ -4495,8 +5287,6 @@ class ReconciliationLineOut(TypedDict):
     #: Where it was scanned.
     found: str | None
     id: str
-    #: The version of this line and its supporting slot evidence.
-    line_revision: int
     note: str
     #: The scan supporting the finding, including a missing tube's expected slot.
     observation: CountScanEvidenceOut | None
@@ -4507,6 +5297,8 @@ class ReconciliationLineOut(TypedDict):
     resolved_by: UserOut | None
     #: The exact scan on which the saved decision was based.
     reviewed_observation: CountScanEvidenceOut | None
+    #: One more with each change to the line or its slot's evidence. Its ETag: send it as If-Match to resolve it.
+    revision: int
 
 
 class ReconciliationOut(TypedDict):
@@ -4520,8 +5312,8 @@ class ReconciliationOut(TypedDict):
     id: str
     lines: list[ReconciliationLineOut]
     note: str
-    #: The version of the count's observations and decisions.
-    plan_revision: int
+    #: One more with each change to its observations and decisions. Its ETag: send it as If-Match to complete or cancel it.
+    revision: int
     shape: ShapeOut
     started_at: str
     started_by: UserOut
@@ -4598,10 +5390,20 @@ class RefineIn(TypedDict):
     where: NotRequired[Condition | None]
 
 
-class RegistrarOut(TypedDict):
-    appointed_at: str
-    appointed_by: UserOut | None
-    user: UserOut
+class RefusedProblem(TypedDict):
+    """`refused` (409): The change would break one of Iki's rules: `detail` says which. `errors` names the field it's about, when there's one."""
+    code: Literal['refused']
+    #: What went wrong, for people.
+    detail: str
+    errors: NotRequired[list[ProblemError]]
+    #: The request's ID, which helps an administrator find it.
+    request_id: NotRequired[str]
+    #: The HTTP status.
+    status: Literal[409]
+    #: The HTTP status's phrase.
+    title: str
+    #: `about:blank`.
+    type: str
 
 
 class RegistrationIn(TypedDict):
@@ -4617,6 +5419,11 @@ class RegistrationIn(TypedDict):
     uri: str
     #: The object version to pin; its current one if empty.
     version: NotRequired[str]
+
+
+class RegistrationLocationOut(TypedDict):
+    #: Where files may be registered, such as s3://lab/.
+    uri: str
 
 
 class RegistrationOut(TypedDict):
@@ -4653,7 +5460,7 @@ class RegistryCan(TypedDict):
     curate: bool
     #: You curate some of its lab lists, or all of them as a registrar (ADR 0270): GET /lists?registry= says which.
     curate_lists: bool
-    #: Rename it, choose its teams, appoint its registrars.
+    #: Rename it, choose its teams, grant its roles.
     manage: bool
 
 
@@ -4665,8 +5472,8 @@ class RegistryEntryFilters(TypedDict):
     #: An HRID, or the start of one.
     q: NotRequired[str | None]
     superseded: NotRequired[bool | None]
-    #: Only this type's entries (and its subtypes').
-    type: NotRequired[str | None]
+    #: Only these types' entries (and their subtypes'): repeat it for several.
+    type: NotRequired[list[str]]
 
 
 class RegistryEntryOut(TypedDict):
@@ -4730,6 +5537,38 @@ with one ID, which each project holding it keeps its own record of.
     slug: str
 
 
+class RegistryRoleFilters(TypedDict):
+    #: From the previous page's next_cursor.
+    cursor: NotRequired[str | None]
+    #: Items per page.
+    limit: NotRequired[int]
+    #: Only the curators of this lab list.
+    list: NotRequired[str | None]
+    role: NotRequired[Literal['registrar', 'list_curator'] | None]
+    #: Only this person's roles.
+    user: NotRequired[str | None]
+
+
+class RegistryRoleIn(TypedDict):
+    #: The lab list, for a list curator; none for a registrar.
+    list: NotRequired[str | None]
+    role: Literal['registrar', 'list_curator']
+    #: The person: never a service account.
+    user: str
+
+
+class RegistryRoleOut(TypedDict):
+    granted_at: str
+    granted_by: UserOut | None
+    #: The grant's: GET or DELETE /registries/{registry_id}/roles/{id}.
+    id: str
+    #: A list curator's list, such as iki/lots.PurityMethod. Null for a role over the whole registry.
+    list: str | None
+    #: registrar: curates the registry's facts and supersedes its entries, and curates every lab list in it. list_curator: curates one lab list (ADR 0270).
+    role: Literal['registrar', 'list_curator']
+    user: UserOut
+
+
 class RelatedOut(TypedDict):
     #: How many edges away, at most.
     depth: int
@@ -4742,6 +5581,16 @@ class RelatedOut(TypedDict):
 class ReleaseQuarantineIn(TypedDict):
     #: Why the finding is false.
     reason: str
+
+
+ReplacedMappingIn = TypedDict(
+    'ReplacedMappingIn',
+    {
+        'import': 'str',
+        'import_revision': 'int',
+        'name': 'str',
+    },
+)
 
 
 class ReproduceIn(TypedDict):
@@ -4799,10 +5648,10 @@ service it was sent to.
 
 class RequestTypeOut(TypedDict):
     """What makes a type's records requests between projects (ADR 0132)."""
+    #: The lab roles in the service that receive it: any of its Editors, if none.
+    received_by: NotRequired[list[str]]
     #: The reference whose records the service receives against what was sent, such as its tubes (ADR 0180).
     receives: NotRequired[str | None]
-    #: The lab roles in the service that receive it: any of its Editors, if none.
-    receives_by: NotRequired[list[str]]
     #: Its references whose records go to the service with it, such as its samples: what the service can read of the asking project.
     sends: list[str]
     #: The fields the service it's sent to changes, and the state fields it sets, with the lab roles its people hold in its project. The rest are the asking project's.
@@ -4823,7 +5672,6 @@ class RerunIn(TypedDict):
 
 
 class ResolveIn(TypedDict):
-    line_revision: int
     #: Omit to keep the current note. Send null, an empty string, or whitespace to clear it.
     note: NotRequired[str | None]
     #: Defaults to empty. Required when changing or clearing a saved decision.
@@ -4917,13 +5765,8 @@ class ReviewFlowOut(TypedDict):
 
 class ReviewedCountLine(TypedDict):
     line_id: str
-    line_revision: int
-
-
-class ReviewedExtraIn(TypedDict):
-    #: The reviewed version of the extra line.
-    line_revision: int
-    reason: str
+    #: The line's revision you reviewed.
+    revision: int
 
 
 class RevisionDetailOut(TypedDict):
@@ -5038,7 +5881,8 @@ class RowRoleOut(TypedDict):
 
 
 #: A rule its records keep at every save (ADR 0127): a CEL `check`, or one the
-#: database holds (`unique` together, ranges that don't overlap).
+#: database holds (`unique` together, ranges that don't overlap). A unique field is a
+#: one-field `unique` rule named for it (ADR 0082).
 RuleOut = TypedDict(
     'RuleOut',
     {
@@ -5046,6 +5890,7 @@ RuleOut = TypedDict(
         'description': 'NotRequired[str | None]',
         'fields': 'list[str]',
         'hold': 'NotRequired[HoldRuleOut | None]',
+        'key_field': 'NotRequired[str | None]',
         'kind': "Literal['check', 'unique', 'no_overlap']",
         'label': 'str',
         'message': 'str',
@@ -5055,7 +5900,8 @@ RuleOut = TypedDict(
         'reads': 'list[str]',
         'unique': 'NotRequired[list[str]]',
         'when': 'NotRequired[str | None]',
-        'while': 'NotRequired[dict[str, list[str]]]',
+        'while': 'NotRequired[WhileOut | None]',
+        'within': "NotRequired[Literal['project', 'registry'] | None]",
     },
 )
 
@@ -5226,7 +6072,7 @@ class RunFilters(TypedDict):
     project: NotRequired[str | None]
     status: NotRequired[RunStatus | None]
     #: Only the runs of this workflow run (its ID or HRID), in launch order.
-    workflow: NotRequired[str | None]
+    workflow_run: NotRequired[str | None]
 
 
 class RunImportedOut(TypedDict):
@@ -5249,7 +6095,7 @@ class RunImportedOut(TypedDict):
     #: Each attempt's worker there, by attempt.
     workers: dict[str, str]
     #: The workflow run it was a step of there.
-    workflow: str | None
+    workflow_run: str | None
 
 
 class RunIn(TypedDict):
@@ -5373,7 +6219,7 @@ class RunOut(TypedDict):
     #: While files it reads are being scanned for malware (ADR 0234): no worker takes it until they're found usable, and it fails, saying why, if one is held. Its attempts' `scan_wait` say when it waited.
     waiting_for_scan: RunScanWaitOut | None
     #: The workflow run it's a step of, if any (ADR 0079).
-    workflow: WorkflowStepRefOut | None
+    workflow_run: WorkflowStepRefOut | None
 
 
 class RunRef(TypedDict):
@@ -5421,10 +6267,6 @@ class SampleOut(TypedDict):
 
 class SavedMappingIn(TypedDict):
     name: str
-    #: A saved mapping to change, rather than add.
-    replace: NotRequired[str | None]
-    #: The reviewed saved template revision, with replace.
-    target_revision: NotRequired[int | None]
 
 
 class SavedMappingMatch(TypedDict):
@@ -5454,8 +6296,10 @@ class SavedSearchCan(TypedDict):
 
 
 class SavedSearchFilters(TypedDict):
-    #: At most this many.
-    limit: NotRequired[int | None]
+    #: From the previous page's next_cursor.
+    cursor: NotRequired[str | None]
+    #: Items per page.
+    limit: NotRequired[int]
     #: Only your own: the sidebar's saved views.
     mine: NotRequired[bool]
     #: Only this project's. Without one, every search you see: your own, and those shared with projects you can read.
@@ -5489,6 +6333,26 @@ class SavedSearchPatch(TypedDict):
     name: NotRequired[str | None]
     query: NotRequired[QueryIn | None]
     shared: NotRequired[bool | None]
+
+
+class ScanAmbiguousProblem(TypedDict):
+    """`scan_ambiguous` (409): The scanned code names more than one thing: choose one of `candidates`."""
+    candidates: list[ScanCandidateOut]
+    code: Literal['scan_ambiguous']
+    #: What went wrong, for people.
+    detail: str
+    #: What's wrong, and where: a body field or a parameter.
+    errors: NotRequired[list[ProblemError]]
+    #: Which of a rack's scans needs the choice, from 0.
+    index: NotRequired[int]
+    #: The request's ID, which helps an administrator find it.
+    request_id: NotRequired[str]
+    #: The HTTP status.
+    status: Literal[409]
+    #: The HTTP status's phrase.
+    title: str
+    #: `about:blank`.
+    type: str
 
 
 class ScanCandidateBoxOut(TypedDict):
@@ -5554,7 +6418,7 @@ ScanMode = Literal['label', 'iki_id']
 class ScanOut(TypedDict):
     code: str
     #: Every record the code names that you can read: usually one.
-    items: list[ScanMatchOut]
+    matches: list[ScanMatchOut]
 
 
 class ScanParams(TypedDict):
@@ -5599,7 +6463,7 @@ class ScansIn(TypedDict):
 
 
 class Scope(TypedDict):
-    #: A project you read, by ID or slug: its registry's lists, which its records pick from.
+    #: A project you read, by ID: its registry's lists, which its records pick from.
     project: NotRequired[str | None]
     #: A registry you can see, by ID: for its registrars, its lists' curators and Org Admins, who may read none of its projects.
     registry: NotRequired[str | None]
@@ -5611,10 +6475,13 @@ class ScopeOut(TypedDict):
 
 
 class ScopeSearch(TypedDict):
+    #: From the previous page's next_cursor.
+    cursor: NotRequired[str | None]
     kind: Literal['team', 'project']
+    #: Items per page.
     limit: NotRequired[int]
     #: Part of the name.
-    search: NotRequired[str]
+    q: NotRequired[str]
     #: Only projects of these teams, when given.
     team: NotRequired[list[str]]
 
@@ -5626,7 +6493,7 @@ class SearchCsvParams(TypedDict):
     #: The columns, in order, by name: the type's fields, and `hrid`, `type`, `title`, `project`, `updated_at`, `revision` and `id` (and a request's `asked_by` and `sent_to`). Defaults to the grid columns. Every row ends with `updated_at`, `revision` and `id`.
     columns: NotRequired[list[str]]
     descending: NotRequired[bool]
-    #: Only the type itself, not its subtypes.
+    #: Only the types themselves, not subtypes.
     exact_type: NotRequired[bool]
     #: Entities that belong to this project.
     project: NotRequired[str | None]
@@ -5638,8 +6505,8 @@ class SearchCsvParams(TypedDict):
     sort: NotRequired[str | None]
     #: Further sorts, in order, for what `sort` ties: each a field, with `-` first for descending, as `-priority`.
     then: NotRequired[list[str]]
-    #: This type and its subtypes.
-    type: NotRequired[str | None]
+    #: Only these types and their subtypes: repeat it for several. With one, ``where`` and ``columns`` may name its fields; with several, only those every entity has.
+    type: NotRequired[list[str]]
     #: Conditions on the type's fields, as JSON: what `POST /entities/search` takes as `where`.
     where: NotRequired[str | None]
 
@@ -5659,8 +6526,8 @@ class SearchEverythingOut(TypedDict):
 class SearchEverythingParams(TypedDict):
     #: Only this kind, with more of it.
     kind: NotRequired[Literal['entities', 'requests', 'runs', 'files', 'projects', 'saved_views', 'people'] | None]
-    #: Results per kind: 5 by default, 20 for one `kind`.
-    limit: NotRequired[int | None]
+    #: Results of each kind: 5 by default, 20 for one `kind`. Each group's `href` is its full list.
+    per_kind: NotRequired[int | None]
     #: What to look for.
     q: NotRequired[str]
 
@@ -5668,11 +6535,12 @@ class SearchEverythingParams(TypedDict):
 class SearchGroupOut(TypedDict):
     #: Their full list, when there is one.
     href: str | None
-    items: list[SearchResultOut]
     kind: Literal['entities', 'requests', 'runs', 'files', 'projects', 'saved_views', 'people']
     label: str
     #: There are more than `total`.
     more_than_total: bool
+    #: The first `per_kind`, best first.
+    results: list[SearchResultOut]
     #: How many there are, up to 1,000; null when counting would be too slow.
     total: int | None
 
@@ -5778,8 +6646,12 @@ class ServiceOut(TypedDict):
 
 
 class ServicesFilters(TypedDict):
-    #: Only services taking this request type (qualified), or a parent.
-    type: NotRequired[str | None]
+    #: From the previous page's next_cursor.
+    cursor: NotRequired[str | None]
+    #: Items per page.
+    limit: NotRequired[int]
+    #: Only services taking one of these request types (qualified), or a parent of one: repeat it for several.
+    type: NotRequired[list[str]]
 
 
 class SettingsIn(TypedDict):
@@ -6103,6 +6975,22 @@ class SheetProblemOut(TypedDict):
     row: int | None
 
 
+class SheetProblemsProblem(TypedDict):
+    """`sheet_problems` (422): Some of a sheet's rows can't be saved: `errors` says which, and why. Nothing saved."""
+    code: Literal['sheet_problems']
+    #: What went wrong, for people.
+    detail: str
+    errors: list[ProblemError]
+    #: The request's ID, which helps an administrator find it.
+    request_id: NotRequired[str]
+    #: The HTTP status.
+    status: Literal[422]
+    #: The HTTP status's phrase.
+    title: str
+    #: `about:blank`.
+    type: str
+
+
 class SignCan(TypedDict):
     """Setting one of the record's state fields to a state that needs signatures (ADR
 0123): each of them, given or not. Give one with POST /entities/{ref}/signatures, in
@@ -6226,9 +7114,9 @@ class SignatureVerificationOut(TypedDict):
 
 
 class SignaturesOut(TypedDict):
-    items: list[SignatureOut]
     #: Signatures the record's states were set with that are gone from the database. Empty, unless something outside Iki deleted them.
     missing: list[str]
+    signatures: list[SignatureOut]
 
 
 #: What a signature signs for: setting the record's state field to a state.
@@ -6508,6 +7396,68 @@ class SpreadsheetPreviewOut(TypedDict):
     progress: float
 
 
+class StaleLine(TypedDict):
+    """A receipt's or count's line that changed, at its revision now."""
+    line_id: str
+    revision: int
+
+
+class StaleOption(TypedDict):
+    """A lab list's option a reorder named that changed, came or went since it was read: a revision is null where it wasn't, or isn't, in the list."""
+    code: str
+    current_revision: int | None
+    expected_revision: int | None
+
+
+class StalePlace(TypedDict):
+    """A place a sheet's new row was checked into, taken since the check: its row, and the container and position."""
+    container: str
+    hrid: str
+    key: str
+    position: str
+
+
+class StaleProblem(TypedDict):
+    """`stale` (412): What the change named changed since it was read, and nothing changed. The current `ETag` comes with it when it names one thing; a change of many says which changed."""
+    #: A receipt's or count's lines that changed.
+    affected_lines: NotRequired[list[StaleLine]]
+    code: Literal['stale']
+    #: What went wrong, for people.
+    detail: str
+    #: What's wrong, and where: a body field or a parameter.
+    errors: NotRequired[list[ProblemError]]
+    #: The places a sheet's new rows go that were taken since the check.
+    places: NotRequired[list[StalePlace]]
+    #: The request's ID, which helps an administrator find it.
+    request_id: NotRequired[str]
+    #: A sheet's rows whose records changed.
+    rows: NotRequired[list[StaleRow]]
+    #: Each record or list option that changed since it was read.
+    stale: NotRequired[list[StaleRecord | StaleOption]]
+    #: The HTTP status.
+    status: Literal[412]
+    #: The HTTP status's phrase.
+    title: str
+    #: `about:blank`.
+    type: str
+
+
+class StaleRecord(TypedDict):
+    """A record a change named that changed since it was read."""
+    current_revision: int
+    expected_revision: int
+    hrid: str
+    id: str
+
+
+class StaleRow(TypedDict):
+    """A sheet's row whose record changed since the sheet was read."""
+    entity: str
+    hrid: str
+    key: str
+    revision: int
+
+
 class StartedOut(TypedDict):
     created_at: str
     #: Why it failed, if you can still read the details.
@@ -6575,6 +7525,15 @@ class StarterDefaultOut(TypedDict):
     starter: str
 
 
+class StarterFilters(TypedDict):
+    #: From the previous page's next_cursor.
+    cursor: NotRequired[str | None]
+    #: Items per page.
+    limit: NotRequired[int]
+    #: A project you read: each starter's flow and version applied there.
+    project: NotRequired[str | None]
+
+
 class StarterFlowOut(TypedDict):
     #: For a plugin's starter: the pairs of `steps` whose people must differ, as the procedure's `independent_of` says (ADR 0301). The people chosen must be able to sign every step with each pair apart.
     apart: list[list[str]]
@@ -6618,6 +7577,24 @@ class StarterOut(TypedDict):
     #: Qualified types the starter uses.
     types: list[str]
     version: str
+
+
+class StarterPlanChangedProblem(TypedDict):
+    """`starter_plan_changed` (409): What applying the starter does changed since it was previewed: review `plan`."""
+    code: Literal['starter_plan_changed']
+    #: What went wrong, for people.
+    detail: str
+    #: What's wrong, and where: a body field or a parameter.
+    errors: NotRequired[list[ProblemError]]
+    plan: StarterSetupOut
+    #: The request's ID, which helps an administrator find it.
+    request_id: NotRequired[str]
+    #: The HTTP status.
+    status: Literal[409]
+    #: The HTTP status's phrase.
+    title: str
+    #: `about:blank`.
+    type: str
 
 
 class StarterRoleOut(TypedDict):
@@ -6834,11 +7811,21 @@ class SummaryOut(TypedDict):
     unread: int
 
 
+class SupersedeAsOut(TypedDict):
+    #: The registry fields a registrar gives its new entry, as `values`: those this entry's values don't fill as they are, outside what the two types share or refined by the new type (its parts' roles). The rest come from this entry.
+    fields: list[str]
+    type: str
+
+
 class SupersedeIn(TypedDict):
     #: Why: its holders are told it.
     reason: str
-    #: The entry that replaces it, by ID or HRID.
-    replacement: str
+    #: The entry that replaces it, by ID or HRID: one of its type, or of another type under its identity (ADR 0165). Give this or `type`.
+    replacement: NotRequired[str | None]
+    #: Register its identity as this type instead (ADR 0165), one of `can.supersede_as`: a new entry, which it's superseded by and hands its identity to. Give this or `replacement`.
+    type: NotRequired[str | None]
+    #: With `type`: the new entry's values, in place of the superseded entry's, which it has for the fields the two types share: the new type's facts, say, or its parts' roles as the new type names them. Its identity stays the same.
+    values: NotRequired[dict[str, Any]]
 
 
 class SupersededOut(TypedDict):
@@ -6846,6 +7833,10 @@ class SupersededOut(TypedDict):
     #: The entry that replaced it.
     by: RefOut
     by_id: str
+    #: For a replacement of another type (ADR 0165), which a record can't become: the fields whose values a move gives the project's new record of it, those the two types' records share. The rest stay with this record, which the move archives. None for one of its own type, which the record moves to whole.
+    carries: NotRequired[list[str] | None]
+    #: The record's project has a record of the replacement, which a move can't go onto: the one a move to an entry of another type made, say.
+    held: NotRequired[bool]
     reason: str
 
 
@@ -6938,7 +7929,7 @@ class TriggerFiredOut(TypedDict):
     event: Literal['entity.created', 'entity.registered', 'entity.state_changed', 'entity.updated', 'request.received', 'schedule']
     #: Its label, or its name once it's no longer installed.
     label: str
-    #: The trigger's qualified name, such as `protein.weigh_new`.
+    #: The trigger's qualified name, such as `iki/protein.weigh_new`: its plugin may not be the run's action's (ADR 0298).
     name: str
     #: The revision of the visible entity whose change fired it.
     revision: int | None
@@ -6987,7 +7978,7 @@ class TriggerOut(TypedDict):
 class TriggerRefOut(TypedDict):
     #: Its label, or its name once it's no longer installed.
     label: str
-    #: The trigger's qualified name, such as `protein.weigh_new`.
+    #: The trigger's qualified name, such as `iki/protein.weigh_new`: its plugin may not be the run's action's (ADR 0298).
     name: str
 
 
@@ -7094,6 +8085,11 @@ class UnitOption(TypedDict):
     code: str
     #: As people write it.
     symbol: str
+
+
+class UnlockIn(TypedDict):
+    #: Why it's safe to unlock: who made the failed attempts.
+    reason: str
 
 
 class UnusedImageBindingOut(TypedDict):
@@ -7207,6 +8203,22 @@ class UsingRunOut(TypedDict):
     #: How it used the file: a file param, an input's file, or made by it.
     roles: list[Literal['param', 'input', 'made']]
     status: Literal['awaiting_approval', 'queued', 'running', 'parked', 'succeeded', 'failed', 'cancelled', 'timed_out', 'rejected', 'declined']
+
+
+class ValidationFailedProblem(TypedDict):
+    """`validation_failed` (422): Some fields or parameters are invalid: `errors` says which, and why."""
+    code: Literal['validation_failed']
+    #: What went wrong, for people.
+    detail: str
+    errors: list[ProblemError]
+    #: The request's ID, which helps an administrator find it.
+    request_id: NotRequired[str]
+    #: The HTTP status.
+    status: Literal[422]
+    #: The HTTP status's phrase.
+    title: str
+    #: `about:blank`.
+    type: str
 
 
 class VersionOut(TypedDict):
@@ -7388,6 +8400,13 @@ class WebhookPatch(TypedDict):
     url: NotRequired[str | None]
 
 
+class WhileOut(TypedDict):
+    #: The state, enum or bool field it counts records by.
+    field: str
+    #: The values of `field` that count: states, an enum's values, or `true` or `false`.
+    states: list[str]
+
+
 class WithdrawalIn(TypedDict):
     #: Why you withdraw the pending signature.
     reason: str
@@ -7396,6 +8415,7 @@ class WithdrawalIn(TypedDict):
 class WorkFilters(TypedDict):
     #: From the previous page's next_cursor.
     cursor: NotRequired[str | None]
+    #: Items per page.
     limit: NotRequired[int]
     #: Only these projects'.
     project: NotRequired[list[str]]
@@ -7708,8 +8728,78 @@ class WorkflowStepRefOut(TypedDict):
     #: Such as WF-000123.
     hrid: str
     id: str
+    #: The workflow's qualified name, such as `acme/protein_translation.translate_and_characterize`: its plugin may not be the run's action's (ADR 0298).
+    name: str
     #: The step's ID in the workflow.
     step: str
 
 
-__all__ = ['AcquiredOut', 'ActionApiOut', 'ActionFilters', 'ActionOut', 'ActionSecretOut', 'AdditionalUnregisteredIn', 'AdjustIn', 'AgentOut', 'AgentReportedOut', 'AlignmentViewerOut', 'AliquotsOut', 'AmountIn', 'AmountMovedOut', 'AmountOut', 'ApiActionOut', 'ApiApprovalIn', 'ApiApprovalOut', 'ApiCallOut', 'ApiCredentialOut', 'ApiPriceOut', 'AppCheckIn', 'AppCheckOut', 'AppComponentOut', 'AppDraftIn', 'AppDraftOut', 'AppGuideOut', 'AppliedMappingOut', 'AppliedStarterOut', 'ApplyIn', 'AppPluginComponentOut', 'ApprovalCan', 'ApprovalOut', 'ApprovalRunOut', 'ApproveIn', 'AssignIn', 'AssignOut', 'AttemptImportOut', 'AttemptLogOut', 'AttemptOut', 'AttemptPackOut', 'AttemptScanWaitOut', 'AttemptSlurmOut', 'AttemptVolumeOut', 'AvailableMapping', 'AwaitingPutAwayOut', 'BatchCan', 'BatchFilters', 'BatchOut', 'BatchRefOut', 'BreachOut', 'BudgetIn', 'BudgetOut', 'BudgetPatch', 'BudgetScopeOut', 'BudgetStatusOut', 'BuildsOut', 'BundleOriginOut', 'CancelIn', 'CancelReceiptIn', 'CancelReconciliationIn', 'CarriedSignatureOut', 'CellReadingOut', 'CertificationIn', 'CertificationOut', 'CertificationState', 'ChangedOut', 'ChangeOut', 'ChangesParams', 'CheckedOutOut', 'CheckedReceiptOut', 'CheckInIn', 'CheckInItemIn', 'CheckOutIn', 'CheckpointOut', 'CollectionIn', 'CollectionSearch', 'ColumnReadingOut', 'CompleteReceiptIn', 'CompleteReconciliationIn', 'ComponentEntitiesIn', 'ComponentEntitiesOut', 'ComponentEntityOut', 'ComponentOut', 'ComponentPersonOut', 'CompoundExportOut', 'Condition', 'ConditionOut', 'ConsentOut', 'ConsentStatementOut', 'ContainerCan', 'ContainerOut', 'ContentUrlOut', 'CostGroupOut', 'CostSummaryOut', 'CostTotalOut', 'CountScanEvidenceOut', 'CountsOut', 'CreatedOut', 'CreatesOut', 'CustodyOut', 'DashboardIn', 'DashboardOut', 'DecisionOut', 'DeclineIn', 'DeclineStepIn', 'DeliveryFilters', 'DeliveryOut', 'DeliverySummary', 'DifferenceOut', 'DisableIn', 'DraftEntityOut', 'DrawIn', 'DrawPurpose', 'EffectCountsOut', 'EffectFilters', 'EffectOut', 'EgressOut', 'EnableIn', 'EndOut', 'EntitiesOut', 'EntityAppOut', 'EntityCan', 'EntityFilters', 'EntityIn', 'EntityOut', 'EntityPatch', 'EntityProjectOut', 'EntityTypeOut', 'EntryCan', 'EntryOut', 'EntryPatch', 'EntryRecordIn', 'EntryRecordOut', 'EntryRefOut', 'EntrySupersededOut', 'EnvironmentImageOut', 'EnvironmentVolumesOut', 'ErrorOut', 'EstimateOut', 'EventOut', 'EventsOut', 'EventTypeOut', 'ExportCounts', 'ExportIn', 'ExportOut', 'ExportParams', 'ExportSearchIn', 'FacetParams', 'FieldOut', 'FieldTargetOut', 'FileCountOut', 'FileDetailOut', 'FileExportOut', 'FileFactsOut', 'FileFilters', 'FileFormatOut', 'FileOriginOut', 'FileOut', 'FilePageOut', 'FileRef', 'FileRowOut', 'FileScanOut', 'FileSignatureOut', 'FiredEntityOut', 'FiredRunOut', 'FiringErrorOut', 'FiringOut', 'FlowFieldOut', 'FlowTransitionOut', 'FormatOut', 'FreezeIn', 'GivenOut', 'GivenSignatureOut', 'GraphEdgeOut', 'GraphEntityOut', 'GraphNodeOut', 'GraphOut', 'GraphParams', 'GraphRunOut', 'GuardOut', 'HandOverIn', 'HeldCopyOut', 'HeldOut', 'HelmGroupMemberOut', 'HelmGroupOut', 'HelmIn', 'HelmLengthOut', 'HelmMonomerOut', 'HelmOut', 'HelmPolymerOut', 'HelmReadingOut', 'HoldingRecordOut', 'HoldOccurrenceOut', 'HoldOut', 'HoldReviewIn', 'HoldRuleOut', 'IdentityBasis', 'IkiIdConfirmationIn', 'ImageBindingOut', 'ImageBindingsOut', 'ImportCounts', 'ImportedApprovalOut', 'ImportedInclusionOut', 'ImportedInputOut', 'ImportEntityOut', 'ImportEntityParams', 'ImportFiles', 'ImportIn', 'ImportMemberParams', 'ImportOut', 'ImportOutside', 'ImportPersonOut', 'ImportPlan', 'ImportRunRef', 'ImportSource', 'ImportStartedOut', 'ImportType', 'InboxFilters', 'InputOut', 'InstalledFormatOut', 'IntakeIn', 'IntakeOut', 'InventoryOut', 'JobState', 'KindOut', 'LabelOut', 'LabelsIn', 'LabelSizeOut', 'LabelSizesOut', 'LabelsOut', 'LabRoleGrantOut', 'LabRoleOut', 'LabRolesIn', 'LabRoleUseOut', 'LastDelivery', 'ListCan', 'ListCuratorOut', 'ListOut', 'LocationOut', 'LocationsOut', 'LogParams', 'LookupParams', 'MachinesOut', 'MadeOut', 'MakingOut', 'MakingSourceOut', 'MarkAllIn', 'MarkAllOut', 'MeCan', 'MeDelegationOut', 'MeOut', 'MessageOut', 'MetricOut', 'MovedOut', 'MoveIn', 'MoveItemIn', 'MovementOut', 'MovementsOut', 'MovesIn', 'MovesOut', 'MoveUnregisteredIn', 'MySigningOut', 'NameableFilters', 'NameableOut', 'NamedOut', 'NotificationActor', 'NotificationAgent', 'NotificationOut', 'NotificationProject', 'NotificationRecordOut', 'ObservationEventOut', 'ObservationEventsOut', 'OccupantOut', 'OpenOrder', 'OptionFilters', 'OptionIn', 'OptionMovedOut', 'OptionMoveIn', 'OptionOut', 'OptionPatch', 'OptionReplacementOut', 'OptionSupersedeIn', 'OrderIn', 'OrgParams', 'OrgRolesIn', 'OrgRolesOut', 'OriginFileOut', 'OriginOut', 'OutputErrorOut', 'OutsideApiOut', 'OutsideRef', 'OverlapOut', 'OverviewOut', 'PageApiCallOut', 'PageBatchOut', 'PageDeliverySummary', 'PageEffectOut', 'PageEntityOut', 'PageExportOut', 'PageFiringOut', 'PageHoldingRecordOut', 'PageImportEntityOut', 'PageImportOut', 'PageImportPersonOut', 'PageInventoryOut', 'PageNotificationOut', 'PageOpenOrder', 'PagePreviewRowOut', 'PageProjectMemberOut', 'PageProjectOut', 'PageQuarantineOut', 'PageRecordExportOut', 'PageRegistrationOut', 'PageRegistryEntryOut', 'PageRegistryOut', 'PageRevisionOut', 'PageRunOut', 'PageServiceAccountOut', 'PageSetupBuildOut', 'PageSlurmAccountOut', 'PageSpreadsheetImportOut', 'PageStockLot', 'PageStockSummary', 'PageTeamMemberOut', 'PageTeamOut', 'PageTeamRef', 'PageUploadOut', 'PageUserOut', 'PageUsingRunOut', 'PageWebhookOut', 'PageWorkerOut', 'PageWorkerRegistrationOut', 'PageWorkflowRunOut', 'PageWorkItemOut', 'PageParams', 'ParamOut', 'ParkOut', 'PartOut', 'PartsIn', 'PeriodParams', 'PersonOut', 'PersonRef', 'PlaceOut', 'PlaceSearchIn', 'PlannedOut', 'PluginCandidateIn', 'PluginExportOut', 'PluginFindingOut', 'PluginPreflightOut', 'PluginTypePreflightOut', 'PolicyIn', 'PolicyOut', 'PreviewRowOut', 'PreviewRowParams', 'ProcedureFlowOut', 'ProcedureOut', 'ProcedureSlotOut', 'ProcedureStateOut', 'ProjectCan', 'ProjectChangeOut', 'ProjectChoiceIn', 'ProjectChoiceOut', 'ProjectCostSummaryOut', 'ProjectFilters', 'ProjectIn', 'ProjectMemberOut', 'ProjectOut', 'ProjectParams', 'ProjectPatch', 'ProjectRef', 'ProjectRoleOut', 'ProjectScopeOut', 'ProjectTriggerCan', 'ProjectTriggerOut', 'ProteinExportOut', 'PutAwayIn', 'QuarantineFilters', 'QuarantineOut', 'QuarantineReleaseOut', 'QueryIn', 'QueueOut', 'QuotaIn', 'QuotaOut', 'QuotaPatch', 'QuotaScopeOut', 'ReadGroupOut', 'ReadIn', 'Reason', 'ReassignOut', 'ReceiptIn', 'ReceiptLineIn', 'ReceiptLineOut', 'ReceiptOut', 'ReceiptPlacementIn', 'ReceiptScanIn', 'ReceiptScanOut', 'ReceiptsOut', 'ReconciliationLineOut', 'ReconciliationOut', 'RecordExportIn', 'RecordExportOut', 'RefineIn', 'RefOut', 'RegistrarOut', 'RegistrationIn', 'RegistrationOut', 'RegistrationStatusOut', 'RegistryCan', 'RegistryEntryFilters', 'RegistryEntryOut', 'RegistryFilters', 'RegistryIn', 'RegistryOut', 'RegistryPatch', 'RegistryRef', 'RelatedOut', 'ReleaseQuarantineIn', 'ReproduceIn', 'ReproductionOut', 'RequestOut', 'RequestSidesOut', 'RequestTypeOut', 'RequestTypeRef', 'RerunIn', 'ResolveIn', 'ResultReleaseOut', 'ResultTypeOut', 'ReviewChoiceIn', 'ReviewChoiceOut', 'ReviewChoicesOut', 'ReviewClearIn', 'ReviewedCountLine', 'ReviewedExtraIn', 'ReviewFlowOut', 'RevisionDetailOut', 'RevisionOut', 'RevisionStateOut', 'RevokeIn', 'RoleIn', 'RowOut', 'RowRoleOut', 'RuleOut', 'RunApiOut', 'RunApprovalOut', 'RunArtifactOut', 'RunAttemptOut', 'RunBatchIn', 'RunBatchOut', 'RunCan', 'RunCostOut', 'RunFileOut', 'RunFilters', 'RunImportedOut', 'RunIn', 'RunInclusionOut', 'RunInputOut', 'RunningOut', 'RunOut', 'RunRef', 'RunRefOut', 'RunScanWaitOut', 'RunStatus', 'SampleOut', 'SavedMappingIn', 'SavedMappingMatch', 'SavedMappingOut', 'SavedSearchCan', 'SavedSearchFilters', 'SavedSearchIn', 'SavedSearchOut', 'SavedSearchPatch', 'ScanCandidateBoxOut', 'ScanCandidateOut', 'ScanCandidateProjectOut', 'ScanIn', 'ScanMatchOut', 'ScanMode', 'ScanOut', 'ScanParams', 'ScanResolveIn', 'ScanResolveOut', 'ScansIn', 'ScanWaitFileOut', 'Scope', 'ScopeOut', 'ScopeSearch', 'SearchCsvParams', 'SearchEverythingOut', 'SearchEverythingParams', 'SearchGroupOut', 'SearchIn', 'SearchResultOut', 'SecretOut', 'SequenceViewerOut', 'ServiceAccountIn', 'ServiceAccountOut', 'ServiceAccountPatch', 'ServiceOut', 'ServicesFilters', 'SettingsIn', 'SettingsOut', 'SetupBuildOut', 'SetupEgressOut', 'SetupErrorOut', 'SetupFilters', 'SetupIn', 'SetupLogOut', 'SetupOut', 'SetupVolumeOut', 'ShapeOut', 'SheetColumnIn', 'SheetColumnOut', 'SheetEditCheckIn', 'SheetEditCheckOut', 'SheetEditCheckRowIn', 'SheetEditLocaleIn', 'SheetEditPlaceIn', 'SheetEditPlaceOut', 'SheetEditProblemOut', 'SheetEditRowOut', 'SheetEditSavedRowOut', 'SheetEditSaveIn', 'SheetEditSaveOut', 'SheetEditSaveRowIn', 'SheetLocaleIn', 'SheetLocaleOut', 'SheetOut', 'SheetProblemOut', 'SignatureAuthenticationOut', 'SignatureCan', 'SignatureCheckOut', 'SignatureListParams', 'SignatureOut', 'SignaturesOut', 'SignatureVerificationOut', 'SignCan', 'SignedChangeOut', 'SignedReportExportOut', 'SigningIn', 'SigningKeyOut', 'SigningKeysOut', 'SigningOut', 'SkippedOut', 'SlotOut', 'SlotSearchOut', 'SlurmAccountIn', 'SlurmAccountOut', 'SlurmClusterOut', 'SlurmTemplateOut', 'SlurmUsageOut', 'SoftwareOut', 'SortIn', 'SpanOut', 'SplitIn', 'SpreadsheetCommitIn', 'SpreadsheetImportChange', 'SpreadsheetImportIn', 'SpreadsheetImportOut', 'SpreadsheetPreviewOut', 'StartedOut', 'StarterApplyIn', 'StarterChoiceOut', 'StarterDefaultClearIn', 'StarterDefaultIn', 'StarterDefaultOut', 'StarterFlowOut', 'StarterOut', 'StarterRoleOut', 'StarterSetupIn', 'StarterSetupOut', 'StarterSlotOut', 'StarterStepOut', 'StateCan', 'StatedOut', 'StateIn', 'StateOut', 'StepBatchOut', 'StepCan', 'StepErrorOut', 'StepOut', 'StepRunOut', 'StockFilters', 'StockLot', 'StockSummary', 'StructureViewerOut', 'SubmitIn', 'SummaryOut', 'SupersededOut', 'SupersedeIn', 'TakeIn', 'TeamFilters', 'TeamIn', 'TeamMemberOut', 'TeamOut', 'TeamPatch', 'TeamRef', 'TrackOut', 'TrailFilter', 'TransferIn', 'TriggerFiredOut', 'TriggerOut', 'TriggerRefOut', 'TypeAmountOut', 'TypeCountOut', 'TypeFlowOut', 'TypeGridOut', 'TypeNotificationOut', 'TypeReviewOut', 'TypeStorageOut', 'UnitOption', 'UnusedImageBindingOut', 'UpdatesOut', 'UploadIn', 'UploadOut', 'UploadStatusOut', 'UsedByCountOut', 'UserFilters', 'UserOut', 'UserPatch', 'UsingRunOut', 'VersionOut', 'VolumeOut', 'WalkFileOut', 'WalkItemOut', 'WalkOut', 'WalkPageParams', 'WalkParams', 'WalkStepOut', 'WantedSignatureOut', 'WatchIn', 'WatchOut', 'WebhookCreated', 'WebhookIn', 'WebhookOut', 'WebhookPatch', 'WithdrawalIn', 'WorkbookRef', 'WorkerFilters', 'WorkerOut', 'WorkerPatch', 'WorkerRegistrationCreatedOut', 'WorkerRegistrationIn', 'WorkerRegistrationOut', 'WorkersOut', 'WorkFilters', 'WorkflowErrorOut', 'WorkflowInputOut', 'WorkflowOut', 'WorkflowRunCan', 'WorkflowRunFilters', 'WorkflowRunIn', 'WorkflowRunOut', 'WorkflowRunRef', 'WorkflowRunStepOut', 'WorkflowStepOut', 'WorkflowStepRefOut', 'WorkItemOut']
+#: An RFC 9457 problem: how every error is described (ADR 0027). `code` is stable, for programs, and says which members it carries (ADR 0290); `detail` is for people.
+Problem = Plain400Problem | Plain401Problem | Plain403Problem | Plain404Problem | Plain405Problem | Plain406Problem | Plain413Problem | Plain415Problem | ValidationFailedProblem | Plain429Problem | Plain500Problem | Plain503Problem | Plain428Problem | StaleProblem | Plain409Problem | RefusedProblem | Plain422Problem | ChooseProjectProblem | PurgedProblem | HoldReasonRequiredProblem | ClearReasonRequiredProblem | GuardRefusedProblem | SheetProblemsProblem | InputsOutsideProjectProblem | OutsideApiNotApprovedProblem | ConsentRequiredProblem | Plain410Problem | ScanAmbiguousProblem | MovesPlanChangedProblem | CountUnregisteredChoiceProblem | StarterPlanChangedProblem
+
+
+#: A 400 problem: one of these codes.
+Problem400 = Plain400Problem
+
+
+#: A 401 problem: one of these codes.
+Problem401 = Plain401Problem
+
+
+#: A 403 problem: one of these codes.
+Problem403 = Plain403Problem
+
+
+#: A 404 problem: one of these codes.
+Problem404 = Plain404Problem
+
+
+#: A 405 problem: one of these codes.
+Problem405 = Plain405Problem
+
+
+#: A 406 problem: one of these codes.
+Problem406 = Plain406Problem
+
+
+#: A 409 problem: one of these codes.
+Problem409 = Plain409Problem | RefusedProblem | ChooseProjectProblem | GuardRefusedProblem | InputsOutsideProjectProblem | OutsideApiNotApprovedProblem | ConsentRequiredProblem | ScanAmbiguousProblem | MovesPlanChangedProblem | CountUnregisteredChoiceProblem | StarterPlanChangedProblem
+
+
+#: A 410 problem: one of these codes.
+Problem410 = PurgedProblem | Plain410Problem
+
+
+#: A 412 problem: one of these codes.
+Problem412 = StaleProblem
+
+
+#: A 413 problem: one of these codes.
+Problem413 = Plain413Problem
+
+
+#: A 415 problem: one of these codes.
+Problem415 = Plain415Problem
+
+
+#: A 422 problem: one of these codes.
+Problem422 = ValidationFailedProblem | Plain422Problem | HoldReasonRequiredProblem | ClearReasonRequiredProblem | SheetProblemsProblem
+
+
+#: A 428 problem: one of these codes.
+Problem428 = Plain428Problem
+
+
+#: A 429 problem: one of these codes.
+Problem429 = Plain429Problem
+
+
+#: A 500 problem: one of these codes.
+Problem500 = Plain500Problem
+
+
+#: A 503 problem: one of these codes.
+Problem503 = Plain503Problem
+
+
+__all__ = ['AcquiredOut', 'ActionApiOut', 'ActionFilters', 'ActionOut', 'ActionSecretOut', 'AdditionalUnregisteredIn', 'AdjustIn', 'AgentOut', 'AgentReportedOut', 'AlignmentViewerOut', 'AliquotsOut', 'AmountIn', 'AmountMovedOut', 'AmountOut', 'ApiActionOut', 'ApiApprovalIn', 'ApiApprovalOut', 'ApiCallOut', 'ApiCredentialOut', 'ApiPriceOut', 'AppCheckIn', 'AppCheckOut', 'AppComponentOut', 'AppDraftIn', 'AppDraftOut', 'AppGuideOut', 'AppliedMappingOut', 'AppliedStarterOut', 'ApplyIn', 'AppPluginComponentOut', 'ApprovalCan', 'ApprovalOut', 'ApprovalRunOut', 'ApproveIn', 'AssignIn', 'AssignOut', 'AttemptImportOut', 'AttemptLogOut', 'AttemptOut', 'AttemptPackOut', 'AttemptScanWaitOut', 'AttemptSlurmOut', 'AttemptVolumeOut', 'AvailableMapping', 'AwaitingPutAwayOut', 'BatchCan', 'BatchFilters', 'BatchOut', 'BatchRefOut', 'BreachOut', 'BudgetIn', 'BudgetOut', 'BudgetPatch', 'BudgetScopeOut', 'BudgetStatusOut', 'BuildsOut', 'BundleOriginOut', 'CancelIn', 'CancelReceiptIn', 'CancelReconciliationIn', 'CarriedSignatureOut', 'CellReadingOut', 'CertificationIn', 'CertificationOut', 'CertificationState', 'ChangedOut', 'ChangeOut', 'CheckedOutFilters', 'CheckedOutOut', 'CheckedReceiptOut', 'CheckInIn', 'CheckInItemIn', 'CheckOutIn', 'CheckpointOut', 'ChooseProjectProblem', 'ClearReasonRequiredProblem', 'CollectionIn', 'CollectionSearch', 'ColumnReadingOut', 'CompleteReceiptIn', 'CompleteReconciliationIn', 'ComponentEntitiesIn', 'ComponentEntitiesOut', 'ComponentEntityOut', 'ComponentOut', 'ComponentPersonOut', 'CompoundExportOut', 'Condition', 'ConditionOut', 'ConsentOut', 'ConsentRequiredProblem', 'ConsentStatementOut', 'ContainerCan', 'ContainerOut', 'ContentUrlOut', 'ContributorParams', 'CostGroupOut', 'CostSummaryOut', 'CostTotalOut', 'CountScanEvidenceOut', 'CountsOut', 'CountUnregisteredChoiceProblem', 'CreatedOut', 'CreatesOut', 'CustodyOut', 'DashboardIn', 'DashboardOut', 'DecisionOut', 'DeclineIn', 'DeclineStepIn', 'DeliveryFilters', 'DeliveryOut', 'DeliverySummary', 'DifferenceOut', 'DisableIn', 'DraftEntityOut', 'DrawIn', 'DrawPurpose', 'EffectCountsOut', 'EffectFilters', 'EffectOut', 'EgressOut', 'EnableIn', 'EndOut', 'EntitiesOut', 'EntityAppOut', 'EntityCan', 'EntityFilters', 'EntityIn', 'EntityOut', 'EntityPatch', 'EntityProjectOut', 'EntityTypeOut', 'EntryCan', 'EntryOut', 'EntryPatch', 'EntryRecordIn', 'EntryRecordOut', 'EntryRefOut', 'EntrySupersededOut', 'EnvironmentImageOut', 'EnvironmentVolumesOut', 'ErrorOut', 'EstimateOut', 'EventFilters', 'EventOut', 'EventsOut', 'EventTypeOut', 'ExportCounts', 'ExportIn', 'ExportOut', 'ExportParams', 'ExportSearchIn', 'ExtraReasonIn', 'FacetParams', 'FieldOut', 'FieldTargetOut', 'FileCountOut', 'FileDetailOut', 'FileExportOut', 'FileFactsOut', 'FileFilters', 'FileFormatOut', 'FileOriginOut', 'FileOut', 'FilePageOut', 'FileRef', 'FileRowOut', 'FileScanOut', 'FileSignatureOut', 'FiredEntityOut', 'FiredRunOut', 'FiringErrorOut', 'FiringOut', 'FlowFieldOut', 'FlowTransitionOut', 'FormatFacetParams', 'FormatOut', 'FreezeIn', 'GivenOut', 'GivenSignatureOut', 'GraphEdgeOut', 'GraphEntityOut', 'GraphNodeOut', 'GraphOut', 'GraphParams', 'GraphRunOut', 'GuardOut', 'GuardRefusedProblem', 'HandOverIn', 'HeldCopyOut', 'HeldOut', 'HelmGroupMemberOut', 'HelmGroupOut', 'HelmIn', 'HelmLengthOut', 'HelmMonomerOut', 'HelmOut', 'HelmPolymerOut', 'HelmReadingOut', 'HoldingRecordOut', 'HoldOccurrenceOut', 'HoldOut', 'HoldReasonRequiredProblem', 'HoldReviewIn', 'HoldRuleOut', 'IdentityBasis', 'IkiIdConfirmationIn', 'ImageBindingOut', 'ImageBindingsOut', 'ImportCounts', 'ImportedApprovalOut', 'ImportedInclusionOut', 'ImportedInputOut', 'ImportEntityOut', 'ImportEntityParams', 'ImportFiles', 'ImportIn', 'ImportMemberParams', 'ImportOut', 'ImportOutside', 'ImportPersonOut', 'ImportPlan', 'ImportRunRef', 'ImportSigningKey', 'ImportSource', 'ImportStartedOut', 'ImportType', 'InboxFilters', 'InputOut', 'InputsOutsideProjectProblem', 'InstalledFormatOut', 'IntakeIn', 'IntakeOut', 'InventoryOut', 'JobState', 'KindOut', 'LabelOut', 'LabelsIn', 'LabelSizeOut', 'LabelSizesOut', 'LabelsOut', 'LabRoleGrantOut', 'LabRoleOut', 'LabRolesIn', 'LabRoleUseOut', 'LastDelivery', 'ListCan', 'ListOut', 'ListsParams', 'LocationOut', 'LogParams', 'LookupParams', 'MachinesOut', 'MadeOut', 'MakingOut', 'MakingSourceOut', 'MappingFilters', 'MarkAllIn', 'MarkAllOut', 'MeCan', 'MeDelegationOut', 'MeOut', 'MessageOut', 'MetricOut', 'MovedOut', 'MoveIn', 'MoveItemIn', 'MovementOut', 'MovementsOut', 'MovesIn', 'MovesOut', 'MovesPlanChangedProblem', 'MoveUnregisteredIn', 'MySigningOut', 'NameableFilters', 'NameableOut', 'NamedOut', 'NotificationActor', 'NotificationAgent', 'NotificationOut', 'NotificationProject', 'NotificationRecordOut', 'ObservationEventOut', 'ObservationEventsOut', 'OccupantOut', 'OpenOrder', 'OptionFilters', 'OptionIn', 'OptionMovedOut', 'OptionMoveIn', 'OptionOut', 'OptionPatch', 'OptionReplacementOut', 'OptionSupersedeIn', 'OrderIn', 'OrgParams', 'OrgRolesIn', 'OrgRolesOut', 'OriginFileOut', 'OriginOut', 'OutputErrorOut', 'OutsideApiNotApprovedProblem', 'OutsideApiOut', 'OutsideRef', 'OverlapOut', 'OverviewOut', 'PageActionOut', 'PageApiCallOut', 'PageAwaitingPutAwayOut', 'PageBatchOut', 'PageBudgetOut', 'PageBundleOriginOut', 'PageCheckedOutOut', 'PageComponentOut', 'PageDeliverySummary', 'PageEffectOut', 'PageEntityAppOut', 'PageEntityOut', 'PageEntityProjectOut', 'PageEntityTypeOut', 'PageEnvironmentVolumesOut', 'PageEventTypeOut', 'PageExportOut', 'PageFiringOut', 'PageFormatOut', 'PageHoldingRecordOut', 'PageImportEntityOut', 'PageImportOut', 'PageImportPersonOut', 'PageInstalledFormatOut', 'PageInventoryOut', 'PageLabRoleOut', 'PageListOut', 'PageMakingOut', 'PageNameableOut', 'PageNotificationOut', 'PageOpenOrder', 'PageOptionOut', 'PageOriginOut', 'PageOutsideApiOut', 'PagePlaceOut', 'PagePreviewRowOut', 'PageProjectChangeOut', 'PageProjectMemberOut', 'PageProjectOut', 'PageProjectRef', 'PageProjectRoleOut', 'PageProjectTriggerOut', 'PageQuarantineOut', 'PageQuotaOut', 'PageQuotaScopeOut', 'PageReconciliationOut', 'PageRecordExportOut', 'PageRegistrationLocationOut', 'PageRegistrationOut', 'PageRegistryEntryOut', 'PageRegistryOut', 'PageRegistryRoleOut', 'PageRevisionOut', 'PageRunArtifactOut', 'PageRunAttemptOut', 'PageRunOut', 'PageSavedMappingOut', 'PageSavedSearchOut', 'PageServiceAccountOut', 'PageServiceOut', 'PageSetupBuildOut', 'PageSlurmAccountOut', 'PageSlurmClusterOut', 'PageSpreadsheetImportOut', 'PageStarterOut', 'PageStockLot', 'PageStockSummary', 'PageTeamMemberOut', 'PageTeamOut', 'PageTeamRef', 'PageTriggerOut', 'PageUploadOut', 'PageUserOut', 'PageUsingRunOut', 'PageWebhookOut', 'PageWorkerOut', 'PageWorkerRegistrationOut', 'PageWorkflowOut', 'PageWorkflowRunOut', 'PageWorkItemOut', 'PageParams', 'ParamOut', 'ParkOut', 'PartOut', 'PartsIn', 'PeriodParams', 'PersonOut', 'PersonRef', 'PlaceableLineOut', 'PlaceFilters', 'PlaceOut', 'PlaceSearchIn', 'Plain400Problem', 'Plain401Problem', 'Plain403Problem', 'Plain404Problem', 'Plain405Problem', 'Plain406Problem', 'Plain409Problem', 'Plain410Problem', 'Plain413Problem', 'Plain415Problem', 'Plain422Problem', 'Plain428Problem', 'Plain429Problem', 'Plain500Problem', 'Plain503Problem', 'PlannedOut', 'PluginCandidateIn', 'PluginExportOut', 'PluginFindingOut', 'PluginPreflightOut', 'PluginTypePreflightOut', 'PolicyIn', 'PolicyOut', 'PreviewRowOut', 'PreviewRowParams', 'Problem', 'Problem400', 'Problem401', 'Problem403', 'Problem404', 'Problem405', 'Problem406', 'Problem409', 'Problem410', 'Problem412', 'Problem413', 'Problem415', 'Problem422', 'Problem428', 'Problem429', 'Problem500', 'Problem503', 'ProblemError', 'ProcedureFlowOut', 'ProcedureOut', 'ProcedureSlotOut', 'ProcedureStateOut', 'ProjectCan', 'ProjectChangeOut', 'ProjectChoiceIn', 'ProjectChoiceOut', 'ProjectCostSummaryOut', 'ProjectFilters', 'ProjectIn', 'ProjectMemberOut', 'ProjectOut', 'ProjectParams', 'ProjectPatch', 'ProjectRef', 'ProjectRoleOut', 'ProjectScopeOut', 'ProjectTriggerCan', 'ProjectTriggerOut', 'ProteinExportOut', 'PurgedProblem', 'PutAwayIn', 'QuarantineFilters', 'QuarantineOut', 'QuarantineReleaseOut', 'QueryIn', 'QueueOut', 'QuotaIn', 'QuotaOut', 'QuotaPatch', 'QuotaScopeOut', 'ReadGroupOut', 'ReadIn', 'Reason', 'ReassignOut', 'ReceiptBoxIn', 'ReceiptIn', 'ReceiptLineIn', 'ReceiptLineOut', 'ReceiptOut', 'ReceiptPlacementIn', 'ReceiptScanIn', 'ReceiptScanOut', 'ReceiptsOut', 'ReconciliationLineOut', 'ReconciliationOut', 'RecordExportIn', 'RecordExportOut', 'RefineIn', 'RefOut', 'RefusedProblem', 'RegistrationIn', 'RegistrationLocationOut', 'RegistrationOut', 'RegistrationStatusOut', 'RegistryCan', 'RegistryEntryFilters', 'RegistryEntryOut', 'RegistryFilters', 'RegistryIn', 'RegistryOut', 'RegistryPatch', 'RegistryRef', 'RegistryRoleFilters', 'RegistryRoleIn', 'RegistryRoleOut', 'RelatedOut', 'ReleaseQuarantineIn', 'ReplacedMappingIn', 'ReproduceIn', 'ReproductionOut', 'RequestOut', 'RequestSidesOut', 'RequestTypeOut', 'RequestTypeRef', 'RerunIn', 'ResolveIn', 'ResultReleaseOut', 'ResultTypeOut', 'ReviewChoiceIn', 'ReviewChoiceOut', 'ReviewChoicesOut', 'ReviewClearIn', 'ReviewedCountLine', 'ReviewFlowOut', 'RevisionDetailOut', 'RevisionOut', 'RevisionStateOut', 'RevokeIn', 'RoleIn', 'RowOut', 'RowRoleOut', 'RuleOut', 'RunApiOut', 'RunApprovalOut', 'RunArtifactOut', 'RunAttemptOut', 'RunBatchIn', 'RunBatchOut', 'RunCan', 'RunCostOut', 'RunFileOut', 'RunFilters', 'RunImportedOut', 'RunIn', 'RunInclusionOut', 'RunInputOut', 'RunningOut', 'RunOut', 'RunRef', 'RunRefOut', 'RunScanWaitOut', 'RunStatus', 'SampleOut', 'SavedMappingIn', 'SavedMappingMatch', 'SavedMappingOut', 'SavedSearchCan', 'SavedSearchFilters', 'SavedSearchIn', 'SavedSearchOut', 'SavedSearchPatch', 'ScanAmbiguousProblem', 'ScanCandidateBoxOut', 'ScanCandidateOut', 'ScanCandidateProjectOut', 'ScanIn', 'ScanMatchOut', 'ScanMode', 'ScanOut', 'ScanParams', 'ScanResolveIn', 'ScanResolveOut', 'ScansIn', 'ScanWaitFileOut', 'Scope', 'ScopeOut', 'ScopeSearch', 'SearchCsvParams', 'SearchEverythingOut', 'SearchEverythingParams', 'SearchGroupOut', 'SearchIn', 'SearchResultOut', 'SecretOut', 'SequenceViewerOut', 'ServiceAccountIn', 'ServiceAccountOut', 'ServiceAccountPatch', 'ServiceOut', 'ServicesFilters', 'SettingsIn', 'SettingsOut', 'SetupBuildOut', 'SetupEgressOut', 'SetupErrorOut', 'SetupFilters', 'SetupIn', 'SetupLogOut', 'SetupOut', 'SetupVolumeOut', 'ShapeOut', 'SheetColumnIn', 'SheetColumnOut', 'SheetEditCheckIn', 'SheetEditCheckOut', 'SheetEditCheckRowIn', 'SheetEditLocaleIn', 'SheetEditPlaceIn', 'SheetEditPlaceOut', 'SheetEditProblemOut', 'SheetEditRowOut', 'SheetEditSavedRowOut', 'SheetEditSaveIn', 'SheetEditSaveOut', 'SheetEditSaveRowIn', 'SheetLocaleIn', 'SheetLocaleOut', 'SheetOut', 'SheetProblemOut', 'SheetProblemsProblem', 'SignatureAuthenticationOut', 'SignatureCan', 'SignatureCheckOut', 'SignatureListParams', 'SignatureOut', 'SignaturesOut', 'SignatureVerificationOut', 'SignCan', 'SignedChangeOut', 'SignedReportExportOut', 'SigningIn', 'SigningKeyOut', 'SigningKeysOut', 'SigningOut', 'SkippedOut', 'SlotOut', 'SlotSearchOut', 'SlurmAccountIn', 'SlurmAccountOut', 'SlurmClusterOut', 'SlurmTemplateOut', 'SlurmUsageOut', 'SoftwareOut', 'SortIn', 'SpanOut', 'SplitIn', 'SpreadsheetCommitIn', 'SpreadsheetImportChange', 'SpreadsheetImportIn', 'SpreadsheetImportOut', 'SpreadsheetPreviewOut', 'StaleLine', 'StaleOption', 'StalePlace', 'StaleProblem', 'StaleRecord', 'StaleRow', 'StartedOut', 'StarterApplyIn', 'StarterChoiceOut', 'StarterDefaultClearIn', 'StarterDefaultIn', 'StarterDefaultOut', 'StarterFilters', 'StarterFlowOut', 'StarterOut', 'StarterPlanChangedProblem', 'StarterRoleOut', 'StarterSetupIn', 'StarterSetupOut', 'StarterSlotOut', 'StarterStepOut', 'StateCan', 'StatedOut', 'StateIn', 'StateOut', 'StepBatchOut', 'StepCan', 'StepErrorOut', 'StepOut', 'StepRunOut', 'StockFilters', 'StockLot', 'StockSummary', 'StructureViewerOut', 'SubmitIn', 'SummaryOut', 'SupersedeAsOut', 'SupersededOut', 'SupersedeIn', 'TakeIn', 'TeamFilters', 'TeamIn', 'TeamMemberOut', 'TeamOut', 'TeamPatch', 'TeamRef', 'TrackOut', 'TrailFilter', 'TransferIn', 'TriggerFiredOut', 'TriggerOut', 'TriggerRefOut', 'TypeAmountOut', 'TypeCountOut', 'TypeFlowOut', 'TypeGridOut', 'TypeNotificationOut', 'TypeReviewOut', 'TypeStorageOut', 'UnitOption', 'UnlockIn', 'UnusedImageBindingOut', 'UpdatesOut', 'UploadIn', 'UploadOut', 'UploadStatusOut', 'UsedByCountOut', 'UserFilters', 'UserOut', 'UserPatch', 'UsingRunOut', 'ValidationFailedProblem', 'VersionOut', 'VolumeOut', 'WalkFileOut', 'WalkItemOut', 'WalkOut', 'WalkPageParams', 'WalkParams', 'WalkStepOut', 'WantedSignatureOut', 'WatchIn', 'WatchOut', 'WebhookCreated', 'WebhookIn', 'WebhookOut', 'WebhookPatch', 'WhileOut', 'WithdrawalIn', 'WorkbookRef', 'WorkerFilters', 'WorkerOut', 'WorkerPatch', 'WorkerRegistrationCreatedOut', 'WorkerRegistrationIn', 'WorkerRegistrationOut', 'WorkersOut', 'WorkFilters', 'WorkflowErrorOut', 'WorkflowInputOut', 'WorkflowOut', 'WorkflowRunCan', 'WorkflowRunFilters', 'WorkflowRunIn', 'WorkflowRunOut', 'WorkflowRunRef', 'WorkflowRunStepOut', 'WorkflowStepOut', 'WorkflowStepRefOut', 'WorkItemOut']

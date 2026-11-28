@@ -1,9 +1,9 @@
 """A complex's formula, masses and chain count, from its parts: `compute_composition`.
 
-It reads the run input from $IKI_INPUT and writes its results to $IKI_OUTPUT, as every
-action's command does. A run that can't do what it was asked says why in an `::error`
-line and exits 1; a run of several complexes that can compute some says why it can't
-compute the others in an error about each, which fails that one's run alone (ADR 0055).
+It reads the run and writes its results with Iki's action helper, iki_action.py. A run
+that can't do what it was asked says why in an `::error` line and exits 1; a run of
+several complexes that can compute some says why it can't compute the others in an error
+about each, which fails that one's run alone (ADR 0055).
 
 A complex is its parts, each with its copies (iki/core.Complex, ADR 0161), so its
 formula is theirs, each times its copies:
@@ -15,29 +15,30 @@ formula is theirs, each times its copies:
   either. B (aspartate or asparagine), Z (glutamate or glutamine) and X have no one
   formula, so a protein with one is named and nothing is computed;
 - a DNA sequence's (iki/dna.DNASequence) from its bases, as Biopython's
-  molecular_weight weighs DNA: each base its deoxynucleoside 5′-monophosphate's (dAMP
+  molecular_weight counts DNA's atoms: each base its deoxynucleoside 5′-monophosphate's (dAMP
   C10H14N5O6P, dCMP C9H14N3O7P, dGMP C10H14N5O7P, dTMP C10H15N2O8P) less a water for each
   phosphodiester bond, so a linear strand has a 5′ phosphate and a 3′ hydroxyl, and a
   circular one neither; a double-stranded one is both its strands. A strand made with a
   5′ hydroxyl, as a synthetic oligonucleotide or a PCR product of unphosphorylated
-  primers is, has HPO3 (79.97 u) less, which the run says. An ambiguous base (N, R and
+  primers is, has HPO3 (79.98 u) less, which the run says. An ambiguous base (N, R and
   the like) has no one formula;
-- any other part's from its entry's `molecular_formula`: a small molecule's, an
-  oligonucleotide's or a duplex's, or another complex's, which this action computed when
-  it was registered, with any isotope it gives as RDKit writes it ([13C], D for 2H). A
-  charged formula is refused: a complex's parts are neutral here.
+- any other part's from its entry's formula, the field its type's `formula` role names
+  (ADR 0284): a small molecule's, an oligonucleotide's or a duplex's, or another
+  complex's, which this action computed when it was registered, with any isotope it
+  gives as RDKit writes it ([13C], D for 2H). A charged formula is refused: a complex's
+  parts are neutral here.
 
-Its average mass is its formula's, with the standard atomic weights Biopython has
-(Bio.Data.IUPACData.atom_weights), as the protein plugin's molecular weights are, and a
+Its average mass is its formula's, with CIAAW's standard atomic weights, the table every
+Iki plugin weighs by (weights.py), as the protein plugin's molecular weights are, and a
 labelled atom's isotope's mass; and its monoisotopic mass from each element's most
 abundant isotope, or a labelled atom's own (AME2020: Wang et al., Chin Phys C 45:030003,
 2021). They're its parts as they are, each cysteine's thiol free: each disulfide makes a
 cystine of two cysteines and takes two hydrogens off, which the run says for its bonds.
 So amivantamab's chains (KEGG DRUG D11894), C6472H10046N1730O2023S46, with its 16
-disulfides are C6472H10014N1730O2023S46, as KEGG gives them, 145,900.13 u average and
-145,810.1054 u monoisotopic (KEGG's 145,900.22 and 145,810.1055). They're its chains'
-residues alone: amivantamab's major glycoform is 148,209 Da (FDA's chemistry review of
-Rybrevant, BLA 761210), its glycans' 2,309 u more.
+disulfides are C6472H10014N1730O2023S46, as KEGG gives them, 145,902.15 u average and
+145,810.1054 u monoisotopic (KEGG's 145,900.22, by older atomic weights, and
+145,810.1055). They're its chains' residues alone: amivantamab's major glycoform is
+148,209 Da (FDA's chemistry review of Rybrevant, BLA 761210), its glycans' 2,307 u more.
 
 A part that's a complex has disulfides of its own, on it: a Fab's, in a complex of the
 Fab and its antigen. They're counted, each times its copies, with its own parts' (which
@@ -61,42 +62,13 @@ everything about its complex, the longest shortened to fit, all of it in the run
 
 from __future__ import annotations
 
-import json
-import os
 import re
-import sys
 from collections import Counter
-from pathlib import Path
 from typing import Any
 
-#: Each residue's formula in a chain (the amino acid less a water), as C, H, N, O, S, Se.
-RESIDUES: dict[str, dict[str, int]] = {
-    "A": {"C": 3, "H": 5, "N": 1, "O": 1},
-    "R": {"C": 6, "H": 12, "N": 4, "O": 1},
-    "N": {"C": 4, "H": 6, "N": 2, "O": 2},
-    "D": {"C": 4, "H": 5, "N": 1, "O": 3},
-    "C": {"C": 3, "H": 5, "N": 1, "O": 1, "S": 1},
-    "E": {"C": 5, "H": 7, "N": 1, "O": 3},
-    "Q": {"C": 5, "H": 8, "N": 2, "O": 2},
-    "G": {"C": 2, "H": 3, "N": 1, "O": 1},
-    "H": {"C": 6, "H": 7, "N": 3, "O": 1},
-    "I": {"C": 6, "H": 11, "N": 1, "O": 1},
-    "L": {"C": 6, "H": 11, "N": 1, "O": 1},
-    # Leucine or isoleucine (NCBI's J), which have one formula.
-    "J": {"C": 6, "H": 11, "N": 1, "O": 1},
-    "K": {"C": 6, "H": 12, "N": 2, "O": 1},
-    "M": {"C": 5, "H": 9, "N": 1, "O": 1, "S": 1},
-    "F": {"C": 9, "H": 9, "N": 1, "O": 1},
-    "P": {"C": 5, "H": 7, "N": 1, "O": 1},
-    "S": {"C": 3, "H": 5, "N": 1, "O": 2},
-    "T": {"C": 4, "H": 7, "N": 1, "O": 2},
-    "W": {"C": 11, "H": 10, "N": 2, "O": 1},
-    "Y": {"C": 9, "H": 9, "N": 1, "O": 2},
-    "V": {"C": 5, "H": 9, "N": 1, "O": 1},
-    "U": {"C": 3, "H": 5, "N": 1, "O": 1, "Se": 1},
-    "O": {"C": 12, "H": 19, "N": 3, "O": 2},
-}
-WATER = {"H": 2, "O": 1}
+import iki_action as iki
+from weights import AVERAGE, RESIDUES, WATER
+
 #: Each deoxynucleoside 5′-monophosphate's formula (the free acid), as Biopython weighs a
 #: DNA strand's bases (Bio.Data.IUPACData.unambiguous_dna_weights).
 DEOXYNUCLEOTIDES: dict[str, dict[str, int]] = {
@@ -109,13 +81,6 @@ COMPLEMENT = str.maketrans("ACGT", "TGCA")
 #: Pace's molar absorbances at 280 nm in water, L/(mol.cm): a tryptophan's, a tyrosine's,
 #: and a cystine's (two cysteines' disulfide).
 TRYPTOPHAN, TYROSINE, CYSTINE = 5500, 1490, 125
-#: Standard atomic weights, as Biopython has them (Bio.Data.IUPACData.atom_weights).
-AVERAGE = {
-    "C": 12.0107, "H": 1.00794, "N": 14.0067, "O": 15.9994, "S": 32.065, "P": 30.973761,
-    "Se": 78.96, "F": 18.9984032, "Cl": 35.453, "Br": 79.904, "I": 126.90447,
-    "Na": 22.98977, "K": 39.0983, "Si": 28.0855, "B": 10.811, "Fe": 55.845, "Zn": 65.39,
-    "Cu": 63.546, "Mg": 24.305, "Ca": 40.078, "Mn": 54.938049, "Co": 58.9332,
-}  # fmt: skip
 #: Each element's most abundant isotope's mass (AME2020).
 MONOISOTOPIC = {
     "C": 12.0, "H": 1.00782503223, "N": 14.00307400443, "O": 15.99491461957,
@@ -142,9 +107,6 @@ ISOTOPES: dict[tuple[str, int], float] = {
 }  # fmt: skip
 #: How RDKit writes hydrogen's isotopes.
 HYDROGENS = {"D": 2, "T": 3}
-#: A part that's one chain, for its chain count: a protein's, a nucleic acid's, an
-#: oligonucleotide's.
-ONE_CHAIN = ("sequence", "bases", "helm")
 #: A formula's atoms and counts, in Hill order or any: an element (C), or one of its
 #: isotopes ([13C], or D and T for hydrogen's). A charge isn't one.
 ATOM = re.compile(r"(?:\[([1-9][0-9]*)([A-Z][a-z]?)\]|([A-Z][a-z]?))([0-9]*)")
@@ -156,8 +118,7 @@ MAX_MESSAGES = 100
 CUT = " The rest is in the run's log."
 
 
-class RefusedError(Exception):
-    """What a run can't do, and why."""
+RefusedError = iki.Refused
 
 
 def _label(entity: dict[str, Any]) -> str:
@@ -220,7 +181,7 @@ def parse(formula: str) -> Counter[str]:
             atom = f"{int(number)}{labelled}"
         elif element in HYDROGENS:
             atom = f"{HYDROGENS[element]}H"
-        elif element in AVERAGE:
+        elif element in MONOISOTOPIC:
             atom = element
         else:
             raise KeyError(element)
@@ -269,19 +230,15 @@ def mass(formula: Counter[str], table: dict[str, float]) -> float:
 # --- Parts ------------------------------------------------------------------------------------
 
 
-def is_a(record: dict[str, Any], type_name: str) -> bool:
-    """Whether a run input's record is of a type or of a lab's subtype of it."""
-    return type_name in record["types"]
-
-
 def _part(part: dict[str, Any]) -> tuple[Counter[str], int, int | None, list[str]]:
     """A part's formula, how many chains it is, its molar absorbance at 280 nm with each
     cysteine's thiol free, or None if Pace's values don't give it, and what to say of how
     it was weighed. Raises :class:`RefusedError`."""
     values = part["values"]
     notes: list[str] = []
-    if is_a(part, "iki/protein.Protein"):
-        sequence = str(values["sequence"]).removesuffix("*").upper()
+    residues = _residues(part)
+    if residues is not None and residues[0] == "protein":
+        sequence = str(residues[1]).removesuffix("*").upper()
         try:
             formula = protein_formula(sequence)
         except KeyError as residue:
@@ -296,7 +253,7 @@ def _part(part: dict[str, Any]) -> tuple[Counter[str], int, int | None, list[str
             )
         absorbance = TRYPTOPHAN * sequence.count("W") + TYROSINE * sequence.count("Y")
         return formula, 1, absorbance, notes
-    given = values.get("molecular_formula")
+    given = _formula(part)
     if _by_bases(part):
         return (*_dna(part), None, notes)
     if not given:
@@ -317,22 +274,39 @@ def _part(part: dict[str, Any]) -> tuple[Counter[str], int, int | None, list[str
         ) from None
     if values.get("chain_count") is not None:
         chains = int(values["chain_count"])
-    elif is_a(part, "iki/oligo.Duplex") or values.get("strandedness") == "double":
+    elif iki.is_a(part, "iki/oligo.Duplex") or values.get("strandedness") == "double":
         chains = 2
     else:
-        chains = int(any(values.get(k) for k in ONE_CHAIN))
+        # A part with residues is a chain of them: a protein's, a nucleic acid's, an
+        # oligonucleotide's.
+        chains = int(residues is not None and bool(residues[1]))
     # Another complex's own, which this action computed; none for anything else.
     own = values.get("extinction_coefficient_reduced") if "components" in values else None
     return formula, chains, int(own) if own is not None else None, notes
 
 
+def _residues(part: dict[str, Any]) -> tuple[str, object] | None:
+    """A part's residues, by the field its type names for them: their alphabet, and them;
+    None for a part that has none."""
+    found = (part.get("roles") or {}).get("residues")
+    return (found["alphabet"], part["values"].get(found["field"])) if found else None
+
+
+def _formula(part: dict[str, Any]) -> object:
+    """A part's molecular formula, by the field its type names for it, or None."""
+    field = (part.get("roles") or {}).get("formula")
+    return part["values"].get(field) if field else None
+
+
 def _by_bases(part: dict[str, Any]) -> bool:
     """Whether a part is weighed by its bases: a DNA sequence, which has no formula."""
-    values = part["values"]
+    residues = _residues(part)
     return (
-        not values.get("molecular_formula")
-        and isinstance(values.get("bases"), str)
-        and "strandedness" in values
+        not _formula(part)
+        and residues is not None
+        and residues[0] == "dna"
+        and isinstance(residues[1], str)
+        and "strandedness" in part["values"]
     )
 
 
@@ -340,7 +314,9 @@ def _dna(part: dict[str, Any]) -> tuple[Counter[str], int]:
     """A DNA sequence's formula from its bases, and its strands. Raises
     :class:`RefusedError`."""
     values = part["values"]
-    bases = str(values["bases"]).upper()
+    residues = _residues(part)
+    assert residues is not None  # noqa: S101 - only for a part weighed by its bases
+    bases = str(residues[1]).upper()
     circular = values.get("topology") == "circular"
     strands = [bases]
     if values.get("strandedness") == "double":
@@ -495,7 +471,7 @@ def composition(complex_: dict[str, Any]) -> dict[str, Any]:
         said.append(
             "Its linear DNA's strands are weighed with a 5′ phosphate and a 3′ hydroxyl, as "
             "Biopython weighs DNA: a strand made with a 5′ hydroxyl, as a synthetic or PCR-made "
-            "one is, is HPO3 (79.97 u) lighter."
+            "one is, is HPO3 (79.98 u) lighter."
         )
     return {
         "update": {"entity": complex_["id"], "values": values},
@@ -547,16 +523,5 @@ def compute(run: dict[str, Any]) -> dict[str, Any]:
     return {"updates": {"complex": updates}, "messages": messages[:MAX_MESSAGES]}
 
 
-def main() -> None:
-    run = json.loads(Path(os.environ["IKI_INPUT"]).read_text(encoding="utf-8"))
-    try:
-        result = compute(run)
-    except RefusedError as why:
-        print(f"::error {why}", flush=True)
-        sys.exit(1)
-    output = {"apiVersion": "iki/v1", "kind": "RunOutput", **result}
-    Path(os.environ["IKI_OUTPUT"]).write_text(json.dumps(output), encoding="utf-8")
-
-
 if __name__ == "__main__":
-    main()
+    iki.main(compute)

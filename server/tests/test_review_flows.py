@@ -96,10 +96,11 @@ def test_a_follower_is_drawn_as_the_record_it_follows(world: World) -> None:
 
 def test_a_type_without_review_has_none(world: World) -> None:
     from iki_server.entities import registry
+    from iki_server.reviews import pins
 
     plain = next(
         name
         for name, t in registry.types().items()
-        if t.review is None and registry.effective(name).review is None and not t.abstract
+        if pins.review_of(name) is None and not t.abstract and name != "iki/core.Entity"
     )
     assert drawn(world, plain)["review"] is None

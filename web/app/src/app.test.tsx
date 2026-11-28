@@ -120,7 +120,8 @@ function planned(overrides: Partial<Schemas["ImportOut"]> = {}): Schemas["Import
       },
       types: [{ type: "iki/protein.Protein", plugin: "iki/protein", schema_version: 2, here: 2 }],
       files: { files: 0, here: 0, carried: 0, registered: 0 },
-      outside: { count: 0, here: 0, items: [] },
+      outside: { count: 0, here: 0, first: [] },
+      signing_keys: [],
       problems: ["1 entity is in conflict: see each one’s reason."],
       applicable: false,
     },
@@ -707,7 +708,7 @@ describe("members", () => {
 
   it("shows lab roles beside roles, and what each is for", async () => {
     signedIn();
-    answer("GET /api/v1/lab-roles", [QA, REVIEWER]);
+    answer("GET /api/v1/lab-roles", page([QA, REVIEWER]));
     onProjectPage({
       my_role: "viewer",
       can: { ...project().can, manage: false, manage_members: false },
@@ -733,7 +734,7 @@ describe("members", () => {
 
   it("gives a member lab roles", async () => {
     signedIn();
-    answer("GET /api/v1/lab-roles", [QA, REVIEWER]);
+    answer("GET /api/v1/lab-roles", page([QA, REVIEWER]));
     onProjectPage();
     const ada = { ...people[1], lab_roles: [granted(REVIEWER)] };
     answer(`GET ${MEMBERS}`, page([people[0], ada, people[2]]));
@@ -757,7 +758,7 @@ describe("members", () => {
 
   it("shows why lab roles weren't given, in the dialog", async () => {
     signedIn();
-    answer("GET /api/v1/lab-roles", [QA]);
+    answer("GET /api/v1/lab-roles", page([QA]));
     onProjectPage();
     answer(`GET ${MEMBERS}`, page(people));
     answer(`GET /api/v1/projects/${PROJECT.id}/grantable-teams`, page([]));
@@ -1115,6 +1116,40 @@ describe("an import", () => {
         calls("GET", `/api/v1/imports/${made.id}/${kind}`).at(-1)?.query.get("planned_at"),
       ).toBe(made.planned_at);
     }
+  });
+
+  it("shows each signing key it brings before it's trusted, and whose it is", async () => {
+    const plan = planned().plan;
+    if (!plan) throw new Error("planned() has a plan");
+    onImport(
+      planned({
+        plan: {
+          ...plan,
+          signing_keys: [
+            { key: "ed25519:staging-own", deployment: "staging", source: true },
+            { key: "ed25519:partner-lab", deployment: "partner-lab", source: false },
+          ],
+        },
+      }),
+    );
+    await renderApp(PATH);
+    const keys = await screen.findByRole("heading", { name: "Signing keys it brings" });
+    const section = keys.closest("section");
+    if (!section) throw new Error("the keys are a section");
+    expect(within(section).getByText(/doesn’t trust yet/)).toBeVisible();
+    expect(within(section).getByText("ed25519:staging-own").closest("li")).toHaveTextContent(
+      "ed25519:staging-own: staging’s own",
+    );
+    expect(within(section).getByText("ed25519:partner-lab").closest("li")).toHaveTextContent(
+      "ed25519:partner-lab: partner-lab’s, vouched for by staging",
+    );
+  });
+
+  it("brings no keys section when it brings no new keys", async () => {
+    onImport();
+    await renderApp(PATH);
+    await screen.findByRole("heading", { name: "Entities" });
+    expect(screen.queryByRole("heading", { name: "Signing keys it brings" })).toBeNull();
   });
 
   it("shows only the entities of one kind when asked", async () => {
@@ -1586,14 +1621,14 @@ describe("webhooks", () => {
   function onWebhooks(hooks = [HOOK]) {
     onProjectPage();
     answer(`GET ${HOOKS}`, page(hooks));
-    answer("GET /api/v1/webhook-events", WEBHOOK_EVENTS);
+    answer("GET /api/v1/webhook-events", page(WEBHOOK_EVENTS));
     answer("GET /api/v1/webhook-policy", { project_webhooks: true });
   }
 
   function onWebhook(found = HOOK, deliveries = [delivery()]) {
     onProjectPage();
     answer(`GET /api/v1/webhooks/${found.id}`, found);
-    answer("GET /api/v1/webhook-events", WEBHOOK_EVENTS);
+    answer("GET /api/v1/webhook-events", page(WEBHOOK_EVENTS));
     answer(`GET /api/v1/webhooks/${found.id}/deliveries`, page(deliveries));
   }
 
@@ -1831,7 +1866,7 @@ describe("webhooks", () => {
   it("let Org Admins see where project webhooks send, and turn them off", async () => {
     signedIn(ORG_ADMIN);
     answer("GET /api/v1/webhooks", page([webhook({ scope: "org", project: null })]));
-    answer("GET /api/v1/webhook-events", WEBHOOK_EVENTS);
+    answer("GET /api/v1/webhook-events", page(WEBHOOK_EVENTS));
     answer("GET /api/v1/webhook-policy", { project_webhooks: true });
     const listed = {
       id: HOOK.id,
@@ -1878,7 +1913,7 @@ describe("webhooks", () => {
   it("let Org Admins choose who may add project webhooks", async () => {
     signedIn(ORG_ADMIN);
     answer("GET /api/v1/webhooks", page([]));
-    answer("GET /api/v1/webhook-events", WEBHOOK_EVENTS);
+    answer("GET /api/v1/webhook-events", page(WEBHOOK_EVENTS));
     answer("GET /api/v1/webhook-policy", { project_webhooks: true });
     answer("GET /api/v1/project-webhooks", page([]));
     answer("PATCH /api/v1/webhook-policy", { project_webhooks: false });

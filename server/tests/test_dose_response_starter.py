@@ -19,7 +19,7 @@ from uuid import UUID, uuid4
 from wsgiref.simple_server import make_server
 
 import pytest
-from api_client import Api
+from api_client import Api, seen
 from django.conf import settings
 from django.core.wsgi import get_wsgi_application
 from django.db import transaction
@@ -28,6 +28,7 @@ from django.utils import timezone
 from examples.dose_response import public_plate, tutorial
 from examples.dose_response.__main__ import SdkApi
 from first_party_dependencies import PLUGINS, build_order
+from iki_test_plugins import run_output
 from org_world import World, build_world
 from test_files import run_tasks
 from test_oauth import signed_in_token
@@ -125,7 +126,7 @@ def configure_empty_project() -> None:
     api = Api(world.browser("admin"))
     listed = api.get("/starters", project=str(project.pk))
     assert listed.status_code == 200, listed.content
-    [starter] = [s for s in listed.json() if s["id"] == STARTER]
+    [starter] = [s for s in listed.json()["items"] if s["id"] == STARTER]
     assert starter["version"] == "1.0.0"
     roles = {
         LAB + "analyst": [project.memberships.get(user=world.users["editor"]).pk],
@@ -384,9 +385,9 @@ def _run_example(world: World, flow: str, directory: Path, adapter: SdkApi) -> N
     assert {line["entity"] for line in reviewed["lines"] if line["outcome"] == "matched"} == set(
         tube_ids
     )
-    revision = reviewed["plan_revision"]
+    revision = reviewed["revision"]
     repeated = api.post(
-        path + "/complete", {"plan_revision": revision, "keep_in_custody": [line_id, line_id]}
+        path + "/complete", {"keep_in_custody": [line_id, line_id]}, headers=seen(revision)
     )
     assert repeated.status_code == 422, repeated.content
     assert api.get(path).json() == reviewed
@@ -399,7 +400,7 @@ def _run_example(world: World, flow: str, directory: Path, adapter: SdkApi) -> N
 
     waiting = api.get("/storage/awaiting-put-away")
     assert waiting.status_code == 200, waiting.content
-    held = {item["id"]: item for item in waiting.json()}
+    held = {item["id"]: item for item in waiting.json()["items"]}
     assert all(
         held[t]["custodian"]["id"] == str(admin.pk) and held[t]["custody_since"] for t in tube_ids
     )
@@ -647,5 +648,6 @@ def _worker(
         reader["path"] = str(csv)
         output = assays.reader_output(doc, commit=name == "commit_reader")
     with transaction.atomic():
-        results.commit(ActionRun.objects.select_for_update().get(pk=run.pk), output)
+        locked = ActionRun.objects.select_for_update().get(pk=run.pk)
+        results.commit(locked, run_output(output))
     return doc

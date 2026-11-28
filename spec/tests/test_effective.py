@@ -8,6 +8,7 @@ from pathlib import Path
 
 from iki_spec import naming
 from iki_spec.effective import (
+    GROUPED,
     POLICIES,
     POLICY_TEXT,
     Effective,
@@ -28,6 +29,7 @@ apiVersion: iki/v1
 kind: Plugin
 name: acme/lab
 version: 1.0.0
+iki: ">=0.1"
 roles:
   analyst: { label: Analyst }
   qa: { label: QA }
@@ -57,17 +59,18 @@ rules:
   expiry_after_made_on:
     check: record.expiry == null || record.made_on == null || record.expiry > record.made_on
     message: A lot expires after it's made.
-draw_purposes:
-  qa_sampling: { by: [analyst, qa] }
-draw_guards:
-  unexpired:
-    check: record.expiry == null || record.expiry >= today
-    message: The lot has expired.
+draws:
+  purposes:
+    qa_sampling: { drawn_by: [analyst, qa] }
+  guards:
+    unexpired:
+      check: record.expiry == null || record.expiry >= today
+      message: The lot has expired.
 notifications:
   expiring:
     label: A lot is expiring
     when: { field: expiry }
-    tell: { creator: true }
+    notify: { creator: true }
 """
 
 PROTEIN_LOT = """\
@@ -101,8 +104,9 @@ refines:
   material: { required: true }
   grade: { values: [gmp], default: gmp }
   purity: { min: 95 }
-draw_purposes:
-  qa_sampling: { by: [qa] }
+draws:
+  purposes:
+    qa_sampling: { drawn_by: [qa] }
 """
 
 PROTEIN = """\
@@ -145,21 +149,31 @@ def types_of(result: Result) -> dict[str, EntityType]:
 
 
 def codes(result: Result) -> list[str]:
-    return [p.code for p in result.problems]
+    # The lab's lots draw by purpose, a provisional key it's warned of (ADR 0293).
+    return [p.code for p in result.problems if p.code != "provisional-key"]
 
 
 def test_every_key_of_a_type_has_one_policy_the_schema_says() -> None:
     """ADR 0282: the policy table is the contract of `extends`, published in the schema's
     description of each key, so a new key can't be added without one."""
     properties = load("entity-type")["properties"]
-    blocks = {k for k in properties if k not in ("apiVersion", "kind")}
-    assert blocks == set(POLICIES)
-    for key in blocks:
+    # A grouped block's parts are each inherited on their own (ADR 0294).
+    described = {
+        f"{k}.{part}" if k in GROUPED else k: p
+        for k, v in properties.items()
+        if k not in ("apiVersion", "kind")
+        for part, p in (v["properties"].items() if k in GROUPED else [(None, v)])
+    }
+    assert set(described) == set(POLICIES)
+    # Every kind of manifest takes the same `annotations` (ADR 0293), so the schema can't
+    # say its policy: a type's are its own.
+    assert POLICIES["annotations"] is Policy.OWN
+    for key in set(described) - {"annotations"}:
         policy = POLICIES[key]
-        found = re.search(r"Inheritance: `([a-z]+)`\. ", properties[key]["description"])
+        found = re.search(r"Inheritance: `([a-z]+)`\. ", described[key]["description"])
         assert found is not None, key
         assert found.group(1) == policy.value, key
-        assert POLICY_TEXT[policy] in properties[key]["description"], key
+        assert POLICY_TEXT[policy] in described[key]["description"], key
     assert set(POLICY_TEXT) == set(Policy)
 
 
@@ -211,14 +225,15 @@ def test_a_lab_subtype_has_every_block_by_its_policy(tmp_path: Path) -> None:
     assert gmp.storage is not None and gmp.sources["storage"] == "acme/lab.Lot"
     # Accumulate: rules, notifications and draw guards, each named once; a sample's subtype
     # is a sample.
-    assert list(gmp.rules) == ["expiry_after_made_on", "concentrated"]
+    # A unique field is a one-field rule (ADR 0082, as amended).
+    assert list(gmp.rules) == ["expiry_after_made_on", "code", "concentrated"]
     assert gmp.sources["rules.concentrated"] == "acme/lab.ProteinLot"
     assert list(gmp.notifications) == ["expiring"]
-    assert list(gmp.draw_guards) == ["unexpired"]
+    assert list(gmp.draws.guards) == ["unexpired"]
     assert gmp.sample and gmp.sources["sample"] == "acme/lab.Lot"
     # Narrow: a purpose's roles, the nearest's.
-    assert gmp.draw_purposes == {"qa_sampling": ("acme/lab.qa",)}
-    assert protein_lot.draw_purposes == {"qa_sampling": ("acme/lab.analyst", "acme/lab.qa")}
+    assert gmp.draws.purposes == {"qa_sampling": ("acme/lab.qa",)}
+    assert protein_lot.draws.purposes == {"qa_sampling": ("acme/lab.analyst", "acme/lab.qa")}
     # Once: the protein's identity is its own, and nobody else's.
     protein = resolve_one(types, "acme/lab.Protein")
     assert (protein.identity_owner, protein.identity) == ("acme/lab.Protein", ("sequence",))
@@ -226,7 +241,7 @@ def test_a_lab_subtype_has_every_block_by_its_policy(tmp_path: Path) -> None:
 
 
 def test_a_subtype_adds_service_fields_to_its_requests(tmp_path: Path) -> None:
-    """ADR 0282, 0232: `request` merges: a subtype adds service fields of its own."""
+    """ADR 0282, 0232: `service.request` merges: a subtype adds service fields of its own."""
     request = """\
 apiVersion: iki/v1
 kind: EntityType
@@ -236,7 +251,7 @@ schema_version: 1
 fields:
   question: { type: text }
   answer: { type: text }
-request: { service_fields: [answer] }
+service: { request: { service_fields: [answer] } }
 """
     ranked = """\
 apiVersion: iki/v1
@@ -247,14 +262,15 @@ schema_version: 1
 hrid: { prefix: RNK }
 fields:
   rank: { type: int }
-request: { service_fields: [rank] }
+service: { request: { service_fields: [rank] } }
 """
     types = types_of(make(tmp_path, {"ask.yaml": request, "ranked.yaml": ranked}))
     found = resolve_one(types, "acme/lab.RankedAsk")
-    assert found.request is not None
-    assert found.request.service_fields == ("answer", "rank")
-    assert found.sources["request"] == "acme/lab.Ask"
-    assert found.sources["request.service_fields.rank"] == "acme/lab.RankedAsk"
+    merged = found.service.request
+    assert merged is not None
+    assert merged.service_fields == ("answer", "rank")
+    assert found.sources["service.request"] == "acme/lab.Ask"
+    assert found.sources["service.request.service_fields.rank"] == "acme/lab.RankedAsk"
 
 
 def test_it_survives_the_manifest(tmp_path: Path) -> None:

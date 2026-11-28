@@ -232,8 +232,8 @@ def test_an_input_may_have_the_fields_this_plugins_extension_adds(tmp_path: Path
     directory = tmp_path / "prediction"
     (directory / "actions" / "rescore.yaml").write_text(
         "apiVersion: iki/v1\nkind: Action\nname: rescore\n"
-        'inputs:\n  structure: { type: acme/protein.ProteinStructure, schema: ">=1" }\n'
-        "effects:\n  updates: [{ input: structure, fields: [plddt_mean] }]\n"
+        'inputs:\n  structure: { type: acme/protein.ProteinStructure, schema_version: ">=1" }\n'
+        "effects:\n  updates: { structure: { fields: [plddt_mean] } }\n"
         "runs_on: { tier: container, environment: colabfold }\n"
         "command: [python, /app/rescore.py]\ntimeout: 10m\n"
     )
@@ -309,6 +309,9 @@ def test_outputs_are_compared_by_what_a_test_gives() -> None:
         "metrics.score: expected true, got 1"
     ]
     assert action_tests.compare({"metrics": {"score": 0}}, {"metrics": {"score": 1e-12}}) == []
+    # Run output leaves out what's empty: expecting nothing passes for nothing written.
+    assert action_tests.compare({"updates": {"sample": []}, "messages": []}, {}) == []
+    assert action_tests.compare({"creates": [{}]}, {}) == ["creates: missing (expected [{}])"]
 
 
 def test_outputs_may_change_only_what_the_action_declares(

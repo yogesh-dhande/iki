@@ -14,6 +14,7 @@ apiVersion: iki/v1
 kind: Plugin
 name: acme/qc
 version: 1.0.0
+iki: ">=0.1"
 """
 
 TYPES = """\

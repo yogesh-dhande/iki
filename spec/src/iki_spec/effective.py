@@ -36,40 +36,40 @@ from iki_spec import naming
 from iki_spec.model import (
     Amount,
     AnyExport,
-    DrawTarget,
+    Draws,
     EntityType,
     Field,
-    Guard,
     Refinement,
     RequestSpec,
-    ResultSpec,
-    ReviewSpec,
     Rule,
+    Service,
     StockCatalogue,
     Storage,
     TypeNotification,
     Viewer,
-    WorkItemSpec,
     _amount,
+    _draws,
     _export,
     _field,
-    _guards,
     _notification,
-    _request,
-    _result,
-    _review,
     _rule,
+    _service,
+    _stock_catalogue,
     _storage,
     _to_json,
     _viewer,
 )
 
 __all__ = [
+    "GROUPED",
     "POLICIES",
     "POLICY_TEXT",
+    "RESIDUE_ALPHABETS",
+    "SEQUENCE",
     "Effective",
     "Policy",
     "ancestors",
+    "carried",
     "effective_from_dict",
     "effective_to_dict",
     "is_a",
@@ -106,8 +106,20 @@ POLICY_TEXT: Mapping[Policy, str] = {
     "what each type below adds.",
 }
 
-#: The policy of each key of an ``EntityType`` manifest: the contract of ``extends``. The
-#: entity-type schema gives each key's in its description, and a test holds them equal.
+#: The abstract type of everything with a sequence of residues (ADR 0285).
+SEQUENCE = "iki/core.Sequence"
+#: A residues field's format, and the alphabet a run's input names it by (ADR 0284).
+RESIDUE_ALPHABETS: Mapping[str, str] = {
+    "dna_sequence": "dna",
+    "rna_sequence": "rna",
+    "protein_sequence": "protein",
+    "helm": "helm",
+}
+
+#: The policy of each key of an ``EntityType`` manifest: the contract of ``extends``. A
+#: block whose parts are each inherited on their own (``draws``, ``service``) has a policy
+#: for each part, by ``block.part``. The entity-type schema gives each one's in its
+#: description, and a test holds them equal.
 POLICIES: Mapping[str, Policy] = {
     "name": Policy.OWN,
     "label": Policy.OWN,
@@ -117,33 +129,38 @@ POLICIES: Mapping[str, Policy] = {
     "extends": Policy.OWN,
     "abstract": Policy.OWN,
     "hrid": Policy.OWN,
-    # A lab list's options are its own; no type extends a list (ADR 0270).
-    "list": Policy.OWN,
+    # A lab's metadata describes the type it's on, not its subtypes (ADR 0293).
+    "annotations": Policy.OWN,
     # Once a sample type, its subtypes' records are samples too (ADR 0177).
     "sample": Policy.ACCUMULATE,
     "identity": Policy.ONCE,
     "fields": Policy.ACCUMULATE,
     "refines": Policy.NARROW,
     "rules": Policy.ACCUMULATE,
-    "draws_received": Policy.NEAREST,
-    "draw_guards": Policy.ACCUMULATE,
-    "draw_purposes": Policy.NARROW,
-    "draw_target": Policy.NEAREST,
+    "roles": Policy.ACCUMULATE,
+    # A record's draws are one block, each part inherited on its own (ADR 0294).
+    "draws.guards": Policy.ACCUMULATE,
+    "draws.purposes": Policy.NARROW,
+    "draws.target": Policy.NEAREST,
+    "draws.received": Policy.NEAREST,
     "due": Policy.NEAREST,
     "notifications": Policy.ACCUMULATE,
-    # A subtype adds service fields of its own (ADR 0232); the rest is its ancestor's.
-    "request": Policy.MERGE,
-    "work_item": Policy.NEAREST,
-    "result": Policy.NEAREST,
+    # Its part in a service request is one block too (ADR 0294). A subtype adds service
+    # fields of its own to a request (ADR 0232); the rest is its ancestor's.
+    "service.request": Policy.MERGE,
+    "service.result": Policy.NEAREST,
+    "service.work_item": Policy.NEAREST,
     # Its title and its viewers, each on its own.
     "display": Policy.NEAREST,
     "exports": Policy.NEAREST,
     "storage": Policy.NEAREST,
     "stock_catalogue": Policy.NEAREST,
     "amount": Policy.ONCE,
-    # How its records are reviewed: one review for the lineage (ADR 0301).
+    # Reviewed once in a lineage (ADR 0301): the fields it adds are its subtypes' fields.
     "review": Policy.ONCE,
 }
+#: The blocks whose parts each have a policy of their own (ADR 0294).
+GROUPED = ("draws", "service")
 
 
 @dataclass(frozen=True)
@@ -169,23 +186,37 @@ class Effective:
     due: str | None = None
     rules: dict[str, Rule] = field(default_factory=dict)
     notifications: dict[str, TypeNotification] = field(default_factory=dict)
-    request: RequestSpec | None = None
-    result: ResultSpec | None = None
-    work_item: WorkItemSpec | None = None
+    #: Its part in a request: the request, a result or work for one, each part its own or
+    #: its nearest ancestor's, a request with the service fields each type below adds.
+    service: Service = field(default_factory=Service)
     amount: Amount | None = None
-    #: What its records need of a review procedure, from the one type that declares it.
-    review: ReviewSpec | None = None
-    draws_received: str | None = None
     stock_catalogue: StockCatalogue | None = None
-    draw_guards: dict[str, Guard] = field(default_factory=dict)
-    draw_purposes: dict[str, tuple[str, ...]] = field(default_factory=dict)
-    draw_target: DrawTarget | None = None
+    #: Its draws: every ancestor's guards and its own, each purpose as the nearest type
+    #: narrows it, and the target and received field, its own or its nearest ancestor's.
+    draws: Draws = field(default_factory=Draws)
     storage: Storage | None = None
+    #: The field playing each role (ADR 0284), its own or an ancestor's.
+    roles: dict[str, str] = field(default_factory=dict)
     #: Whose declaration each inherited part is, by the type of ``lineage`` declaring it:
-    #: a block by its key (``storage``, ``display.title``), and a named part of one by
-    #: ``key.name`` (``fields.material``, ``rules.expiry_after_made``). A field's
-    #: ``refines.name`` is the nearest type narrowing it.
+    #: a block by its key (``storage``, ``display.title``, ``draws.target``), and a named
+    #: part of one by ``key.name`` (``fields.material``, ``rules.expiry_after_made``,
+    #: ``draws.purposes.routine``). A field's ``refines.name`` is the nearest type
+    #: narrowing it.
     sources: dict[str, str] = field(default_factory=dict)
+
+    def run_roles(self) -> dict[str, Any]:
+        """What a run's input says of the field playing each of its roles (ADR 0284):
+        ``material`` from its amount, ``residues`` with their alphabet, ``formula``."""
+        out: dict[str, Any] = {}
+        if self.amount is not None and self.amount.material is not None:
+            out["material"] = self.amount.material
+        if (name := self.roles.get("residues")) is not None:
+            alphabet = RESIDUE_ALPHABETS.get(self.fields[name].format or "")
+            if alphabet is not None:
+                out["residues"] = {"field": name, "alphabet": alphabet}
+        if (name := self.roles.get("formula")) is not None:
+            out["formula"] = name
+        return out
 
     @property
     def ancestors(self) -> tuple[str, ...]:
@@ -312,10 +343,10 @@ def resolve_one(types: Mapping[str, EntityType], name: str) -> Effective:
             sources[f"fields.{n}"] = t.qualified_name
             sources.update(narrowing)
 
-    def accumulated(key: str, attr: str) -> dict[str, Any]:
+    def accumulated(key: str, of: Any) -> dict[str, Any]:  # noqa: ANN401 - each block's own
         out: dict[str, Any] = {}
         for t in top_down:
-            for n, value in getattr(t, attr).items():
+            for n, value in of(t).items():
                 if n not in out:
                     out[n] = value
                     sources[f"{key}.{n}"] = t.qualified_name
@@ -327,23 +358,23 @@ def resolve_one(types: Mapping[str, EntityType], name: str) -> Effective:
 
     request: RequestSpec | None = None
     for t in top_down:
-        if t.request is None:
+        if (own := t.service.request) is None:
             continue
         if request is None:
-            request = t.request
-            sources["request"] = t.qualified_name
+            request = own
+            sources["service.request"] = t.qualified_name
         else:
             # A subtype adds service fields of its own (ADR 0232).
-            added = tuple(n for n in t.request.service_fields if n not in request.service_fields)
+            added = tuple(n for n in own.service_fields if n not in request.service_fields)
             request = replace(request, service_fields=(*request.service_fields, *added))
             for n in added:
-                sources[f"request.service_fields.{n}"] = t.qualified_name
+                sources[f"service.request.service_fields.{n}"] = t.qualified_name
 
     purposes: dict[str, tuple[str, ...]] = {}
     for t in top_down:
-        for purpose, roles in t.draw_purposes.items():
+        for purpose, roles in t.draws.purposes.items():
             purposes[purpose] = roles
-            sources[f"draw_purposes.{purpose}"] = t.qualified_name
+            sources[f"draws.purposes.{purpose}"] = t.qualified_name
 
     sample = next((t for t in chain if t.sample), None)
     if sample is not None:
@@ -356,35 +387,75 @@ def resolve_one(types: Mapping[str, EntityType], name: str) -> Effective:
         identity_owner=owner.qualified_name if owner is not None else None,
         identity=owner.identity if owner is not None else (),
         sample=sample is not None,
-        display_title=_nearest(chain, "display_title", "display.title", sources),
-        viewers=_nearest(chain, "viewers", "display.viewers", sources) or (),
-        exports=_nearest(chain, "exports", "exports", sources) or (),
-        due=_nearest(chain, "due", "due", sources),
-        rules=accumulated("rules", "rules"),
-        notifications=accumulated("notifications", "notifications"),
-        request=request,
-        result=_nearest(chain, "result", "result", sources),
-        work_item=_nearest(chain, "work_item", "work_item", sources),
-        amount=_nearest(chain, "amount", "amount", sources),
-        review=_nearest(chain, "review", "review", sources),
-        draws_received=_nearest(chain, "draws_received", "draws_received", sources),
-        stock_catalogue=_nearest(chain, "stock_catalogue", "stock_catalogue", sources),
-        draw_guards=accumulated("draw_guards", "draw_guards"),
-        draw_purposes=purposes,
-        draw_target=_nearest(chain, "draw_target", "draw_target", sources),
-        storage=_nearest(chain, "storage", "storage", sources),
+        display_title=_nearest(chain, "display.title", sources),
+        viewers=_nearest(chain, "display.viewers", sources) or (),
+        exports=_nearest(chain, "exports", sources) or (),
+        due=_nearest(chain, "due", sources),
+        rules=accumulated("rules", lambda t: t.rules),
+        notifications=accumulated("notifications", lambda t: t.notifications),
+        service=Service(
+            request=request,
+            result=_nearest(chain, "service.result", sources),
+            work_item=_nearest(chain, "service.work_item", sources),
+        ),
+        amount=_nearest(chain, "amount", sources),
+        stock_catalogue=_nearest(chain, "stock_catalogue", sources),
+        draws=Draws(
+            guards=accumulated("draws.guards", lambda t: t.draws.guards),
+            purposes=purposes,
+            target=_nearest(chain, "draws.target", sources),
+            received=_nearest(chain, "draws.received", sources),
+        ),
+        storage=_nearest(chain, "storage", sources),
+        roles=accumulated("roles", lambda t: t.roles),
         sources=sources,
     )
 
 
-def _nearest(chain: Sequence[EntityType], attr: str, key: str, sources: dict[str, str]) -> Any:  # noqa: ANN401 - each block's own type
-    """The first of ``chain`` (nearest first) that declares ``attr``: its value, or None."""
+#: Where each block :func:`_nearest` resolves is on an ``EntityType``, by its key.
+_AT: Mapping[str, Any] = {
+    "display.title": lambda t: t.display_title,
+    "display.viewers": lambda t: t.viewers,
+    "exports": lambda t: t.exports,
+    "due": lambda t: t.due,
+    "service.result": lambda t: t.service.result,
+    "service.work_item": lambda t: t.service.work_item,
+    "amount": lambda t: t.amount,
+    "stock_catalogue": lambda t: t.stock_catalogue,
+    "draws.target": lambda t: t.draws.target,
+    "draws.received": lambda t: t.draws.received,
+    "storage": lambda t: t.storage,
+}
+
+
+def _nearest(chain: Sequence[EntityType], key: str, sources: dict[str, str]) -> Any:  # noqa: ANN401 - each block's own type
+    """The first of ``chain`` (nearest first) that declares block ``key``: its value, or
+    None."""
     for t in chain:
-        value = getattr(t, attr)
+        value = _AT[key](t)
         if value:
             sources[key] = t.qualified_name
             return value
     return None
+
+
+def carried(
+    declared: Effective, reads: Sequence[str], include: Sequence[str] = ()
+) -> frozenset[str] | None:
+    """The fields a run's input carries of an entity whose type is ``declared``, for an
+    input that ``reads`` some (ADR 0284): those, the fields its roles name, and the
+    references the input includes. None, for an input that reads every field."""
+    if not reads:
+        return None
+    roles = declared.run_roles()
+    played = {
+        roles.get("material"),
+        (roles.get("residues") or {}).get("field"),
+        roles.get("formula"),
+    }
+    return frozenset(
+        {*reads, *(n for n in played if n and n != "id"), *(n.split(".")[0] for n in include)}
+    )
 
 
 def resolve(types: Mapping[str, EntityType]) -> dict[str, Effective]:
@@ -410,21 +481,21 @@ def effective_to_dict(e: Effective) -> dict[str, Any]:
         "due",
         "rules",
         "notifications",
-        "request",
-        "result",
-        "work_item",
+        "service",
         "amount",
-        "review",
-        "draws_received",
         "stock_catalogue",
-        "draw_guards",
-        "draw_purposes",
-        "draw_target",
+        "draws",
         "storage",
+        "roles",
         "sources",
     ):
         value = getattr(e, name)
-        if value is None or value is False or (isinstance(value, tuple | dict) and not value):
+        if (
+            value is None
+            or value is False
+            or (isinstance(value, tuple | dict) and not value)
+            or value in (Service(), Draws())
+        ):
             continue
         out[name] = _to_json(value)
     return out
@@ -433,7 +504,6 @@ def effective_to_dict(e: Effective) -> dict[str, Any]:
 def effective_from_dict(name: str, data: Mapping[str, Any]) -> Effective:
     """An :class:`Effective` from the JSON :func:`effective_to_dict` gave."""
     catalogue = data.get("stock_catalogue")
-    target = data.get("draw_target")
     return Effective(
         name=name,
         lineage=tuple(data["lineage"]),
@@ -447,16 +517,11 @@ def effective_from_dict(name: str, data: Mapping[str, Any]) -> Effective:
         due=data.get("due"),
         rules={n: _rule(r) for n, r in (data.get("rules") or {}).items()},
         notifications={n: _notification(x) for n, x in (data.get("notifications") or {}).items()},
-        request=_request(data.get("request")),
-        result=_result(data.get("result")),
-        work_item=WorkItemSpec(**data["work_item"]) if data.get("work_item") else None,
+        service=_service(data.get("service") or {}),
         amount=_amount(data["amount"]) if data.get("amount") else None,
-        review=_review(data["review"]) if data.get("review") else None,
-        draws_received=data.get("draws_received"),
-        stock_catalogue=StockCatalogue.read(catalogue, name.split(".")[0]) if catalogue else None,
-        draw_guards=_guards(data.get("draw_guards") or {}),
-        draw_purposes={n: tuple(r) for n, r in (data.get("draw_purposes") or {}).items()},
-        draw_target=DrawTarget(**{**target, "by": tuple(target["by"])}) if target else None,
+        stock_catalogue=_stock_catalogue(catalogue) if catalogue else None,
+        draws=_draws(data.get("draws") or {}),
         storage=_storage(data.get("storage")),
+        roles=dict(data.get("roles") or {}),
         sources=dict(data.get("sources") or {}),
     )

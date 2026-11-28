@@ -57,19 +57,13 @@ from iki_server.bundles.models import (
     ImportState,
 )
 from iki_server.bundles.review import ReviewedPlan
-from iki_server.entities import breaches, hrids, lists, registry, requests, states
+from iki_server.entities import breaches, computing, hrids, lists, registry, requests, states
 from iki_server.entities import services as entity_services
 from iki_server.entities.dashboards import APP
 from iki_server.entities.models import Entity, ProjectLink, Revision
-from iki_server.entities.services import (
-    _set,
-    _use_files,
-    _write_list,
-    identity_lock,
-    quietly,
-)
+from iki_server.entities.pipeline import quietly, set_value, use_files, write_list
+from iki_server.entities.services import identity_lock
 from iki_server.entities.values import Shape, shape
-from iki_server.entities.values import is_list_table as _is_list
 from iki_server.files import metadata as stated
 from iki_server.files import services as file_services
 from iki_server.files import storage
@@ -100,7 +94,7 @@ from iki_server.runs.models import (
 from iki_server.tasks import task
 from iki_server.tasks.backend import Retry
 from iki_spec import schemas
-from iki_spec.model import LIST_CODE, Field
+from iki_spec.model import LIST_CODE, Field, stored_in_list_table
 
 logger = structlog.get_logger("iki.bundles")
 
@@ -389,6 +383,12 @@ class _Writer:
         for run in self.bundle.lines("runs.ndjson"):
             self._run(run)
         self._rename_in_apps()
+        # Their computed values by this deployment's expressions (ADR 0297), after their
+        # history from there, before they're checked against its rules.
+        computing.rework_brought(
+            [r.entity_id for r in planned.values()],
+            f"imported from {self.made.trusted_as}, whose plugins may work it out otherwise.",
+        )
         checked = breaches.check_brought(
             [r.entity_id for r in planned.values()],
             user=self.made.applied_by,
@@ -423,7 +423,7 @@ class _Writer:
         for row in planned.values():
             # A record of an existing entry already has its entry's local number.
             if row.action == EntityPlan.NEW and (row.registers or row.entry_id is None):
-                note(types[row.type].hrid_prefix, row.hrid_here)
+                note(types[row.type].numbering_prefix, row.hrid_here)
         for run in self.made.plan["members"]["runs"].values():
             if run["action"] == "keep_hrid":
                 note(HRID_PREFIX, run["label"])
@@ -608,7 +608,7 @@ class _Writer:
                     by, form, project, values, reason, False, pk=row.entry_id, hrid=row.hrid_here
                 )
                 if row.hrid_here:
-                    self._keep(form.entity_type.hrid_prefix, entry.hrid)
+                    self._keep(form.entity_type.numbering_prefix, entry.hrid)
                 else:
                     row.hrid_here = entry.hrid
                     row.save(update_fields=["hrid_here"])
@@ -631,7 +631,7 @@ class _Writer:
         conflict, so the rest are here."""
         registry_id = self.made.project.registry_id
         for line in lines:
-            if not lists.is_list(line["type"]):
+            if not registry.is_lab_list(line["type"]):
                 continue
             found = lists.find(registry_id, line["type"], str(line["values"].get(LIST_CODE)))
             if found is not None and found.entry.pk != uuid.UUID(line["id"]):
@@ -721,7 +721,7 @@ class _Writer:
         if row.entry_id is not None:
             pass  # Its HRID is its entry's, kept as that was.
         elif row.hrid_here:
-            self._keep(form.entity_type.hrid_prefix, instance.hrid)
+            self._keep(form.entity_type.numbering_prefix, instance.hrid)
         else:
             row.hrid_here = instance.hrid
             row.save(update_fields=["hrid_here"])
@@ -771,8 +771,8 @@ class _Writer:
             if part.extension or part.entry:
                 continue
             for name, f in part.fields.items():
-                if name in values and not _is_list(f) and not f.removed:
-                    _set(instance, f, values[name])
+                if name in values and not stored_in_list_table(f) and not f.removed:
+                    set_value(instance, f, values[name])
 
     @staticmethod
     def _extensions_and_lists(
@@ -785,16 +785,16 @@ class _Writer:
                 ext = part.model._default_manager.filter(entity_id=entity_id).first()
                 ext = ext or part.model(entity_id=entity_id)
                 for name, f in part.fields.items():
-                    if name in values and not _is_list(f) and not f.removed:
-                        _set(ext, f, values[name])
+                    if name in values and not stored_in_list_table(f) and not f.removed:
+                        set_value(ext, f, values[name])
                 ext.save()
             for name, f in part.fields.items():
-                if not _is_list(f) or f.removed:
+                if not stored_in_list_table(f) or f.removed:
                     continue
                 if not fresh:
                     part.list_model(name)._default_manager.filter(entity_id=entity_id).delete()
                 if values.get(name):
-                    _write_list(part, f, entity_id, values[name])
+                    write_list(part, f, entity_id, values[name])
 
     def _history(
         self,
@@ -842,7 +842,7 @@ class _Writer:
             part = parts[h["table"]]
             kept = self._remap(form, h["values"])
             part.history._default_manager.create(entity_id=entity_id, revision=number, **kept)
-            _use_files(
+            use_files(
                 fields,
                 entity_id,
                 {k: v for k, v in kept.items() if k in fields},
@@ -857,19 +857,19 @@ class _Writer:
         import never brings one that doesn't verify."""
         from iki_server.signatures import proof, signing_keys
         from iki_server.signatures import services as signature_services
-        from iki_server.signatures.models import Signature, Withdrawal
+        from iki_server.signatures.models import ForeignSigningKey, Signature, Withdrawal
 
         # What migrations here do to its record's history from now on, it's read through,
         # signed by this deployment's own key (ADR 0148): made now, if it has none yet.
         seen = signature_services.history_seen()
         if any(line["record"] in planned for line in self.bundle.lines("signatures.ndjson")):
             signing_keys.current()
-        trusted = signing_keys.trusted()
-        for binding in self.bundle.manifest.get("signing_keys", []):
-            if trusted.setdefault(binding["key"], binding["deployment"]) != binding["deployment"]:
-                raise reading.BundleError(
-                    "A signing key names a different deployment than its established binding."
-                )
+        listed = signing_keys.listed(
+            self.bundle.manifest.get("signing_keys", []), source=self.bundle.source
+        )
+        if listed.problems:
+            raise reading.BundleError(listed.problems[0])
+        trusted = listed.trusted
         entities = {line["id"]: line["type"] for line in self.bundle.lines("entities.ndjson")}
         reviews: dict[str, tuple[str, int, str, str]] = {}
         for line in self.bundle.lines("signatures.ndjson"):
@@ -960,6 +960,21 @@ class _Writer:
                     withdrawn_at=w["at"],
                 )
             self.counts["signatures"] += 1
+        # Each key this import trusts now, for its own deployment or one it vouches for.
+        for bound in ForeignSigningKey.objects.filter(bundle_import=self.made).order_by("public"):
+            audit.record(
+                "bundle.signing_key_trusted",
+                actor=self.made.applied_by,
+                target=self.made,
+                project=self.made.project,
+                data={
+                    "import": str(self.made.pk),
+                    "key": bound.public,
+                    "deployment": bound.deployment,
+                    "source": self.made.trusted_as,
+                    "for_source": bound.deployment == self.bundle.source,
+                },
+            )
         self._released_reviews(planned, reviews, trusted)
 
     def _released_reviews(

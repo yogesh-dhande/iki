@@ -143,10 +143,10 @@ function sample(overrides: Partial<Schemas["EntityOut"]> = {}): Schemas["EntityO
 
 function onSample(found: Schemas["EntityOut"] = sample()): void {
   withTypes();
-  answer("GET /api/v1/entity-types", [PROTEIN, SAMPLE]);
+  answer("GET /api/v1/entity-types", page([PROTEIN, SAMPLE]));
   answer("GET /api/v1/entities/SMP-000001", found);
   answer("GET /api/v1/entities/SMP-000001/provenance", {});
-  answer("GET /api/v1/entities/SMP-000001/projects", []);
+  answer("GET /api/v1/entities/SMP-000001/projects", page([]));
 }
 
 describe("a record's state fields", () => {
@@ -301,21 +301,24 @@ describe("a record's state fields", () => {
       locked_by: ["status"],
     });
     onSample(reviewed);
-    answer("GET /api/v1/entity-types", [
-      {
-        ...SAMPLE,
-        fields: SAMPLE.fields.map((f) =>
-          f.name !== "status"
-            ? f
-            : {
-                ...f,
-                states: f.states.map((s) =>
-                  s.name === "reviewed" ? { ...s, on_edit: "received" } : s,
-                ),
-              },
-        ),
-      },
-    ]);
+    answer(
+      "GET /api/v1/entity-types",
+      page([
+        {
+          ...SAMPLE,
+          fields: SAMPLE.fields.map((f) =>
+            f.name !== "status"
+              ? f
+              : {
+                  ...f,
+                  states: f.states.map((s) =>
+                    s.name === "reviewed" ? { ...s, on_edit: "received" } : s,
+                  ),
+                },
+          ),
+        },
+      ]),
+    );
     answer(`PATCH /api/v1/entities/${SAMPLE_ID}`, sample({ revision: 3 }));
     const { user } = await renderApp("/entities/SMP-000001/");
     await user.click(await screen.findByRole("link", { name: "Edit" }));
@@ -344,16 +347,19 @@ describe("a record's state fields", () => {
   it("asks for a reason before clearing a marked Boolean", async () => {
     const held = sample({ values: { ...sample().values, on_hold: true } });
     onSample(held);
-    answer("GET /api/v1/entity-types", [
-      PROTEIN,
-      {
-        ...SAMPLE,
-        fields: [
-          ...SAMPLE.fields,
-          field({ name: "on_hold", label: "On hold", type: "bool", reason_on_clear: true }),
-        ],
-      },
-    ]);
+    answer(
+      "GET /api/v1/entity-types",
+      page([
+        PROTEIN,
+        {
+          ...SAMPLE,
+          fields: [
+            ...SAMPLE.fields,
+            field({ name: "on_hold", label: "On hold", type: "bool", reason_on_clear: true }),
+          ],
+        },
+      ]),
+    );
     answer(
       `PATCH /api/v1/entities/${SAMPLE_ID}`,
       sample({ revision: 3, values: { ...held.values, on_hold: false } }),
@@ -380,7 +386,7 @@ describe("a record's state fields", () => {
 
   it("are described on its type's page", async () => {
     withTypes();
-    answer("GET /api/v1/entity-types", [PROTEIN, SAMPLE]);
+    answer("GET /api/v1/entity-types", page([PROTEIN, SAMPLE]));
     await renderApp("/types/iki/lims.Sample/");
     expect(
       screen.getByText(
@@ -420,7 +426,7 @@ describe("a record's state fields", () => {
 });
 
 describe("setting a state while someone else changes the record", () => {
-  it("sends the revision the dialog opened at, and after a refusal the one shown", async () => {
+  it("sends nothing from a revision a refetch brought in while it was open, and says so", async () => {
     onSample();
     const { user } = await renderApp("/entities/SMP-000001/");
     const states = await screen.findByRole("region", { name: "States" });
@@ -433,24 +439,26 @@ describe("setting a state while someone else changes the record", () => {
     answer("GET /api/v1/entities/SMP-000001", changed);
     await queryClient.refetchQueries();
     await screen.findAllByText("Lot 8");
-    answer(POST, problem(412, "stale", "It changed since you read it."));
     await user.type(within(dialog).getByRole("textbox", { name: "Reason" }), "Wrong lot");
     await user.click(within(dialog).getByRole("button", { name: "Set Status" }));
+    // Not sent from revision 2, nor from 3, which the reviewer hasn't been told of.
     expect(await within(dialog).findByText(/Someone changed it while this was open/)).toBeVisible();
-    // Trying again, they've seen the change: it's made from the revision now shown.
+    expect(calls("POST", `/api/v1/entities/${SAMPLE_ID}/states/status`)).toEqual([]);
+    expect(within(dialog).getByRole("textbox", { name: "Reason" })).toHaveValue("Wrong lot");
+    // Confirming again, they've seen the change: it's made from the revision now shown.
     answer(
       POST,
       respond(200, sample({ revision: 4, values: { ...changed.values, status: "received" } })),
     );
     await user.click(within(dialog).getByRole("button", { name: "Set Status" }));
     await waitFor(() => {
-      expect(calls("POST", `/api/v1/entities/${SAMPLE_ID}/states/status`)).toHaveLength(2);
+      expect(calls("POST", `/api/v1/entities/${SAMPLE_ID}/states/status`)).toHaveLength(1);
     });
     expect(
       calls("POST", `/api/v1/entities/${SAMPLE_ID}/states/status`).map((c) =>
         c.headers.get("If-Match"),
       ),
-    ).toEqual(['"2"', '"3"']);
+    ).toEqual(['"3"']);
   });
 });
 
@@ -471,7 +479,7 @@ describe("a project's grid of a type with state fields", () => {
 
   it("shows each record's states, and filters by each field", async () => {
     withTypes();
-    answer("GET /api/v1/entity-types", [PROTEIN, SAMPLE]);
+    answer("GET /api/v1/entity-types", page([PROTEIN, SAMPLE]));
     answer("GET /api/v1/projects", page([KINASE]));
     answer(
       "POST /api/v1/entities/search",

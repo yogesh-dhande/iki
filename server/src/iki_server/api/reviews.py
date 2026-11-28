@@ -47,7 +47,7 @@ class ProcedureStateOut(Schema):
     id: str
     label: str
     description: str | None = None
-    by: list[str] = Field(description="The slots whose holders set it.")
+    set_by: list[str] = Field(description="The slots whose holders set it.")
     locks: bool
     signed: bool
     signer: str | None = Field(
@@ -131,7 +131,7 @@ def _procedure_out(qualified: str) -> dict[str, Any]:
                 "id": name,
                 "label": st.label,
                 "description": st.description,
-                "by": list(st.by),
+                "set_by": list(st.set_by),
                 "locks": st.locks,
                 "signed": st.signature is not None,
                 "signer": signer,

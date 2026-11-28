@@ -43,6 +43,70 @@ const PROTEIN_R: Schemas["EntityTypeOut"] = {
   ],
 };
 
+/** Two kinds of bought-in antibody under one identity, the vendor's catalog number (ADR
+ * 0165): a secondary registered as a primary by mistake is registered again as what it is. */
+const REAGENT_FIELDS = [
+  field({
+    name: "vendor",
+    label: "Vendor",
+    type: "string",
+    plugin: "acme/reagents",
+    required: true,
+    immutable: true,
+    registry: "identity",
+  }),
+  field({
+    name: "catalog_number",
+    label: "Catalog number",
+    type: "string",
+    plugin: "acme/reagents",
+    required: true,
+    immutable: true,
+    registry: "identity",
+  }),
+  field({ name: "rrid", label: "RRID", type: "string", plugin: "acme/reagents", registry: "fact" }),
+  field({ name: "lims_id", label: "LIMS ID", type: "string", plugin: "acme/reagents" }),
+];
+const HOSTS = ["mouse", "rabbit", "goat", "donkey"];
+const PRIMARY: Schemas["EntityTypeOut"] = {
+  ...PROTEIN,
+  name: "acme/reagents.PrimaryAntibody",
+  plugin: "acme/reagents",
+  label: "Primary antibody",
+  label_plural: "Primary antibodies",
+  description: null,
+  hrid_prefix: "PAB",
+  identity: ["vendor", "catalog_number"],
+  fields: [
+    ...REAGENT_FIELDS,
+    field({ name: "host", label: "Host", type: "enum", values: HOSTS, registry: "fact" }),
+  ],
+};
+const SECONDARY: Schemas["EntityTypeOut"] = {
+  ...PRIMARY,
+  name: "acme/reagents.SecondaryAntibody",
+  label: "Secondary antibody",
+  label_plural: "Secondary antibodies",
+  hrid_prefix: "SAB",
+  fields: [
+    ...REAGENT_FIELDS,
+    field({
+      name: "raised_against",
+      label: "Raised against",
+      type: "enum",
+      values: ["mouse", "rabbit", "goat", "human"],
+      registry: "fact",
+    }),
+    field({ name: "host", label: "Host", type: "enum", values: HOSTS, registry: "fact" }),
+  ],
+};
+const BA_1000 = {
+  vendor: "Vector Laboratories",
+  catalog_number: "BA-1000",
+  rrid: "AB_2313606",
+};
+const SECONDARY_ID = "00000000-0000-7000-8000-0000000000s2";
+
 const ENTRY_ID = "00000000-0000-7000-8000-00000000e0e1";
 const NEW_ENTRY_ID = "00000000-0000-7000-8000-00000000e0e2";
 const CLIENT_REGISTRY = {
@@ -102,15 +166,15 @@ function onProjects(...projects: Schemas["ProjectOut"][]): void {
 /** A record's page in Kinase Atlas, by its HRID and project. */
 function onRecord(current = record()): void {
   signedIn();
-  answer("GET /api/v1/entity-types", [PROTEIN_R]);
-  answer("GET /api/v1/components", []);
+  answer("GET /api/v1/entity-types", page([PROTEIN_R]));
+  answer("GET /api/v1/components", page([]));
   onProjects(KINASE, OTHER);
   answer("GET /api/v1/entities/PRT-000001", current);
   answer(`GET /api/v1/entities/${PROTEIN_ID}/provenance`, {
     uniprot: revision({ number: 2, entry: true, user: null, created_at: null, via: "" }),
     name: revision(),
   });
-  answer(`GET /api/v1/entities/${PROTEIN_ID}/projects`, []);
+  answer(`GET /api/v1/entities/${PROTEIN_ID}/projects`, page([]));
 }
 
 describe("a project's record of a registry entry", () => {
@@ -243,8 +307,8 @@ describe("a project's record of a registry entry", () => {
       fields: [field({ name: "chain", label: "Chain", type: "ref", to: ["iki/protein.Protein"] })],
     };
     signedIn();
-    answer("GET /api/v1/entity-types", [PROTEIN_R, structure]);
-    answer("GET /api/v1/components", []);
+    answer("GET /api/v1/entity-types", page([PROTEIN_R, structure]));
+    answer("GET /api/v1/components", page([]));
     onProjects(KINASE);
     answer(
       "GET /api/v1/entities/PST-000001",
@@ -264,7 +328,7 @@ describe("a project's record of a registry entry", () => {
       }),
     );
     answer("GET /api/v1/entities/PST-000001/provenance", {});
-    answer("GET /api/v1/entities/PST-000001/projects", []);
+    answer("GET /api/v1/entities/PST-000001/projects", page([]));
     await renderApp("/entities/PST-000001/");
     expect(screen.getByRole("link", { name: "PRT-000001" })).toHaveAttribute(
       "href",
@@ -329,6 +393,7 @@ describe("a superseded entry", () => {
             purged: false,
           },
           by_id: NEW_ENTRY_ID,
+          held: false,
           at: "2026-11-10T09:00:00Z",
           reason: "Registered twice: the same sequence, cleaned up.",
         },
@@ -414,6 +479,101 @@ describe("a superseded entry", () => {
     expect(banner).toHaveTextContent(
       "An Editor in Kinase Atlas can move this record to PRT-000002.",
     );
+    expect(within(banner).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  /** Kinase Atlas's record of BA-1000 as a primary antibody, whose entry a registrar
+   * superseded with a new secondary antibody entry of the same catalog number. */
+  const mistaken = (overrides: Partial<Schemas["SupersededOut"]> = {}) =>
+    record({
+      hrid: "PAB-000001",
+      title: "PAB-000001",
+      type: PRIMARY.name,
+      values: { ...BA_1000, host: "goat", lims_id: "AB-0412" },
+      entry: entryRef({
+        hrid: "PAB-000001",
+        superseded: {
+          by: {
+            hrid: "SAB-000001",
+            title: "SAB-000001",
+            type: SECONDARY.name,
+            archived: false,
+            purged: false,
+          },
+          by_id: NEW_ENTRY_ID,
+          at: "2026-11-26T09:00:00Z",
+          reason: "BA-1000 is a goat anti-rabbit IgG: a secondary antibody.",
+          carries: ["lims_id"],
+          held: false,
+          ...overrides,
+        },
+      }),
+    });
+
+  function onReagent(current: Schemas["EntityOut"]): void {
+    signedIn();
+    answer("GET /api/v1/entity-types", page([PRIMARY, SECONDARY]));
+    answer("GET /api/v1/components", page([]));
+    onProjects(KINASE, OTHER);
+    answer(`GET /api/v1/entities/${current.hrid}`, current);
+    answer(`GET /api/v1/entities/${current.id}/provenance`, {});
+    answer(`GET /api/v1/entities/${current.id}/projects`, page([]));
+  }
+
+  it("moves a record to an entry of another type as a new record, archiving this one", async () => {
+    onReagent(mistaken());
+    const moved = record({
+      id: SECONDARY_ID,
+      hrid: "SAB-000001",
+      title: "SAB-000001",
+      type: SECONDARY.name,
+      revision: 1,
+      values: { ...BA_1000, raised_against: "rabbit", host: "goat", lims_id: "AB-0412" },
+      entry: entryRef({ id: NEW_ENTRY_ID, hrid: "SAB-000001", revision: 1 }),
+    });
+    answer(`POST /api/v1/entities/${PROTEIN_ID}/move`, { ...moved, repointed: [] });
+    answer("GET /api/v1/entities/SAB-000001", moved);
+    answer(`GET /api/v1/entities/${SECONDARY_ID}/provenance`, {});
+    answer(`GET /api/v1/entities/${SECONDARY_ID}/projects`, page([]));
+    const { router, user } = await renderApp("/entities/PAB-000001/?project=kinase-atlas");
+    const banner = await screen.findByRole("note", {
+      name: "PAB-000001 was superseded by SAB-000001",
+    });
+    expect(banner).toHaveTextContent(
+      "SAB-000001 is its identity registered as a secondary antibody.",
+    );
+    expect(banner).toHaveTextContent(
+      "A record can’t change its type, so the move makes Kinase Atlas’s record of the secondary antibody and archives this one.",
+    );
+
+    await user.click(within(banner).getByRole("button", { name: "Move to SAB-000001" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Move to SAB-000001?" });
+    expect(dialog).toHaveTextContent(
+      "SAB-000001 is a secondary antibody, and a record can’t change its type. This makes Kinase Atlas’s record of SAB-000001, with this record’s LIMS ID, and archives this one, which keeps its values, history and runs under PAB-000001.",
+    );
+    await user.type(within(dialog).getByRole("textbox", { name: /Reason/ }), "Registrar’s notice");
+    await user.click(within(dialog).getByRole("button", { name: "Move to SAB-000001" }));
+
+    expect(
+      await screen.findByText(
+        "Moved to SAB-000001: this is Kinase Atlas’s record of it, a new secondary antibody record with what the two types’ records share. Its record of PAB-000001 is archived.",
+      ),
+    ).toBeVisible();
+    expect(router.state.location.pathname).toBe("/entities/SAB-000001/");
+    expect(router.state.location.search).toEqual({ project: "kinase-atlas" });
+    expect(calls("POST")[0]?.body).toEqual({ reason: "Registrar’s notice" });
+  });
+
+  it("sends people from the archived record to the one that took its place", async () => {
+    onReagent({ ...mistaken({ held: true }), archived: true });
+    await renderApp("/entities/PAB-000001/?project=kinase-atlas");
+    const banner = await screen.findByRole("note", { name: /was superseded/ });
+    expect(banner).toHaveTextContent(
+      "Kinase Atlas’s record of SAB-000001 took this one’s place. This one keeps its values and history under PAB-000001.",
+    );
+    expect(
+      within(banner).getByRole("link", { name: "Kinase Atlas’s record of SAB-000001" }),
+    ).toHaveAttribute("href", "/entities/SAB-000001/?project=kinase-atlas");
     expect(within(banner).queryByRole("button")).not.toBeInTheDocument();
   });
 });
@@ -542,7 +702,7 @@ describe("editing a record", () => {
 describe("a type's fields", () => {
   it("says where each is kept", async () => {
     signedIn();
-    answer("GET /api/v1/entity-types", [PROTEIN_R]);
+    answer("GET /api/v1/entity-types", page([PROTEIN_R]));
     await renderApp("/types/iki/protein.Protein/");
     const rows = within(screen.getByRole("table")).getAllByRole("row").slice(1);
     expect(rows.map((r) => r.querySelector("td:last-child .badge")?.textContent)).toEqual([
@@ -638,7 +798,7 @@ describe("a project's registry", () => {
       set_by: null,
       set_at: null,
     });
-    answer(`GET /api/v1/projects/${KINASE.id}/dashboard/choices`, []);
+    answer(`GET /api/v1/projects/${KINASE.id}/dashboard/choices`, page([]));
     await renderApp("/projects/kinase-atlas/settings/");
     const card = screen.getByRole("heading", { name: "Registry" }).closest("section");
     if (!card) throw new Error("no Registry card");
@@ -675,7 +835,7 @@ function entryOut(overrides: Partial<Schemas["EntryOut"]> = {}): Schemas["EntryO
 
 function onEntry(current = entryOut()): void {
   signedIn();
-  answer("GET /api/v1/entity-types", [PROTEIN_R]);
+  answer("GET /api/v1/entity-types", page([PROTEIN_R]));
   onProjects(KINASE, OTHER);
   answer("GET /api/v1/entries/PRT-000001", current);
   answer(`GET /api/v1/entries/${ENTRY_ID}/revisions`, page([]));
@@ -684,7 +844,7 @@ function onEntry(current = entryOut()): void {
 describe("a registry's entries", () => {
   it("lists them for its registrars, with how many projects have each", async () => {
     signedIn();
-    answer("GET /api/v1/entity-types", [PROTEIN_R]);
+    answer("GET /api/v1/entity-types", page([PROTEIN_R]));
     answer(
       `GET /api/v1/registries/${MAIN_REGISTRY.id}`,
       registry({ can: { manage: false, curate: true, curate_lists: false } }),
@@ -728,7 +888,7 @@ describe("a registry's entries", () => {
 
   it("are only its registrars' to list", async () => {
     signedIn();
-    answer("GET /api/v1/entity-types", [PROTEIN_R]);
+    answer("GET /api/v1/entity-types", page([PROTEIN_R]));
     answer(`GET /api/v1/registries/${MAIN_REGISTRY.id}`, registry());
     await renderApp(`/registries/${MAIN_REGISTRY.id}/entries/`);
     expect(
@@ -790,8 +950,8 @@ describe("an entry's page", () => {
     );
     answer("GET /api/v1/entities/PRT-000001", record({ owner_project: OTHER }));
     answer(`GET /api/v1/entities/${PROTEIN_ID}/provenance`, {});
-    answer(`GET /api/v1/entities/${PROTEIN_ID}/projects`, []);
-    answer("GET /api/v1/components", []);
+    answer(`GET /api/v1/entities/${PROTEIN_ID}/projects`, page([]));
+    answer("GET /api/v1/components", page([]));
     const { router, user } = await renderApp("/entries/PRT-000001/");
     const add = screen.getByRole("region", { name: "Add to another project" });
     // Only the projects the API says it may go to.
@@ -842,24 +1002,56 @@ describe("an entry's page", () => {
     expect(sent?.headers.get("If-Match")).toBe('"3"');
   });
 
-  it("says when someone else changed it first, and saves nothing", async () => {
-    onEntry(entryOut({ can: { curate: true } }));
+  it("says when someone else changed it first, brings their facts in, and saves from them", async () => {
+    onEntry(entryOut({ holders: 2, can: { curate: true } }));
+    const pdb = field({ name: "pdb", label: "PDB ID", type: "string", registry: "fact" });
     answer(
-      `PATCH /api/v1/entries/${ENTRY_ID}`,
-      problem(412, "stale", "It changed since you read it."),
+      "GET /api/v1/entity-types",
+      page([{ ...PROTEIN_R, fields: [...PROTEIN_R.fields, pdb] }]),
     );
+    const theirs = entryOut({
+      revision: 4,
+      holders: 2,
+      values: { ...entryOut().values, pdb: "2HYY" },
+      can: { curate: true },
+    });
+    answer(`PATCH /api/v1/entries/${ENTRY_ID}`, (call: { headers: Headers }) => {
+      if (call.headers.get("If-Match") === '"3"') {
+        answer("GET /api/v1/entries/PRT-000001", theirs);
+        return problem(412, "stale", "It changed since you read it.");
+      }
+      return entryOut({ ...theirs, revision: 5 });
+    });
     const { user } = await renderApp("/entries/PRT-000001/");
     await user.click(screen.getByRole("button", { name: "Change facts" }));
     const form = screen.getByRole("form", { name: "Change facts" });
-    await user.type(within(form).getByRole("textbox", { name: /^UniProt ID/ }), "0");
-    await user.type(within(form).getByRole("textbox", { name: /^Reason/ }), "Typo");
+    const fact = within(form).getByRole("textbox", { name: /^UniProt ID/ });
+    await user.clear(fact);
+    await user.type(fact, "P00520");
+    await user.type(within(form).getByRole("textbox", { name: /^Reason/ }), "UniProt merged it.");
     await user.click(within(form).getByRole("button", { name: "Save facts" }));
-    expect(await within(form).findByRole("alert")).toHaveTextContent(
-      "Someone changed PRT-000001 while you were editing, so nothing was saved.",
+    const alert = await within(form).findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Someone changed PRT-000001 while you were editing (it’s at revision 4 now), so nothing was saved yet.",
     );
+    expect(alert).toHaveTextContent("PDB ID now has its new value.");
+    // Theirs is in, what this registrar typed is kept, and so is the reason.
+    expect(within(form).getByRole("textbox", { name: /^PDB ID/ })).toHaveValue("2HYY");
+    expect(fact).toHaveValue("P00520");
+    expect(within(form).getByRole("textbox", { name: /^Reason/ })).toHaveValue(
+      "UniProt merged it.",
+    );
+    await user.click(within(form).getByRole("button", { name: "Save facts" }));
+    expect(await screen.findByText("Saved revision 5 of PRT-000001.")).toBeVisible();
+    const sent = calls("PATCH", `/api/v1/entries/${ENTRY_ID}`);
+    expect(sent.map((c) => c.headers.get("If-Match"))).toEqual(['"3"', '"4"']);
+    expect(sent.at(-1)?.body).toEqual({
+      values: { uniprot: "P00520" },
+      reason: "UniProt merged it.",
+    });
   });
 
-  it("saves from the revision it opened at, not one fetched while it was open", async () => {
+  it("sends nothing from a revision a refetch replaced while it was open, and says so", async () => {
     onEntry(entryOut({ holders: 2, can: { curate: true } }));
     const { user } = await renderApp("/entries/PRT-000001/");
     await user.click(screen.getByRole("button", { name: "Change facts" }));
@@ -876,19 +1068,21 @@ describe("an entry's page", () => {
     );
     await queryClient.refetchQueries();
     await screen.findByText("Q99999");
-    answer(
-      `PATCH /api/v1/entries/${ENTRY_ID}`,
-      problem(412, "stale", "It changed since you read it."),
-    );
     const fact = within(form).getByRole("textbox", { name: /^UniProt ID/ });
     await user.clear(fact);
     await user.type(fact, "P00520");
     await user.type(within(form).getByRole("textbox", { name: /^Reason/ }), "UniProt merged it.");
     await user.click(within(form).getByRole("button", { name: "Save facts" }));
-    expect(await within(form).findByRole("alert")).toHaveTextContent(
-      "Someone changed PRT-000001 while you were editing, so nothing was saved.",
-    );
-    expect(calls("PATCH").map((c) => c.headers.get("If-Match"))).toEqual(['"3"']);
+    // Nothing is sent from revision 3, which the registrar no longer sees on the page.
+    const alert = await within(form).findByRole("alert");
+    expect(alert).toHaveTextContent("it’s at revision 4 now");
+    expect(alert).toHaveTextContent("You both changed UniProt ID: yours is kept.");
+    expect(calls("PATCH")).toEqual([]);
+    answer(`PATCH /api/v1/entries/${ENTRY_ID}`, entryOut({ revision: 5, can: { curate: true } }));
+    await user.click(within(form).getByRole("button", { name: "Save facts" }));
+    await waitFor(() => {
+      expect(calls("PATCH").map((c) => c.headers.get("If-Match"))).toEqual(['"4"']);
+    });
   });
 
   it("lets its registrars supersede it, for good, after saying what that does", async () => {
@@ -935,5 +1129,89 @@ describe("an entry's page", () => {
       reason: "Registered twice.",
     });
     expect(screen.getByRole("note")).toHaveTextContent("Superseded by PRT-000009 on 17 Nov 2026");
+  });
+
+  it("lets its registrars register its identity again as another type, which replaces it", async () => {
+    const wrong = entryOut({
+      hrid: "PAB-000001",
+      type: PRIMARY.name,
+      values: { ...BA_1000, host: "goat" },
+      holders: 1,
+      can: {
+        curate: true,
+        supersede_as: [{ type: SECONDARY.name, fields: ["raised_against", "host"] }],
+      },
+    });
+    signedIn();
+    answer("GET /api/v1/entity-types", page([PRIMARY, SECONDARY]));
+    onProjects(KINASE, OTHER);
+    answer("GET /api/v1/entries/PAB-000001", wrong);
+    answer(`GET /api/v1/entries/${ENTRY_ID}/revisions`, page([]));
+    const replaced = entryOut({
+      ...wrong,
+      superseded: {
+        by: {
+          hrid: "SAB-000001",
+          title: "SAB-000001",
+          type: SECONDARY.name,
+          archived: false,
+          purged: false,
+        },
+        by_id: NEW_ENTRY_ID,
+        at: "2026-11-26T09:00:00Z",
+        reason: "A goat anti-rabbit IgG: a secondary antibody.",
+      },
+      can: { curate: false, supersede_as: [] },
+    });
+    answer(`POST /api/v1/entries/${ENTRY_ID}/supersede`, replaced);
+
+    const { user } = await renderApp("/entries/PAB-000001/");
+    const card = await screen.findByRole("region", { name: "Supersede" });
+    expect(within(card).getByRole("textbox", { name: "Replaced by" })).toHaveAccessibleDescription(
+      /of its type or another type of its identity\./,
+    );
+    await user.click(
+      within(card).getByRole("radio", {
+        name: "Its identity, registered as another type: the same vendor and catalog number, as a secondary antibody",
+      }),
+    );
+    expect(within(card).getByRole("combobox", { name: "Register it as" })).toHaveValue(
+      SECONDARY.name,
+    );
+    // What the two types share comes from the entry; the registrar gives the rest.
+    expect(within(card).queryByRole("textbox", { name: /RRID/ })).not.toBeInTheDocument();
+    expect(within(card).getByRole("combobox", { name: /^Host/ })).toHaveValue("goat");
+    await user.selectOptions(
+      within(card).getByRole("combobox", { name: /^Raised against/ }),
+      "rabbit",
+    );
+    await user.type(
+      within(card).getByRole("textbox", { name: "Reason" }),
+      "A goat anti-rabbit IgG: a secondary antibody.",
+    );
+    await user.click(within(card).getByRole("button", { name: "Supersede PAB-000001…" }));
+    const dialog = screen.getByRole("alertdialog", {
+      name: "Supersede PAB-000001 with a new secondary antibody?",
+    });
+    expect(dialog).toHaveTextContent(
+      "Registering its identity will find the new secondary antibody from then on.",
+    );
+    expect(dialog).toHaveTextContent(
+      "A record can’t change its type, so each move makes the project’s record of the new secondary antibody, with what the two types’ records share, and archives the old one.",
+    );
+    expect(calls("POST")).toEqual([]);
+    answer("GET /api/v1/entries/PAB-000001", replaced);
+    await user.click(within(dialog).getByRole("button", { name: "Supersede PAB-000001" }));
+    expect(
+      await screen.findByText(
+        "Superseded PAB-000001 with SAB-000001, a new secondary antibody. Every project with it has been told.",
+      ),
+    ).toBeVisible();
+    expect(calls("POST")[0]?.body).toEqual({
+      type: SECONDARY.name,
+      values: { raised_against: "rabbit", host: "goat" },
+      reason: "A goat anti-rabbit IgG: a secondary antibody.",
+    });
+    expect(screen.queryByRole("region", { name: "Supersede" })).not.toBeInTheDocument();
   });
 });

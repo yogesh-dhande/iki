@@ -8,10 +8,11 @@ hrid: { prefix: DLV }
 description: >-
   What a service returns for a request: its outcome, its report and the material it
   covers. A service's own result type adds the evidence its work produces.
-result:
-  of: request
-  material: material
-  released: { field: review, states: [accepted, signed_off, released] }
+service:
+  result:
+    of: request
+    material: material
+    released: { field: review, states: [accepted, signed_off, released] }
 # Reviewed under the procedure its request was pinned to as it was sent (ADR 0305): the
 # service's choice, so a deliverable can't be returned under another.
 review:

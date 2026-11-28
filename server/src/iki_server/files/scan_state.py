@@ -110,17 +110,17 @@ def statuses_for_uploads(ids: Iterable[UUID]) -> dict[UUID, ScanStatus]:
     return _statuses(ids, blobs=False)
 
 
+#: Decisions whose bytes may be used, as :attr:`ScanStatus.usable` says, for queries.
+USABLE = (
+    Q(state="clean")
+    | Q(state="infected", release__isnull=False)
+    | Q(state="not_scanned", allow_unscanned=True)
+)
+
+
 def usable_upload_ids() -> QuerySet[BlobScan, UUID | None]:
     """For selecting checkpoints eligible to be kept or restored in one query."""
-    return (
-        BlobScan.objects.filter(upload__isnull=False)
-        .filter(
-            Q(state="clean")
-            | Q(state="infected", release__isnull=False)
-            | Q(state="not_scanned", allow_unscanned=True)
-        )
-        .values_list("upload_id", flat=True)
-    )
+    return BlobScan.objects.filter(USABLE, upload__isnull=False).values_list("upload_id", flat=True)
 
 
 def held() -> QuerySet[BlobScan]:
@@ -218,7 +218,8 @@ def release(decision_id: UUID, *, actor: User, reason: str) -> ScanStatus:
     permissions.require(actor, permissions.Action.QUARANTINE_MANAGE)
     reason = reason.strip()
     if not reason or len(reason) > 2000:
-        raise Problem(422, "Give a release reason of 1 to 2,000 characters.")
+        said = "Give a release reason of 1 to 2,000 characters."
+        raise Problem(422, said, errors=[{"pointer": "#/reason", "detail": said}])
     decision = BlobScan.objects.filter(pk=decision_id).first()
     if decision is None:
         raise Problem(404, "No such scan decision.")

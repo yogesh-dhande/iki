@@ -8,8 +8,8 @@ import { unwrap, type Schemas } from "@ikisci/sdk";
 import { infiniteQueryOptions, queryOptions, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
-import { iki, isSignedOut, markSignedOut } from "./api";
-import { searchEntities } from "./entities";
+import { everyPage, iki, isSignedOut, markSignedOut } from "./api";
+import { searchEntities, type FieldDef } from "./entities";
 import { HIDDEN_GRACE_MS, REFUSED_RETRY_MS } from "./events";
 
 export type Run = Schemas["RunOut"];
@@ -17,6 +17,7 @@ export type RunStatus = Run["status"];
 export type Attempt = Schemas["RunAttemptOut"];
 export type AttemptState = Attempt["state"];
 export type Action = Schemas["ActionOut"];
+export type ActionInput = Action["inputs"][number];
 export type Batch = Schemas["BatchOut"];
 export type Workflow = Schemas["WorkflowOut"];
 export type WorkflowRun = Schemas["WorkflowRunOut"];
@@ -26,6 +27,16 @@ export type ProjectTrigger = Schemas["ProjectTriggerOut"];
 export type Firing = Schemas["FiringOut"];
 
 export const RUNS = ["runs"] as const;
+
+/** How a run, a batch or a consent was asked for, after who asked: "in the web app". */
+export const VIA: Record<string, string> = {
+  web: "in the web app",
+  api: "through the API",
+  mcp: "by an AI assistant (MCP)",
+  cli: "from the command line",
+  trigger: "by a trigger",
+  system: "by Iki",
+};
 
 export const STATUS: Record<RunStatus, string> = {
   awaiting_approval: "Awaiting approval",
@@ -88,7 +99,10 @@ export function finished(status: RunStatus): boolean {
 /** The actions installed here, for their labels. */
 export const actionsQuery = queryOptions({
   queryKey: ["actions"],
-  queryFn: async ({ signal }) => unwrap(await iki.GET("/api/v1/actions", { signal })),
+  queryFn: ({ signal }) =>
+    everyPage(async (page) =>
+      unwrap(await iki.GET("/api/v1/actions", { params: { query: page }, signal })),
+    ),
   staleTime: 5 * 60_000,
 });
 
@@ -97,8 +111,15 @@ export function actionsTakingQuery(types: string[]) {
   const sorted = [...types].sort();
   return queryOptions({
     queryKey: ["actions", "taking", ...sorted],
-    queryFn: async ({ signal }) =>
-      unwrap(await iki.GET("/api/v1/actions", { params: { query: { takes: sorted } }, signal })),
+    queryFn: ({ signal }) =>
+      everyPage(async (page) =>
+        unwrap(
+          await iki.GET("/api/v1/actions", {
+            params: { query: { takes: sorted, ...page } },
+            signal,
+          }),
+        ),
+      ),
     staleTime: 5 * 60_000,
   });
 }
@@ -115,25 +136,19 @@ async function searchHrids(
   signal: AbortSignal,
   project?: string,
 ): Promise<Schemas["EntityOut"][]> {
-  const found: Schemas["EntityOut"][] = [];
-  let cursor: string | undefined;
-  do {
-    const page = unwrap(
+  return everyPage(async (page) =>
+    unwrap(
       await searchEntities(
         {
           where: { field: "hrid", op: "in", value: hrids },
           ...(project ? { project } : {}),
           exact_type: false,
-          limit: 100,
-          ...(cursor ? { cursor } : {}),
+          ...page,
         },
         signal,
       ),
-    );
-    found.push(...page.items);
-    cursor = page.next_cursor ?? undefined;
-  } while (cursor);
-  return found;
+    ),
+  );
 }
 
 /** Entities by HRID, as a plugin's component picks them. */
@@ -180,6 +195,19 @@ export function runEntitiesQuery(hrids: string[], projectId: string) {
 /** A label for an action's qualified name, or the name while they load (or if it's gone). */
 export function actionLabel(actions: Action[] | undefined, name: string): string {
   return actions?.find((a) => a.name === name)?.label ?? name;
+}
+
+/** The plugin a qualified name is of: `iki/protein` for `iki/protein.compute_properties`. */
+export function pluginOf(qualified: string): string {
+  const dot = qualified.lastIndexOf(".");
+  return dot < 0 ? "" : qualified.slice(0, dot);
+}
+
+/** “, from the iki/protein plugin” for an action a trigger or workflow of another plugin
+ * runs (ADR 0298); nothing for its own plugin's. */
+export function fromPlugin(action: string, caller: string): string {
+  const plugin = pluginOf(action);
+  return plugin && plugin !== caller ? `, from the ${plugin} plugin` : "";
 }
 
 /** A list of runs' address (ADR 0176): `?status=`, and across projects, `?project=`, a
@@ -230,7 +258,10 @@ export function projectRunsQuery(projectId: string | undefined, status: RunStatu
 /** The workflows installed plugins provide (ADR 0079). */
 export const workflowsQuery = queryOptions({
   queryKey: ["workflows"],
-  queryFn: async ({ signal }) => unwrap(await iki.GET("/api/v1/workflows", { signal })),
+  queryFn: ({ signal }) =>
+    everyPage(async (page) =>
+      unwrap(await iki.GET("/api/v1/workflows", { params: { query: page }, signal })),
+    ),
   staleTime: 5 * 60_000,
 });
 
@@ -238,12 +269,14 @@ export const workflowsQuery = queryOptions({
 export function projectTriggersQuery(projectId: string) {
   return queryOptions({
     queryKey: [...RUNS, "triggers", projectId],
-    queryFn: async ({ signal }) =>
-      unwrap(
-        await iki.GET("/api/v1/projects/{project_id}/triggers", {
-          params: { path: { project_id: projectId } },
-          signal,
-        }),
+    queryFn: ({ signal }) =>
+      everyPage(async (page) =>
+        unwrap(
+          await iki.GET("/api/v1/projects/{project_id}/triggers", {
+            params: { path: { project_id: projectId }, query: page },
+            signal,
+          }),
+        ),
       ),
   });
 }
@@ -332,6 +365,48 @@ export const STEP_STATE: Record<StepState, string> = {
   declined: "Declined",
 };
 
+export const WORKFLOW_STATUS: Record<WorkflowStatus, string> = {
+  running: "Running",
+  succeeded: "Succeeded",
+  failed: "Failed",
+  cancelled: "Cancelled",
+};
+
+/** An action's input as a field the entity form's inputs know: a reference, or a list of
+ * them. */
+export function inputField(input: ActionInput): FieldDef {
+  return {
+    role: null,
+    role_label: null,
+    assignment: false,
+    assignment_field: null,
+    assignment_states: [],
+    name: input.name,
+    label: input.label,
+    description: input.description,
+    type: input.cardinality === "many" ? "list" : "ref",
+    items: input.cardinality === "many" ? "ref" : null,
+    to: [input.type],
+    plugin: "",
+    required: !input.optional,
+    immutable: false,
+    computed: false,
+    unique: false,
+    detached: false,
+    link: null,
+    unit: null,
+    unit_symbol: null,
+    display_unit: null,
+    display_unit_symbol: null,
+    display_scale: null,
+    display_offset: null,
+    input_units: [],
+    values: [],
+    initial: null,
+    states: [],
+  };
+}
+
 /** A batch's runs, in the order it launched them, a page at a time. */
 export function batchRunsQuery(ref: string, status?: RunStatus) {
   return infiniteQueryOptions({
@@ -374,8 +449,15 @@ export function moreEffectsQuery(ref: string, after: string) {
 export function attemptsQuery(ref: string) {
   return queryOptions({
     queryKey: [...RUNS, "attempts", ref.toUpperCase()],
-    queryFn: async ({ signal }) =>
-      unwrap(await iki.GET("/api/v1/runs/{ref}/attempts", { params: { path: { ref } }, signal })),
+    queryFn: ({ signal }) =>
+      everyPage(async (page) =>
+        unwrap(
+          await iki.GET("/api/v1/runs/{ref}/attempts", {
+            params: { path: { ref }, query: page },
+            signal,
+          }),
+        ),
+      ),
   });
 }
 
@@ -385,8 +467,15 @@ export type Artifact = Schemas["RunArtifactOut"];
 export function artifactsQuery(ref: string) {
   return queryOptions({
     queryKey: [...RUNS, "artifacts", ref.toUpperCase()],
-    queryFn: async ({ signal }) =>
-      unwrap(await iki.GET("/api/v1/runs/{ref}/artifacts", { params: { path: { ref } }, signal })),
+    queryFn: ({ signal }) =>
+      everyPage(async (page) =>
+        unwrap(
+          await iki.GET("/api/v1/runs/{ref}/artifacts", {
+            params: { path: { ref }, query: page },
+            signal,
+          }),
+        ),
+      ),
   });
 }
 

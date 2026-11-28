@@ -25,6 +25,21 @@ If you change the storage field or the action's location parameter, update
 `actions/assign_storage.yaml`, `scripts/storage.py` and `tests/storage.yaml`
 together.
 
+`scripts/storage.py` reads its run and writes what it changes with
+`scripts/iki_action.py`, Iki's action helper: `run.input("sample")`,
+`run.params`, `out.update(…)`, and `iki.Refused` for a reason the run's page
+shows. Keep the helper unchanged. `iki plugin vendor .` writes the version your
+Iki CLI has, and `iki plugin validate .` refuses a copy that was edited. Compare
+types with `iki.is_a(entity, "iki/protein.Protein")`, which a lab's own subtypes
+pass, never with `entity["type"] ==`.
+
+To read a compressed file, FASTQ, AIRR rearrangements or HELM, use Iki's plugin
+runtime (`from iki_runtime import fastq, text`) rather than a reader of your own. An
+environment Iki builds installs it when it declares `iki_runtime: true`; an image
+you bring, and the Python you test with, install `iki-plugin-runtime` from PyPI at
+your Iki's version. `iki_runtime.helm` reads HELM as Iki does, with iki-wasm: declare
+`iki_runtime: { helm: true }` and pin `wasmtime==51.0.0` in the requirements.
+
 Use the Iki CLI and worker release that matches your deployment. Set
 `IKI_VERSION` in `.github/workflows/ci.yml` to the same version. Put the worker
 binary for your machine on `PATH`. The local worker runs the action with Python 3
@@ -123,8 +138,10 @@ and adapt. [Storage labels](https://github.com/yogesh-dhande/iki/tree/main/examp
 Keep the committed migrations. Increase a type's `schema_version` when its
 fields change, generate the next migration with `iki plugin makemigrations .`,
 and add action tests for changed behavior. For a backfill on existing records,
-use `MigrateValues` and give the expected fields in `after` on an `upgrade: true`
-fixture. Each record then carries the migration's reason. [Backfill example](https://github.com/yogesh-dhande/iki/blob/main/cli/README.md#iki-plugin-test)
+use `iki.MigrateValues` in a migration made with `iki plugin makemigrations . --empty`,
+and give the expected fields in `after` on an `upgrade: true` fixture. Each
+record then carries the migration's reason. Migrations import only
+`iki_server.plugins.operations`, so they keep working on later Iki releases. [Backfill example](https://github.com/yogesh-dhande/iki/blob/main/spec/README.md#backfilling-values)
 
 The copied agent skills cover
 [writing](.agents/skills/iki-write-plugin/SKILL.md),

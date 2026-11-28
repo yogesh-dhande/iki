@@ -73,16 +73,18 @@ from __future__ import annotations
 
 import csv
 import gzip
-import json
 import os
 import re
 import subprocess
-import sys
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, NoReturn, TextIO
+from typing import Any, NoReturn
+
+import iki_action as iki
+
+from iki_runtime import fastq, text
 
 #: The bases each IUPAC code stands for (IUBMB, 1985,
 #: https://iupac.qmul.ac.uk/misc/naseq.html).
@@ -119,8 +121,7 @@ COMPLEMENT = str.maketrans("ACGTRYSWKMBDHVN", "TGCAYRSWMKVHDBN")
 
 
 def fail(why: str) -> NoReturn:
-    print(f"::error {why}"[:MAX_TEXT], flush=True)
-    raise SystemExit(1)
+    raise iki.Refused(why)
 
 
 def reverse_complement(bases: str) -> str:
@@ -902,20 +903,10 @@ def spans(found: list[dict[str, int]]) -> str:
 # --- Files -------------------------------------------------------------------------------
 
 
-def opened(path: Path) -> TextIO:
-    with path.open("rb") as raw:
-        gzipped = raw.read(2) == b"\x1f\x8b"
-    return (
-        gzip.open(path, "rt", encoding="utf-8", errors="replace")
-        if gzipped
-        else path.open(encoding="utf-8", errors="replace")
-    )
-
-
 def fasta_records(path: Path) -> list[tuple[str, str]]:
     """The records of a FASTA file, gzipped or not: name and bases."""
     out: list[tuple[str, list[str]]] = []
-    with opened(path) as handle:
+    with text.open_text(path, encoding="utf-8", errors="replace", newline=None) as handle:
         for line in handle:
             if line.startswith(">"):
                 out.append(((line[1:].split() or ["consensus"])[0], []))
@@ -927,34 +918,16 @@ def fasta_records(path: Path) -> list[tuple[str, str]]:
 
 
 def count_reads(paths: list[Path]) -> int:
-    """The reads in FASTQ files, gzipped or not: each record a header (`@`), its bases on
-    one line or several, a `+` line, and as many quality characters as bases, on one line
-    or several (Cock et al. 2010, https://doi.org/10.1093/nar/gkp1137)."""
+    """The reads in FASTQ files, compressed or not, read as every Iki plugin reads FASTQ
+    (:mod:`iki_runtime.fastq`)."""
     total = 0
     for path in paths:
-        with opened(path) as handle:
-            lines = (line.rstrip("\r\n") for line in handle)
-            for header in lines:
-                if not header:
-                    continue
-                if not header.startswith("@"):
-                    fail(f"{path.name} isn't FASTQ: a record starts {header[:20]!r}.")
-                bases = 0
-                for line in lines:
-                    if line.startswith("+"):
-                        break
-                    bases += len(line.strip())
-                else:
-                    fail(f"{path.name} ends inside a record.")
-                quality = 0
-                while quality < bases:
-                    line = next(lines, None)
-                    if line is None:
-                        fail(f"{path.name} ends inside a record's qualities.")
-                    quality += len(line.strip())
-                if quality != bases:
-                    fail(f"{path.name} has a record with more qualities than bases.")
-                total += 1
+        try:
+            total += sum(1 for _ in fastq.read(path))
+        except ValueError as why:
+            fail(f"{path.name} isn't FASTQ: {why}")
+        except text.UNREADABLE as why:
+            fail(f"{path.name} can't be read: {why}")
     return total
 
 
@@ -1076,6 +1049,7 @@ def verify(run: dict[str, Any], out_dir: Path) -> dict[str, Any]:
         )
     features = features_of(values, plasmid["values"])
     listed: list[dict[str, Any]] = []
+    alleles: list[tuple[str, str]] = []
     for change in comparison.changes:
         was = stretch(reference, change.start, change.stop)
         if change.stop > change.start:
@@ -1092,6 +1066,8 @@ def verify(run: dict[str, Any], out_dir: Path) -> dict[str, Any]:
             "end": last_base % size + 1,
             "reference": was[:MAX_SHOWN],
             "observed": change.bases[:MAX_SHOWN],
+            "reference_length": len(was),
+            "observed_length": len(change.bases),
             "length_change": len(change.bases) - len(was),
             "homopolymer": homopolymer(reference, change, circular),
             "features": falls_in(features, first_base, last_base, size),
@@ -1107,6 +1083,8 @@ def verify(run: dict[str, Any], out_dir: Path) -> dict[str, Any]:
                 fraction=round(call.support / call.depth, 3) if call.depth else 0.0,
             )
         listed.append(row)
+        # The download has each allele whole; the record, its first MAX_SHOWN bases.
+        alleles.append((was, change.bases))
 
     unplaced = [
         {"start": a + 1, "end": b, "bases": b - a, "why": why} for a, b, why in comparison.unplaced
@@ -1149,14 +1127,15 @@ def verify(run: dict[str, Any], out_dir: Path) -> dict[str, Any]:
                 [k + 1, reference[k], depths[k], comparison.before[k] + comparison.aligned[k]]
             )
     with (out_dir / "differences.tsv").open("w", encoding="utf-8", newline="") as handle:
-        columns = ["hgvs", "kind", "start", "end", "reference", "observed", "length_change"]
-        columns += ["homopolymer"]
+        columns = ["hgvs", "kind", "start", "end", "reference", "observed"]
+        columns += ["reference_length", "observed_length", "length_change", "homopolymer"]
         if source == "reads":
             columns += ["depth", "support", "forward", "reverse", "fraction"]
         writer = csv.writer(handle, delimiter="\t", lineterminator="\n")
         writer.writerow([*columns, "features"])
-        for row in listed:
-            writer.writerow([*(row[c] for c in columns), "; ".join(row["features"])])
+        for row, (was, now) in zip(listed, alleles, strict=True):
+            whole = {**row, "reference": was, "observed": now}
+            writer.writerow([*(whole[c] for c in columns), "; ".join(row["features"])])
 
     if listed or unplaced:
         verdict = "differs"
@@ -1209,7 +1188,7 @@ def verify(run: dict[str, Any], out_dir: Path) -> dict[str, Any]:
         "members": [plasmid["values"]["sequence"]],
         "aligned": {"$file": "alignment.fasta", "media_type": "chemical/seq-na-fasta"},
         "method": method[:500],
-        "plasmid": plasmid.get("entry_id") or plasmid["id"],
+        "plasmid": iki.ref(plasmid),
         "plasmid_record_id": plasmid["id"],
         "plasmid_revision": plasmid["revision"],
         "source": source,
@@ -1262,15 +1241,5 @@ def verify(run: dict[str, Any], out_dir: Path) -> dict[str, Any]:
     }
 
 
-def main() -> None:
-    run = json.loads(Path(os.environ["IKI_INPUT"]).read_text(encoding="utf-8"))
-    output = {
-        "apiVersion": "iki/v1",
-        "kind": "RunOutput",
-        **verify(run, Path(os.environ["IKI_OUT_DIR"])),
-    }
-    Path(os.environ["IKI_OUTPUT"]).write_text(json.dumps(output), encoding="utf-8")
-
-
 if __name__ == "__main__":
-    sys.exit(main())
+    iki.main(lambda run: verify(run, run.out_dir))

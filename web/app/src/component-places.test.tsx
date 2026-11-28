@@ -4,16 +4,15 @@
  * themselves: an entity's tab, the grid's results, a project's page and a person's home.
  */
 
+import { MAX_CONDITIONS } from "@ikisci/component";
+import { readMessage, readRefinement } from "@ikisci/component/host";
 import type { Schemas } from "@ikisci/sdk";
 import { screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import {
   gridViews,
-  MAX_REFINE_CONDITIONS,
   MAX_SECTIONS,
-  readMessage,
-  readRefinement,
   sectionsFor,
   type ComponentEntity,
   type PluginComponent,
@@ -105,7 +104,7 @@ describe("refinements", () => {
     for (let i = 0; i < 3; i += 1) deep = { not: deep };
     expect(readRefinement(BOARD, { where: deep })).not.toBe(undefined);
     expect(readRefinement(BOARD, { where: { not: deep } })).toBe(undefined);
-    const many = Array.from({ length: MAX_REFINE_CONDITIONS + 1 }, () => leaf);
+    const many = Array.from({ length: MAX_CONDITIONS + 1 }, () => leaf);
     expect(readRefinement(BOARD, { where: { any: many } })).toBe(undefined);
     expect(readRefinement(BOARD, { where: { any: many.slice(1) } })).not.toBe(undefined);
     expect(readRefinement(BOARD, { where: leaf, type: "iki/dna.DNASequence" })).toBe(undefined);
@@ -168,7 +167,7 @@ function structure(): Schemas["EntityOut"] {
 describe("an entity's tab", () => {
   function onTab(answers: (call: Sent) => unknown) {
     withTypes();
-    answer("GET /api/v1/components", [BOARD]);
+    answer("GET /api/v1/components", page([BOARD]));
     answer("GET /api/v1/entities/PST-000001", structure());
     answer(`POST ${BOARD_PATH}`, answers);
   }
@@ -259,9 +258,9 @@ describe("an entity's tab", () => {
 describe("the grid's results", () => {
   it("can be shown in a component, given the grid's search", async () => {
     withTypes();
-    answer("GET /api/v1/components", [BOARD]);
+    answer("GET /api/v1/components", page([BOARD]));
     answer("GET /api/v1/projects", page([KINASE]));
-    answer("GET /api/v1/saved-searches", []);
+    answer("GET /api/v1/saved-searches", page([]));
     answer("POST /api/v1/entities/search", page([entity()]));
     answer(`POST ${BOARD_PATH}`, page([item(1)]));
     const { user } = await renderApp(
@@ -296,7 +295,7 @@ describe("the grid's results", () => {
 describe("sections", () => {
   function onProject() {
     withTypes();
-    answer("GET /api/v1/components", [BOARD]);
+    answer("GET /api/v1/components", page([BOARD]));
     answer("GET /api/v1/projects", page([KINASE]));
     answer(`GET /api/v1/projects/${KINASE.id}/dashboard`, {
       app: null,
@@ -331,7 +330,7 @@ describe("sections", () => {
 
   it("show on a person's home, of what names them", async () => {
     withTypes();
-    answer("GET /api/v1/components", [BOARD]);
+    answer("GET /api/v1/components", page([BOARD]));
     answer("GET /api/v1/projects", page([KINASE]));
     answer("GET /api/v1/registries", page([]));
     answer(`POST ${BOARD_PATH}`, page([item(1), item(2)]));
@@ -372,7 +371,7 @@ describe("sections", () => {
     ];
     const paths = components.map((c) => `/api/v1/components/${c.name}/entities`);
     withTypes();
-    answer("GET /api/v1/components", components);
+    answer("GET /api/v1/components", page(components));
     answer("GET /api/v1/projects", page([KINASE]));
     answer("GET /api/v1/registries", page([]));
     answer(`POST ${paths[0] ?? ""}`, page([booking(1)]));

@@ -9,7 +9,7 @@
 import { unwrap, type Schemas } from "@ikisci/sdk";
 import { queryOptions } from "@tanstack/react-query";
 
-import { iki } from "./api";
+import { everyPage, iki } from "./api";
 import type { FlowField } from "./flow";
 
 export type Starter = Schemas["StarterOut"];
@@ -24,9 +24,14 @@ export const STARTERS = ["starters"] as const;
 export function startersQuery(projectId: string) {
   return queryOptions({
     queryKey: [...STARTERS, projectId],
-    queryFn: async ({ signal }) =>
-      unwrap(
-        await iki.GET("/api/v1/starters", { params: { query: { project: projectId } }, signal }),
+    queryFn: ({ signal }) =>
+      everyPage(async (page) =>
+        unwrap(
+          await iki.GET("/api/v1/starters", {
+            params: { query: { project: projectId, ...page } },
+            signal,
+          }),
+        ),
       ),
   });
 }
@@ -162,8 +167,8 @@ export function canStaff(
   roles: SlotRoles,
   chosen: Readonly<Record<string, readonly string[]>>,
 ): boolean {
-  const steps = flow.steps ?? [];
-  const apart = new Set((flow.apart ?? []).map(([a = "", b = ""]) => [a, b].sort().join(" ")));
+  const steps = flow.steps;
+  const apart = new Set(flow.apart.map(([a = "", b = ""]) => [a, b].sort().join(" ")));
   const signer: string[] = [];
   const candidates = (index: number) => [
     ...new Set(
@@ -220,5 +225,8 @@ export async function clearStarterDefault(
 /** The installed starters, for an Org Admin choosing the deployment's defaults. */
 export const deploymentStartersQuery = queryOptions({
   queryKey: [...STARTERS, "deployment"],
-  queryFn: async ({ signal }) => unwrap(await iki.GET("/api/v1/starters", { signal })),
+  queryFn: ({ signal }) =>
+    everyPage(async (page) =>
+      unwrap(await iki.GET("/api/v1/starters", { params: { query: page }, signal })),
+    ),
 });

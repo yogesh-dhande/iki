@@ -1,6 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { ApiError, createIkiClient, encodeName, isProblem, unwrap } from "./index.js";
+import {
+  ApiError,
+  createIkiClient,
+  encodeName,
+  ifMatch,
+  ifNoneMatchAny,
+  isApiError,
+  isPreconditionRequired,
+  isProblem,
+  isStale,
+  type Problem,
+  unwrap,
+} from "./index.js";
 
 function recorder(body: unknown, status = 200) {
   const requests: Request[] = [];
@@ -160,11 +172,11 @@ describe("createIkiClient", () => {
     const { requests, fetch } = recorder({ items: [], next_cursor: null });
     const iki = createIkiClient({ baseUrl: BASE, fetch });
     const project = "01a1c33f-ee39-74dc-a04f-4b57bb940194";
-    await iki.GET("/api/v1/me/work", {
+    await iki.GET("/api/v1/me/work-items", {
       params: { query: { project: [project], type: ["a/b.S"], state: ["x", "y"], sort: "due" } },
     });
     expect(requests[0]?.url).toBe(
-      `${BASE}/api/v1/me/work?project=${project}&type=a%2Fb.S&state=x&state=y&sort=due`,
+      `${BASE}/api/v1/me/work-items?project=${project}&type=a%2Fb.S&state=x&state=y&sort=due`,
     );
   });
 
@@ -259,5 +271,61 @@ describe("isProblem", () => {
     expect(isProblem(PROBLEM)).toBe(true);
     expect(isProblem({ status: 500 })).toBe(false);
     expect(isProblem(null)).toBe(false);
+  });
+
+  it("narrows a problem by its code to the members that code carries (ADR 0290)", () => {
+    const ambiguous: unknown = {
+      ...PROBLEM,
+      code: "scan_ambiguous",
+      detail: "Two tubes have this label.",
+      candidates: [],
+    };
+    expect(isProblem(ambiguous, "scan_ambiguous")).toBe(true);
+    expect(isProblem(ambiguous, "refused")).toBe(false);
+    if (isProblem(ambiguous, "scan_ambiguous")) {
+      // Typed: `candidates` is there because the code says so.
+      expect(ambiguous.candidates).toEqual([]);
+    }
+  });
+
+  it("narrows an API error by its problem's code", () => {
+    const error: unknown = new ApiError({
+      ...PROBLEM,
+      code: "guard_refused",
+      guard: "release_needs_qc",
+    } as Problem);
+    expect(isApiError(error)).toBe(true);
+    expect(isApiError(error, "refused")).toBe(false);
+    expect(isApiError(new Error("409"), "guard_refused")).toBe(false);
+    if (isApiError(error, "guard_refused")) expect(error.problem.guard).toBe("release_needs_qc");
+  });
+});
+
+describe("preconditions", () => {
+  it("names the revision a change replaces as a strong ETag", async () => {
+    expect(ifMatch(7)).toEqual({ "If-Match": '"7"' });
+    expect(ifNoneMatchAny()).toEqual({ "If-None-Match": "*" });
+    const { requests, fetch } = recorder({});
+    const iki = createIkiClient({ baseUrl: BASE, fetch });
+    await iki.PATCH("/api/v1/entities/{ref}", {
+      params: { path: { ref: "PLS-1" }, header: ifMatch(3) },
+      body: { values: {}, reason: "" },
+    });
+    expect(requests[0]?.headers.get("If-Match")).toBe('"3"');
+  });
+
+  it("refuses a revision that isn't one", () => {
+    for (const wrong of [0, -1, 1.5, Number.NaN]) expect(() => ifMatch(wrong)).toThrow(RangeError);
+  });
+
+  it("tells a stale change (412) from one that named no revision (428)", () => {
+    const of = (status: number, code: "stale" | "precondition_required" | "refused") =>
+      new ApiError({ type: "about:blank", title: "", status, detail: "", code } as Problem);
+    expect(isStale(of(412, "stale"))).toBe(true);
+    expect(isStale(of(428, "precondition_required"))).toBe(false);
+    expect(isStale(of(409, "refused"))).toBe(false);
+    expect(isPreconditionRequired(of(428, "precondition_required"))).toBe(true);
+    expect(isPreconditionRequired(of(412, "stale"))).toBe(false);
+    expect(isStale(new Error("412"))).toBe(false);
   });
 });
