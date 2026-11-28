@@ -63,6 +63,18 @@ def project(suffix: str = "", body: Any = None) -> Build:
     return lambda w: (f"/projects/{w.project.pk}{suffix}", body)
 
 
+#: The fixture plugin's action, kept as a calculation for these cases (ADR 0310).
+CALCULATION = "acme/protein.compute_properties"
+
+
+def calculation_change(operation: str, body: Any = None) -> Build:
+    def build(w: World) -> tuple[str, Any, dict[str, str]]:
+        path = f"/projects/{w.project.pk}/calculations/{CALCULATION}/{operation}"
+        return path, body, {"If-None-Match": "*"}
+
+    return build
+
+
 def viewers_notification(w: World) -> tuple[str, Any]:
     from iki_server.notifications.models import Notification
 
@@ -2016,6 +2028,33 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     # Triggers: read with the project; turned on and off by its Admins (in the web app
     # only: test_triggers).
     ("GET", "/triggers", fixed("/triggers"), row(200)),
+    # Calculations (ADR 0310): read with the project; turned off and on by its Admins,
+    # from a setting never changed (If-None-Match: *).
+    ("GET", "/calculations", fixed("/calculations"), row(200)),
+    (
+        "GET",
+        "/projects/{project_id}/calculations",
+        project("/calculations"),
+        readers(200, org_admin=403),
+    ),
+    (
+        "GET",
+        "/projects/{project_id}/calculations/{name}",
+        project(f"/calculations/{CALCULATION}"),
+        readers(200, org_admin=403),
+    ),
+    (
+        "POST",
+        "/projects/{project_id}/calculations/{name}/disable",
+        calculation_change("disable", {"reason": "The plate reader reports it this month"}),
+        visible(403, admin=200),
+    ),
+    (
+        "POST",
+        "/projects/{project_id}/calculations/{name}/enable",
+        calculation_change("enable"),
+        visible(403, admin=200),
+    ),
     ("GET", "/components", fixed("/components"), row(200)),
     # What fills a component's place: what its caller reads (ADR 0117).
     ("POST", "/components/{name}/entities", project_board, readers(200, org_admin=403)),
@@ -2449,6 +2488,10 @@ def test_operation_matrix(
         from test_slurm import with_cluster
 
         with_cluster(request)
+    if "/calculations" in template:
+        from test_calculations import _weighing
+
+        _weighing(request.getfixturevalue("monkeypatch"))
     world = build_world()
     path, body, *headers = build(world)
     if build is stock_lots:

@@ -62,8 +62,8 @@ __all__ = ["Declared", "changed", "created", "describe", "of_type", "released", 
 MAX_REFERRING = 1000
 #: The most people a firing's audit event names, told and not.
 MAX_AUDITED = 500
-#: Ways a change is made that aren't someone's own hands (ADR 0072, ADR 0080).
-_ON_THEIR_BEHALF = frozenset({"run", "trigger", "system"})
+#: Ways a change is made that aren't someone's own hands (ADR 0072, ADR 0080, ADR 0310).
+_ON_THEIR_BEHALF = frozenset({"run", "trigger", "calculation", "system"})
 
 
 @dataclass(frozen=True)

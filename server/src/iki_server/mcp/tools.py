@@ -1374,6 +1374,18 @@ def build() -> MCPServer:
         run of it may cost (on tiers where Iki starts machines) and whether it can run now."""
         return answer(await call("GET", path("/actions/{name}", name=name)))
 
+    @server.tool(annotations=READ, title="List a project's calculations")
+    async def list_calculations(
+        project: Annotated[UUID, Field(description="The project's ID.")],
+    ) -> CallToolResult:
+        """The calculations installed plugins provide (ADR 0310): actions that keep a
+        record's computed values current by themselves, as it's made and whenever what they
+        read changes, run as whoever made the change. Each says what it reads and writes,
+        whether it's on in the project (an Admin may turn one off, with a reason) and how
+        many of its records need it worked out again. An entity's `needs_recalculation`
+        names those its values wait on: run the action on it to work them out."""
+        return answer(await call("GET", path("/projects/{id}/calculations", id=str(project))))
+
     @server.tool(annotations=READ, title="List runs")
     async def list_runs(
         project: Annotated[UUID | None, Field(description="Only this project's.")] = None,

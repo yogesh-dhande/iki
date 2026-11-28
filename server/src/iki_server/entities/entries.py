@@ -231,18 +231,21 @@ def curate(
             return None
         _keeps_its_rules(form, locked, rows, new)
         before = {n: to_json(fields[n], rows.get(n)) for n in new}
+        from iki_server.runs import calculations
+
         touched = services._write(form, rows, new, locked.pk)
-        revision = services._revise(locked, RevisionKind.CURATED, sorted(new), user, reason)
-        services._write_history(touched, rows, revision.number)
-        services._use_files(fields, locked.pk, new, revision.number)
-        # Every record of it, as its registrars' changes are every holder's (ADR 0127).
-        breaches.check_holders(
-            locked,
-            frozenset(new),
-            user=user,
-            reason=reason.strip(),
-            entry_revision=revision.number,
-        )
+        with calculations.holding():
+            revision = services._revise(locked, RevisionKind.CURATED, sorted(new), user, reason)
+            services._write_history(touched, rows, revision.number)
+            services._use_files(fields, locked.pk, new, revision.number)
+            # Every record of it, as its registrars' changes are every holder's (ADR 0127).
+            breaches.check_holders(
+                locked,
+                frozenset(new),
+                user=user,
+                reason=reason.strip(),
+                entry_revision=revision.number,
+            )
         log.record(
             "list.option_changed" if listed else "registry.facts_changed",
             actor=user,
@@ -763,10 +766,11 @@ def move(
                 _entry_moved=changed,
             )
         repointed = _repoint(user, project, old, new, said)
-        from iki_server.runs import triggers
+        from iki_server.runs import calculations
 
-        # What the project's records read through it is the replacement's now (ADR 0080).
-        triggers.moved(locked)
+        # What it and the project's records read through it is the replacement's now
+        # (ADR 0310).
+        calculations.moved(user, locked, changed)
         log.record(
             "entity.moved",
             actor=user,
@@ -1059,10 +1063,8 @@ def _repoint_one(
         raise Refused(
             f"{locked.hrid} can't refer to {new.hrid} instead of {old.hrid}: {said}"
         ) from None
-    from iki_server.runs import triggers
-
-    # What it's worked out from is another record now (ADR 0080).
-    triggers.repointed(locked, set(values))
+    # What it's worked out from is another record now: the save above re-pointed what its
+    # calculations read through, which works them out again (ADR 0310).
     return Entity.objects.get(pk=pk)
 
 

@@ -1025,10 +1025,7 @@ export function EntityOverview() {
             </div>
           ) : null}
           {entity.needs_recalculation?.length ? (
-            <p role="status">
-              Referenced inputs changed. Recalculate with {entity.needs_recalculation.join(", ")}{" "}
-              before using these results.
-            </p>
+            <Recalculating flags={entity.needs_recalculation} />
           ) : null}
           {!entity.archived ? <EntityHolds entity={entity} /> : null}
           {type?.result ? <ResultNote entity={entity} type={type} /> : null}
@@ -1126,5 +1123,41 @@ export function EntityOverview() {
         </aside>
       </div>
     </>
+  );
+}
+
+/** Its calculations (ADR 0310) waiting to be worked out again: something they read
+ * changed. Until they are, the values they write may be out of date. */
+function Recalculating({ flags }: { flags: NonNullable<Entity["needs_recalculation"]> }) {
+  const waiting = flags.filter((f) => !f.run);
+  return (
+    <div
+      className={`alert ${waiting.length ? "alert-warning" : "alert-info"}`}
+      role="status"
+      aria-label="Calculations"
+    >
+      <p>
+        {waiting.length
+          ? "Some of its calculated values may be out of date: what they’re worked out from changed."
+          : "Its calculated values are being worked out again from what changed."}
+      </p>
+      <ul>
+        {flags.map((f) => (
+          <li key={f.calculation}>
+            {f.label}:{" "}
+            {f.run ? (
+              <>
+                <Link to="/runs/$ref/" params={{ ref: f.run.hrid }}>
+                  {f.run.hrid}
+                </Link>{" "}
+                is working it out.
+              </>
+            ) : (
+              <>{f.why} Run it to work its values out again.</>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

@@ -25,6 +25,7 @@ export type WorkflowStatus = WorkflowRun["status"];
 export type StepState = WorkflowRun["steps"][number]["state"];
 export type ProjectTrigger = Schemas["ProjectTriggerOut"];
 export type Firing = Schemas["FiringOut"];
+export type ProjectCalculation = Schemas["ProjectCalculationOut"];
 
 export const RUNS = ["runs"] as const;
 
@@ -35,6 +36,7 @@ export const VIA: Record<string, string> = {
   mcp: "by an AI assistant (MCP)",
   cli: "from the command line",
   trigger: "by a trigger",
+  calculation: "by a calculation, from their change",
   system: "by Iki",
 };
 
@@ -273,6 +275,21 @@ export function projectTriggersQuery(projectId: string) {
 }
 
 /** What a project's triggers fired, newest first, a page at a time. */
+/** A project's calculations (ADR 0310): whether each is on there, and how many of its
+ * records wait to be worked out again. */
+export function projectCalculationsQuery(projectId: string) {
+  return queryOptions({
+    queryKey: [...RUNS, "calculations", projectId],
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await iki.GET("/api/v1/projects/{project_id}/calculations", {
+          params: { path: { project_id: projectId } },
+          signal,
+        }),
+      ),
+  });
+}
+
 export function triggerFiringsQuery(projectId: string, trigger: string | undefined) {
   return infiniteQueryOptions({
     queryKey: [...RUNS, "list", "firings", projectId, trigger ?? "all"],

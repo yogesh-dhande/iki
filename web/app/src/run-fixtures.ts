@@ -59,6 +59,7 @@ export function run(overrides: Partial<Schemas["RunOut"]> = {}): Schemas["RunOut
     reused: false,
     reused_from: null,
     reproduces: null,
+    follows: null,
     reproduction: null,
     imported: null,
     can: { cancel: true, reproduce: false, run_again: false },

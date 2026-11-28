@@ -25,6 +25,7 @@ from iki_spec.model import (
     Environment,
     Field,
     Input,
+    Keeps,
     Metric,
     Resources,
     Secret,
@@ -91,6 +92,14 @@ def _secret(given: str | dict[str, Any]) -> Secret:
     )
 
 
+def _keeps(given: dict[str, Any] | None) -> Keeps | None:
+    """A calculation's ``keeps`` (ADR 0310): the one input it names, with its reads."""
+    if not given:
+        return None
+    name, kept = next(iter(given.items()))
+    return Keeps(input=name, reads=tuple(kept["reads"]), recheck=kept.get("recheck") or "")
+
+
 def read_action(plugin: str, body: dict[str, Any], document: Document) -> Action:
     runs_on = body["runs_on"]
     effects = body.get("effects") or {}
@@ -137,6 +146,7 @@ def read_action(plugin: str, body: dict[str, Any], document: Document) -> Action
             Updates(input=n, fields=tuple(u["fields"]))
             for n, u in (effects.get("updates") or {}).items()
         ),
+        keeps=_keeps(body.get("keeps")),
         tier=runs_on["tier"],
         environment=runs_on["environment"],
         lifecycle=runs_on.get("lifecycle")

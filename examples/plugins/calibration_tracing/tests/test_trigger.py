@@ -34,8 +34,6 @@ def test_the_trigger_runs_equipments_own_trace_on_the_failed_instrument() -> Non
         ("failed",),
     )
     assert (trigger.action, trigger.input) == (TRACE, "instrument")
-    # Off until a project's Admin turns it on: a recheck would be on everywhere.
-    assert not trigger.recheck
     assert not example.actions and not example.environments
     trace = equipment.actions["trace_failed_calibrations"]
     assert trace.qualified_name == TRACE

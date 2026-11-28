@@ -54,6 +54,14 @@
       },
       "additionalProperties": false
     },
+    "keeps": {
+      "description": "Makes the action a calculation (ADR 0310): the record it keeps current, by the input that takes it, which `effects.updates` writes, and what of it and of what the input includes it reads. Iki runs it by itself, with the credential of whoever made the change: as a record of the type is created (or, when all it writes is its registry entry's, as its identity is registered), and again when anything it reads changes, a reference's record included. It runs on the backend tier, is `deterministic`, and creates nothing, calls no outside API, and uses no network and no secrets.",
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 1,
+      "propertyNames": { "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName" },
+      "additionalProperties": { "$ref": "#/$defs/keeps" }
+    },
     "runs_on": {
       "description": "Where it runs: a compute tier and one of the plugin's environments.",
       "type": "object",
@@ -437,6 +445,30 @@
           "maxItems": 200,
           "uniqueItems": true,
           "items": { "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "keeps": {
+      "description": "What a calculation reads of the record it keeps, and whether an edit of it clears what it wrote.",
+      "type": "object",
+      "required": ["reads"],
+      "properties": {
+        "reads": {
+          "description": "What it reads: the record's own fields (`a280`), and fields of what its input includes, as `reference.field` (`protein.molecular_weight`, `components.part.molecular_weight`). Every reference the input includes is read: naming one alone (`protein`) says it reads only which record that is. A state, or a field it writes, isn't a read.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*){0,2}$"
+          }
+        },
+        "recheck": {
+          "description": "A text field the update writes, for a check whose result mustn't outlive what it read, such as an assembly's verification: an edit of what it reads clears what it wrote, in the edit's transaction, and writes “Needs re-verification” here until it runs again.",
+          "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
         }
       },
       "additionalProperties": false

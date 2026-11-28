@@ -12,6 +12,16 @@ inputs:
   lot: { type: OligoLot, schema_version: ">=1", include: [oligonucleotide] }
 effects:
   updates: { lot: { fields: [expected_mass, mass_error, yield_amount] } }
+keeps:
+  lot:
+    reads:
+      - mass_basis
+      - measured_mass
+      - yield_od
+      - extinction_260
+      - oligonucleotide.monoisotopic_mass
+      - oligonucleotide.molecular_weight
+      - oligonucleotide.extinction_260
 runs_on: { tier: backend, environment: lot-tools }
 command: [python, ./scripts/lots.py, oligo]
 deterministic: true

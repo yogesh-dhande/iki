@@ -24,6 +24,8 @@ class Via(models.TextChoices):
     SCIM = "scim", "SCIM provisioning"
     #: A run a project's trigger started (ADR 0080).
     TRIGGER = "trigger", "Trigger"
+    #: A run a calculation started, as a change to what it reads followed (ADR 0310).
+    CALCULATION = "calculation", "Calculation"
     SYSTEM = "system", "System"
 
 

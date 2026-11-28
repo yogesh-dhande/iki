@@ -33,6 +33,27 @@ effects:
           part_disulfides,
           part_bonds_complete,
         ]
+keeps:
+  complex:
+    reads:
+      - name
+      - components
+      - bonds
+      - bond_map
+      - components.part.name
+      - components.part.sequence
+      - components.part.bases
+      - components.part.helm
+      - components.part.strandedness
+      - components.part.topology
+      - components.part.molecular_formula
+      - components.part.chain_count
+      - components.part.components
+      - components.part.extinction_coefficient_reduced
+      - components.part.bonds
+      - components.part.bond_map
+      - components.part.part_disulfides
+      - components.part.part_bonds_complete
 runs_on: { tier: backend, environment: complex-tools }
 command: [python, ./scripts/composition.py]
 deterministic: true

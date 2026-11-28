@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import shutil
@@ -10,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -292,28 +293,123 @@ def _run_one(
             )
         except (OSError, ValueError) as error:
             return time.monotonic() - started, [str(error)], []
-        (work / "input.json").write_text(json.dumps(given, indent=2), "utf-8")
-        done = subprocess.run(  # noqa: S603 - the iki-worker binary, on our own input
-            [
-                str(worker),
-                "run",
-                "--local",
-                str(work / "input.json"),
-                "--plugin",
-                str(directory.resolve()),
-                "--timeout",
-                str(test.action.timeout),
-                "--keep",
-            ],
-            env={**os.environ, "IKI_WORK_DIR": str(work)},
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        log = done.stderr.splitlines()
+        code, stdout, log = _execute(test, given, work, directory, worker)
         # Judged while the files the command wrote, a creates file among them, are here.
-        judged = _judge(test, installed, done.returncode, done.stdout, log)
+        judged = _judge(test, installed, code, stdout, log)
+        if not judged and test.error is None and test.action.keeps is not None:
+            rerun = functools.partial(
+                action_tests.run_input, test, plugin, types, directory, settings, formats=formats
+            )
+            judged = _undeclared_reads(test, given, _result(code, stdout), rerun, directory, worker)
     return time.monotonic() - started, judged, log
+
+
+def _execute(
+    test: ActionTest, given: dict[str, Any], work: Path, directory: Path, worker: Path
+) -> tuple[int, str, list[str]]:
+    """Runs ``given`` with ``iki-worker run --local`` in ``work``: its exit code, its
+    output and its log."""
+    (work / "input.json").write_text(json.dumps(given, indent=2), "utf-8")
+    done = subprocess.run(  # noqa: S603 - the iki-worker binary, on our own input
+        [
+            str(worker),
+            "run",
+            "--local",
+            str(work / "input.json"),
+            "--plugin",
+            str(directory.resolve()),
+            "--timeout",
+            str(test.action.timeout),
+            "--keep",
+        ],
+        env={**os.environ, "IKI_WORK_DIR": str(work)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return done.returncode, done.stdout, done.stderr.splitlines()
+
+
+def _result(code: int, stdout: str) -> Any:  # noqa: ANN401 - JSON data
+    """What a run gave, to compare with another's: its output, its files by their
+    content, or that it failed."""
+    if code != 0:
+        return ("failed", code)
+    try:
+        return _by_content(json.loads(stdout))
+    except ValueError:
+        return ("not JSON", stdout)
+
+
+def _by_content(value: Any) -> Any:  # noqa: ANN401 - JSON data
+    if isinstance(value, dict):
+        if "$file" in value and "sha256" in value:
+            return {"$file": value["$file"], "sha256": value["sha256"]}
+        return {k: _by_content(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_by_content(v) for v in value]
+    return value
+
+
+def _undeclared_reads(
+    test: ActionTest,
+    given: dict[str, Any],
+    expected: Any,  # noqa: ANN401 - JSON data
+    rerun: Callable[[Path], dict[str, Any]],
+    directory: Path,
+    worker: Path,
+) -> list[str]:
+    """A calculation's reads, checked by what it does (ADR 0310): its test is run again with
+    each field of the record and of what its references name that ``keeps`` doesn't say it
+    reads emptied, one at a time. Each whose emptying changes the result is one it reads.
+    ``rerun`` gives the test's run input again, its files relative to a directory."""
+    keeps = test.action.keeps
+    assert keeps is not None  # noqa: S101 - only a calculation's tests are checked
+    own, through = keeps.split(test.action.inputs[keeps.input].include)
+    records = given["inputs"].get(keeps.input) or []
+    unread: dict[str, tuple[str | None, str]] = {}
+    for record in records:
+        for name, value in record["values"].items():
+            if name not in own and not _empty(value):
+                unread.setdefault(name, (None, name))
+        for reference, named in (record.get("included") or {}).items():
+            read = through.get(reference)
+            if read is None:
+                continue
+            for other in named:
+                for name, value in other["values"].items():
+                    if name not in read and not _empty(value):
+                        unread.setdefault(f"{reference}.{name}", (reference, name))
+    problems = []
+    for shown, (reference, name) in sorted(unread.items()):
+        with tempfile.TemporaryDirectory(
+            prefix="iki-test-", dir=os.environ.get("IKI_WORK_DIR")
+        ) as tmp:
+            work = Path(tmp)
+            emptied = rerun(work)
+            for record in emptied["inputs"][keeps.input]:
+                holders = (
+                    [record]
+                    if reference is None
+                    else (record.get("included") or {}).get(reference) or []
+                )
+                for holder in holders:
+                    if name in holder["values"]:
+                        was = holder["values"][name]
+                        holder["values"][name] = [] if isinstance(was, list) else None
+            code, stdout, _ = _execute(test, emptied, work, directory, worker)
+        if _result(code, stdout) != expected:
+            where = f"what `{reference}` names" if reference else f"`{keeps.input}`"
+            problems.append(
+                f"keeps-reads-undeclared: emptying `{shown}` changed its result, so it reads "
+                f"{where}'s `{name}`, and `keeps.{keeps.input}.reads` doesn't say so. Add "
+                f"`{shown}` to it, or a change to it won't work the record out again."
+            )
+    return problems
+
+
+def _empty(value: Any) -> bool:  # noqa: ANN401 - JSON data
+    return value is None or value == [] or value == "" or value == {}
 
 
 def _judge(

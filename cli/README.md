@@ -165,6 +165,14 @@ run input the server would, runs the action with `iki-worker run --local`,
 and checks what it writes: against `run-output/v1`, against what the action
 declares it changes, and against the test's `expect`.
 
+For a [calculation](../spec/README.md#calculations), an action that `keeps` a
+record, it then runs each test again with each field the calculation doesn't
+declare it reads emptied, one at a time: the record's own, and those of what
+its references name. If emptying one changes the result, the test fails with
+`keeps-reads-undeclared`, naming the field, since a change to it wouldn't work
+the record out again
+([ADR 0310](../docs/adr/0310-a-calculation-is-declared-on-the-action-that-keeps-it.md)).
+
 ```console
 $ iki plugin test plugins/protein
 Running 2 test(s) of iki/protein 0.8.0:

@@ -819,6 +819,47 @@ describe("an entity's page", () => {
     expect(document.title).toBe("PST-000001 (PST-000001) · Example Bio");
   });
 
+  it("says which of its calculations wait to be worked out again, and why", async () => {
+    withTypes();
+    answer(
+      "GET /api/v1/entities/PRT-000001",
+      entity({
+        needs_recalculation: [
+          {
+            calculation: "iki/protein.compute_properties",
+            label: "Compute properties",
+            run: {
+              id: "00000000-0000-7000-8000-0000000000r1",
+              hrid: "RUN-000041",
+              status: "queued",
+            },
+            why: "",
+          },
+          {
+            calculation: "iki/protein.predict_hydropathy",
+            label: "Predict hydropathy",
+            run: null,
+            why: "It's turned off in Kinase Atlas: Hydropathy comes from the LIMS this month",
+          },
+        ],
+      }),
+    );
+    answer("GET /api/v1/entities/PRT-000001/provenance", {});
+    answer("GET /api/v1/entities/PRT-000001/projects", []);
+    await renderApp("/entities/PRT-000001/");
+    const note = await screen.findByRole("status", { name: "Calculations" });
+    expect(note).toHaveTextContent("Some of its calculated values may be out of date");
+    expect(note).toHaveTextContent("Compute properties: RUN-000041 is working it out.");
+    expect(within(note).getByRole("link", { name: "RUN-000041" })).toHaveAttribute(
+      "href",
+      "/runs/RUN-000041/",
+    );
+    expect(note).toHaveTextContent(
+      "Predict hydropathy: It's turned off in Kinase Atlas: Hydropathy comes from the LIMS " +
+        "this month Run it to work its values out again.",
+    );
+  });
+
   it("is its type's page in the sidebar, not All entities", async () => {
     withTypes();
     answer("GET /api/v1/entities/PRT-000001", entity());

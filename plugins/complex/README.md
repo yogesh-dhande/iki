@@ -50,10 +50,11 @@ derived`): its parts as they are, each cysteine's thiol free. Its bonds are a
 | --------------------- | --------------------------------------------------------------------- | ------- |
 | `compute_composition` | Computes a complex's formula, masses, chain count and ε280, any type. | backend |
 
-The trigger `compute_new_complex_composition` runs it on each complex a
-project gets, of any type, batching up to 100 a run: its entry's derived
-values are set by the first, and every project's record gets its parts'
-disulfides. A complex's run reads its
+It keeps each complex (ADR 0310), of any type: Iki works it out as a project
+gets a complex, batching up to 100 a run, and again when what it reads
+changes, the complex's parts and bonds or what it reads of each part. Its
+entry's derived values are set by the first, and every project's record gets
+its parts' disulfides. A complex's run reads its
 parts (`include: [components.part]`), at the revisions they have then:
 
 - a protein's formula is its residues', each its amino acid's less a water,
@@ -157,5 +158,5 @@ trastuzumab's composition in each browser, in light and dark, with axe's WCAG
 2.2 AA checks; `server/tests/test_rows.py` checks a complex's parts and bonds
 with the test plugin's own complex type; and `server/tests/test_first_party_plugins.py`
 registers each complex type and finds them all through `iki/core.Complex` and
-the graph. The dev cluster's end-to-end check waits for the trigger to compute
-trastuzumab's Fv's composition.
+the graph. The dev cluster's end-to-end check waits for the calculation to
+work out trastuzumab's Fv's composition.

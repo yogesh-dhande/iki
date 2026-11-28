@@ -40,6 +40,7 @@ __all__ = [
     "FileSignature",
     "Guard",
     "Input",
+    "Keeps",
     "LabRole",
     "ListSpec",
     "Maker",
@@ -69,6 +70,7 @@ __all__ = [
     "person_role",
     "plugin_from_dict",
     "plugin_to_dict",
+    "reads_through",
     "stored_in_list_table",
     "unique_rules",
     "workflow_from_dict",
@@ -1747,6 +1749,55 @@ class Updates:
 
 
 @dataclass(frozen=True)
+class Keeps:
+    """The record a calculation keeps current (ADR 0310): one of its action's inputs, which
+    its ``effects.updates`` writes, with what of it and of what its input includes it reads.
+    Iki works out from these when it runs: as a record of the type is created, or its
+    identity registered, and again whenever something it reads changes."""
+
+    #: The input that takes the record: the action's update of it is what it writes.
+    input: str
+    #: The record's own fields it reads, and ``reference.field`` of what its input
+    #: includes; a reference alone (``protein``) reads only which record it names.
+    reads: tuple[str, ...] = ()
+    #: A text field the update writes: an edit of what it reads clears what it wrote, in
+    #: the edit's transaction, and says here that it needs re-verification.
+    recheck: str = ""
+
+    def split(self, include: Sequence[str]) -> tuple[frozenset[str], dict[str, frozenset[str]]]:
+        """Its reads as the record's own fields, among them each reference it reads through,
+        and, for each reference its input ``include``s, the fields of what it names that it
+        reads (none for a reference read only for which record it names). A read through a
+        reference that isn't included is left out of both: the build refuses it."""
+        own: set[str] = set()
+        through: dict[str, set[str]] = {}
+        for read in self.reads:
+            reference, field_name = reads_through(read, include)
+            if reference is None:
+                if "." not in read:
+                    own.add(read)
+                continue
+            own.add(reference.partition(".")[0])
+            got = through.setdefault(reference, set())
+            if field_name:
+                got.add(field_name)
+        return frozenset(own), {k: frozenset(v) for k, v in through.items()}
+
+
+def reads_through(read: str, include: Sequence[str]) -> tuple[str | None, str]:
+    """Which of an input's included references a calculation's read is of, the longest
+    that fits (``components.part`` before ``components``), and the field of what it names
+    it reads: ``("protein", "molecular_weight")`` for ``protein.molecular_weight``,
+    ``("protein", "")`` for ``protein`` alone, ``(None, "")`` for one of the record's own."""
+    for reference in sorted(include, key=len, reverse=True):
+        if read == reference:
+            return reference, ""
+        if read.startswith(reference + "."):
+            return reference, read[len(reference) + 1 :]
+    return None, ""
+
+
+@dataclass(frozen=True)
 class Secret:
     """A secret an action's runs get as an environment variable, which each deployment
     keeps in its own secret manager."""
@@ -1870,6 +1921,8 @@ class Action:
     params: dict[str, Field] = field(default_factory=dict)
     creates: tuple[Creates, ...] = ()
     updates: tuple[Updates, ...] = ()
+    #: The record it keeps current as a calculation (ADR 0310), if it's one.
+    keeps: Keeps | None = None
     lifecycle: str | None = None  # container and vm: ephemeral or persistent
     resources: Resources = field(default_factory=Resources)
     deterministic: bool = False
@@ -2132,8 +2185,6 @@ class Trigger:
     file: str | None = None
     #: Inputs given the entities related to the one that fired it, by input (ADR 0123).
     related: dict[str, Related] = field(default_factory=dict)
-    recheck: str = ""
-    watch_included: dict[str, tuple[str, ...]] = field(default_factory=dict)
     #: A lab's own metadata about it, by name (ADR 0293): kept and shown, never acted on.
     annotations: dict[str, str] = field(default_factory=dict)
 
@@ -2421,6 +2472,7 @@ _DATACLASSES = (
     Input,
     Creates,
     Updates,
+    Keeps,
     Resources,
     Environment,
     Volume,
@@ -2463,6 +2515,7 @@ def _to_json(value: Any) -> Any:  # noqa: ANN401 - walks dataclasses of JSON-sha
             and not (isinstance(value, Service) and getattr(value, f.name) is None)
             and not (f.name == "annotations" and not getattr(value, f.name))
             and not (isinstance(value, Plugin) and f.name == "formats" and not value.formats)
+            and not (isinstance(value, Action) and f.name == "keeps" and value.keeps is None)
             and not (isinstance(value, Plugin) and f.name == "writers" and not value.writers)
             and not (
                 f.name in {"reason_on_clear", "cel", "cel_reads"}
@@ -2600,10 +2653,6 @@ def plugin_from_dict(data: dict[str, Any]) -> Plugin:
                         "fields": tuple(v["fields"]),
                         "state_field": v.get("state_field", ""),
                         "states": tuple(v.get("states", ())),
-                        "watch_included": {
-                            n: tuple(fields)
-                            for n, fields in (v.get("watch_included") or {}).items()
-                        },
                         # ...or related entities.
                         "related": {
                             n: Related(**{**r, "edges": tuple(r["edges"])})
@@ -2868,6 +2917,10 @@ def _action(data: dict[str, Any]) -> Action:
             "updates": tuple(
                 Updates(**{**u, "fields": tuple(u["fields"])}) for u in data["updates"]
             ),
+            # Actions built before calculations were declared keep nothing.
+            "keeps": Keeps(**{**data["keeps"], "reads": tuple(data["keeps"]["reads"])})
+            if data.get("keeps")
+            else None,
             "resources": Resources(**data["resources"]),
             "artifacts": tuple(data["artifacts"]),
             "network": tuple(data["network"]),

@@ -2645,6 +2645,119 @@
         "title": "BundleOriginOut",
         "type": "object"
       },
+      "CalculationDisableIn": {
+        "properties": {
+          "reason": {
+            "description": "Why it shouldn't run by itself here: the audit trail keeps it.",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "CalculationDisableIn",
+        "type": "object"
+      },
+      "CalculationOut": {
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "input": {
+            "description": "The action's input that takes the record.",
+            "title": "Input",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "description": "Its action's qualified name, such as `iki/lots.compute_protein_lot`.",
+            "title": "Name",
+            "type": "string"
+          },
+          "plugin": {
+            "title": "Plugin",
+            "type": "string"
+          },
+          "reads": {
+            "description": "What it reads: the record's own fields, and `reference.field` of what the references it includes name. A change to any of them works it out again.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Reads",
+            "type": "array"
+          },
+          "recheck": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a check whose result mustn't outlive what it read: the text field an edit of what it reads notes “Needs re-verification” in, clearing what it wrote, in the edit's transaction. Null for any other calculation.",
+            "title": "Recheck"
+          },
+          "registry": {
+            "description": "All it writes is its registry entry's facts, so it's worked out once for each identity, as it's registered, rather than for each project's record.",
+            "title": "Registry",
+            "type": "boolean"
+          },
+          "tier": {
+            "enum": [
+              "self_hosted",
+              "backend",
+              "container",
+              "vm",
+              "server"
+            ],
+            "title": "Tier",
+            "type": "string"
+          },
+          "type": {
+            "description": "The type of record it keeps, with its subtypes.",
+            "title": "Type",
+            "type": "string"
+          },
+          "writes": {
+            "description": "The fields of the record it works out.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Writes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "plugin",
+          "label",
+          "description",
+          "type",
+          "input",
+          "reads",
+          "writes",
+          "recheck",
+          "registry",
+          "tier"
+        ],
+        "title": "CalculationOut",
+        "type": "object"
+      },
       "CancelIn": {
         "properties": {
           "reason": {
@@ -4549,9 +4662,9 @@
             "type": "array"
           },
           "needs_recalculation": {
-            "description": "Actions whose referenced inputs changed since this record was calculated.",
+            "description": "Its calculations (ADR 0310) that need working out again: something they read changed, and no run has worked them out from that yet. Until one does, the values they write may be stale.",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/RecalculationOut"
             },
             "title": "Needs Recalculation",
             "type": "array"
@@ -5829,9 +5942,9 @@
             "type": "array"
           },
           "needs_recalculation": {
-            "description": "Actions whose referenced inputs changed since this record was calculated.",
+            "description": "Its calculations (ADR 0310) that need working out again: something they read changed, and no run has worked them out from that yet. Until one does, the values they write may be stale.",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/RecalculationOut"
             },
             "title": "Needs Recalculation",
             "type": "array"
@@ -8852,16 +8965,6 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
-          },
-          "editor": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PersonRef"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "entity": {
             "anyOf": [
@@ -13356,9 +13459,9 @@
             "type": "array"
           },
           "needs_recalculation": {
-            "description": "Actions whose referenced inputs changed since this record was calculated.",
+            "description": "Its calculations (ADR 0310) that need working out again: something they read changed, and no run has worked them out from that yet. Until one does, the values they write may be stale.",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/RecalculationOut"
             },
             "title": "Needs Recalculation",
             "type": "array"
@@ -17953,6 +18056,183 @@
         ],
         "type": "object"
       },
+      "ProjectCalculationCan": {
+        "properties": {
+          "disable": {
+            "description": "You may turn it off: you're one of the project's Admins.",
+            "title": "Disable",
+            "type": "boolean"
+          },
+          "enable": {
+            "description": "You may turn it on again: you're one of its Admins.",
+            "title": "Enable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "disable",
+          "enable"
+        ],
+        "title": "ProjectCalculationCan",
+        "type": "object"
+      },
+      "ProjectCalculationOut": {
+        "properties": {
+          "can": {
+            "$ref": "#/components/schemas/ProjectCalculationCan"
+          },
+          "changed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changed At"
+          },
+          "changed_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who turned it off, or on again, last."
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "enabled": {
+            "description": "Whether it runs by itself in the project: on unless an Admin turned it off.",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "flagged": {
+            "description": "How many of the project's records need it worked out again: something it reads changed, and no run has worked it out from that yet.",
+            "title": "Flagged",
+            "type": "integer"
+          },
+          "input": {
+            "description": "The action's input that takes the record.",
+            "title": "Input",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "description": "Its action's qualified name, such as `iki/lots.compute_protein_lot`.",
+            "title": "Name",
+            "type": "string"
+          },
+          "plugin": {
+            "title": "Plugin",
+            "type": "string"
+          },
+          "reads": {
+            "description": "What it reads: the record's own fields, and `reference.field` of what the references it includes name. A change to any of them works it out again.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Reads",
+            "type": "array"
+          },
+          "reason": {
+            "description": "Why it was turned off, while it's off.",
+            "title": "Reason",
+            "type": "string"
+          },
+          "recheck": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a check whose result mustn't outlive what it read: the text field an edit of what it reads notes “Needs re-verification” in, clearing what it wrote, in the edit's transaction. Null for any other calculation.",
+            "title": "Recheck"
+          },
+          "registry": {
+            "description": "All it writes is its registry entry's facts, so it's worked out once for each identity, as it's registered, rather than for each project's record.",
+            "title": "Registry",
+            "type": "boolean"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its setting's revision in the project, as its ETag: send it as If-Match to change it. Null if it was never changed: send `If-None-Match: *`.",
+            "title": "Revision"
+          },
+          "tier": {
+            "enum": [
+              "self_hosted",
+              "backend",
+              "container",
+              "vm",
+              "server"
+            ],
+            "title": "Tier",
+            "type": "string"
+          },
+          "type": {
+            "description": "The type of record it keeps, with its subtypes.",
+            "title": "Type",
+            "type": "string"
+          },
+          "writes": {
+            "description": "The fields of the record it works out.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Writes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "plugin",
+          "label",
+          "description",
+          "type",
+          "input",
+          "reads",
+          "writes",
+          "recheck",
+          "registry",
+          "tier",
+          "enabled",
+          "revision",
+          "changed_by",
+          "changed_at",
+          "reason",
+          "flagged",
+          "can"
+        ],
+        "title": "ProjectCalculationOut",
+        "type": "object"
+      },
       "ProjectCan": {
         "properties": {
           "change_registry": {
@@ -18900,7 +19180,7 @@
             "title": "Last Fired At"
           },
           "name": {
-            "description": "Its qualified name, such as `protein.weigh_new_proteins`.",
+            "description": "Its qualified name, such as `iki/inventory.hold_derived_tubes`.",
             "title": "Name",
             "type": "string"
           },
@@ -18938,12 +19218,6 @@
           "plugin": {
             "title": "Plugin",
             "type": "string"
-          },
-          "recheck": {
-            "default": false,
-            "description": "Recheck an edited record on the editor’s authority.",
-            "title": "Recheck",
-            "type": "boolean"
           },
           "related": {
             "additionalProperties": {
@@ -19836,6 +20110,67 @@
           "why"
         ],
         "title": "ReassignOut",
+        "type": "object"
+      },
+      "RecalculationOut": {
+        "properties": {
+          "calculation": {
+            "description": "The calculation's qualified name: its action's.",
+            "title": "Calculation",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecalculationRunOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run working it out again, while one is."
+          },
+          "why": {
+            "description": "Why no run is working it out, if none could start: the calculation is off in the project, or whoever made the change can't run it there. Someone who can runs it.",
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "calculation",
+          "label",
+          "run",
+          "why"
+        ],
+        "title": "RecalculationOut",
+        "type": "object"
+      },
+      "RecalculationRunOut": {
+        "properties": {
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "hrid",
+          "status"
+        ],
+        "title": "RecalculationRunOut",
         "type": "object"
       },
       "ReceiptBoxIn": {
@@ -24127,6 +24462,17 @@
             ],
             "title": "Finished At"
           },
+          "follows": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunRefOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a calculation's run (`via` `calculation`, ADR 0310) started by another run's results: that run, if you can read it. What it wrote changed what this reads."
+          },
           "hrid": {
             "title": "Hrid",
             "type": "string"
@@ -24435,6 +24781,7 @@
           "reused",
           "reused_from",
           "reproduces",
+          "follows",
           "reproduction",
           "cost",
           "apis",
@@ -31382,16 +31729,6 @@
       },
       "TriggerFiredOut": {
         "properties": {
-          "editor": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PersonRef"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "enabled_by": {
             "anyOf": [
               {
@@ -31535,7 +31872,7 @@
             "type": "string"
           },
           "name": {
-            "description": "Its qualified name, such as `protein.weigh_new_proteins`.",
+            "description": "Its qualified name, such as `iki/inventory.hold_derived_tubes`.",
             "title": "Name",
             "type": "string"
           },
@@ -31560,12 +31897,6 @@
           "plugin": {
             "title": "Plugin",
             "type": "string"
-          },
-          "recheck": {
-            "default": false,
-            "description": "Recheck an edited record on the editor’s authority.",
-            "title": "Recheck",
-            "type": "boolean"
           },
           "related": {
             "additionalProperties": {
@@ -35775,6 +36106,43 @@
         "summary": "Download an export",
         "tags": [
           "bundles"
+        ]
+      }
+    },
+    "/api/v1/calculations": {
+      "get": {
+        "operationId": "iki_server_api_calculations_list_calculations",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CalculationOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Installed calculations",
+        "tags": [
+          "calculations"
         ]
       }
     },
@@ -46773,6 +47141,379 @@
         "summary": "Export a bundle",
         "tags": [
           "bundles"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/calculations": {
+      "get": {
+        "description": "Every installed calculation, and whether it's on in the project.",
+        "operationId": "iki_server_api_calculations_project_calculations",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProjectCalculationOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Calculations in a project",
+        "tags": [
+          "calculations"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/calculations/{name}": {
+      "get": {
+        "description": "Whether it's on in the project, with its setting's ETag once it was ever changed.",
+        "operationId": "iki_server_api_calculations_project_calculation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectCalculationOut"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "A calculation in a project",
+        "tags": [
+          "calculations"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/calculations/{name}/disable": {
+      "post": {
+        "description": "From now on it doesn't run by itself here: changes to what it reads still flag the\nrecords that need it, a recheck still clears its result as an edit is saved, and\nanyone who may run it can. Runs it already started carry on.",
+        "operationId": "iki_server_api_calculations_disable_calculation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
+              "title": "If-Match"
+            }
+          },
+          {
+            "description": "`*` when nothing was recorded yet, in place of If-Match.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`*` when nothing was recorded yet, in place of If-Match.",
+              "title": "If-None-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalculationDisableIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectCalculationOut"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`stale`: what you read isn't current. Nothing changed. Its current ETag comes with it.",
+            "headers": {
+              "ETag": {
+                "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`precondition_required`: send the ETag you read as If-Match."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Turn a calculation off in a project",
+        "tags": [
+          "calculations"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/calculations/{name}/enable": {
+      "post": {
+        "description": "From now on it runs by itself here again. Records flagged while it was off stay\nflagged until someone runs it on them.",
+        "operationId": "iki_server_api_calculations_enable_calculation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
+              "title": "If-Match"
+            }
+          },
+          {
+            "description": "`*` when nothing was recorded yet, in place of If-Match.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`*` when nothing was recorded yet, in place of If-Match.",
+              "title": "If-None-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectCalculationOut"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`stale`: what you read isn't current. Nothing changed. Its current ETag comes with it.",
+            "headers": {
+              "ETag": {
+                "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`precondition_required`: send the ETag you read as If-Match."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Turn a calculation on again in a project",
+        "tags": [
+          "calculations"
         ]
       }
     },

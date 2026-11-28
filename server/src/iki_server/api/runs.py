@@ -589,7 +589,6 @@ class TriggerFiredOut(TriggerRefOut):
         description="On a schedule: the time the last run that succeeded was for, which its "
         "command carries on from. Null for the first."
     )
-    editor: PersonRef | None = None
     enabled_by: PersonRef | None = Field(
         description="The Admin who turned the trigger on: on whose authority it ran. On a "
         "schedule, requested_by is the service account it runs as."
@@ -823,6 +822,10 @@ class RunOut(Schema):
     reproduces: RunRefOut | None = Field(
         description="The run it reproduces exactly, if you can read it. It writes nothing."
     )
+    follows: RunRefOut | None = Field(
+        description="For a calculation's run (`via` `calculation`, ADR 0310) started by another "
+        "run's results: that run, if you can read it. What it wrote changed what this reads."
+    )
     reproduction: ReproductionOut | None = Field(
         description="Once a reproduction has its results: whether they match the original's."
     )
@@ -1026,7 +1029,12 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
         for o in RunOutput.objects.filter(run__in=set(sources.values())).final()
     }
     outputs = {pk: documents[source] for pk, source in sources.items() if source in documents}
-    linked = {pk for r in runs for pk in (r.reused_from_id, r.reproduces_id) if pk is not None}
+    linked = {
+        pk
+        for r in runs
+        for pk in (r.reused_from_id, r.reproduces_id, r.follows_id)
+        if pk is not None
+    }
     refs: dict[Any, ActionRun] = {
         r.pk: r
         for r in services.visible_runs(me).filter(pk__in=linked).select_related("project__team")
@@ -1046,7 +1054,7 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
     firings = list(
         TriggerFiring.objects.filter(
             run__in=[r for r in runs if r.via == Via.TRIGGER]
-        ).select_related("trigger__enabled_by", "editor")
+        ).select_related("trigger__enabled_by")
     )
     pin_ids = {row.entity_id for row in direct} | {i.entity_id for i in nested}
     visible_pins, available = pin_access(
@@ -1166,7 +1174,6 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
             "scheduled_for": f.scheduled_for,
             "since": f.since,
             "enabled_by": f.trigger.enabled_by,
-            "editor": f.editor,
         }
         for f in firings
     }
@@ -1270,6 +1277,7 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
             "reused": run.reused_from_id is not None,
             "reused_from": _ref_out(refs.get(run.reused_from_id)),
             "reproduces": _ref_out(refs.get(run.reproduces_id)),
+            "follows": _ref_out(refs.get(run.follows_id)),
             "reproduction": comparisons.get(run.pk),
             "cost": costs.of_run(run),
             "apis": [

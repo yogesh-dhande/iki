@@ -28,13 +28,13 @@ them.
     library version alongside the hits and retains the imported features.
     [ADR 0206](../../docs/adr/0206-dna-sequence-annotation-records-library-matches-and-provenance.md)
   - Its length and GC content are computed by the plugin's
-    `compute_composition` action, which a trigger runs once, when it's
-    registered.
+    `compute_composition` action, a calculation Iki runs once for each
+    sequence, when it's registered (ADR 0310).
 - **`iki/dna.Primer`** (`PRM-000001`): an oligonucleotide, up to 200 bases,
   optionally bound to the sequence it targets. Its identity is its bases,
   registered as a sequence's is. Its length, GC content and melting
-  temperature are computed by `primer_properties`, which a trigger runs
-  when it's registered, and are its entry's.
+  temperature are computed by `primer_properties`, a calculation Iki runs
+  once for each primer, when it's registered (ADR 0310), and are its entry's.
 
 - **`iki/dna.CodonOptimization`** (`OPT-000001`): a design that rewrites a
   coding region in a host's own codons, keeping the protein exactly

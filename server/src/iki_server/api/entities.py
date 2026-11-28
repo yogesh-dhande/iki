@@ -1116,10 +1116,31 @@ class AmountOut(Schema):
         return value.isoformat()
 
 
+class RecalculationRunOut(Schema):
+    id: UUID
+    hrid: str
+    status: str
+
+
+class RecalculationOut(Schema):
+    calculation: str = Field(description="The calculation's qualified name: its action's.")
+    label: str
+    run: RecalculationRunOut | None = Field(
+        description="The run working it out again, while one is."
+    )
+    why: str = Field(
+        description="Why no run is working it out, if none could start: the calculation is "
+        "off in the project, or whoever made the change can't run it there. Someone who can "
+        "runs it."
+    )
+
+
 class EntityOut(Schema):
-    needs_recalculation: list[str] = Field(
+    needs_recalculation: list[RecalculationOut] = Field(
         default_factory=list,
-        description="Actions whose referenced inputs changed since this record was calculated.",
+        description="Its calculations (ADR 0310) that need working out again: something they "
+        "read changed, and no run has worked them out from that yet. Until one does, the "
+        "values they write may be stale.",
     )
     id: UUID
     hrid: str
@@ -1981,13 +2002,20 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
     entries = _entries_of(user, entities)
     holding = _holding(user, entities, entries)
     held, breaches = _holds_of(user, entities, entries)
-    recalculations: dict[UUID, list[str]] = defaultdict(list)
-    for entity_id, action in (
-        Recalculation.objects.filter(entity__in=entities)
-        .order_by("action")
-        .values_list("entity_id", "action")
+    from iki_server.runs import calculations
+
+    recalculations: dict[UUID, list[dict[str, Any]]] = defaultdict(list)
+    for flag in (
+        Recalculation.objects.filter(entity__in=entities).select_related("run").order_by("action")
     ):
-        recalculations[entity_id].append(action)
+        recalculations[flag.entity_id].append(
+            {
+                "calculation": flag.action,
+                "label": calculations.label(flag.action),
+                "run": flag.run,
+                "why": flag.why,
+            }
+        )
     values = services.current_values_of(entities)
     projects = {
         p.pk: p

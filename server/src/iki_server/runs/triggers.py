@@ -16,6 +16,8 @@ schedule's, its runs are launched as a service account an Admin chooses, on thei
 
 Loop protection is GitHub's: what a triggered run writes never fires a trigger, so a
 trigger can't fire itself, or another that fires it back. Chaining belongs in workflows.
+Nor does what a calculation's run writes (ADR 0310): calculations run by themselves, as
+:mod:`iki_server.runs.calculations` says, and no trigger runs one.
 """
 
 from __future__ import annotations
@@ -39,9 +41,8 @@ from iki_server.audit.models import Via
 from iki_server.core import sweeps
 from iki_server.entities import registry, search
 from iki_server.entities.models import Entity, Revision, RevisionKind
-from iki_server.entities.values import Invalid, subtypes
+from iki_server.entities.values import Invalid
 from iki_server.graph import queries
-from iki_server.graph.models import Edge, EdgeKind
 from iki_server.notifications import kinds
 from iki_server.notifications.services import notify
 from iki_server.org import permissions
@@ -53,7 +54,6 @@ from iki_server.runs.models import (
     ActionRun,
     FiringState,
     ProjectTrigger,
-    Recalculation,
     RunStatus,
     TriggerFiring,
 )
@@ -68,21 +68,17 @@ __all__ = [
     "firings",
     "in_project",
     "label",
-    "moved",
     "next_run",
     "noticed",
     "received",
-    "recheck_edit",
-    "rechecks",
     "recover",
-    "repointed",
     "run_as_choices",
-    "source_changed",
     "tick",
     "trigger",
     "triggers",
     "why_not_enable",
     "writing",
+    "writing_run",
 ]
 
 #: The most related entities a trigger gives one input (ADR 0123), whatever its ``max``.
@@ -116,9 +112,22 @@ def trigger(name: str) -> Trigger | None:
     return triggers().get(name)
 
 
+def writing_run() -> ActionRun | None:
+    """The run whose results are being written, while they are."""
+    return _writing.get()
+
+
+def _unattended() -> bool:
+    """Whether the changes being made are a triggered run's or a calculation's results,
+    which fire no trigger."""
+    run = _writing.get()
+    return run is not None and run.via in (Via.TRIGGER, Via.CALCULATION)
+
+
 @contextlib.contextmanager
 def writing(run: ActionRun) -> Iterator[None]:
-    """Marks the changes made inside as the run's results: a triggered run's fire nothing."""
+    """Marks the changes made inside as the run's results: a triggered run's, or a
+    calculation's, fire no trigger."""
     token = _writing.set(run)
     try:
         yield
@@ -150,9 +159,9 @@ def noticed(entity: Entity, revision: Revision, *, registered: Revision | None =
         events.append(
             ("entity.registered", sorted({*revision.changed_fields, *registered.changed_fields}))
         )
-    run = _writing.get()
-    if run is not None and run.via == Via.TRIGGER:
-        # Loop protection: a triggered run's changes never fire a trigger.
+    if _unattended():
+        # Loop protection: a triggered run's changes never fire a trigger, nor do a
+        # calculation's (ADR 0310), which a person's change set off.
         return 0
     if entity.owner_project_id is None:
         return 0
@@ -165,7 +174,6 @@ def noticed(entity: Entity, revision: Revision, *, registered: Revision | None =
         for row in on
         for name, changed in events
         if (spec := installed.get(row.trigger)) is not None
-        and not spec.recheck
         and _fires(spec, name, entity.type, changed)
     ]
     if not made:
@@ -182,8 +190,7 @@ def received(request: Entity, service: Project, revision: int) -> int:
     """Records the firings a request makes as it's sent to ``service`` (ADR 0232): its
     ``request.received`` triggers for the request's type, in the service's project, not
     the asking one's. Call in the sending transaction. Returns how many."""
-    run = _writing.get()
-    if run is not None and run.via == Via.TRIGGER:
+    if _unattended():
         return 0
     installed = triggers()
     made = [
@@ -202,188 +209,6 @@ def received(request: Entity, service: Project, revision: int) -> int:
     for firing in made:
         fire_trigger.enqueue(str(firing.pk))
     return len(made)
-
-
-def rechecks(entity_type: str, changed: set[str]) -> list[tuple[Trigger, tuple[str, ...]]]:
-    """The proofs invalidated by an actual edit, independently of project settings."""
-    found = []
-    for spec in triggers().values():
-        if spec.recheck and _fires(spec, "entity.updated", entity_type, list(changed)):
-            action = catalog.action(spec.action)
-            if action is not None:
-                found.append((spec, tuple(n for u in action.updates for n in u.fields)))
-    return found
-
-
-def _calculations(entity_type: str) -> Iterator[tuple[Trigger, Action, frozenset[str]]]:
-    """Each calculation of an ``entity_type`` record (ADR 0080), a trigger ``on:
-    entity.updated`` without ``recheck`` whose action updates the record it's given, with
-    the references its input includes (``protein``, ``components.part``)."""
-    for spec in triggers().values():
-        if (
-            spec.on != "entity.updated"
-            or spec.recheck
-            or not spec.input
-            or not services.is_a(entity_type, spec.type)
-        ):
-            continue
-        action = catalog.action(spec.action)
-        if action is None or not any(u.input == spec.input for u in action.updates):
-            continue
-        put = action.inputs.get(spec.input)
-        if put is not None and put.include:
-            yield spec, action, frozenset(put.include)
-
-
-def repointed(entity: Entity, fields: set[str]) -> int:
-    """A move to a superseded entry's or lab list option's replacement (ADR 0115, ADR 0270)
-    re-pointed these references of ``entity``: each calculation that reads through one
-    (ADR 0080) needs running again, as what it was worked out from is another record now,
-    even where all it reads of it is fixed (ADR 0143). Flags it, whether or not its project
-    turned it on; the re-pointing save fires those it did, as each calculation's trigger
-    watches its references, and a run clears the flag. Returns how many it flagged."""
-    actions = {
-        action.qualified_name
-        for _, action, include in _calculations(entity.type)
-        if fields & {name.partition(".")[0] for name in include}
-    }
-    Recalculation.objects.bulk_create(
-        [Recalculation(entity=entity, action=a) for a in sorted(actions)], ignore_conflicts=True
-    )
-    return len(actions)
-
-
-def moved(record: Entity) -> int:
-    """``record`` was moved to its superseded entry's replacement (ADR 0115): it's the
-    replacement's record now, with the replacement's facts. Each calculation of the
-    project's records that reads through a reference to it (ADR 0080) needs running again,
-    though the reference didn't change: flags each, and fires those the project turned on,
-    for records that aren't locked. Returns how many it flagged."""
-    if record.owner_project_id is None:
-        return 0
-    through: dict[UUID, set[str]] = {}
-    for node, field in Edge.objects.filter(kind=EdgeKind.REFERENCE, on_id=record.pk).values_list(
-        "node_id", "field"
-    ):
-        through.setdefault(node, set()).add(field)
-    referrers = Entity.objects.filter(
-        pk__in=through,
-        owner_project_id=record.owner_project_id,
-        archived_at__isnull=True,
-        purged_at__isnull=True,
-    ).order_by("pk")
-    run = _writing.get()
-    may_fire = run is None or run.via != Via.TRIGGER
-    on = {
-        row.trigger: row
-        for row in ProjectTrigger.objects.filter(project_id=record.owner_project_id, enabled=True)
-    }
-    flags: dict[tuple[UUID, str], Recalculation] = {}
-    firings: list[TriggerFiring] = []
-    for referrer in referrers:
-        for spec, action, include in _calculations(referrer.type):
-            if not through[referrer.pk] & include:
-                continue
-            flags[(referrer.pk, action.qualified_name)] = Recalculation(
-                entity=referrer, action=action.qualified_name
-            )
-            row = on.get(spec.qualified_name)
-            if may_fire and row is not None and not referrer.locked_by:
-                firings.append(
-                    TriggerFiring(
-                        trigger=row,
-                        entity=referrer,
-                        revision=referrer.revision,
-                        event="entity.updated",
-                    )
-                )
-    Recalculation.objects.bulk_create(list(flags.values()), ignore_conflicts=True)
-    TriggerFiring.objects.bulk_create(firings)
-    from iki_server.runs.tasks import fire_trigger
-
-    for firing in firings:
-        fire_trigger.enqueue(str(firing.pk))
-    return len(flags)
-
-
-def recheck_edit(user: User, entity: Entity, revision: Revision, spec: Trigger) -> str:
-    """Pin inputs and queue under the editing credential while its limits are in scope."""
-    run = _writing.get()
-    if entity.owner_project_id is None or (run is not None and run.via == Via.TRIGGER):
-        return ""
-    row, _ = ProjectTrigger.objects.select_for_update().get_or_create(
-        project_id=entity.owner_project_id,
-        trigger=spec.qualified_name,
-        defaults={"enabled_at": timezone.now()},
-    )
-    if not row.enabled:
-        return ""
-    firing = TriggerFiring.objects.create(
-        trigger=row, entity=entity, revision=revision.number, event=spec.on, editor=user
-    )
-    _fire(firing, editor=user)
-    return firing.error["message"] if firing.error else ""
-
-
-def source_changed(parent: Entity, revision: Revision) -> None:
-    """Queue dependent calculations for the projects that enabled them.
-
-    Registry facts are shared. A project-record change, such as a complex's bond
-    assignment, affects only records in that project. A triggered calculation can
-    propagate newly filled registry values, which are write-once.
-    """
-    if revision.kind not in (RevisionKind.EDITED, RevisionKind.CURATED):
-        return
-    run = _writing.get()
-    may_fire = run is None or run.via != Via.TRIGGER or parent.registry_id is not None
-    changed = set(revision.changed_fields)
-    for spec in triggers().values():
-        refs = [ref for ref, fields in spec.watch_included.items() if changed.intersection(fields)]
-        if not refs:
-            continue
-        targets = Edge.objects.filter(
-            kind=EdgeKind.REFERENCE, on_id__in=[parent.pk, parent.entry_id], field__in=refs
-        ).values("node_id")
-        records = Entity.objects.filter(
-            Q(pk__in=targets) | Q(entry_id__in=targets),
-            type__in=subtypes(spec.type),
-            owner_project_id__isnull=False,
-            archived_at__isnull=True,
-            purged_at__isnull=True,
-        )
-        if parent.registry_id is None:
-            records = records.filter(owner_project_id=parent.owner_project_id)
-        records_list = list(records.order_by("pk"))
-        if not records_list:
-            continue
-        action = spec.action
-        Recalculation.objects.bulk_create(
-            [Recalculation(entity=r, action=action) for r in records_list],
-            ignore_conflicts=True,
-        )
-        if not may_fire:
-            continue
-        rows = {
-            r.project_id: r
-            for r in ProjectTrigger.objects.filter(
-                trigger=spec.qualified_name,
-                enabled=True,
-                project_id__in={r.owner_project_id for r in records_list},
-            )
-        }
-        from iki_server.runs.tasks import fire_trigger
-
-        for record in records_list:
-            assert record.owner_project_id is not None  # noqa: S101 - selected project records
-            row = rows.get(record.owner_project_id)
-            if row is not None and not record.locked_by:
-                firing = TriggerFiring.objects.create(
-                    trigger=row,
-                    entity=record,
-                    revision=record.revision,
-                    event="entity.updated",
-                )
-                fire_trigger.enqueue(str(firing.pk))
 
 
 def _fires(spec: Trigger, event: str, entity_type: str, changed: list[str]) -> bool:
@@ -436,7 +261,7 @@ def _failed(firing: TriggerFiring) -> None:
         )
 
 
-def _fire(firing: TriggerFiring, *, editor: User | None = None) -> None:
+def _fire(firing: TriggerFiring) -> None:
     row = firing.trigger
     spec = trigger(row.trigger)
     if not row.enabled:
@@ -473,9 +298,9 @@ def _fire(firing: TriggerFiring, *, editor: User | None = None) -> None:
             f"The {action.plugin} plugin is detached, so its action `{action.name}` doesn't run.",
         )
         return
-    authority = editor or row.enabled_by
-    if authority is None or (spec.recheck and editor is None):
-        _end(firing, FiringState.FAILED, "not_allowed", "The editing credential is unavailable.")
+    authority = row.enabled_by
+    if authority is None:
+        _end(firing, FiringState.FAILED, "not_allowed", "Nobody turned the trigger on.")
         return
     project = row.project
     params = {name: literal(value) for name, value in spec.params.items()}
@@ -544,18 +369,9 @@ def _fire(firing: TriggerFiring, *, editor: User | None = None) -> None:
                     project,
                     inputs,
                     params,
-                    reuse_results=not bool(editor),
                     reason=f"Trigger “{spec.label}”: {firing.entity.hrid} {did}.{given}",
                 )
     except PermissionDenied:
-        if editor is not None:
-            _end(
-                firing,
-                FiringState.FAILED,
-                "not_allowed",
-                f"{editor.name} cannot run {action.label} in {project.name}.",
-            )
-            return
         message = _not_allowed(row, action, project)
         _end(firing, FiringState.FAILED, "not_allowed", message)
         _turn_off(row, spec, message)
@@ -759,8 +575,6 @@ def why_not_enable(user: User, project: Project, spec: Trigger) -> str | None:
     """Why `user` can't turn the trigger on in the project, or None if they can."""
     if not permissions.can(user, permissions.Action.PROJECT_TRIGGERS_MANAGE, project):
         return "Only the project's Admins can turn its triggers on."
-    if spec.recheck:
-        return None
     action = catalog.action(spec.action)
     if action is None:
         return f"`{spec.action}` is no longer installed."
@@ -870,19 +684,11 @@ def disable(user: User, project: Project, name: str, *, reason: str = "") -> Pro
     """Turns the trigger off in the project. Raises :class:`PermissionDenied` for anyone but
     the project's Admins. Returns None if it was never turned on."""
     permissions.require(user, permissions.Action.PROJECT_TRIGGERS_MANAGE, project)
-    spec = trigger(name)
     reason = reason.strip()
-    if spec and spec.recheck and not reason:
-        raise Refused("Give a reason for turning off automatic re-verification.")
     with transaction.atomic():
-        rows = ProjectTrigger.objects.select_for_update()
-        row: ProjectTrigger | None
-        if spec and spec.recheck:
-            row, _ = rows.get_or_create(
-                project=project, trigger=name, defaults={"enabled_at": timezone.now()}
-            )
-        else:
-            row = rows.filter(project=project, trigger=name).first()
+        row = (
+            ProjectTrigger.objects.select_for_update().filter(project=project, trigger=name).first()
+        )
         if row is None or not row.enabled:
             return row
         row.enabled = False
@@ -923,7 +729,7 @@ def firings(project: Project) -> QuerySet[TriggerFiring]:
     """The project's firings, newest first."""
     return (
         TriggerFiring.objects.filter(trigger__project=project)
-        .select_related("trigger", "entity", "run", "editor")
+        .select_related("trigger", "entity", "run")
         .order_by("-id")
     )
 

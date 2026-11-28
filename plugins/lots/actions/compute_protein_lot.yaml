@@ -17,6 +17,25 @@ inputs:
 effects:
   updates:
     lot: { fields: [a280_extinction, a280_basis, a280_estimate, a280_concentration, concentration] }
+keeps:
+  lot:
+    reads:
+      - a280
+      - path_length
+      - dilution_factor
+      - extinction_coefficient
+      - cysteines
+      - concentration_method
+      - protein.components
+      - protein.molecular_weight
+      - protein.extinction_coefficient_reduced
+      - protein.extinction_coefficient_oxidized
+      - protein.bonds
+      - protein.part_disulfides
+      - protein.bond_map
+      - protein.part_bonds_complete
+      - protein.molecular_formula
+      - concentration_method.calculation
 runs_on: { tier: backend, environment: lot-tools }
 command: [python, ./scripts/lots.py, protein]
 deterministic: true

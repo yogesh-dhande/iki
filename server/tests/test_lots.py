@@ -384,15 +384,20 @@ def test_what_a_calculation_or_rule_reads_of_a_method_is_fixed() -> None:
 def test_each_kind_of_lot_works_out_its_values_when_its_recorded_and_measured() -> None:
     result = load_plugin(LOTS, dependencies=FIRST_PARTY[LOTS])
     assert result.plugin is not None
-    triggers = result.plugin.triggers.values()
-    fired = sorted((t.type.rsplit(".", 1)[1], t.on) for t in triggers)
+    # Each kind of lot's values are a calculation's (ADR 0310), which needs no trigger.
+    assert not result.plugin.triggers
+    kept = sorted(
+        (a.inputs[a.keeps.input].type.rsplit(".", 1)[1], a.keeps.input)
+        for a in result.plugin.actions.values()
+        if a.keeps is not None
+    )
     kinds = ["ConjugateLot", "OligoLot", "PlasmidPrep", "ProteinLot"]
-    assert fired == sorted((k, on) for k in kinds for on in ("entity.created", "entity.updated"))
+    assert kept == [(k, "lot") for k in kinds]
     # A polymer lot's dispersity needs no action: its type works it out (ADR 0297).
     dispersity = result.plugin.types["iki/lots.PolymerLot"].fields["dispersity"]
     assert dispersity.cel is not None
     assert dispersity.cel_reads == ("mn", "mw")
-    # What each action writes is what its trigger watches the inputs of.
+    # What each reads of what it includes is what it's worked out again from.
     actions = result.plugin.actions
     assert actions["compute_oligo_lot"].inputs["lot"].include == ("oligonucleotide",)
     # A concentration is worked out by the calculation its method's option names.
@@ -407,8 +412,8 @@ def test_each_kind_of_lot_works_out_its_values_when_its_recorded_and_measured() 
     assert actions["compute_plasmid_prep"].inputs["lot"].include == ("concentration_method",)
     # And each is worked out again when the lab changes what its method calculates.
     for kind in ("protein_lot", "conjugate_lot", "plasmid_prep"):
-        watched = result.plugin.triggers[f"compute_{kind}_when_measured"].watch_included
-        assert watched["concentration_method"] == ("calculation",), kind
+        keeps = actions[f"compute_{kind}"].keeps
+        assert keeps is not None and "concentration_method.calculation" in keeps.reads, kind
 
 
 def script(tmp_path: Path, kind: str, *entities: dict[str, Any]) -> dict[str, Any]:
@@ -1353,43 +1358,53 @@ def test_a_lot_is_released_as_it_is_by_someone_else_and_stays_what_it_is(
                 amount={{"value": 50, "unit": "nmol"}}, hold_reason=hold_reason,
             ).entity
 
-        # A late parent measurement schedules the affected lot even without another lot edit.
-        from django.utils import timezone
-        from iki_server.runs.models import ProjectTrigger, Recalculation, TriggerFiring
+        # Each lot's values are its calculation's (ADR 0310), worked out as whoever made
+        # the change, by itself: as it's recorded, and again whenever what it reads changes.
+        # A late parent measurement works out the lots of that parent, and no others.
+        from unittest.mock import patch as patched
+        from iki_server.runs import catalog
+        from iki_server.runs.models import ActionRun, Recalculation
+        patched.object(
+            catalog, "availability", return_value=catalog.Availability(True)
+        ).start()
+        seen: set = set()
+
+        def again(action):
+            # The records a calculation's runs launched since it was last asked work out.
+            new = ActionRun.objects.filter(
+                action=f"iki/lots.{{action}}", via="calculation"
+            ).exclude(pk__in=seen)
+            found = sorted(set(new.values_list("inputs__entity_id", flat=True)))
+            seen.update(new.values_list("pk", flat=True))
+            return found
+
         admin = User.objects.create_user("lot-admin@example.com")
         ProjectMembership.objects.create(project=project, user=admin, role=ProjectRole.ADMIN)
-        ProjectTrigger.objects.create(project=project,
-                                      trigger="iki/lots.compute_oligo_lot_when_measured",
-                                      enabled_by=admin, enabled_at=timezone.now())
         late = services.create(alice, "iki/oligo.Oligonucleotide", project,
                                {{"helm": "RNA1{{[dR](A)P.[dR](G)}}$$$$V2.0"}}).entity
         waiting = oligo_lot(alice, of=late)
         unrelated = oligo_lot(alice, of=m13)
+        made = again("compute_oligo_lot")
+        assert waiting.pk in made and unrelated.pk in made
         late.refresh_from_db()
         services.update(alice, late, {{"molecular_weight": 1234.5}}, by_run=True,
                         expected_revision=late.revision)
-        refreshed = TriggerFiring.objects.filter(
-            trigger__trigger="iki/lots.compute_oligo_lot_when_measured",
-            entity__in=[waiting, unrelated],
+        assert again("compute_oligo_lot") == [waiting.pk]
+        [pending] = Recalculation.objects.filter(
+            action="iki/lots.compute_oligo_lot", entity=waiting
         )
-        assert list(refreshed.values_list("entity_id", flat=True)) == [waiting.pk]
-        pending = Recalculation.objects.filter(action="iki/lots.compute_oligo_lot")
-        assert pending.filter(entity=waiting).exists()
-        assert not Recalculation.objects.filter(entity=unrelated).exists()
+        assert pending.run is not None and pending.run.requested_by == alice
 
         # What a concentration method calculates is fixed (ADR 0143): a lab that finds its
         # own A280 method, on a variable path length, is one whose instrument reports the
         # concentration directly supersedes it with an option that calculates nothing.
-        # Moving a project's lots to the replacement flags each lot that named it, and
-        # only those, and works it out again where the project turned the calculation on.
+        # Moving a project's lots to the replacement works out again each lot that named
+        # it, and only those.
         from iki_server.entities import entries, lists
         from iki_server.org.models import Project, Registry, RegistryRole
         registry = Registry.objects.get(pk=project.registry_id)
         RegistryRole.objects.create(registry=registry, user=admin,
                                     role=RegistryRole.Role.REGISTRAR)
-        ProjectTrigger.objects.create(project=project,
-                                      trigger="iki/lots.compute_protein_lot_when_measured",
-                                      enabled_by=admin, enabled_at=timezone.now())
         methods = "iki/lots.ProteinConcentrationMethod"
         ours = lists.add(admin, registry, methods,
                          {{"code": "a280_vpl", "label": "A280, variable path length",
@@ -1408,16 +1423,12 @@ def test_a_lot_is_released_as_it_is_by_someone_else_and_stays_what_it_is(
             ).entity
             for name, method in (("ours", ours), ("bca", bca), ("unnamed", None))
         }}
-        flagged = Recalculation.objects.filter(action="iki/lots.compute_protein_lot")
-        refired = TriggerFiring.objects.filter(
-            trigger__trigger="iki/lots.compute_protein_lot_when_measured"
-        )
-        assert not flagged.exists() and not refired.exists()
+        assert again("compute_protein_lot") == sorted(e.pk for e in by_method.values())
         # Its label is the option's own, which no calculation reads.
         ours.entry.refresh_from_db()
         lists.change(admin, ours.entry, {{"label": "A280, SoloVPE"}},
                      reason="Name the instrument", expected_revision=ours.entry.revision)
-        assert not flagged.exists() and not refired.exists()
+        assert again("compute_protein_lot") == []
         # Its calculation can't be changed, only superseded.
         ours.entry.refresh_from_db()
         assert errors(lambda: lists.change(
@@ -1430,17 +1441,14 @@ def test_a_lot_is_released_as_it_is_by_someone_else_and_stays_what_it_is(
                           expected_revision=ours.entry.revision,
                           reason="The instrument reports the concentration: enter it as measured")
         # Superseding moves nothing: the lot names the old option until it's moved.
-        assert not flagged.exists() and not refired.exists()
+        assert again("compute_protein_lot") == []
         moved = lists.repoint(alice, project, ours.entry, reason="To the option as reported")
         assert [e.pk for e in moved] == [by_method["ours"].pk]
-        assert list(flagged.values_list("entity_id", flat=True)) == [by_method["ours"].pk]
-        assert list(refired.values_list("entity_id", flat=True)) == [by_method["ours"].pk]
+        assert again("compute_protein_lot") == [by_method["ours"].pk]
 
         # A record moved to its superseded entry's replacement is the replacement's: its
-        # lots read the replacement's facts, so each is flagged and worked out again, though
-        # its reference didn't change. Insulin A chain was registered with A21 mistyped.
-        flagged.delete()
-        refired.delete()
+        # lots read the replacement's facts, so each is worked out again, though its
+        # reference didn't change. Insulin A chain was registered with A21 mistyped.
         core = Project.objects.create(team=project.team, name="Protein core",
                                       registry_id=project.registry_id)
         ProjectMembership.objects.create(project=core, user=alice, role=ProjectRole.EDITOR)
@@ -1457,14 +1465,14 @@ def test_a_lot_is_released_as_it_is_by_someone_else_and_stays_what_it_is(
             {{"protein": str(mistyped.pk), "a280": 0.52, "path_length": 0.1}},
             amount={{"value": 5, "unit": "mg"}},
         ).entity
+        assert again("compute_protein_lot") == [lot.pk]
         wrong_entry = Entity.objects.get(pk=mistyped.entry_id)
         entries.supersede(admin, wrong_entry, Entity.objects.get(pk=right.entry_id),
                           expected_revision=wrong_entry.revision, reason="A21 is asparagine")
         mistyped = Entity.objects.get(pk=mistyped.pk)
         entries.move(alice, mistyped, expected_revision=mistyped.revision,
                      reason="To the right sequence")
-        assert list(flagged.values_list("entity_id", flat=True)) == [lot.pk]
-        assert list(refired.values_list("entity_id", flat=True)) == [lot.pk]
+        assert again("compute_protein_lot") == [lot.pk]
 
         # Who may release it: QA who neither made it nor recorded it, knowing where it
         # came from. Made by left empty isn't someone else.

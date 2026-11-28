@@ -964,7 +964,7 @@ function run(element, action) {
 }
 // plugins/plasmid/web/src/plasmid-map.js
 const ANNOTATE = "iki/plasmid.annotate_plasmid";
-const EMPTY_MESSAGE = "Its map isn't drawn yet: it's drawn once the plasmid is annotated from the library, by Annotate a plasmid from the library. A project can run it on each plasmid it gets, with its trigger Annotate each new plasmid from the library.";
+const EMPTY_MESSAGE = "Its map isn't drawn yet: it's drawn once the plasmid is annotated from the library, by Annotate a plasmid from the library. Iki runs it on each plasmid a project gets.";
 function recorded(items, source) {
 	const found = Array.isArray(items) ? items : [];
 	return found.length || source ? {

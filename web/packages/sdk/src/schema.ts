@@ -268,6 +268,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/calculations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Installed calculations */
+        get: operations["iki_server_api_calculations_list_calculations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/collections": {
         parameters: {
             query?: never;
@@ -3090,6 +3107,89 @@ export interface paths {
          *     project's Admin role, and a token's admin scope.
          */
         post: operations["iki_server_api_bundles_start_export"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/calculations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Calculations in a project
+         * @description Every installed calculation, and whether it's on in the project.
+         */
+        get: operations["iki_server_api_calculations_project_calculations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/calculations/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A calculation in a project
+         * @description Whether it's on in the project, with its setting's ETag once it was ever changed.
+         */
+        get: operations["iki_server_api_calculations_project_calculation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/calculations/{name}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turn a calculation off in a project
+         * @description From now on it doesn't run by itself here: changes to what it reads still flag the
+         *     records that need it, a recheck still clears its result as an edit is saved, and
+         *     anyone who may run it can. Runs it already started carry on.
+         */
+        post: operations["iki_server_api_calculations_disable_calculation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/calculations/{name}/enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turn a calculation on again in a project
+         * @description From now on it runs by itself here again. Records flagged while it was off stay
+         *     flagged until someone runs it on them.
+         */
+        post: operations["iki_server_api_calculations_enable_calculation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7349,6 +7449,63 @@ export interface components {
              */
             revisions: number;
         };
+        /** CalculationDisableIn */
+        CalculationDisableIn: {
+            /**
+             * Reason
+             * @description Why it shouldn't run by itself here: the audit trail keeps it.
+             */
+            reason: string;
+        };
+        /** CalculationOut */
+        CalculationOut: {
+            /** Description */
+            description: string | null;
+            /**
+             * Input
+             * @description The action's input that takes the record.
+             */
+            input: string;
+            /** Label */
+            label: string;
+            /**
+             * Name
+             * @description Its action's qualified name, such as `iki/lots.compute_protein_lot`.
+             */
+            name: string;
+            /** Plugin */
+            plugin: string;
+            /**
+             * Reads
+             * @description What it reads: the record's own fields, and `reference.field` of what the references it includes name. A change to any of them works it out again.
+             */
+            reads: string[];
+            /**
+             * Recheck
+             * @description For a check whose result mustn't outlive what it read: the text field an edit of what it reads notes “Needs re-verification” in, clearing what it wrote, in the edit's transaction. Null for any other calculation.
+             */
+            recheck: string | null;
+            /**
+             * Registry
+             * @description All it writes is its registry entry's facts, so it's worked out once for each identity, as it's registered, rather than for each project's record.
+             */
+            registry: boolean;
+            /**
+             * Tier
+             * @enum {string}
+             */
+            tier: "self_hosted" | "backend" | "container" | "vm" | "server";
+            /**
+             * Type
+             * @description The type of record it keeps, with its subtypes.
+             */
+            type: string;
+            /**
+             * Writes
+             * @description The fields of the record it works out.
+             */
+            writes: string[];
+        };
         /** CancelIn */
         CancelIn: {
             /**
@@ -8251,9 +8408,9 @@ export interface components {
             needs_reassigning?: components["schemas"]["ReassignOut"][];
             /**
              * Needs Recalculation
-             * @description Actions whose referenced inputs changed since this record was calculated.
+             * @description Its calculations (ADR 0310) that need working out again: something they read changed, and no run has worked them out from that yet. Until one does, the values they write may be stale.
              */
-            needs_recalculation?: string[];
+            needs_recalculation?: components["schemas"]["RecalculationOut"][];
             /** @description The project that owns it, and decides its changes. Null if you can't see it. */
             owner_project: components["schemas"]["ProjectRef"] | null;
             /**
@@ -8858,9 +9015,9 @@ export interface components {
             needs_reassigning?: components["schemas"]["ReassignOut"][];
             /**
              * Needs Recalculation
-             * @description Actions whose referenced inputs changed since this record was calculated.
+             * @description Its calculations (ADR 0310) that need working out again: something they read changed, and no run has worked them out from that yet. Until one does, the values they write may be stale.
              */
-            needs_recalculation?: string[];
+            needs_recalculation?: components["schemas"]["RecalculationOut"][];
             /** @description The project that owns it, and decides its changes. Null if you can't see it. */
             owner_project: components["schemas"]["ProjectRef"] | null;
             /**
@@ -10164,7 +10321,6 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
-            editor?: components["schemas"]["PersonRef"] | null;
             /** @description The visible entity whose change fired it. */
             entity: components["schemas"]["FiredEntityOut"] | null;
             error: components["schemas"]["FiringErrorOut"] | null;
@@ -12348,9 +12504,9 @@ export interface components {
             needs_reassigning?: components["schemas"]["ReassignOut"][];
             /**
              * Needs Recalculation
-             * @description Actions whose referenced inputs changed since this record was calculated.
+             * @description Its calculations (ADR 0310) that need working out again: something they read changed, and no run has worked them out from that yet. Until one does, the values they write may be stale.
              */
-            needs_recalculation?: string[];
+            needs_recalculation?: components["schemas"]["RecalculationOut"][];
             /** @description The project that owns it, and decides its changes. Null if you can't see it. */
             owner_project: components["schemas"]["ProjectRef"] | null;
             /**
@@ -14262,6 +14418,93 @@ export interface components {
             /** @description The plugin's rule it breaks, if it's a rule's (ADR 0127). */
             rule?: string;
         };
+        /** ProjectCalculationCan */
+        ProjectCalculationCan: {
+            /**
+             * Disable
+             * @description You may turn it off: you're one of the project's Admins.
+             */
+            disable: boolean;
+            /**
+             * Enable
+             * @description You may turn it on again: you're one of its Admins.
+             */
+            enable: boolean;
+        };
+        /** ProjectCalculationOut */
+        ProjectCalculationOut: {
+            can: components["schemas"]["ProjectCalculationCan"];
+            /** Changed At */
+            changed_at: string | null;
+            /** @description Who turned it off, or on again, last. */
+            changed_by: components["schemas"]["PersonRef"] | null;
+            /** Description */
+            description: string | null;
+            /**
+             * Enabled
+             * @description Whether it runs by itself in the project: on unless an Admin turned it off.
+             */
+            enabled: boolean;
+            /**
+             * Flagged
+             * @description How many of the project's records need it worked out again: something it reads changed, and no run has worked it out from that yet.
+             */
+            flagged: number;
+            /**
+             * Input
+             * @description The action's input that takes the record.
+             */
+            input: string;
+            /** Label */
+            label: string;
+            /**
+             * Name
+             * @description Its action's qualified name, such as `iki/lots.compute_protein_lot`.
+             */
+            name: string;
+            /** Plugin */
+            plugin: string;
+            /**
+             * Reads
+             * @description What it reads: the record's own fields, and `reference.field` of what the references it includes name. A change to any of them works it out again.
+             */
+            reads: string[];
+            /**
+             * Reason
+             * @description Why it was turned off, while it's off.
+             */
+            reason: string;
+            /**
+             * Recheck
+             * @description For a check whose result mustn't outlive what it read: the text field an edit of what it reads notes “Needs re-verification” in, clearing what it wrote, in the edit's transaction. Null for any other calculation.
+             */
+            recheck: string | null;
+            /**
+             * Registry
+             * @description All it writes is its registry entry's facts, so it's worked out once for each identity, as it's registered, rather than for each project's record.
+             */
+            registry: boolean;
+            /**
+             * Revision
+             * @description Its setting's revision in the project, as its ETag: send it as If-Match to change it. Null if it was never changed: send `If-None-Match: *`.
+             */
+            revision: number | null;
+            /**
+             * Tier
+             * @enum {string}
+             */
+            tier: "self_hosted" | "backend" | "container" | "vm" | "server";
+            /**
+             * Type
+             * @description The type of record it keeps, with its subtypes.
+             */
+            type: string;
+            /**
+             * Writes
+             * @description The fields of the record it works out.
+             */
+            writes: string[];
+        };
         /** ProjectCan */
         ProjectCan: {
             /**
@@ -14683,7 +14926,7 @@ export interface components {
             last_fired_at: string | null;
             /**
              * Name
-             * @description Its qualified name, such as `protein.weigh_new_proteins`.
+             * @description Its qualified name, such as `iki/inventory.hold_derived_tubes`.
              */
             name: string;
             /**
@@ -14703,12 +14946,6 @@ export interface components {
             };
             /** Plugin */
             plugin: string;
-            /**
-             * Recheck
-             * @description Recheck an edited record on the editor’s authority.
-             * @default false
-             */
-            recheck: boolean;
             /**
              * Related
              * @description Other inputs it gives the entities related to the one that fired it (ADR 0123), by input: each, every one of the input's type in the project that way of it. All of them or none: past the most an input takes, it fails.
@@ -15111,6 +15348,35 @@ export interface components {
              * @description Why: deactivated, no longer in the project, or the role.
              */
             why: string;
+        };
+        /** RecalculationOut */
+        RecalculationOut: {
+            /**
+             * Calculation
+             * @description The calculation's qualified name: its action's.
+             */
+            calculation: string;
+            /** Label */
+            label: string;
+            /** @description The run working it out again, while one is. */
+            run: components["schemas"]["RecalculationRunOut"] | null;
+            /**
+             * Why
+             * @description Why no run is working it out, if none could start: the calculation is off in the project, or whoever made the change can't run it there. Someone who can runs it.
+             */
+            why: string;
+        };
+        /** RecalculationRunOut */
+        RecalculationRunOut: {
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Status */
+            status: string;
         };
         /** ReceiptBoxIn */
         ReceiptBoxIn: {
@@ -17044,6 +17310,8 @@ export interface components {
             };
             /** Finished At */
             finished_at: string | null;
+            /** @description For a calculation's run (`via` `calculation`, ADR 0310) started by another run's results: that run, if you can read it. What it wrote changed what this reads. */
+            follows: components["schemas"]["RunRefOut"] | null;
             /** Hrid */
             hrid: string;
             /**
@@ -20307,7 +20575,6 @@ export interface components {
         };
         /** TriggerFiredOut */
         TriggerFiredOut: {
-            editor?: components["schemas"]["PersonRef"] | null;
             /** @description The Admin who turned the trigger on: on whose authority it ran. On a schedule, requested_by is the service account it runs as. */
             enabled_by: components["schemas"]["PersonRef"] | null;
             /**
@@ -20376,7 +20643,7 @@ export interface components {
             label: string;
             /**
              * Name
-             * @description Its qualified name, such as `protein.weigh_new_proteins`.
+             * @description Its qualified name, such as `iki/inventory.hold_derived_tubes`.
              */
             name: string;
             /**
@@ -20391,12 +20658,6 @@ export interface components {
             };
             /** Plugin */
             plugin: string;
-            /**
-             * Recheck
-             * @description Recheck an edited record on the editor’s authority.
-             * @default false
-             */
-            recheck: boolean;
             /**
              * Related
              * @description Other inputs it gives the entities related to the one that fired it (ADR 0123), by input: each, every one of the input's type in the project that way of it. All of them or none: past the most an input takes, it fails.
@@ -22355,6 +22616,27 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_calculations_list_calculations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalculationOut"][];
+                };
             };
             default: components["responses"]["Problem"];
         };
@@ -26769,6 +27051,161 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExportOut"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_calculations_project_calculations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectCalculationOut"][];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_calculations_project_calculation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectCalculationOut"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_calculations_disable_calculation: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The ETag of the revision you read, such as `"3"`. Required. */
+                "If-Match"?: string | null;
+                /** @description `*` when nothing was recorded yet, in place of If-Match. */
+                "If-None-Match"?: string | null;
+            };
+            path: {
+                project_id: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CalculationDisableIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectCalculationOut"];
+                };
+            };
+            /** @description `stale`: what you read isn't current. Nothing changed. Its current ETag comes with it. */
+            412: {
+                headers: {
+                    /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `precondition_required`: send the ETag you read as If-Match. */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_calculations_enable_calculation: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The ETag of the revision you read, such as `"3"`. Required. */
+                "If-Match"?: string | null;
+                /** @description `*` when nothing was recorded yet, in place of If-Match. */
+                "If-None-Match"?: string | null;
+            };
+            path: {
+                project_id: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectCalculationOut"];
+                };
+            };
+            /** @description `stale`: what you read isn't current. Nothing changed. Its current ETag comes with it. */
+            412: {
+                headers: {
+                    /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `precondition_required`: send the ETag you read as If-Match. */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             default: components["responses"]["Problem"];
