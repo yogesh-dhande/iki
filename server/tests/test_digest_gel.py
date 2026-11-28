@@ -2,10 +2,10 @@
 """Saved fragment sizes are shown on the digest and plasmid records in real browsers."""
 
 import re
-from pathlib import Path
 from typing import Any
 
 import pytest
+from first_party_dependencies import FIRST_PARTY, PLUGINS
 from org_world import World
 from playwright.sync_api import Page, Route, expect
 from test_browser import (  # noqa: F401 - fixtures
@@ -25,7 +25,6 @@ from iki_spec.validate import load_plugin
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.built_web_app]
 
-PLUGINS = Path(__file__).resolve().parents[2] / "plugins"
 ASSEMBLY = "iki/plasmid.Assembly"
 PLASMID = "iki/plasmid.Plasmid"
 SAMPLE = "acme/protein.Sample"
@@ -46,7 +45,7 @@ SECOND_FRAGMENTS = [
 @pytest.fixture(scope="module")
 def digest_types() -> dict[str, dict[str, Any]]:
     """Describe just the fields under test, using the installed API's field encoder."""
-    loaded = load_plugin(PLUGINS / "plasmid", dependencies=[PLUGINS / "dna"])
+    loaded = load_plugin(PLUGINS / "plasmid", dependencies=FIRST_PARTY[PLUGINS / "plasmid"])
     assert loaded.plugin is not None, loaded.problems
     return {
         kind: {
