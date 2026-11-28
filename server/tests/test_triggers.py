@@ -424,7 +424,7 @@ def test_watched_fields_narrow_what_fires() -> None:
         on="entity.updated",
         type="acme/protein.Protein",
         fields=("host",),
-        run="compute_properties",
+        action="compute_properties",
         input="protein",
     )
     assert triggers._fires(spec, "entity.updated", "acme/protein.Protein", ["host", "summary"])
@@ -650,9 +650,9 @@ def test_a_scheduled_trigger_runs_as_a_service_account(world: World) -> None:
     ]
     assert listed(world)[NIGHTLY]["run_as_choices"] == []  # only Admins see them
     url = f"/projects/{world.project.pk}/triggers/{NIGHTLY}/enable"
-    problem(api_as(world, "admin").post(url, {}), 409, "not_allowed")
+    problem(api_as(world, "admin").post(url, {}), 409, "refused")
     human = {"run_as": str(world.users["editor"].pk)}
-    problem(api_as(world, "admin").post(url, human), 409, "not_allowed")
+    problem(api_as(world, "admin").post(url, human), 409, "refused")
 
     body = scheduled_on(world, account)
     assert body["run_as"]["name"] == "Nightly sync"

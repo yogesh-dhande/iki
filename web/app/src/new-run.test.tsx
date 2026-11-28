@@ -456,7 +456,7 @@ describe("starting a run", () => {
       "GET /api/v1/files/formats",
       page([
         {
-          id: "iki/core.protein-fasta",
+          id: "iki/core.protein_fasta",
           label: "protein FASTA",
           media_type: "chemical/seq-aa-fasta",
           count: 1,

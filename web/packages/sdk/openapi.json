@@ -7511,7 +7511,7 @@
             "description": "Which file, as its type's `exports` list them.",
             "examples": [
               "genbank",
-              "acme/liquid_handling.tecan-worklist"
+              "acme/liquid_handling.tecan_worklist"
             ],
             "maxLength": 200,
             "minLength": 1,
@@ -25360,6 +25360,14 @@
       "RequestTypeOut": {
         "description": "What makes a type's records requests between projects (ADR 0132).",
         "properties": {
+          "received_by": {
+            "description": "The lab roles in the service that receive it: any of its Editors, if none.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Received By",
+            "type": "array"
+          },
           "receives": {
             "anyOf": [
               {
@@ -25371,14 +25379,6 @@
             ],
             "description": "The reference whose records the service receives against what was sent, such as its tubes (ADR 0180).",
             "title": "Receives"
-          },
-          "receives_by": {
-            "description": "The lab roles in the service that receive it: any of its Editors, if none.",
-            "items": {
-              "type": "string"
-            },
-            "title": "Receives By",
-            "type": "array"
           },
           "sends": {
             "description": "Its references whose records go to the service with it, such as its samples: what the service can read of the asking project.",
@@ -26114,7 +26114,7 @@
         "type": "object"
       },
       "RuleOut": {
-        "description": "A rule its records keep at every save (ADR 0127): a CEL `check`, or one the\ndatabase holds (`unique` together, ranges that don't overlap).",
+        "description": "A rule its records keep at every save (ADR 0127): a CEL `check`, or one the\ndatabase holds (`unique` together, ranges that don't overlap). A unique field is a\none-field `unique` rule named for it (ADR 0082).",
         "properties": {
           "check": {
             "anyOf": [
@@ -26157,6 +26157,18 @@
               }
             ],
             "description": "It holds a record that breaks it for review, rather than refuse it: a save that breaks it needs `hold_reason`."
+          },
+          "key_field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The field whose `unique: true` this rule is: a key, which lookups and a run's `match_on` use (ADR 0082).",
+            "title": "Key Field"
           },
           "kind": {
             "enum": [
@@ -26204,7 +26216,7 @@
             "type": "array"
           },
           "unique": {
-            "description": "No two of a project's records share these together.",
+            "description": "No two of a project's records share these together, or with `within` `registry`, no two entries in a registry.",
             "items": {
               "type": "string"
             },
@@ -26224,15 +26236,31 @@
             "title": "When"
           },
           "while": {
-            "additionalProperties": {
-              "items": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WhileOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For `unique` and `no_overlap`: only records whose `field` is in one of these `states` count."
+          },
+          "within": {
+            "anyOf": [
+              {
+                "enum": [
+                  "project",
+                  "registry"
+                ],
                 "type": "string"
               },
-              "type": "array"
-            },
-            "description": "For `unique` and `no_overlap`: only records with one of these values of each field count.",
-            "title": "While",
-            "type": "object"
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For `unique`: where no two share the values, a project's records or a registry's entries.",
+            "title": "Within"
           }
         },
         "required": [
@@ -35239,7 +35267,7 @@
             "type": "string"
           },
           "name": {
-            "description": "The trigger's qualified name, such as `protein.weigh_new`.",
+            "description": "The trigger's qualified name, such as `iki/protein.weigh_new`: its plugin may not be the run's action's (ADR 0298).",
             "title": "Name",
             "type": "string"
           },
@@ -35459,7 +35487,7 @@
             "type": "string"
           },
           "name": {
-            "description": "The trigger's qualified name, such as `protein.weigh_new`.",
+            "description": "The trigger's qualified name, such as `iki/protein.weigh_new`: its plugin may not be the run's action's (ADR 0298).",
             "title": "Name",
             "type": "string"
           }
@@ -37323,6 +37351,29 @@
         "title": "WebhookPatch",
         "type": "object"
       },
+      "WhileOut": {
+        "properties": {
+          "field": {
+            "description": "The state, enum or bool field it counts records by.",
+            "title": "Field",
+            "type": "string"
+          },
+          "states": {
+            "description": "The values of `field` that count: states, an enum's values, or `true` or `false`.",
+            "items": {
+              "type": "string"
+            },
+            "title": "States",
+            "type": "array"
+          }
+        },
+        "required": [
+          "field",
+          "states"
+        ],
+        "title": "WhileOut",
+        "type": "object"
+      },
       "WithdrawalIn": {
         "properties": {
           "reason": {
@@ -38915,6 +38966,11 @@
             "title": "Id",
             "type": "string"
           },
+          "name": {
+            "description": "The workflow's qualified name, such as `acme/protein_translation.translate_and_characterize`: its plugin may not be the run's action's (ADR 0298).",
+            "title": "Name",
+            "type": "string"
+          },
           "step": {
             "description": "The step's ID in the workflow.",
             "title": "Step",
@@ -38924,6 +38980,7 @@
         "required": [
           "id",
           "hrid",
+          "name",
           "step"
         ],
         "title": "WorkflowStepRefOut",
@@ -46347,7 +46404,7 @@
                 "value": "genbank"
               },
               "example1": {
-                "value": "acme/liquid_handling.tecan-worklist"
+                "value": "acme/liquid_handling.tecan_worklist"
               }
             },
             "in": "query",
@@ -46357,7 +46414,7 @@
               "description": "Which file, as its type's `exports` list them.",
               "examples": [
                 "genbank",
-                "acme/liquid_handling.tecan-worklist"
+                "acme/liquid_handling.tecan_worklist"
               ],
               "maxLength": 200,
               "minLength": 1,

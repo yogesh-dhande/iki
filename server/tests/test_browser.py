@@ -4284,7 +4284,7 @@ def test_pressing_the_new_project_icon_while_saved_views_arrive(open_as: Any) ->
     assert len(deferred) == 1
     with page.expect_response(saved_views) as response:
         deferred[0].continue_()
-    assert response.value.json() == []
+    assert response.value.json() == {"items": [], "next_cursor": None}
     page.wait_for_function(
         "before => document.querySelector('iki-sidebar').data !== before", arg=before
     )
