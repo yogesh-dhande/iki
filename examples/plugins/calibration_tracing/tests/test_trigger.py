@@ -28,9 +28,10 @@ def loaded(directory: Path) -> Plugin:
 def test_the_trigger_runs_equipments_own_trace_on_the_failed_instrument() -> None:
     example, equipment = loaded(EXAMPLE), loaded(PLUGINS / "equipment")
     trigger = example.triggers["trace_failed_instrument"]
-    assert (trigger.type, trigger.state_field, trigger.states) == (
+    assert (trigger.type, trigger.when.on, trigger.when.fields, trigger.when.to_values) == (
         "iki/equipment.Instrument",
-        "calibration",
+        ("changed",),
+        ("calibration",),
         ("failed",),
     )
     assert (trigger.action, trigger.input) == (TRACE, "instrument")
