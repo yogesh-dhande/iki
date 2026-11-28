@@ -51,7 +51,6 @@ from iki_server.audit import log
 from iki_server.core.ids import uuid7
 from iki_server.entities import (
     access,
-    breaches,
     checking,
     identity,
     pipeline,
@@ -169,10 +168,7 @@ def curate(
     with transaction.atomic(), services._unique_values():
         if listed:
             lists.lock(entry.registry_id, entry.type)
-        if breaches.rechecked(entry.type, set(values)):
-            # Its records before it, as an edit locks its record before its entry.
-            breaches.lock_holders([entry.pk])
-        locked = Entity.objects.select_for_update().get(pk=entry.pk)
+        locked = pipeline.lock_entry(entry.pk, values)
         if locked.revision != expected_revision:
             raise services.Stale(locked.revision)
         if locked.superseded_by_id is not None:
@@ -240,17 +236,10 @@ def curate(
             values=new,
             reason=reason,
         )
-        # Checked above for the entry alone, and for its records by check_holders.
+        # Checked above for the entry alone. Its commit reaches every record of it, as its
+        # registrars' changes are every holder's (ADR 0281).
         revision = pipeline.commit(plan, None).revision
         assert revision is not None  # noqa: S101 - it changes something
-        # Every record of it, as its registrars' changes are every holder's (ADR 0127).
-        breaches.check_holders(
-            locked,
-            frozenset(new),
-            user=user,
-            reason=reason.strip(),
-            entry_revision=revision.number,
-        )
         log.record(
             "list.option_changed" if listed else "registry.facts_changed",
             actor=user,
@@ -275,8 +264,8 @@ def _keeps_its_rules(
 ) -> None:
     """Refuses a change that breaks a rule of the entry's type reading only the entry's
     values (ADR 0127): every record of it would break it alike. A rule that also reads a
-    record's own values is each record's, checked on them (:func:`breaches.check_holders`),
-    and one that holds holds them."""
+    record's own values is each record's, checked on them as the change's commit reaches
+    them (ADR 0281), and one that holds holds them."""
     fields = form.entry_fields()
     saving = checking.Saving(
         lambda n: new[n] if n in new else rows.get(n) if n in fields else None,

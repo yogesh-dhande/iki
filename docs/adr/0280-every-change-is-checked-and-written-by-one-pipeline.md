@@ -1,6 +1,6 @@
 # 0280. Every change is checked and written by one pipeline
 
-- Status: Accepted
+- Status: Accepted (an entry's change reaches its holders through `commit`, refined by [0281](0281-an-entrys-change-reaches-its-holders-through-the-pipeline.md))
 - Date: 2026-11-28
 - Refines: [0035](0035-entity-revisions-provenance-and-edit-rules.md),
   [0127](0127-plugins-rules-are-checked-at-every-save.md),
@@ -110,6 +110,5 @@ stale.
   one after it.
 - The steps are in one module, so changing one (a new kind of notification, say)
   changes it for every operation.
-- A registry entry's change still reaches the records holding it through the
-  operations that change entries: a registrar's curation and a holder's fill call the
-  fan-out (ADR 0115) themselves.
+- A registry entry's change reaches the records holding it as `commit` writes it
+  ([0281](0281-an-entrys-change-reaches-its-holders-through-the-pipeline.md)).
