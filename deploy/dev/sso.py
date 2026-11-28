@@ -4661,7 +4661,7 @@ def linked_experiment(
         or proof["signer"]["id"] != person
         or pin["result"] != result
         or pin["record_id"] != result
-        or pinned["values"]["review"] != "signed"
+        or pinned["values"]["review"] != "signed_off"
         or draw["movement"] != movement["id"]
         or draw["record"] != lot["id"]
         or draw["unit"] != "mg"
