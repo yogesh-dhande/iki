@@ -14,7 +14,7 @@ import pytest
 
 from iki_cli import fetch, workers
 from iki_cli.main import main
-from iki_spec import first_party, naming
+from iki_spec import first_party, naming, plugin_runtime
 from iki_spec.lockfile import LockedPlugin
 
 ROOT = Path(__file__).parents[2]
@@ -81,6 +81,12 @@ def _environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     monkeypatch.setattr(fetch, "PROTOCOLS", ("https", "ssh", "file"))
+    # The dna plugin reads HELM with the plugin runtime (ADR 0323), so a pinned build of it
+    # bundles iki-wasm's module as the server image carries it, its pin beside it. A
+    # checkout's own build has none, as its bytes depend on where it was built.
+    built = plugin_runtime.wasm()
+    carried = plugin_runtime.Module(built.path, built.sha256, built.sha256)
+    monkeypatch.setattr(plugin_runtime, "wasm", lambda: carried)
     return config
 
 
