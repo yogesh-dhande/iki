@@ -135,6 +135,8 @@ POLICIES: Mapping[str, Policy] = {
     "sample": Policy.ACCUMULATE,
     "identity": Policy.ONCE,
     "fields": Policy.ACCUMULATE,
+    # A subtype's records have the groups its ancestors include, and its own (ADR 0313).
+    "includes": Policy.ACCUMULATE,
     "refines": Policy.NARROW,
     "rules": Policy.ACCUMULATE,
     "roles": Policy.ACCUMULATE,
@@ -197,6 +199,10 @@ class Effective:
     storage: Storage | None = None
     #: The field playing each role (ADR 0284), its own or an ancestor's.
     roles: dict[str, str] = field(default_factory=dict)
+    #: Every field group its records' fields come from (ADR 0313), by qualified name, with the
+    #: schema version they were taken from: its ancestors' and its own. Each field says which
+    #: group declares it (``Field.group``).
+    includes: dict[str, int] = field(default_factory=dict)
     #: Whose declaration each inherited part is, by the type of ``lineage`` declaring it:
     #: a block by its key (``storage``, ``display.title``, ``draws.target``), and a named
     #: part of one by ``key.name`` (``fields.material``, ``rules.expiry_after_made``,
@@ -408,6 +414,7 @@ def resolve_one(types: Mapping[str, EntityType], name: str) -> Effective:
         ),
         storage=_nearest(chain, "storage", sources),
         roles=accumulated("roles", lambda t: t.roles),
+        includes=accumulated("includes", lambda t: t.includes),
         sources=sources,
     )
 
@@ -487,6 +494,7 @@ def effective_to_dict(e: Effective) -> dict[str, Any]:
         "draws",
         "storage",
         "roles",
+        "includes",
         "sources",
     ):
         value = getattr(e, name)
@@ -523,5 +531,6 @@ def effective_from_dict(name: str, data: Mapping[str, Any]) -> Effective:
         draws=_draws(data.get("draws") or {}),
         storage=_storage(data.get("storage")),
         roles=dict(data.get("roles") or {}),
+        includes=dict(data.get("includes") or {}),
         sources=dict(data.get("sources") or {}),
     )

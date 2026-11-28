@@ -16,7 +16,7 @@ inputs:
         # USP Sodium Chloride, official December 1, 2015, Definition and Assay.
         criteria:
           - {
-              attribute: NaCl assay,
+              test: NaCl assay,
               method: USP Sodium Chloride assay (2015),
               unit: "% NaCl, dried basis",
               lower: "99.0",
@@ -61,12 +61,7 @@ inputs:
               approval: approved
               source: Synthetic method fixture
               criteria:
-                - {
-                    attribute: synthetic check,
-                    method: synthetic method,
-                    unit: arbitrary,
-                    lower: "0",
-                  }
+                - { test: synthetic check, method: synthetic method, unit: arbitrary, lower: "0" }
   version:
     - values:
         schedule: 00000000-0000-7000-8003-000000000001
@@ -75,7 +70,7 @@ inputs:
         approval: approved
         source: Synthetic method fixture
         criteria:
-          - { attribute: synthetic check, method: synthetic method, unit: arbitrary, lower: "0" }
+          - { test: synthetic check, method: synthetic method, unit: arbitrary, lower: "0" }
 expect: { error: after its predecessor }
 ---
 apiVersion: iki/v1
@@ -105,7 +100,7 @@ inputs:
               # USP Sodium Chloride, official December 1, 2015, Definition and Assay.
               criteria:
                 - {
-                    attribute: NaCl assay,
+                    test: NaCl assay,
                     method: USP Sodium Chloride assay (2015),
                     unit: "% NaCl, dried basis",
                     lower: "99.0",
@@ -118,12 +113,7 @@ inputs:
               approval: approved
               source: Synthetic method fixture
               criteria:
-                - {
-                    attribute: synthetic check,
-                    method: synthetic method,
-                    unit: arbitrary,
-                    lower: "0",
-                  }
+                - { test: synthetic check, method: synthetic method, unit: arbitrary, lower: "0" }
 expect:
   output:
     updates:
@@ -172,10 +162,5 @@ inputs:
               approval: approved
               source: Synthetic method fixture
               criteria:
-                - {
-                    attribute: synthetic check,
-                    method: synthetic method,
-                    unit: arbitrary,
-                    upper: "1",
-                  }
+                - { test: synthetic check, method: synthetic method, unit: arbitrary, upper: "1" }
 expect: { error: effective }

@@ -112,6 +112,33 @@ describe("the type browser", () => {
     expect(weight).not.toHaveTextContent("Worked out at every save");
   });
 
+  it("names the field group a field came from", async () => {
+    withTypes();
+    answer(
+      "GET /api/v1/entity-types",
+      page([
+        {
+          ...PROTEIN,
+          fields: [
+            field({
+              name: "column",
+              label: "Column",
+              type: "string",
+              group: "iki/protein.Chromatography",
+              group_label: "Chromatography run",
+            }),
+            ...PROTEIN.fields,
+          ],
+        },
+      ]),
+    );
+    await renderApp("/types/iki/protein.Protein/");
+    expect(screen.getByRole("row", { name: /Column/ })).toHaveTextContent(
+      "column · part of Chromatography run",
+    );
+    expect(screen.getByRole("row", { name: /Molecular weight/ })).not.toHaveTextContent("part of");
+  });
+
   it("previews whom a type's notifications tell, and when", async () => {
     withTypes();
     answer(

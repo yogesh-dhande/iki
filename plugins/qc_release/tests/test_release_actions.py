@@ -37,7 +37,7 @@ def inputs() -> dict[str, Any]:
         source="Synthetic specification used for testing the software",
         criteria=[
             {
-                "attribute": "Assay",
+                "test": "Assay",
                 "method": "Synthetic example",
                 "unit": "AU",
                 "lower": "90",
@@ -68,7 +68,7 @@ def inputs() -> dict[str, Any]:
     return {
         "run": {"requested_by": "analyst1"},
         "inputs": {"case": [case]},
-        "params": {"attribute": "Assay", "method": "Synthetic example", "unit": "AU", "value": 89},
+        "params": {"test": "Assay", "method": "Synthetic example", "unit": "AU", "value": 89},
     }
 
 
@@ -186,7 +186,7 @@ def test_certificate_preserves_original_and_ordered_retest(qc_actions: ModuleTyp
     }
     assert coa["results"] == [
         {
-            "attribute": "Assay",
+            "test": "Assay",
             "method": "Synthetic example",
             "unit": "AU",
             "lower": "90",
@@ -230,13 +230,13 @@ def test_a_release_test_counts_a_fit_by_the_method_its_specification_names(
     case = run["inputs"]["case"][0]
     criterion = case["included"]["specification"][0]["values"]["criteria"][0]
     criterion.update(
-        attribute="IC50",
+        test="IC50",
         method=specified,
         unit="nM",
         procedure="SOP-A",
         procedure_revision="2",
     )
-    run["params"] = {"attribute": "IC50", "method": specified, "unit": "nM"}
+    run["params"] = {"test": "IC50", "method": specified, "unit": "nM"}
     run["inputs"]["assay"] = [
         record(
             "assay1",
@@ -270,8 +270,8 @@ def test_plate_fit_cannot_be_transcribed_to_a_different_physical_lot(
     run = inputs()
     case = run["inputs"]["case"][0]
     criterion = case["included"]["specification"][0]["values"]["criteria"][0]
-    criterion.update(attribute="IC50", method="4PL-OLS/1", unit="nM")
-    run["params"] = {"attribute": "IC50", "method": "4PL-OLS/1", "unit": "nM"}
+    criterion.update(test="IC50", method="4PL-OLS/1", unit="nM")
+    run["params"] = {"test": "IC50", "method": "4PL-OLS/1", "unit": "nM"}
     assay = record(
         "assay1",
         4,
@@ -454,7 +454,7 @@ def test_an_investigation_tests_under_its_plan_and_replaces_nothing(
     case["values"].update(update["values"])
     assert case["values"]["attempts"][-1] == {
         "sequence": 2,
-        "attribute": "Assay",
+        "test": "Assay",
         "outcome": "oos",
         "purpose": "investigational",
     }
@@ -504,7 +504,7 @@ def test_an_investigation_tests_under_its_plan_and_replaces_nothing(
 #: USP Sodium Chloride's Identification A, a test for sodium under USP <191>, whose
 #: requirement is met or not rather than a number (ICH Q6A §3.2.1 b, Identification).
 IDENTIFICATION = {
-    "attribute": "Identification A (sodium)",
+    "test": "Identification A (sodium)",
     "method": "USP <191> Identification Tests—General, Sodium",
     "kind": "conforms",
     "acceptance": "Meets the requirements",
@@ -518,7 +518,7 @@ def test_an_identification_conforms_to_its_requirement_or_is_out_of_specificatio
     case = run["inputs"]["case"][0]
     specification = case["included"]["specification"][0]
     specification["values"]["criteria"].append(IDENTIFICATION)
-    identify = {k: IDENTIFICATION[k] for k in ("attribute", "method")}
+    identify = {k: IDENTIFICATION[k] for k in ("test", "method")}
 
     def attempt(**params: Any) -> dict[str, Any]:
         trial = deepcopy(run)
@@ -556,8 +556,8 @@ def test_an_identification_conforms_to_its_requirement_or_is_out_of_specificatio
     (assay,) = qc_actions.record_test(run)["creates"]
     assert assay["values"]["kind"] == "numeric"
     case["values"]["attempts"] = [
-        {"sequence": 1, "attribute": "Assay", "outcome": "pass"},
-        {"sequence": 2, "attribute": IDENTIFICATION["attribute"], "outcome": "pass"},
+        {"sequence": 1, "test": "Assay", "outcome": "pass"},
+        {"sequence": 2, "test": IDENTIFICATION["test"], "outcome": "pass"},
     ]
     tests = [
         record("test1", 1, **assay["values"] | {"sequence": 1}),
@@ -571,14 +571,14 @@ def test_an_identification_conforms_to_its_requirement_or_is_out_of_specificatio
     )
     (certificate,) = prepared["creates"]
     # What the certificate states: a number, and a requirement it conforms to.
-    stated = {row["attribute"]: row for row in certificate["values"]["coa"]["results"]}
+    stated = {row["test"]: row for row in certificate["values"]["coa"]["results"]}
     assert (stated["Assay"]["reported"], "value" in stated["Assay"]) == ("100", False)
-    assert stated[IDENTIFICATION["attribute"]]["result"] == "conforms"
-    assert stated[IDENTIFICATION["attribute"]]["acceptance"] == "Meets the requirements"
-    assert "value" not in stated[IDENTIFICATION["attribute"]]
-    pinned = {t["attribute"]: t for t in certificate["values"]["report"]["tests"]}
-    assert pinned[IDENTIFICATION["attribute"]]["result"] == "conforms"
-    assert pinned[IDENTIFICATION["attribute"]]["acceptance"] == "Meets the requirements"
+    assert stated[IDENTIFICATION["test"]]["result"] == "conforms"
+    assert stated[IDENTIFICATION["test"]]["acceptance"] == "Meets the requirements"
+    assert "value" not in stated[IDENTIFICATION["test"]]
+    pinned = {t["test"]: t for t in certificate["values"]["report"]["tests"]}
+    assert pinned[IDENTIFICATION["test"]]["result"] == "conforms"
+    assert pinned[IDENTIFICATION["test"]]["acceptance"] == "Meets the requirements"
     assert pinned["Assay"]["value"] == 100
 
 
@@ -674,7 +674,7 @@ def schedule_with(qc_actions: ModuleType, first: date, **schedule: Any) -> dict[
         effective_from=first.isoformat(),
         approval="approved",
         source="Synthetic specification",
-        criteria=[{"attribute": "Assay", "method": "Synthetic", "unit": "AU", "lower": "1"}],
+        criteria=[{"test": "Assay", "method": "Synthetic", "unit": "AU", "lower": "1"}],
     )
     found = record("sched1", 2, material="material1", versions=["v1"], **schedule)
     material = record("material1", 1, name="Synthetic material")
@@ -841,11 +841,11 @@ def test_a_criterion_can_compare_a_result_unrounded(qc_actions: ModuleType) -> N
 def test_a_limit_is_a_decimal_stated_to_its_place(
     qc_actions: ModuleType, limits: dict[str, Any], why: str
 ) -> None:
-    row = {"attribute": "Assay", "method": "Synthetic", "unit": "%"} | limits
+    row = {"test": "Assay", "method": "Synthetic", "unit": "%"} | limits
     with pytest.raises(ValueError, match=why):
         qc_actions.criteria({"values": {"criteria": [row]}})
     # Unrounded, a range may mix places: nothing is rounded to either.
-    mixed = {"attribute": "Assay", "method": "M", "unit": "%", "lower": "98", "upper": "102.0"}
+    mixed = {"test": "Assay", "method": "M", "unit": "%", "lower": "98", "upper": "102.0"}
     assert qc_actions.criteria({"values": {"criteria": [mixed | {"rounding": "unrounded"}]}})
 
 

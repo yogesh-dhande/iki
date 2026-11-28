@@ -11,12 +11,11 @@ from iki_spec.model import EntityType
 from iki_spec.validate import load_plugin
 
 QC = PLUGINS / "qc_release"
+STABILITY = PLUGINS / "stability"
 #: A criterion row as it's saved: every field, empty ones null.
 ROW: dict[str, Any] = dict.fromkeys(
     [
-        "attribute",
-        "procedure",
-        "procedure_revision",
+        "test",
         "method",
         "kind",
         "unit",
@@ -24,13 +23,15 @@ ROW: dict[str, Any] = dict.fromkeys(
         "upper",
         "rounding",
         "acceptance",
+        "procedure",
+        "procedure_revision",
         "source",
     ]
 )
-NUMBER = ROW | {"attribute": "Assay", "method": "Titration", "kind": "numeric", "unit": "%"}
+NUMBER = ROW | {"test": "Assay", "method": "Titration", "kind": "numeric", "unit": "%"}
 NUMBER |= {"lower": "99.0", "rounding": "limit_places"}
 IDENTITY = ROW | {
-    "attribute": "Identification A",
+    "test": "Identification A",
     "method": "USP <191>",
     "kind": "conforms",
     "acceptance": "Meets the requirements",
@@ -111,18 +112,43 @@ def test_approval_needs_each_criterions_limit_or_requirement() -> None:
 )
 def test_a_release_test_keeps_its_kind_of_result(values: dict[str, Any], ok: bool) -> None:
     test = spec(QC, "iki/qc_release.ReleaseTest")
-    check = test.rules["recorded_observation"].check
-    assert check is not None
     origin = dict.fromkeys(test.fields) | {
         "case": "c",
         "lot": "l",
         "sequence": 1,
-        "attribute": "A",
+        "test": "A",
         "method": "M",
         "outcome": "pass",
         "observed_by": "p",
     }
-    assert outcomes(test, check, [origin | values]) == [ok]
+    # Its own rule, and the rule of iki/qc's TestResult, which it includes.
+    assert all_hold(test, ["recorded_observation", "typed_result"], origin | values) == ok
+
+
+def all_hold(entity_type: EntityType, names: list[str], record: dict[str, Any]) -> bool:
+    checks = [entity_type.rules[name].check for name in names]
+    assert all(checks)
+    return all(outcomes(entity_type, check or "", [record]) == [True] for check in checks)
+
+
+@pytest.mark.parametrize(
+    ("values", "ok"),
+    [
+        ({"kind": "numeric", "unit": "mg/mL", "value": 4.9}, True),
+        ({"kind": "numeric", "unit": "mg/mL"}, False),
+        ({"kind": "numeric", "value": 4.9}, False),
+        ({"kind": "numeric", "unit": "mg/mL", "value": 4.9, "result": "conforms"}, False),
+        ({"kind": "conforms", "result": "does_not_conform"}, True),
+        ({"kind": "conforms"}, False),
+        ({"kind": "conforms", "result": "conforms", "value": 1.0}, False),
+    ],
+)
+def test_a_stability_measurement_has_its_tests_kind_of_result(
+    values: dict[str, Any], ok: bool
+) -> None:
+    measurement = spec(STABILITY, "iki/stability.Measurement")
+    record = dict.fromkeys(measurement.fields) | {"test": "Assay", "method": "M"} | values
+    assert all_hold(measurement, ["recorded_result", "typed_result"], record) == ok
 
 
 @pytest.mark.parametrize(

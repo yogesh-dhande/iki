@@ -23,7 +23,7 @@ import sys
 import tarfile
 import tempfile
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, TextIO
 from urllib.parse import urlsplit, urlunsplit
@@ -179,8 +179,9 @@ def run(
     return True
 
 
-#: A field's attributes that change only how it's shown or found, not what it holds (ADR 0095).
-_SHOWN = frozenset({"label", "description", "display_unit", "link", "indexed"})
+#: A field's attributes that change only how it's shown or found, not what it holds (ADR 0095),
+#: and the field group it came from (ADR 0313), which changes nothing its records hold.
+_SHOWN = frozenset({"label", "description", "display_unit", "link", "indexed", "group"})
 
 
 def _unversioned(earlier: Plugin, current: Plugin) -> list[str]:
@@ -204,11 +205,45 @@ def _unversioned(earlier: Plugin, current: Plugin) -> list[str]:
                 f"{now.schema_version}. Increase it to {now.schema_version + 1}: plugins that "
                 f"depend on {current.name} pin its types' schema versions."
             )
+    # A field group's change is every including type's (ADR 0313): another plugin's tables
+    # have the version it pins, so a change needs a version of its own.
+    for name, group in current.groups.items():
+        before = earlier.groups.get(name)
+        if before is None:
+            continue
+        if group.schema_version < before.schema_version:
+            out.append(
+                f"{name}'s schema_version went down, from {before.schema_version} to "
+                f"{group.schema_version}. Schema versions only go up: plugins that include it "
+                "pin them."
+            )
+            continue
+        changes = _field_changes(before.fields, group.fields)
+        if before.rules != group.rules:
+            changes.append("changed its rules")
+        if changes and group.schema_version == before.schema_version:
+            out.append(
+                f"The field group {name} changed ({'; '.join(changes)}), and its "
+                f"schema_version is still {group.schema_version}. Increase it to "
+                f"{group.schema_version + 1}, and each including type's: plugins that include "
+                "it pin its version, which their tables have."
+            )
     return out
 
 
 def _changes(then: EntityType, now: EntityType) -> list[str]:
-    old, new = then.current_fields, now.current_fields
+    out = _field_changes(then.current_fields, now.current_fields)
+    out += [
+        f"changed its {attr}"
+        for attr in ("extends", "abstract", "identity")
+        if getattr(then, attr) != getattr(now, attr)
+    ]
+    return out
+
+
+def _field_changes(old: Mapping[str, Field], new: Mapping[str, Field]) -> list[str]:
+    old = {n: f for n, f in old.items() if not f.removed}
+    new = {n: f for n, f in new.items() if not f.removed}
     out = [f"added {n}" for n in new if n not in old]
     out += [f"removed {n}" for n in old if n not in new]
     for n in (n for n in new if n in old):
@@ -216,11 +251,6 @@ def _changes(then: EntityType, now: EntityType) -> list[str]:
         changed = [k for k in a if a[k] != b[k]]
         if changed:
             out.append(f"changed {n}'s {', '.join(changed)}")
-    out += [
-        f"changed its {attr}"
-        for attr in ("extends", "abstract", "identity")
-        if getattr(then, attr) != getattr(now, attr)
-    ]
     return out
 
 

@@ -5,6 +5,7 @@ label: Purity check
 description: A protein's purity by SEC, reviewed under the procedure its project chose.
 schema_version: 1
 hrid: { prefix: PUC }
+includes: [{ group: Chromatography, refines: { column: { indexed: true } } }]
 fields:
   purity:
     type: float

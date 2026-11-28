@@ -576,8 +576,9 @@ def build() -> MCPServer:
     async def describe_entity_type(
         name: Annotated[str, Field(description="Its name, such as iki/protein.Protein.")],
     ) -> CallToolResult:
-        """A type's fields (with units and rules), what makes two the same, and the JSON
-        Schema its values follow. A state's on_edit names the destination of a correction."""
+        """A type's fields (with units, rules and the field group each came from), what makes
+        two the same, and the JSON Schema its values follow. A state's on_edit names the
+        destination of a correction."""
         return answer(await call("GET", path("/entity-types/{name}", name=name)))
 
     @server.tool(annotations=READ, title="Describe how a type's records move")

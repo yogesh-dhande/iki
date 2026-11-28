@@ -1,0 +1,14 @@
+apiVersion: iki/v1
+kind: FieldGroup
+name: Chromatography
+label: Chromatography run
+schema_version: 1
+description: The column and run a chromatographic test was measured on (ADR 0313).
+fields:
+  column: { type: string, max_length: 80, description: The column's model and serial. }
+  run_on: { type: date, label: Run on }
+rules:
+  dated_run:
+    label: A run on a column says when
+    check: record.column == null || record.run_on != null
+    message: Say when the column was run.

@@ -25,6 +25,7 @@ from iki_spec.model import (
     BUILTIN_TYPES,
     EntityType,
     Extension,
+    FieldGroup,
     Plugin,
     plugin_from_dict,
 )
@@ -78,6 +79,13 @@ def is_a(qualified: str, wanted: str) -> bool:
 
 
 @cache
+def field_group(qualified: str) -> FieldGroup | None:
+    """An installed plugin's field group (ADR 0313), by qualified name: None once its
+    plugin is gone, though the fields it gave a type stay that type's."""
+    plugin = plugins().get(qualified.rsplit(".", 1)[0])
+    return plugin.groups.get(qualified) if plugin is not None else None
+
+
 def file_formats() -> FormatRegistry:
     """The formats and file parsers in this deployment's compiled manifests."""
     return FormatRegistry(plugins().values())

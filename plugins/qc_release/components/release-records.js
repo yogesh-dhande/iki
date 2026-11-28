@@ -69,12 +69,12 @@ function node(tag, ...contents) {
 }
 function summary(item) {
 	const v = item.values;
-	if (v.attribute) {
+	if (v.test && v.method) {
 		const out = v.outcome === "pass" ? "Pass" : "Out of specification";
 		const measured = v.reported != null && Number(v.reported) !== v.value ? ` (measured ${v.value})` : "";
 		const seen = v.kind === "conforms" ? v.result === "conforms" ? "Conforms" : "Does not conform" : `${v.reported ?? v.value} ${v.unit}${measured}`;
 		const role = v.purpose === "investigational" ? " · Investigational" : "";
-		return [v.attribute, `${seen} · ${out}${role} · ${v.method}`];
+		return [v.test, `${seen} · ${out}${role} · ${v.method}`];
 	}
 	if (v.version) {
 		const state = v.superseded ? " · Followed by a later cycle" : v.sealed == null ? "" : v.sealed ? " · Certificate prepared" : " · Testing open";

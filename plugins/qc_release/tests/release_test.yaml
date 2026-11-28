@@ -8,7 +8,7 @@ description: >-
   Notices 7.20); the test keeps 98.96 as measured.
 params:
   {
-    attribute: NaCl assay,
+    test: NaCl assay,
     method: USP Sodium Chloride assay (2015),
     unit: "% NaCl, dried basis",
     value: 98.96,
@@ -27,7 +27,7 @@ inputs:
               # USP Sodium Chloride, official December 1, 2015, Definition and Assay.
               criteria:
                 - {
-                    attribute: NaCl assay,
+                    test: NaCl assay,
                     method: USP Sodium Chloride assay (2015),
                     unit: "% NaCl, dried basis",
                     lower: "99.0",
@@ -40,7 +40,7 @@ expect:
         values:
           case: 00000000-0000-7000-8003-000000000001
           lot: 00000000-0000-7000-8003-000000000099
-          attribute: NaCl assay
+          test: NaCl assay
           method: USP Sodium Chloride assay (2015)
           unit: "% NaCl, dried basis"
           value: 98.96
@@ -54,7 +54,7 @@ expect:
     updates:
       case:
         - require_unchanged: true
-          values: { attempts: [{ sequence: 1, attribute: NaCl assay, outcome: pass }] }
+          values: { attempts: [{ sequence: 1, test: NaCl assay, outcome: pass }] }
 ---
 apiVersion: iki/v1
 kind: ActionTest
@@ -63,7 +63,7 @@ action: record_test
 description: A synthetic observation falls below the published lower limit. Retain the original observation and open its regulated investigation in the same update.
 params:
   {
-    attribute: NaCl assay,
+    test: NaCl assay,
     method: USP Sodium Chloride assay (2015),
     unit: "% NaCl, dried basis",
     value: 98.9,
@@ -82,7 +82,7 @@ inputs:
               # USP Sodium Chloride, official December 1, 2015, Definition and Assay.
               criteria:
                 - {
-                    attribute: NaCl assay,
+                    test: NaCl assay,
                     method: USP Sodium Chloride assay (2015),
                     unit: "% NaCl, dried basis",
                     lower: "99.0",
@@ -98,14 +98,14 @@ expect:
     updates:
       case:
         - require_unchanged: true
-          values: { attempts: [{ sequence: 1, attribute: NaCl assay, outcome: oos }] }
+          values: { attempts: [{ sequence: 1, test: NaCl assay, outcome: oos }] }
 ---
 apiVersion: iki/v1
 kind: ActionTest
 name: an_unsigned_plate_fit_is_not_release_evidence
 action: record_test
 description: The dose-response values and limits in this fixture are synthetic.
-params: { attribute: IC50, method: 4PL-OLS/1, unit: nM }
+params: { test: IC50, method: 4PL-OLS/1, unit: nM }
 inputs:
   case:
     - values:
@@ -118,7 +118,7 @@ inputs:
           - values:
               approval: approved
               criteria:
-                - attribute: IC50
+                - test: IC50
                   method: 4PL-OLS/1
                   procedure: SOP-A
                   procedure_revision: "2"
@@ -147,7 +147,7 @@ kind: ActionTest
 name: pin_the_reviewed_fit_as_release_evidence
 action: record_test
 description: Record the endpoint and revision from a signed plate result. The readings and acceptance limits here are synthetic.
-params: { attribute: IC50, method: 4PL-OLS/1, unit: nM }
+params: { test: IC50, method: 4PL-OLS/1, unit: nM }
 inputs:
   case:
     - values:
@@ -160,7 +160,7 @@ inputs:
           - values:
               approval: approved
               criteria:
-                - attribute: IC50
+                - test: IC50
                   method: 4PL-OLS/1
                   procedure: SOP-A
                   procedure_revision: "2"
@@ -189,7 +189,7 @@ expect:
         values:
           evidence: 00000000-0000-7000-8003-000000000003
           evidence_revision: 1
-          attribute: IC50
+          test: IC50
           value: 25
           unit: nM
           method: 4PL-OLS/1

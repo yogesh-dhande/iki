@@ -30,6 +30,7 @@ NAMES = (
     "entity-type",
     "entity-type-extension",
     "list",
+    "field-group",
     "field",
     "rule",
     "settings",

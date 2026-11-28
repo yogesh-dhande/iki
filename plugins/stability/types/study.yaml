@@ -3,7 +3,7 @@ kind: EntityType
 name: Study
 label: Stability study
 label_plural: Stability studies
-schema_version: 3
+schema_version: 4
 hrid: { prefix: STB }
 description: One revision of a protocol for studying a lot at planned conditions and time points.
 fields:
@@ -98,7 +98,7 @@ fields:
       fields:
         condition: { type: string, max_length: 24, required: true }
         time_point: { type: string, max_length: 24, required: true }
-        test: { type: string, max_length: 100, required: true }
+        test: { type: string, max_length: 120, required: true }
   design_justification:
     type: text
     max_length: 4000
@@ -116,19 +116,7 @@ fields:
     items:
       type: row
       identity: [test]
-      fields:
-        test: { type: string, label: Test or attribute, max_length: 100, required: true }
-        method: { type: string, label: Method and revision, max_length: 200, required: true }
-        kind:
-          type: enum
-          label: Result
-          values: [numeric, conforms]
-          default: numeric
-          required: true
-          description: >-
-            A number in its reporting unit, or a result that conforms or doesn't, such as
-            an appearance or a container's integrity (ICH Q6A).
-        unit: { type: string, label: Reporting unit, max_length: 40 }
+      includes: [{ group: iki/qc.Test, refines: { kind: { default: numeric } } }]
   scheduled:
     type: bool
     label: Pulls generated

@@ -59,8 +59,10 @@ permissions of study material when planning the windows.
 
    Scheduling checks the material declared by the lot type against the material on
    the study. For a strain isolate, choose the same isolate lot as both the material
-   and the lot. List the attributes to measure, the method and its revision, and the
-   reporting unit. Use a new linked study record when the protocol changes.
+   and the lot. List the tests to run, each with its method and revision, its kind of
+   result and a numeric test's reporting unit: `iki/qc`'s `Test`, the fields a release
+   specification's criteria and every measurement have too (ADR 0313). Use a new
+   linked study record when the protocol changes.
 
 2. In **Schedule**, run **Schedule stability pulls**. The run generates each
    planned pull with its due date and inclusive opening and closing dates, and

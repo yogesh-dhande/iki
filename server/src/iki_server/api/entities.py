@@ -383,6 +383,15 @@ class FieldOut(Schema):
         "in a search (ADR 0175).",
     )
     plugin: str = Field(description="The plugin that defines the field.")
+    group: str | None = Field(
+        None,
+        description="The field group it comes from (ADR 0313), such as `iki/qc.TestResult`, "
+        "whose fields every type including it has under the same names. Null for the type's "
+        "own field.",
+    )
+    group_label: str | None = Field(
+        None, description="What people call that group, such as Test result."
+    )
     required: bool
     immutable: bool = Field(description="Can be set once, and can't change after.")
     computed: bool = Field(
@@ -1596,6 +1605,8 @@ def field_out(name: str, f: SpecField, plugin: str) -> dict[str, Any]:
         "type": f.type,
         "format": f.format,
         "plugin": plugin,
+        "group": f.group,
+        "group_label": _group_label(f.group),
         "required": f.required,
         "immutable": f.immutable,
         "unique": f.unique,
@@ -1627,6 +1638,13 @@ def field_out(name: str, f: SpecField, plugin: str) -> dict[str, Any]:
         else [],
         "row": _row_out(f.items, plugin) if f.is_rows and f.items is not None else None,
     }
+
+
+def _group_label(name: str | None) -> str | None:
+    if name is None:
+        return None
+    group = registry.field_group(name)
+    return group.label if group is not None else name.rsplit(".", 1)[1]
 
 
 def _row_out(row: SpecField, plugin: str) -> dict[str, Any]:

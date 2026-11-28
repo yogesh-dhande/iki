@@ -2,7 +2,7 @@ apiVersion: iki/v1
 kind: EntityType
 name: ReleaseCase
 label: Lot release case
-schema_version: 3
+schema_version: 4
 hrid: { prefix: QRC }
 description: One cycle of a lot's tests against the specification in force on its testing date, in one specification context.
 fields:
@@ -53,7 +53,7 @@ fields:
   attempts:
     type: json
     computed: true
-    description: The sequence, attribute and outcome of every test. Certificate preparation checks this list for completeness.
+    description: The sequence, test and outcome of every attempt. Certificate preparation checks this list for completeness.
   sealed:
     type: bool
     computed: true

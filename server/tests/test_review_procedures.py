@@ -270,7 +270,7 @@ def exercise_procedures() -> None:
     assay, drying = specification["criteria"]
 
     def observe(criterion: dict[str, Any], value: float, **more: Sequence[UUID]) -> ActionRun:
-        params = {key: criterion[key] for key in ("attribute", "method", "unit")}
+        params = {key: criterion[key] for key in ("test", "method", "unit")}
         return execute("record_test", {"case": [case.pk], **more}, **params, value=value)
 
     first = observe(assay, 98.7)

@@ -21,7 +21,7 @@ PHONE = {"width": 390, "height": 844}
 # and investigation details below are synthetic.
 USP = "https://dev.uspnf.com/sites/default/files/usp_pdf/EN/USPNF/sodium-chloride.pdf"
 SODIUM_CHLORIDE: dict[str, Any] = {
-    "attribute": "Sodium chloride, dried basis",
+    "test": "Sodium chloride, dried basis",
     "method": "USP Sodium Chloride Assay",
     "unit": "%",
     "lower": "99.0",
@@ -29,7 +29,7 @@ SODIUM_CHLORIDE: dict[str, Any] = {
     "rounding": "limit_places",
 }
 REPORT: dict[str, Any] = {
-    "format": "iki/coa-evidence/v1",
+    "format": "iki/coa-evidence/v2",
     "title": "Certificate evidence",
     "issue": {"state": "released"},
     "testing_on": "2026-11-22",
@@ -81,7 +81,7 @@ REPORT: dict[str, Any] = {
             "id": "test-identity",
             "hrid": "QRT-000003",
             "revision": 1,
-            "attribute": "Identification A (sodium)",
+            "test": "Identification A (sodium)",
             "method": "USP <191> Identification Tests—General, Sodium",
             "kind": "conforms",
             "acceptance": "Meets the requirements",
@@ -106,7 +106,7 @@ REPORT: dict[str, Any] = {
 
 #: What a research certificate states: the final result, and that it's for research.
 COA: dict[str, Any] = {
-    "format": "iki/coa/v2",
+    "format": "iki/coa/v3",
     "title": "Research certificate of analysis",
     "intended_use": "For research use. Issued on one reviewer's sign-off, not released by a "
     "quality unit.",

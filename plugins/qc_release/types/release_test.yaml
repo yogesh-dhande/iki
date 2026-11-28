@@ -2,65 +2,21 @@ apiVersion: iki/v1
 kind: EntityType
 name: ReleaseTest
 label: Release test
-schema_version: 4
+schema_version: 5
 hrid: { prefix: QRT }
 description: An immutable observed result and its evaluation against a pinned lot release criterion.
+includes:
+  # The criterion it was tested to and its result, all set by record_test and never changed.
+  - group: iki/qc.TestResult
+    computed: true
+    immutable: true
+    refines:
+      test: { indexed: true }
+      outcome: { indexed: true }
 fields:
   case: { type: ref, to: ReleaseCase, computed: true, immutable: true }
   lot: { type: ref, to: iki/lots.Lot, computed: true, immutable: true }
   sequence: { type: int, min: 1, computed: true, immutable: true }
-  attribute: { type: string, max_length: 120, computed: true, immutable: true, indexed: true }
-  method: { type: string, max_length: 200, computed: true, immutable: true }
-  kind: { type: enum, label: Result, values: [numeric, conforms], computed: true, immutable: true }
-  unit: { type: string, max_length: 50, computed: true, immutable: true }
-  value:
-    type: float
-    label: Observed value
-    computed: true
-    immutable: true
-    description: The value as measured, before any rounding.
-  reported:
-    type: string
-    label: Reportable value
-    max_length: 400
-    computed: true
-    immutable: true
-    description: >-
-      The value compared with the limits and stated on the certificate: the observed value
-      rounded to the limits' last place (USP General Notices 7.20), or as measured when the
-      criterion compares it unrounded.
-  rounding:
-    type: enum
-    label: Compared as
-    values: [limit_places, unrounded]
-    computed: true
-    immutable: true
-  lower:
-    type: string
-    max_length: 17
-    computed: true
-    immutable: true
-    label: Inclusive lower limit
-  upper:
-    type: string
-    max_length: 17
-    computed: true
-    immutable: true
-    label: Inclusive upper limit
-  acceptance: { type: string, max_length: 500, computed: true, immutable: true, label: Requirement }
-  result:
-    type: enum
-    label: Conforms
-    values: [conforms, does_not_conform]
-    computed: true
-    immutable: true
-  observation:
-    type: text
-    max_length: 2000
-    computed: true
-    immutable: true
-    description: What the analyst saw, for a result that conforms or doesn't.
-  outcome: { type: enum, values: [pass, oos], computed: true, immutable: true, indexed: true }
   observed_by: { type: person, computed: true, immutable: true }
   repeat_of: { type: ref, to: ReleaseTest, computed: true, immutable: true }
   purpose:
@@ -103,17 +59,17 @@ rules:
     message: This release case already has that attempt number.
   recorded_observation:
     label: Keep the value, criterion and origin of every attempt
+    # With the group's typed_result, which keeps a conforming result's value and a numeric
+    # one's conformance empty.
     check: >-
       record.case != null && record.lot != null && record.sequence != null &&
-      record.attribute != null && record.method != null && record.kind != null &&
-      (record.kind == "conforms" ?
-      record.result != null && record.acceptance != null && record.value == null :
+      record.test != null && record.method != null && record.kind != null &&
+      (record.kind == "conforms" ? record.result != null && record.acceptance != null :
       record.unit != null && record.value != null && record.reported != null &&
-      record.rounding != null &&
-      (record.lower != null || record.upper != null) && record.result == null) &&
+      record.rounding != null && (record.lower != null || record.upper != null)) &&
       record.outcome != null && record.observed_by != null &&
       (record.purpose == "investigational") == (record.investigation != null) &&
       (record.investigation != null) == (record.investigation_revision != null) &&
       (record.evidence != null) == (record.evidence_revision != null)
     message: Record the observation using the lot release testing action.
-display: { title: "{{ attribute or hrid }} · {{ outcome or 'pending' }}" }
+display: { title: "{{ test or hrid }} · {{ outcome or 'pending' }}" }

@@ -1,0 +1,44 @@
+# yaml-language-server: $schema=https://ikisci.org/schemas/manifest/v1
+apiVersion: iki/v1
+kind: FieldGroup
+name: TestResult
+label: Test result
+schema_version: 1
+description: >-
+  A test's result, with the criterion it was tested to: the value as measured and as
+  reported, or whether it conforms, and its outcome against the criterion.
+includes: [AcceptanceCriterion]
+fields:
+  value:
+    type: float
+    label: Observed value
+    description: The value as measured, before any rounding.
+  reported:
+    type: string
+    label: Reportable value
+    max_length: 400
+    description: >-
+      The value compared with the limits and stated on a certificate: the observed value
+      rounded to the limits' last place (USP General Notices 7.20), or as measured when the
+      criterion compares it unrounded.
+  result:
+    type: enum
+    label: Conforms
+    values: [conforms, does_not_conform]
+  observation:
+    type: text
+    max_length: 2000
+    description: What the analyst saw, for a result that conforms or doesn't.
+  outcome:
+    type: enum
+    values: [pass, oos]
+    description: Whether the result meets its criterion, or is out of specification.
+rules:
+  typed_result:
+    label: A result is its test's kind of result
+    check: >-
+      record.kind == "conforms" ? record.value == null && record.reported == null :
+      record.result == null
+    message: >-
+      A numeric test has a value in its unit, and a conforming one says whether it
+      conforms, without a value.

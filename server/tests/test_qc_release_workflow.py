@@ -169,7 +169,7 @@ def exercise_qc() -> None:
     )
     assert control.entry_id is not None
     control_schedule = make(PREFIX + "SpecificationSchedule", material=str(control.entry_id))
-    fit_method = {"attribute": "IC50", "method": "4PL-OLS/1", "unit": "nM"}
+    fit_method = {"test": "IC50", "method": "4PL-OLS/1", "unit": "nM"}
     fit_criterion = {
         **fit_method,
         "upper": "10",
@@ -201,7 +201,7 @@ def exercise_qc() -> None:
         "fit_version": fit_method["method"],
         "fit_status": "fitted",
         "qualifier": "within_range",
-        "endpoint_kind": fit_method["attribute"],
+        "endpoint_kind": fit_method["test"],
         "endpoint_value": 5,
         "concentration_unit": fit_method["unit"],
         "procedure": fit_criterion["procedure"],
@@ -257,7 +257,7 @@ def exercise_qc() -> None:
 
     def params(criterion: dict[str, Any], measured: float) -> dict[str, Any]:
         return {
-            **{key: criterion[key] for key in ("attribute", "method", "unit")},
+            **{key: criterion[key] for key in ("test", "method", "unit")},
             "value": measured,
         }
 
@@ -380,9 +380,9 @@ def exercise_qc() -> None:
     # What the certificate states: the issuer, and each criterion's final result.
     coa = services.current_values_of([certificate])[certificate.pk]["coa"]
     assert coa["issuer"] == ISSUER
-    assert [(row["attribute"], row["reported"]) for row in coa["results"]] == [
-        (assay["attribute"], "99.8"),
-        (drying["attribute"], "0.5"),
+    assert [(row["test"], row["reported"]) for row in coa["results"]] == [
+        (assay["test"], "99.8"),
+        (drying["test"], "0.5"),
     ]
     assert "value" not in coa["results"][1]
     # It names the material it certifies, as registered (ICH Q7 §11.41).

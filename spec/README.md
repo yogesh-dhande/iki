@@ -34,6 +34,7 @@ triggers/            # kind: Trigger
 components/          # kind: Component, with each one's JavaScript module
 procedures/          # kind: ReviewProcedure
 starters/            # kind: Starter
+groups/              # kind: FieldGroup
 migrations/          # made by `iki plugin makemigrations`, committed and reviewed
 ```
 
@@ -57,6 +58,9 @@ dependencies:
   iki/dna:
     types:
       DNASequence: ">=2,<4" # schema versions this plugin works with
+  iki/qc:
+    groups:
+      TestResult: 1 # the field group version its tables have (exactly one)
 settings:
   uniprot_mirror: { type: string, format: uri, default: "https://rest.uniprot.org" }
 ```
@@ -236,6 +240,7 @@ display:
 | `identity`              | Fields that make an entity the same as another. Each must be `immutable`, and one `required`. See below.                                                                               |
 | `display.title`         | Text with `{{ a or b or "text" }}` parts, naming fields or `hrid`.                                                                                                                     |
 | `display.viewers`       | Iki's own viewers, each a tab on its entities' pages, configured by naming fields. See Viewers.                                                                                        |
+| `includes`              | Field groups whose fields its records have as its own: see Field groups.                                                                                                               |
 | `refines`               | Narrows fields it inherits: see What a subtype inherits.                                                                                                                               |
 | `roles`                 | The field playing each role Iki knows: `residues` and `formula`. See Roles.                                                                                                            |
 
@@ -275,7 +280,7 @@ inherited each on its own (ADR 0294), so each part has one:
 | `own`        | has its own, never its parent's                                           | `name`, `label`, `label_plural`, `description`, `schema_version`, `extends`, `abstract`, `hrid`, `annotations`                                              |
 | `nearest`    | has its nearest ancestor's, unless it declares its own, which replaces it | `display.title`, `display.viewers`, `exports`, `storage`, `due`, `service.result`, `service.work_item`, `draws.target`, `draws.received`, `stock_catalogue` |
 | `once`       | has the one its lineage declares, and can't declare another               | `identity`, `amount`, `review`                                                                                                                              |
-| `accumulate` | has every ancestor's and its own, none named as an ancestor's is          | `fields`, `rules`, `notifications`, `draws.guards`, `roles`, `sample`                                                                                       |
+| `accumulate` | has every ancestor's and its own, none named as an ancestor's is          | `fields`, `includes`, `rules`, `notifications`, `draws.guards`, `roles`, `sample`                                                                           |
 | `narrow`     | has its parent's, and may only narrow it                                  | `refines`, `draws.purposes`                                                                                                                                 |
 | `merge`      | has its nearest ancestor's, with what it adds                             | `service.request` (its service fields)                                                                                                                      |
 
@@ -304,6 +309,76 @@ refines:
   purity: { min: 95 }
   grade: { values: [gmp] }
 ```
+
+### Field groups
+
+A concern several types have that isn't an is-a, such as a test result or an
+absorbance reading, is a **field group** (ADR 0313): `kind: FieldGroup` in
+`groups/`, with a `name` (no type of the plugin has it), `label`,
+`description`, `schema_version`, `fields`, `rules`, `annotations` and the
+`includes` of other groups. A type, or a list's row, that includes it has its
+fields as its own, columns of its own table before its own fields, under the
+group's names, and its rules:
+
+```yaml
+# groups/test_result.yaml in iki/qc
+apiVersion: iki/v1
+kind: FieldGroup
+name: TestResult
+schema_version: 1
+includes: [AcceptanceCriterion] # test, method, kind, unit and their limits
+fields:
+  value: { type: float, label: Observed value }
+  result: { type: enum, label: Conforms, values: [conforms, does_not_conform] }
+  outcome: { type: enum, values: [pass, oos] }
+rules:
+  typed_result:
+    {
+      check: 'record.kind == "conforms" ? record.value == null : record.result == null',
+      message: …,
+    }
+```
+
+```yaml
+# types/measurement.yaml in a plugin that depends on iki/qc
+includes:
+  - group: iki/qc.TestResult
+    immutable: [test, method, kind, unit] # true for all of them
+    computed: [reported, outcome] # set by this type's actions, so not required
+    refines:
+      test: { label: Attribute, indexed: true }
+fields:
+  pulled_on: { type: date, required: true }
+```
+
+- An include is the group's name, or `group` with what the type takes of its
+  fields: `immutable`, `computed` (`true`, or some of them), and `refines`,
+  which narrows one as a subtype narrows a field it inherits (`required`,
+  `values`, `min`, `max`, `default`, `to`; `refines-wider`), and may give its
+  `label`, `description` and `indexed: true`. A field the group doesn't have is
+  refused (`include-unknown-field`).
+- Names are the group's, so every type with a test result calls it `test`.
+  A field or rule of the type, an ancestor or another included group with one
+  of its names is refused (`include-collision`), as is a group including itself
+  (`include-cycle`) or one nothing declares (`unknown-group`).
+- A row includes a group with `items: { type: row, includes: [iki/qc.Test] }`.
+  A row has no rules and only the fields a row can (`group-rules-in-row`,
+  `group-not-a-row`), and its include can't make fields `immutable`,
+  `computed` or `indexed` (`include-row-flag`).
+- Each field says the group that declares it (`group`), the type every group
+  its fields come from (`includes`, with the version), and the effective
+  declaration accumulates them down a lineage. A type's page names the group
+  beside each of its fields.
+- A group's change changes every including type: raise its `schema_version`,
+  and each including type's (`iki plugin upgrade-test` checks both). Another
+  plugin pins the version its tables have, exactly, under `dependencies`
+  (`groups: { TestResult: 1 }`); an include without one is refused
+  (`group-unpinned`), and one of another version (`group-version`) names the
+  version to release it for.
+
+A group isn't a type: nothing refers to it, and it has no records. Keep
+`extends` for an is-a, so that a reference to the parent finds the subtype's
+records.
 
 ### Identities and registries
 
@@ -3967,6 +4042,7 @@ Every problem has a stable `code`, shown in brackets and in `--format json`:
 | `amount-unit`, `amount-concentration`, `amount-aliquots`, `amount-twice`, `amount-on-identity`, `holds-without-amount`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Amounts                         |
 | `role-field`, `role-rebound`, `residues-unbound`, `reads-unknown-field`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Roles and what a run reads      |
 | `refines-unknown-field`, `refines-own-field`, `refines-wider`, `refines-computed`, `refines-not-enum`, `refines-not-a-number`, `refines-not-whole`, `refines-default`, `refines-default-outside`, `refines-not-a-reference`, `refines-not-rows`, `refines-drops-role`                                                                                                                                                                                                                                                                                                                                                                                                             | Narrowing an inherited field    |
+| `unknown-group`, `duplicate-group`, `group-name-taken`, `include-collision`, `include-cycle`, `include-unknown-field`, `include-row-flag`, `group-rules-in-row`, `group-not-a-row`, `group-unpinned`, `group-version`                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Field groups                    |
 | `duplicate-type`, `unknown-type`, `extends-cycle`, `field-shadows-parent`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Types                           |
 | `missing-hrid`, `hrid-on-abstract`, `duplicate-hrid-prefix`; `reserved-hrid-prefix` (warning)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | HRIDs                           |
 | `unknown-field`, `identity-type`, `identity-not-fixed`, `identity-not-required`, `identity-removed`, `identity-inherited`, `identity-redeclared`, `identity-under-concrete`, `registry-without-identity`, `registry-on-identity`, `registry-fact-free-text`, `registry-refers-to-record`                                                                                                                                                                                                                                                                                                                                                                                          | Identities                      |

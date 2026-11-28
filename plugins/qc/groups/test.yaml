@@ -1,0 +1,37 @@
+# yaml-language-server: $schema=https://ikisci.org/schemas/manifest/v1
+apiVersion: iki/v1
+kind: FieldGroup
+name: Test
+label: Test
+schema_version: 1
+description: >-
+  What's tested, by which method, and how its result is given: a number in a reporting
+  unit, or a result that conforms or doesn't to a stated requirement (ICH Q6A, Q6B).
+fields:
+  test:
+    type: string
+    required: true
+    max_length: 120
+    description: The property tested, as the specification names it, such as Purity (SEC) or Appearance.
+  method:
+    type: string
+    label: Method and revision
+    required: true
+    max_length: 200
+    description: >-
+      The analytical procedure and its revision, such as SEC-HPLC, SOP-QC-014 rev 3, or
+      a plate assay's fit method, such as 4PL-OLS/1.
+  kind:
+    type: enum
+    label: Result
+    values: [numeric, conforms]
+    required: true
+    description: >-
+      A number checked against inclusive limits, or a result that conforms or doesn't to a
+      stated requirement, such as an identification test, an appearance or a container's
+      integrity (ICH Q6A).
+  unit:
+    type: string
+    label: Reporting unit
+    max_length: 50
+    description: A numeric result's reporting unit, such as % or mg/mL.

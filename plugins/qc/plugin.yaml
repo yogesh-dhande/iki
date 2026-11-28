@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=https://ikisci.org/schemas/manifest/v1
+apiVersion: iki/v1
+kind: Plugin
+name: iki/qc
+version: 0.1.0
+title: Quality control testing
+description: The shape of a test, its acceptance criterion and its result, which release testing and stability studies share.
+license: Apache-2.0
+iki: ">=0.1"
+homepage: https://ikisci.org/plugins/qc

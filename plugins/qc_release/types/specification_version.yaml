@@ -2,7 +2,7 @@ apiVersion: iki/v1
 kind: EntityType
 name: SpecificationVersion
 label: Specification version
-schema_version: 4
+schema_version: 5
 hrid: { prefix: SPV }
 description: A specification's acceptance criteria and methods at a single effective date, as numbers with limits or requirements a result conforms to.
 fields:
@@ -21,58 +21,14 @@ fields:
     max_items: 50
     items:
       type: row
+      # A specification states numbers and compares them rounded unless it says otherwise.
+      # The defaults are the specification's, not every result's (ADR 0313).
+      includes:
+        - group: iki/qc.AcceptanceCriterion
+          refines: { kind: { default: numeric }, rounding: { default: limit_places } }
       fields:
-        attribute: { type: string, required: true, max_length: 120 }
         procedure: { type: string, max_length: 200, label: Plate assay procedure ID }
         procedure_revision: { type: string, max_length: 80, label: Plate assay procedure revision }
-        method: { type: string, required: true, max_length: 200 }
-        kind:
-          type: enum
-          label: Result
-          values: [numeric, conforms]
-          default: numeric
-          required: true
-          description: >-
-            A number checked against inclusive limits, or a result that conforms or
-            doesn't to a stated requirement, such as an identification test or an
-            appearance (ICH Q6A).
-        unit: { type: string, max_length: 50, description: A numeric result's reporting unit. }
-        lower:
-          type: string
-          label: Inclusive lower limit
-          max_length: 17
-          pattern: "^-?(0|[1-9][0-9]{0,8})([.][0-9]{1,6})?$"
-          pattern_help: a decimal number as the specification states it, such as 99.0
-          description: >-
-            As the specification states it, to its last significant place: 99.0 is
-            significant to its tenths (USP General Notices 7.20).
-        upper:
-          type: string
-          label: Inclusive upper limit
-          max_length: 17
-          pattern: "^-?(0|[1-9][0-9]{0,8})([.][0-9]{1,6})?$"
-          pattern_help: a decimal number as the specification states it, such as 100.5
-          description: >-
-            As the specification states it, to its last significant place: 0.5 is
-            significant to its tenths (USP General Notices 7.20).
-        rounding:
-          type: enum
-          label: Compared as
-          values: [limit_places, unrounded]
-          default: limit_places
-          description: >-
-            limit_places: the result is rounded to the limits' last place before it's
-            compared, looking only at the next digit, 5 or more rounding up (USP General
-            Notices 7.20). 97.96 meets "NLT 98.0" as 98.0; 97.94 is 97.9 and doesn't.
-            unrounded: the result is compared as measured, when the specification says
-            so.
-        acceptance:
-          type: string
-          max_length: 500
-          label: Requirement
-          description: >-
-            What a conforming result must show, such as "Meets the requirements" or "White
-            crystalline powder".
         source: { type: string, max_length: 1000, label: Criterion source }
   approval:
     type: state
@@ -93,8 +49,8 @@ fields:
               record.criteria.all(c, c.kind == "conforms" ? c.acceptance != null :
               c.lower != null || c.upper != null)
             message: >-
-              Record an acceptance limit for every numeric attribute, and the requirement
-              for every conforming one, before approving this draft.
+              Record an acceptance limit for every numeric test, and the requirement for
+              every conforming one, before approving this draft.
 rules:
   distinct_version:
     label: Give each specification version a distinct identifier
@@ -104,10 +60,10 @@ rules:
     label: Only one specification can become effective on a date
     unique: [schedule, effective_from]
     message: Choose another effective date for this schedule.
-  distinct_attributes:
-    label: Give each attribute one criterion
-    check: record.criteria.all(c, record.criteria.exists_one(other, other.attribute == c.attribute))
-    message: Each attribute needs exactly one acceptance criterion.
+  distinct_tests:
+    label: Give each test one criterion
+    check: record.criteria.all(c, record.criteria.exists_one(other, other.test == c.test))
+    message: Each test needs exactly one acceptance criterion.
   typed_criteria:
     label: Each criterion is a number or a requirement
     check: >-

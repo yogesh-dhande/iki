@@ -111,7 +111,7 @@ def limit(criterion: dict[str, Any], name: str) -> Decimal | None:
         return None
     if not isinstance(text, str) or not LIMIT.fullmatch(text):
         raise ValueError(
-            f"State the {name} limit for {criterion.get('attribute')} as a decimal number, "
+            f"State the {name} limit for {criterion.get('test')} as a decimal number, "
             "to its last significant place, such as 99.0."
         )
     return Decimal(text)
@@ -126,7 +126,7 @@ def rounding(criterion: dict[str, Any]) -> str:
     rule = criterion.get("rounding") or "limit_places"
     if rule not in ROUNDING:
         raise ValueError(
-            f"Compare {criterion.get('attribute')} rounded to its limits' places, or unrounded."
+            f"Compare {criterion.get('test')} rounded to its limits' places, or unrounded."
         )
     return str(rule)
 
@@ -148,36 +148,36 @@ def criteria(version: dict[str, Any]) -> dict[str, dict[str, Any]]:
     rows = version["values"].get("criteria") or []
     if not rows:
         raise ValueError("The specification must have at least one acceptance criterion.")
-    by_attribute = {}
+    by_test = {}
     for row in rows:
-        attribute = row.get("attribute")
-        if not all(str(row.get(field) or "").strip() for field in ("attribute", "method")):
-            raise ValueError("Every criterion needs an attribute and a method.")
-        if attribute in by_attribute:
-            raise ValueError(f"The specification repeats the attribute {attribute}.")
+        test = row.get("test")
+        if not all(str(row.get(field) or "").strip() for field in ("test", "method")):
+            raise ValueError("Every criterion needs a test and a method.")
+        if test in by_test:
+            raise ValueError(f"The specification repeats the test {test}.")
         if kind(row) == "conforms":
             if not str(row.get("acceptance") or "").strip():
-                raise ValueError(f"The specification needs the requirement for {attribute}.")
+                raise ValueError(f"The specification needs the requirement for {test}.")
             if row.get("lower") is not None or row.get("upper") is not None:
-                raise ValueError(f"{attribute} conforms to a requirement: it has no limits.")
-            by_attribute[attribute] = row
+                raise ValueError(f"{test} conforms to a requirement: it has no limits.")
+            by_test[test] = row
             continue
         if not str(row.get("unit") or "").strip():
-            raise ValueError(f"The specification needs a reporting unit for {attribute}.")
+            raise ValueError(f"The specification needs a reporting unit for {test}.")
         lower, upper = limit(row, "lower"), limit(row, "upper")
         if lower is None and upper is None:
-            raise ValueError(f"The specification needs an acceptance limit for {attribute}.")
+            raise ValueError(f"The specification needs an acceptance limit for {test}.")
         if lower is not None and upper is not None:
             if lower > upper:
-                raise ValueError(f"The acceptance limits for {attribute} are reversed.")
+                raise ValueError(f"The acceptance limits for {test} are reversed.")
             if rounding(row) == "limit_places" and places(lower) != places(upper):
                 raise ValueError(
-                    f"State both limits for {attribute} to the same decimal place, such as "
+                    f"State both limits for {test} to the same decimal place, such as "
                     "98.0 and 102.0: a result is rounded to the limits' last place."
                 )
         rounding(row)
-        by_attribute[attribute] = row
-    return by_attribute
+        by_test[test] = row
+    return by_test
 
 
 def approved(version: dict[str, Any], schedule: dict[str, Any]) -> date:
@@ -442,37 +442,35 @@ def receipt(case: dict[str, Any], test: dict[str, Any], investigation: dict[str,
 
 def repeat(
     case: dict[str, Any],
-    attribute: str,
-    test: dict[str, Any] | None,
+    name: str,
+    original: dict[str, Any] | None,
     investigation: dict[str, Any] | None,
 ) -> None:
-    previous = latest_reportable(case, attribute)
+    previous = latest_reportable(case, name)
     if previous is None:
-        if test is not None or investigation is not None:
-            raise ValueError(
-                "This is the first attempt for the attribute. Leave repeat inputs empty."
-            )
+        if original is not None or investigation is not None:
+            raise ValueError("This is the first attempt for the test. Leave repeat inputs empty.")
         return
     if previous["outcome"] != "oos":
-        raise ValueError("This attribute already has a passing attempt.")
-    if test is None or investigation is None:
+        raise ValueError("This test already has a passing attempt.")
+    if original is None or investigation is None:
         raise ValueError(
             "Select the most recent out-of-specification test and its signed invalidation."
         )
-    values = test["values"]
+    values = original["values"]
     if values.get("case") != case["id"] or any(values.get(k) != v for k, v in previous.items()):
         raise ValueError("The repeat must cite the most recent out-of-specification attempt.")
-    receipt(case, test, investigation)
+    receipt(case, original, investigation)
 
 
-def latest_reportable(case: dict[str, Any], attribute: str) -> dict[str, Any] | None:
-    """The attribute's most recent reportable attempt: investigational tests replace nothing."""
+def latest_reportable(case: dict[str, Any], name: str) -> dict[str, Any] | None:
+    """The test's most recent reportable attempt: investigational tests replace nothing."""
     attempts = case["values"].get("attempts") or []
     return next(
         (
             row
             for row in reversed(attempts)
-            if row["attribute"] == attribute and row.get("purpose") != "investigational"
+            if row["test"] == name and row.get("purpose") != "investigational"
         ),
         None,
     )
@@ -480,19 +478,19 @@ def latest_reportable(case: dict[str, Any], attribute: str) -> dict[str, Any] | 
 
 def under_plan(
     case: dict[str, Any],
-    attribute: str,
-    test: dict[str, Any] | None,
+    name: str,
+    original: dict[str, Any] | None,
     investigation: dict[str, Any] | None,
 ) -> dict[str, Any]:
     """An investigational test is run under an open investigation's written plan, into the
-    attribute's most recent reportable result, which is out of specification. It replaces
+    test's most recent reportable result, which is out of specification. It replaces
     nothing; only a signed invalidation permits a reportable repeat (FDA OOS guidance, §IV)."""
-    if test is not None:
+    if original is not None:
         raise ValueError("An investigational test repeats nothing. Leave the repeat empty.")
-    previous = latest_reportable(case, attribute)
+    previous = latest_reportable(case, name)
     if investigation is None or previous is None or previous["outcome"] != "oos":
         raise ValueError(
-            "Run an investigational test under the open investigation of the attribute's "
+            "Run an investigational test under the open investigation of the test's "
             "out-of-specification result."
         )
     values = investigation["values"]
@@ -505,7 +503,7 @@ def under_plan(
         or investigated["values"].get("sequence") != previous["sequence"]
     ):
         raise ValueError(
-            "Choose the investigation of this attribute's most recent out-of-specification result."
+            "Choose the investigation of this test's most recent out-of-specification result."
         )
     if values.get("review") != "recorded":
         raise ValueError("The investigation has been submitted or signed: its testing is done.")
@@ -551,7 +549,7 @@ def observation(
     if values.get("sample") != case["values"]["lot"]:
         raise ValueError("The plate assay must have measured this physical lot.")
     if (
-        values.get("endpoint_kind") != params["attribute"]
+        values.get("endpoint_kind") != params["test"]
         or values.get("concentration_unit") != params["unit"]
     ):
         raise ValueError("The assay's endpoint and unit must match the criterion.")
@@ -605,10 +603,10 @@ def record_test(run: dict[str, Any]) -> dict[str, Any]:
     if not operator:
         raise ValueError("Recording an observation requires an authenticated run requester.")
     params = run["params"]
-    attribute, method, unit = params["attribute"], params["method"], params.get("unit")
-    criterion = criteria(specification).get(attribute)
+    name, method, unit = params["test"], params["method"], params.get("unit")
+    criterion = criteria(specification).get(name)
     if criterion is None:
-        raise ValueError("Choose an attribute named by the pinned specification.")
+        raise ValueError("Choose a test named by the pinned specification.")
     if criterion["method"] != method or (criterion.get("unit") or None) != (unit or None):
         raise ValueError("The observed unit and method must match the pinned specification.")
     assessor = optional_input(run, "assay")
@@ -616,9 +614,9 @@ def record_test(run: dict[str, Any]) -> dict[str, Any]:
     investigation = optional_input(run, "investigation")
     investigational = params.get("purpose") == "investigational"
     if investigational:
-        purpose = under_plan(case, attribute, original, investigation)
+        purpose = under_plan(case, name, original, investigation)
     else:
-        repeat(case, attribute, original, investigation)
+        repeat(case, name, original, investigation)
         purpose = {"purpose": "reportable"}
     lower, upper = criterion.get("lower"), criterion.get("upper")
     typed: dict[str, Any] = {"kind": kind(criterion)}
@@ -626,17 +624,17 @@ def record_test(run: dict[str, Any]) -> dict[str, Any]:
         # A requirement, such as an identification test's: the analyst says whether what
         # they saw meets it. An assay's number or a value isn't such a result.
         if assessor is not None or params.get("value") is not None:
-            raise ValueError(f"{attribute} conforms or doesn't: say which, without a value.")
+            raise ValueError(f"{name} conforms or doesn't: say which, without a value.")
         result = params.get("result")
         if result not in ("conforms", "does_not_conform"):
-            raise ValueError(f"Say whether {attribute} conforms to its requirement.")
+            raise ValueError(f"Say whether {name} conforms to its requirement.")
         is_outside = result == "does_not_conform"
         reading: int | float | None = None
         evidence: dict[str, Any] = {}
         typed |= {"result": result, "acceptance": criterion["acceptance"]}
     else:
         if params.get("result") is not None:
-            raise ValueError(f"{attribute} is a number: give its observed value.")
+            raise ValueError(f"{name} is a number: give its observed value.")
         reading, evidence = observation(case, params, assessor, criterion)
         # The limits are inclusive and fixed. The reportable value is the one compared:
         # rounded to the limits' places, or as measured, and never averaged with repeats.
@@ -648,7 +646,7 @@ def record_test(run: dict[str, Any]) -> dict[str, Any]:
         typed["observation"] = seen
     attempt = {
         "sequence": len(attempts) + 1,
-        "attribute": attribute,
+        "test": name,
         "outcome": "oos" if is_outside else "pass",
         **({"purpose": "investigational"} if investigational else {}),
     }
@@ -722,11 +720,11 @@ def review_attempts(
             or any(values.get(k) != v for k, v in attempt.items())
         ):
             raise ValueError("The selected attempts do not match this case's recorded evidence.")
-        attribute = attempt["attribute"]
-        prior = previous.get(attribute)
+        name = attempt["test"]
+        prior = previous.get(name)
         if attempt.get("purpose") == "investigational":
             # It informs the investigation of the reportable result before it, which the
-            # selection must hold, and stays out of the attribute's chain.
+            # selection must hold, and stays out of the test's chain.
             held = selected.get(values.get("investigation"))
             if (
                 prior is None
@@ -749,14 +747,12 @@ def review_attempts(
                     "Include the signed investigation for every out-of-specification attempt."
                 )
             receipt(case, test, investigation)
-        previous[attribute] = test
+        previous[name] = test
     if exceptions:
         raise ValueError(
             "The selected investigations include evidence outside this case's attempts."
         )
-    passing = {
-        attribute for attribute, test in previous.items() if test["values"]["outcome"] == "pass"
-    }
+    passing = {name for name, test in previous.items() if test["values"]["outcome"] == "pass"}
     if passing != set(criteria(specification)):
         raise ValueError(
             "Every criterion needs a final passing attempt before preparing a certificate."
@@ -767,7 +763,7 @@ def review_attempts(
 #: the specification states them, and its reportable value. The value as measured stays in
 #: the evidence.
 STATED = (
-    "attribute",
+    "test",
     "method",
     "unit",
     "lower",
@@ -796,11 +792,11 @@ def statement(
     final: dict[str, dict[str, Any]] = {}
     for test in tests:
         if test["values"].get("purpose") != "investigational":
-            final[test["values"]["attribute"]] = test
+            final[test["values"]["test"]] = test
     lot_values = lot["values"]
     material = pinned_material(case, values["material"])
     return {
-        "format": "iki/coa/v2",
+        "format": "iki/coa/v3",
         "title": flow["title"],
         **({"intended_use": flow["intended_use"]} if flow["intended_use"] else {}),
         **({"issuer": issuer} if issuer else {}),
@@ -888,7 +884,7 @@ def prepare_certificate(run: dict[str, Any]) -> dict[str, Any]:
             "certificate states its manufacturer's name, address and telephone."
         )
     report = {
-        "format": "iki/coa-evidence/v1",
+        "format": "iki/coa-evidence/v2",
         "title": "Certificate evidence",
         "issue": {"state": FLOWS[flow]["certificate_final"]},
         "testing_on": values["testing_on"],
@@ -909,7 +905,7 @@ def prepare_certificate(run: dict[str, Any]) -> dict[str, Any]:
                 test,
                 (
                     "sequence",
-                    "attribute",
+                    "test",
                     "method",
                     "kind",
                     "unit",

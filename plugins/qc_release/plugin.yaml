@@ -1,7 +1,7 @@
 apiVersion: iki/v1
 kind: Plugin
 name: iki/qc_release
-version: 0.12.0
+version: 0.13.0
 title: QC release testing
 description: Effective-dated lot specifications, out-of-specification investigations and signed certificates of analysis.
 license: Apache-2.0
@@ -9,6 +9,8 @@ iki: ">=0.1"
 homepage: https://ikisci.org/plugins/qc_release
 starters: { lot-release-testing: "1.0.0" }
 dependencies:
+  iki/qc:
+    groups: { AcceptanceCriterion: 1, TestResult: 1 }
   iki/lots:
     types: { Lot: ">=2" }
   iki/plate_assays:

@@ -2,7 +2,7 @@ apiVersion: iki/v1
 kind: EntityType
 name: Pull
 label: Stability pull
-schema_version: 3
+schema_version: 4
 hrid: { prefix: STP }
 due: due_on
 sample: true
@@ -45,7 +45,7 @@ fields:
     type: list
     immutable: true
     max_items: 30
-    items: { type: string, max_length: 100 }
+    items: { type: string, max_length: 120 }
     description: The protocol's tests planned for this pull.
   opens_on: { type: date, required: true, immutable: true }
   due_on: { type: date, required: true, immutable: true, indexed: true }

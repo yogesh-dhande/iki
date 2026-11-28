@@ -1,6 +1,6 @@
 # 0282. A type's records have its effective declaration
 
-- Status: Accepted
+- Status: Accepted (extended by [0313](0313-a-type-includes-field-groups.md): `includes` accumulates, and each field names the group it came from)
 - Date: 2026-11-27
 - Makes explicit: [0007](0007-typed-table-per-type-entity-storage.md),
   [0032](0032-plugin-manifest-spec-v1.md),
