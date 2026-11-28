@@ -242,7 +242,7 @@ def properties(tmp_path: Path, *sequences: str) -> tuple[dict[str, Any], list[di
     )
     assert result.returncode == 0, result.stderr
     assert output is not None
-    assert result.stdout.splitlines()[-1].startswith("::progress 1.00 ")
+    assert result.stdout.splitlines()[-1].startswith("::progress 1 ")
     found = {u["entity"][-1]: u["values"] for u in output["updates"]["protein"]}
     return found, output["messages"]
 

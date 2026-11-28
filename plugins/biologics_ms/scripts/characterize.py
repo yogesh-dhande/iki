@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import csv
-import json
 import math
-import os
 import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import iki_action as iki
 from weights import AVERAGE, chain_formula
 
 # Average masses: CIAAW's standard atomic weights, the table every Iki plugin weighs by
@@ -85,13 +84,8 @@ def glycan_mass(composition: dict[str, int], basis: str) -> float:
     )
 
 
-def is_a(record: dict[str, Any], type_name: str) -> bool:
-    """Whether a run input's record is of a type or of a lab's subtype of it."""
-    return type_name in record["types"]
-
-
 def identity(record: dict[str, Any]) -> str:
-    return str(record.get("entry_id") or record["id"])
+    return str(iki.ref(record))
 
 
 def chains_of(antibody: dict[str, Any]) -> tuple[dict[str, str], int, list[dict[str, Any]]]:
@@ -102,8 +96,14 @@ def chains_of(antibody: dict[str, Any]) -> tuple[dict[str, str], int, list[dict[
     chains = {}
     cysteines = 0
     for component, record in zip(components, records, strict=True):
-        sequence = record["values"].get("sequence")
-        if not sequence or not re.fullmatch(r"[ACDEFGHIKLMNPQRSTVWY]+", sequence):
+        # A chain's residues, by the field its type names for them, whatever it's called.
+        residues = (record.get("roles") or {}).get("residues") or {}
+        sequence = record["values"].get(residues["field"]) if residues else None
+        if (
+            residues.get("alphabet") != "protein"
+            or not sequence
+            or not re.fullmatch(r"[ACDEFGHIKLMNPQRSTVWY]+", sequence)
+        ):
             raise ValueError("Use reference chains with known standard amino acid sequences.")
         chains[component["role"]] = sequence
         cysteines += sequence.count("C") * component["copies"]
@@ -122,13 +122,21 @@ def check_material(
             raise ValueError("Select an antibody–drug conjugate of the reference antibody.")
     if lot is None:
         return
+    # What the lot is of, by the field its type declares for it: a lab's own lot type of a
+    # protein or a conjugate is checked as Iki's are.
     if adc:
-        if not is_a(lot, "iki/lots.ConjugateLot") or lot["values"].get("conjugate") != identity(
-            adc
-        ):
+        if material_of(lot) != identity(adc):
             raise ValueError("Select a lot of the chosen antibody–drug conjugate.")
-    elif not is_a(lot, "iki/lots.ProteinLot") or lot["values"].get("protein") != identity(antibody):
-        raise ValueError("Select a protein lot of the chosen antibody.")
+    elif material_of(lot) != identity(antibody):
+        raise ValueError("Select a lot of the chosen antibody.")
+
+
+def material_of(record: dict[str, Any]) -> object:
+    """What a record is of, by its type's material role, as the run's input says it."""
+    field = (record.get("roles") or {}).get("material")
+    if field is None:
+        return None
+    return record["id"] if field == "id" else record["values"].get(field)
 
 
 def mass_rows(
@@ -299,8 +307,6 @@ def result(run: dict[str, Any]) -> dict[str, Any]:
     )
     parents = [row for row in (antibody, adc, lot) if row]
     return {
-        "apiVersion": "iki/v1",
-        "kind": "RunOutput",
         "creates": [
             {
                 "type": "iki/biologics_ms.MSResult",
@@ -329,15 +335,5 @@ def result(run: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def main() -> None:
-    run = json.loads(Path(os.environ["IKI_INPUT"]).read_text(encoding="utf-8"))
-    try:
-        document = json.dumps(result(run), allow_nan=False)
-    except (ValueError, OSError, csv.Error) as exc:
-        print(f"::error {exc}", flush=True)
-        raise SystemExit(1) from None
-    Path(os.environ["IKI_OUTPUT"]).write_text(document, encoding="utf-8")
-
-
 if __name__ == "__main__":
-    main()
+    iki.main(result, refuse=(ValueError, OSError, csv.Error))

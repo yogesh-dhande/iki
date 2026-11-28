@@ -29,18 +29,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from iki_spec import API_VERSION, naming, schemas
+from iki_spec import API_VERSION, schemas
+from iki_spec.effective import carried, lineage, resolve_one
 from iki_spec.formats import FormatRegistry
-from iki_spec.model import (
-    Action,
-    EntityType,
-    Field,
-    Input,
-    Plugin,
-    amount_of,
-    included_reference,
-    lineage,
-)
+from iki_spec.model import Action, EntityType, Field, Input, Plugin, included_reference
 from iki_spec.problems import Path as DocPath
 from iki_spec.problems import Problem, Severity
 from iki_spec.yamlsource import Document, read_documents
@@ -381,33 +373,16 @@ class _Check:
                 )
 
     def _is_request(self, entity_type: EntityType) -> bool:
-        current: EntityType | None = entity_type
-        while current is not None:
-            if current.service.request is not None:
-                return True
-            current = self.types.get(current.extends) if current.extends else None
-        return False
+        return resolve_one(self.types, entity_type.qualified_name).service.request is not None
 
     def _is_a(self, entity_type: EntityType, wanted: str) -> bool:
-        if wanted == naming.ENTITY:
-            return True
-        current: EntityType | None = entity_type
-        while current is not None:
-            if current.qualified_name == wanted:
-                return True
-            current = self.types.get(current.extends) if current.extends else None
-        return False
+        return wanted in lineage(self.types, entity_type.qualified_name)
 
     def fields(self, entity_type: EntityType) -> dict[str, Field]:
         """A type's fields as this plugin sees them: its own, its ancestors', and the ones
         this plugin's extensions add, which its actions read and write like any other."""
         out = fields_of(entity_type, self.types)
-        chain = {entity_type.qualified_name}
-        current: EntityType | None = entity_type
-        while current is not None and current.extends:
-            current = self.types.get(current.extends)
-            if current is not None:
-                chain.add(current.qualified_name)
+        chain = set(lineage(self.types, entity_type.qualified_name))
         for extension in self.plugin.extensions:
             if extension.adds_to in chain:
                 out.update(extension.fields)
@@ -415,13 +390,8 @@ class _Check:
 
 
 def fields_of(entity_type: EntityType, types: Mapping[str, EntityType]) -> dict[str, Field]:
-    """A type's fields now, its ancestors' included."""
-    out: dict[str, Field] = {}
-    current: EntityType | None = entity_type
-    while current is not None:
-        out = {**current.current_fields, **out}
-        current = types.get(current.extends) if current.extends else None
-    return out
+    """A type's fields now, its ancestors' included, as its records have them."""
+    return resolve_one(types, entity_type.qualified_name).current_fields
 
 
 def targets_of(f: Field) -> tuple[str, ...]:
@@ -483,27 +453,32 @@ def run_input(
     inputs: dict[str, list[dict[str, Any]]] = {name: [] for name in action.inputs}
     n = 0
 
-    def made(entity: dict[str, Any], type_name: str) -> dict[str, Any]:
+    def made(entity: dict[str, Any], type_name: str, put: Input | None = None) -> dict[str, Any]:
         nonlocal n
         n += 1
         entity_type = every[type_name]
         prefix = entity_type.numbering_prefix or "ENT"
-        amount = amount_of(type_name, every)
+        declared = resolve_one(every, type_name)
+        values = _with_ids(entity["values"], file_ids)
+        # An input that reads some fields is given those, as the server gives them.
+        if put is not None and (kept := carried(declared, put.reads, put.include)) is not None:
+            values = {k: v for k, v in values.items() if k in kept}
+        roles = declared.run_roles()
         return {
-            **({"material_field": amount.material} if amount and amount.material else {}),
             "id": _id(3, n),
             "hrid": entity.get("hrid") or f"{prefix}-{n:0{entity_type.hrid_digits}d}",
             "type": type_name,
-            "types": lineage(type_name, every),
+            "types": list(declared.lineage),
+            **({"roles": roles} if roles else {}),
             "schema_version": entity_type.schema_version,
             "revision": 1,
-            "values": _with_ids(entity["values"], file_ids),
+            "values": values,
         }
 
     for name, entities in test.inputs.items():
         put = action.inputs[name]
         for entity in entities:
-            document = made(entity, entity.get("type") or put.type)
+            document = made(entity, entity.get("type") or put.type, put)
             if "request" in entity:
                 # A request's two sides, as the server gives them (ADR 0232): by default
                 # sent from another project to the test's, which serves it.
@@ -664,13 +639,16 @@ def effects(action: Action, output: Mapping[str, Any]) -> list[str]:
 
 def compare(expected: Any, got: Any, tolerance: float = TOLERANCE, at: str = "") -> list[str]:  # noqa: ANN401 - JSON data
     """Where ``got`` differs from ``expected``: each key ``expected`` gives, each list's items in
-    order, numbers within ``tolerance`` (relative)."""
+    order, numbers within ``tolerance`` (relative). A key run output leaves out is empty, as
+    the worker reads it, so ``updates: {sample: []}`` passes for an output with no updates."""
     where = at or "the output"
     if isinstance(expected, dict):
         if not isinstance(got, dict):
             return [f"{where}: expected a mapping, got {_show(got)}"]
         out = []
         for key, value in expected.items():
+            if key not in got and _empty(value):
+                continue
             if key not in got:
                 out.append(f"{_join(at, key)}: missing (expected {_show(value)})")
             else:
@@ -698,6 +676,13 @@ def compare(expected: Any, got: Any, tolerance: float = TOLERANCE, at: str = "")
     if expected != got or isinstance(expected, bool) != isinstance(got, bool):
         return [f"{where}: expected {_show(expected)}, got {_show(got)}"]
     return []
+
+
+def _empty(value: Any) -> bool:  # noqa: ANN401 - JSON data
+    """``value`` says nothing is there: an empty list or mapping, or mappings of those."""
+    if isinstance(value, dict):
+        return all(_empty(v) for v in value.values())
+    return isinstance(value, list) and not value
 
 
 def _join(at: str, key: str) -> str:

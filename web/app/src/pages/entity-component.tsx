@@ -14,14 +14,8 @@ import { useCallback, useMemo } from "react";
 
 import { projectQuery } from "../api";
 import { usePlaceEntities } from "../component-entities";
-import {
-  componentsQuery,
-  entityTabs,
-  lineageOf,
-  type EntityTab,
-  type PluginComponent,
-} from "../components";
-import type { Entity, EntityType } from "../entities";
+import { componentsQuery, entityTabs, type EntityTab, type PluginComponent } from "../components";
+import { lineageOf, type Entity, type EntityType } from "../entities";
 import { usePageTitle } from "../layout";
 import { actionsQuery } from "../runs";
 import { useEntity } from "./entity-header";

@@ -30,7 +30,7 @@ def test_valid_plugins_pass(capsys: pytest.CaptureFixture[str]) -> None:
     assert code == 0
     # Its samples draw by purpose, a provisional key: a lab plugin is told (ADR 0293).
     assert capsys.readouterr().out.endswith(
-        "✓ acme/protein 3.0.0 is valid: 24 entity types, 0 extensions, 0 settings, 12 actions, "
+        "✓ acme/protein 3.0.0 is valid: 25 entity types, 0 extensions, 0 settings, 12 actions, "
         "1 environment, 6 workflows, 6 triggers, 2 components, 0 writers, with 1 warning.\n"
     )
 
@@ -79,8 +79,8 @@ def test_problems_show_where_and_how_to_fix_them(
     assert code == 1
     out = capsys.readouterr().out
     assert out.splitlines() == [
-        "protein/types/protein.yaml:11:45: error: `Da` isn't a UCUM unit. [unknown-unit]",
-        " 11 |   molecular_weight: { type: quantity, unit: Da, display_unit: ku, computed: true,"
+        "protein/types/protein.yaml:13:45: error: `Da` isn't a UCUM unit. [unknown-unit]",
+        " 13 |   molecular_weight: { type: quantity, unit: Da, display_unit: ku, computed: true,"
         " indexed: true }",
         "    |                                             ^",
         "  hint: `u` is the unified atomic mass unit (the dalton); `g/mol` is molar mass.",
@@ -156,7 +156,7 @@ def test_json_output(broken: Path, capsys: pytest.CaptureFixture[str]) -> None:
             "message": "`Da` isn't a UCUM unit.",
             "hint": "`u` is the unified atomic mass unit (the dalton); `g/mol` is molar mass.",
             "file": "types/protein.yaml",
-            "line": 11,
+            "line": 13,
             "column": 45,
             "path": ["fields", "molecular_weight", "unit"],
         }
@@ -189,7 +189,7 @@ def test_github_annotations(
     main(["plugin", "validate", "protein", "--with", str(PLUGINS / "dna"), "--format", "github"])
     lines = capsys.readouterr().out.splitlines()
     assert lines == [
-        "::error file=protein/types/protein.yaml,line=11,col=45,title=unknown-unit::"
+        "::error file=protein/types/protein.yaml,line=13,col=45,title=unknown-unit::"
         "`Da` isn't a UCUM unit.%0A`u` is the unified atomic mass unit (the dalton); "
         "`g/mol` is molar mass.",
         "::warning file=protein/types/sample.yaml,line=12,col=3,title=provisional-key::"

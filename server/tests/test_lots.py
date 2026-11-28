@@ -45,7 +45,8 @@ __all__ = ["database"]
 
 
 def _lots() -> Any:
-    # The worker runs it from its scripts directory, where it imports `weights` beside it.
+    # The worker runs it from its scripts directory, where it imports `weights` and the
+    # action helper beside it.
     scripts = str(LOTS / "scripts")
     spec = importlib.util.spec_from_file_location("lots_script", LOTS / "scripts" / "lots.py")
     assert spec is not None and spec.loader is not None
