@@ -218,7 +218,8 @@ def release(decision_id: UUID, *, actor: User, reason: str) -> ScanStatus:
     permissions.require(actor, permissions.Action.QUARANTINE_MANAGE)
     reason = reason.strip()
     if not reason or len(reason) > 2000:
-        raise Problem(422, "Give a release reason of 1 to 2,000 characters.")
+        said = "Give a release reason of 1 to 2,000 characters."
+        raise Problem(422, said, errors=[{"pointer": "#/reason", "detail": said}])
     decision = BlobScan.objects.filter(pk=decision_id).first()
     if decision is None:
         raise Problem(404, "No such scan decision.")

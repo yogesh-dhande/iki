@@ -144,6 +144,35 @@ def test_every_member_the_server_gives_a_problem_is_one_its_code_declares() -> N
     assert undeclared == {}
 
 
+def test_every_problem_the_server_gives_carries_what_its_code_always_does() -> None:
+    """A `Problem(...)` gives each member its code always carries: `errors` with a 422's
+    `validation_failed`, say, whether named or the status's default."""
+    missing: dict[str, list[str]] = {}
+    for node, where in _problem_calls():
+        if any(k.arg is None for k in node.keywords):
+            continue  # **members: given as it runs
+        given = {k.arg for k in node.keywords}
+        extensions = next((k.value for k in node.keywords if k.arg == "extensions"), None)
+        if isinstance(extensions, ast.Dict):
+            given |= {str(k.value) for k in extensions.keys if isinstance(k, ast.Constant)}
+        elif extensions is not None:
+            continue  # built as it runs
+        first = node.args[0] if node.args else None
+        status = (
+            first.value
+            if isinstance(first, ast.Constant) and isinstance(first.value, int)
+            else None
+        )
+        codes = _codes(node)
+        if codes is None and not any(k.arg == "code" for k in node.keywords):
+            codes = [DEFAULT_CODES[status]] if status in DEFAULT_CODES else []
+        for code in codes or ():
+            for member in CODES[code].required if code in CODES else ():
+                if member not in given:
+                    missing.setdefault(code, []).append(f"{member} ({where}:{node.lineno})")
+    assert missing == {}
+
+
 def test_a_problem_the_catalogue_doesnt_declare_fails_the_tests_and_is_logged_in_production(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
