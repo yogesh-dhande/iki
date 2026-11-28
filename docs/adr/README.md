@@ -290,6 +290,7 @@ supersedes the old one, and update the old one's status.
 | [0270](0270-a-lab-curates-its-own-lists.md) | A lab curates its own lists | Accepted (a list is `kind: List`, amended by [0295](0295-a-lab-list-is-a-manifest-kind-of-its-own.md); registry roles amended by [0292](0292-a-registry-role-is-one-grant-scoped-to-the-registry-or-a-list.md); one purity method list: 2026-11-27) |
 | [0271](0271-an-igm-or-iga-polymer-is-an-antibody-of-its-subunits-and-j-chain.md) | An IgM or IgA polymer is an antibody of its subunits and J chain | Accepted |
 | [0272](0272-one-table-of-atomic-weights-weighs-every-molecule.md) | One table of atomic weights weighs every molecule | Accepted |
+| [0280](0280-every-change-is-checked-and-written-by-one-pipeline.md) | Every change is checked and written by one pipeline | Accepted |
 | [0282](0282-a-types-records-have-its-effective-declaration.md) | A type's records have its effective declaration | Accepted |
 | [0283](0283-a-subtype-narrows-what-it-inherits.md) | A subtype narrows what it inherits | Accepted |
 | [0284](0284-run-inputs-say-what-each-record-is.md) | Run inputs say what each record is | Accepted |
