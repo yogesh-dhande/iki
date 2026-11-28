@@ -2290,6 +2290,8 @@ class PurityCheck(Entity):
         db_column='entity_id',
         related_name='+',
     )
+    column = models.CharField(max_length=80, null=True, db_index=True)
+    run_on = models.DateField(null=True)
     purity = models.FloatField(null=True)
     review = models.CharField(
         max_length=50,
@@ -2301,6 +2303,14 @@ class PurityCheck(Entity):
     class Meta:
         db_table = 'acme__protein_puritycheck'
         constraints = [
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('column'), 1),
+                name='acme__protein_puritycheck__column__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=~Q(column__regex='[\\r\\n]'),
+                name='acme__protein_puritycheck__column__one_line',
+            ),
             models.CheckConstraint(
                 condition=Q(purity__gt=float('-inf'), purity__lt=float('inf')),
                 name='acme__protein_puritycheck__purity__finite',
@@ -2332,6 +2342,11 @@ class PurityCheck(Entity):
         ]
         indexes = [
             GinIndex(
+                fields=['column'],
+                opclasses=['gin_trgm_ops'],
+                name='column_trgm_c88af2d696b472d95f',
+            ),
+            GinIndex(
                 fields=['review_procedure'],
                 opclasses=['gin_trgm_ops'],
                 name='review_pro_trgm_23f04a6e06aab7',
@@ -2353,6 +2368,8 @@ class PurityCheck_History(models.Model):
     pk = models.CompositePrimaryKey('entity_id', 'revision')
     entity_id = models.UUIDField()
     revision = models.PositiveIntegerField()
+    column = models.TextField(null=True)
+    run_on = models.DateField(null=True)
     purity = models.FloatField(null=True)
     analysts = ArrayField(models.UUIDField(), null=True)
     review = models.TextField(null=True)
