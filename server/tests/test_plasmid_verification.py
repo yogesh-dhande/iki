@@ -16,13 +16,13 @@ from test_signatures import begin, ready, signed, standing
 from test_states import roles
 
 from iki_server.audit.models import AuditEvent
-from iki_server.entities import access, checking, services, states
+from iki_server.entities import access, checking, pipeline, services, states
 from iki_server.entities.models import Entity, Revision
 from iki_server.entities.values import shape, to_json
 from iki_server.files.models import Blob, File
 from iki_server.org.services import Refused
-from iki_server.runs import catalog, triggers
-from iki_server.runs.models import TriggerFiring
+from iki_server.runs import calculations, catalog
+from iki_server.runs.models import ActionRun, Recalculation
 from iki_spec import rules as cel
 
 __all__ = ["database"]
@@ -204,12 +204,13 @@ def exercise_review(blob: Blob) -> None:
     assert latest["matches_product"] is None
     assert latest["simulated_length"] is None and latest["simulated_topology"] is None
 
-    recheck = "iki/plasmid.check_stated_product"
-    firing = TriggerFiring.objects.get(trigger__trigger=recheck, entity=checked)
-    assert firing.editor == analyst
-    assert firing.run is not None, firing.error
-    assert firing.run.requested_by == analyst and firing.run.via == "trigger"
-    assert latest["verification_note"].startswith("Needs re-verification")
+    # The comparison is a calculation (ADR 0310): the edit cleared it, and it's worked out
+    # again as the analyst who made the edit.
+    check = "iki/plasmid.check_assembly"
+    flag = Recalculation.objects.select_related("run").get(action=check, entity=checked)
+    assert flag.run is not None, flag.why
+    assert flag.run.requested_by == analyst and flag.run.via == "calculation"
+    assert latest["verification_note"] == pipeline.RECHECK_NOTE
 
     # Resolve the actual pinned references under the editor's permissions.
     visible = access.visible
@@ -225,10 +226,12 @@ def exercise_review(blob: Blob) -> None:
         edit(checked, {"method": "gateway_bp"})
     current = services.current_values_of([checked])[checked.pk]
     assert current["matches_product"] is None
-    assert "Needs re-verification" in current["verification_note"]
-    assert "backbone" in current["verification_note"]
+    assert current["verification_note"] == pipeline.RECHECK_NOTE
+    waiting = Recalculation.objects.get(pk=flag.pk)
+    assert waiting.run is None and "backbone" in waiting.why
 
-    # A failed automatic recheck on a reopened record keeps the operator's explanation.
+    # On a reopened record, the recheck's clearing is the edit's own revision, with the
+    # operator's explanation: nothing is written after it.
     reopened = routes[0]
     Entity.objects.filter(pk=reopened.pk).update(has_been_locked=True)
     explanation = "Correct the reference on the reopened record"
@@ -242,28 +245,31 @@ def exercise_review(blob: Blob) -> None:
             by_run=True,
         )
     assert saved.revision is not None
-    diagnostic = Revision.objects.get(entity=reopened, number=saved.revision.number + 1)
     assert (saved.revision.via, saved.revision.reason) == ("run", explanation)
-    assert (diagnostic.via, diagnostic.user, diagnostic.reason) == ("trigger", analyst, explanation)
-    assert diagnostic.changed_fields == ["verification_note"]
-    assert TriggerFiring.objects.filter(entity=reopened, state="failed", run__isnull=True).exists()
+    assert not Revision.objects.filter(entity=reopened, number__gt=saved.revision.number)
+    assert Recalculation.objects.filter(entity=reopened, action=check).exists()
 
     with pytest.raises(PermissionDenied):
-        triggers.disable(analyst, world.project, recheck, reason="Manual verification.")
+        calculations.disable(
+            analyst, world.project, check, reason="Manual verification.", expected=None
+        )
     with pytest.raises(Refused):
-        triggers.disable(reviewer, world.project, recheck, reason="  ")
+        calculations.disable(reviewer, world.project, check, reason="  ", expected=None)
     reason = "Manual review during instrument maintenance."
-    triggers.disable(reviewer, world.project, recheck, reason=reason)
-    event = AuditEvent.objects.get(action="trigger.disabled", project=world.project)
+    calculations.disable(reviewer, world.project, check, reason=reason, expected=None)
+    event = AuditEvent.objects.get(action="calculation.disabled", project=world.project)
     assert event.actor == reviewer and event.data["reason"] == reason
     checked.refresh_from_db()
     services.update(
         analyst, checked, {"matches_product": True}, by_run=True, expected_revision=checked.revision
     )
-    count = TriggerFiring.objects.filter(entity=checked).count()
+    runs = ActionRun.objects.filter(action=check).count()
+    # Off, an edit still clears the comparison, and nothing runs it.
     edit(checked, {"method": "gateway_lr"})
     assert services.current_values_of([checked])[checked.pk]["matches_product"] is None
-    assert TriggerFiring.objects.filter(entity=checked).count() == count
+    assert ActionRun.objects.filter(action=check).count() == runs
+    off = Recalculation.objects.get(pk=flag.pk)
+    assert off.run is None and off.why == f"It's turned off in {world.project.name}: {reason}"
 
     prep = create("iki/lots.PlasmidPrep", {"plasmid": str(plasmid.entry_id)})
     aligned = File.objects.create(

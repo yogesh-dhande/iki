@@ -108,7 +108,7 @@ supersedes the old one, and update the old one's status.
 | [0077](0077-shared-filesystem-volumes-are-a-directory-per-version.md) | Shared file system volumes are a directory per version | Accepted |
 | [0078](0078-bucket-volumes-are-copied-from-a-disk-into-a-prefix-per-version.md) | Bucket volumes are copied from a disk into a prefix per version | Accepted |
 | [0079](0079-workflows-are-dags-of-ordinary-runs.md) | Workflows are DAGs of ordinary runs | Accepted |
-| [0080](0080-triggers-run-actions-when-entities-change.md) | Triggers run actions when entities change | Accepted (refined by [0297](0297-a-value-worked-out-from-a-records-own-values-is-a-computed-field.md)) |
+| [0080](0080-triggers-run-actions-when-entities-change.md) | Triggers run actions when entities change | Accepted (refined by [0297](0297-a-value-worked-out-from-a-records-own-values-is-a-computed-field.md); superseded in part by [0310](0310-a-calculation-is-declared-on-the-action-that-keeps-it.md)) |
 | [0081](0081-scheduled-triggers-run-as-a-service-account.md) | Scheduled triggers run as a service account | Accepted |
 | [0082](0082-unique-fields-link-records-in-other-systems.md) | Unique fields link records in other systems | Accepted (unique fields as one-field rules, ints and `within: registry`: amended 2026-11-27) |
 | [0083](0083-a-setting-can-name-a-host-an-action-reaches.md) | A setting can name a host an action reaches | Accepted |
@@ -316,4 +316,5 @@ supersedes the old one, and update the old one's status.
 | [0304](0304-lab-roles-are-shared-and-a-procedures-slots-are-bound-at-setup.md) | Lab roles are shared, and a procedure's slots are bound at setup | Accepted |
 | [0305](0305-a-type-is-a-kind-of-work-not-a-review-procedure.md) | A type is a kind of work, not a review procedure | Accepted |
 | [0306](0306-a-types-flow-is-drawn-from-its-procedures.md) | A type's flow is drawn from its procedures | Accepted |
+| [0310](0310-a-calculation-is-declared-on-the-action-that-keeps-it.md) | A calculation is declared on the action that keeps it | Accepted |
 | Number | Title | Status |

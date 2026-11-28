@@ -18,8 +18,8 @@ from iki_spec.builtin import CORE_DIRECTORY, core_plugin
 PLUGINS = Path(__file__).parents[2] / "spec" / "tests" / "plugins"
 
 #: Answers `run --local input.json …` with what $FAKE_ANSWERS gives for the run's
-#: first entity's sequence, its params' accession, or its action; records each input it
-#: was given.
+#: first entity's sequence, its params' accession, or its action, and another answer if
+#: a field its `reads` names is empty; records each input it was given.
 WORKER = """\
 import json, os, sys
 given = json.load(open(sys.argv[3]))
@@ -35,6 +35,28 @@ if "annotation_digest" in answer:
     with open(os.path.join(directory, "data", "dna-annotation.wasm"), "rb") as module:
         assert hashlib.sha256(module.read()).hexdigest() == answer["annotation_digest"]
 sys.stderr.write(answer.get("log", ""))
+record = next(iter(given["inputs"].get("protein") or [{}]), {})
+for path in answer.get("reads", []):
+    # A field the command reads: emptied, it works out another weight.
+    holder, _, name = path.rpartition(".")
+    named = (record.get("included") or {}).get(holder) or [{}]
+    values = named[0].get("values", {}) if holder else record.get("values", {})
+    if values.get(name) in (None, "", []):
+        answer["output"]["updates"]["protein"][0]["values"]["molecular_weight"] = 0
+written = record.get("values", {}).get("molecular_weight")
+if answer.get("only_changes") or answer.get("from_written"):
+    for update in answer["output"]["updates"]["protein"]:
+        update["entity"] = record["id"]
+if answer.get("only_changes") and written is not None:
+    # It writes only what differs from what the record holds.
+    updates = answer["output"]["updates"]["protein"]
+    for update in updates:
+        if update["values"].get("molecular_weight") == written:
+            del update["values"]["molecular_weight"]
+    updates[:] = [u for u in updates if u["values"]]
+if answer.get("from_written") and written is None:
+    # It works its weight out from the one it wrote last.
+    answer["output"]["updates"]["protein"][0]["values"]["molecular_weight"] = 0
 if "creates_file" in answer:
     # As iki-worker run --local describes a file the command wrote: in its own directory,
     # which is gone once the run is over.
@@ -319,6 +341,77 @@ def test_what_an_action_may_not_change_fails_it(
     )
 
 
+def test_a_calculation_that_reads_what_it_doesnt_declare_fails(
+    plugin: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Each field of the record, and of what its references name, that ``keeps`` doesn't
+    say it reads is emptied in turn: a protein's weight that changes without its signal
+    peptide, or without its coding sequence's topology, reads them."""
+    # A calculation runs by itself: the fixture's triggers of it go.
+    for trigger in ("weigh_new_proteins", "weigh_changed_proteins"):
+        (plugin / "triggers" / f"{trigger}.yaml").unlink()
+    action = plugin / "actions" / "compute_properties.yaml"
+    action.write_text(
+        action.read_text()
+        .replace(
+            'protein: { type: Protein, schema_version: ">=1" }',
+            'protein: { type: Protein, schema_version: ">=1", include: [encoded_by] }',
+        )
+        .replace("runs_on:", "keeps:\n  protein: { reads: [sequence, encoded_by.bases] }\nruns_on:")
+    )
+    fixture(
+        plugin,
+        """apiVersion: iki/v1
+kind: ActionTest
+name: signal
+action: compute_properties
+inputs:
+  protein:
+    - values: { sequence: MKV, signal_peptide: MK, host: E. coli }
+      included:
+        encoded_by:
+          - values: { bases: ATGAAAGTG, topology: circular }
+""",
+    )
+    weighed = {"updates": {"protein": [{"entity": "x", "values": {"molecular_weight": 374.5}}]}}
+    reads = ["signal_peptide", "encoded_by.topology"]
+    answer(plugin, MKV={"output": {**OUTPUT, **weighed}, "reads": reads})
+    assert run(plugin) == 1
+    out = capsys.readouterr().out
+    assert "  FAILED  signal  (" in out
+    found = [line.strip() for line in out.splitlines() if "keeps-reads-undeclared" in line]
+    assert found == [
+        "keeps-reads-undeclared: emptying `encoded_by.topology` changed its result, so it "
+        "reads the `topology` of what `encoded_by` names, and `keeps.protein.reads` doesn't "
+        "say so. Add `encoded_by.topology` to it, or a change to it won't work the record "
+        "out again.",
+        "keeps-reads-undeclared: emptying `signal_peptide` changed its result, so it reads "
+        "the `signal_peptide` of `protein`, and `keeps.protein.reads` doesn't say so. Add "
+        "`signal_peptide` to it, or a change to it won't work the record out again.",
+    ]
+    seen = [json.loads(line) for line in (plugin.parent / "seen.jsonl").read_text().splitlines()]
+    # Once as written, and once without each undeclared field that has a value.
+    assert len(seen) == 4
+    emptied = [call["input"]["inputs"]["protein"][0] for call in seen[1:]]
+    assert [e["included"]["encoded_by"][0]["values"]["topology"] for e in emptied] == [
+        None,
+        "circular",
+        "circular",
+    ]
+    assert [e["values"]["host"] for e in emptied] == ["E. coli", None, "E. coli"]
+
+    # Declared, it passes: emptying the host changes nothing.
+    action.write_text(
+        action.read_text().replace(
+            "reads: [sequence, encoded_by.bases]",
+            "reads: [sequence, signal_peptide, encoded_by.bases, encoded_by.topology]",
+        )
+    )
+    (plugin.parent / "seen.jsonl").unlink()
+    assert run(plugin) == 0, capsys.readouterr().out
+    assert len((plugin.parent / "seen.jsonl").read_text().splitlines()) == 2
+
+
 FETCHED = """\
 apiVersion: iki/v1
 kind: ActionTest
@@ -515,3 +608,43 @@ fields:
     assert steps == ["before", "after", "rollback"]
     assert "sample" in core_plugin().types["iki/core.Alignment"].fields
     assert "upgraded: the samples and their history are intact" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("writes", ["everything", "only_changes", "from_written"])
+def test_a_calculation_is_judged_by_what_it_leaves_a_field_it_writes_holding(
+    plugin: Path, capsys: pytest.CaptureFixture[str], writes: str
+) -> None:
+    """A field the calculation writes, emptied, isn't read when the record ends up the
+    same: written again, or left as it was when it writes only what differs. A weight
+    worked out from the weight it wrote last is reported."""
+    for trigger in ("weigh_new_proteins", "weigh_changed_proteins"):
+        (plugin / "triggers" / f"{trigger}.yaml").unlink()
+    action = plugin / "actions" / "compute_properties.yaml"
+    action.write_text(
+        action.read_text().replace("runs_on:", "keeps:\n  protein: { reads: [sequence] }\nruns_on:")
+    )
+    fixture(
+        plugin,
+        """apiVersion: iki/v1
+kind: ActionTest
+name: reweighed
+action: compute_properties
+inputs:
+  protein:
+    - values: { sequence: MKV, molecular_weight: 374.5 }
+""",
+    )
+    weighed = {"updates": {"protein": [{"entity": "x", "values": {"molecular_weight": 374.5}}]}}
+    how = {} if writes == "everything" else {writes: True}
+    answer(plugin, MKV={"output": {**OUTPUT, **weighed}, **how})
+    if writes != "from_written":
+        assert run(plugin) == 0, capsys.readouterr().out
+        return
+    assert run(plugin) == 1
+    found = [line.strip() for line in capsys.readouterr().out.splitlines() if "keeps-reads" in line]
+    assert found == [
+        "keeps-reads-undeclared: emptying `molecular_weight` changed its result, so it reads "
+        "the `molecular_weight` it writes. A calculation works out what it writes from what "
+        "it reads, every time, so it doesn't read it: give the same result whatever "
+        "`molecular_weight` held."
+    ]

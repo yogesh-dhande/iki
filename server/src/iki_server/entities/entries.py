@@ -761,10 +761,11 @@ def move(
         revision = pipeline.commit(plan, pipeline.evaluate(plan)).revision
         assert revision is not None  # noqa: S101 - a move's
         repointed = _repoint(user, project, old, new, said)
-        from iki_server.runs import triggers
+        from iki_server.runs import calculations
 
-        # What the project's records read through it is the replacement's now (ADR 0080).
-        triggers.moved(locked)
+        # What it and the project's records read through it is the replacement's now
+        # (ADR 0310).
+        calculations.moved(user, locked, changed)
         log.record(
             "entity.moved",
             actor=user,
@@ -1054,10 +1055,8 @@ def _repoint_one(
         raise Refused(
             f"{locked.hrid} can't refer to {new.hrid} instead of {old.hrid}: {said}"
         ) from None
-    from iki_server.runs import triggers
-
-    # What it's worked out from is another record now (ADR 0080).
-    triggers.repointed(locked, set(values))
+    # What it's worked out from is another record now: the save above re-pointed what its
+    # calculations read through, which works them out again (ADR 0310).
     return Entity.objects.get(pk=pk)
 
 

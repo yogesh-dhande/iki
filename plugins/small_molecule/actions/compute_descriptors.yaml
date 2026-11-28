@@ -38,6 +38,8 @@ effects:
 software:
   - { name: RDKit, version: "2026.09.2", url: https://www.rdkit.org }
   - { name: InChI, version: "1.07.3", url: https://www.inchi-trust.org }
+keeps:
+  compound: { reads: [smiles, inchikey] }
 runs_on: { tier: backend, environment: chemistry-tools }
 command: [python, ./scripts/descriptors.py, compounds]
 deterministic: true

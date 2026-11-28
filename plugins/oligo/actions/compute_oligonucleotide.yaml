@@ -26,6 +26,17 @@ effects:
         - positions
 software:
   - { name: RDKit, version: "2026.09.2", url: https://www.rdkit.org }
+keeps:
+  oligonucleotide:
+    reads:
+      - helm
+      - monomers.polymer_type
+      - monomers.symbol
+      - monomers.name
+      - monomers.role
+      - monomers.natural_analogue
+      - monomers.smiles
+      - monomers.extinction_260
 runs_on: { tier: backend, environment: oligo-tools }
 command: [python, ./scripts/oligos.py, compute]
 deterministic: true

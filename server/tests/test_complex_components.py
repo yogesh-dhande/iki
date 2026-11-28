@@ -152,17 +152,16 @@ TAB = {"slot": "entity.tab", "label": "Composition"}
 def test_a_complex_not_yet_computed_says_how_its_computed(
     browser: Browser, frame_server: str
 ) -> None:
-    # Its trigger is a project's, and off until someone turns it on (ADR 0080), so the
-    # tab doesn't promise it's computed when it's registered: it names the action, and
-    # offers it where the person viewing it may run it.
+    # It's a calculation (ADR 0310): worked out as a project gets the complex, by whoever
+    # made the change, where they may. Until it is, the tab names the action and offers it
+    # where the person viewing it may run it.
     values = {"components": TRASTUZUMAB_VALUES["components"]}
     page = open_frame(browser, frame_server, "composition.js", {**TRASTUZUMAB, "values": values})
     status = page.get_by_role("status")
     status.wait_for(timeout=30_000)
     assert status.text_content() == (
         "ABY-000001 has no formula yet. Compute a complex's composition works it out from its "
-        "parts; a project can run it on each complex it gets, with its trigger Compute each "
-        "new complex's composition."
+        "parts; Iki works it out as a project gets a complex, and again when its parts change."
     )
     # Until the page says it may be run here, nothing is offered.
     assert page.get_by_role("button", name="Compute composition").count() == 0

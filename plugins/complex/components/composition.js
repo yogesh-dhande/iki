@@ -304,7 +304,7 @@ var CompositionTab = class extends ComplexComposition {
 			partDisulfides: values.part_disulfides,
 			partBondsComplete: values.part_bonds_complete,
 			uncountedPartsMessage: "its parts' own disulfides aren't counted in this project yet",
-			emptyMessage: `${entity?.hrid ?? "It"} has no formula yet. Compute a complex's composition works it out from its parts; a project can run it on each complex it gets, with its trigger Compute each new complex's composition.`
+			emptyMessage: `${entity?.hrid ?? "It"} has no formula yet. Compute a complex's composition works it out from its parts; Iki works it out as a project gets a complex, and again when its parts change.`
 		};
 	}
 };

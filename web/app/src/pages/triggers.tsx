@@ -1,10 +1,13 @@
 /**
- * A project's triggers (ADR 0080): the installed plugins' triggers, which of them are on
- * here and as whom, and what each change fired. Its Admins turn them on and off, as
- * GitHub's repository settings allow Actions and Slack's admins allow workflows.
+ * A project's calculations and triggers. Calculations (ADR 0310) keep records' computed
+ * values current by themselves, as whoever made the change: on unless an Admin turns one
+ * off here, with a reason. Triggers (ADR 0080) are automation: the installed plugins'
+ * triggers, which of them are on here and as whom, and what each change fired. Its Admins
+ * turn them on and off, as GitHub's repository settings allow Actions and Slack's admins
+ * allow workflows.
  */
 
-import { unwrap } from "@ikisci/sdk";
+import { isStale as isStaleProblem, unwrap } from "@ikisci/sdk";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
@@ -12,13 +15,16 @@ import { useState } from "react";
 import { iki, problemOf, useApiMutation, type Project } from "../api";
 import { inSentence, stateLabel, typeLabel, typesQuery, type EntityType } from "../entities";
 import { usePageTitle } from "../layout";
+import { changedProblem, useRevisioned, type Precondition } from "../revisioned";
 import {
   fromPlugin,
   pluginOf,
+  projectCalculationsQuery,
   projectTriggersQuery,
   RUNS,
   triggerFiringsQuery,
   type Firing,
+  type ProjectCalculation,
   type ProjectTrigger,
 } from "../runs";
 import {
@@ -126,6 +132,8 @@ export function ProjectTriggers() {
   const label = (name: string) => inSentence(typeLabel(types, name));
   return (
     <>
+      <Calculations project={project} label={label} />
+      <h2 className="section-title">Triggers</h2>
       <p className="muted">
         A trigger runs one of a plugin’s actions by itself when entities in {project.name} are
         created or change, when another project sends it a request, or on a schedule. It’s off until
@@ -160,9 +168,202 @@ export function ProjectTriggers() {
   );
 }
 
+/** The installed calculations, and whether each is on here. */
+function Calculations({ project, label }: { project: Project; label: (type: string) => string }) {
+  const calculations = useQuery(projectCalculationsQuery(project.id));
+  if (calculations.isPending) return <Loading label="Loading calculations…" />;
+  if (calculations.error) return <ProblemAlert problem={problemOf(calculations.error)} />;
+  if (!calculations.data.length) return null;
+  return (
+    <section aria-labelledby="calculations-title">
+      <h2 className="section-title" id="calculations-title">
+        Calculations
+      </h2>
+      <p className="muted">
+        A calculation keeps a record’s computed values current by itself: it runs as each record is
+        made, and again whenever what it reads changes, as whoever made the change, where they may
+        run it. Elsewhere the record says it needs working out again. They’re on in every project;
+        an Admin can turn one off here, with a reason the audit trail keeps.
+      </p>
+      <ul className="rows" aria-label="Calculations">
+        {calculations.data.map((c) => (
+          <CalculationRow key={c.name} project={project} calculation={c} type={label(c.type)} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** "sequence, and its protein’s molecular weight": what a calculation reads. */
+function readsText(calculation: ProjectCalculation): string {
+  return listed(
+    calculation.reads.map((read) => {
+      const [first, ...rest] = read.split(".");
+      const words = (s: string) => s.replaceAll("_", " ");
+      return rest.length
+        ? `its ${words(first ?? "")}’s ${words(rest.join(" "))}`
+        : `its ${words(read)}`;
+    }),
+  );
+}
+
+function CalculationRow({
+  project,
+  calculation,
+  type,
+}: {
+  project: Project;
+  calculation: ProjectCalculation;
+  type: string;
+}) {
+  const [asking, setAsking] = useState(false);
+  const [reason, setReason] = useState("");
+  const { say } = useMessages();
+  const turningOff = calculation.enabled;
+  const change = useApiMutation(
+    async (header: Precondition) => {
+      const params = { path: { project_id: project.id, name: calculation.name }, header };
+      return unwrap(
+        turningOff
+          ? await iki.POST("/api/v1/projects/{project_id}/calculations/{name}/disable", {
+              params,
+              body: { reason: reason.trim() },
+            })
+          : await iki.POST("/api/v1/projects/{project_id}/calculations/{name}/enable", {
+              params,
+            }),
+      );
+    },
+    [RUNS],
+  );
+  // The setting as it was read when the dialog opened: never changed, it's sent with
+  // If-None-Match: *.
+  const setting = calculation.revision === null ? null : { revision: calculation.revision };
+  const rev = useRevisioned(setting, {
+    open: asking,
+    error: change.error,
+    refresh: [...RUNS, "calculations", project.id],
+  });
+  const close = () => {
+    setAsking(false);
+    setReason("");
+    change.reset();
+  };
+  const other = fromPlugin(calculation.name, "");
+  const stale = isStaleProblem(change.error);
+  return (
+    <li className="row">
+      <div className="row-main">
+        <span className="row-title">{calculation.label}</span>
+        <span className="row-meta">
+          Works out each {type}’s {listed(calculation.writes.map((w) => w.replaceAll("_", " ")))}{" "}
+          from {readsText(calculation)}
+          {other}.
+          {calculation.recheck
+            ? " An edit of what it reads clears what it worked out as it’s saved, noting that it needs re-verification."
+            : ""}
+          {calculation.description ? ` ${calculation.description}` : ""}
+        </span>
+        <span className="row-meta">
+          {calculation.enabled ? (
+            calculation.changed_by && calculation.changed_at ? (
+              <>
+                On: {calculation.changed_by.name} turned it on again{" "}
+                <RelativeTime value={calculation.changed_at} />
+              </>
+            ) : (
+              <>On, as in every project</>
+            )
+          ) : (
+            <>
+              {calculation.changed_by?.name ?? "An Admin"} turned it off{" "}
+              {calculation.changed_at ? <RelativeTime value={calculation.changed_at} /> : null}:{" "}
+              {calculation.reason}
+            </>
+          )}
+          {calculation.flagged
+            ? ` · ${String(calculation.flagged)} ${calculation.flagged === 1 ? "record waits" : "records wait"} to be worked out again`
+            : ""}
+        </span>
+      </div>
+      <div className="row-tags">
+        <span className={`badge ${calculation.enabled ? "badge-good" : "badge-muted"}`}>
+          {calculation.enabled ? "On" : "Off"}
+        </span>
+        {calculation.can.disable || calculation.can.enable ? (
+          <Button
+            variant={calculation.enabled ? "quiet" : "primary"}
+            onClick={() => {
+              setAsking(true);
+            }}
+          >
+            {calculation.enabled ? "Turn off" : "Turn on"}
+          </Button>
+        ) : null}
+      </div>
+      <ConfirmDialog
+        isOpen={asking}
+        title={`${turningOff ? "Turn off" : "Turn on"} “${calculation.label}” in ${project.name}?`}
+        confirmLabel={turningOff ? "Turn off" : "Turn on"}
+        confirmVariant={turningOff ? "danger" : "primary"}
+        cancelLabel={turningOff ? "Keep it on" : "Cancel"}
+        confirmDisabled={turningOff && !reason.trim()}
+        busy={change.isPending || rev.rereading}
+        problem={
+          rev.changed
+            ? changedProblem(
+                "Someone changed this calculation’s setting meanwhile: here it is now.",
+              )
+            : change.error && !stale
+              ? problemOf(change.error)
+              : undefined
+        }
+        onCancel={close}
+        onConfirm={() => {
+          rev.submit((header) => {
+            change.mutate(header, {
+              onSuccess: () => {
+                say(
+                  turningOff
+                    ? `“${calculation.label}” is off in ${project.name}.`
+                    : `“${calculation.label}” is on in ${project.name}.`,
+                );
+                close();
+              },
+            });
+          });
+        }}
+      >
+        {turningOff ? (
+          <>
+            <p>
+              From now on it doesn’t run by itself in {project.name}. Changes to what it reads still
+              flag the records that need it worked out again, and anyone who may run it can.
+              {calculation.recheck
+                ? " An edit of what it reads still clears what it worked out."
+                : ""}{" "}
+              Runs it already started carry on.
+            </p>
+            <TextField
+              label="Why turn it off here?"
+              help="The audit trail keeps it, and the project sees it."
+              value={reason}
+              onChange={setReason}
+              maxLength={2000}
+            />
+          </>
+        ) : (
+          <p>
+            From now on it runs by itself in {project.name} again, as whoever changes what it reads.
+            Records flagged while it was off stay flagged until someone runs it on them.
+          </p>
+        )}
+      </ConfirmDialog>
+    </li>
+  );
+}
+
 function stateLine(trigger: ProjectTrigger) {
-  if (trigger.enabled && trigger.recheck)
-    return <>On, running for each editor with their existing permissions</>;
   if (trigger.enabled && trigger.enabled_by) {
     return (
       <>
@@ -217,7 +418,6 @@ function TriggerRow({
   // On a schedule or a request's arrival, nobody here made it happen: its runs are a
   // service account's, on the Admin's authority (ADR 0081, ADR 0232).
   const byAccount = trigger.runs_as_account;
-  const [reason, setReason] = useState("");
   const [runAs, setRunAs] = useState(trigger.run_as?.id ?? trigger.run_as_choices[0]?.id ?? "");
   const { say } = useMessages();
   const change = useApiMutation(
@@ -231,7 +431,7 @@ function TriggerRow({
             })
           : await iki.POST("/api/v1/projects/{project_id}/triggers/{name}/disable", {
               params,
-              body: { reason },
+              body: { reason: "" },
             }),
       );
     },
@@ -239,7 +439,6 @@ function TriggerRow({
   );
   const close = () => {
     setAsking(null);
-    setReason("");
     change.reset();
   };
   const onAsSomeoneElse = trigger.enabled && trigger.can.enable;
@@ -324,17 +523,13 @@ function TriggerRow({
               say(
                 byAccount
                   ? `“${trigger.label}” is on, and runs as ${account?.name ?? "the service account"}.`
-                  : trigger.recheck
-                    ? `“${trigger.label}” is on for each editor.`
-                    : `“${trigger.label}” is on, and runs as you.`,
+                  : `“${trigger.label}” is on, and runs as you.`,
               );
             },
           });
         }}
       >
-        {trigger.recheck ? (
-          <p>Each edit queues a recheck with the editor’s existing permissions.</p>
-        ) : scheduled ? (
+        {scheduled ? (
           <>
             <p>
               Each time <code>{trigger.schedule}</code> ({trigger.timezone}) comes round, a run of{" "}
@@ -396,19 +591,16 @@ function TriggerRow({
             still applies.
           </p>
         )}
-        {!trigger.recheck && (
-          <p>
-            If {byAccount ? "you or the service account lose" : "you lose"} the role to run it here,
-            Iki turns it off and tells the project’s Admins.
-          </p>
-        )}
+        <p>
+          If {byAccount ? "you or the service account lose" : "you lose"} the role to run it here,
+          Iki turns it off and tells the project’s Admins.
+        </p>
       </ConfirmDialog>
       <ConfirmDialog
         isOpen={asking === "disable"}
         title={`Turn off “${trigger.label}”?`}
         confirmLabel="Turn off"
         cancelLabel="Keep it on"
-        confirmDisabled={trigger.recheck && !reason.trim()}
         busy={change.isPending}
         problem={change.error ? problemOf(change.error) : undefined}
         onCancel={close}
@@ -421,19 +613,6 @@ function TriggerRow({
           });
         }}
       >
-        {trigger.recheck && (
-          <>
-            <p>
-              Edits still invalidate the verification immediately. The audit records your reason.
-            </p>
-            <TextField
-              label="Reason for turning off automatic re-verification"
-              value={reason}
-              onChange={setReason}
-              maxLength={2000}
-            />
-          </>
-        )}
         <p>
           {`${
             scheduled

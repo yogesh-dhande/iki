@@ -10,17 +10,19 @@ from org_world import build_world
 from test_plugin_migrations import database, iki, made, migrate, orm, sync
 from test_states import put, roles, set_
 
-from iki_server.entities import services, states
+from iki_server.entities import pipeline, services, states
 from iki_server.entities.models import Entity
 from iki_server.notifications import declared, watches
 from iki_server.notifications.models import Notification, WatchMode
 from iki_server.runs import catalog
-from iki_server.runs.models import TriggerFiring
+from iki_server.runs.models import Recalculation
 
 __all__ = ["database"]
 
 PLUGIN = "acme/construct_review"
 REVIEW = f"{PLUGIN}.ReviewedAssembly"
+#: The comparison, which keeps an assembly's result current (ADR 0310).
+CHECK = "iki/plasmid.check_assembly"
 
 
 def installed(tmp_path: Path, database: str, exercise: str) -> None:
@@ -101,18 +103,17 @@ def exercise_review() -> None:
     set_(world, "editor", ref, "status", "built")
     refused("editor", "verified", "four_eyes")
 
-    # The parent Assembly trigger also invalidates a subtype's result, even if its
-    # comparison worker cannot start. No reviewer can lock the old comparison.
+    # The parent Assembly's comparison, a calculation (ADR 0310), also clears a subtype's
+    # result as the edit is saved, even if its worker can't start. No reviewer can lock the
+    # old comparison, and the record says why it wasn't checked again.
     unavailable = catalog.Availability(False, "Comparison worker unavailable.")
     with patch.object(catalog, "availability", return_value=unavailable):
         edit("mixed", {"method": "gateway_lr"})
     result = services.current_values_of([reviewed])[reviewed.pk]
     assert result["matches_product"] is None
-    assert "Comparison worker unavailable" in result["verification_note"]
-    firing = TriggerFiring.objects.get(
-        entity=reviewed, trigger__trigger="iki/plasmid.check_stated_product"
-    )
-    assert firing.editor == world.users["mixed"] and firing.state == "failed"
+    assert result["verification_note"] == pipeline.RECHECK_NOTE
+    recheck = Recalculation.objects.get(entity=reviewed, action=CHECK)
+    assert recheck.run is None and "Comparison worker unavailable" in recheck.why
     refused("admin", "verified", "the_plan_still_matches")
     edit("editor", {"matches_product": True}, by_run=True)
     refused("mixed", "verified", "independent_verifier")
@@ -181,17 +182,16 @@ def exercise_move() -> None:
         reason="Registered with a mistyped final base",
     )
     wrong.refresh_from_db()
-    moved = entries.move(
-        editor, wrong, expected_revision=wrong.revision, reason="To the corrected backbone"
-    )
+    with patch.object(catalog, "availability", return_value=catalog.Availability(True)):
+        moved = entries.move(
+            editor, wrong, expected_revision=wrong.revision, reason="To the corrected backbone"
+        )
     assert [e.pk for e in moved.repointed] == [reviewed.pk]
     now = services.current_values_of([reviewed])[reviewed.pk]
     assert str(now["backbone"]) == str(right.entry_id)
     assert now["matches_product"] is None
-    # The move queued the comparison against the corrected backbone, as the edit's.
-    firing = TriggerFiring.objects.get(
-        entity=reviewed, trigger__trigger="iki/plasmid.check_stated_product"
-    )
-    assert firing.editor == editor
+    # The move queued the comparison against the corrected backbone, as whoever moved it.
+    recheck = Recalculation.objects.select_related("run").get(entity=reviewed, action=CHECK)
+    assert recheck.run is not None and recheck.run.requested_by == editor, recheck.why
     refused = put(world, "admin", ref, "status", "verified")
     assert problem(refused, 409, "guard_refused")["guard"] == "the_plan_still_matches"

@@ -420,7 +420,7 @@ const projectWorkflowNewRoute = createRoute({
 const projectTriggersRoute = createRoute({
   getParentRoute: () => projectAutomationRoute,
   path: "triggers",
-  // ?trigger=iki/protein.compute_new_protein_properties: only what that trigger fired.
+  // ?trigger=iki/inventory.hold_derived_tubes: only what that trigger fired.
   validateSearch: (search: Record<string, unknown>): { trigger?: string | undefined } =>
     typeof search["trigger"] === "string" && search["trigger"]
       ? { trigger: search["trigger"] }

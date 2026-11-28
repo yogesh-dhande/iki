@@ -190,6 +190,7 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "set_project_dashboard",
         "list_actions",
         "describe_action",
+        "list_calculations",
         "list_runs",
         "get_run",
         "get_run_log",

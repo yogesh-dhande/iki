@@ -1,4 +1,5 @@
-"""Triggers, and what they fired (ADR 0080).
+"""Triggers, and what they fired (ADR 0080). Calculations, which run by themselves, are
+:mod:`iki_server.api.calculations`' (ADR 0310).
 
 ``GET /triggers`` lists the triggers installed plugins provide. None runs until a project's
 Admin turns it on there (``POST /projects/{id}/triggers/{name}/enable``), in the web app:
@@ -51,7 +52,7 @@ class RelatedOut(Schema):
 
 
 class TriggerOut(Schema):
-    name: str = Field(description="Its qualified name, such as `protein.weigh_new_proteins`.")
+    name: str = Field(description="Its qualified name, such as `iki/inventory.hold_derived_tubes`.")
     plugin: str
     label: str
     description: str | None
@@ -86,7 +87,6 @@ class TriggerOut(Schema):
     )
     action: str = Field(description="The qualified name of the action it runs.")
     action_label: str
-    recheck: bool = Field(False, description="Recheck an edited record on the editor’s authority.")
     input: str = Field(description="The action's input that takes the entity; empty on a schedule.")
     related: dict[str, RelatedOut] = Field(
         description="Other inputs it gives the entities related to the one that fired it "
@@ -116,7 +116,6 @@ def _trigger_out(spec: Trigger) -> dict[str, Any]:
         "field": spec.state_field,
         "states": list(spec.states),
         "action": spec.action,
-        "recheck": bool(spec.recheck),
         "action_label": action.label if action is not None else spec.action,
         "input": spec.input,
         "related": {
@@ -203,7 +202,7 @@ def _project_triggers_out(
             and row.enabled_by_id == me.pk
             and spec.on not in ACCOUNT_EVENTS
         )
-        enabled = row.enabled if row is not None else bool(spec.recheck)
+        enabled = row.enabled if row is not None else False
         out.append(
             {
                 **_trigger_out(spec),
@@ -213,11 +212,7 @@ def _project_triggers_out(
                 "run_as_choices": triggers.run_as_choices(found, spec) if admin else [],
                 "why_not_enable": why,
                 "can": {
-                    "enable": admin
-                    and web
-                    and why is None
-                    and not mine
-                    and not (spec.recheck and enabled),
+                    "enable": admin and web and why is None and not mine,
                     "disable": admin and enabled,
                 },
             }
@@ -381,7 +376,6 @@ class FiringErrorOut(Schema):
 
 
 class FiringOut(Schema):
-    editor: PersonRef | None = None
     id: UUID
     trigger: str = Field(description="The trigger's qualified name.")
     label: str

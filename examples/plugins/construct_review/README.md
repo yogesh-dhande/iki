@@ -3,7 +3,8 @@
 Use this plugin when your team records who built an assembly and asks a second person
 to verify the comparison before locking the record. Create a **Reviewed assembly** in
 the project for each plan that needs this review. It inherits Plasmid’s Assembly
-fields, comparison action and recheck trigger.
+fields and its comparison, a calculation that checks the plan again whenever it's
+edited.
 
 A project Admin grants the **Cloning scientist** and **Construct reviewer** lab roles
 to the people doing that work. A scientist or reviewer marks a matching plan
@@ -20,8 +21,8 @@ and for verification, subject to their access and delivery settings.
    deployment in `types/reviewed_assembly.yaml`.
 2. Match the roles, transitions, guards, and notification recipients to your SOP.
    Keep the check on `matches_product` wherever a transition attests to the current
-   comparison. Editing the plan invalidates the result even when the project Admin has
-   disabled the automatic recheck.
+   comparison. Editing the plan clears the result as the edit is saved, even when a
+   project Admin has turned the comparison off there.
 3. Install the Iki CLI and testing tools for your deployment. Set `IKI_CHECKOUT` to
    a checkout of that Iki version, including its Plasmid and DNA plugins. In a source
    checkout, `make test-wasm` builds the rule evaluator. After renaming a fresh copy,

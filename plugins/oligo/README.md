@@ -79,17 +79,21 @@ BSD-3-Clause), the small_molecule plugin's release, which asks for 512 MiB.
   can't be registered fails the run, naming each, or with `on_error: skip` is
   left out, registering none of its monomers.
 - **`compute_oligonucleotide`**: an oligonucleotide's properties from the
-  monomers it lists, for one registered from its form or the API. Its trigger
-  runs it on each new entry. One whose HELM names a monomer it doesn't list is
+  monomers it lists, for one registered from its form or the API. It keeps
+  each oligonucleotide (ADR 0310): Iki works it out once for each entry, as
+  it's registered, and again when what it reads of its monomers changes. One
+  whose HELM names a monomer it doesn't list is
   named, and nothing of it is computed.
 - **`register_monomer_library`**: registers the library's 28 monomers.
 - **`compute_monomer`**: checks a monomer's structure (it reads, its caps are
   H or OH, a sugar has R1, R2 and R3, a base R1, a linker R1 and R2) and
-  computes its structure key, attachment points, formula and weight. Its
-  trigger runs it on each new monomer.
+  computes its structure key, attachment points, formula and weight. Iki
+  runs it once for each monomer, as it's registered (ADR 0310).
 - **`register_duplex`**, **`analyse_duplex`**: a duplex of two strands, with its
-  pairing. The trigger finds a duplex registered from its form's strands
-  through the graph (`related`, upstream).
+  pairing. `analyse_duplex` keeps each duplex (ADR 0310): it reads the
+  strands the duplex's rows name (`include: [strands.strand]`), so Iki works
+  it out once for each entry, as one is registered from its form, and again
+  when what it reads of a strand changes.
 
 For labs that register strands from a standard pattern of modifications, the
 [oligo design example](../../examples/plugins/oligo_design/README.md) provides a

@@ -1,30 +1,30 @@
 /**
- * A project's triggers, against a fake API: which are on, as whom; turning them on and
- * off; and what they fired (ADR 0080).
+ * A project's calculations and triggers, against a fake API: which calculations are on,
+ * and an Admin turning one off with a reason (ADR 0310); which triggers are on, as whom;
+ * turning them on and off; and what they fired (ADR 0080).
  */
 
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { KINASE, renderApp, withTypes } from "./entity-fixtures";
-import { answer, calls, page, project } from "./test-server";
+import { answer, calls, made, page, project, respond } from "./test-server";
 import type { Schemas } from "@ikisci/sdk";
 
 const OFF: Schemas["ProjectTriggerOut"] = {
-  name: "iki/protein.compute_new_protein_properties",
+  name: "iki/protein.predict_new_protein_structures",
   plugin: "iki/protein",
-  label: "Compute each new protein's properties",
+  label: "Predict each new protein's structure",
   description: null,
   on: "entity.created",
-  recheck: false,
   type: "iki/protein.Protein",
   schedule: "",
   timezone: "",
   fields: [],
   field: "",
   states: [],
-  action: "iki/protein.compute_properties",
-  action_label: "Compute properties",
+  action: "iki/protein.predict_structure",
+  action_label: "Predict structure",
   input: "protein",
   related: {},
   params: {},
@@ -120,9 +120,14 @@ function must<T>(value: T | undefined): T {
   return value;
 }
 
-function onProject(triggers: Schemas["ProjectTriggerOut"][], firings = [FIRING]): void {
+function onProject(
+  triggers: Schemas["ProjectTriggerOut"][],
+  firings = [FIRING],
+  calculations: Schemas["ProjectCalculationOut"][] = [],
+): void {
   withTypes();
   answer("GET /api/v1/projects", page([project()]));
+  answer(`GET /api/v1/projects/${KINASE.id}/calculations`, page(calculations));
   answer(`GET /api/v1/projects/${KINASE.id}/triggers`, page(triggers));
   answer(`GET /api/v1/projects/${KINASE.id}/trigger-firings`, page(firings));
 }
@@ -134,7 +139,7 @@ describe("a project's triggers", () => {
     const rows = await screen.findByRole("list", { name: "Triggers" });
     const [first, second] = within(rows).getAllByRole("listitem");
     expect(first).toHaveTextContent(
-      "Each new protein in Kinase Atlas starts a run of Compute properties.",
+      "Each new protein in Kinase Atlas starts a run of Predict structure.",
     );
     expect(first).toHaveTextContent(/On since .*, running as Alice Admin · last fired/);
     expect(within(must(first)).getByText("On")).toBeInTheDocument();
@@ -156,7 +161,7 @@ describe("a project's triggers", () => {
     await user.click(await screen.findByRole("button", { name: "Turn on" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent(
-      "Each new protein in Kinase Atlas will start a run of Compute properties, launched as you",
+      "Each new protein in Kinase Atlas will start a run of Predict structure, launched as you",
     );
     expect(dialog).toHaveTextContent("start without asking");
     await user.click(within(dialog).getByRole("button", { name: "Turn on" }));
@@ -166,7 +171,7 @@ describe("a project's triggers", () => {
       ).toHaveLength(1);
     });
     expect(
-      await screen.findByText("“Compute each new protein's properties” is on, and runs as you."),
+      await screen.findByText("“Predict each new protein's structure” is on, and runs as you."),
     ).toBeInTheDocument();
   });
 
@@ -218,7 +223,7 @@ describe("a project's triggers", () => {
         enabled_at: ON.enabled_at,
         disabled_at: "2026-03-15T09:00:00Z",
         disabled_reason:
-          "Alice Admin can no longer run `iki/protein.compute_properties` in Kinase Atlas.",
+          "Alice Admin can no longer run `iki/protein.predict_structure` in Kinase Atlas.",
         why_not_enable:
           "Its runs would be launched as you, and you can't run backend-tier actions in this project.",
         can: { enable: false, disable: false },
@@ -365,12 +370,12 @@ const RANKING: Schemas["ProjectTriggerOut"] = {
   run_as_choices: [ROBOT],
 };
 
-/** A lab's trigger on its own subtype that runs Protein's calculation (ADR 0298). */
+/** A lab's trigger on its own subtype that runs Protein's structure prediction (ADR 0298). */
 const NANOBODIES: Schemas["ProjectTriggerOut"] = {
   ...OFF,
-  name: "acme/nanobodies.weigh_new_nanobodies",
+  name: "acme/nanobodies.predict_new_nanobodies",
   plugin: "acme/nanobodies",
-  label: "Weigh new nanobodies",
+  label: "Predict new nanobodies",
   type: "acme/nanobodies.Nanobody",
 };
 
@@ -380,13 +385,11 @@ describe("a trigger that runs another plugin's action", () => {
     const { user } = await renderApp("/projects/kinase-atlas/automation/triggers/");
     const rows = await screen.findByRole("list", { name: "Triggers" });
     const [row] = within(rows).getAllByRole("listitem");
-    expect(row).toHaveTextContent(
-      "starts a run of Compute properties, from the iki/protein plugin",
-    );
+    expect(row).toHaveTextContent("starts a run of Predict structure, from the iki/protein plugin");
     await user.click(await screen.findByRole("button", { name: "Turn on" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent(
-      "Compute properties is an action of the iki/protein plugin. Its runs are that plugin’s, as it declares them",
+      "Predict structure is an action of the iki/protein plugin. Its runs are that plugin’s, as it declares them",
     );
   });
 
@@ -452,5 +455,118 @@ describe("a trigger on a request's arrival", () => {
     await renderApp("/projects/kinase-atlas/automation/triggers/");
     expect(await screen.findByText(/arrived/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "SEQ-000041" })).toBeInTheDocument();
+  });
+});
+
+/** A lot's concentration, worked out from its absorbance and its protein's coefficient. */
+const LOT_CONCENTRATION: Schemas["ProjectCalculationOut"] = {
+  name: "iki/lots.compute_protein_lot",
+  plugin: "iki/lots",
+  label: "Compute a protein lot's concentration",
+  description: null,
+  type: "iki/protein.Protein",
+  input: "lot",
+  reads: ["a280", "path_length", "protein.extinction_coefficient_reduced"],
+  writes: ["concentration"],
+  recheck: null,
+  registry: false,
+  tier: "backend",
+  enabled: true,
+  revision: null,
+  changed_by: null,
+  changed_at: null,
+  reason: "",
+  flagged: 0,
+  can: { disable: true, enable: false },
+};
+
+const ALICE = { id: "00000000-0000-7000-8000-00000000a11c", name: "Alice Admin" };
+
+describe("a project's calculations", () => {
+  it("says what each works out from, and that it's on", async () => {
+    onProject(
+      [],
+      [],
+      [{ ...LOT_CONCENTRATION, flagged: 2, can: { disable: false, enable: false } }],
+    );
+    await renderApp("/projects/kinase-atlas/automation/triggers/");
+    const rows = await screen.findByRole("list", { name: "Calculations" });
+    const [row] = within(rows).getAllByRole("listitem");
+    expect(row).toHaveTextContent(
+      "Works out each protein’s concentration from its a280, its path length and its protein’s " +
+        "extinction coefficient reduced, from the iki/lots plugin.",
+    );
+    expect(row).toHaveTextContent(
+      "On, as in every project · 2 records wait to be worked out again",
+    );
+    expect(within(must(row)).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("turns one off with a reason, from the setting as it was read", async () => {
+    const reason = "The plate reader reports concentrations directly this month";
+    const path = `/api/v1/projects/${KINASE.id}/calculations/${LOT_CONCENTRATION.name}/disable`;
+    onProject([], [], [LOT_CONCENTRATION]);
+    answer(`POST ${path}`, () => ({
+      ...LOT_CONCENTRATION,
+      enabled: false,
+      revision: 1,
+      changed_by: ALICE,
+      changed_at: "2026-11-28T09:00:00Z",
+      reason,
+      can: { disable: false, enable: true },
+    }));
+    const { user } = await renderApp("/projects/kinase-atlas/automation/triggers/");
+    const rows = await screen.findByRole("list", { name: "Calculations" });
+    await user.click(within(rows).getByRole("button", { name: "Turn off" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("Changes to what it reads still flag the records");
+    const confirm = within(dialog).getByRole("button", { name: "Turn off" });
+    expect(confirm).toHaveAttribute("aria-disabled", "true");
+    await user.type(within(dialog).getByRole("textbox", { name: /Why turn it off here/ }), reason);
+    await user.click(confirm);
+    await waitFor(() => {
+      expect(calls("POST", path)).toHaveLength(1);
+    });
+    const [sent] = calls("POST", path);
+    // Never changed here: made with If-None-Match: *, so a change meanwhile refuses it.
+    expect(sent?.headers.get("If-None-Match")).toBe("*");
+    expect(sent?.body).toEqual({ reason });
+    expect(
+      await screen.findByText("“Compute a protein lot's concentration” is off in Kinase Atlas."),
+    ).toBeInTheDocument();
+  });
+
+  it("turns one on again from its setting's revision", async () => {
+    const off = {
+      ...LOT_CONCENTRATION,
+      enabled: false,
+      revision: 3,
+      changed_by: ALICE,
+      changed_at: "2026-11-28T09:00:00Z",
+      reason: "Checking the coefficients",
+      can: { disable: false, enable: true },
+    };
+    const path = `/api/v1/projects/${KINASE.id}/calculations/${off.name}/enable`;
+    onProject([], [], [off]);
+    answer(`POST ${path}`, () =>
+      respond(412, {
+        status: 412,
+        code: "stale",
+        title: "Stale",
+        detail: "Someone changed it.",
+        type: "about:blank",
+      }),
+    );
+    const { user } = await renderApp("/projects/kinase-atlas/automation/triggers/");
+    const rows = await screen.findByRole("list", { name: "Calculations" });
+    expect(rows).toHaveTextContent("Alice Admin turned it off");
+    expect(rows).toHaveTextContent(": Checking the coefficients");
+    await user.click(within(rows).getByRole("button", { name: "Turn on" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Turn on" }));
+    await waitFor(() => {
+      expect(calls("POST", path)).toHaveLength(1);
+    });
+    expect(made(must(calls("POST", path)[0]))).toEqual({ "If-Match": '"3"' });
   });
 });

@@ -7,6 +7,8 @@ inputs:
   sequence: { type: DNASequence, schema_version: ">=1" }
 effects:
   updates: { sequence: { fields: [length, gc_content] } }
+keeps:
+  sequence: { reads: [bases] }
 runs_on: { tier: backend, environment: sequence-tools }
 command: [python, ./scripts/sequences.py, composition]
 deterministic: true

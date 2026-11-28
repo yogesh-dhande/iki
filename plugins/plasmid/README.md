@@ -111,10 +111,11 @@ annotated from.
     or a cut vector with no insert; and the `digest` method cuts one molecule and keeps a
     band, which is linear by definition — a vector linearised by one cut, or a fragment
     cut out of a plasmid. A digest takes no inserts, which a rule keeps.
-  - `check_stated_product` clears the previous comparison when someone edits the product,
-    method, enzymes, backbone or inserts. By default it queues a fresh check. A project
-    Admin can opt out of the automatic run with a reason. The edited plan still shows
-    that it needs re-verification.
+  - `check_assembly` keeps each plan (ADR 0310) with a recheck: an edit of what it reads
+    (the product, method, enzymes, backbone or inserts, or the bases, topology or name of
+    a sequence it names) clears the previous comparison and notes that the plan needs
+    re-verification, and Iki checks it again. A project Admin can turn the calculation
+    off with a reason; the edited plan still shows that it needs re-verification.
   - Labs that require a second person to verify a matching result can copy the
     [construct review example](../../examples/plugins/construct_review/README.md).
 
@@ -197,8 +198,9 @@ resources into `spec/src/iki_spec`. Run it with `--check` to verify the tracked 
   on the other strand, finds the entries it has already, and the project gets its records
   of them. An Addgene number given with it sets `source` to Addgene.
 - **`annotate_plasmid`**: finds the library's parts along a plasmid's sequence and
-  records what they say about it. A trigger runs it when a project gets a plasmid — on
-  each project's own record, not once per entry, since the annotation is the record's.
+  records what they say about it. Iki runs it when a project gets a plasmid, and again
+  when its sequence's bases or topology change (ADR 0310) — on each project's own
+  record, not once per entry, since the annotation is the record's.
   Its `length` and its `topology` are its entry's, so a run fills each only where it's
   still empty.
 - **`annotate_dna_sequence`**: records exact matches from the Routine cloning-vector
@@ -215,8 +217,9 @@ resources into `spec/src/iki_spec`. Run it with `--check` to verify the tracked 
   whoever knows it is one. It leaves the plan's `product` alone: that's the sequence the clone turned out
   to have, which whoever sequenced it states, and `check_assembly` then compares the two.
 - **`check_assembly`**: works out what a plan makes and checks it against the sequence
-  the clone turned out to have. A trigger runs it as soon as someone states the product,
-  and records the comparison on the plan.
+  the clone turned out to have. Iki runs it as a plan is recorded and again when what it
+  reads changes, such as when someone states the product, and records the comparison on
+  the plan.
 - **`virtual_digest`**: cuts each of a plan's parts with its enzymes and lists every
   fragment in the plan's `fragments`, largest first, with where it lies and the enzyme
   and overhang at each end, as SnapGene's and Benchling's virtual digests do. It
@@ -418,7 +421,8 @@ out.
   molecule is its bases, its topology and its strand count, so a linear or
   single-stranded product isn't what a plan closing a duplex circle makes, however its
   bases read.
-- Editing the method, enzymes, backbone, inserts or product clears the previous result.
+- Editing the method, enzymes, backbone, inserts or product, or what the check reads of
+  the sequences they name, clears the previous result.
   A successful recheck records the comparison for the edited plan. If a recheck cannot
   reach a result, the comparison stays empty and the run explains why.
 

@@ -7,13 +7,7 @@ description: >-
   A duplex's region, overhangs and mismatches, from its strands' bases
   antiparallel, and its formula and molecular weight, its strands' together.
 inputs:
-  duplex: { type: Duplex, schema_version: ">=1" }
-  strands:
-    type: Oligonucleotide
-    schema_version: ">=1"
-    cardinality: many
-    max: 2
-    label: Its strands
+  duplex: { type: Duplex, schema_version: ">=1", include: [strands.strand] }
 effects:
   updates:
     duplex:
@@ -30,6 +24,14 @@ effects:
         - molecular_weight_sodium
 software:
   - { name: RDKit, version: "2026.09.2", url: https://www.rdkit.org }
+keeps:
+  duplex:
+    reads:
+      - strands
+      - strands.strand.bases
+      - strands.strand.molecular_formula
+      - strands.strand.molecular_weight
+      - strands.strand.molecular_weight_sodium
 runs_on: { tier: backend, environment: oligo-tools }
 command: [python, ./scripts/oligos.py, analyse]
 deterministic: true

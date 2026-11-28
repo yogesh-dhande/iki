@@ -84,8 +84,9 @@ so the identity is Iki's computation, beside the record's origin.
   fails the run, which names each such line and says why, so nothing is half
   registered; or, with `on_error: skip`, is left out, and the run says so.
 - **`compute_descriptors`**: a compound's descriptors, standard InChI and
-  Molfile, for many at once. Its trigger, which a project's Admins turn on,
-  runs it on each new compound. The Molfile is its SMILES laid out in 2D by
+  Molfile, for many at once. It keeps each compound (ADR 0310): Iki works it
+  out once for each compound as it's registered, from its SMILES and
+  InChIKey, which are its registry entry's. The Molfile is its SMILES laid out in 2D by
   CoordGen (as RDKit's `SetPreferCoordGen` chooses it), kekulized, with its
   stereocentres wedged and a double bond whose configuration isn't given
   drawn crossed, and an empty title line; V2000, or V3000 when it has more
@@ -99,9 +100,10 @@ so the identity is Iki's computation, beside the record's origin.
   layouts, or one whose Molfile would take the run's output over its 2.5 MB,
   gets its descriptors without a Molfile, and the run says so.
 - **`compute_formula_weight`**: a batch's formula weight, from its compound's
-  structure as it was when the run was launched (ADR 0105). Its triggers run
-  it on each new batch, such as one made with its form, and again when its
-  salt or solvent changes. A batch whose structure as drawn has a part that's
+  structure as it was when the run was launched (ADR 0105). It keeps each
+  batch (ADR 0310): Iki works it out as a batch is recorded, such as with its
+  form, and again when its salt or solvent changes, or how many of either it
+  has. A batch whose structure as drawn has a part that's
   neither its compound nor a salt or solvent Iki knows gets none, and the run
   says why.
 - **`import_sdf`**: registers each record of an SDF file as a compound,

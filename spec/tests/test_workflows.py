@@ -182,7 +182,9 @@ def test_the_example_workflows_are_valid() -> None:
     assert protein.problems == []
     assert protein.plugin is not None
     assert not protein.plugin.workflows
-    assert "compute_new_protein_properties" in protein.plugin.triggers
+    # Its properties are a calculation's (ADR 0310), which needs no trigger.
+    assert protein.plugin.actions["compute_properties"].keeps is not None
+    assert not protein.plugin.triggers
 
     lesson = load_plugin(lesson_dir, dependencies=dependencies[lesson_dir])
     assert lesson.problems == []

@@ -35,6 +35,8 @@ effects:
         - promoters
 software:
   - { name: Biopython, version: "1.88", url: https://biopython.org }
+keeps:
+  plasmid: { reads: [sequence.bases, sequence.topology] }
 runs_on: { tier: backend, environment: plasmid-tools }
 command: [python, ./scripts/plasmids.py, annotate]
 deterministic: true

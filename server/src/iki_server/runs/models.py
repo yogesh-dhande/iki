@@ -137,16 +137,63 @@ class ApprovalState(models.TextChoices):
 
 
 class Recalculation(models.Model):
-    """A parent changed since this entity's calculation, including while automation was off."""
+    """A record whose calculation (ADR 0310) needs working out again: something it reads
+    changed, and no run has worked it out from that yet. Until one does, the record says so,
+    with why none has, if none could: the calculation is off in its project, or whoever
+    made the change can't run it there."""
 
     entity = models.ForeignKey(Entity, on_delete=models.CASCADE, related_name="+")
+    #: The calculation: its action's qualified name.
     action = models.CharField(max_length=200)
+    #: The run working it out again, while one is.
+    run = models.ForeignKey(
+        "ActionRun", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    #: Why no run is working it out, if none could be started.
+    why = models.TextField(blank=True, default="")
+    flagged_at = models.DateTimeField(db_default=Now())
 
     class Meta:
         db_table = "iki_recalculation"
+        db_table_comment = "Records whose calculations need working out again, and why."
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.UniqueConstraint(fields=["entity", "action"], name="iki_recalculation_once")
         ]
+
+
+class ProjectCalculation(models.Model):
+    """A calculation turned off in a project (ADR 0310), or on again: each is on in every
+    project unless a row here says it's off. Only a project's Admin turns one off, with a
+    reason the audit trail keeps."""
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name="+")
+    #: The calculation: its action's qualified name.
+    action = models.CharField(max_length=200)
+    enabled = models.BooleanField(default=False)
+    #: Counts each change, as its ETag, so a change names the one it replaces.
+    revision = models.PositiveIntegerField(default=1)
+    changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    changed_at = models.DateTimeField()
+    #: Why it was turned off; empty once it's on again.
+    reason = models.TextField(blank=True, default="")
+
+    class Meta:
+        db_table = "iki_project_calculation"
+        db_table_comment = "Calculations a project's Admin turned off, or on again."
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["project", "action"], name="iki_project_calculation_once"
+            ),
+            models.CheckConstraint(
+                condition=Q(enabled=True) | ~Q(reason=""), name="iki_project_calculation_why"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.action
 
 
 class ProjectTrigger(models.Model):
@@ -156,10 +203,10 @@ class ProjectTrigger(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
     project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name="+")
-    #: The trigger's qualified name, such as ``protein.compute_new_protein_properties``.
+    #: The trigger's qualified name, such as ``iki/inventory.hold_derived_tubes``.
     trigger = models.CharField(max_length=200)
     enabled = models.BooleanField(default=True)
-    #: Last explicit enablement. A default-on recheck needs no enabling Admin.
+    #: Who turned it on last.
     enabled_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
@@ -502,8 +549,9 @@ class WorkflowStep(models.Model):
 
 
 def operator_change_reason(via: str, reason: str, workflow: WorkflowRun | None = None) -> str:
-    """The launcher’s explanation, excluding generated trigger and workflow-step descriptions."""
-    if via == Via.TRIGGER:
+    """The launcher’s explanation, excluding generated trigger, calculation and workflow-step
+    descriptions."""
+    if via in (Via.TRIGGER, Via.CALCULATION):
         return ""
     return (workflow.reason if workflow is not None else reason).strip()
 
@@ -599,6 +647,11 @@ class ActionRun(models.Model):
     )
     #: For a reproduction that ended with an output: ``matches``, and the ``differences``.
     reproduction = models.JSONField(null=True, blank=True)
+    #: The run whose results this calculation's run works out from (ADR 0310): what it
+    #: wrote changed what this one reads. Walked only upwards, from a run to the one before.
+    follows = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.PROTECT, related_name="+", db_index=False
+    )
     status = models.CharField(max_length=32, choices=RunStatus.choices, default=RunStatus.QUEUED)
     created_at = models.DateTimeField(db_default=Now())
     started_at = models.DateTimeField(null=True, blank=True)
@@ -746,10 +799,6 @@ class TriggerFiring(models.Model):
     )
     run = models.OneToOneField(
         ActionRun, null=True, blank=True, on_delete=models.PROTECT, related_name="firing"
-    )
-    #: A recheck runs with the credential of the person whose edit it verifies.
-    editor = models.ForeignKey(
-        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
     #: Why it failed or was skipped: ``code`` and ``message``.
     error = models.JSONField(null=True, blank=True)
