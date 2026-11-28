@@ -5172,10 +5172,10 @@ def plasmids(alice: requests.Session, project: dict[str, Any]) -> None:
     again — the same molecule, so the registry gives back the entry it has (ADR 0138)."""
     annotating = "iki/plasmid.annotate_plasmid"
     # A calculation (ADR 0310): on in every project until an Admin turns it off.
-    listed = api_call(alice, "GET", f"/projects/{project['id']}/calculations")
-    on = next((c for c in listed.json() if c["name"] == annotating), None) if listed.ok else None
+    listed = every(alice, f"/projects/{project['id']}/calculations")
+    on = next((c for c in listed if c["name"] == annotating), None)
     if on is None or not on["enabled"]:
-        fail(f"{annotating} isn't a calculation on in the project: HTTP {listed.status_code}")
+        fail(f"{annotating} isn't a calculation on in the project: {on}")
     action = "iki/plasmid.register_plasmid"
     run, plasmid = register_puc19(alice, project)
     kinds = {e["type"]: e["kind"] for e in run["effects"]}
