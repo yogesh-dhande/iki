@@ -10506,6 +10506,16 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** FiredSourceOut */
+        FiredSourceOut: {
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
         /** FiringErrorOut */
         FiringErrorOut: {
             /** Code */
@@ -10516,18 +10526,23 @@ export interface components {
         /** FiringOut */
         FiringOut: {
             /**
+             * By Reference
+             * @description Whether a change to a record `entity` refers to fired it: `source`, when you can read it.
+             */
+            by_reference: boolean;
+            /**
              * Created At
              * Format: date-time
              */
             created_at: string;
-            /** @description The visible entity whose change fired it. */
+            /** @description The visible entity its run takes: the one whose change fired it, or one naming it (`source`). */
             entity: components["schemas"]["FiredEntityOut"] | null;
             error: components["schemas"]["FiringErrorOut"] | null;
             /**
              * Event
              * @enum {string}
              */
-            event: "entity.created" | "entity.registered" | "entity.state_changed" | "entity.updated" | "request.received" | "schedule";
+            event: "created" | "registered" | "changed" | "received" | "schedule";
             /** Fired At */
             fired_at: string | null;
             /**
@@ -10546,7 +10561,7 @@ export interface components {
             } | null;
             /**
              * Revision
-             * @description The revision of the visible entity whose change fired it.
+             * @description The visible entity's revision: the one its change made, or as it was when `source` changed.
              */
             revision: number | null;
             run: components["schemas"]["FiredRunOut"] | null;
@@ -10560,6 +10575,13 @@ export interface components {
              * @description On a schedule: the time the last run that succeeded was for, which its command carries on from. Null for the first.
              */
             since: string | null;
+            /** @description For a trigger on `ref.field` (ADR 0312): the visible record whose change fired it, which `entity` names. Null otherwise, or when you can't read it. */
+            source: components["schemas"]["FiredEntityOut"] | null;
+            /**
+             * Source Revision
+             * @description The revision `source`'s change made.
+             */
+            source_revision: number | null;
             /**
              * State
              * @description `pending` until its run is launched, just after the change or the time; `failed` if it couldn't be, or its related entities were too many to give an input or took too long to find; `skipped` if the trigger was turned off or the entity archived first, if nothing was related for an input that needs some, or, on a schedule, while its last run hadn't finished.
@@ -16114,14 +16136,14 @@ export interface components {
             enabled_by: components["schemas"]["PersonRef"] | null;
             /**
              * Field
-             * @description For `entity.state_changed`: the state field it watches. Empty otherwise.
+             * @description For `changed`: it fires only when one of these changed, the record's own or `ref.field`, a field of the record one of its references names. Empty for any change.
              */
-            field: string;
+            field: string[];
             /**
-             * Fields
-             * @description For `entity.updated`: it fires only when one of these changed. Empty for any change.
+             * From
+             * @description With one field: only when it changed from one of these. Empty for any.
              */
-            fields: string[];
+            from: (string | boolean)[];
             /**
              * Input
              * @description The action's input that takes the entity; empty on a schedule.
@@ -16143,10 +16165,9 @@ export interface components {
             next_run_at: string | null;
             /**
              * On
-             * @description What fires it: an entity of its type created, registered (ADR 0115), set to another state in one of its state fields (ADR 0125) or changed, a request of its type sent to the project as a service (ADR 0232), or its schedule.
-             * @enum {string}
+             * @description What fires it (ADR 0311): a record of its type made (`created`), registered as a new registry entry (`registered`, ADR 0115) or edited or set to another state (`changed`), any of those listed; a request of its type sent to the project as a service (`received`, ADR 0232); or its schedule (`schedule`).
              */
-            on: "entity.created" | "entity.registered" | "entity.state_changed" | "entity.updated" | "request.received" | "schedule";
+            on: ("created" | "registered" | "changed" | "received" | "schedule")[];
             /** Params */
             params: {
                 [key: string]: unknown;
@@ -16179,11 +16200,6 @@ export interface components {
              */
             schedule: string;
             /**
-             * States
-             * @description For `entity.state_changed`: it fires only when the field is set to one of these. Empty for any of its states.
-             */
-            states: string[];
-            /**
              * Tier
              * @description Where its runs run; on the container and VM tiers each waits for the approval of the Admin who turned it on. Null once its action isn't installed.
              */
@@ -16194,10 +16210,22 @@ export interface components {
              */
             timezone: string;
             /**
+             * To
+             * @description With one field: only when it changed to one of these. Empty for any.
+             */
+            to: (string | boolean)[];
+            /**
              * Type
              * @description The entity type it fires for, with its subtypes; empty on a schedule.
              */
             type: string;
+            /**
+             * Where
+             * @description Only for records this search condition finds, as the event happens.
+             */
+            where: {
+                [key: string]: unknown;
+            } | null;
             /**
              * Why Not Enable
              * @description Why you can't turn it on, for one of the project's Admins who can't.
@@ -22027,18 +22055,24 @@ export interface components {
         };
         /** TriggerFiredOut */
         TriggerFiredOut: {
+            /**
+             * By Reference
+             * @description Whether a change to a record `entity` refers to fired it: `source`, when you can read it.
+             */
+            by_reference: boolean;
             /** @description The Admin who turned the trigger on: on whose authority it ran. On a schedule, requested_by is the service account it runs as. */
             enabled_by: components["schemas"]["PersonRef"] | null;
             /**
              * Entity
-             * @description The visible entity whose change fired it.
+             * @description The visible entity it ran on: the one whose change fired it, or one naming it (`source`).
              */
             entity: string | null;
             /**
              * Event
+             * @description What fired it (ADR 0311).
              * @enum {string}
              */
-            event: "entity.created" | "entity.registered" | "entity.state_changed" | "entity.updated" | "request.received" | "schedule";
+            event: "created" | "registered" | "changed" | "received" | "schedule";
             /**
              * Label
              * @description Its label, or its name once it's no longer installed.
@@ -22051,7 +22085,7 @@ export interface components {
             name: string;
             /**
              * Revision
-             * @description The revision of the visible entity whose change fired it.
+             * @description The visible entity's revision: the one its change made, or as it was when `source` changed.
              */
             revision: number | null;
             /**
@@ -22064,6 +22098,13 @@ export interface components {
              * @description On a schedule: the time the last run that succeeded was for, which its command carries on from. Null for the first.
              */
             since: string | null;
+            /** @description For a trigger on `ref.field` (ADR 0312): the visible record whose change fired it, which `entity` names. Null otherwise. */
+            source: components["schemas"]["FiredSourceOut"] | null;
+            /**
+             * Source Revision
+             * @description The revision `source`'s change made.
+             */
+            source_revision: number | null;
         };
         /** TriggerOut */
         TriggerOut: {
@@ -22078,14 +22119,14 @@ export interface components {
             description: string | null;
             /**
              * Field
-             * @description For `entity.state_changed`: the state field it watches. Empty otherwise.
+             * @description For `changed`: it fires only when one of these changed, the record's own or `ref.field`, a field of the record one of its references names. Empty for any change.
              */
-            field: string;
+            field: string[];
             /**
-             * Fields
-             * @description For `entity.updated`: it fires only when one of these changed. Empty for any change.
+             * From
+             * @description With one field: only when it changed from one of these. Empty for any.
              */
-            fields: string[];
+            from: (string | boolean)[];
             /**
              * Input
              * @description The action's input that takes the entity; empty on a schedule.
@@ -22100,10 +22141,9 @@ export interface components {
             name: string;
             /**
              * On
-             * @description What fires it: an entity of its type created, registered (ADR 0115), set to another state in one of its state fields (ADR 0125) or changed, a request of its type sent to the project as a service (ADR 0232), or its schedule.
-             * @enum {string}
+             * @description What fires it (ADR 0311): a record of its type made (`created`), registered as a new registry entry (`registered`, ADR 0115) or edited or set to another state (`changed`), any of those listed; a request of its type sent to the project as a service (`received`, ADR 0232); or its schedule (`schedule`).
              */
-            on: "entity.created" | "entity.registered" | "entity.state_changed" | "entity.updated" | "request.received" | "schedule";
+            on: ("created" | "registered" | "changed" | "received" | "schedule")[];
             /** Params */
             params: {
                 [key: string]: unknown;
@@ -22129,11 +22169,6 @@ export interface components {
              */
             schedule: string;
             /**
-             * States
-             * @description For `entity.state_changed`: it fires only when the field is set to one of these. Empty for any of its states.
-             */
-            states: string[];
-            /**
              * Tier
              * @description Where its runs run; on the container and VM tiers each waits for the approval of the Admin who turned it on. Null once its action isn't installed.
              */
@@ -22144,10 +22179,22 @@ export interface components {
              */
             timezone: string;
             /**
+             * To
+             * @description With one field: only when it changed to one of these. Empty for any.
+             */
+            to: (string | boolean)[];
+            /**
              * Type
              * @description The entity type it fires for, with its subtypes; empty on a schedule.
              */
             type: string;
+            /**
+             * Where
+             * @description Only for records this search condition finds, as the event happens.
+             */
+            where: {
+                [key: string]: unknown;
+            } | null;
         };
         /** TriggerRefOut */
         TriggerRefOut: {
@@ -22273,7 +22320,8 @@ export interface components {
         };
         /**
          * TypeNotificationOut
-         * @description A notification a type declares (ADR 0129), as its page previews it.
+         * @description A notification a type declares (ADR 0129), as its page previews it, with the events
+         *     it's sent on as its manifest says them (ADR 0312).
          */
         TypeNotificationOut: {
             /**
@@ -22289,6 +22337,16 @@ export interface components {
              */
             email: boolean;
             /**
+             * Field
+             * @description For `changed`: it fires only when one of these changed, the record's own or `ref.field`, a field of the record one of its references names. Empty for any change.
+             */
+            field: string[];
+            /**
+             * From
+             * @description With one field: only when it changed from one of these. Empty for any.
+             */
+            from: (string | boolean)[];
+            /**
              * Kind
              * @description Its kind, which people's notification settings choose by: plugin.Type.name, of the type that declares it.
              */
@@ -22297,6 +22355,11 @@ export interface components {
             label: string;
             /** Name */
             name: string;
+            /**
+             * On
+             * @description Its events: a record made (`created`), registered as a new registry entry (`registered`), edited or set to another state (`changed`); a request arriving at a service (`received`) or a result of it released back (`released`); or a trigger's schedule (`schedule`).
+             */
+            on: ("created" | "registered" | "changed" | "received" | "released" | "schedule")[];
             /**
              * Only Some
              * @description Whether only records its conditions find send it.
@@ -22313,10 +22376,22 @@ export interface components {
              */
             tells: string[];
             /**
+             * To
+             * @description With one field: only when it changed to one of these. Empty for any.
+             */
+            to: (string | boolean)[];
+            /**
              * When
-             * @description When it's sent, in words.
+             * @description When it's sent, in words: its selector's events.
              */
             when: string;
+            /**
+             * Where
+             * @description Only for records this search condition finds, as the event happens.
+             */
+            where: {
+                [key: string]: unknown;
+            } | null;
         };
         /**
          * TypeStorageOut

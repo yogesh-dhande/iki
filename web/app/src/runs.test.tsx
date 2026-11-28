@@ -1468,9 +1468,12 @@ describe("a run's page", () => {
       const trigger = {
         name: "iki/protein.relax_new_structures",
         label: "Relax new structures",
-        event: "entity.created" as const,
+        event: "created" as const,
         entity: "00000000-0000-7000-8000-0000000000e1",
         revision: 1,
+        source: null,
+        source_revision: null,
+        by_reference: false,
         scheduled_for: null,
         since: null,
         enabled_by: { id: "00000000-0000-7000-8000-00000000a11c", name: "Alice Admin" },
@@ -1513,6 +1516,9 @@ describe("a run's page", () => {
         event: "schedule" as const,
         entity: null,
         revision: null,
+        source: null,
+        source_revision: null,
+        by_reference: false,
         scheduled_for: "2026-03-14T02:00:00Z",
         since: "2026-03-13T02:00:00Z",
         enabled_by: admin,
@@ -1553,9 +1559,12 @@ describe("a run's page", () => {
       const trigger = {
         name: "acme/request_priority.rank_arriving_requests",
         label: "Rank requests as they arrive",
-        event: "request.received" as const,
+        event: "received" as const,
         entity: "00000000-0000-7000-8000-0000000000e1",
         revision: 2,
+        source: null,
+        source_revision: null,
+        by_reference: false,
         scheduled_for: null,
         since: null,
         enabled_by: admin,
@@ -1588,14 +1597,43 @@ describe("a run's page", () => {
       );
     });
 
+    it("names the record whose change fired it, when its entity refers to it", async () => {
+      // A trigger on `protein.lims_id` (ADR 0312): the sample's protein was relabelled.
+      const trigger = {
+        name: "acme/protein.measure_relabelled_samples",
+        label: "Measure relabelled samples",
+        event: "changed" as const,
+        entity: "00000000-0000-7000-8000-0000000000e1",
+        revision: 2,
+        source: { id: "00000000-0000-7000-8000-0000000000e9", hrid: "PRT-000009" },
+        source_revision: 4,
+        by_reference: true,
+        scheduled_for: null,
+        since: null,
+        enabled_by: { id: "00000000-0000-7000-8000-00000000a11c", name: "Alice Admin" },
+      };
+      onRun(() => run({ via: "trigger", reason: "", trigger }), unstarted);
+      withLog(() => "");
+      await renderApp("/runs/RUN-000001/");
+      const said = await screen.findByText(/Measure relabelled samples/);
+      expect(said).toHaveTextContent(/refers to PRT-000009, which changed \(revision 4\)\./);
+      expect(within(said).getByRole("link", { name: "PRT-000009" })).toHaveAttribute(
+        "href",
+        "/entities/PRT-000009/",
+      );
+    });
+
     it("names the trigger's plugin when it ran another plugin's action", async () => {
       // A lab's trigger on its own subtype runs Protein's calculation (ADR 0298).
       const trigger = {
         name: "acme/nanobodies.weigh_new_nanobodies",
         label: "Weigh new nanobodies",
-        event: "entity.created" as const,
+        event: "created" as const,
         entity: "00000000-0000-7000-8000-0000000000e1",
         revision: 1,
+        source: null,
+        source_revision: null,
+        by_reference: false,
         scheduled_for: null,
         since: null,
         enabled_by: { id: "00000000-0000-7000-8000-00000000a11c", name: "Alice Admin" },

@@ -9329,6 +9329,25 @@
         "title": "FiredRunOut",
         "type": "object"
       },
+      "FiredSourceOut": {
+        "properties": {
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "hrid"
+        ],
+        "title": "FiredSourceOut",
+        "type": "object"
+      },
       "FiringErrorOut": {
         "properties": {
           "code": {
@@ -9349,6 +9368,11 @@
       },
       "FiringOut": {
         "properties": {
+          "by_reference": {
+            "description": "Whether a change to a record `entity` refers to fired it: `source`, when you can read it.",
+            "title": "By Reference",
+            "type": "boolean"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -9363,7 +9387,7 @@
                 "type": "null"
               }
             ],
-            "description": "The visible entity whose change fired it."
+            "description": "The visible entity its run takes: the one whose change fired it, or one naming it (`source`)."
           },
           "error": {
             "anyOf": [
@@ -9377,11 +9401,10 @@
           },
           "event": {
             "enum": [
-              "entity.created",
-              "entity.registered",
-              "entity.state_changed",
-              "entity.updated",
-              "request.received",
+              "created",
+              "registered",
+              "changed",
+              "received",
               "schedule"
             ],
             "title": "Event",
@@ -9432,7 +9455,7 @@
                 "type": "null"
               }
             ],
-            "description": "The revision of the visible entity whose change fired it.",
+            "description": "The visible entity's revision: the one its change made, or as it was when `source` changed.",
             "title": "Revision"
           },
           "run": {
@@ -9471,6 +9494,29 @@
             "description": "On a schedule: the time the last run that succeeded was for, which its command carries on from. Null for the first.",
             "title": "Since"
           },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FiredEntityOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a trigger on `ref.field` (ADR 0312): the visible record whose change fired it, which `entity` names. Null otherwise, or when you can't read it."
+          },
+          "source_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The revision `source`'s change made.",
+            "title": "Source Revision"
+          },
           "state": {
             "description": "`pending` until its run is launched, just after the change or the time; `failed` if it couldn't be, or its related entities were too many to give an input or took too long to find; `skipped` if the trigger was turned off or the entity archived first, if nothing was related for an input that needs some, or, on a schedule, while its last run hadn't finished.",
             "enum": [
@@ -9495,6 +9541,9 @@
           "event",
           "entity",
           "revision",
+          "source",
+          "source_revision",
+          "by_reference",
           "scheduled_for",
           "since",
           "state",
@@ -22478,16 +22527,26 @@
             "description": "Who turned it on last: whom an entity trigger's runs are launched as, and on whose authority a service account's are. Null if nobody ever has."
           },
           "field": {
-            "description": "For `entity.state_changed`: the state field it watches. Empty otherwise.",
-            "title": "Field",
-            "type": "string"
-          },
-          "fields": {
-            "description": "For `entity.updated`: it fires only when one of these changed. Empty for any change.",
+            "description": "For `changed`: it fires only when one of these changed, the record's own or `ref.field`, a field of the record one of its references names. Empty for any change.",
             "items": {
               "type": "string"
             },
-            "title": "Fields",
+            "title": "Field",
+            "type": "array"
+          },
+          "from": {
+            "description": "With one field: only when it changed from one of these. Empty for any.",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "title": "From",
             "type": "array"
           },
           "input": {
@@ -22530,17 +22589,19 @@
             "title": "Next Run At"
           },
           "on": {
-            "description": "What fires it: an entity of its type created, registered (ADR 0115), set to another state in one of its state fields (ADR 0125) or changed, a request of its type sent to the project as a service (ADR 0232), or its schedule.",
-            "enum": [
-              "entity.created",
-              "entity.registered",
-              "entity.state_changed",
-              "entity.updated",
-              "request.received",
-              "schedule"
-            ],
+            "description": "What fires it (ADR 0311): a record of its type made (`created`), registered as a new registry entry (`registered`, ADR 0115) or edited or set to another state (`changed`), any of those listed; a request of its type sent to the project as a service (`received`, ADR 0232); or its schedule (`schedule`).",
+            "items": {
+              "enum": [
+                "created",
+                "registered",
+                "changed",
+                "received",
+                "schedule"
+              ],
+              "type": "string"
+            },
             "title": "On",
-            "type": "string"
+            "type": "array"
           },
           "params": {
             "additionalProperties": true,
@@ -22589,14 +22650,6 @@
             "title": "Schedule",
             "type": "string"
           },
-          "states": {
-            "description": "For `entity.state_changed`: it fires only when the field is set to one of these. Empty for any of its states.",
-            "items": {
-              "type": "string"
-            },
-            "title": "States",
-            "type": "array"
-          },
           "tier": {
             "anyOf": [
               {
@@ -22621,10 +22674,38 @@
             "title": "Timezone",
             "type": "string"
           },
+          "to": {
+            "description": "With one field: only when it changed to one of these. Empty for any.",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "title": "To",
+            "type": "array"
+          },
           "type": {
             "description": "The entity type it fires for, with its subtypes; empty on a schedule.",
             "title": "Type",
             "type": "string"
+          },
+          "where": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only for records this search condition finds, as the event happens.",
+            "title": "Where"
           },
           "why_not_enable": {
             "anyOf": [
@@ -22640,17 +22721,18 @@
           }
         },
         "required": [
+          "on",
+          "field",
+          "to",
+          "from",
+          "where",
           "name",
           "plugin",
           "label",
           "description",
-          "on",
           "type",
           "schedule",
           "timezone",
-          "fields",
-          "field",
-          "states",
           "action",
           "action_label",
           "input",
@@ -35648,6 +35730,11 @@
       },
       "TriggerFiredOut": {
         "properties": {
+          "by_reference": {
+            "description": "Whether a change to a record `entity` refers to fired it: `source`, when you can read it.",
+            "title": "By Reference",
+            "type": "boolean"
+          },
           "enabled_by": {
             "anyOf": [
               {
@@ -35669,16 +35756,16 @@
                 "type": "null"
               }
             ],
-            "description": "The visible entity whose change fired it.",
+            "description": "The visible entity it ran on: the one whose change fired it, or one naming it (`source`).",
             "title": "Entity"
           },
           "event": {
+            "description": "What fired it (ADR 0311).",
             "enum": [
-              "entity.created",
-              "entity.registered",
-              "entity.state_changed",
-              "entity.updated",
-              "request.received",
+              "created",
+              "registered",
+              "changed",
+              "received",
               "schedule"
             ],
             "title": "Event",
@@ -35703,7 +35790,7 @@
                 "type": "null"
               }
             ],
-            "description": "The revision of the visible entity whose change fired it.",
+            "description": "The visible entity's revision: the one its change made, or as it was when `source` changed.",
             "title": "Revision"
           },
           "scheduled_for": {
@@ -35731,6 +35818,29 @@
             ],
             "description": "On a schedule: the time the last run that succeeded was for, which its command carries on from. Null for the first.",
             "title": "Since"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FiredSourceOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a trigger on `ref.field` (ADR 0312): the visible record whose change fired it, which `entity` names. Null otherwise."
+          },
+          "source_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The revision `source`'s change made.",
+            "title": "Source Revision"
           }
         },
         "required": [
@@ -35739,6 +35849,9 @@
           "event",
           "entity",
           "revision",
+          "source",
+          "source_revision",
+          "by_reference",
           "scheduled_for",
           "since",
           "enabled_by"
@@ -35769,16 +35882,26 @@
             "title": "Description"
           },
           "field": {
-            "description": "For `entity.state_changed`: the state field it watches. Empty otherwise.",
-            "title": "Field",
-            "type": "string"
-          },
-          "fields": {
-            "description": "For `entity.updated`: it fires only when one of these changed. Empty for any change.",
+            "description": "For `changed`: it fires only when one of these changed, the record's own or `ref.field`, a field of the record one of its references names. Empty for any change.",
             "items": {
               "type": "string"
             },
-            "title": "Fields",
+            "title": "Field",
+            "type": "array"
+          },
+          "from": {
+            "description": "With one field: only when it changed from one of these. Empty for any.",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "title": "From",
             "type": "array"
           },
           "input": {
@@ -35796,17 +35919,19 @@
             "type": "string"
           },
           "on": {
-            "description": "What fires it: an entity of its type created, registered (ADR 0115), set to another state in one of its state fields (ADR 0125) or changed, a request of its type sent to the project as a service (ADR 0232), or its schedule.",
-            "enum": [
-              "entity.created",
-              "entity.registered",
-              "entity.state_changed",
-              "entity.updated",
-              "request.received",
-              "schedule"
-            ],
+            "description": "What fires it (ADR 0311): a record of its type made (`created`), registered as a new registry entry (`registered`, ADR 0115) or edited or set to another state (`changed`), any of those listed; a request of its type sent to the project as a service (`received`, ADR 0232); or its schedule (`schedule`).",
+            "items": {
+              "enum": [
+                "created",
+                "registered",
+                "changed",
+                "received",
+                "schedule"
+              ],
+              "type": "string"
+            },
             "title": "On",
-            "type": "string"
+            "type": "array"
           },
           "params": {
             "additionalProperties": true,
@@ -35836,14 +35961,6 @@
             "title": "Schedule",
             "type": "string"
           },
-          "states": {
-            "description": "For `entity.state_changed`: it fires only when the field is set to one of these. Empty for any of its states.",
-            "items": {
-              "type": "string"
-            },
-            "title": "States",
-            "type": "array"
-          },
           "tier": {
             "anyOf": [
               {
@@ -35868,24 +35985,53 @@
             "title": "Timezone",
             "type": "string"
           },
+          "to": {
+            "description": "With one field: only when it changed to one of these. Empty for any.",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "title": "To",
+            "type": "array"
+          },
           "type": {
             "description": "The entity type it fires for, with its subtypes; empty on a schedule.",
             "title": "Type",
             "type": "string"
+          },
+          "where": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only for records this search condition finds, as the event happens.",
+            "title": "Where"
           }
         },
         "required": [
+          "on",
+          "field",
+          "to",
+          "from",
+          "where",
           "name",
           "plugin",
           "label",
           "description",
-          "on",
           "type",
           "schedule",
           "timezone",
-          "fields",
-          "field",
-          "states",
           "action",
           "action_label",
           "input",
@@ -36143,7 +36289,7 @@
         "type": "object"
       },
       "TypeNotificationOut": {
-        "description": "A notification a type declares (ADR 0129), as its page previews it.",
+        "description": "A notification a type declares (ADR 0129), as its page previews it, with the events\nit's sent on as its manifest says them (ADR 0312).",
         "properties": {
           "declared_by": {
             "description": "The type that declares it: this one or a parent.",
@@ -36166,6 +36312,29 @@
             "title": "Email",
             "type": "boolean"
           },
+          "field": {
+            "description": "For `changed`: it fires only when one of these changed, the record's own or `ref.field`, a field of the record one of its references names. Empty for any change.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Field",
+            "type": "array"
+          },
+          "from": {
+            "description": "With one field: only when it changed from one of these. Empty for any.",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "title": "From",
+            "type": "array"
+          },
           "kind": {
             "description": "Its kind, which people's notification settings choose by: plugin.Type.name, of the type that declares it.",
             "title": "Kind",
@@ -36178,6 +36347,22 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "on": {
+            "description": "Its events: a record made (`created`), registered as a new registry entry (`registered`), edited or set to another state (`changed`); a request arriving at a service (`received`) or a result of it released back (`released`); or a trigger's schedule (`schedule`).",
+            "items": {
+              "enum": [
+                "created",
+                "registered",
+                "changed",
+                "received",
+                "released",
+                "schedule"
+              ],
+              "type": "string"
+            },
+            "title": "On",
+            "type": "array"
           },
           "only_some": {
             "description": "Whether only records its conditions find send it.",
@@ -36197,13 +36382,46 @@
             "title": "Tells",
             "type": "array"
           },
+          "to": {
+            "description": "With one field: only when it changed to one of these. Empty for any.",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "title": "To",
+            "type": "array"
+          },
           "when": {
-            "description": "When it's sent, in words.",
+            "description": "When it's sent, in words: its selector's events.",
             "title": "When",
             "type": "string"
+          },
+          "where": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only for records this search condition finds, as the event happens.",
+            "title": "Where"
           }
         },
         "required": [
+          "on",
+          "field",
+          "to",
+          "from",
+          "where",
           "name",
           "kind",
           "label",
