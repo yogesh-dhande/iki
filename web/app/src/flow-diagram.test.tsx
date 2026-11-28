@@ -222,7 +222,7 @@ function reviewed(
 describe("a reviewed type's page", () => {
   it("says which procedure it follows, and draws each flow that could be chosen", async () => {
     withTypes();
-    answer("GET /api/v1/entity-types", [PROTEIN, RESULT]);
+    answer("GET /api/v1/entity-types", page([PROTEIN, RESULT]));
     labRoles();
     answer(`GET /api/v1/entity-types/${RESULT.name}/flow`, reviewed({ default: "regulated_qc" }));
     await renderApp("/types/iki/requests.Deliverable/");
@@ -244,7 +244,7 @@ describe("a reviewed type's page", () => {
 
   it("says so when no procedure is chosen", async () => {
     withTypes();
-    answer("GET /api/v1/entity-types", [PROTEIN, RESULT]);
+    answer("GET /api/v1/entity-types", page([PROTEIN, RESULT]));
     labRoles();
     answer(`GET /api/v1/entity-types/${RESULT.name}/flow`, reviewed());
     await renderApp("/types/iki/requests.Deliverable/");
@@ -344,7 +344,7 @@ describe("a record's page", () => {
 describe("a reviewed record's page", () => {
   it("draws the flow it's pinned to, not the project's choice now", async () => {
     withTypes();
-    answer("GET /api/v1/entity-types", [PROTEIN, RESULT]);
+    answer("GET /api/v1/entity-types", page([PROTEIN, RESULT]));
     labRoles();
     answer(
       `GET /api/v1/entity-types/${RESULT.name}/flow`,
@@ -365,7 +365,7 @@ describe("a reviewed record's page", () => {
       }),
     );
     answer("GET /api/v1/entities/QCD-000002/provenance", {});
-    answer("GET /api/v1/entities/QCD-000002/projects", []);
+    answer("GET /api/v1/entities/QCD-000002/projects", page([]));
     const { user } = await renderApp("/entities/QCD-000002/");
     const states = await screen.findByRole("region", { name: "States" });
     expect(

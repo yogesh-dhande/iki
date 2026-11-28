@@ -898,7 +898,7 @@ describe("a plugin's starter", () => {
 describe("Admin → Review procedures", () => {
   it("sets a deployment default only with a reason, and clears it with one", async () => {
     signedIn({ can: { ...ME.can, manage_org: true } });
-    answer("GET /api/v1/starters", [starter(), procedureStarter()]);
+    answer("GET /api/v1/starters", page([starter(), procedureStarter()]));
     answer(`GET /api/v1/entity-types/${SEARCH_RESULT}/flow`, flowOf(SEARCH_RESULT));
     const set: Schemas["StarterDefaultOut"] = {
       starter: SEARCH_REVIEW,
@@ -926,7 +926,7 @@ describe("Admin → Review procedures", () => {
     expect(within(card).getByText(/Say why: a deployment’s default/)).toBeInTheDocument();
     expect(calls("POST")).toHaveLength(0);
 
-    answer("GET /api/v1/starters", [procedureStarter({ default: set.default })]);
+    answer("GET /api/v1/starters", page([procedureStarter({ default: set.default })]));
     await user.type(
       within(card).getByRole("textbox", { name: /Reason/ }),
       "SOP-QA-014 v3: proteomics results are released by QA.",

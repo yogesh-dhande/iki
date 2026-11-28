@@ -24,7 +24,7 @@ PURITY = "acme/protein.PurityCheck"
 
 
 def listed(world: World) -> dict[str, Any]:
-    found = api_as(world, "admin").get(f"/starters?project={world.project.pk}").json()
+    found = api_as(world, "admin").get(f"/starters?project={world.project.pk}").json()["items"]
     return next(s for s in found if s["id"] == STARTER)
 
 

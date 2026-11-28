@@ -16,10 +16,12 @@ from typing import Any
 from uuid import UUID
 
 from django.http import HttpRequest
-from ninja import Field, Router, Schema
+from ninja import Field, Query, Router, Schema
 from pydantic import ConfigDict
 
 from iki_server.api import common
+from iki_server.api.pagination import PageParams, page_sorted
+from iki_server.api.schemas import Page
 from iki_server.org.permissions import Action
 from iki_server.reviews import choices, pins, sync
 from iki_server.reviews.models import Choice
@@ -176,12 +178,13 @@ def _choice_out(c: Choice | None) -> dict[str, Any] | None:
 
 
 @router.get(
-    "/review-procedures", response=list[ProcedureOut], summary="List installed review procedures"
+    "/review-procedures", response=Page[ProcedureOut], summary="List installed review procedures"
 )
-def list_procedures(request: HttpRequest) -> list[dict[str, Any]]:
+def list_procedures(request: HttpRequest, params: Query[PageParams]) -> dict[str, Any]:
     me = common.caller(request)
     common.require_scope(me, "read")
-    return [_procedure_out(q) for q in sorted(sync.declared())]
+    found = page_sorted(sync.declared(), params, by=("id",), key=lambda q: (q,))
+    return {**found, "items": [_procedure_out(q) for q in found["items"]]}
 
 
 def _current(project: Any, type_name: str) -> Choice | None:  # noqa: ANN401 - a Project or None
