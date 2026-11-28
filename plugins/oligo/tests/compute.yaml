@@ -187,6 +187,74 @@ expect:
 ---
 apiVersion: iki/v1
 kind: ActionTest
+name: patisiran_registered_from_its_form
+description: >-
+  Patisiran registered as a duplex from its form, its antisense strand's row first: the
+  calculation reads each strand from the duplex's own rows, by its role, and finds what
+  Register a duplex does, 19 base pairs with a two-nucleotide 3′ overhang on each strand,
+  C412H520N148O290P40, 13,424 Da as the free acid and 14,304 Da as patisiran sodium.
+action: analyse_duplex
+inputs:
+  duplex:
+    - values:
+        strands: [{ role: antisense }, { role: sense }]
+      included:
+        strands.strand:
+          - values:
+              bases: AUGGAAUACUCUUGGUUACTT
+              molecular_formula: C202H252N72O147P20
+              molecular_weight: 6660.07
+              molecular_weight_sodium: 7099.71
+          - values:
+              bases: GUAACCAAGAGUAUUCCAUTT
+              molecular_formula: C210H268N76O143P20
+              molecular_weight: 6764.32
+              molecular_weight_sodium: 7203.96
+expect:
+  output:
+    updates:
+      duplex:
+        - values:
+            duplex_length: 19
+            mismatches: 0
+            sense_overhang_5: 0
+            sense_overhang_3: 2
+            antisense_overhang_5: 0
+            antisense_overhang_3: 2
+            molecular_formula: C412H520N148O290P40
+            molecular_weight: 13424.39
+            molecular_weight_sodium: 14303.67
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: a_self_complementary_duplex_registered_from_its_form
+description: >-
+  The Dickerson–Drew dodecamer, d(CGCGAATTCGCG), is its own complement: its duplex's two
+  rows name one strand, which the run is given once for each, and it pairs blunt, 12
+  base pairs with no overhang.
+action: analyse_duplex
+inputs:
+  duplex:
+    - values:
+        strands: [{ role: sense }, { role: antisense }]
+      included:
+        strands.strand:
+          - values: { bases: CGCGAATTCGCG }
+          - values: { bases: CGCGAATTCGCG }
+expect:
+  output:
+    updates:
+      duplex:
+        - values:
+            duplex_length: 12
+            mismatches: 0
+            sense_overhang_5: 0
+            sense_overhang_3: 0
+            antisense_overhang_5: 0
+            antisense_overhang_3: 0
+---
+apiVersion: iki/v1
+kind: ActionTest
 name: inclisiran_as_a_duplex
 description: >-
   Inclisiran's strands: 21 base pairs, blunt at the sense strand's 3′ end, with a

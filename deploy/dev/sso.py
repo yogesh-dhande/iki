@@ -5194,22 +5194,24 @@ def register_puc19(
 
 def plasmids(alice: requests.Session, project: dict[str, Any]) -> None:
     """The plasmid plugin, in its environment with Biopython: pUC19 registered from the
-    2,686 bases of L09137.2 and annotated by its trigger from the library of common vector
-    parts, at the coordinates pUC19's published map gives; the same molecule read from
-    another origin on the other strand finding the entries it has already; a plasmid under
-    a material transfer agreement having to name it (ADR 0127); and a cloning plan that
-    puts pUC19's own polylinker back between its EcoRI and HindIII sites making pUC19
+    2,686 bases of L09137.2 and annotated by its calculation from the library of common
+    vector parts, at the coordinates pUC19's published map gives; the same molecule read
+    from another origin on the other strand finding the entries it has already; a plasmid
+    under a material transfer agreement having to name it (ADR 0127); and a cloning plan
+    that puts pUC19's own polylinker back between its EcoRI and HindIII sites making pUC19
     again — the same molecule, so the registry gives back the entry it has (ADR 0138)."""
-    annotating = "iki/plasmid.annotate_new_plasmid"
-    on = api_call(alice, "POST", f"/projects/{project['id']}/triggers/{annotating}/enable", {})
-    if on.status_code != 200 or not on.json().get("enabled"):
-        fail(f"turning {annotating} on answered HTTP {on.status_code}: {on.text[:300]}")
+    annotating = "iki/plasmid.annotate_plasmid"
+    # A calculation (ADR 0310): on in every project until an Admin turns it off.
+    listed = every(alice, f"/projects/{project['id']}/calculations")
+    on = next((c for c in listed if c["name"] == annotating), None)
+    if on is None or not on["enabled"]:
+        fail(f"{annotating} isn't a calculation on in the project: {on}")
     action = "iki/plasmid.register_plasmid"
     run, plasmid = register_puc19(alice, project)
     kinds = {e["type"]: e["kind"] for e in run["effects"]}
     if kinds.get("iki/plasmid.Plasmid") != "created":
         fail(f"{run['hrid']} ({action}) made {run['effects']}, not a plasmid")
-    # Its trigger annotates it: the run is launched by the server, so wait for its values.
+    # Its calculation annotates it: the run is launched by the server, so wait for its values.
     deadline = time.monotonic() + 180
     values: dict[str, Any] = {}
     while time.monotonic() < deadline:
@@ -5218,7 +5220,7 @@ def plasmids(alice: requests.Session, project: dict[str, Any]) -> None:
             break
         time.sleep(2)
     else:
-        fail(f"{plasmid['hrid']} wasn't annotated by its trigger within 180 seconds")
+        fail(f"{plasmid['hrid']} wasn't annotated by its calculation within 180 seconds")
     found = {f["name"]: (f["start"], f["end"], f["strand"]) for f in values["annotated_features"]}
     expected = {
         "ori": (867, 1455, "reverse"),
@@ -5232,14 +5234,14 @@ def plasmids(alice: requests.Session, project: dict[str, Any]) -> None:
         ["pMB1/pUC"],
     ):
         fail(f"{plasmid['hrid']}'s parts say {values}, not ampicillin from a pMB1/pUC origin")
-    # The trigger did it, not something else that writes those fields.
-    listed = every(alice, f"/projects/{project['id']}/triggers")
-    fired = next(t for t in listed if t["name"] == annotating)
-    if not fired["last_fired_at"]:
-        fail(f"{plasmid['hrid']} was annotated, but {annotating} says it never fired")
+    # The calculation did it, as alice registered it, not something else that writes them.
+    me = api_call(alice, "GET", "/me").json()["id"]
+    runs = every(alice, f"/runs?project={project['id']}&action={annotating}")
+    if not any(r["via"] == "calculation" and r["requested_by"]["id"] == me for r in runs):
+        fail(f"{plasmid['hrid']} was annotated, but no run of {annotating} by alice's edit did it")
     ok(
-        f"{action} registered pUC19 as {plasmid['hrid']} and the trigger alice turned on "
-        f"annotated it ({values['annotated_with']}): AmpR 1626..2486, ori 867..1455, "
+        f"{action} registered pUC19 as {plasmid['hrid']} and its calculation annotated it as "
+        f"alice ({values['annotated_with']}): AmpR 1626..2486, ori 867..1455, "
         f"lac promoter 508..591"
     )
     # A rule holds at every save, however it's written: an MTA must be named (ADR 0127).
@@ -6245,19 +6247,8 @@ def antibodies(alice: requests.Session, project: dict[str, Any]) -> None:
             f"iki/antibody.number_chains ran ANARCI in a pod of its own ({run['hrid']}): "
             f"{chain['hrid']} is a {kind} chain, CDR3 {cdr3}, {v_gene} ({identity}%)"
         )
-    # The complex plugin computes each new complex's composition once its Admin turns its
-    # trigger on in the project (ADR 0080), as they would in the web app.
-    enabled = api_call(
-        alice,
-        "POST",
-        f"/projects/{project['id']}/triggers/iki/complex.compute_new_complex_composition/enable",
-        {},
-    )
-    if enabled.status_code != 200:
-        fail(
-            f"turning on iki/complex.compute_new_complex_composition answered HTTP "
-            f"{enabled.status_code}: {enabled.text[:300]}"
-        )
+    # The complex plugin's calculation works out each new complex's composition by itself
+    # (ADR 0310).
     # Its variable domains alone, numbered first: an Fv, with no constant region, so no
     # isotype.
     params = {"name": "Trastuzumab", "format": "fv", "target": "HER2"}

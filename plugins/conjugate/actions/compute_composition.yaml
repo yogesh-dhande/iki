@@ -23,6 +23,17 @@ effects:
           carrier_heavy_copies,
           carrier_light_copies,
         ]
+keeps:
+  conjugate:
+    reads:
+      - attachments
+      - carrier.molecule.components
+      - carrier.molecule.sequence
+      - carrier.molecule.molecular_formula
+      - attachments.part.name
+      - attachments.part.smiles
+      - attachments.part.formal_charge
+      - attachments.part.molecular_formula
 runs_on: { tier: backend, environment: conjugate-tools }
 command: [python, ./scripts/composition.py]
 deterministic: true

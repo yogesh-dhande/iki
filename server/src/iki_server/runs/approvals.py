@@ -53,7 +53,7 @@ APPROVAL_TIERS = frozenset({"container", "vm"})
 #: How long a request waits for a decision.
 EXPIRES_AFTER = timedelta(days=7)
 #: Who asks for a run without a person deciding to start it there and then.
-UNATTENDED = frozenset({Via.MCP, Via.TRIGGER})
+UNATTENDED = frozenset({Via.MCP, Via.TRIGGER, Via.CALCULATION})
 
 #: The project's trigger launching runs, while it is.
 _trigger: ContextVar[ProjectTrigger | None] = ContextVar("iki_approval_trigger", default=None)

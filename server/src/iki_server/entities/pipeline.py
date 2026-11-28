@@ -8,14 +8,16 @@ change, locks what it changes and plans it: a :class:`Plan`, the entity, what it
 why and by whom. Then:
 
 - :func:`evaluate` checks the plan as every save is checked, before anything is written:
-  the results of the checks reading what it changes are cleared (ADR 0080), its computed
+  the results of the rechecks reading what it changes are cleared (ADR 0310), its computed
   values are worked out from what it will hold (ADR 0297), and the core rules and the
   plugins' rules reading what it changes are checked (ADR 0127). One that refuses refuses
   it; one that holds asks for a reason, and the record is held for it.
 - :func:`commit` writes it: its values and each table's history row, its revision (told
   to webhooks and triggers), the files it names, its assignments, the rules it keeps and
-  the holds it's saved under, the notifications its type declares, and the rechecks it
-  fires. A change of no value (archiving, superseding, a move) is a revision all the same.
+  the holds it's saved under, and the notifications its type declares; once it's all
+  written, the calculations reading what it changed are worked out, in its transaction
+  (ADR 0310). A change of no value (archiving, superseding, a move) is a revision all
+  the same.
 
 :func:`commit_alike` writes the same values to many records at once, a few queries for
 them all: what a registry entry's change clears on the records holding it.
@@ -37,7 +39,6 @@ from typing import TYPE_CHECKING, Any
 from django.db.models import F, Model
 from django.db.models.functions import Now
 
-from iki_server.audit import log
 from iki_server.audit.log import agent_data, current_agent, current_oauth_client, current_via
 from iki_server.entities import assignments, breaches, checking, computing, holds, requests, rules
 from iki_server.entities.models import Entity, ProjectLink, Revision, RevisionKind
@@ -59,7 +60,7 @@ if TYPE_CHECKING:
     from iki_server.accounts.models import User
     from iki_server.entities.services import Rows
     from iki_server.org.models import Project
-    from iki_spec.model import Trigger
+    from iki_server.runs.calculations import Calculation
 
 __all__ = [
     "RECHECK_NOTE",
@@ -78,7 +79,7 @@ __all__ = [
     "write_list",
 ]
 
-#: A recheck's note on a record once what its check read changed (ADR 0080).
+#: A recheck's note on a record once what its check read changed (ADR 0310).
 RECHECK_NOTE = "Needs re-verification"
 
 
@@ -124,7 +125,7 @@ class Plan:
     #: The label of the state it sets when that state locks the record (ADR 0128): it isn't
     #: set while a rule would hold it.
     locking: str = ""
-    #: Whether the results of the checks reading what it changes are cleared (ADR 0080).
+    #: Whether the results of the rechecks reading what it changes are cleared (ADR 0310).
     rechecks: bool = True
     #: The fields its revision says it changed, when they aren't what it writes.
     changed_fields: Sequence[str] | None = None
@@ -178,8 +179,8 @@ class Checked:
     #: The rules it breaks that hold it, saved for its hold reason.
     holding: list[checking.Broken] = field(default_factory=list)
     found: list[checking.Broken] = field(default_factory=list)
-    #: The checks whose results it clears, each with the fields its action sets.
-    rechecks: list[tuple[Trigger, tuple[str, ...]]] = field(default_factory=list)
+    #: The rechecks whose results it clears (ADR 0310).
+    rechecks: list[Calculation] = field(default_factory=list)
     #: What its rules read as changed, or None for a new record's, which every rule reads.
     changed: frozenset[str] | None = frozenset()
 
@@ -187,8 +188,6 @@ class Checked:
 @dataclass
 class Committed:
     revision: Revision | None
-    #: A recheck that couldn't start notes why in a revision after the plan's.
-    noted: Revision | None = None
 
 
 # --- Evaluating -------------------------------------------------------------------------------
@@ -210,16 +209,18 @@ def evaluate(plan: Plan, *, core: bool = True, checks: Checks | None = None) -> 
     own, run once its computed values are worked out, before its rules."""
     if plan.new:
         return _evaluate_new(plan, core=core, checks=checks)
-    from iki_server.runs import triggers
+    from iki_server.runs import calculations
 
     type_name = plan.type_name
     rechecks = []
     edited = set(plan.values) | plan.edited
     if plan.rechecks and edited:
-        rechecks = triggers.rechecks(type_name, edited)
-    for spec, outputs in rechecks:
-        for name in outputs:
-            value = RECHECK_NOTE if name == spec.recheck else None
+        rechecks = calculations.rechecks(type_name, edited)
+    # A recheck's result can't outlive what it read (ADR 0310): it's cleared in this save,
+    # and its calculation works it out again once the save is done.
+    for calc in rechecks:
+        for name in calc.writes:
+            value = RECHECK_NOTE if name == calc.keeps.recheck else None
             if plan.stored.get(name) != value or name in plan.values:
                 plan.values[name] = value
     unworked: dict[str, list[str]] = {}
@@ -294,7 +295,16 @@ def commit(plan: Plan, checked: Checked | None) -> Committed:
     """Writes ``plan``, as :func:`evaluate` checked it (``checked``), or None for a plan
     an enclosing change's evaluation checks with its own: a state its edit returns, or a
     registry entry's values, which its records' rules are checked for (ADR 0115). An edit
-    with nothing of its own to write makes no revision, but keeps its rules and holds."""
+    with nothing of its own to write makes no revision, but keeps its rules and holds.
+    The calculations reading what it changes are worked out once it's all written, in its
+    transaction (ADR 0310)."""
+    from iki_server.runs import calculations
+
+    with calculations.holding():
+        return _commit(plan, checked)
+
+
+def _commit(plan: Plan, checked: Checked | None) -> Committed:
     entity = plan.entity
     record = getattr(entity, "registry_id", None) is None
     fields = plan.form.fields()
@@ -328,8 +338,7 @@ def commit(plan: Plan, checked: Checked | None) -> Committed:
             _tell(plan, revision, was)
     if checked is not None and record:
         _keep(plan, checked, revision)
-    noted = _recheck(plan, checked, revision) if checked is not None and revision else None
-    return Committed(revision, noted)
+    return Committed(revision)
 
 
 #: The kinds of an entry's revision whose values reach the records holding it (ADR 0281):
@@ -406,30 +415,6 @@ def _keep(plan: Plan, checked: Checked, revision: Revision | None) -> None:
         )
 
 
-def _recheck(plan: Plan, checked: Checked, revision: Revision) -> Revision | None:
-    """Runs each check whose results it cleared again, as whoever made it (ADR 0080). One
-    that can't start notes why on the record, in a revision after."""
-    from iki_server.entities import services
-    from iki_server.runs import triggers
-
-    noted = None
-    for spec, _ in checked.rechecks:
-        assert plan.user is not None  # noqa: S101 - an edit of a record is someone's
-        problem = triggers.recheck_edit(plan.user, plan.entity, revision, spec)
-        if problem:
-            with log.using(log.Context(via="trigger")):
-                saved = services.update(
-                    plan.user,
-                    plan.entity,
-                    {spec.recheck: f"{RECHECK_NOTE}. {problem}"[:10000]},
-                    _recheck_note=spec.recheck,
-                    expected_revision=(noted or revision).number,
-                    reason=revision.reason,
-                )
-            noted = saved.revision or noted
-    return noted
-
-
 def commit_alike(
     records: Sequence[Entity],
     values: Mapping[str, Any],
@@ -442,10 +427,10 @@ def commit_alike(
     edit, a few queries for them all: each its revision, by ``user`` for ``reason``,
     saying it ``changed`` what it did of them, and each table's history row. A list's
     only cleared. Like a bulk import's (ADR 0056), they tell no webhook and fire no
-    trigger one by one, but a calculation reading through a reference to one is flagged.
-    ``user`` None: by no one, through the system."""
+    trigger one by one, but the calculations reading through a reference to one are
+    worked out again (ADR 0310). ``user`` None: by no one, through the system."""
     from iki_server.entities import services
-    from iki_server.runs import triggers
+    from iki_server.runs import calculations
 
     if not records:
         return []
@@ -487,8 +472,13 @@ def commit_alike(
             ]
         )
     if not _quiet.get():
-        for record, revision in zip(records, revisions, strict=True):
-            triggers.source_changed(record, revision)
+        alike: dict[tuple[str, ...], list[Entity]] = {}
+        for record in records:
+            alike.setdefault(tuple(sorted(changed[record.pk])), []).append(record)
+        for names, group in alike.items():
+            calculations.through_changed(
+                group, frozenset(names), user, why=f"{', '.join(names)} cleared by a recheck"
+            )
     return revisions
 
 
@@ -716,12 +706,12 @@ def _announce(
     *,
     registered: Revision | None = None,
 ) -> None:
-    """Tells the owner project's and the organization's webhooks, and fires its triggers,
-    in the change's transaction."""
+    """Tells the owner project's and the organization's webhooks, fires its triggers, and
+    works out the calculations reading what it changed, in the change's transaction."""
     if _quiet.get():
         return
     from iki_server.entities import services
-    from iki_server.runs import triggers
+    from iki_server.runs import calculations, triggers
     from iki_server.webhooks import events
     from iki_server.webhooks.services import emit
 
@@ -745,9 +735,10 @@ def _announce(
         "agent": agent_data(revision.agent),
     }
     emit(_EVENTS[RevisionKind(revision.kind)], data, project=entity.owner_project)
-    # And the project's triggers that it fires (ADR 0080).
+    # And the project's triggers that it fires (ADR 0080), and the calculations reading
+    # what it changed (ADR 0310).
     triggers.noticed(entity, revision, registered=registered)
-    triggers.source_changed(entity, revision)
+    calculations.changed(entity, revision, user, registered=registered)
 
 
 def _announce_entry(entry_id: Any, revision: Revision, user: User | None) -> None:  # noqa: ANN401 - a UUID
@@ -758,7 +749,7 @@ def _announce_entry(entry_id: Any, revision: Revision, user: User | None) -> Non
     if _quiet.get() or revision.kind == RevisionKind.CREATED:
         return
     from iki_server.entities import entries
-    from iki_server.runs import triggers
+    from iki_server.runs import calculations
 
     entries.announce(entry_id, revision, user)
-    triggers.source_changed(Entity.objects.get(pk=entry_id), revision)
+    calculations.entry_changed(Entity.objects.get(pk=entry_id), revision, user)

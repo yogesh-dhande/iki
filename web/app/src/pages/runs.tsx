@@ -1035,7 +1035,7 @@ function TriggerRow({ run, trigger }: { run: Run; trigger: NonNullable<Run["trig
         {trigger.event === "request.received"
           ? // Nobody here sent it (ADR 0232): its run is a service account's.
             `It runs as ${run.requested_by.name} on ${trigger.enabled_by?.name ?? "an Admin"}’s authority, who turned the trigger on.`
-          : `It runs as ${run.requested_by.name}${trigger.editor ? ", whose edit prompted the recheck." : ", who turned the trigger on."}`}
+          : `It runs as ${run.requested_by.name}, who turned the trigger on.`}
       </dd>
     </>
   );
@@ -1852,6 +1852,25 @@ export function RunPage() {
           </dd>
           <AgentRows agent={run.agent} />
           {run.trigger ? <TriggerRow run={run} trigger={run.trigger} /> : null}
+          {run.via === "calculation" ? (
+            <>
+              <dt>Calculation</dt>
+              <dd>
+                It started by itself, as {run.requested_by.name} changed what it reads, to keep its
+                record’s values current
+                {run.follows ? (
+                  <>
+                    , from what{" "}
+                    <Link to="/runs/$ref/" params={{ ref: run.follows.hrid }}>
+                      {run.follows.hrid}
+                    </Link>{" "}
+                    wrote
+                  </>
+                ) : null}
+                .
+              </dd>
+            </>
+          ) : null}
           {run.approval && run.approval.state !== "pending" ? (
             <>
               <dt>Approval</dt>

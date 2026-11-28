@@ -1,5 +1,6 @@
 """Run the lab's translation workflow: its steps are the Protein plugin's own actions, run as
-Protein declares them, on first-party record types (ADR 0298)."""
+Protein declares them, on first-party record types (ADR 0298). The protein it makes is
+worked out by Protein's calculation too, as the editor, as it's made (ADR 0310)."""
 
 import json
 import os
@@ -16,7 +17,7 @@ from test_workers import worker
 from test_workflows import get, run_tasks, start, steps
 
 from iki_server.runs import catalog
-from iki_server.runs.models import Lineage
+from iki_server.runs.models import ActionRun, Lineage
 from iki_spec.compute import Binding
 
 __all__ = ["database"]
@@ -73,7 +74,9 @@ def exercise() -> None:
     workflow = response.json()
     assert steps(workflow) == {"translate": "running", "properties": "waiting"}
 
-    for action in ("translate", "compute_properties"):
+    # The translation, then the calculation its protein starts as it's made, then the
+    # workflow's own step.
+    for action in ("translate", "compute_properties", "compute_properties"):
         job = pod.lease().json()
         assert job["run"]["action"] == f"{PROTEIN}.{action}"
         assert job["environment"] == environment
@@ -106,4 +109,9 @@ def exercise() -> None:
     assert record["values"]["sequence"] == "MWY"
     origin = editor.get(f"/entities/{entity}/provenance").json()
     assert origin["sequence"]["run"]["id"] == translation
-    assert origin["molecular_weight"]["run"]["id"] == properties
+    # Worked out first by the calculation, from what the translation wrote: the step
+    # worked out the same, which changed nothing.
+    calculated = ActionRun.objects.get(via="calculation", action=f"{PROTEIN}.compute_properties")
+    assert str(calculated.follows_id) == translation
+    assert calculated.requested_by_id == world.users["editor"].pk
+    assert origin["molecular_weight"]["run"]["id"] == str(calculated.pk)

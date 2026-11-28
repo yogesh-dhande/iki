@@ -26,6 +26,20 @@ effects:
           a280_concentration,
           concentration,
         ]
+keeps:
+  lot:
+    reads:
+      - drug_loads
+      - dar_method
+      - distribution_method
+      - a280
+      - path_length
+      - dilution_factor
+      - extinction_coefficient
+      - concentration_method
+      - conjugate.carrier_light_copies
+      - conjugate.carrier_heavy_copies
+      - concentration_method.calculation
 runs_on: { tier: backend, environment: lot-tools }
 command: [python, ./scripts/lots.py, conjugate]
 deterministic: true

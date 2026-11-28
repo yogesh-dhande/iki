@@ -595,34 +595,21 @@ def entry_made(saved: entities.Saved) -> dict[str, Any]:
 
 
 def _current_calculation_inputs(check: Check) -> set[UUID]:
-    """Lock calculation inputs and their evidence through commit. This also protects
-    results from older worker versions that did not request a revision check."""
-    from iki_server.runs import triggers
+    """For a calculation's run (ADR 0310), the records it worked out, once what it read of
+    them, their entries and what their references name is locked through commit and found
+    current; it's refused if any of that changed after it read it, as a newer change works
+    them out again. A change to what it doesn't read leaves its results good."""
+    from iki_server.runs import calculations
 
-    names = {
-        t.input
-        for t in triggers.triggers().values()
-        if (t.recheck or t.watch_included)
-        and t.plugin == check.action.plugin
-        and t.action == check.action.name
-    }
-    if not names:
+    keeps = check.action.keeps
+    if keeps is None or keeps.input not in check.action.inputs:
         return set()
-    pins = {}
-    direct = set()
-    for source in check.run.inputs.filter(name__in=names).select_related("entity"):
-        direct.add(source.entity_id)
-        pins[source.entity_id] = source.revision
-        if source.entity.entry_id and source.entry_revision is not None:
-            pins[source.entity.entry_id] = source.entry_revision
-    for evidence in check.run.inclusions.filter(input__in=names).select_related("entity"):
-        pins[evidence.entity_id] = evidence.revision
-        if evidence.entity.entry_id and evidence.entry_revision is not None:
-            pins[evidence.entity.entry_id] = evidence.entry_revision
-    for entity in Entity.objects.select_for_update(no_key=True).filter(pk__in=pins).order_by("pk"):
-        if entity.revision != pins[entity.pk]:
-            raise Rejected("conflict", f"{entity.hrid} changed after this calculation read it.")
-    return direct
+    # As the run's action was launched, which is what it read by.
+    calc = calculations.Calculation(check.action)
+    changed = calculations.read_since(check.run, calc)
+    if changed is not None:
+        raise Rejected("conflict", changed)
+    return set(check.run.inputs.filter(name=calc.input).values_list("entity_id", flat=True))
 
 
 def _write_updates(check: Check, updates: list[_Update]) -> list[RunEffect]:

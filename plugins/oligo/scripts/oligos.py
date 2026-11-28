@@ -628,21 +628,28 @@ def duplex(run: Mapping[str, Any]) -> dict[str, Any]:
 
 def analyse(run: Mapping[str, Any]) -> dict[str, Any]:
     (entity,) = run["inputs"]["duplex"]
-    strands = {s["id"]: s for s in run["inputs"].get("strands", [])}
-    roles = {row["role"]: row["strand"] for row in entity["values"]["strands"]}
-    missing = [r for r in ("sense", "antisense") if roles.get(r) not in strands]
+    # Its strands as the duplex includes them, one for each of its rows, in order (ADR
+    # 0161): a self-complementary duplex's one strand is in both, once for each role.
+    rows = [row for row in entity["values"].get("strands") or [] if row.get("strand")]
+    given = (entity.get("included") or {}).get("strands.strand") or []
+    strands = (
+        {row["role"]: strand for row, strand in zip(rows, given, strict=True)}
+        if len(given) == len(rows)
+        else {}
+    )
+    missing = [r for r in ("sense", "antisense") if r not in strands]
     if missing:
         return {
             "messages": [
                 message(
                     "error",
-                    f"{entity['hrid']}'s {' and '.join(missing)} strand isn't in its project, so "
-                    "it can't be read.",
+                    f"{entity['hrid']}'s {' and '.join(missing)} strand wasn't given to the run, "
+                    "so it can't be read.",
                     entity["id"],
                 )
             ]
         }
-    values = duplex_values(strands[roles["sense"]], strands[roles["antisense"]])
+    values = duplex_values(strands["sense"], strands["antisense"])
     return {"updates": {"duplex": [{"entity": entity["id"], "values": values}]}}
 
 

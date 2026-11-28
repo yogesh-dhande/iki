@@ -16,6 +16,8 @@ effects:
       fields: [structure, attachments, molecular_formula, molecular_weight]
 software:
   - { name: RDKit, version: "2026.09.2", url: https://www.rdkit.org }
+keeps:
+  monomer: { reads: [polymer_type, smiles, role] }
 runs_on: { tier: backend, environment: oligo-tools }
 command: [python, ./scripts/oligos.py, monomers]
 deterministic: true

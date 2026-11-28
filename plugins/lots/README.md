@@ -181,9 +181,11 @@ own reference revision, file and decision.
 ## Actions
 
 Each kind with something to work out has an action, run on the backend tier
-in `lot-tools` (Python alone), and two triggers: when a lot is recorded, and
-when what it's worked out from changes. A project's Admins turn triggers on.
-What can't be worked out (a measurement left out, a molecule's mass not yet
+in `lot-tools` (Python alone), that keeps its lots (ADR 0310): Iki works it
+out as a lot is recorded, and again when anything it reads changes, the lot's
+own measurements or what it reads of its molecule or its concentration
+method. It's on in every project; a project's Admin can turn it off, with a
+reason. What can't be worked out (a measurement left out, a molecule's mass not yet
 computed, a path length or extinction coefficient of 0, which the types'
 rules refuse) is left empty, and the run says why. A computed value whose
 inputs are gone is emptied.
@@ -219,7 +221,7 @@ and Mw at every save (ADR 0297).
   difference is outside it until QA reviews it; a held lot can't be released. It
   reads the measured mass and the oligonucleotide's at every save, not the
   difference the action writes, so an edit out of its tolerance is held as
-  it's saved, triggers on or off; `mass_is_checked` holds a measured mass
+  it's saved, before its calculation runs; `mass_is_checked` holds a measured mass
   the oligonucleotide has no mass to compare with. The masses are compared in
   whole nanodaltons, exactly as their decimals differ, by the rule and the
   run's log alike: 5555.03254 against 5554.98250 is 0.05004 Da, outside a

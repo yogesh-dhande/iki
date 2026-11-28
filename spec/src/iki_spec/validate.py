@@ -28,6 +28,7 @@ from iki_spec import (
     action_helper,
     actions,
     apis,
+    calculations,
     components,
     conditions,
     effective,
@@ -1399,6 +1400,7 @@ class _Semantics:
             self.plugin, types=types, extensions=extensions
         )
         actions.check(self)
+        calculations.check(self)
         apis.check(self)
         writer_manifest.check(self)
         workflows.check(self)

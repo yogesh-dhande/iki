@@ -517,7 +517,7 @@ apiVersion: iki/v1
 kind: ActionTest
 name: one_of_several_it_cant_compute
 description: >-
-  Run together, as the trigger batches them, a complex that can't be computed
+  Run together, as Iki batches them, a complex that can't be computed
   fails its own run, with an error saying why, and the others are computed:
   human insulin (UniProt P01308's A chain, 21 residues, and B chain, 30), its
   three disulfides A6-A11, A7-B7 and A20-B19 making C257H383N65O77S6, 5,807.57

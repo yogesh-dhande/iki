@@ -290,7 +290,10 @@ def create(
             hold_reason=hold_reason,
             defer_result_check=True,
         )
-    with transaction.atomic(), _unique_values():
+    from iki_server.runs import calculations
+
+    # Its calculations run once it's in its project, and its entry's registered.
+    with transaction.atomic(), _unique_values(), calculations.holding():
         if errors := requests.check_result(project, type_name, given, lock=True):
             raise Invalid(errors)
         if refused := starter_flows.refused_create(project, [type_name]):
@@ -657,45 +660,61 @@ def recheck_holders(
     reason: str,
 ) -> dict[Any, frozenset[str]]:
     """Records of one type, holding a registry entry whose values ``changed`` (ADR 0115),
-    locked: the results of their checks reading what changed are cleared, as an edit of it
-    clears them (ADR 0080), each record's in a revision by ``user`` for ``reason``, in a
-    few queries for them all. Their checks aren't run here, as a recheck runs as whoever
-    edited the record, and no one did in its project: its note says it needs
-    re-verification. A record that can't change now (its state locks it, it's archived,
-    or its plugin is detached) keeps them, flagged to be worked out again. Each project
-    was told of the entry's change (:func:`entries.announce`), so the revisions tell no
-    webhook and fire no trigger of their own. ``values``, each record's current values,
-    are updated with what it clears. Returns what each record cleared."""
-    from iki_server.runs import triggers
+    locked: the results of their rechecks reading what changed are cleared, as an edit of it
+    clears them (ADR 0310), each record's in a revision by ``user`` for ``reason``, in a
+    few queries for them all, and each is flagged as needing its check again. They're run
+    as the entry's change says (:func:`calculations.entry_changed`): where whoever made it
+    may run them; elsewhere the note says it needs re-verification. A record that can't
+    change now (its state locks it, it's archived, or its plugin is detached) keeps its
+    result, flagged. Each project was told of the entry's change
+    (:func:`entries.announce`), so the revisions tell no webhook and fire no trigger of
+    their own. ``values``, each record's current values, are updated with what it clears.
+    Returns what each record cleared."""
+    from iki_server.runs import calculations
     from iki_server.runs.models import Recalculation
 
     if not records:
         return {}
     type_name = records[0].type
-    found = triggers.rechecks(type_name, set(changed))
+    found = calculations.rechecks(type_name, set(changed))
     if not found:
         return {}
     form = shape(type_name)
     fields = form.fields()
     clearing: dict[str, Any] = {}
-    for spec, outputs in found:
-        for name in outputs:
+    for calc in found:
+        for name in calc.writes:
             if name in fields and not form.part_of(name).entry:
                 empty: list[Any] | None = [] if stored_in_list_table(fields[name]) else None
-                clearing[name] = pipeline.RECHECK_NOTE if name == spec.recheck else empty
+                clearing[name] = pipeline.RECHECK_NOTE if name == calc.keeps.recheck else empty
     detached = frozen(form) is not None
-    flagged: list[Recalculation] = []
     groups: dict[frozenset[str], list[Entity]] = defaultdict(list)
+    kept: dict[str, list[Any]] = defaultdict(list)
     for record in records:
         now = values[record.pk]
         names = frozenset(n for n, v in clearing.items() if now.get(n) != v)
-        if not names:
-            continue
-        if detached or record.locked or record.archived_at is not None:
-            flagged += [Recalculation(entity_id=record.pk, action=spec.action) for spec, _ in found]
-            continue
-        groups[names].append(record)
-    Recalculation.objects.bulk_create(flagged, ignore_conflicts=True)
+        why = (
+            "Its plugin is detached, so it keeps its result until someone checks it again."
+            if detached
+            else "Its state locks it, so it keeps its result until someone checks it again."
+            if record.locked
+            else "It's archived, so it keeps its result until it's restored and checked again."
+            if record.archived_at is not None
+            else ""
+        )
+        if why:
+            kept[why].append(record.pk)
+        elif names:
+            groups[names].append(record)
+    Recalculation.objects.bulk_create(
+        [Recalculation(entity_id=r.pk, action=c.name) for r in records for c in found],
+        ignore_conflicts=True,
+    )
+    for why, ids in kept.items():
+        # No run is working out what it read now: whichever was, read what it was.
+        Recalculation.objects.filter(entity_id__in=ids, action__in=[c.name for c in found]).update(
+            run=None, why=why
+        )
     cleared: dict[Any, frozenset[str]] = {}
     for names, group in groups.items():
         new = {n: clearing[n] for n in names}
@@ -1000,7 +1019,6 @@ def update(
     taking: bool = False,
     allow_correction: bool = False,
     _recording_draw: bool = False,
-    _recheck_note: str = "",
     _repointing: frozenset[str] = frozenset(),
     _entry_moved: frozenset[str] = frozenset(),
 ) -> Saved:
@@ -1025,7 +1043,10 @@ def update(
     (ADR 0115). The checks reading them have their results cleared and run again, as an
     edit of them would.
     """
-    with transaction.atomic(), _unique_values():
+    from iki_server.runs import calculations
+
+    # Its entry's change is worked out once its own revision is saved, with what it cleared.
+    with transaction.atomic(), _unique_values(), calculations.holding():
         if entity.entry_id is not None:
             # What it gives its entry may clear its other records' check results: they're
             # locked with it, in order, before the entry (see breaches.lock_holders).
@@ -1117,12 +1138,7 @@ def update(
             if f.cel is not None:
                 errors[name] = [computing.REFUSED]
                 continue
-            if (
-                f.computed
-                and not by_run
-                and name not in (ledger_field, _recheck_note)
-                and name not in _repointing
-            ):
+            if f.computed and not by_run and name != ledger_field and name not in _repointing:
                 errors[name] = ["is computed: only actions set it."]
                 continue
             if f.type == "state":
@@ -1235,9 +1251,6 @@ def update(
         saved = Saved(_specific(locked), done.revision, entry_revision=entry_revision)
         if checked.holding:
             saved.held = [b.rule.key for b in checked.holding]
-    if done.noted is not None and not by_run:
-        # A recheck that couldn't start noted why: the change ends there.
-        return Saved(_specific(locked), done.noted)
     return saved
 
 

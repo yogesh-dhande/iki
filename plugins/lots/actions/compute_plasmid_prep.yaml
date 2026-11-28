@@ -13,6 +13,14 @@ inputs:
   lot: { type: PlasmidPrep, schema_version: ">=3", include: [concentration_method] }
 effects:
   updates: { lot: { fields: [a260_concentration, concentration] } }
+keeps:
+  lot:
+    reads:
+      - a260
+      - path_length
+      - dilution_factor
+      - concentration_method
+      - concentration_method.calculation
 runs_on: { tier: backend, environment: lot-tools }
 command: [python, ./scripts/lots.py, plasmid]
 deterministic: true

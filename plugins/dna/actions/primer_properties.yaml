@@ -22,6 +22,8 @@ effects:
 software:
   - { name: Iki oligo measurement module, version: "0.12.0", url: https://ikisci.org/plugins/dna }
   - { name: Iki oligo checks module, version: "0.12.0", url: https://ikisci.org/plugins/dna }
+keeps:
+  primer: { reads: [bases] }
 runs_on: { tier: backend, environment: sequence-tools }
 command: [python, ./scripts/sequences.py, primers]
 deterministic: true

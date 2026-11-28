@@ -30,8 +30,8 @@ from iki_server.entities.models import (
 from iki_server.entities.values import shape
 from iki_server.notifications.models import Notification
 from iki_server.org.models import Project
-from iki_server.runs.models import TriggerFiring
-from iki_spec.model import Rule, Trigger
+from iki_server.runs.models import ActionRun, Recalculation
+from iki_spec.model import Keeps, Rule
 
 pytestmark = pytest.mark.django_db
 
@@ -990,38 +990,26 @@ def test_a_move_that_breaks_a_rule_that_holds_holds_the_record_for_its_reason(
     assert seen.revision == wrong["revision"] + 1 == moved.json()["revision"]
 
 
-#: A check of a protein's weight that reads its hazard (ADR 0080): an edit of its hazard
-#: clears the weight it worked out, notes that it needs re-verification, and runs it again.
-WEIGH_BY_HAZARD = Trigger(
-    plugin="acme/protein",
-    name="weigh_by_hazard",
-    label="Weigh a protein again when its hazard changes",
-    on="entity.updated",
-    type=PROTEIN,
-    fields=("hazard",),
-    action="acme/protein.compute_properties",
-    input="protein",
-    recheck="summary",
-)
+#: A check of a protein's weight that reads its hazard (ADR 0310): an edit of its hazard
+#: clears the weight it worked out, notes that it needs re-verification, and works it out
+#: again.
+WEIGH_BY_HAZARD = Keeps(input="protein", reads=("sequence", "hazard"), recheck="summary")
+COMPUTE = "acme/protein.compute_properties"
+COMPUTE_LABEL = "Compute properties"
 
 
 def _with_recheck(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Proteins are checked by :data:`WEIGH_BY_HAZARD` too, as if their plugin declared it,
-    its action noting its result in their summary."""
-    from iki_server.runs import catalog, triggers
+    """Proteins are kept by :data:`WEIGH_BY_HAZARD`, as if their plugin declared it, its
+    action noting its result in their summary."""
+    from iki_server.runs import catalog
 
-    installed, actions = triggers.triggers, catalog.actions
-    monkeypatch.setattr(
-        triggers,
-        "triggers",
-        lambda: {**installed(), WEIGH_BY_HAZARD.qualified_name: WEIGH_BY_HAZARD},
-    )
+    actions = catalog.actions
 
     def noted() -> dict[str, Any]:
         found = dict(actions())
-        weigh = found["acme/protein.compute_properties"]
+        weigh = found[COMPUTE]
         updates = tuple(replace(u, fields=(*u.fields, "summary")) for u in weigh.updates)
-        return {**found, weigh.qualified_name: replace(weigh, updates=updates)}
+        return {**found, COMPUTE: replace(weigh, updates=updates, keeps=WEIGH_BY_HAZARD)}
 
     monkeypatch.setattr(catalog, "actions", noted)
 
@@ -1038,10 +1026,14 @@ def _weighed(world: World, record: dict[str, Any]) -> None:
     )
 
 
-def _rechecked(record: dict[str, Any]) -> list[TriggerFiring]:
+def _rechecked(record: dict[str, Any], revision: int) -> list[ActionRun]:
+    """The check's runs working ``record`` out from its ``revision``."""
     return list(
-        TriggerFiring.objects.filter(
-            trigger__trigger=WEIGH_BY_HAZARD.qualified_name, entity_id=record["id"]
+        ActionRun.objects.filter(
+            action=COMPUTE,
+            via="calculation",
+            inputs__entity_id=record["id"],
+            inputs__revision=revision,
         )
     )
 
@@ -1053,7 +1045,7 @@ def _last(record: dict[str, Any]) -> Revision:
 def test_a_move_clears_what_a_check_read_of_the_entry(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """As an edit of what a check reads clears its result (ADR 0080), so does a move to an
+    """As an edit of what a check reads clears its result (ADR 0310), so does a move to an
     entry that gives it another value: it's run again, never kept from the old one."""
     _with_recheck(monkeypatch)
     wrong, _ = _superseded(world, {"hazard": "bsl3"})
@@ -1062,9 +1054,9 @@ def test_a_move_clears_what_a_check_read_of_the_entry(
     assert moved.status_code == 200, moved.content
     values = moved.json()["values"]
     assert (values["molecular_weight"], values["summary"]) == (None, "Needs re-verification")
-    [firing] = _rechecked(wrong)
     revision = _last(wrong)
-    assert (firing.revision, firing.editor) == (revision.number, world.users["editor"])
+    [run] = _rechecked(wrong, revision.number)
+    assert run.requested_by == world.users["editor"]
     assert revision.changed_fields == ["molecular_weight", "summary"]
     assert revision.reason == "Superseded"
 
@@ -1082,9 +1074,10 @@ def test_a_holders_new_fact_clears_what_their_check_read_of_it(
     values = filled.json()["values"]
     assert (values["hazard"], values["molecular_weight"]) == ("bsl2", None)
     assert values["summary"] == "Needs re-verification"
-    [firing] = _rechecked(mine)
     revision = _last(mine)
-    assert (firing.revision, firing.editor) == (revision.number, world.users["editor"])
+    # In the edit's own revision: the edit and what it cleared are one change.
+    [run] = _rechecked(mine, revision.number)
+    assert run.requested_by == world.users["editor"]
     assert (revision.changed_fields, revision.reason) == (
         ["molecular_weight", "summary"],
         "Biosafety review",
@@ -1096,8 +1089,8 @@ def test_a_registrars_change_clears_what_each_holders_check_read_of_it(
 ) -> None:
     """A registrar's change of a fact is every holder's (ADR 0115): on each record of the
     entry, the result of a check reading it is cleared, by the registrar for their reason.
-    It isn't run there, as a recheck runs as whoever edited the record and no one did in
-    its project: the record says it needs re-verification."""
+    It's run as the registrar where they may run it, and they're no one's member: each
+    record says it needs re-verification, flagged for someone there to run it."""
     from test_registries import registrar
 
     _with_recheck(monkeypatch)
@@ -1120,7 +1113,12 @@ def test_a_registrars_change_clears_what_each_holders_check_read_of_it(
             world.users["auditor"],
             "Biosafety committee, 2026-11-17",
         )
-        assert _rechecked(record) == []
+        assert _rechecked(record, revision.number) == []
+        [flag] = Recalculation.objects.filter(entity_id=record["id"], action=COMPUTE)
+        assert flag.run is None
+        assert flag.why.endswith(
+            f"can't run {COMPUTE_LABEL} in its project, so it waits for someone who can."
+        )
 
 
 def test_a_registrars_change_clears_every_holders_check_in_the_same_queries(
@@ -1236,10 +1234,18 @@ def test_a_holders_new_fact_clears_what_another_projects_check_read_of_it(
         None,
     )
     assert revision.reason == f"Its registry entry {theirs['hrid']} was given Hazard."
-    assert _rechecked(theirs) == []
+    # Whoever gave it isn't told there, so it isn't run there as them.
+    assert _rechecked(theirs, revision.number) == []
     kept = outsider.get(f"/entities/{archived['id']}").json()
     assert kept["values"]["molecular_weight"] == 30123.4
-    assert kept["needs_recalculation"] == ["acme/protein.compute_properties"]
+    assert kept["needs_recalculation"] == [
+        {
+            "calculation": COMPUTE,
+            "label": COMPUTE_LABEL,
+            "run": None,
+            "why": "It's archived, so it keeps its result until it's restored and checked again.",
+        }
+    ]
 
 
 # --- Records saved before a rule ----------------------------------------------------------------

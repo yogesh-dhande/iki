@@ -25,7 +25,6 @@ hrid: { prefix: ASY }
 fields:
   score: { type: float, computed: true }
   plate: { type: string }
-  checked: { type: string, computed: true }
 ---
 apiVersion: iki/v1
 kind: EntityType
@@ -241,21 +240,3 @@ def test_a_dependencys_action_is_wired_as_strictly_as_its_own(tmp_path: Path) ->
     assert "component-action-takes-no-entity" in codes(
         make(tmp_path, **{"components/screen-plot.yaml": component})
     )
-
-
-def test_a_recheck_runs_only_its_own_plugins_calculation(tmp_path: Path) -> None:
-    # A recheck is on in every project without an Admin turning it on: only the
-    # calculation's own plugin may declare one.
-    recheck = """\
-apiVersion: iki/v1
-kind: Trigger
-name: recheck_screens
-on: entity.updated
-type: Screen
-fields: [plate]
-action: acme/lab.measure
-params: { mode: fast }
-recheck: checked
-"""
-    message = only(make(tmp_path, **{"triggers/recheck.yaml": recheck}), "trigger-recheck")
-    assert "`acme/lab.measure` is the acme/lab plugin's" in message

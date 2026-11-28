@@ -133,6 +133,8 @@ ACTIONS: dict[str, str] = {
     "run.approval_requested": "Asked, through an app or a trigger, for runs that need approval",
     "trigger.enabled": "Turned on a trigger",
     "trigger.disabled": "Turned off a trigger",
+    "calculation.disabled": "Turned off a calculation",
+    "calculation.enabled": "Turned a calculation on again",
     "run.approved": "Approved runs an app or a trigger asked for",
     "run.declined": "Declined runs an app or a trigger asked for",
     "run.approval_expired": "Runs an app or a trigger asked for weren't approved in time",
@@ -302,6 +304,15 @@ def using(context: Context) -> Iterator[None]:
         yield
     finally:
         _context.reset(token)
+
+
+@contextlib.contextmanager
+def via(how: str) -> Iterator[None]:
+    """The changes made inside are made ``how``, by the same person, client and agent as
+    the rest of the request's."""
+    context = _context.get(_SYSTEM)
+    with using(dataclasses.replace(context, via=how)):
+        yield
 
 
 def current_via() -> str:

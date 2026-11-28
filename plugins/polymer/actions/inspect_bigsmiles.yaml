@@ -14,6 +14,8 @@ effects:
     polymer:
       fields:
         [notation_status, notation_note, stochastic_objects, repeat_units, implicit_end_groups]
+keeps:
+  polymer: { reads: [bigsmiles] }
 runs_on: { tier: backend, environment: polymer-tools }
 command: [python, ./scripts/bigsmiles.py]
 deterministic: true

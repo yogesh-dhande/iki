@@ -281,12 +281,12 @@ def check_holders(
 
 
 def rechecked(type_name: str, changed: Collection[str]) -> bool:
-    """Whether a check (ADR 0080) of a type whose records an entry of ``type_name`` could
+    """Whether a recheck (ADR 0310) of a type whose records an entry of ``type_name`` could
     have reads one of ``changed``, so a change to them clears its results on the entry's
     records (:func:`check_holders`): asks no query."""
-    from iki_server.runs import triggers
+    from iki_server.runs import calculations
 
-    return any(triggers.rechecks(t.qualified_name, set(changed)) for t in _holding(type_name))
+    return any(calculations.rechecks(t.qualified_name, set(changed)) for t in _holding(type_name))
 
 
 def lock_holders(entry_ids: Collection[Any]) -> None:

@@ -13,6 +13,15 @@ effects:
   updates: { batch: { fields: [formula_weight] } }
 software:
   - { name: RDKit, version: "2026.09.2", url: https://www.rdkit.org }
+keeps:
+  batch:
+    reads:
+      - structure_as_drawn
+      - salt
+      - salt_equivalents
+      - solvate
+      - solvate_equivalents
+      - compound.smiles
 runs_on: { tier: backend, environment: chemistry-tools }
 command: [python, ./scripts/descriptors.py, batches]
 deterministic: true
