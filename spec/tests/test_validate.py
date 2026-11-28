@@ -13,6 +13,7 @@ from iki_spec import naming, schemas
 from iki_spec.model import (
     FORMATS,
     SIGNATURE_MEANINGS,
+    EventSelector,
     Field,
     matches_format,
     parse_size,
@@ -2721,7 +2722,9 @@ notifications:
   released:
     label: An assay is released
     description: QA and its analyst hear when QA releases an assay.
-    when: { field: status, to: released }
+    on: changed
+    field: status
+    to: released
     notify: { roles: [qa], fields: [analyst, helpers], creator: true }
     message:
       title: "{{ hrid }} is released"
@@ -2729,7 +2732,9 @@ notifications:
     required: true
   out_of_testing:
     label: Out of testing
-    when: { field: status, from: [testing] }
+    on: changed
+    field: status
+    from: [testing]
     where:
       all:
         - { field: sent_at, op: gte, value: "{{ now }}" }
@@ -2739,15 +2744,19 @@ notifications:
     email: false
   failed:
     label: A result failed
-    when: { field: result, to: [fail] }
+    on: changed
+    field: result
+    to: [fail]
     notify: { fields: [received_by] }
   parent_moved:
     label: Its parent moved
-    when: { field: parent.custody, to: quarantined }
+    on: changed
+    field: parent.custody
+    to: quarantined
     notify: { fields: [received_by] }
   made:
     label: An assay is made
-    when: { created: true }
+    on: created
     notify: { roles: [analyst] }
 """
 
@@ -2762,10 +2771,9 @@ def test_a_type_declares_its_notifications(tmp_path: Path) -> None:
     assert result.plugin is not None
     assay = result.plugin.types["acme/lab.Assay"]
     released = assay.notifications["released"]
-    assert (released.label, released.field, released.to_values) == (
+    assert (released.label, released.when) == (
         "An assay is released",
-        "status",
-        ("released",),
+        EventSelector(on=("changed",), fields=("status",), to_values=("released",)),
     )
     assert released.notify_roles == ("acme/lab.qa",)
     assert released.notify_fields == ("analyst", "helpers")
@@ -2777,11 +2785,15 @@ def test_a_type_declares_its_notifications(tmp_path: Path) -> None:
     assert (released.email, released.required) == (True, True)
     assert released.title == "{{ hrid }} is released"
     leaving = assay.notifications["out_of_testing"]
-    assert (leaving.from_values, leaving.to_values, leaving.email) == (("testing",), (), False)
-    assert leaving.where is not None
+    assert (leaving.when.from_values, leaving.when.to_values, leaving.email) == (
+        ("testing",),
+        (),
+        False,
+    )
+    assert leaving.when.where is not None
     moved = assay.notifications["parent_moved"]
-    assert (moved.ref, moved.target) == ("parent", "custody")
-    assert assay.notifications["made"].created
+    assert moved.when.referenced == (("parent", "custody"),)
+    assert assay.notifications["made"].when.on == ("created",)
     # The label defaults to the name, in words.
     assert plugin_from_dict(plugin_to_dict(result.plugin)) == result.plugin
 
@@ -2966,23 +2978,24 @@ def test_work_items_require_one_request_and_cannot_be_results(
 @pytest.mark.parametrize(
     ("old", "new", "code", "message"),
     [
-        ("field: status, to: released", "field: stats", "unknown-field", "`stats`"),
-        ("to: released }", "to: relased }", "unknown-state", "`relased`"),
+        ("field: status\n    to: released", "field: stats", "unknown-field", "`stats`"),
+        ("to: released\n", "to: relased\n", "unknown-state", "`relased`"),
         ("from: [testing]", "from: [tested]", "unknown-state", "`tested`"),
-        ("to: [fail]", "to: [failed]", "notification-values", "`failed`"),
-        ("result, to: [fail]", "lot, to: [fail]", "notification-values", "only a state field"),
+        ("to: [fail]", "to: [failed]", "event-values", "`failed`"),
+        ("field: result\n", "field: lot\n", "event-values", "only a state field"),
+        ("field: result\n", "field: [result, lot]\n", "event-field", "this names 2"),
         ("roles: [qa], fields", "roles: [chemist], fields", "unknown-role", "`chemist`"),
         ("fields: [analyst, helpers]", "fields: [analyst, lot]", "notification-recipients", "lot"),
         ("fields: [received_by]", "fields: [reciever]", "unknown-field", "`reciever`"),
         ("parent.custody", "parent.custard", "unknown-field", "`custard`"),
-        ("parent.custody", "lot.custody", "notification-field", "a reference to one record"),
+        ("parent.custody", "lot.custody", "event-field", "a reference to one record"),
         ("{{ hrid }} is released", "{{ hird }} is released", "notification-message", "`hird`"),
         ("by {{ analyst }}", "by {{ notes }}", "notification-message", "a json field"),
         ("{{ result }}", "{{ result, }}", "notification-message", "where `or` belongs"),
         (
             'value: "{{ now }}" }',
             'value: "{{ me }}" }',
-            "notification-where",
+            "event-where",
             "`{{ now }}`",
         ),
         (
@@ -2994,13 +3007,13 @@ def test_work_items_require_one_request_and_cannot_be_results(
         (
             "{ field: result, op: in, value: [fail] }",
             "{ field: result, op: in, value: [failed] }",
-            "notification-where",
+            "event-where",
             "no value `failed`",
         ),
         (
             "{ field: received_by, op: is_set, value: true }",
             "{ field: received_by, op: eq, value: x }",
-            "notification-where",
+            "event-where",
             "only with `is_set`",
         ),
         (
@@ -3009,8 +3022,8 @@ def test_work_items_require_one_request_and_cannot_be_results(
             "unknown-operator",
             "`lot` takes",
         ),
-        ("when: { created: true }", "when: { created: true, field: lot }", "notification-when", ""),
-        ("when: { created: true }", "when: {}", "notification-when", "Say when"),
+        ("on: created\n", "on: created\n    field: lot\n", "event-field", "`on: created`"),
+        ("on: created\n", "on: [created, changed]\n    from: x\n", "event-field", "one field"),
     ],
 )
 def test_notifications_are_checked(
@@ -3029,7 +3042,11 @@ def test_notifications_are_checked(
         ("    label: An assay is made\n", ""),
         ("email: false", "email: no"),
         ("  made:", "  Made:"),
-        ("when: { created: true }", "when: { created: false }"),
+        ("on: created\n", "on: [created, created]\n"),
+        ("on: created\n", "on: registered\n"),
+        ("    on: created\n", ""),
+        ("on: created\n", "on: received\n    field: lot\n"),
+        ("on: created\n", "on: created\n    when: { created: true }\n"),
         ("{{ hrid }} is released", ""),
         ("notify: { roles: [analyst] }", "notify: { everyone: true }"),
     ],
@@ -3044,7 +3061,9 @@ def test_a_notification_repeating_its_ready_for_you_is_warned_of(tmp_path: Path)
 notifications:
   testing:
     label: Testing
-    when: { field: status, to: testing }
+    on: changed
+    field: status
+    to: testing
     notify: { fields: [analyst] }
 """
     result = make(tmp_path, declared(body), ROLES)
@@ -3064,7 +3083,7 @@ hrid: { prefix: RPT }
 notifications:
   made:
     label: Made again
-    when: { created: true }
+    on: created
     notify: { creator: true }
 """
     result = make(tmp_path, {"types/assay.yaml": declared(), "types/repeat.yaml": child}, ROLES)
@@ -3076,7 +3095,8 @@ def test_registry_fields_cant_send_one(tmp_path: Path) -> None:
 notifications:
   renamed:
     label: Renamed
-    when: { field: code }
+    on: changed
+    field: code
     notify: { creator: true }
 """
     text = declared(body).replace(
@@ -3084,7 +3104,7 @@ notifications:
         "identity: [code]\nfields:\n  code: { type: string, immutable: true, required: true }\n",
         1,
     )
-    assert "registry" in only(make(tmp_path, text, ROLES), "notification-in-registry")
+    assert "registry" in only(make(tmp_path, text, ROLES), "event-in-registry")
 
 
 @pytest.mark.parametrize(
@@ -3209,12 +3229,12 @@ REQUEST_NOTIFICATIONS = """\
 notifications:
   received:
     label: A request arrives
-    when: { sent: true }
+    on: received
     notify: { roles: [qa] }
     message: { title: "{{ hrid }} arrived: {{ title }}" }
   answered:
     label: Its results are released
-    when: { released: true }
+    on: released
     notify: { creator: true, watchers: true }
 """
 
@@ -3226,9 +3246,9 @@ def test_a_request_tells_its_service_and_who_asked(tmp_path: Path) -> None:
     assert result.problems == []
     assert result.plugin is not None
     found = result.plugin.types["acme/lab.AssayRequest"].notifications
-    assert (found["received"].sent, found["received"].released) == (True, False)
+    assert found["received"].when.on == ("received",)
     assert found["received"].notify_roles == ("acme/lab.qa",)
-    assert (found["answered"].sent, found["answered"].released) == (False, True)
+    assert found["answered"].when.on == ("released",)
 
 
 @pytest.mark.parametrize(
@@ -3247,16 +3267,10 @@ def test_a_request_tells_its_service_and_who_asked(tmp_path: Path) -> None:
             "name them in `roles`, not `watchers`.",
         ),
         (
-            "when: { sent: true }",
-            "when: { sent: true, field: title }",
-            "notification-when",
-            "not `sent` and `field`",
-        ),
-        (
-            "when: { released: true }",
-            "when: { released: true, created: true }",
-            "notification-when",
-            "not `created` and `released`",
+            "on: received",
+            "on: received\n    where: { field: priority, op: eq, value: rush }",
+            "event-where",
+            "no value `rush`",
         ),
     ],
 )
@@ -3267,15 +3281,14 @@ def test_a_requests_notifications_are_checked(
     assert message in only(make(tmp_path, requests(body), ROLES), code)
 
 
-@pytest.mark.parametrize("event", ["sent", "released"])
+@pytest.mark.parametrize("event", ["received", "released"])
 def test_only_a_request_is_sent_or_has_results_released(tmp_path: Path, event: str) -> None:
     body = SAMPLE_TYPE + (
-        f"notifications:\n  it:\n    label: It\n    when: {{ {event}: true }}\n"
-        "    notify: { roles: [qa] }\n"
+        f"notifications:\n  it:\n    label: It\n    on: {event}\n    notify: {{ roles: [qa] }}\n"
     )
     files = {**requests(), "types/sample.yaml": body}
-    found = only(make(tmp_path, files, ROLES), "notification-when")
-    assert f"`{event}` is a request's, and `Sample` isn't a request type." in found
+    found = only(make(tmp_path, files, ROLES), "event-not-a-request")
+    assert found.startswith("`acme/lab.Sample` isn't a request type, so its records are never sent")
 
 
 def test_a_request_types_subtypes_are_requests_with_its_service(tmp_path: Path) -> None:

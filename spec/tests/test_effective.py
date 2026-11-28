@@ -69,7 +69,8 @@ draws:
 notifications:
   expiring:
     label: A lot is expiring
-    when: { field: expiry }
+    on: changed
+    field: expiry
     notify: { creator: true }
 """
 

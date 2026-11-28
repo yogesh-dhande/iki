@@ -314,7 +314,9 @@ notifications:
   released:
     label: Released
     description: Whoever made a lot, and whoever's responsible for it, hear when QA releases it.
-    when: { field: disposition, to: released }
+    on: changed
+    field: disposition
+    to: released
     notify: { fields: [made_by, responsible], watchers: true }
     message:
       title: "{{ hrid }} was released"
@@ -324,7 +326,9 @@ notifications:
     description: >-
       Whoever made a lot, and whoever's responsible for it, hear when a stock keeper makes
       it available without a QA release.
-    when: { field: disposition, to: available }
+    on: changed
+    field: disposition
+    to: available
     notify: { fields: [made_by, responsible], watchers: true }
     message:
       title: "{{ hrid }} is available"
@@ -335,7 +339,9 @@ notifications:
       Whoever made a lot, whoever's responsible for it, and the project's stock keepers
       hear when it's put on hold or rejected. It's required: material that can't be used
       needs following up.
-    when: { field: disposition, to: [on_hold, rejected] }
+    on: changed
+    field: disposition
+    to: [on_hold, rejected]
     notify: { fields: [made_by, responsible], roles: [stock_keeper], watchers: true }
     required: true
     message:

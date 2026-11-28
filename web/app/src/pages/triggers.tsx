@@ -13,7 +13,14 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { iki, problemOf, useApiMutation, type Project } from "../api";
-import { inSentence, stateLabel, typeLabel, typesQuery, type EntityType } from "../entities";
+import {
+  inSentence,
+  stateLabel,
+  typeLabel,
+  typesQuery,
+  type EntityType,
+  type FieldDef,
+} from "../entities";
 import { usePageTitle } from "../layout";
 import { changedProblem, useRevisioned, type Precondition } from "../revisioned";
 import {
@@ -68,32 +75,79 @@ function waits(trigger: ProjectTrigger): boolean {
   return trigger.tier === "container" || trigger.tier === "vm";
 }
 
-/** "Each new protein", "A change to a protein's organism or sequence": what fires it. */
-function firedBy(trigger: ProjectTrigger, typeLabel: string, type: EntityType | undefined): string {
-  if (trigger.on === "schedule") return `Each time its schedule comes round`;
-  if (trigger.on === "request.received") return `Each ${typeLabel} another project sends`;
-  if (trigger.on === "entity.created") return `Each new ${typeLabel}`;
-  if (trigger.on === "entity.registered") return `Each ${typeLabel} new to the registry`;
-  if (trigger.on === "entity.state_changed") {
-    // A state field's states, as its records are set to them (ADR 0125): “in testing”.
-    const field = type?.fields.find((f) => f.name === trigger.field);
-    const name = inSentence(field?.label ?? trigger.field.replaceAll("_", " "));
-    const states = trigger.states.map((s) => inSentence(field ? stateLabel(field, s) : s));
-    if (!states.length) return `Each ${typeLabel} whose ${name} is set`;
-    const list =
-      states.length === 1
-        ? states[0]
-        : `${states.slice(0, -1).join(", ")} or ${states[states.length - 1] ?? ""}`;
-    return `Each ${typeLabel} whose ${name} is set to ${list ?? ""}`;
-  }
-  if (trigger.fields.length === 0) return `Each change to a ${typeLabel}`;
-  const fields = trigger.fields.map((f) => f.replaceAll("_", " "));
-  const list =
-    fields.length === 1
-      ? fields[0]
-      : `${fields.slice(0, -1).join(", ")} or ${fields[fields.length - 1] ?? ""}`;
-  return `A change to a ${typeLabel}’s ${list ?? ""}`;
+/** "a, b or c". */
+function either(items: string[]): string {
+  return items.length < 2
+    ? (items[0] ?? "")
+    : `${items.slice(0, -1).join(", ")} or ${items[items.length - 1] ?? ""}`;
 }
+
+/**
+ * What a trigger's `field` names, in words: “status”, or for `ref.field`, a field of the record
+ * a reference names, “protein’s LIMS ID” (ADR 0312).
+ */
+function fieldWords(
+  name: string,
+  type: EntityType | undefined,
+  types: EntityType[] | undefined,
+): { words: string; field: FieldDef | undefined } {
+  const [ref, inner] = name.includes(".") ? name.split(".", 2) : [undefined, name];
+  const owner = ref
+    ? types?.find((t) => t.name === type?.fields.find((f) => f.name === ref)?.to[0])
+    : type;
+  const field = owner?.fields.find((f) => f.name === inner);
+  const words = inSentence(field?.label ?? (inner ?? name).replaceAll("_", " "));
+  if (!ref) return { words, field };
+  const via = type?.fields.find((f) => f.name === ref);
+  return { words: `${inSentence(via?.label ?? ref.replaceAll("_", " "))}’s ${words}`, field };
+}
+
+/**
+ * "Each new protein", "Each sample whose status is set from reviewed to released", "A change
+ * to a protein’s organism or sequence": what fires it, as its selector says (ADR 0312).
+ */
+function firedBy(
+  trigger: ProjectTrigger,
+  typeLabel: string,
+  type: EntityType | undefined,
+  types?: EntityType[],
+): string {
+  if (trigger.on.includes("schedule")) return `Each time its schedule comes round`;
+  if (trigger.on.includes("received")) return `Each ${typeLabel} another project sends`;
+  const phrases = trigger.on.map((event) => {
+    if (event === "created") return `Each new ${typeLabel}`;
+    if (event === "registered") return `Each ${typeLabel} new to the registry`;
+    if (trigger.field.length === 0) return `Each change to a ${typeLabel}`;
+    const named = trigger.field.map((f) => fieldWords(f, type, types));
+    if (named.length > 1 || (trigger.to.length === 0 && trigger.from.length === 0)) {
+      return `A change to a ${typeLabel}’s ${either(named.map((n) => n.words))}`;
+    }
+    const [{ words, field }] = named as [ReturnType<typeof fieldWords>];
+    const value = (v: string | boolean) =>
+      typeof v === "boolean"
+        ? v
+          ? "yes"
+          : "no"
+        : inSentence(field?.type === "state" ? stateLabel(field, v) : v);
+    const verb = field?.type === "state" ? "is set" : "changes";
+    const from = trigger.from.length ? ` from ${either(trigger.from.map(value))}` : "";
+    const to = trigger.to.length ? ` to ${either(trigger.to.map(value))}` : "";
+    return `Each ${typeLabel} whose ${words} ${verb}${from}${to}`;
+  });
+  const [first, ...rest] = phrases;
+  const fires = [first, ...rest.map((p) => inSentence(p))].join(", and ");
+  // Its conditions narrow it (`where`): said, not spelled out.
+  return trigger.where ? `${fires}, that its conditions find,` : fires;
+}
+
+/** What happened to the record a firing names, by its event (ADR 0311). */
+const EVENT_WORDS: Record<Firing["event"], string> = {
+  created: "was created",
+  registered: "was registered",
+  changed: "changed",
+  received: "arrived",
+  schedule: "was scheduled",
+};
 
 const EDGE_WORDS: Record<string, string> = {
   reference: "references",
@@ -158,6 +212,7 @@ export function ProjectTriggers() {
                 t,
                 label(t.type),
                 types?.find((type) => type.name === t.type),
+                types,
               )}
             />
           ))}
@@ -414,7 +469,7 @@ function TriggerRow({
   fires: string;
 }) {
   const [asking, setAsking] = useState<"enable" | "disable" | null>(null);
-  const scheduled = trigger.on === "schedule";
+  const scheduled = trigger.on.includes("schedule");
   // On a schedule or a request's arrival, nobody here made it happen: its runs are a
   // service account's, on the Admin's authority (ADR 0081, ADR 0232).
   const byAccount = trigger.runs_as_account;
@@ -459,8 +514,8 @@ function TriggerRow({
             </>
           ) : (
             <>
-              {fires} {trigger.on === "request.received" ? "to" : "in"} {project.name} starts a run
-              of {trigger.action_label}
+              {fires} {trigger.on.includes("received") ? "to" : "in"} {project.name} starts a run of{" "}
+              {trigger.action_label}
               {other}
             </>
           )}
@@ -677,11 +732,22 @@ function Firings({ project, triggers }: { project: Project; triggers: ProjectTri
                       <Link to="/entities/$ref/" params={{ ref: f.entity.hrid }}>
                         {f.entity.hrid}
                       </Link>{" "}
-                      {f.event === "entity.created"
-                        ? "was created"
-                        : f.event === "request.received"
-                          ? "arrived"
-                          : "changed"}
+                      {f.by_reference ? (
+                        // A change to a record it refers to fired it (ADR 0312).
+                        f.source ? (
+                          <>
+                            refers to{" "}
+                            <Link to="/entities/$ref/" params={{ ref: f.source.hrid }}>
+                              {f.source.hrid}
+                            </Link>
+                            , which changed
+                          </>
+                        ) : (
+                          "refers to a record you can’t read, which changed"
+                        )
+                      ) : (
+                        EVENT_WORDS[f.event]
+                      )}
                     </>
                   ) : f.event === "schedule" ? (
                     <>

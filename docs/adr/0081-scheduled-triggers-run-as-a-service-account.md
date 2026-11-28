@@ -1,6 +1,7 @@
 # 0081. Scheduled triggers run as a service account
 
 - Status: Accepted
+- Amended by [0311](0311-a-trigger-is-automation-and-its-shape-follows-its-event.md): `schedule` and `timezone` are the keys of the trigger schema's `on: schedule` branch, and no other branch takes them
 - Date: 2026-11-13
 - Refines: [0027](0027-rest-api-conventions-and-service-accounts.md),
   [0080](0080-triggers-run-actions-when-entities-change.md)

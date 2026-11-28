@@ -290,7 +290,7 @@ class _Rules:
                 "(ADR 0125), so a calculation doesn't read it.",
                 source,
                 path,
-                hint="Have a trigger `on: entity.state_changed` run what follows from it.",
+                hint=f"Have a trigger `on: changed` with `field: {name}` run what follows from it.",
             )
 
     def written(self, name: str, path: tuple[str | int, ...], source: Document) -> None:

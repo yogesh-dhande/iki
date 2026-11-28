@@ -1,6 +1,7 @@
 # 0142. A request tells its service, and the project that asked
 
 - Status: Accepted
+- Amended by [0312](0312-triggers-and-notifications-select-events-the-same-way.md): the notifications say `on: received` (was `when: { sent: true }`) and `on: released` (was `when: { released: true }`)
 - Date: 2026-11-18
 - Refines: [0129](0129-types-declare-their-notifications.md),
   [0132](0132-a-request-is-owned-by-the-project-that-asks-and-served-by-another.md)

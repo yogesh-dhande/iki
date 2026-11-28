@@ -1,0 +1,9 @@
+apiVersion: iki/v1
+kind: Trigger
+name: measure_logged_or_remeasured_samples
+label: Measure each sample logged, and again when its concentration changes
+# One trigger for both events (ADR 0311): `field` narrows `changed` only.
+on: [created, changed]
+type: Sample
+field: concentration
+action: measure_purity

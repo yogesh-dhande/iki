@@ -126,7 +126,7 @@ notifications:
     description: >-
       The service's coordinators hear of each request sent to it, to accept or
       decline it.
-    when: { sent: true }
+    on: received
     notify: { roles: [iki/lab_roles.coordinator] }
     message:
       title: "{{ hrid }} arrived: {{ title }}"
@@ -136,7 +136,7 @@ notifications:
     description: >-
       Whoever made a request, and whoever watches it, hears as the service
       returns each deliverable.
-    when: { released: true }
+    on: released
     notify: { creator: true, watchers: true }
     message:
       title: "{{ hrid }} has results: {{ title }}"

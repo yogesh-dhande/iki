@@ -609,7 +609,7 @@ def test_state_changes_are_told_to_webhooks_and_fire_triggers(world: World) -> N
     assert data["actor"]["name"] == "Editor"
     (firing,) = TriggerFiring.objects.all()
     assert (firing.event, str(firing.entity_id), firing.revision) == (
-        "entity.state_changed",
+        "changed",
         made["id"],
         2,
     )

@@ -143,6 +143,37 @@ class PersonRef(Schema):
         return person.get_full_name()
 
 
+#: What a trigger or a type's notification can fire on (ADR 0311, ADR 0312).
+Event = Literal["created", "registered", "changed", "received", "released", "schedule"]
+
+
+class EventSelectorOut(Schema):
+    """Which events a trigger or a type's notification fires on, as its manifest says them
+    (ADR 0312)."""
+
+    on: list[Event] = Field(
+        description="Its events: a record made (`created`), registered as a new registry "
+        "entry (`registered`), edited or set to another state (`changed`); a request "
+        "arriving at a service (`received`) or a result of it released back (`released`); "
+        "or a trigger's schedule (`schedule`)."
+    )
+    field: list[str] = Field(
+        description="For `changed`: it fires only when one of these changed, the record's own "
+        "or `ref.field`, a field of the record one of its references names. Empty for any "
+        "change."
+    )
+    to: list[str | bool] = Field(
+        description="With one field: only when it changed to one of these. Empty for any."
+    )
+    from_: list[str | bool] = Field(
+        alias="from",
+        description="With one field: only when it changed from one of these. Empty for any.",
+    )
+    where: dict[str, Any] | None = Field(
+        description="Only for records this search condition finds, as the event happens."
+    )
+
+
 class MeDelegationOut(Schema):
     """A person's delegation a token acts under (ADR 0073)."""
 

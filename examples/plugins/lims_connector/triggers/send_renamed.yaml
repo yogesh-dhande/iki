@@ -6,7 +6,7 @@ label: Send renamed proteins to the LIMS
 description: >-
   Writes a protein's new name to its LIMS record when someone renames it in
   Iki. Imports never fire it: changes a triggered run makes fire no trigger.
-on: entity.updated
+on: changed
 type: iki/protein.Protein
-fields: [name]
+field: name
 action: send_to_lims

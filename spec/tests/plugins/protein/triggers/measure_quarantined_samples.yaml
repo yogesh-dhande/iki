@@ -1,0 +1,11 @@
+apiVersion: iki/v1
+kind: Trigger
+name: measure_quarantined_samples
+label: Measure each sample quarantined before it's due
+# The same selector as Sample's `quarantined` notification (ADR 0312).
+on: changed
+type: Sample
+field: custody
+to: quarantined
+where: { field: due_on, op: gte, value: "{{ now }}" }
+action: measure_purity

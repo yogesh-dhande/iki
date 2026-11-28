@@ -1095,6 +1095,57 @@ slots:
   deployment's default for its type, with a reason, in Admin → Review
   procedures: every project that hasn't chosen follows the default.
 
+### Selecting events
+
+A trigger ([Triggers](#triggers)) and a type's notification
+([Notifications](#notifications)) say when they fire in the same keys, matched
+by one matcher, so the same keys fire on exactly the same changes
+([ADR 0312](../docs/adr/0312-triggers-and-notifications-select-events-the-same-way.md)):
+
+```yaml
+on: changed # or a list: [created, changed]
+field: status # or a list; ref.field for a field of a record it refers to
+from: [reviewed] # with one field: only out of these values
+to: [released] # with one field: only into these
+where: { field: due_on, op: gte, value: "{{ now }}" }
+```
+
+- `on` is the event: `created` (a record is made), `changed` (edited, or set
+  to another state: a state change is a change of its field), or a list of
+  them. A trigger also takes `registered` (once for each new registry entry
+  of a type with an identity, by the record that registered it: ADR 0115),
+  `received` (a request of a request type arriving at its service:
+  `event-not-a-request`) and `schedule`; a notification `received` and
+  `released` (a result of a request released back to the project that
+  asked). `registered` needs a type with an identity (`event-no-identity`).
+  Only `created`, `registered` and `changed` combine in a list.
+- `field`, `to` and `from` narrow `changed`, and nothing else
+  (`event-field`). Without `field`, any change fires it. With `field`, a
+  change of one of its fields does: the type's own, or `ref.field`, a field
+  of the record one of its references names (`instrument.service`), when
+  that record changes. Each of a project's records referring to it fires,
+  up to 1,000, newest first. A field must exist (`unknown-field`), and a
+  reference must name one type (`event-field`). Registry fields don't fire
+  anything (`event-in-registry`): an entry changes in its registry, not
+  with a project's record.
+- `to` and `from` are a value or a list, of one field's (`event-field`, for
+  none or several), for state, enum and bool fields: its states, its values,
+  or `true` and `false` (`event-values`, `unknown-state`). `to` fires only on
+  a change into one of them, `from` only out of one, both on both.
+- `where` keeps only the records a search's conditions find, as the event
+  leaves them, on the type's own fields, as a component's `search` takes
+  them ([Components that show many entities](#components-that-show-many-entities));
+  `{{ now }}` is the moment it fires, for date and datetime fields
+  (`event-where`, `unknown-operator`, `search-too-big`).
+
+The two differ only in what fires for whom. A notification tells of each
+record its keys select, in whichever project holds it, each person only while
+they can read it. A trigger fires only in the project of the record that
+changed, if its Admin turned it on there, and a `ref.field` fires it only for
+that project's records referring to it: a change in one project never starts a
+run in another. A change a triggered run or a calculation's run makes fires no
+trigger.
+
 ### Notifications
 
 A type says who is told when its records change, in Iki and by email
@@ -1111,35 +1162,35 @@ notifications:
   in_review:
     label: Submitted for review
     description: QA hears when an analyst submits a sample's results.
-    when: { field: status, to: in_review }
+    on: changed
+    field: status
+    to: in_review
     notify: { roles: [qa], watchers: true }
     message:
       title: "{{ hrid }} is in review"
       body: "{{ protein }}, lot {{ lot or 'not given' }}."
   rejected:
     label: Rejected
-    when: { field: status, from: [approved, released], to: rejected }
+    on: changed
+    field: status
+    from: [approved, released]
+    to: rejected
     notify: { fields: [analyst] }
     required: true
 ```
 
-- `when` is `created: true` (a record is made) or a `field` changing,
-  optionally `to` and `from` a value or values, for state, enum and bool
-  fields (`notification-values`, `unknown-state`). The field can be a
-  referenced record's, `ref.field` (`instrument.service`): every record
-  referring to the one that changed is told of, up to 1000. A request type
+- `on`, `field`, `to`, `from` and `where` say when it's sent, as
+  [Selecting events](#selecting-events) says: `on: created` or
+  `on: changed`, or both. A `ref.field` tells of every record referring to
+  the one that changed, up to 1,000, in every project. A request type
   ([Requests between projects](#requests-between-projects)) can also say
-  `sent: true`, as it's sent, which notifies only `roles`, held in the
-  service's project; or `released: true`, as each result of it is released
-  back, which tells whom it names in the project that asked, of the
-  request and the result, if they can read both
+  `on: received`, as it's sent, which notifies only `roles`, held in the
+  service's project (`notification-recipients`); or `on: released`, as
+  each result of it is released back, which tells whom it names in the
+  project that asked, of the request and the result, if they can read both
   ([ADR 0142](../docs/adr/0142-a-request-tells-its-service-and-the-project-that-asked.md)).
-- `where` keeps only the records a search's conditions find, on the
-  type's own fields, as a component's `search` takes them
-  ([Components that show many entities](#components-that-show-many-entities));
-  `{{ now }}` is the moment it's sent, for date and datetime fields.
-- `notify` names at least one of: `fields`, its person fields
-  (`notification-recipients`); `roles`, lab roles whose holders in the
+- `notify` names at least one of: `fields`, its person fields, not a
+  registry's (`notification-recipients`); `roles`, lab roles whose holders in the
   record's project are told (`unknown-role`); `creator`; `watchers`, those
   who watch the record; and `actor`, the person who made the change, who
   isn't told otherwise.
@@ -1152,8 +1203,7 @@ notifications:
 - `required: true` means nobody can turn it off in Iki, or mute it on a
   record; whether it's emailed stays their choice.
 - A type's notifications are its parents' too, and can't reuse a parent's
-  names (`notification-shadows-parent`). A registry's fields can't send one
-  (`notification-in-registry`): an entry has no project to tell.
+  names (`notification-shadows-parent`).
 - One that tells an assignment field's person when the record becomes
   theirs repeats Iki's own "It's ready for you"
   (`notification-repeats-ready`, a warning).
@@ -1927,9 +1977,9 @@ admits, so a migration made with a newer Iki still runs on the older
 releases the plugin works with. It refuses a migration that needs a model
 of Iki's the anchor's release hasn't got, naming the release that adds it.
 
-| Release | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| ------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.1     | `0001_iki_0_1`         | iki__core `0007_complex_bond_sources`, iki_accounts `0005_placeholders`, iki_amounts `0005_amount_revision`, iki_audit `0006_via_calculation`, iki_bundles `0007_export_scanned_blobs`, iki_core `0001_rate_limit`, iki_entities `0031_one_uniqueness`, iki_files `0011_file_scan_results`, iki_graph `0004_used_edges`, iki_notifications `0002_notifications_about_records`, iki_oauth `0005_delegations`, iki_org `0008_registry_roles`, iki_plugins `0007_preflight_baseline`, iki_reviews `0001_review_procedures`, iki_runs `0057_calculations`, iki_scim `0001_initial`, iki_searches `0002_searches_of_every_project`, iki_setup `0006_separate_starter_configuration`, iki_signatures `0005_signing_terms`, iki_spreadsheets `0005_import_headers`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
+| Release | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.1     | `0001_iki_0_1`         | iki__core `0007_complex_bond_sources`, iki_accounts `0005_placeholders`, iki_amounts `0005_amount_revision`, iki_audit `0006_via_calculation`, iki_bundles `0007_export_scanned_blobs`, iki_core `0001_rate_limit`, iki_entities `0031_one_uniqueness`, iki_files `0011_file_scan_results`, iki_graph `0004_used_edges`, iki_notifications `0002_notifications_about_records`, iki_oauth `0005_delegations`, iki_org `0008_registry_roles`, iki_plugins `0007_preflight_baseline`, iki_reviews `0001_review_procedures`, iki_runs `0058_trigger_firing_source`, iki_scim `0001_initial`, iki_searches `0002_searches_of_every_project`, iki_setup `0006_separate_starter_configuration`, iki_signatures `0005_signing_terms`, iki_spreadsheets `0005_import_headers`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
 
 A patch release adds nothing plugins depend on, so its migrations come
 after its minor release's anchor.
@@ -2435,11 +2485,16 @@ ordering comparisons take numbers. No step may come before itself.
 
 ## Triggers
 
-A trigger is automation: it runs an action by itself when an entity of a type
-(or a subtype) is created (`entity.created`, for each project's new record),
-registered (`entity.registered`, once for each new registry entry of a type
-with an identity, by the record that registered it: ADR 0115) or changed
-(`entity.updated`), on that entity (ADR 0080). Values worked out from a
+A trigger is automation: it runs an action by itself when a record of a type
+(or a subtype) is made (`created`), registered as a new registry entry
+(`registered`) or changed (`changed`), on that record (ADR 0080); when a
+request arrives at a service (`received`); or on a schedule (`schedule`). It
+says which in `on`, and narrows it with `field`, `to`, `from` and `where`, as
+a type's notifications do ([Selecting events](#selecting-events)). Its other
+keys follow its event: `type`, `input` and `related` for a record's events,
+`type` and `input` for a request's arrival, `schedule` and `timezone` for a
+schedule; a key for another event is refused, saying which it's for
+([ADR 0311](../docs/adr/0311-a-trigger-is-automation-and-its-shape-follows-its-event.md)). Values worked out from a
 record aren't a trigger's: they're a [calculation](#calculations)'s, which
 runs by itself in every project (ADR 0310), and a trigger whose action keeps
 a record is refused (`trigger-runs-calculation`). Installing the plugin
@@ -2453,7 +2508,7 @@ apiVersion: iki/v1
 kind: Trigger
 name: number_new_chains
 label: Number each new antibody chain
-on: entity.created
+on: created
 type: AntibodyChain
 action: number_chains # the plugin's own; a dependency's in full, such as iki/antibody.number_chains
 input: protein # which input takes the entity; left out when only one can
@@ -2467,7 +2522,7 @@ it:
 
 ```yaml
 # acme/nanobodies, which lists iki/antibody and iki/protein under `dependencies`
-on: entity.created
+on: created
 type: Nanobody # extends iki/protein.Protein
 action: iki/antibody.number_chains
 ```
@@ -2480,25 +2535,29 @@ as their own run would be. The Triggers page and the confirmation to turn it
 on say whose action it runs, and the run's page names the trigger and its
 plugin beside the action.
 
-`entity.state_changed` runs it when one of a record's state fields is set
-(ADR 0125): `field` names which (`trigger-state-field-missing`,
-`trigger-not-a-state-field`), and `states` narrows it to those set to one
-of them (`trigger-state-not-state-changed`). `entity.updated` doesn't watch
-state fields (`trigger-field-is-state`).
+A state change is a change of its field (ADR 0125): `to` and `from` narrow
+it to some states. One trigger can fire on more than one event, and `field`
+narrows only the change:
 
 ```yaml
-on: entity.state_changed
+on: changed
 type: Sample
 field: status
-states: [released]
+from: [reviewed]
+to: released
+---
+on: [created, changed] # each new sample, and each change to its concentration
+type: Sample
+field: concentration
 ```
 
-On `entity.updated`, `fields` narrows it to changes of those fields. A
-change a triggered run or a calculation's run makes never fires a trigger, so
-a trigger can't fire itself, or another that fires it back: chain actions in a
-workflow instead.
+A `ref.field` fires it for each of the project's records referring to the
+record that changed, with the record it runs on, and the run's page names
+the record whose change fired it. A change a triggered run or a calculation's
+run makes never fires a trigger, so a trigger can't fire itself, or another
+that fires it back: chain actions in a workflow instead.
 
-An `entity.created` trigger can import a file into the record that holds it,
+A `created` trigger can import a file into the record that holds it,
 as an instrument's uploader makes one record for each export. Iki refuses a
 record whose file field holds a file that is still being scanned or is held,
 and gives a run's worker a file only once it's usable, so the import reads only
@@ -2511,9 +2570,9 @@ second record. The
 is one.
 
 ```yaml
-on: entity.updated
+on: changed
 type: Protein
-fields: [sequence, organism]
+field: [sequence, organism]
 ```
 
 A trigger can give the action's other inputs what's related to the entity
@@ -2530,10 +2589,10 @@ the firing fails and says why, and an input that isn't optional with
 nothing related skips the run.
 
 ```yaml
-on: entity.state_changed
+on: changed
 type: Donor
 field: consent
-states: [withdrawn]
+to: withdrawn
 action: hold_withdrawn
 related:
   aliquots: { direction: downstream }
@@ -2553,8 +2612,8 @@ An input `from_project` (see [Actions](#actions)) needs nothing from a
 trigger, and takes neither the entity nor related ones
 (`trigger-input-from-project`).
 
-`request.received` runs it in a service's project as a request of its type
-(a request type: `trigger-received-not-a-request`) is sent there, once
+`received` runs it in a service's project as a request of its type (a
+request type: `event-not-a-request`) is sent there, once
 (ADR 0232). It's the service's: the project that asked has none of it. Its
 action reads the request with both its sides (`request` in
 [What a command reads](#what-a-command-reads)), and writes the service's
@@ -2563,13 +2622,14 @@ project sent it, so, as a schedule's, its runs are launched as a service
 account the Admin who turns it on chooses, on their authority.
 
 ```yaml
-on: request.received
+on: received
 type: SequencingRequest
 action: rank_requests
 input: requests
 ```
 
-The build checks that the type exists and has the fields, that the action
+The build checks that the type exists (`trigger-type-missing`) and has the
+fields, as [Selecting events](#selecting-events) says, that the action
 takes an entity of the type in one input and needs no other, besides those
 given related entities, that its params fit.
 
@@ -4021,55 +4081,55 @@ refused, so what is reviewed is what Iki reads.
 
 Every problem has a stable `code`, shown in brackets and in `--format json`:
 
-| Code                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | What's wrong                    |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
-| `yaml-syntax`, `yaml-duplicate-key`, `yaml-alias`, `yaml-merge-key`, `yaml-tag`, `yaml-key`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | The YAML itself                 |
-| `file-too-large`, `not-utf8`, `unreadable-file`, `symlink`, `not-a-mapping`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | The file                        |
-| `missing-plugin-manifest`, `duplicate-plugin-manifest`, `wrong-file`, `not-a-directory`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Where manifests are             |
-| `missing-api-version`, `unsupported-api-version`, `missing-kind`, `unknown-kind`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | A manifest's header             |
-| `missing-iki`, `iki-version`, `iki-range`; `deprecated-key`, `provisional-key` (warnings)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | The Iki it works with           |
-| `schema`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Anything the JSON Schemas catch |
-| `unqualified-name`, `reserved-namespace`, `unqualified-dependency`, `unqualified-reference`, `reserved-name`, `name-too-long`, `duplicate-table`, `column-conflict`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Names                           |
-| `unknown-role`; `duplicate-role-label` (warning)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Lab roles                       |
-| `unknown-starter` (warning)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Starters                        |
-| `extends-list`, `list-field-reserved`, `list-refers-to-entry`, `list-among-types`, `list-extension-record-field`, `list-option-twice`, `list-label-twice`, `list-option-incomplete`, `list-option-unknown`, `list-option-value`, `reads-curated-fact`, `include-curated-fact`; `list-code-in-expression` (warning)                                                                                                                                                                                                                                                                                                                                                                | Lab lists                       |
-| `row-role-not-enum`, `row-role-optional`, `unknown-row-role`, `unknown-row-field`, `row-role-not-reference`, `row-role-type-not-allowed`, `row-id-field`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Lists of rows                   |
-| `state-initial`, `state-removed`, `unknown-state`, `state-unreachable`, `state-signatures`, `state-on-edit`, `state-field-in-extension`, `state-field-in-list`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | States                          |
-| `rule-kind`, `rule-field`, `rule-while`, `rule-within-registry`, `rule-shadows-parent`, `rule-name-taken`, `invalid-expression`, `expressions-unchecked`; `same-condition-rule-and-guard` (warning)                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Rules and guards                |
-| `assignment-not-people`, `assignment-without-states`, `due-not-a-date`, `due-in-registry`, `person-in-registry`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | People in records               |
-| `notification-when`, `notification-field`, `notification-values`, `notification-recipients`, `notification-where`, `notification-message`, `notification-shadows-parent`, `notification-in-registry`; `notification-repeats-ready` (warning)                                                                                                                                                                                                                                                                                                                                                                                                                                      | Notifications                   |
-| `service-field-inherited`, `service-field-refers`, `service-field-unique`, `service-field-immutable`, `service-field-required`, `request-sends-not-a-reference`, `request-sends-service-field`, `request-with-identity`, `request-redeclared`, `result-with-identity`, `result-is-a-request`, `result-of-not-a-request`, `result-of-changes`, `result-released-without-states`, `result-released-initial`, `result-release-on-edit`, `result-release-lock`                                                                                                                                                                                                                        | Requests between projects       |
-| `amount-unit`, `amount-concentration`, `amount-aliquots`, `amount-twice`, `amount-on-identity`, `holds-without-amount`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Amounts                         |
-| `role-field`, `role-rebound`, `residues-unbound`, `reads-unknown-field`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Roles and what a run reads      |
-| `refines-unknown-field`, `refines-own-field`, `refines-wider`, `refines-computed`, `refines-not-enum`, `refines-not-a-number`, `refines-not-whole`, `refines-default`, `refines-default-outside`, `refines-not-a-reference`, `refines-not-rows`, `refines-drops-role`                                                                                                                                                                                                                                                                                                                                                                                                             | Narrowing an inherited field    |
-| `unknown-group`, `duplicate-group`, `group-name-taken`, `include-collision`, `include-cycle`, `include-unknown-field`, `include-row-flag`, `group-rules-in-row`, `group-not-a-row`, `group-unpinned`, `group-version`                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Field groups                    |
-| `duplicate-type`, `unknown-type`, `extends-cycle`, `field-shadows-parent`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Types                           |
-| `missing-hrid`, `hrid-on-abstract`, `duplicate-hrid-prefix`; `reserved-hrid-prefix` (warning)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | HRIDs                           |
-| `unknown-field`, `identity-type`, `identity-not-fixed`, `identity-not-required`, `identity-removed`, `identity-inherited`, `identity-redeclared`, `identity-under-concrete`, `registry-without-identity`, `registry-on-identity`, `registry-fact-free-text`, `registry-refers-to-record`                                                                                                                                                                                                                                                                                                                                                                                          | Identities                      |
-| `computed-with-default`, `computed-required`, `computed-immutable`, `computed-unique`, `computed-registry`, `computed-kind`, `computed-reads`, `computed-cycle`, `invalid-default`, `min-above-max`, `invalid-pattern`                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Field options                   |
-| `unsupported-index`, `index-needs-max-length`, `link-not-https`, `link-without-value`, `link-unknown-placeholder`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Indexes                         |
-| `unknown-unit`, `display-unit-mismatch`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Units                           |
-| `unknown-format`, `format-conflict`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | File formats                    |
-| `writer-memory`, `writer-format-dependency`, `writer-active-format`, `writer-format-extension`, `writer-module`, `writer-digest`, `writer-rejected`, `writer-dependency`, `unknown-writer`, `unknown-role`, `export-field`, `export-role-missing`                                                                                                                                                                                                                                                                                                                                                                                                                                 | Writers and their exports       |
-| `file-too-large`, `invalid-json-schema`, `display-title`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Files, JSON fields and titles   |
-| `extends-builtin`, `extension-of-own-type`, `duplicate-extension`, `extension-field-conflict`, `extension-field-required`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Extensions                      |
-| `undeclared-dependency`, `dependency-not-available`, `dependency-invalid`, `dependency-is-self`, `dependency-cycle`, `dependency-version`, `dependency-unpinned` (warning)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Dependencies                    |
-| `setting-policy`, `required-with-default`, `setting-looks-secret` (warning), `unknown-setting`, `missing-setting`, `invalid-setting`, `settings-file`, `setting-needed` (warning)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Settings                        |
-| `missing-lockfile`, `not-a-lockfile`, `lockfile-documents`, `duplicate-plugin`, `unqualified-name`, `reserved-namespace`, `first-party-source`, `test-only-source`, `core-is-builtin`, `missing-source`, `mixed-source`, `purged-source`, `missing-sha`, `path-outside`, `absolute-path`, `missing-settings-file`, `hrid-override-core`, `hrid-override-unlisted`                                                                                                                                                                                                                                                                                                                 | Lockfiles                       |
-| `duplicate-action`, `duplicate-name`, `param-looks-secret` (warning), `max-needs-many`, `input-schema-unsatisfied`, `batch-needs-one-input`, `batch-keeps-artifacts`, `batch-checkpoints`, `timeout-too-long`, `duplicate-software`, `from-project-one`                                                                                                                                                                                                                                                                                                                                                                                                                           | Actions                         |
-| `creates-abstract`, `match-on-unknown-field`, `match-on-not-unique`, `unknown-input`, `updates-cel-computed`, `updates-immutable`, `updates-state`, `action-does-nothing`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | What actions write              |
-| `unknown-environment`, `tier-not-supported`, `lifecycle-wrong-tier`, `gpu-wrong-tier`, `self-hosted-secrets`, `self-hosted-network`, `reserved-secret`, `absolute-path-on-backend`, `missing-file`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Where actions run               |
-| `network-unknown-setting`, `network-setting-not-hostname`, `requires-unknown-setting`, `requires-setting-always-set` (warning), `deterministic-with-network`, `retries-deterministic-failure` (warnings)                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Reuse and retries               |
-| `self-hosted-apis`, `api-in-network`, `api-credential-is-secret`, `api-credential-header`, `webhook-needs-header`, `webhook-header`, `webhook-secret-is-credential`, `api-status-twice`, `api-polls-too-often`, `api-job-timeout`, `unknown-api`, `batch-parks`, `deterministic-with-api`; `unused-api` (warning)                                                                                                                                                                                                                                                                                                                                                                 | Outside APIs                    |
-| `workflow-unknown-action`, `workflow-unknown-input`, `workflow-unknown-param`, `workflow-input-missing`, `workflow-param-missing`, `workflow-unknown-reference`, `workflow-unknown-step`, `workflow-wrong-type`, `workflow-many-into-one`, `workflow-each-takes-many`, `workflow-unknown-metric`, `workflow-condition-type`, `workflow-condition-each`, `workflow-invalid-param`, `workflow-cycle`, `duplicate-workflow`, `workflow-input-from-project`                                                                                                                                                                                                                           | Workflows                       |
-| `trigger-unknown-action`, `trigger-unknown-input`, `trigger-input-ambiguous`, `trigger-input-missing`, `trigger-wrong-type`, `trigger-fields-not-updated`, `trigger-state-not-state-changed`, `trigger-state-field-missing`, `trigger-not-a-state-field`, `trigger-field-is-state`, `trigger-unknown-param`, `trigger-invalid-param`, `trigger-param-missing`, `trigger-type-missing`, `trigger-schedule-missing`, `trigger-schedule-invalid`, `trigger-schedule-never`, `trigger-schedule-entity`, `trigger-schedule-not-scheduled`, `trigger-timezone-unknown`, `duplicate-trigger`, `trigger-received-not-a-request`, `trigger-input-from-project`, `trigger-runs-calculation` | Triggers                        |
-| `keeps-unknown-input`, `keeps-not-updated`, `keeps-updates-other`, `keeps-input-missing`, `keeps-param-missing`, `keeps-not-backend`, `keeps-not-deterministic`, `keeps-creates`, `keeps-reaches-out`, `keeps-read-not-included`, `keeps-reference-unread`, `keeps-read-state`, `keeps-read-written`, `keeps-read-not-sent`, `keeps-recheck`, `calculation-cycle`; `keeps-reads-undeclared` (from `iki plugin test`)                                                                                                                                                                                                                                                              | Calculations                    |
-| `duplicate-component`, `element-twice`, `component-too-big`, `missing-file`, `unreadable-file`, `symlink`, `slot-needs-entities`, `slot-twice`, `home-not-personal`, `tab-on-every-record`, `unknown-operator`, `unsortable-field`, `unknown-context`, `context-misplaced`, `search-too-big`                                                                                                                                                                                                                                                                                                                                                                                      | Components                      |
-| `duplicate-environment`, `environment-needs-image`, `environment-needs-packages`, `unused-packages`, `unused-image` and `unused-environment` (warnings)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Environments                    |
-| `requirements-unpinned`, `requirements-include`, `conda-not-explicit`, `conda-unpinned`, `conda-lock-name`, `runtime-not-installed`, `helm-needs-wasmtime`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Pinned packages                 |
-| `volumes-wrong-tier`, `overlapping-mounts`, `volume-needs-setup`, `setup-calls-api`, `setup-fills-nothing` (warning)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Volumes and setup               |
-| `not-a-test`, `duplicate-test`, `unknown-action`, `unknown-param`, `missing-param`, `unknown-input`, `missing-input`, `input-count`, `wrong-type`, `unknown-field`, `unknown-file`, `missing-file`, `unknown-setting`, `not-a-request`                                                                                                                                                                                                                                                                                                                                                                                                                                            | Action tests                    |
-| `duplicate-template`, `duplicate-binding`, `unknown-kind`, `wrong-provisioner`, `gpu-wrong-tier`, `limit-needs-persistent`, `fallback-without-spot`, `root-disk-too-small`, `volume-strategy-unsupported`, `fast-restore-wrong-strategy`, `volume-option-kubernetes-only`, `snapshot-class-wrong-strategy`, `mixed-currencies`; `unpriced-template` (warning)                                                                                                                                                                                                                                                                                                                     | Compute templates               |
-| `unknown-environment`, `unknown-template`, `template-wrong-tier`, `template-too-small`, `action-does-not-fit`, `volume-strategy-missing`, `volume-strategy-access`; `lifecycle-unbound`, `unbound-environment` and `unused-template` (warnings)                                                                                                                                                                                                                                                                                                                                                                                                                                   | Bindings                        |
-| `unknown-api`, `unknown-usage`; `unpriced-api` (warning)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Prices of outside APIs          |
-| `migration-syntax`, `migration-import`, `migration-unknown-name`, `migration-shape`, `migration-core-dependency`, `migration-newer-iki`, `migration-iki-range`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | [Migrations](#whats-checked)    |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------- |
+| `yaml-syntax`, `yaml-duplicate-key`, `yaml-alias`, `yaml-merge-key`, `yaml-tag`, `yaml-key` | The YAML itself |
+| `file-too-large`, `not-utf8`, `unreadable-file`, `symlink`, `not-a-mapping` | The file |
+| `missing-plugin-manifest`, `duplicate-plugin-manifest`, `wrong-file`, `not-a-directory` | Where manifests are |
+| `missing-api-version`, `unsupported-api-version`, `missing-kind`, `unknown-kind` | A manifest's header |
+| `missing-iki`, `iki-version`, `iki-range`; `deprecated-key`, `provisional-key` (warnings) | The Iki it works with |
+| `schema` | Anything the JSON Schemas catch |
+| `unqualified-name`, `reserved-namespace`, `unqualified-dependency`, `unqualified-reference`, `reserved-name`, `name-too-long`, `duplicate-table`, `column-conflict` | Names |
+| `unknown-role`; `duplicate-role-label` (warning) | Lab roles |
+| `unknown-starter` (warning) | Starters |
+| `extends-list`, `list-field-reserved`, `list-refers-to-entry`, `list-among-types`, `list-extension-record-field`, `list-option-twice`, `list-label-twice`, `list-option-incomplete`, `list-option-unknown`, `list-option-value`, `reads-curated-fact`, `include-curated-fact`; `list-code-in-expression` (warning) | Lab lists |
+| `row-role-not-enum`, `row-role-optional`, `unknown-row-role`, `unknown-row-field`, `row-role-not-reference`, `row-role-type-not-allowed`, `row-id-field` | Lists of rows |
+| `state-initial`, `state-removed`, `unknown-state`, `state-unreachable`, `state-signatures`, `state-on-edit`, `state-field-in-extension`, `state-field-in-list` | States |
+| `rule-kind`, `rule-field`, `rule-while`, `rule-within-registry`, `rule-shadows-parent`, `rule-name-taken`, `invalid-expression`, `expressions-unchecked`; `same-condition-rule-and-guard` (warning) | Rules and guards |
+| `assignment-not-people`, `assignment-without-states`, `due-not-a-date`, `due-in-registry`, `person-in-registry` | People in records |
+| `event-field`, `event-values`, `event-where`, `event-in-registry`, `event-not-a-request`, `event-no-identity` | Selecting events |
+| `notification-recipients`, `notification-message`, `notification-shadows-parent`; `notification-repeats-ready` (warning) | Notifications |
+| `service-field-inherited`, `service-field-refers`, `service-field-unique`, `service-field-immutable`, `service-field-required`, `request-sends-not-a-reference`, `request-sends-service-field`, `request-with-identity`, `request-redeclared`, `result-with-identity`, `result-is-a-request`, `result-of-not-a-request`, `result-of-changes`, `result-released-without-states`, `result-released-initial`, `result-release-on-edit`, `result-release-lock` | Requests between projects |
+| `amount-unit`, `amount-concentration`, `amount-aliquots`, `amount-twice`, `amount-on-identity`, `holds-without-amount` | Amounts |
+| `role-field`, `role-rebound`, `residues-unbound`, `reads-unknown-field` | Roles and what a run reads |
+| `refines-unknown-field`, `refines-own-field`, `refines-wider`, `refines-computed`, `refines-not-enum`, `refines-not-a-number`, `refines-not-whole`, `refines-default`, `refines-default-outside`, `refines-not-a-reference`, `refines-not-rows`, `refines-drops-role` | Narrowing an inherited field |
+| `unknown-group`, `duplicate-group`, `group-name-taken`, `include-collision`, `include-cycle`, `include-unknown-field`, `include-row-flag`, `group-rules-in-row`, `group-not-a-row`, `group-unpinned`, `group-version` | Field groups |
+| `duplicate-type`, `unknown-type`, `extends-cycle`, `field-shadows-parent` | Types |
+| `missing-hrid`, `hrid-on-abstract`, `duplicate-hrid-prefix`; `reserved-hrid-prefix` (warning) | HRIDs |
+| `unknown-field`, `identity-type`, `identity-not-fixed`, `identity-not-required`, `identity-removed`, `identity-inherited`, `identity-redeclared`, `identity-under-concrete`, `registry-without-identity`, `registry-on-identity`, `registry-fact-free-text`, `registry-refers-to-record` | Identities |
+| `computed-with-default`, `computed-required`, `computed-immutable`, `computed-unique`, `computed-registry`, `computed-kind`, `computed-reads`, `computed-cycle`, `invalid-default`, `min-above-max`, `invalid-pattern` | Field options |
+| `unsupported-index`, `index-needs-max-length`, `link-not-https`, `link-without-value`, `link-unknown-placeholder` | Indexes |
+| `unknown-unit`, `display-unit-mismatch` | Units |
+| `unknown-format`, `format-conflict` | File formats |
+| `writer-memory`, `writer-format-dependency`, `writer-active-format`, `writer-format-extension`, `writer-module`, `writer-digest`, `writer-rejected`, `writer-dependency`, `unknown-writer`, `unknown-role`, `export-field`, `export-role-missing` | Writers and their exports |
+| `file-too-large`, `invalid-json-schema`, `display-title` | Files, JSON fields and titles |
+| `extends-builtin`, `extension-of-own-type`, `duplicate-extension`, `extension-field-conflict`, `extension-field-required` | Extensions |
+| `undeclared-dependency`, `dependency-not-available`, `dependency-invalid`, `dependency-is-self`, `dependency-cycle`, `dependency-version`, `dependency-unpinned` (warning) | Dependencies |
+| `setting-policy`, `required-with-default`, `setting-looks-secret` (warning), `unknown-setting`, `missing-setting`, `invalid-setting`, `settings-file`, `setting-needed` (warning) | Settings |
+| `missing-lockfile`, `not-a-lockfile`, `lockfile-documents`, `duplicate-plugin`, `unqualified-name`, `reserved-namespace`, `first-party-source`, `test-only-source`, `core-is-builtin`, `missing-source`, `mixed-source`, `purged-source`, `missing-sha`, `path-outside`, `absolute-path`, `missing-settings-file`, `hrid-override-core`, `hrid-override-unlisted` | Lockfiles |
+| `duplicate-action`, `duplicate-name`, `param-looks-secret` (warning), `max-needs-many`, `input-schema-unsatisfied`, `batch-needs-one-input`, `batch-keeps-artifacts`, `batch-checkpoints`, `timeout-too-long`, `duplicate-software`, `from-project-one` | Actions |
+| `creates-abstract`, `match-on-unknown-field`, `match-on-not-unique`, `unknown-input`, `updates-cel-computed`, `updates-immutable`, `updates-state`, `action-does-nothing` | What actions write |
+| `unknown-environment`, `tier-not-supported`, `lifecycle-wrong-tier`, `gpu-wrong-tier`, `self-hosted-secrets`, `self-hosted-network`, `reserved-secret`, `absolute-path-on-backend`, `missing-file` | Where actions run |
+| `network-unknown-setting`, `network-setting-not-hostname`, `requires-unknown-setting`, `requires-setting-always-set` (warning), `deterministic-with-network`, `retries-deterministic-failure` (warnings) | Reuse and retries |
+| `self-hosted-apis`, `api-in-network`, `api-credential-is-secret`, `api-credential-header`, `webhook-needs-header`, `webhook-header`, `webhook-secret-is-credential`, `api-status-twice`, `api-polls-too-often`, `api-job-timeout`, `unknown-api`, `batch-parks`, `deterministic-with-api`; `unused-api` (warning) | Outside APIs |
+| `workflow-unknown-action`, `workflow-unknown-input`, `workflow-unknown-param`, `workflow-input-missing`, `workflow-param-missing`, `workflow-unknown-reference`, `workflow-unknown-step`, `workflow-wrong-type`, `workflow-many-into-one`, `workflow-each-takes-many`, `workflow-unknown-metric`, `workflow-condition-type`, `workflow-condition-each`, `workflow-invalid-param`, `workflow-cycle`, `duplicate-workflow`, `workflow-input-from-project` | Workflows |
+| `trigger-unknown-action`, `trigger-unknown-input`, `trigger-input-ambiguous`, `trigger-input-missing`, `trigger-wrong-type`, `trigger-unknown-param`, `trigger-invalid-param`, `trigger-param-missing`, `trigger-type-missing`, `trigger-related-one`, `trigger-related-is-input`, `trigger-schedule-missing`, `trigger-schedule-invalid`, `trigger-schedule-never`, `trigger-timezone-unknown`, `duplicate-trigger`, `trigger-input-from-project`, `trigger-runs-calculation` | Triggers |
+| `keeps-unknown-input`, `keeps-not-updated`, `keeps-updates-other`, `keeps-input-missing`, `keeps-param-missing`, `keeps-not-backend`, `keeps-not-deterministic`, `keeps-creates`, `keeps-reaches-out`, `keeps-read-not-included`, `keeps-reference-unread`, `keeps-read-state`, `keeps-read-written`, `keeps-read-not-sent`, `keeps-recheck`, `calculation-cycle`; `keeps-reads-undeclared` (from `iki plugin test`) | Calculations |
+| `duplicate-component`, `element-twice`, `component-too-big`, `missing-file`, `unreadable-file`, `symlink`, `slot-needs-entities`, `slot-twice`, `home-not-personal`, `tab-on-every-record`, `unknown-operator`, `unsortable-field`, `unknown-context`, `context-misplaced`, `search-too-big` | Components |
+| `duplicate-environment`, `environment-needs-image`, `environment-needs-packages`, `unused-packages`, `unused-image` and `unused-environment` (warnings) | Environments |
+| `requirements-unpinned`, `requirements-include`, `conda-not-explicit`, `conda-unpinned`, `conda-lock-name`, `runtime-not-installed`, `helm-needs-wasmtime` | Pinned packages |
+| `volumes-wrong-tier`, `overlapping-mounts`, `volume-needs-setup`, `setup-calls-api`, `setup-fills-nothing` (warning) | Volumes and setup |
+| `not-a-test`, `duplicate-test`, `unknown-action`, `unknown-param`, `missing-param`, `unknown-input`, `missing-input`, `input-count`, `wrong-type`, `unknown-field`, `unknown-file`, `missing-file`, `unknown-setting`, `not-a-request` | Action tests |
+| `duplicate-template`, `duplicate-binding`, `unknown-kind`, `wrong-provisioner`, `gpu-wrong-tier`, `limit-needs-persistent`, `fallback-without-spot`, `root-disk-too-small`, `volume-strategy-unsupported`, `fast-restore-wrong-strategy`, `volume-option-kubernetes-only`, `snapshot-class-wrong-strategy`, `mixed-currencies`; `unpriced-template` (warning) | Compute templates |
+| `unknown-environment`, `unknown-template`, `template-wrong-tier`, `template-too-small`, `action-does-not-fit`, `volume-strategy-missing`, `volume-strategy-access`; `lifecycle-unbound`, `unbound-environment` and `unused-template` (warnings) | Bindings |
+| `unknown-api`, `unknown-usage`; `unpriced-api` (warning) | Prices of outside APIs |
+| `migration-syntax`, `migration-import`, `migration-unknown-name`, `migration-shape`, `migration-core-dependency`, `migration-newer-iki`, `migration-iki-range` | [Migrations](#whats-checked) |

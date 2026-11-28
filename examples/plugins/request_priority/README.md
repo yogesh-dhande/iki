@@ -28,7 +28,7 @@ coordinators set each request's `priority`.
   whole ranking itself (`from_project`), so nobody picks the ranking when
   launching it.
 - **Rank requests as they arrive** (`rank_arriving_requests`) runs it on each
-  Sequencing request as it's sent to the core (`on: request.received`).
+  Sequencing request as it's sent to the core (`on: received`).
 
 ## Set up the core
 

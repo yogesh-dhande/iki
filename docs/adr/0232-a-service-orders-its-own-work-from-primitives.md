@@ -1,6 +1,7 @@
 # 0232. A service orders its own work from primitives
 
 - Status: Accepted
+- Amended by [0311](0311-a-trigger-is-automation-and-its-shape-follows-its-event.md): a trigger on a request's arrival says `on: received` (was `request.received`)
 - Date: 2026-11-25
 - Refines: [0080](0080-triggers-run-actions-when-entities-change.md),
   [0081](0081-scheduled-triggers-run-as-a-service-account.md),

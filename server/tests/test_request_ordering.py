@@ -167,7 +167,7 @@ def test_a_request_arriving_is_ranked_as_the_services_account_on_the_admins_auth
     assert submit(lab, made["id"]).status_code == 200
     firing = TriggerFiring.objects.get()
     assert (firing.event, str(firing.entity_id), firing.trigger.project) == (
-        "request.received",
+        "received",
         made["id"],
         lab.core,
     )
@@ -181,7 +181,7 @@ def test_a_request_arriving_is_ranked_as_the_services_account_on_the_admins_auth
         f"Trigger “Rank requests as they arrive”: {made['hrid']} arrived from Kinase Atlas."
     )
     shown = lab.api("core_viewer").get(f"/runs/{run.hrid}").json()
-    assert shown["trigger"]["event"] == "request.received"
+    assert shown["trigger"]["event"] == "received"
     assert shown["trigger"]["enabled_by"]["name"] == lab.users["core_admin"].name
 
     # The run reads both sides of the request, and the core's whole ranking.

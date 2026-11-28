@@ -1,0 +1,11 @@
+apiVersion: iki/v1
+kind: Trigger
+name: measure_released_samples
+label: Measure each sample QA releases from review
+# The same selector as Sample's `released` notification (ADR 0312).
+on: changed
+type: Sample
+field: status
+from: [reviewed]
+to: [released]
+action: measure_purity

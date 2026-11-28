@@ -96,6 +96,8 @@ notifications:
     description: >-
       Anyone watching a sample hears when it's submitted for review. Its assigned
       reviewer is told it's ready for them.
-    when: { field: status, to: in_review }
+    on: changed
+    field: status
+    to: in_review
     notify: { watchers: true }
     message: { title: "{{ hrid }} is ready for review" }

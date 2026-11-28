@@ -183,7 +183,8 @@ def test_a_calculations_results_work_out_what_reads_them_and_fire_no_trigger(
     fire on a calculation's results, only on a person's change."""
     _weighing(monkeypatch, **_measuring())
     installed = triggers.triggers
-    watching = replace(installed()[FLAG], fields=("molecular_weight", "host"))
+    flag = installed()[FLAG]
+    watching = replace(flag, when=replace(flag.when, fields=("molecular_weight", "host")))
     monkeypatch.setattr(triggers, "triggers", lambda: {**installed(), FLAG: watching})
     turned_on = api_as(world, "admin").post(
         f"/projects/{world.project.pk}/triggers/{FLAG}/enable", {}

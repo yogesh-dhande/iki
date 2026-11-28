@@ -16,13 +16,14 @@ const OFF: Schemas["ProjectTriggerOut"] = {
   plugin: "iki/protein",
   label: "Predict each new protein's structure",
   description: null,
-  on: "entity.created",
+  on: ["created"],
+  field: [],
+  to: [],
+  from: [],
+  where: null,
   type: "iki/protein.Protein",
   schedule: "",
   timezone: "",
-  fields: [],
-  field: "",
-  states: [],
   action: "iki/protein.predict_structure",
   action_label: "Predict structure",
   input: "protein",
@@ -57,9 +58,9 @@ const RELAX: Schemas["ProjectTriggerOut"] = {
   ...OFF,
   name: "iki/protein.relax_changed_structures",
   label: "Relax changed structures",
-  on: "entity.updated",
+  on: ["changed"],
   type: "iki/protein.ProteinStructure",
-  fields: ["coordinates", "chains"],
+  field: ["coordinates", "chains"],
   action: "iki/protein.relax_structure",
   action_label: "Relax structure",
   tier: "container",
@@ -71,7 +72,7 @@ const NIGHTLY: Schemas["ProjectTriggerOut"] = {
   ...OFF,
   name: "iki/protein.fetch_hemoglobin_nightly",
   label: "Fetch hemoglobin nightly",
-  on: "schedule",
+  on: ["schedule"],
   type: "",
   schedule: "0 3 * * *",
   timezone: "Europe/Zurich",
@@ -86,9 +87,12 @@ const FIRING: Schemas["FiringOut"] = {
   id: "00000000-0000-7000-8000-0000000000f1",
   trigger: OFF.name,
   label: OFF.label,
-  event: "entity.created",
+  event: "created",
   entity: { id: "00000000-0000-7000-8000-0000000000e1", hrid: "PRT-000007", type: OFF.type },
   revision: 1,
+  source: null,
+  source_revision: null,
+  by_reference: false,
   scheduled_for: null,
   since: null,
   state: "launched",
@@ -104,9 +108,9 @@ const HOLD: Schemas["ProjectTriggerOut"] = {
   ...OFF,
   name: "iki/inventory.hold_derived_tubes",
   label: "Hold portions of withdrawn stock",
-  on: "entity.updated",
+  on: ["changed"],
   type: "iki/inventory.Tube",
-  fields: ["on_hold"],
+  field: ["on_hold"],
   action: "iki/inventory.hold_withdrawn",
   action_label: "Hold withdrawn",
   input: "source",
@@ -151,6 +155,52 @@ describe("a project's triggers", () => {
     expect(within(must(second)).getByText("Off")).toBeInTheDocument();
   });
 
+  it("says a trigger's events, the values it watches and that conditions narrow it", async () => {
+    onProject([
+      {
+        ...RELAX,
+        on: ["created", "changed"],
+        field: ["resolution"],
+        from: ["low"],
+        to: ["high", "atomic"],
+        where: { field: "resolution", op: "lte", value: 3 },
+      },
+    ]);
+    await renderApp("/projects/kinase-atlas/automation/triggers/");
+    const rows = await screen.findByRole("list", { name: "Triggers" });
+    expect(within(rows).getByRole("listitem")).toHaveTextContent(
+      "Each new protein structure, and each protein structure whose resolution changes from " +
+        "low to high or atomic, that its conditions find, in Kinase Atlas starts a run of Relax " +
+        "structure",
+    );
+  });
+
+  it("names the record a firing's record refers to, when that's what changed", async () => {
+    const structure = { id: "00000000-0000-7000-8000-0000000000e2", hrid: "PST-000002", type: "" };
+    onProject(
+      [ON],
+      [
+        {
+          ...FIRING,
+          event: "changed",
+          entity: structure,
+          source: FIRING.entity,
+          by_reference: true,
+        },
+        { ...FIRING, id: "f2", event: "changed", entity: structure, by_reference: true },
+      ],
+    );
+    await renderApp("/projects/kinase-atlas/automation/triggers/");
+    const firings = await screen.findByRole("list", { name: "Firings" });
+    const [seen, hidden] = within(firings).getAllByRole("listitem");
+    expect(seen).toHaveTextContent("PST-000002 refers to PRT-000007, which changed");
+    expect(within(must(seen)).getByRole("link", { name: "PRT-000007" })).toHaveAttribute(
+      "href",
+      "/entities/PRT-000007/",
+    );
+    expect(hidden).toHaveTextContent("PST-000002 refers to a record you can’t read, which changed");
+  });
+
   it("turns one on, saying it runs as you", async () => {
     onProject([OFF]);
     answer(`POST /api/v1/projects/${KINASE.id}/triggers/${OFF.name}/enable`, () => ({
@@ -180,7 +230,7 @@ describe("a project's triggers", () => {
       ...FIRING,
       trigger: HOLD.name,
       label: HOLD.label,
-      event: "entity.updated",
+      event: "changed",
       entity: { id: "00000000-0000-7000-8000-0000000000e2", hrid: "TUB-000001", type: HOLD.type },
       related: { tubes: 3 },
     };
@@ -361,7 +411,7 @@ const RANKING: Schemas["ProjectTriggerOut"] = {
   name: "acme/request_priority.rank_arriving_requests",
   plugin: "acme/request_priority",
   label: "Rank requests as they arrive",
-  on: "request.received",
+  on: ["received"],
   type: "iki/requests.Request",
   action: "acme/request_priority.rank_requests",
   action_label: "Rank requests by project",
@@ -447,7 +497,7 @@ describe("a trigger on a request's arrival", () => {
           ...FIRING,
           trigger: RANKING.name,
           label: RANKING.label,
-          event: "request.received",
+          event: "received",
           entity: { id: FIRING.entity?.id ?? "", hrid: "SEQ-000041", type: RANKING.type },
         },
       ],

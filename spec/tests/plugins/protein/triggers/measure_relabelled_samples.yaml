@@ -1,0 +1,10 @@
+apiVersion: iki/v1
+kind: Trigger
+name: measure_relabelled_samples
+label: Measure the samples of a protein whose LIMS ID changed
+# The same selector as Sample's `relabelled` notification (ADR 0312): each of the
+# project's samples naming the protein that changed.
+on: changed
+type: Sample
+field: protein.lims_id
+action: measure_purity

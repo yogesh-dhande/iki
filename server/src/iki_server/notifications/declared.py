@@ -1,13 +1,14 @@
 """Sending the notifications types declare (ADR 0129).
 
 A type says when its records tell someone (a record made, a field changing, a state field
-entering or leaving states, a field of a record one of its references names) and whom:
-the people its fields name, holders of a lab role in its project, its creator, its
-watchers, and whoever made the change. The services call :func:`changed` and
-:func:`created` in each change's transaction, after its values are written, on every path
+entering or leaving states, a field of a record one of its references names), selected as
+a trigger's events are and matched by the same code (:mod:`iki_server.entities.selectors`,
+ADR 0312), and whom: the people its fields name, holders of a lab role in its project, its
+creator, its watchers, and whoever made the change. The write pipeline calls
+:func:`happened` in each change's transaction, after its values are written, on every path
 (the web, the API, MCP, runs, triggers), so a notification exists exactly when its change
-does. A request between projects (ADR 0132, 0142) tells its service when it's sent
-(:func:`sent`), in the service's project, by the lab roles held there; and the project
+does. A request between projects (ADR 0132, 0142) tells its service when it arrives
+(``received``), in the service's project, by the lab roles held there; and the project
 that asked when one of its results is released (:func:`released`).
 A bulk import, which tells webhooks of its changes in one event, tells nobody record
 by record, as it fires no trigger (:func:`iki_server.entities.pipeline.quietly`).
@@ -32,7 +33,6 @@ from __future__ import annotations
 
 import datetime as dt
 import uuid
-from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache, partial
@@ -44,10 +44,11 @@ import structlog
 from iki_server.accounts.models import Kind as UserKind
 from iki_server.accounts.models import User
 from iki_server.audit import log as audit
+from iki_server.entities import selectors
 from iki_server.notifications import kinds, services
 from iki_server.notifications.models import Delivery, Watch, WatchMode
 from iki_spec import titles, units
-from iki_spec.model import EntityType, Field, TypeNotification
+from iki_spec.model import EntityType, EventSelector, Field, TypeNotification
 
 if TYPE_CHECKING:
     from iki_server.audit.models import Agent
@@ -56,10 +57,8 @@ if TYPE_CHECKING:
 
 logger = structlog.get_logger("iki.notifications")
 
-__all__ = ["Declared", "changed", "created", "describe", "of_type", "released", "sent"]
+__all__ = ["Declared", "describe", "happened", "of_type", "released", "sent"]
 
-#: The most records a change to one they refer to tells of: a booking's instrument, say.
-MAX_REFERRING = 1000
 #: The most people a firing's audit event names, told and not.
 MAX_AUDITED = 500
 #: Ways a change is made that aren't someone's own hands (ADR 0072, ADR 0080, ADR 0310).
@@ -91,32 +90,18 @@ def of_type(type_name: str) -> tuple[Declared, ...]:
 
 
 @cache
-def _referring() -> dict[tuple[str, str], tuple[tuple[str, Declared], ...]]:
-    """(the type a reference names, its field) → (each type whose records refer to it, the
-    notification its change sends): what a booking's instrument going out of service tells."""
+def _referring() -> tuple[Declared, ...]:
+    """Every declared notification sent on a change to a field of a record its records name
+    through a reference, once each: what a booking's instrument going out of service
+    tells."""
     from iki_server.entities import registry
-    from iki_server.entities.values import shape
 
-    out: dict[tuple[str, str], list[tuple[str, Declared]]] = defaultdict(list)
-    for name, entity_type in registry.types().items():
-        if entity_type.abstract or name == "iki/core.Entity":
-            continue
+    found: dict[str, Declared] = {}
+    for name in registry.types():
         for d in of_type(name):
-            if d.n.ref is None:
-                continue
-            f = shape(name).fields().get(d.n.ref)
-            for target in f.to if f is not None else ():
-                out[(target, d.n.target)].append((name, d))
-    return {k: tuple(v) for k, v in out.items()}
-
-
-def _of_kind(type_name: str) -> list[str]:
-    """A type and its ancestors, nearest first: what a reference to it may name."""
-    from iki_server.entities import registry
-
-    if type_name not in registry.types():
-        return []
-    return list(registry.effective(type_name).lineage)
+            if d.n.when.referenced:
+                found.setdefault(d.kind, d)
+    return tuple(found.values())
 
 
 # --- Changes ------------------------------------------------------------------------------------
@@ -148,50 +133,26 @@ class Change:
         )
 
 
-def created(entity: Entity, revision: Revision, actor: User | None) -> None:
-    """A record was made: what its type tells of that."""
+def happened(what: selectors.Happened, revision: Revision, actor: User | None) -> None:
+    """A record was made or changed, in ``revision``: what its type tells of that, and for a
+    change, what the types whose records refer to it tell (ADR 0312)."""
     if _quiet():
         return
-    change = Change(entity, revision, actor)
-    for d in of_type(entity.type):
-        if d.n.created:
-            _fire(d, entity, change)
-
-
-def changed(
-    entity: Entity,
-    revision: Revision,
-    values: Mapping[str, tuple[Any, Any]],
-    actor: User | None,
-) -> None:
-    """A revision of a record changed these fields, each (before, after): what its type, and
-    types whose records refer to it, tell of that."""
-    if _quiet() or entity.registry_id is not None or not values:
-        return
-    change = Change(entity, revision, actor)
-    for d in of_type(entity.type):
-        if d.n.field and d.n.ref is None and _sends(d.n, values.get(d.n.field)):
-            _fire(d, entity, change)
-    referring = _referring()
-    if not referring:
-        return
-    for kind in _of_kind(entity.type):
-        for name, before_after in values.items():
-            for type_name, d in referring.get((kind, name), ()):
-                if _sends(d.n, before_after):
-                    for record in _referrers(type_name, d, entity):
-                        _fire(d, record, change)
+    change = Change(what.entity, revision, actor)
+    for s, record in selectors.matching(what, _selecting(what)):
+        _fire(s.key, record, change)
 
 
 def sent(entity: Entity, service: Project, actor: User | None, agent: Agent | None) -> None:
     """A request was sent to ``service`` (ADR 0132), and linked into it: what its type tells
-    the service, in its project, by the lab roles its people hold there (ADR 0142)."""
+    the service as it's ``received``, in its project, by the lab roles its people hold there
+    (ADR 0142)."""
     if _quiet():
         return
     change = Change(entity, None, actor, agent)
-    for d in of_type(entity.type):
-        if d.n.sent:
-            _fire(d, entity, change, project=service)
+    what = selectors.Happened("received", entity)
+    for s, record in selectors.matching(what, _selecting(what)):
+        _fire(s.key, record, change, project=service)
 
 
 def released(request: Entity, result: Entity, revision: Revision, actor: User | None) -> None:
@@ -201,58 +162,25 @@ def released(request: Entity, result: Entity, revision: Revision, actor: User | 
     if _quiet():
         return
     change = Change(result, revision, actor)
-    for d in of_type(request.type):
-        if d.n.released:
-            _fire(d, request, change)
+    what = selectors.Happened("released", request)
+    for s, record in selectors.matching(what, _selecting(what)):
+        _fire(s.key, record, change)
+
+
+def _selecting(what: selectors.Happened) -> list[selectors.Selecting[Declared]]:
+    """The notifications ``what`` may send: its type's own, and on a change, those of types
+    whose records refer to it."""
+    found = {d.kind: d for d in of_type(what.entity.type)}
+    if what.event == "changed":
+        for d in _referring():
+            found.setdefault(d.kind, d)
+    return [selectors.Selecting(d, d.type.qualified_name, d.n.when, d.kind) for d in found.values()]
 
 
 def _quiet() -> bool:
     from iki_server.entities import pipeline
 
     return pipeline.is_quiet()
-
-
-def _sends(n: TypeNotification, before_after: tuple[Any, Any] | None) -> bool:
-    if before_after is None:
-        return False
-    before, after = before_after
-    if before == after:
-        return False
-    if n.to_values and after not in n.to_values:
-        return False
-    return not (n.from_values and before not in n.from_values)
-
-
-def _referrers(type_name: str, d: Declared, target: Entity) -> list[Entity]:
-    """The records of ``type_name`` whose reference names ``target``: by it, or by its
-    registry entry, among those in its project (ADR 0115)."""
-    from iki_server.entities import search
-    from iki_server.entities.values import shape
-
-    form = shape(type_name)
-    assert d.n.ref is not None  # noqa: S101 - only referring ones
-    col = search.column(form, d.n.ref)
-    if col is None or col.entry is not None:
-        return []
-    named = form.model._default_manager.filter(
-        archived_at__isnull=True, purged_at__isnull=True, registry__isnull=True
-    )
-    if target.entry_id is not None:
-        found = named.filter(
-            **{col.path: target.entry_id}, owner_project_id=target.owner_project_id
-        )
-    else:
-        found = named.filter(**{col.path: target.pk})
-    records = list(found.order_by("-created_at")[: MAX_REFERRING + 1])
-    if len(records) > MAX_REFERRING:
-        logger.warning(
-            "notification_too_many_referring",
-            kind=d.kind,
-            entity=str(target.pk),
-            told=MAX_REFERRING,
-        )
-        records = records[:MAX_REFERRING]
-    return records
 
 
 # --- Firing -------------------------------------------------------------------------------------
@@ -277,8 +205,6 @@ def _fire(d: Declared, record: Entity, change: Change, *, project: Project | Non
     if project is None or record.archived_at is not None:
         return
     values = entities.current_values_of([record])[record.pk]
-    if d.n.where is not None and not _found(record, d):
-        return
     kind = kinds.get(d.kind)
     candidates = _candidates(d.n, record, values, project, change)
     told: list[dict[str, Any]] = []
@@ -373,21 +299,6 @@ def _fire(d: Declared, record: Entity, change: Change, *, project: Project | Non
             ),
         },
     )
-
-
-def _found(record: Entity, d: Declared) -> bool:
-    """Whether the notification's conditions find the record."""
-    from iki_server.entities import search
-    from iki_server.entities.values import shape, subtypes
-
-    form = shape(record.type)
-    compiler = search._Compiler(None, form, None, subtypes(d.type.qualified_name))
-    assert d.n.where is not None  # noqa: S101 - only with conditions
-    q = compiler.condition(d.n.where, "#/where")
-    if compiler.errors:
-        logger.warning("notification_conditions_failed", kind=d.kind, errors=compiler.errors)
-        return False
-    return bool(form.model._default_manager.filter(pk=record.pk).filter(q).exists())
 
 
 def _candidates(
@@ -572,7 +483,8 @@ def describe(entity_type: EntityType) -> list[dict[str, Any]]:
                 "description": n.description,
                 "declared_by": d.type.qualified_name,
                 "when": _when(n, fields),
-                "only_some": n.where is not None,
+                "only_some": n.when.where is not None,
+                **selectors.shown(n.when),
                 "tells": _tells(n, fields, lab_roles.label),
                 "email": n.email,
                 "required": n.required,
@@ -598,42 +510,59 @@ def _values(f: Field | None, values: tuple[Any, ...]) -> str:
 
 
 def _when(n: TypeNotification, fields: Mapping[str, Field]) -> str:
+    w = n.when
+    if "received" in w.on:
+        return "When one is sent to a service"
+    if "released" in w.on:
+        return "When a result of it is released back to the project that asked"
+    said = []
+    if "created" in w.on:
+        said.append("when one is made")
+    if "changed" in w.on:
+        said.append(_changed(w, fields))
+    text = ", or ".join(said)
+    return text[:1].upper() + text[1:]
+
+
+def _changed(w: EventSelector, fields: Mapping[str, Field]) -> str:
+    """ "when its status changes to Released", in words."""
     from iki_server.entities import registry
     from iki_server.entities.values import shape
 
-    if n.created:
-        return "When one is made"
-    if n.sent:
-        return "When one is sent to a service"
-    if n.released:
-        return "When a result of it is released back to the project that asked"
-    if n.ref is not None:
-        ref = fields.get(n.ref)
-        target_type = ref.to[0] if ref is not None and len(ref.to) == 1 else None
-        target = (
-            shape(target_type).fields().get(n.target)
-            if target_type and target_type in registry.types()
-            else None
-        )
-        what = f"its {_label(ref, n.ref)}’s {_label(target, n.target)}"
-    else:
-        target = fields.get(n.field)
-        what = f"its {_label(target, n.field)}"
-    if n.to_values and n.from_values:
+    if not w.fields:
+        return "when one changes"
+    named: list[str] = []
+    target: Field | None = None
+    for name in w.fields:
+        if "." in name:
+            ref_name, field_name = name.split(".", 1)
+            ref = fields.get(ref_name)
+            target_type = ref.to[0] if ref is not None and len(ref.to) == 1 else None
+            target = (
+                shape(target_type).fields().get(field_name)
+                if target_type and target_type in registry.types()
+                else None
+            )
+            named.append(f"its {_label(ref, ref_name)}’s {_label(target, field_name)}")
+        else:
+            target = fields.get(name)
+            named.append(f"its {_label(target, name)}")
+    what = named[0] if len(named) == 1 else ", ".join(named[:-1]) + " or " + named[-1]
+    if w.to_values and w.from_values:
         return (
-            f"When {what} changes from {_values(target, n.from_values)} "
-            f"to {_values(target, n.to_values)}"
+            f"when {what} changes from {_values(target, w.from_values)} "
+            f"to {_values(target, w.to_values)}"
         )
-    if n.to_values:
-        return f"When {what} changes to {_values(target, n.to_values)}"
-    if n.from_values:
-        return f"When {what} changes from {_values(target, n.from_values)}"
-    return f"When {what} changes"
+    if w.to_values:
+        return f"when {what} changes to {_values(target, w.to_values)}"
+    if w.from_values:
+        return f"when {what} changes from {_values(target, w.from_values)}"
+    return f"when {what} changes"
 
 
 def _tells(n: TypeNotification, fields: Mapping[str, Field], role_label: Any) -> list[str]:  # noqa: ANN401 - a callable
     out = [f"Whoever its {_label(fields.get(f), f)} names" for f in n.notify_fields]
-    where = "the service it’s sent to" if n.sent else "its project"
+    where = "the service it’s sent to" if "received" in n.when.on else "its project"
     out += [f"Everyone with the {role_label(r)} role in {where}" for r in n.notify_roles]
     if n.notify_creator:
         out.append("Whoever made it")

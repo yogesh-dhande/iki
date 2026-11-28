@@ -32,6 +32,7 @@ from iki_server.core.ids import uuid7
 from iki_server.entities.models import Entity
 from iki_server.files.models import Upload
 from iki_server.org.models import Project, Team
+from iki_spec.model import TRIGGER_EVENTS
 
 #: Where workers run actions.
 TIERS = ("self_hosted", "backend", "container", "vm")
@@ -782,13 +783,22 @@ class TriggerFiring(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
     trigger = models.ForeignKey(ProjectTrigger, on_delete=models.PROTECT, related_name="firings")
-    #: ``entity.created``, ``entity.updated`` or ``schedule``.
+    #: What fired it (ADR 0311): ``created``, ``registered``, ``changed``, ``received`` or
+    #: ``schedule``.
     event = models.CharField(max_length=32)
+    #: The entity its run takes.
     entity = models.ForeignKey(
         Entity, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
     #: The revision the change made: the run reads the entity as it is when it's launched.
+    #: For one ``source`` fired, the entity's revision then.
     revision = models.PositiveIntegerField(null=True, blank=True)
+    #: The record whose change fired it, when it isn't ``entity``: one ``entity`` names
+    #: through a reference, for a trigger on ``ref.field`` (ADR 0312), and its revision.
+    source = models.ForeignKey(
+        Entity, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    source_revision = models.PositiveIntegerField(null=True, blank=True)
     #: On a schedule: the time it was for.
     scheduled_for = models.DateTimeField(null=True, blank=True)
     #: On a schedule: the time the last run that succeeded was for, which the command is
@@ -825,6 +835,14 @@ class TriggerFiring(models.Model):
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.CheckConstraint(
                 condition=Q(state__in=FiringState.values), name="iki_trigger_firing_state"
+            ),
+            models.CheckConstraint(
+                condition=Q(event__in=TRIGGER_EVENTS), name="iki_trigger_firing_event"
+            ),
+            models.CheckConstraint(
+                condition=Q(source__isnull=True, source_revision__isnull=True)
+                | Q(source__isnull=False, source_revision__isnull=False, event="changed"),
+                name="iki_trigger_firing_source",
             ),
             models.CheckConstraint(
                 condition=Q(state="launched", run__isnull=False)

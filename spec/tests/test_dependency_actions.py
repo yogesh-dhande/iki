@@ -96,7 +96,7 @@ TRIGGER = """\
 apiVersion: iki/v1
 kind: Trigger
 name: measure_new_screens
-on: entity.created
+on: created
 type: Screen
 action: {action}
 params: {{ mode: fast }}

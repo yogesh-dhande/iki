@@ -40,7 +40,16 @@ from django.db.models import F, Model
 from django.db.models.functions import Now
 
 from iki_server.audit.log import agent_data, current_agent, current_oauth_client, current_via
-from iki_server.entities import assignments, breaches, checking, computing, holds, requests, rules
+from iki_server.entities import (
+    assignments,
+    breaches,
+    checking,
+    computing,
+    holds,
+    requests,
+    rules,
+    selectors,
+)
 from iki_server.entities.models import Entity, ProjectLink, Revision, RevisionKind
 from iki_server.entities.values import (
     FOREIGN_KEYS,
@@ -373,16 +382,24 @@ def _reach_holders(plan: Plan, revision: Revision) -> None:
 
 
 def _tell(plan: Plan, revision: Revision, was: Mapping[str, Any]) -> None:
-    """Its assignments (ADR 0122) and the notifications its type declares, for a record."""
+    """Its assignments (ADR 0122), and what happened to it, for a record: the notifications
+    its type declares and the triggers it fires in its project, matched the same way (ADR
+    0312)."""
+    from iki_server.runs import triggers
+
     entity = plan.entity
+    happened: list[selectors.Happened] = []
     if plan.new:
         own = {n: v for n, v in plan.values.items() if not plan.form.part_of(n).entry}
         assignments.changed(entity, revision, assignments.diff(plan.type_name, {}, own), plan.user)
-        declared.created(entity, revision, plan.user)
+        happened.append(selectors.Happened("created", entity))
+        if plan.registered is not None:
+            # Its creation registered a new registry entry too (ADR 0115).
+            happened.append(selectors.Happened("registered", entity))
     elif plan.state is not None:
         name, old, new = plan.state
         assignments.became(entity, revision, name, old, new, plan.user)
-        declared.changed(entity, revision, {name: (old or None, new)}, plan.user)
+        happened.append(selectors.Happened("changed", entity, {name: (old or None, new)}))
     elif plan.kind == RevisionKind.EDITED:
         fields = plan.form.fields()
         before = {n: v for n, v in was.items() if names_people(fields[n])}
@@ -393,9 +410,11 @@ def _tell(plan: Plan, revision: Revision, was: Mapping[str, Any]) -> None:
             plan.user,
             group=plan.group,
         )
-        declared.changed(
-            entity, revision, {n: (was.get(n), v) for n, v in plan.values.items()}, plan.user
-        )
+        values = {n: (was.get(n), v) for n, v in plan.values.items()}
+        happened.append(selectors.Happened("changed", entity, values))
+    for what in happened:
+        declared.happened(what, revision, plan.user)
+        triggers.noticed(what, revision)
 
 
 def _keep(plan: Plan, checked: Checked, revision: Revision | None) -> None:
@@ -706,12 +725,12 @@ def _announce(
     *,
     registered: Revision | None = None,
 ) -> None:
-    """Tells the owner project's and the organization's webhooks, fires its triggers, and
-    works out the calculations reading what it changed, in the change's transaction."""
+    """Tells the owner project's and the organization's webhooks, and works out the
+    calculations reading what it changed, in the change's transaction."""
     if _quiet.get():
         return
     from iki_server.entities import services
-    from iki_server.runs import calculations, triggers
+    from iki_server.runs import calculations
     from iki_server.webhooks import events
     from iki_server.webhooks.services import emit
 
@@ -735,9 +754,8 @@ def _announce(
         "agent": agent_data(revision.agent),
     }
     emit(_EVENTS[RevisionKind(revision.kind)], data, project=entity.owner_project)
-    # And the project's triggers that it fires (ADR 0080), and the calculations reading
-    # what it changed (ADR 0310).
-    triggers.noticed(entity, revision, registered=registered)
+    # And the calculations reading what it changed (ADR 0310). The triggers it fires are
+    # matched with its notifications, as it's told of (:func:`_tell`).
     calculations.changed(entity, revision, user, registered=registered)
 
 

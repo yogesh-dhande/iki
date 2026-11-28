@@ -407,7 +407,7 @@ def test_a_received_requests_run_waits_for_its_form(world: World) -> None:
     made = legacy(lambda: ranked(lab, form=str(form.pk)))
     assert submit(lab, made["id"]).status_code == 200
     run_tasks()
-    firing = TriggerFiring.objects.get(event="request.received")
+    firing = TriggerFiring.objects.get(event="received")
     assert firing.state == FiringState.LAUNCHED, firing.error
     assert firing.run is not None
     waits_then_starts(world, firing.run, form, worker(world))

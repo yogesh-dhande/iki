@@ -12,7 +12,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from django.core.exceptions import PermissionDenied
-from django.db.models import Max
+from django.db.models import BooleanField, ExpressionWrapper, Max, Q
 from django.http import HttpRequest
 from ninja import Field, Query, Router, Schema
 
@@ -22,25 +22,19 @@ from iki_server.api.graph import FollowedName
 from iki_server.api.pagination import PageParams, page, page_sorted
 from iki_server.api.problems import Problem
 from iki_server.api.runs import Tier
-from iki_server.api.schemas import Page, PersonRef
-from iki_server.entities import access
+from iki_server.api.schemas import EventSelectorOut, Page, PersonRef
+from iki_server.entities import access, selectors
 from iki_server.org import permissions
 from iki_server.org.models import Project
 from iki_server.org.services import Refused
 from iki_server.runs import catalog, triggers
 from iki_server.runs.models import ProjectTrigger, TriggerFiring
-from iki_spec.model import ACCOUNT_EVENTS, Trigger
+from iki_spec.model import Trigger
 
 router = Router(tags=["triggers"])
 
-Event = Literal[
-    "entity.created",
-    "entity.registered",
-    "entity.state_changed",
-    "entity.updated",
-    "request.received",
-    "schedule",
-]
+#: What fires a trigger (ADR 0311).
+Event = Literal["created", "registered", "changed", "received", "schedule"]
 
 
 class RelatedOut(Schema):
@@ -51,15 +45,16 @@ class RelatedOut(Schema):
     edges: list[FollowedName] = Field(description="The kinds of edge it walks; empty for all.")
 
 
-class TriggerOut(Schema):
+class TriggerOut(EventSelectorOut):
     name: str = Field(description="Its qualified name, such as `iki/inventory.hold_derived_tubes`.")
     plugin: str
     label: str
     description: str | None
-    on: Event = Field(
-        description="What fires it: an entity of its type created, registered (ADR 0115), "
-        "set to another state in one of its state fields (ADR 0125) or changed, a request of "
-        "its type sent to the project as a service (ADR 0232), or its schedule."
+    on: list[Event] = Field(  # type: ignore[assignment]
+        description="What fires it (ADR 0311): a record of its type made (`created`), "
+        "registered as a new registry entry (`registered`, ADR 0115) or edited or set to "
+        "another state (`changed`), any of those listed; a request of its type sent to the "
+        "project as a service (`received`, ADR 0232); or its schedule (`schedule`)."
     )
     runs_as_account: bool = Field(
         False,
@@ -74,17 +69,6 @@ class TriggerOut(Schema):
         description="On a schedule: when it runs, in cron's five fields. Empty otherwise."
     )
     timezone: str = Field(description="On a schedule: the timezone of its times.")
-    fields: list[str] = Field(
-        description="For `entity.updated`: it fires only when one of these changed. Empty for "
-        "any change."
-    )
-    field: str = Field(
-        description="For `entity.state_changed`: the state field it watches. Empty otherwise."
-    )
-    states: list[str] = Field(
-        description="For `entity.state_changed`: it fires only when the field is set to one "
-        "of these. Empty for any of its states."
-    )
     action: str = Field(description="The qualified name of the action it runs.")
     action_label: str
     input: str = Field(description="The action's input that takes the entity; empty on a schedule.")
@@ -107,14 +91,11 @@ def _trigger_out(spec: Trigger) -> dict[str, Any]:
         "plugin": spec.plugin,
         "label": spec.label,
         "description": spec.description,
-        "on": spec.on,
-        "runs_as_account": spec.on in ACCOUNT_EVENTS,
+        **selectors.shown(spec.when),
+        "runs_as_account": spec.runs_as_account,
         "type": spec.type,
         "schedule": spec.schedule,
         "timezone": spec.timezone or ("UTC" if spec.schedule else ""),
-        "fields": list(spec.fields),
-        "field": spec.state_field,
-        "states": list(spec.states),
         "action": spec.action,
         "action_label": action.label if action is not None else spec.action,
         "input": spec.input,
@@ -131,7 +112,7 @@ def _page(params: PageParams) -> dict[str, Any]:
     return page_sorted(triggers.triggers().items(), params, by=("name",), key=lambda t: (t[0],))
 
 
-@router.get("/triggers", response=Page[TriggerOut], summary="Installed triggers")
+@router.get("/triggers", response=Page[TriggerOut], summary="Installed triggers", by_alias=True)
 def list_triggers(request: HttpRequest, params: Query[PageParams]) -> dict[str, Any]:
     """By name."""
     caller(request)
@@ -200,7 +181,7 @@ def _project_triggers_out(
             row is not None
             and row.enabled
             and row.enabled_by_id == me.pk
-            and spec.on not in ACCOUNT_EVENTS
+            and not spec.runs_as_account
         )
         enabled = row.enabled if row is not None else False
         out.append(
@@ -257,6 +238,7 @@ def _state(row: ProjectTrigger | None) -> dict[str, Any]:
     "/projects/{project_id}/triggers",
     response=Page[ProjectTriggerOut],
     summary="Triggers in a project",
+    by_alias=True,
 )
 def project_triggers(
     request: HttpRequest, project_id: UUID, params: Query[PageParams]
@@ -294,6 +276,7 @@ class EnableIn(Schema):
     "/projects/{project_id}/triggers/{qualified:name}/enable",
     response=ProjectTriggerOut,
     summary="Turn a trigger on in a project",
+    by_alias=True,
 )
 def enable_trigger(
     request: HttpRequest, project_id: UUID, name: str, payload: EnableIn | None = None
@@ -338,6 +321,7 @@ class DisableIn(Schema):
     "/projects/{project_id}/triggers/{qualified:name}/disable",
     response=ProjectTriggerOut,
     summary="Turn a trigger off in a project",
+    by_alias=True,
 )
 def disable_trigger(
     request: HttpRequest, project_id: UUID, name: str, payload: DisableIn | None = None
@@ -380,10 +364,28 @@ class FiringOut(Schema):
     trigger: str = Field(description="The trigger's qualified name.")
     label: str
     event: Event
-    entity: FiredEntityOut | None = Field(description="The visible entity whose change fired it.")
-    revision: int | None = Field(
-        description="The revision of the visible entity whose change fired it."
+    entity: FiredEntityOut | None = Field(
+        description="The visible entity its run takes: the one whose change fired it, or one "
+        "naming it (`source`)."
     )
+    revision: int | None = Field(
+        description="The visible entity's revision: the one its change made, or as it was "
+        "when `source` changed."
+    )
+    source: FiredEntityOut | None = Field(
+        description="For a trigger on `ref.field` (ADR 0312): the visible record whose change "
+        "fired it, which `entity` names. Null otherwise, or when you can't read it."
+    )
+    source_revision: int | None = Field(description="The revision `source`'s change made.")
+    by_reference: bool = Field(
+        description="Whether a change to a record `entity` refers to fired it: `source`, when "
+        "you can read it."
+    )
+
+    @staticmethod
+    def resolve_by_reference(firing: TriggerFiring) -> bool:
+        return bool(getattr(firing, "by_reference", False))
+
     scheduled_for: datetime | None = Field(description="On a schedule: the time it was for.")
     since: datetime | None = Field(
         description="On a schedule: the time the last run that succeeded was for, which its "
@@ -428,15 +430,20 @@ def trigger_firings(
     """Newest first. `trigger` narrows it to one trigger's."""
     me = caller(request)
     found = project(me, project_id, permissions.Action.PROJECT_READ)
-    rows = triggers.firings(found)
+    # Kept when its source is hidden below.
+    rows = triggers.firings(found).annotate(
+        by_reference=ExpressionWrapper(Q(source__isnull=False), output_field=BooleanField())
+    )
     if trigger is not None:
         rows = rows.filter(trigger__trigger=trigger)
     result = page(rows, params, newest_first=True)
     firings = result["items"]
-    readable = set(
-        access.traced(me).filter(pk__in=[f.entity_id for f in firings]).values_list("pk", flat=True)
-    )
+    named = {i for f in firings for i in (f.entity_id, f.source_id) if i is not None}
+    readable = set(access.traced(me).filter(pk__in=named).values_list("pk", flat=True))
     for firing in firings:
+        if firing.source_id and firing.source_id not in readable:
+            firing.source = None
+            firing.source_revision = None
         if firing.entity_id and firing.entity_id not in readable:
             firing.entity = None
             firing.revision = None

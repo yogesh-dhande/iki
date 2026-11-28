@@ -54,5 +54,7 @@ fields:
 notifications:
   in_review:
     label: Signed for review
-    when: { field: status, to: in_review }
+    on: changed
+    field: status
+    to: in_review
     notify: { roles: [reviewer] }

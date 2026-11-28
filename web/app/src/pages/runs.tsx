@@ -1023,16 +1023,38 @@ function TriggerRow({ run, trigger }: { run: Run; trigger: NonNullable<Run["trig
         ) : (
           "an entity you can’t read"
         )}{" "}
-        {trigger.event === "entity.created"
-          ? "was created"
-          : trigger.event === "request.received"
-            ? "arrived from the project that asked"
-            : "changed"}{" "}
-        {trigger.revision !== null ? (
-          <span className="muted">(revision {trigger.revision})</span>
-        ) : null}
+        {trigger.by_reference ? (
+          // A change to a record it refers to fired it (ADR 0312).
+          <>
+            refers to{" "}
+            {trigger.source ? (
+              <Link to="/entities/$ref/" params={{ ref: trigger.source.hrid }}>
+                {trigger.source.hrid}
+              </Link>
+            ) : (
+              "a record you can’t read"
+            )}
+            , which changed
+            {trigger.source_revision !== null ? (
+              <span className="muted"> (revision {trigger.source_revision})</span>
+            ) : null}
+          </>
+        ) : (
+          <>
+            {trigger.event === "created"
+              ? "was created"
+              : trigger.event === "registered"
+                ? "was registered"
+                : trigger.event === "received"
+                  ? "arrived from the project that asked"
+                  : "changed"}{" "}
+            {trigger.revision !== null ? (
+              <span className="muted">(revision {trigger.revision})</span>
+            ) : null}
+          </>
+        )}
         .{" "}
-        {trigger.event === "request.received"
+        {trigger.event === "received"
           ? // Nobody here sent it (ADR 0232): its run is a service account's.
             `It runs as ${run.requested_by.name} on ${trigger.enabled_by?.name ?? "an Admin"}’s authority, who turned the trigger on.`
           : `It runs as ${run.requested_by.name}, who turned the trigger on.`}
