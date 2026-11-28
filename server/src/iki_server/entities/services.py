@@ -586,14 +586,11 @@ def fill_entry(
     derived value is its identity's, so another is ignored, unless ``explicit`` (a person
     changing it, not registering it again), when it's refused too.
 
-    The entry's other records are checked against the rules reading what it sets
-    (:func:`breaches.check_holders`), but ``besides``, which the save itself checks."""
+    Its commit reaches the entry's other records (ADR 0281), but ``besides``, which the
+    save itself checks."""
     if not values:
         return None
-    if breaches.rechecked(entry.type, set(values)):
-        # Its records before it, as an edit locks its record before its entry.
-        breaches.lock_holders([entry.pk])
-    locked = Entity.objects.select_for_update().get(pk=entry.pk)
+    locked = pipeline.lock_entry(entry.pk, values)
     rows = Rows(form, None, _specific(locked))
     current = {name: rows.get(name) for name in values}
     new, refused = entry_changes(form, current, values, explicit=explicit)
@@ -628,20 +625,14 @@ def fill_entry(
         reason=reason,
         via="run" if by_run else None,
         through=project,
+        # Who gave it is told only to their own project (ADR 0115): its other holders'
+        # changes are by no one.
+        holders=pipeline.Holders(None, entry_filled(locked, form, new), besides),
     )
     # Its records' rules are checked by what it fills: the saving one's by its save, the
-    # others' here, by check_holders.
+    # others' as its commit reaches them.
     revision = pipeline.commit(plan, None).revision
     assert revision is not None  # noqa: S101 - it fills something
-    breaches.check_holders(
-        locked,
-        frozenset(new),
-        # Who gave it is told only to their own project (ADR 0115).
-        user=None,
-        reason=entry_filled(locked, form, new),
-        entry_revision=revision.number,
-        besides=besides,
-    )
     return revision
 
 

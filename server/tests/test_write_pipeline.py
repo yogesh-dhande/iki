@@ -5,7 +5,9 @@ Every change to an entity is planned by its operation, checked by
 :func:`~iki_server.entities.pipeline.commit`, so a save's rules hold whichever operation
 makes it (ADR 0035, ADR 0127). This holds the server's code to it: no other module
 reaches for the pipeline's writers, makes a revision, or bumps an entity's revision,
-but those that restore or insert in bulk what the pipeline can't, each said why.
+but those that restore or insert in bulk what the pipeline can't, each said why. And a
+registry entry's change reaches the records holding it only as the pipeline commits it
+(ADR 0281).
 """
 
 import ast
@@ -38,6 +40,14 @@ ALLOWED = {
     # A plugin migration's data operations (ADR 0212) run in the migration, against its
     # historical models and its database alias, and write the migrated revisions there.
     "iki_server/plugins/operations.py": "writes a plugin migration's migrated revisions",
+}
+
+
+#: The fan-out of a registry entry's change to the records holding it (ADR 0281), and
+#: the one module that may call each part of it.
+FAN_OUT = {
+    "check_holders": PIPELINE,
+    "recheck_holders": "iki_server/entities/breaches.py",
 }
 
 
@@ -90,6 +100,24 @@ def _outside(root: Path = SOURCE) -> dict[str, list[tuple[int, str]]]:
     return out
 
 
+def _fanning_out(root: Path = SOURCE) -> dict[str, list[tuple[int, str]]]:
+    """Each module that calls a part of the fan-out it isn't the caller of."""
+    out: dict[str, list[tuple[int, str]]] = {}
+    for path in sorted(root.rglob("*.py")):
+        name = path.relative_to(root).as_posix()
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ImportFrom):
+                called = [a.name for a in node.names if a.name in FAN_OUT]
+            elif isinstance(node, ast.Attribute) and node.attr in FAN_OUT:
+                called = [node.attr]
+            else:
+                continue
+            for part in called:
+                if FAN_OUT[part] != name:
+                    out.setdefault(name, []).append((node.lineno, part))
+    return out
+
+
 def test_only_the_pipeline_writes_revisions() -> None:
     found = _outside()
     assert {n: f for n, f in found.items() if n not in ALLOWED} == {}
@@ -112,3 +140,20 @@ def test_the_check_finds_each_way_of_writing_one(tmp_path: Path) -> None:
     )
     found = _outside(tmp_path)["iki_server/bad.py"]
     assert sorted({line for line, _ in found}) == [1, 2, 3, 4, 5, 6]
+
+
+def test_only_the_pipeline_fans_an_entrys_change_out() -> None:
+    assert _fanning_out() == {}
+
+
+def test_the_check_finds_a_fan_out_called_elsewhere(tmp_path: Path) -> None:
+    (tmp_path / "iki_server").mkdir()
+    (tmp_path / "iki_server" / "bad.py").write_text(
+        "from iki_server.entities.breaches import check_holders\n"
+        "breaches.check_holders(entry, changed, user=None, reason='', entry_revision=2)\n"
+        "services.recheck_holders(records, values, changed, user=None, reason='')\n"
+        "breaches.rechecked(entry.type, changed)\n",
+        encoding="utf-8",
+    )
+    found = _fanning_out(tmp_path)["iki_server/bad.py"]
+    assert [line for line, _ in found] == [1, 2, 3]

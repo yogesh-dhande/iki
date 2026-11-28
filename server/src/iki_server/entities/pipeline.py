@@ -28,7 +28,7 @@ and a bulk import's set-based inserts, each of which says why.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -39,7 +39,7 @@ from django.db.models.functions import Now
 
 from iki_server.audit import log
 from iki_server.audit.log import agent_data, current_agent, current_oauth_client, current_via
-from iki_server.entities import assignments, checking, computing, holds, requests, rules
+from iki_server.entities import assignments, breaches, checking, computing, holds, requests, rules
 from iki_server.entities.models import Entity, ProjectLink, Revision, RevisionKind
 from iki_server.entities.values import (
     FOREIGN_KEYS,
@@ -65,11 +65,13 @@ __all__ = [
     "RECHECK_NOTE",
     "Checked",
     "Committed",
+    "Holders",
     "Plan",
     "commit",
     "commit_alike",
     "evaluate",
     "is_quiet",
+    "lock_entry",
     "quietly",
     "set_value",
     "use_files",
@@ -78,6 +80,17 @@ __all__ = [
 
 #: A recheck's note on a record once what its check read changed (ADR 0080).
 RECHECK_NOTE = "Needs re-verification"
+
+
+@dataclass(frozen=True)
+class Holders:
+    """How a registry entry's change reaches the records holding it (ADR 0281): whom
+    their revisions and holds are by, the reason they're held for, and the records the
+    change's own save checks already, left out."""
+
+    user: User | None
+    reason: str
+    besides: frozenset[Any] = frozenset()
 
 
 @dataclass
@@ -132,6 +145,9 @@ class Plan:
     entry_revision: int | None = None
     #: A request's sides it writes as (ADR 0132), or None for a type with none.
     sides: frozenset[str] | None = None
+    #: For a registry entry's change, how it reaches the records holding it (ADR 0281):
+    #: by default by its author, for its reason.
+    holders: Holders | None = None
 
     @property
     def type_name(self) -> str:
@@ -299,6 +315,8 @@ def commit(plan: Plan, checked: Checked | None) -> Committed:
         if touched:
             _write_history(touched, plan.stored, revision.number)
         use_files(fields, entity.pk, plan.values, revision.number)
+        if not record and plan.kind in _REACHES_HOLDERS and plan.values:
+            _reach_holders(plan, revision)
         if plan.new and record:
             # A new record is in the project it's made in, before anyone's told of it.
             assert plan.project is not None  # noqa: S101 - a record is made in one
@@ -311,6 +329,37 @@ def commit(plan: Plan, checked: Checked | None) -> Committed:
         _keep(plan, checked, revision)
     noted = _recheck(plan, checked, revision) if checked is not None and revision else None
     return Committed(revision, noted)
+
+
+#: The kinds of an entry's revision whose values reach the records holding it (ADR 0281):
+#: a new entry has none yet, and a deploy checks every record once it's worked their
+#: values out again.
+_REACHES_HOLDERS = frozenset({RevisionKind.EDITED, RevisionKind.CURATED})
+
+
+def lock_entry(entry_id: Any, changing: Iterable[str]) -> Entity:  # noqa: ANN401 - a UUID
+    """Locks a registry entry for a change to ``changing``, as the pipeline fans it out
+    (ADR 0281): its holders first, in order, when the change clears their checks' results,
+    as an edit of a record locks it before its entry, so the two never deadlock."""
+    entry = Entity.objects.only("type").get(pk=entry_id)
+    if breaches.rechecked(entry.type, set(changing)):
+        breaches.lock_holders([entry_id])
+    return Entity.objects.select_for_update().get(pk=entry_id)
+
+
+def _reach_holders(plan: Plan, revision: Revision) -> None:
+    """The records holding the entry, but those its own save checks, cleared of the
+    results of their checks reading what changed and checked against the rules reading
+    it (ADR 0115, ADR 0127): never refused for them, as the change isn't their project's."""
+    holders = plan.holders or Holders(plan.user, plan.reason.strip())
+    breaches.check_holders(
+        plan.entity,
+        frozenset(plan.values),
+        user=holders.user,
+        reason=holders.reason,
+        entry_revision=revision.number,
+        besides=holders.besides,
+    )
 
 
 def _tell(plan: Plan, revision: Revision, was: Mapping[str, Any]) -> None:
