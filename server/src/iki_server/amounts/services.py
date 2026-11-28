@@ -289,7 +289,7 @@ def draw(
         raise Wrong({"purpose": ["Choose routine use or QA sampling."]})
     if used_in is not None and used_in.pk == entity.pk:
         raise Wrong({"used_in": [f"is {entity.hrid}, what it's drawn from."]})
-    receipt = registry.effective(used_in.type).draws_received if used_in is not None else None
+    receipt = registry.effective(used_in.type).draws.received if used_in is not None else None
     policy = _draw_target_of(used_in)
     pin_source = receipt is not None or policy is not None
     with transaction.atomic():
@@ -407,7 +407,7 @@ def _draw_target_of(entity: Entity | None) -> DrawTarget | None:
         return None
     if entity.type not in registry.types():
         return None
-    return registry.effective(entity.type).draw_target
+    return registry.effective(entity.type).draws.target
 
 
 def _check_draw_target(
@@ -421,16 +421,16 @@ def _check_draw_target(
     """Match one draw against the assigned record, under the source and target locks."""
     from iki_server.storage.models import Place
 
-    if policy.by:
+    if policy.drawn_by:
         refusal = states.refusal(
-            user, target, policy.by, "awaiting material", field=policy.state_field
+            user, target, policy.drawn_by, "awaiting material", field=policy.state_field
         )
         if refusal is not None:
             why, forbidden = refusal
             if forbidden:
                 raise PermissionDenied(why)
             raise Wrong({"used_in": [why]})
-    if values[policy.state_field] != policy.state or (
+    if values[policy.state_field] not in policy.states or (
         policy.ready and not values.get(policy.ready)
     ):
         raise Wrong({"used_in": [f"{target.hrid} is not awaiting a draw."]})

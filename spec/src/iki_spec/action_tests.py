@@ -373,7 +373,7 @@ class _Check:
                 )
 
     def _is_request(self, entity_type: EntityType) -> bool:
-        return resolve_one(self.types, entity_type.qualified_name).request is not None
+        return resolve_one(self.types, entity_type.qualified_name).service.request is not None
 
     def _is_a(self, entity_type: EntityType, wanted: str) -> bool:
         return wanted in lineage(self.types, entity_type.qualified_name)
@@ -384,7 +384,7 @@ class _Check:
         out = fields_of(entity_type, self.types)
         chain = set(lineage(self.types, entity_type.qualified_name))
         for extension in self.plugin.extensions:
-            if extension.extends_type in chain:
+            if extension.adds_to in chain:
                 out.update(extension.fields)
         return out
 

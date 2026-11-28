@@ -76,7 +76,7 @@ inputs:
   lot: { type: ProteinLot, reads: [made_on] }
   protein: { type: Protein }
 effects:
-  updates: [{ input: lot, fields: [made_on] }]
+  updates: { lot: { fields: [made_on] } }
 runs_on: { tier: backend, environment: tools }
 command: [python, ./check.py]
 """

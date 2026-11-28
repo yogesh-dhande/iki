@@ -108,13 +108,14 @@ See the [author examples](../examples/plugins/README.md).
 
 Declare a file format once under `formats` in `plugin.yaml`. A format's ID
 is the plugin's full name, a dot, and the local format name. Local names
-start with a lowercase letter and use lowercase letters, digits and hyphens.
+are snake_case, as every name under `plugin.yaml`'s keys is: lowercase letters and
+digits, words joined by underscores, starting with a letter.
 The [storage labels example](../examples/plugins/storage_labels/plugin.yaml) declares
-`acme/storage_labels.tube-scan` for the tabular files a rack scanner writes.
+`acme/storage_labels.tube_scan` for the tabular files a rack scanner writes.
 
 ```yaml
 formats:
-  tube-scan:
+  tube_scan:
     label: Tube scanner export
     media_types: [application/x-tube-scan]
     extensions: [.tubescan]
@@ -146,7 +147,7 @@ parameter sets its own size limit.
 
 ```yaml
 fields:
-  scan: { type: file, media_types: [acme/storage_labels.tube-scan], max_size: 20MiB }
+  scan: { type: file, media_types: [acme/storage_labels.tube_scan], max_size: 20MiB }
 ```
 
 Exact media types and wildcards such as `image/*` also work. Iki derives the
@@ -257,16 +258,17 @@ A type's roles are in its API description, and in each run input's `roles`.
 
 A subtype declares only what it adds: `extends` gives it the rest, and each
 key follows one inheritance policy (ADR 0282), which the manifest schema
-states in its description of the key:
+states in its description of the key. The parts of `draws` and `service` are
+inherited each on its own (ADR 0294), so each part has one:
 
-| Policy       | A subtype…                                                                | Keys                                                                                                                                       |
-| ------------ | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `own`        | has its own, never its parent's                                           | `name`, `label`, `label_plural`, `description`, `schema_version`, `extends`, `abstract`, `hrid`, `annotations`                             |
-| `nearest`    | has its nearest ancestor's, unless it declares its own, which replaces it | `display.title`, `display.viewers`, `exports`, `storage`, `due`, `result`, `work_item`, `draw_target`, `draws_received`, `stock_catalogue` |
-| `once`       | has the one its lineage declares, and can't declare another               | `identity`, `amount`, `review`                                                                                                             |
-| `accumulate` | has every ancestor's and its own, none named as an ancestor's is          | `fields`, `rules`, `notifications`, `draw_guards`, `roles`, `sample`                                                                       |
-| `narrow`     | has its parent's, and may only narrow it                                  | `refines`, `draw_purposes`                                                                                                                 |
-| `merge`      | has its nearest ancestor's, with what it adds                             | `request` (its service fields)                                                                                                             |
+| Policy       | A subtype…                                                                | Keys                                                                                                                                                        |
+| ------------ | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `own`        | has its own, never its parent's                                           | `name`, `label`, `label_plural`, `description`, `schema_version`, `extends`, `abstract`, `hrid`, `annotations`                                              |
+| `nearest`    | has its nearest ancestor's, unless it declares its own, which replaces it | `display.title`, `display.viewers`, `exports`, `storage`, `due`, `service.result`, `service.work_item`, `draws.target`, `draws.received`, `stock_catalogue` |
+| `once`       | has the one its lineage declares, and can't declare another               | `identity`, `amount`, `review`                                                                                                                              |
+| `accumulate` | has every ancestor's and its own, none named as an ancestor's is          | `fields`, `rules`, `notifications`, `draws.guards`, `roles`, `sample`                                                                                       |
+| `narrow`     | has its parent's, and may only narrow it                                  | `refines`, `draws.purposes`                                                                                                                                 |
+| `merge`      | has its nearest ancestor's, with what it adds                             | `service.request` (its service fields)                                                                                                                      |
 
 `iki plugin build` writes each type's **effective declaration**, every field
 its records have and every inherited block resolved by these policies, into
@@ -574,11 +576,15 @@ rules:
     message: "{{ record.instrument }} isn't in service."
   one_per_position:
     unique: [box, position]
-    while: { status: [stored] }
+    while: { field: status, states: [stored] }
     message: Another tube is stored at {{ record.position }} in this box.
+  one_entry_per_catalogue_number:
+    unique: [supplier, catalogue_number]
+    within: registry
+    message: This supplier's catalogue number is another reagent's already.
   one_at_a_time:
     no_overlap: { from: starts_at, to: ends_at, per: [instrument] }
-    while: { cancelled: [false] }
+    while: { field: cancelled, states: [false] }
     message: The instrument is booked then.
 ```
 
@@ -609,14 +615,21 @@ rules:
   and a bulk import hold with the run as their reason. A held record can't be
   set to a state that locks it. Only a `check` holds (`rule-kind`).
 - `unique` fields: no two of a project's records have the same values of all
-  of them. `no_overlap`: no two records' ranges, `from` one field `to`
+  of them, of the record's own fields. With `within: registry`, no two
+  entries in a registry, of the entries' fields (`registry: fact` or
+  `derived`), as two identifiers that together name one compound; it needs
+  a type with an identity, and every field its entries' (`rule-within-registry`),
+  and `within: project` (the default) refuses an entry's field (`rule-field`).
+  A single field that's a key, such as another system's ID, says
+  `unique: true` on the field instead (see [Fields](#fields)): that's a
+  one-field rule named for the field. `no_overlap`: no two records' ranges, `from` one field `to`
   another (dates, datetimes, ints, floats or quantities), overlap, `per` the
   values of other fields. A range includes where it starts but not where it
   ends, so a booking can end as the next starts; a date range includes both.
   The database keeps these two, whatever writes, so two saves at once can't
-  both win. `while` counts only records whose enum, state or bool fields have
-  one of its values (`rule-while`). A record with any of their fields empty
-  doesn't count.
+  both win. `while: {field, states}` counts only records whose enum, state or
+  bool `field` has one of its `states`: states, an enum's values, or `true` or
+  `false` (`rule-while`). A record with the field empty doesn't count.
 - An edit is checked only against the rules that read a field it changes,
   so a record saved before a rule was added can still change elsewhere.
   When a plugin is deployed with new or changed rules, its records are
@@ -634,7 +647,8 @@ rules:
   changed or what it refers to has moved on. A signature can't then be given
   on an answer that no longer holds (ADR 0235).
 - A rule names fields of its type (`rule-field`, `unknown-field`), and a
-  subtype's can't share a name with its parent's (`rule-shadows-parent`). An
+  subtype's can't share a name with its parent's (`rule-shadows-parent`), nor
+  a rule with a unique field's, whose rule has that name (`rule-name-taken`). An
   extension's rules read the type's fields with its own; they're named
   `plugin:name`. A type has at most 50.
 
@@ -829,28 +843,28 @@ slots:
   reviewer: { label: Second-person reviewer }
   qa: { label: QA }
 states:
-  recorded: { label: In progress, by: [analyst, reviewer], reason: required }
+  recorded: { label: In progress, set_by: [analyst, reviewer], reason: required }
   submitted:
     label: Submitted
-    by: analyst
+    set_by: analyst
     locks: true
     signature: { meaning: authorship }
     maker: true
   first_review:
     label: First review
-    by: reviewer
+    set_by: reviewer
     locks: true
     signature: { meaning: review }
     independent_of: [creator, editors, signers: [submitted]]
   second_review:
     label: Second review
-    by: reviewer
+    set_by: reviewer
     locks: true
     signature: { meaning: review }
     independent_of: [creator, editors, signers: [submitted, first_review]]
   released:
     label: Approved
-    by: qa
+    set_by: qa
     locks: true
     signature: { meaning: approval }
     independent_of: [creator, editors, signers: [submitted, first_review, second_review]]
@@ -870,12 +884,12 @@ flows:
 - `slots` are the parts people play. A starter binds each to a lab role, by
   default the `iki/lab_roles` role of its name
   ([ADR 0304](../docs/adr/0304-lab-roles-are-shared-and-a-procedures-slots-are-bound-at-setup.md)).
-  A state's `by` names the slots whose holders set it.
+  A state's `set_by` names the slots whose holders set it.
 - A flow's `route` is its states in order. Records start in the first, where
   the work is recorded and edited, which can't lock. Each later state is set
   from the one before; `moves` adds others, such as a return for correction.
   The last is the flow's final state.
-- A state has `label`, `description`, `by`, `locks`, `reason`, `on_edit`
+- A state has `label`, `description`, `set_by`, `locks`, `reason`, `on_edit`
   and at most one `signature`. A signed state declares exactly one of
   `maker: true` (whoever created the record or edited it since it entered
   the flow's first state) and `independent_of` (`creator`, `editors`,
@@ -945,14 +959,14 @@ notifications:
     label: Submitted for review
     description: QA hears when an analyst submits a sample's results.
     when: { field: status, to: in_review }
-    tell: { roles: [qa], watchers: true }
+    notify: { roles: [qa], watchers: true }
     message:
       title: "{{ hrid }} is in review"
       body: "{{ protein }}, lot {{ lot or 'not given' }}."
   rejected:
     label: Rejected
     when: { field: status, from: [approved, released], to: rejected }
-    tell: { fields: [analyst] }
+    notify: { fields: [analyst] }
     required: true
 ```
 
@@ -962,7 +976,7 @@ notifications:
   referenced record's, `ref.field` (`instrument.service`): every record
   referring to the one that changed is told of, up to 1000. A request type
   ([Requests between projects](#requests-between-projects)) can also say
-  `sent: true`, as it's sent, which tells only `roles`, held in the
+  `sent: true`, as it's sent, which notifies only `roles`, held in the
   service's project; or `released: true`, as each result of it is released
   back, which tells whom it names in the project that asked, of the
   request and the result, if they can read both
@@ -971,7 +985,7 @@ notifications:
   type's own fields, as a component's `search` takes them
   ([Components that show many entities](#components-that-show-many-entities));
   `{{ now }}` is the moment it's sent, for date and datetime fields.
-- `tell` names at least one of: `fields`, its person fields
+- `notify` names at least one of: `fields`, its person fields
   (`notification-recipients`); `roles`, lab roles whose holders in the
   record's project are told (`unknown-role`); `creator`; `watchers`, those
   who watch the record; and `actor`, the person who made the change, who
@@ -1007,17 +1021,18 @@ reads those, and nothing else of the asking project's. A service's Admins
 choose which request types it takes, and from which projects in its
 registry.
 
-A type with `result` is a request's results: the service makes and owns
+A type with `service.result` is a request's results: the service makes and owns
 them, and setting `released.field` to one of `released.states` sends one
 back to the asking project, for good. Until then that project can't see it.
 
 ```yaml
 # types/analysis_request.yaml
-request:
-  service_fields: [status, priority, analyst, core_notes]
-  sends: [samples]
-  materials: [samples]
-  completed: { field: status, state: delivered }
+service:
+  request:
+    service_fields: [status, priority, analyst, core_notes]
+    sends: [samples]
+    materials: [samples]
+    completed: { field: status, states: [delivered] }
 fields:
   title: { type: string, required: true, max_length: 200 }
   samples: { type: list, items: { type: ref, to: Sample }, max_items: 50 }
@@ -1033,10 +1048,11 @@ fields:
       delivered: { label: Delivered, set_by: [qa], locks: true }
 
 # types/analysis_result.yaml
-result:
-  of: request
-  material: sample
-  released: { field: review, states: [released] }
+service:
+  result:
+    of: request
+    material: sample
+    released: { field: review, states: [released] }
 fields:
   request: { type: ref, to: AnalysisRequest, required: true, immutable: true }
   sample: { type: ref, to: Sample, immutable: true }
@@ -1059,6 +1075,9 @@ fields:
 - `sends` names references, or lists of them (`unknown-field`,
   `request-sends-not-a-reference`), and none of the service's
   (`request-sends-service-field`).
+- `request.receives: {field, received_by}` names a list of references it sends,
+  to a type with `storage`, that the service checks in with a receipt, and the
+  lab roles in the service that do (ADR 0180): any of its Editors, if none.
 - `request.materials` names the sent fields that identify the subjects of the work.
   A result's `material` names the immutable reference to its subject. Iki checks
   the subject when the result is recorded and again when it is released.
@@ -1066,17 +1085,19 @@ fields:
   by this result's material through any depth of recorded aliquots. For example,
   `covered_subjects.exists(id, id in record.request.tubes)` checks sequencing
   evidence against the tubes currently requested.
-- `request.completed` names the service state that closes the request. Completing
-  it requires at least one returned result, all recorded results returned, and
+- `request.completed` names the service's state field and the states that close
+  the request, as `{field, states}`. Completing it requires at least one returned result, all recorded results returned, and
   coverage of every commissioned subject by a returned result for that subject
   or its recorded aliquot. Repeated results for one subject count toward that subject.
 - A request or a result is one project's record, so it has no `identity`
   (`request-with-identity`, `result-with-identity`), and a type isn't both
   (`result-is-a-request`). A subtype of a request type is one, with its
-  service. It may declare `request` with `service_fields` alone, naming
+  service. It may declare `service.request` with `service_fields` alone, naming
   more of its own fields the service writes, such as a core's ranking of
   the project that asked (ADR 0232); anything else it says of `request` is
   its parent's to say (`request-redeclared`).
+- `service` holds a type's part in a request, one of `request`, `result` and
+  `work_item`: each is inherited by its subtypes as described here.
 
 A lab's own result type can answer only its own request type: it refines its
 request reference to that type, and its rules read the request type's fields
@@ -1090,8 +1111,9 @@ A lab's own request type adds what its service keeps of each request:
 ```yaml
 # types/sequencing_request.yaml
 extends: iki/requests.PlainRequest
-request:
-  service_fields: [project_rank] # the service's, besides its parent's
+service:
+  request:
+    service_fields: [project_rank] # the service's, besides its parent's
 fields:
   project_rank: { type: int, computed: true }
 ```
@@ -1107,7 +1129,7 @@ fields:
   It releases the revision that completed review. The requester receives the
   result with those reviewed values.
 
-Declare `work_item: { of: request }` for work the service keeps in its own
+Declare `service: { work_item: { of: request } }` for work the service keeps in its own
 project. The named field is a required, immutable reference to a request sent
 to that project. Other projects cannot link or reference the work item.
 A work item cannot also declare or inherit a request, result, or registry identity.
@@ -1186,15 +1208,19 @@ fields:
 - A transfer into a record that a state locks, such as a released lot,
   takes only material from a record in that same state, so nothing that
   wasn't released becomes part of what was.
-- A destination can declare `draw_target: {from: source, state: {field: status, is: pending}}`.
-  One draw can be recorded against the assigned source while the destination is pending.
-  The debit and the destination receipt commit together. A prepared draw can additionally
-  pin the upstream material, planned quantity, readiness field and authorized roles.
+- A record's draws are one block, `draws`, of `guards`, `purposes`, `target` and
+  `received`, each inherited on its own as described here. A record that receives
+  a draw needs no amount of its own.
+- A destination can declare `draws: { target: {from: source, state: {field: status, states: [pending]}} }`.
+  One draw can be recorded against the assigned source while the destination is in one
+  of those states. The debit and the destination receipt commit together. A prepared
+  draw can additionally pin the upstream material, planned quantity, readiness field and
+  the lab roles that may draw it (`drawn_by`).
   The planned quantity (`amount`) is a quantity field in its own unit, or a float field
   with `unit` naming an enum or string field that holds its UCUM unit, so one type plans
   some draws by volume and others by mass (ADR 0243). The draw is any amount that
   converts to it, such as a volume at the container's concentration.
-- A destination type can declare `draws_received: material_draws` with
+- A destination type can declare `draws: { received: material_draws }` with
   `material_draws: { type: json, computed: true }` among its fields.
   Each draw with this destination as `used_in` appends the movement ID,
   the drawn record ID and revision, the positive quantity in the ledger's
@@ -1219,25 +1245,26 @@ fields:
   `/entities/{ref}/aliquots` splits it. Each change is in the audit log,
   and the webhook event `entity.amount_moved` says so.
 
-A type says when material may be taken with `draw_guards`, and who may
-draw it for each purpose with `draw_purposes` (ADR 0139):
+A type says when material may be taken with `draws.guards`, and who may
+draw it for each purpose with `draws.purposes` (ADR 0139):
 
 ```yaml
-draw_purposes:
-  qa_sampling: { by: [qa] } # QA sampling needs the QA lab role in the record's project
-draw_guards:
-  not_expired:
-    check: record.expires_on == null || record.expires_on > today
-    message: This lot has reached its expiry date. No material can be taken.
-  sampling_only_in_quarantine:
-    when: operation == "draw"
-    check: record.disposition != "quarantined" || purpose == "qa_sampling"
-    message: This lot is quarantined. Only a QA sampling draw is allowed.
+draws:
+  purposes:
+    qa_sampling: { drawn_by: [qa] } # QA sampling needs the QA lab role in the record's project
+  guards:
+    not_expired:
+      check: record.expires_on == null || record.expires_on > today
+      message: This lot has reached its expiry date. No material can be taken.
+    sampling_only_in_quarantine:
+      when: operation == "draw"
+      check: record.disposition != "quarantined" || purpose == "qa_sampling"
+      message: This lot is quarantined. Only a QA sampling draw is allowed.
 ```
 
 - Each draw has a purpose: `routine`, the default, or `qa_sampling`. A
   routine draw is open to whoever may draw from the record, unless
-  `draw_purposes` names roles for it. QA sampling is refused unless the type
+  `draws.purposes` names roles for it (`drawn_by`). QA sampling is refused unless the type
   or an ancestor names the roles for it. One of the roles is needed, in the
   record's own project, as well as permission to draw. A subtype inherits
   each purpose's roles and may narrow them.
@@ -1257,7 +1284,7 @@ stock_catalogue:
   name: name
   unit: stock_unit
   threshold: low_stock_at
-  notify: [stock_manager]
+  notify: { roles: [stock_manager] } # a notification's `notify`: a stock alert takes `roles`
   lots: { type: StockLot, item: item, number: lot_number, expiry: expires_on }
   orders:
     type: ReorderLine
@@ -1378,15 +1405,16 @@ works on. A key that isn't a list's is the schema's problem.
 
 ### Extensions
 
-A plugin adds fields to another plugin's type with an extension. The fields
-live in the extending plugin's own table
+A plugin adds fields to another plugin's type with an extension: `adds_to`
+names the type, whose records get the fields (it isn't a subtype, which
+`extends` makes). The fields live in the extending plugin's own table
 (`acme__prediction__iki__protein_proteinstructure`, for `acme/prediction`'s fields
 on `iki/protein.ProteinStructure`).
 
 ```yaml
 apiVersion: iki/v1
 kind: EntityTypeExtension
-extends_type: iki/protein.ProteinStructure
+adds_to: iki/protein.ProteinStructure
 fields:
   plddt_mean: { type: float, computed: true, indexed: true, min: 0, max: 100 }
 ```
@@ -1405,16 +1433,24 @@ Every field has a `type`, and may have `label`, `description`, `required`,
 are also fast to search for text they contain), `default` and
 `removed`.
 
-A string field that's indexed may also be `unique`: no two entities in a
-project have the same value (no two entries in a registry, for a field marked
-`registry`), such as the ID a LIMS or ELN gives the record
-it keeps for an entity (ADR 0082). The database refuses a second one,
-whatever writes it. Another project may have an entity with the same value,
-since projects are kept apart. A field can be made unique after entities
-have values: the deploy fills them in, and stops, naming them, if any in a
-project share one.
+A string or int field may be `unique`, a key: no two records in a project
+have the same value (no two entries in a registry, for a field marked
+`registry`), such as the ID a LIMS or ELN gives the record it keeps for an
+entity (ADR 0082). It's a one-field [rule](#rules) named for the field, with
+the label `Unique <label>`, so the database holds it as it holds any `unique`
+rule, whatever writes, and a save that would share a value is told which
+record has it (ADR 0082). Another project may have a record with the same
+value, since projects are kept apart. A field can be made unique after
+records have values: the deploy fills them in, and stops, naming them, if any
+in a project share one. What makes it a key, beyond a rule: the API, SDK and
+MCP look records up by its value, a run's create can `match_on` it, and it
+may `link` out. Other kinds, and keys of several fields or that count only
+some records (`while`), are `unique` rules: a bool, enum or state alone
+would allow only as many records as it has values, a float or quantity is a
+measurement rather than a name, and a datetime an instant whose text depends
+on its precision.
 
-A string field may `link` to where its value leads in another system, such
+A string or int field may `link` to where its value leads in another system, such
 as the record in the LIMS. `{value}` is the value, and `{settings.name}` one
 of the plugin's settings, so each deployment can point at its own LIMS. A
 link starts with `https://` or a setting, and Iki shows only links that are
@@ -1426,7 +1462,6 @@ extends Protein with a field of this kind and uses it to match repeated imports.
 lims_id:
   type: string
   max_length: 64
-  indexed: true
   unique: true
   link: "{settings.lims_url}/samples/{value}"
 ```
@@ -1727,7 +1762,7 @@ apiVersion: iki/v1
 kind: Action
 name: predict_structure_with_alphafold
 inputs: # leave out for actions that import or fetch
-  protein: { type: iki/protein.Protein, schema: ">=2" } # cardinality: one (default) or many
+  protein: { type: iki/protein.Protein, schema_version: ">=2" } # cardinality: one (default) or many
   # include: [encoded_by] # references whose entities the run reads too (ADR 0105)
   # reads: [sequence, name] # only these fields of its entities, and their roles' (ADR 0284)
   # ranking: { type: ServedProject, cardinality: many, from_project: true } # not chosen
@@ -1735,7 +1770,7 @@ params:
   model_preset: { type: enum, values: [monomer, multimer], default: monomer }
 effects: # what a run may write; anything else is refused
   creates: [{ type: iki/protein.ProteinStructure, cardinality: many, derived_from: [protein] }]
-  updates: [] # e.g. [{ input: protein, fields: [molecular_weight] }]
+  updates: {} # by input, as its output's are: { protein: { fields: [molecular_weight] } }
 runs_on: { tier: vm, environment: alphafold-gpu, lifecycle: ephemeral, resources: { memory: 96Gi } }
 command: [python, /app/run.py] # a list of arguments, no shell; ./path is a file in the plugin
 deterministic: true # the same inputs give the same results, so runs can be reused
@@ -1774,6 +1809,8 @@ on it. The validator checks that:
   removed or `immutable`; updates reach inherited fields and fields this
   plugin adds to the type
 - every `derived_from` and `updates` names an input
+- an input's `schema_version` (`>=2`, `>=2,<4`, spaces allowed) admits its type's
+  `schema_version`, as a dependency's `types:` constraint does (`input-schema-unsatisfied`)
 - an input's `include` names references of its type, its own or a parent's,
   and its `reads` names fields of it (`reads-unknown-field`)
 - a create's `match_on` is a unique field of the type, its own, a parent's,
@@ -2000,14 +2037,25 @@ tiers can still use their manifest's Python or conda environment.
 
 ## Workflows
 
-A workflow runs several of its own plugin's actions as one (ADR 0079).
-Each step names an action declared in that plugin. Dependencies can supply
-the types those actions read or write. To run actions belonging to several
-plugins in sequence, call them from a client.
+A workflow runs several actions as one (ADR 0079). Each step names its
+action: the plugin's own by name (`translate`), or a dependency's in full
+(`iki/protein.translate`), as types are named. The dependency must be listed
+under `dependencies`; `{}` is enough when the workflow uses none of its types
+([ADR 0298](../docs/adr/0298-a-plugin-can-run-its-dependencies-actions.md)).
 The [translation workflow example](../examples/plugins/protein_translation)
-declares both actions locally and uses DNA and Protein record types from its dependencies.
-The [storage labels workflow](../examples/plugins/storage_labels/workflows/store_sample.yaml)
+runs Protein's own `translate` and `compute_properties`, declaring no action
+of its own. The [storage labels workflow](../examples/plugins/storage_labels/workflows/store_sample.yaml)
 runs two local actions on the same sample.
+
+A dependency's action runs as its own plugin declares it: in its environment
+and on its tier, with its plugin's settings, secrets, hosts and outside APIs,
+and changing only what it declares it changes. The run records that plugin's
+version. The workflow decides only when the action runs, on which entities and
+with which values of its params. The step's run is the person's who started the
+workflow, in its project, as any step's is. The build checks the step against
+the dependency's action as it checks a local one. A name in another plugin that
+isn't a declared dependency is refused (`undeclared-dependency`), and so is one
+without its namespace (`unqualified-reference`).
 
 A step can take its inputs from the workflow (`$inputs.<name>`), from records
 an earlier step created (`$steps.<id>.created.<Type>`), or from the inputs an
@@ -2022,16 +2070,16 @@ kind: Workflow
 name: translate_and_characterize # acme/protein_translation.translate_and_characterize
 label: Translate and characterize
 inputs:
-  sequence: { type: iki/dna.DNASequence, schema: ">=1" } # as an action's inputs
+  sequence: { type: iki/dna.DNASequence, schema_version: ">=1" } # as an action's inputs
 params:
   frame: { type: int, min: 1, max: 3, default: 1 } # as an action's params
 steps:
   translate:
-    action: translate
+    action: iki/protein.translate # a dependency's action, in full
     inputs: { sequence: $inputs.sequence }
     params: { frame: $params.frame }
   properties:
-    action: compute_properties
+    action: iki/protein.compute_properties
     inputs: { protein: $steps.translate.created.iki/protein.Protein }
     # needs: [other_step]  # wait for a step it doesn't take from
 ```
@@ -2106,7 +2154,7 @@ ordering comparisons take numbers. No step may come before itself.
 
 ## Triggers
 
-A trigger runs one of the plugin's actions by itself when an entity of a type
+A trigger runs an action by itself when an entity of a type
 (or a subtype) is created (`entity.created`, for each project's new record),
 registered (`entity.registered`, once for each new registry entry of a type
 with an identity, by the record that registered it: ADR 0115) or changed
@@ -2124,10 +2172,30 @@ name: compute_new_protein_properties
 label: Compute each new protein's properties
 on: entity.registered
 type: Protein
-run: compute_properties # the plugin's action
+action: compute_properties # the plugin's own; a dependency's in full, such as iki/protein.compute_properties
 input: protein # which input takes the entity; left out when only one can
 params: {} # values; a string starting with `$` is written `$$`
 ```
+
+The action is the plugin's own, by name, or a declared dependency's, in full
+([ADR 0298](../docs/adr/0298-a-plugin-can-run-its-dependencies-actions.md)).
+A lab plugin can run a first-party calculation on its own subtype without
+copying it:
+
+```yaml
+# acme/nanobodies, which lists iki/protein under `dependencies`
+on: entity.created
+type: Nanobody # extends iki/protein.Protein
+action: iki/protein.compute_properties
+```
+
+The run is the action's, as its plugin declares it: its environment, tier,
+settings, secrets, hosts, outside APIs and effects. The trigger only decides
+when it starts, on which entity, and with which fixed params. It's still
+launched as the Admin who turned the trigger on, in the project, and checked
+as their own run would be. The Triggers page and the confirmation to turn it
+on say whose action it runs, and the run's page names the trigger and its
+plugin beside the action.
 
 `entity.state_changed` runs it when one of a record's state fields is set
 (ADR 0125): `field` names which (`trigger-state-field-missing`,
@@ -2153,7 +2221,7 @@ on: entity.updated
 type: Assembly
 fields: [product, method, enzymes, backbone, inserts]
 recheck: verification_note # a computed text field the action updates
-run: check_assembly
+action: check_assembly
 ```
 
 An edit of one of the `fields` clears the action's computed outputs on the
@@ -2163,7 +2231,8 @@ permissions. A project's Admin can turn the automatic run off, giving a
 reason; the edit still clears the outputs. The action must be a
 deterministic backend calculation that only updates optional, computed
 fields of the edited record, one of them the `recheck` text field
-(`trigger-recheck`).
+(`trigger-recheck`). A recheck is on in every project without an Admin turning
+it on, so it runs only its own plugin's action, never a dependency's.
 
 `watch_included` runs it again when a record its input includes changes, as
 a lot's computed values follow its oligonucleotide's weight:
@@ -2174,7 +2243,7 @@ type: OligoLot
 fields: [measured_mass, yield_od]
 watch_included:
   oligonucleotide: [molecular_weight, extinction_260] # the input's included reference
-run: compute_oligo_lot
+action: compute_oligo_lot
 ```
 
 When one of those fields of the referenced record changes, each record that
@@ -2219,7 +2288,7 @@ on: entity.state_changed
 type: Donor
 field: consent
 states: [withdrawn]
-run: hold_withdrawn
+action: hold_withdrawn
 related:
   aliquots: { direction: downstream }
   results: { direction: downstream, depth: 5, edges: [reference, run] }
@@ -2228,8 +2297,9 @@ related:
 The [calibration tracing example](../examples/plugins/calibration_tracing/README.md)
 uses three downstream reference searches to collect service history, instrument
 uses and existing assessments when an instrument's calibration state changes.
-The equipment types come from its dependency. The trigger's action and worker
-are local to the example.
+The equipment types come from its dependency. Its trigger runs Equipment's own
+`iki/equipment.trace_failed_calibrations`, so the example has no action,
+environment or worker of its own.
 
 Each such input takes many (`trigger-related-one`), and isn't the one the
 entity goes to (`trigger-related-is-input`); a scheduled trigger has none.
@@ -2249,7 +2319,7 @@ account the Admin who turns it on chooses, on their authority.
 ```yaml
 on: request.received
 type: SequencingRequest
-run: rank_requests
+action: rank_requests
 input: requests
 ```
 
@@ -2270,7 +2340,7 @@ name: fetch_hemoglobin_nightly
 on: schedule
 schedule: 0 3 * * * # 03:00 each day
 timezone: Europe/Zurich
-run: fetch_proteins
+action: fetch_proteins
 params: { accession: P69905 }
 ```
 
@@ -2376,14 +2446,14 @@ transfers as a Tecan worklist:
 ```yaml
 # plugin.yaml
 formats:
-  tecan-gwl:
+  tecan_gwl:
     label: Tecan worklist
     media_types: [text/x-tecan-gwl]
     extensions: [.gwl]
 writers:
-  tecan-worklist:
+  tecan_worklist:
     label: Tecan worklist
-    format: tecan-gwl
+    format: tecan_gwl
     module: writers/tecan-worklist
     many: file
     memory: 16MiB
@@ -2397,7 +2467,7 @@ writers:
 ```yaml
 # types/transfer.yaml
 exports:
-  - export: tecan-worklist
+  - export: tecan_worklist
     fields:
       { source_plate: source, source_well: source_well, volume: volume, liquid_class: liquid_class }
 ```
@@ -2527,14 +2597,19 @@ events, whose `detail.entities` lists the HRIDs of the entities picked, of
 the type `events.select` declares. The page shows what was picked, among
 what the person may read, and offers to run an action on them.
 
-A tab may also offer its own plugin's actions on its entity, under
-`events.run` (ADR 0170). Its `place.runs` lists those the person viewing it
-may run there now, and an `iki-run` event with `detail.action` opens Iki's
-run page with that action and the entity chosen, for the person to check and
-start. The validator refuses an action the plugin doesn't have
-(`component-unknown-action`), one with no input that takes the tab's entity
-(`component-action-takes-no-entity`), and offers from a component with no
-entity tab (`component-run-needs-a-tab`).
+`events.run.actions` lists actions a tab may offer to run on its entity (ADR
+0170): the plugin's own by name, or a declared dependency's in full, each with
+an input that takes the tab's type. The element dispatches `iki-run` with
+`detail.action`, the qualified name. It's offered only the ones the viewer may
+run there, in `place.runs`. Iki opens its run page with the action and the
+entity chosen, and the person starts it there. The validator refuses an action
+that is neither (`component-unknown-action`), one with no input that takes the
+tab's entity (`component-action-takes-no-entity`), and offers from a component
+with no entity tab (`component-run-needs-a-tab`).
+
+```yaml
+events: { run: { actions: [compute_composition, iki/protein.compute_properties] } }
+```
 
 What a component is given and may send is
 [`@ikisci/component`](../web/packages/component)'s frame protocol, published
@@ -3278,8 +3353,11 @@ operator gives the reason at launch. Iki puts it on the revision even when
 the action omits `reason` from the update. An explicit `reason` must match
 the operator’s launch text.
 
-`creates` may make only the declared types. Leave out
-`derived_from` when the inputs the type is derived from hold one entity.
+`creates` may make only the declared types. A create names its type as the
+action's manifest does: bare (`ProteinStructure`) for one of the action's own
+plugin, or qualified (`iki/protein.ProteinStructure`) for another plugin's. An
+action's `effects.updates` are keyed by input name too, as its output's
+`updates` are. Leave out `derived_from` when the inputs the type is derived from hold one entity.
 An imported entity says where it came from in `origin`: a database's record
 (its `version`, an `https` `url`, when it was `retrieved_at`, and the
 `sha256` of what was read), or a record in a file the run was given (`file`,
@@ -3608,7 +3686,7 @@ Every problem has a stable `code`, shown in brackets and in `--format json`:
 | `extends-list`, `list-field-reserved`, `list-refers-to-entry`, `list-among-types`, `list-extension-record-field`, `list-option-twice`, `list-label-twice`, `list-option-incomplete`, `list-option-unknown`, `list-option-value`, `reads-curated-fact`, `include-curated-fact`; `list-code-in-expression` (warning)                                                                                                                                                                                                                                                                                                                                    | Lab lists                       |
 | `row-role-not-enum`, `row-role-optional`, `unknown-row-role`, `unknown-row-field`, `row-role-not-reference`, `row-role-type-not-allowed`, `row-id-field`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Lists of rows                   |
 | `state-initial`, `state-removed`, `unknown-state`, `state-unreachable`, `state-signatures`, `state-on-edit`, `state-field-in-extension`, `state-field-in-list`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | States                          |
-| `rule-kind`, `rule-field`, `rule-while`, `rule-shadows-parent`, `invalid-expression`, `expressions-unchecked`; `same-condition-rule-and-guard` (warning)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Rules and guards                |
+| `rule-kind`, `rule-field`, `rule-while`, `rule-within-registry`, `rule-shadows-parent`, `rule-name-taken`, `invalid-expression`, `expressions-unchecked`; `same-condition-rule-and-guard` (warning)                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Rules and guards                |
 | `assignment-not-people`, `assignment-without-states`, `due-not-a-date`, `due-in-registry`, `person-in-registry`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | People in records               |
 | `notification-when`, `notification-field`, `notification-values`, `notification-recipients`, `notification-where`, `notification-message`, `notification-shadows-parent`, `notification-in-registry`; `notification-repeats-ready` (warning)                                                                                                                                                                                                                                                                                                                                                                                                          | Notifications                   |
 | `service-field-inherited`, `service-field-refers`, `service-field-unique`, `service-field-immutable`, `service-field-required`, `request-sends-not-a-reference`, `request-sends-service-field`, `request-with-identity`, `request-redeclared`, `result-with-identity`, `result-is-a-request`, `result-of-not-a-request`, `result-of-changes`, `result-released-without-states`, `result-released-initial`, `result-release-on-edit`, `result-release-lock`                                                                                                                                                                                            | Requests between projects       |
@@ -3619,7 +3697,7 @@ Every problem has a stable `code`, shown in brackets and in `--format json`:
 | `missing-hrid`, `hrid-on-abstract`, `duplicate-hrid-prefix`; `reserved-hrid-prefix` (warning)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | HRIDs                           |
 | `unknown-field`, `identity-type`, `identity-not-fixed`, `identity-not-required`, `identity-removed`, `identity-inherited`, `identity-redeclared`, `identity-under-concrete`, `registry-without-identity`, `registry-on-identity`, `registry-fact-free-text`, `registry-refers-to-record`                                                                                                                                                                                                                                                                                                                                                              | Identities                      |
 | `computed-with-default`, `computed-required`, `computed-immutable`, `computed-unique`, `computed-registry`, `computed-kind`, `computed-reads`, `computed-cycle`, `invalid-default`, `min-above-max`, `invalid-pattern`                                                                                                                                                                                                                                                                                                                                                                                                                                | Field options                   |
-| `unsupported-index`, `index-needs-max-length`, `unique-needs-index`, `link-not-https`, `link-without-value`, `link-unknown-placeholder`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Indexes                         |
+| `unsupported-index`, `index-needs-max-length`, `link-not-https`, `link-without-value`, `link-unknown-placeholder`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Indexes                         |
 | `unknown-unit`, `display-unit-mismatch`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Units                           |
 | `unknown-format`, `format-conflict`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | File formats                    |
 | `writer-memory`, `writer-format-dependency`, `writer-active-format`, `writer-format-extension`, `writer-module`, `writer-digest`, `writer-rejected`, `writer-dependency`, `unknown-writer`, `unknown-role`, `export-field`, `export-role-missing`                                                                                                                                                                                                                                                                                                                                                                                                     | Writers and their exports       |
@@ -3629,7 +3707,7 @@ Every problem has a stable `code`, shown in brackets and in `--format json`:
 | `setting-policy`, `required-with-default`, `setting-looks-secret` (warning), `unknown-setting`, `missing-setting`, `invalid-setting`, `settings-file`, `setting-needed` (warning)                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Settings                        |
 | `missing-lockfile`, `not-a-lockfile`, `lockfile-documents`, `duplicate-plugin`, `unqualified-name`, `reserved-namespace`, `first-party-source`, `test-only-source`, `core-is-builtin`, `missing-source`, `mixed-source`, `purged-source`, `missing-sha`, `path-outside`, `absolute-path`, `missing-settings-file`, `hrid-override-core`, `hrid-override-unlisted`                                                                                                                                                                                                                                                                                     | Lockfiles                       |
 | `duplicate-action`, `duplicate-name`, `param-looks-secret` (warning), `max-needs-many`, `input-schema-unsatisfied`, `batch-needs-one-input`, `batch-keeps-artifacts`, `batch-checkpoints`, `timeout-too-long`, `duplicate-software`, `from-project-one`                                                                                                                                                                                                                                                                                                                                                                                               | Actions                         |
-| `creates-abstract`, `match-on-unknown-field`, `match-on-not-unique`, `unknown-input`, `duplicate-updates`, `updates-cel-computed`, `updates-immutable`, `updates-state`, `action-does-nothing`                                                                                                                                                                                                                                                                                                                                                                                                                                                        | What actions write              |
+| `creates-abstract`, `match-on-unknown-field`, `match-on-not-unique`, `unknown-input`, `updates-cel-computed`, `updates-immutable`, `updates-state`, `action-does-nothing`                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | What actions write              |
 | `unknown-environment`, `tier-not-supported`, `lifecycle-wrong-tier`, `gpu-wrong-tier`, `self-hosted-secrets`, `self-hosted-network`, `reserved-secret`, `absolute-path-on-backend`, `missing-file`                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Where actions run               |
 | `network-unknown-setting`, `network-setting-not-hostname`, `requires-unknown-setting`, `requires-setting-always-set` (warning), `deterministic-with-network`, `retries-deterministic-failure` (warnings)                                                                                                                                                                                                                                                                                                                                                                                                                                              | Reuse and retries               |
 | `self-hosted-apis`, `api-in-network`, `api-credential-is-secret`, `api-credential-header`, `webhook-needs-header`, `webhook-header`, `webhook-secret-is-credential`, `api-status-twice`, `api-polls-too-often`, `api-job-timeout`, `unknown-api`, `batch-parks`, `deterministic-with-api`; `unused-api` (warning)                                                                                                                                                                                                                                                                                                                                     | Outside APIs                    |

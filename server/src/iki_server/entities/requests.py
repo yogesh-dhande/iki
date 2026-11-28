@@ -101,7 +101,7 @@ def spec_of(type_name: str) -> RequestSpec | None:
     aren't."""
     if type_name not in registry.types():
         return None
-    return registry.effective(type_name).request
+    return registry.effective(type_name).service.request
 
 
 @cache
@@ -109,7 +109,7 @@ def result_spec(type_name: str) -> ResultSpec | None:
     """What makes ``type_name``'s records a request's results, its own or an ancestor's."""
     if type_name not in registry.types():
         return None
-    return registry.effective(type_name).result
+    return registry.effective(type_name).service.result
 
 
 @cache
@@ -117,7 +117,7 @@ def work_item_spec(type_name: str) -> WorkItemSpec | None:
     """What makes this type an internal work item, including an inherited declaration."""
     if type_name not in registry.types():
         return None
-    return registry.effective(type_name).work_item
+    return registry.effective(type_name).service.work_item
 
 
 def work_item_types() -> list[str]:
@@ -823,7 +823,7 @@ def check_result(
             request
             and request.completed_field
             and states.values_of(found.entity).get(request.completed_field)
-            == request.completed_state
+            in request.completed_states
         ):
             return {spec.of: ["This request has already been delivered."]}
         answering = answered_by(found.entity.type)

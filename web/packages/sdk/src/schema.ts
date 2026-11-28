@@ -9474,7 +9474,7 @@ export interface components {
              * Format
              * @description Which file, as its type's `exports` list them.
              * @example genbank
-             * @example acme/liquid_handling.tecan-worklist
+             * @example acme/liquid_handling.tecan_worklist
              */
             format: string;
             /**
@@ -16066,15 +16066,15 @@ export interface components {
          */
         RequestTypeOut: {
             /**
+             * Received By
+             * @description The lab roles in the service that receive it: any of its Editors, if none.
+             */
+            received_by?: string[];
+            /**
              * Receives
              * @description The reference whose records the service receives against what was sent, such as its tubes (ADR 0180).
              */
             receives?: string | null;
-            /**
-             * Receives By
-             * @description The lab roles in the service that receive it: any of its Editors, if none.
-             */
-            receives_by?: string[];
             /**
              * Sends
              * @description Its references whose records go to the service with it, such as its samples: what the service can read of the asking project.
@@ -16428,7 +16428,8 @@ export interface components {
         /**
          * RuleOut
          * @description A rule its records keep at every save (ADR 0127): a CEL `check`, or one the
-         *     database holds (`unique` together, ranges that don't overlap).
+         *     database holds (`unique` together, ranges that don't overlap). A unique field is a
+         *     one-field `unique` rule named for it (ADR 0082).
          */
         RuleOut: {
             /**
@@ -16445,6 +16446,11 @@ export interface components {
             fields: string[];
             /** @description It holds a record that breaks it for review, rather than refuse it: a save that breaks it needs `hold_reason`. */
             hold?: components["schemas"]["HoldRuleOut"] | null;
+            /**
+             * Key Field
+             * @description The field whose `unique: true` this rule is: a key, which lookups and a run's `match_on` use (ADR 0082).
+             */
+            key_field?: string | null;
             /**
              * Kind
              * @enum {string}
@@ -16472,7 +16478,7 @@ export interface components {
             reads: string[];
             /**
              * Unique
-             * @description No two of a project's records share these together.
+             * @description No two of a project's records share these together, or with `within` `registry`, no two entries in a registry.
              */
             unique?: string[];
             /**
@@ -16480,13 +16486,13 @@ export interface components {
              * @description It applies only while this is true.
              */
             when?: string | null;
+            /** @description For `unique` and `no_overlap`: only records whose `field` is in one of these `states` count. */
+            while?: components["schemas"]["WhileOut"] | null;
             /**
-             * While
-             * @description For `unique` and `no_overlap`: only records with one of these values of each field count.
+             * Within
+             * @description For `unique`: where no two share the values, a project's records or a registry's entries.
              */
-            while?: {
-                [key: string]: string[];
-            };
+            within?: ("project" | "registry") | null;
         };
         /** RunApiOut */
         RunApiOut: {
@@ -20340,7 +20346,7 @@ export interface components {
             label: string;
             /**
              * Name
-             * @description The trigger's qualified name, such as `protein.weigh_new`.
+             * @description The trigger's qualified name, such as `iki/protein.weigh_new`: its plugin may not be the run's action's (ADR 0298).
              */
             name: string;
             /**
@@ -20458,7 +20464,7 @@ export interface components {
             label: string;
             /**
              * Name
-             * @description The trigger's qualified name, such as `protein.weigh_new`.
+             * @description The trigger's qualified name, such as `iki/protein.weigh_new`: its plugin may not be the run's action's (ADR 0298).
              */
             name: string;
         };
@@ -21302,6 +21308,19 @@ export interface components {
             /** Url */
             url?: string | null;
         };
+        /** WhileOut */
+        WhileOut: {
+            /**
+             * Field
+             * @description The state, enum or bool field it counts records by.
+             */
+            field: string;
+            /**
+             * States
+             * @description The values of `field` that count: states, an enum's values, or `true` or `false`.
+             */
+            states: string[];
+        };
         /** WithdrawalIn */
         WithdrawalIn: {
             /**
@@ -22010,6 +22029,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Name
+             * @description The workflow's qualified name, such as `acme/protein_translation.translate_and_characterize`: its plugin may not be the run's action's (ADR 0298).
+             */
+            name: string;
             /**
              * Step
              * @description The step's ID in the workflow.
