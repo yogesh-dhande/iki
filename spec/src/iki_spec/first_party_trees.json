@@ -200,7 +200,8 @@
       "7caa72c4ba1afe42562e7cbef7800794d9b33f2c",
       "eea9b044257625784510bf960916eb72ca727279",
       "877123f28f55b69def84c66485d0b2952370730c",
-      "c86e0171938f202a28b0a95e04b4e886f7dc4218"
+      "c86e0171938f202a28b0a95e04b4e886f7dc4218",
+      "d1b1f829e4d4693c0e99d1cee71342a525be2401"
     ],
     "iki/example_models": [
       "3667e222ea15d2c33f34083206e6896ad8e78d36",
@@ -234,7 +235,8 @@
       "6b122fad7081c4444cc28216c1f290db0f346376",
       "047081842a2ac62f361cc8a85c4d1e4254db2f95",
       "efbbb5600bc2ae3c22be4b0febc7c14d4598b578",
-      "8063379ad6fe1b96e215c00b199811ebecf3c523"
+      "8063379ad6fe1b96e215c00b199811ebecf3c523",
+      "a9ee3eaa7063e1fe05e6fdd623f6f6c8ee5bdc29"
     ],
     "iki/lab_roles": [
       "c955bd40d3e006f643b385d5c7d53a00387f49f1"
@@ -303,7 +305,8 @@
       "9ff29ecb7e92a0f4e88c93cf1b787e0dc1dd09ef",
       "df733004a375102d044b9bcc4cdc40c7cc416b6e",
       "64b40c792bda66c24cfa9c368f8888d53eb5acbb",
-      "ee21be4307d87e3b5f61eb517b5cc42ca8357032"
+      "ee21be4307d87e3b5f61eb517b5cc42ca8357032",
+      "c02294ead0abb57b86f537ef9c8b32e5bc7070e2"
     ],
     "iki/mouse_strains": [
       "6a2ea62961cfe738c1ce948814081f567048abf1",
@@ -560,7 +563,8 @@
       "865872e25b9e909ce690bdd3c1855eceeba26e10",
       "1e643e399a2eed7de879523e1faf88a2b69cad02",
       "3e72238f140896c99f095a09da5695416af46428",
-      "f3f5b6d5471c98066d93af5c3a19c4ae7bf9ab95"
+      "f3f5b6d5471c98066d93af5c3a19c4ae7bf9ab95",
+      "555b436b2cf9294497ff1fc66dfaf2ddd36a131a"
     ],
     "iki/samples": [
       "5890be3d58157dc7ac2949073b1fe613621560c0",
@@ -569,7 +573,8 @@
       "a625fc5987d958b980f867f039a5c7a93451db1b",
       "d29b694ef80a6093b6d3c11a2fc8d596206f6a05",
       "39ba987f088ff5ed41d893e27fd9edec22ab969f",
-      "693ff39129bcbf6481ac74afafc174ce4ecd3d09"
+      "693ff39129bcbf6481ac74afafc174ce4ecd3d09",
+      "699436e4b8843e078eb101f64bd8f7401b5823f9"
     ],
     "iki/sequencing": [
       "a5c9e5eb42fa4e5d19bcecbfceddcb8213cd8dd0",

@@ -577,18 +577,31 @@ class WorkflowStepRefOut(Schema):
     step: str = Field(description="The step's ID in the workflow.")
 
 
+class FiredSourceOut(Schema):
+    id: UUID
+    hrid: str
+
+
 class TriggerFiredOut(TriggerRefOut):
-    event: Literal[
-        "entity.created",
-        "entity.registered",
-        "entity.state_changed",
-        "entity.updated",
-        "request.received",
-        "schedule",
-    ]
-    entity: UUID | None = Field(description="The visible entity whose change fired it.")
+    event: Literal["created", "registered", "changed", "received", "schedule"] = Field(
+        description="What fired it (ADR 0311)."
+    )
+    entity: UUID | None = Field(
+        description="The visible entity it ran on: the one whose change fired it, or one "
+        "naming it (`source`)."
+    )
     revision: int | None = Field(
-        description="The revision of the visible entity whose change fired it."
+        description="The visible entity's revision: the one its change made, or as it was "
+        "when `source` changed."
+    )
+    source: FiredSourceOut | None = Field(
+        description="For a trigger on `ref.field` (ADR 0312): the visible record whose change "
+        "fired it, which `entity` names. Null otherwise."
+    )
+    source_revision: int | None = Field(description="The revision `source`'s change made.")
+    by_reference: bool = Field(
+        description="Whether a change to a record `entity` refers to fired it: `source`, when "
+        "you can read it."
     )
     scheduled_for: datetime | None = Field(description="On a schedule: the time it was for.")
     since: datetime | None = Field(
@@ -1060,11 +1073,13 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
     firings = list(
         TriggerFiring.objects.filter(
             run__in=[r for r in runs if r.via == Via.TRIGGER]
-        ).select_related("trigger__enabled_by")
+        ).select_related("trigger__enabled_by", "source")
     )
     pin_ids = {row.entity_id for row in direct} | {i.entity_id for i in nested}
     visible_pins, available = pin_access(
-        me, pin_ids | {f.entity_id for f in firings if f.entity_id}, set(projects_by_run.values())
+        me,
+        pin_ids | {i for f in firings for i in (f.entity_id, f.source_id) if i},
+        set(projects_by_run.values()),
     )
     visible_ids = {str(pk) for pk in visible_pins}
     missing_direct = {r.pk for r in originals_and_runs if r.imported and r.imported.get("inputs")}
@@ -1177,13 +1192,23 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
             "event": f.event,
             "entity": f.entity_id if f.entity_id in visible_pins else None,
             "revision": f.revision if f.entity_id in visible_pins else None,
+            "source": {"id": f.source_id, "hrid": f.source.hrid}
+            if f.source is not None and f.source_id in visible_pins
+            else None,
+            "source_revision": f.source_revision if f.source_id in visible_pins else None,
+            "by_reference": f.source_id is not None,
             "scheduled_for": f.scheduled_for,
             "since": f.since,
             "enabled_by": f.trigger.enabled_by,
         }
         for f in firings
     }
-    private_firings = {f.run_id for f in firings if f.entity_id and f.entity_id not in visible_pins}
+    # Its reason names the entity, and the record whose change fired it, if not the same.
+    private_firings = {
+        f.run_id
+        for f in firings
+        if any(i and i not in visible_pins for i in (f.entity_id, f.source_id))
+    }
     # An imported trigger keeps its generated reason from the source deployment.
     # Its named subject can be one of the source inputs now held privately here.
     private_firings.update(

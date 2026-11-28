@@ -435,7 +435,7 @@ def exercise_trace(*, automatic: bool) -> None:
 
     if automatic:
         firing = TriggerFiring.objects.get(trigger__trigger=name, entity=instrument)
-        assert (firing.event, firing.revision) == ("entity.state_changed", changed.number)
+        assert (firing.event, firing.revision) == ("changed", changed.number)
         triggers.fire(str(firing.pk))
         firing.refresh_from_db()
         assert firing.state == FiringState.LAUNCHED, firing.error

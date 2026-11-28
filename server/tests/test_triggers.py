@@ -19,7 +19,7 @@ from iki_server.accounts import service_accounts
 from iki_server.accounts.models import User
 from iki_server.audit.models import AuditEvent, Via
 from iki_server.entities import search
-from iki_server.entities.models import ProjectLink
+from iki_server.entities.models import Entity, ProjectLink
 from iki_server.graph import queries
 from iki_server.notifications.models import Notification
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
@@ -34,7 +34,6 @@ from iki_server.runs.models import (
     TriggerFiring,
 )
 from iki_server.tasks.runner import Runner
-from iki_spec.model import Trigger
 
 pytestmark = pytest.mark.django_db
 
@@ -46,6 +45,10 @@ CHANGED = "acme/protein.weigh_changed_proteins"
 IN_TESTING = "acme/protein.measure_samples_in_testing"
 FLAG = "acme/protein.flag_samples_of_changed_proteins"
 RANK = "acme/protein.rank_received_requests"
+BOTH = "acme/protein.measure_logged_or_remeasured_samples"
+RELEASED = "acme/protein.measure_released_samples"
+QUARANTINED = "acme/protein.measure_quarantined_samples"
+RELABELLED = "acme/protein.measure_relabelled_samples"
 
 
 @pytest.fixture(autouse=True)
@@ -94,27 +97,40 @@ def weigh(pod: WorkerClient) -> dict[str, Any]:
 
 
 def test_lists_installed_triggers(world: World) -> None:
-    found = api_as(world, "viewer").every("/triggers")
-    assert [t["name"] for t in found] == [NIGHTLY, FLAG, IN_TESTING, RANK, CHANGED, NEW]
-    assert found[2]["on"] == "entity.state_changed"
-    assert (found[2]["field"], found[2]["states"]) == ("status", ["in_testing"])
-    assert found[1]["related"] == {
+    every = api_as(world, "viewer").every("/triggers")
+    found = {t["name"]: t for t in every}
+    assert [t["name"] for t in every] == sorted(found)
+    assert {NIGHTLY, FLAG, IN_TESTING, RANK, CHANGED, NEW, BOTH, RELEASED} <= set(found)
+    # A state change is a change of its field (ADR 0311), said as a notification says it.
+    assert (found[IN_TESTING]["on"], found[IN_TESTING]["field"]) == (["changed"], ["status"])
+    assert (found[IN_TESTING]["to"], found[IN_TESTING]["from"]) == (["in_testing"], [])
+    assert (found[RELEASED]["to"], found[RELEASED]["from"]) == (["released"], ["reviewed"])
+    assert found[BOTH]["on"] == ["created", "changed"]
+    assert found[QUARANTINED]["where"] == {
+        "field": "due_on",
+        "op": "gte",
+        "value": "{{ now }}",
+    }
+    assert found[RELABELLED]["field"] == ["protein.lims_id"]
+    assert found[FLAG]["related"] == {
         "samples": {"direction": "downstream", "depth": 2, "edges": ["reference"]},
         "structures": {"direction": "downstream", "depth": 10, "edges": []},
     }
-    assert (found[0]["runs_as_account"], found[3]["runs_as_account"]) == (True, True)
-    assert found[5] == {
+    assert (found[NIGHTLY]["runs_as_account"], found[RANK]["runs_as_account"]) == (True, True)
+    assert (found[NIGHTLY]["on"], found[RANK]["on"]) == (["schedule"], ["received"])
+    assert found[NEW] == {
         "name": NEW,
         "plugin": "acme/protein",
         "label": "Weigh new proteins",
         "description": None,
-        "on": "entity.created",
+        "on": ["created"],
+        "field": [],
+        "to": [],
+        "from": [],
+        "where": None,
         "type": "acme/protein.Protein",
         "schedule": "",
         "timezone": "",
-        "fields": [],
-        "field": "",
-        "states": [],
         "action": COMPUTE,
         "action_label": "Compute properties",
         "input": "protein",
@@ -146,7 +162,7 @@ def test_triggers_are_off_until_an_admin_turns_one_on(world: World) -> None:
         world.project,
         NEW,
     )
-    assert event.data == {"trigger": NEW, "action": COMPUTE, "on": "entity.created"}
+    assert event.data == {"trigger": NEW, "action": COMPUTE, "on": ["created"]}
     # Turning it on again changes nothing.
     on(world)
     assert AuditEvent.objects.filter(action="trigger.enabled").count() == 1
@@ -197,7 +213,7 @@ def test_a_new_entity_fires_a_run_as_the_admin(world: World) -> None:
     (firing,) = TriggerFiring.objects.all()
     assert (firing.state, firing.event, str(firing.entity_id), firing.revision) == (
         FiringState.PENDING,
-        "entity.created",
+        "created",
         kit["id"],
         1,
     )
@@ -217,9 +233,12 @@ def test_a_new_entity_fires_a_run_as_the_admin(world: World) -> None:
     assert body["trigger"] == {
         "name": NEW,
         "label": "Weigh new proteins",
-        "event": "entity.created",
+        "event": "created",
         "entity": kit["id"],
         "revision": 1,
+        "source": None,
+        "source_revision": None,
+        "by_reference": False,
         "scheduled_for": None,
         "since": None,
         "enabled_by": {"id": str(world.users["admin"].pk), "name": world.users["admin"].name},
@@ -253,9 +272,216 @@ def test_trigger_history_names_the_firing_record_according_to_current_access(wor
         entity["hrid"].encode() not in result.content
         and entity["id"].encode() not in result.content
     )
-    assert result.json()["trigger"]["event"] == "entity.created"
+    assert result.json()["trigger"]["event"] == "created"
     (firing,) = firings(world)
     assert firing["entity"] is None and firing["revision"] is None
+
+
+# --- Selecting events (ADR 0311, ADR 0312) ----------------------------------------------------
+
+
+SAMPLE = "acme/protein.Sample"
+
+
+def logged(world: World, project: Project | None = None, **values: Any) -> dict[str, Any]:
+    made = create(api_as(world, "editor"), project or world.project, values, SAMPLE)
+    assert made.status_code == 201, made.content
+    body: dict[str, Any] = made.json()
+    return body
+
+
+def edit(world: World, record: dict[str, Any], **values: Any) -> dict[str, Any]:
+    api = api_as(world, "editor")
+    etag = api.get(f"/entities/{record['id']}")["ETag"]
+    changed = patch(api, record["id"], {"values": values}, etag)
+    assert changed.status_code == 200, changed.content
+    body: dict[str, Any] = changed.json()
+    return body
+
+
+def lab(world: World) -> None:
+    """The editor tests samples, the admin reviews them, the viewer is QA."""
+    from test_states import ANALYST, QA, REVIEWER, roles
+
+    roles(world, editor=(ANALYST,), admin=(REVIEWER,), viewer=(QA,))
+
+
+def put(world: World, who: str, record: dict[str, Any], field: str, state: str) -> Any:
+    from test_states import set_
+
+    return set_(world, who, record["id"], field, state, "Spilled" if field == "custody" else "")
+
+
+def fired(name: str) -> list[tuple[str, str, int | None]]:
+    return [
+        (f.event, str(f.entity_id), f.revision)
+        for f in TriggerFiring.objects.filter(trigger__trigger=name).order_by("id")
+    ]
+
+
+def test_one_trigger_fires_on_a_record_made_and_on_its_field_changing(world: World) -> None:
+    """`on: [created, changed]`: `field` narrows the change, not the making."""
+    on(world, BOTH)
+    made = logged(world, label="S-1", concentration={"value": 1.2, "unit": "mg/mL"})
+    assert fired(BOTH) == [("created", made["id"], 1)]
+    edit(world, made, label="S-1a")
+    assert len(fired(BOTH)) == 1
+    edit(world, made, concentration={"value": 1.4, "unit": "mg/mL"})
+    assert fired(BOTH)[1:] == [("changed", made["id"], 3)]
+    run_tasks()
+    reasons = [f.run.reason for f in TriggerFiring.objects.order_by("id") if f.run]
+    assert [r.rsplit(": ", 1)[1] for r in reasons] == [
+        f"{made['hrid']} was created.",
+        f"{made['hrid']} changed.",
+    ]
+
+
+def test_a_trigger_from_a_state_fires_only_on_leaving_it(world: World) -> None:
+    """`from: [reviewed]`, `to: [released]`: released from review, not straight from testing."""
+    lab(world)
+    on(world, RELEASED)
+    reviewed, rushed = logged(world, label="S-1"), logged(world, label="S-2")
+    for step, who in (("in_testing", "editor"), ("in_review", "editor"), ("reviewed", "admin")):
+        put(world, who, reviewed, "status", step)
+    put(world, "viewer", rushed, "status", "in_testing")
+    assert fired(RELEASED) == []
+    done = put(world, "viewer", reviewed, "status", "released")
+    put(world, "viewer", rushed, "status", "released")
+    assert fired(RELEASED) == [("changed", reviewed["id"], done["revision"])]
+
+
+def test_a_trigger_with_conditions_fires_for_the_records_they_find(world: World) -> None:
+    """`where` finds the records as the change leaves them: a sample quarantined before it's
+    due, not one already late."""
+    lab(world)
+    on(world, QUARANTINED)
+    today = timezone.now().date()
+    late = logged(world, label="S-late", due_on=str(today - timedelta(days=1)))
+    soon = logged(world, label="S-soon", due_on=str(today))
+    put(world, "viewer", late, "custody", "quarantined")
+    put(world, "viewer", soon, "custody", "quarantined")
+    assert [entity for _, entity, _ in fired(QUARANTINED)] == [soon["id"]]
+
+
+def test_a_change_to_what_records_name_fires_for_this_projects_records_only(
+    world: World,
+) -> None:
+    """`field: protein.lims_id` fires for each sample naming the protein whose LIMS ID
+    changed: in the protein's own project, where its Admin turned it on, and not for a
+    sample of another project it's linked into, even with the trigger on there too."""
+    editor = api_as(world, "editor")
+    kit = protein(editor, world.project, "kit")
+    other = Project.objects.create(team=world.team, name="Elsewhere")
+    for who, role in (("editor", ProjectRole.EDITOR), ("admin", ProjectRole.ADMIN)):
+        ProjectMembership.objects.create(project=other, user=world.users[who], role=role)
+    ProjectLink.objects.create(entity_id=kit["id"], project=other)
+    on(world, RELABELLED)
+    there = api_as(world, "admin").post(f"/projects/{other.pk}/triggers/{RELABELLED}/enable", {})
+    assert there.status_code == 200, there.content
+    mine = logged(world, label="S-1", protein=kit["id"])
+    logged(world, other, label="S-2", protein=kit["id"])
+    logged(world, label="S-3")
+    edit(world, mine, label="S-1a")  # its own change isn't its protein's
+    relabelled = edit(world, kit, lims_id="P-77")
+    (firing,) = TriggerFiring.objects.filter(trigger__trigger=RELABELLED)
+    assert (firing.trigger.project, str(firing.entity_id), firing.revision) == (
+        world.project,
+        mine["id"],
+        2,
+    )
+    assert (str(firing.source_id), firing.source_revision) == (kit["id"], relabelled["revision"])
+    run_tasks()
+    firing.refresh_from_db()
+    assert firing.run is not None
+    assert firing.run.reason.endswith(f"{mine['hrid']} refers to {kit['hrid']}, which changed.")
+    (listed_firing,) = firings(world, trigger=RELABELLED)
+    assert listed_firing["source"] == {
+        "id": kit["id"],
+        "hrid": kit["hrid"],
+        "type": "acme/protein.Protein",
+    }
+    assert (listed_firing["source_revision"], listed_firing["by_reference"]) == (
+        relabelled["revision"],
+        True,
+    )
+    shown = api_as(world, "viewer").get(f"/runs/{firing.run.hrid}").json()["trigger"]
+    assert (shown["event"], shown["source"], shown["by_reference"]) == (
+        "changed",
+        {"id": kit["id"], "hrid": kit["hrid"]},
+        True,
+    )
+    # Its protein out of their sight, a reader sees the sample, and that something it
+    # refers to changed, not what.
+    ProjectLink.objects.filter(project=world.project, entity_id=kit["id"]).delete()
+    Entity.objects.filter(pk=kit["id"]).update(owner_project=other)
+    (hidden,) = firings(world, trigger=RELABELLED)
+    assert (hidden["entity"]["id"], hidden["source"], hidden["source_revision"]) == (
+        mine["id"],
+        None,
+        None,
+    )
+    assert hidden["by_reference"] is True
+    shown = api_as(world, "viewer").get(f"/runs/{firing.run.hrid}").json()
+    assert (shown["trigger"]["source"], shown["trigger"]["by_reference"]) == (None, True)
+    assert shown["reason"] == "Triggered by a change to an entity you can’t read."
+
+
+def test_a_trigger_and_a_notification_with_one_selector_fire_on_the_same_changes(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The fixture's Sample notifications `released`, `quarantined` and `relabelled` each
+    have a trigger with the same selector: through one matcher, each fires for exactly the
+    records and changes the other does (ADR 0312)."""
+    from iki_server.notifications import declared
+
+    pairs = {
+        f"{SAMPLE}.released": RELEASED,
+        f"{SAMPLE}.quarantined": QUARANTINED,
+        f"{SAMPLE}.relabelled": RELABELLED,
+    }
+    told: list[tuple[str, str]] = []
+    fire = declared._fire
+
+    def spy(d: Any, record: Any, change: Any, **kw: Any) -> None:
+        if d.kind in pairs:
+            told.append((pairs[d.kind], str(record.pk)))
+        fire(d, record, change, **kw)
+
+    monkeypatch.setattr(declared, "_fire", spy)
+    lab(world)
+    for name in pairs.values():
+        on(world, name)
+    editor = api_as(world, "editor")
+    kit, other_kit = protein(editor, world.project, "kit"), protein(editor, world.project, "met")
+    today = timezone.now().date()
+    first = logged(world, label="S-1", protein=kit["id"], due_on=str(today))
+    second = logged(world, label="S-2", protein=kit["id"], due_on=str(today - timedelta(days=1)))
+    third = logged(world, label="S-3", protein=other_kit["id"], due_on=str(today))
+
+    def step(change: Any) -> None:
+        told.clear()
+        before = set(TriggerFiring.objects.values_list("pk", flat=True))
+        change()
+        firing = [
+            (f.trigger.trigger, str(f.entity_id))
+            for f in TriggerFiring.objects.exclude(pk__in=before).select_related("trigger")
+        ]
+        assert sorted(firing) == sorted(told)
+        seen.append(len(told))
+
+    seen: list[int] = []
+    for state, who in (("in_testing", "editor"), ("in_review", "editor"), ("reviewed", "admin")):
+        step(lambda s=state, w=who: put(world, w, first, "status", s))
+    step(lambda: put(world, "viewer", first, "status", "released"))
+    step(lambda: put(world, "viewer", second, "status", "in_testing"))
+    step(lambda: put(world, "viewer", second, "status", "released"))
+    step(lambda: put(world, "viewer", second, "custody", "quarantined"))
+    step(lambda: put(world, "viewer", third, "custody", "quarantined"))
+    step(lambda: edit(world, kit, lims_id="P-77"))
+    step(lambda: edit(world, kit, host="Homo sapiens"))
+    step(lambda: edit(world, other_kit, lims_id="P-78"))
+    # Released once, quarantined once (the one not yet due), relabelled twice then once.
+    assert seen == [0, 0, 0, 1, 0, 0, 0, 1, 2, 0, 1]
 
 
 # --- Related entities (ADR 0123) ----------------------------------------------------------------
@@ -388,7 +614,7 @@ def test_a_triggered_runs_changes_fire_nothing(world: World) -> None:
     launch(editor, world.project, {"protein": kit["id"]})
     weigh(pod)
     (firing,) = TriggerFiring.objects.all()
-    assert firing.event == "entity.updated" and firing.revision == 2
+    assert firing.event == "changed" and firing.revision == 2
     run_tasks()
     firing.refresh_from_db()
     assert firing.run is not None and firing.run.via == "trigger"
@@ -408,27 +634,11 @@ def test_a_change_by_a_person_fires_an_update_trigger(world: World) -> None:
     changed = patch(editor, kit["id"], {"values": {"host": "Homo sapiens"}}, '"1"')
     assert changed.status_code == 200, changed.content
     (firing,) = TriggerFiring.objects.all()
-    assert (firing.event, firing.revision) == ("entity.updated", 2)
+    assert (firing.event, firing.revision) == ("changed", 2)
     run_tasks()
     firing.refresh_from_db()
     assert firing.run is not None
     assert firing.run.reason.endswith(f"{kit['hrid']} changed.")
-
-
-def test_watched_fields_narrow_what_fires() -> None:
-    spec = Trigger(
-        plugin="acme/protein",
-        name="t",
-        on="entity.updated",
-        type="acme/protein.Protein",
-        fields=("host",),
-        action="compute_properties",
-        input="protein",
-    )
-    assert triggers._fires(spec, "entity.updated", "acme/protein.Protein", ["host", "summary"])
-    assert not triggers._fires(spec, "entity.updated", "acme/protein.Protein", ["summary"])
-    assert not triggers._fires(spec, "entity.created", "acme/protein.Protein", [])
-    assert not triggers._fires(spec, "entity.updated", "acme/dna.DNASequence", ["host"])
 
 
 def test_entities_of_other_projects_fire_nothing(world: World) -> None:
@@ -634,7 +844,7 @@ def due(world: World) -> ProjectTrigger:
 def test_a_scheduled_trigger_runs_as_a_service_account(world: World) -> None:
     before = listed(world, "admin")[NIGHTLY]
     assert (before["on"], before["schedule"], before["timezone"]) == (
-        "schedule",
+        ["schedule"],
         "0 3 * * *",
         "Europe/Zurich",
     )

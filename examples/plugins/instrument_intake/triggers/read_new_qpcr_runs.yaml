@@ -7,6 +7,6 @@ description: >-
   Reads a run's results as soon as the instrument's uploader makes its record.
   The record can only be made once its file is scanned clean, and the worker
   gets the file only then. The run's own changes fire no trigger.
-on: entity.created
+on: created
 type: QPCRRun
 action: import_quantstudio_results

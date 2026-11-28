@@ -97,7 +97,7 @@ from iki_server.entities.models import Entity, ProjectLink
 from iki_server.entities.values import FOREIGN_KEYS, Shape, shape, subtypes
 from iki_spec import conditions, identity, motifs, naming, titles, units
 from iki_spec.model import Field, stored_in_list_table
-from iki_spec.notifications import now_of
+from iki_spec.selectors import now_of
 
 #: Bounds on one search, so none is too costly to plan or run.
 MAX_CONDITIONS = 50

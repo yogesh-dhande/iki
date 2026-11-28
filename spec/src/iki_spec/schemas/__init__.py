@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import difflib
 import json
+import re
 from collections.abc import Iterator
 from functools import cache
 from importlib.resources import files
@@ -265,6 +266,13 @@ def _explain(error: ValidationError, document: Any) -> Iterator[SchemaIssue]:  #
             code=_MISSING_CODES.get(missing) if not path else None,
         )
         return
+    if (
+        validator == "unevaluatedProperties"
+        and isinstance(error.schema, dict)
+        and ("if" in error.schema)
+    ):
+        yield from _outside_branch(error, path, where)
+        return
     if validator in ("additionalProperties", "unevaluatedProperties"):
         allowed = sorted(_allowed_keys(error.schema))
         for name in _unexpected(error):
@@ -357,6 +365,54 @@ def _missing(error: ValidationError) -> str:
     # jsonschema says "'x' is a required property".
     message = str(error.message)
     return message.split("'")[1] if message.count("'") >= 2 else message
+
+
+def _outside_branch(error: ValidationError, path: Path, where: str) -> Iterator[SchemaIssue]:
+    """Keys outside the branch a schema discriminated by ``if``/``then``/``else`` takes for
+    the document, such as a trigger's by its ``on:`` (ADR 0311): each named with the
+    branches it belongs to."""
+    schema = error.schema
+    if not isinstance(schema, dict) or not isinstance(error.instance, dict):  # pragma: no cover
+        return
+    taken, every = _branches(schema, error.instance)
+    allowed = _allowed_keys(schema) | _allowed_keys(taken)
+    for name in error.instance:
+        if name in allowed or any(re.match(p, name) for p in schema.get("patternProperties", {})):
+            continue
+        others = [str(b.get("title")) for b in every if name in _allowed_keys(b) and b.get("title")]
+        if others and taken.get("title"):
+            yield SchemaIssue(
+                (*path, name),
+                f"`{name}` isn't a key of {taken['title']}: it's for {' or '.join(others)}.",
+                at_key=True,
+            )
+            continue
+        yield SchemaIssue(
+            (*path, name),
+            f"`{name}` isn't allowed here{_in(where)}.",
+            hint=_did_you_mean(name, sorted(allowed)),
+            at_key=True,
+        )
+
+
+def _branches(schema: dict[str, Any], instance: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:  # noqa: ANN401 - manifest data is JSON-shaped
+    """The branch of an ``if``/``then``/``else`` chain the instance takes, and every branch."""
+    every: list[dict[str, Any]] = []
+    taken: dict[str, Any] | None = None
+    node: Any = schema
+    while isinstance(node, dict) and "if" in node:
+        then = node.get("then") or {}
+        every.append(then)
+        if taken is None and Draft202012Validator(node["if"], registry=registry()).is_valid(
+            instance
+        ):
+            taken = then
+        node = node.get("else") or {}
+        if not (isinstance(node, dict) and "if" in node):
+            every.append(node)
+            if taken is None:
+                taken = node
+    return taken or {}, every
 
 
 def _unexpected(error: ValidationError) -> list[str]:

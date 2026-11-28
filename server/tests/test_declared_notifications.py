@@ -19,7 +19,7 @@ from test_workers import keep_connection
 
 from iki_server.audit import log as audit
 from iki_server.audit.models import AuditEvent
-from iki_server.entities import pipeline, states
+from iki_server.entities import pipeline, selectors, states
 from iki_server.entities import services as entities
 from iki_server.entities.models import Entity
 from iki_server.notifications import services, watches
@@ -100,6 +100,12 @@ def test_a_types_page_previews_its_notifications(world: World) -> None:
         "description": "Reviewers hear when an analyst submits a sample's results for review.",
         "declared_by": SAMPLE,
         "when": "When its Status changes to In review",
+        # Its events, as its manifest says them: as a trigger's are (ADR 0312).
+        "on": ["changed"],
+        "field": ["status"],
+        "to": ["in_review"],
+        "from": [],
+        "where": None,
         "only_some": False,
         "tells": ["Everyone with the Reviewer role in its project", "Whoever watches it"],
         "email": True,
@@ -110,6 +116,11 @@ def test_a_types_page_previews_its_notifications(world: World) -> None:
     assert by_name["quarantined"]["only_some"] is True
     assert by_name["relabelled"]["when"] == "When its Protein’s Lims id changes"
     assert by_name["logged"]["when"] == "When one is made"
+    assert by_name["quarantined"]["where"] == {
+        "field": "due_on",
+        "op": "gte",
+        "value": "{{ now }}",
+    }
 
 
 # --- Who is told --------------------------------------------------------------------------------
@@ -481,7 +492,9 @@ def test_who_can_read_it_is_asked_once_however_many_a_role_holds(lab: World) -> 
     def queries(count: int) -> int:
         holders(count)
         with CaptureQueriesContext(connection) as captured:
-            declared.changed(entity, revision, change, lab.users["editor"])
+            declared.happened(
+                selectors.Happened("changed", entity, change), revision, lab.users["editor"]
+            )
         event = sent(done["id"])[-1]
         assert sum(p["why"] == "turned it off" for p in event.data["not_told"]) == count + 2
         return len(captured)

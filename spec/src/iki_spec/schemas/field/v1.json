@@ -116,7 +116,10 @@
         "maxLength": 100,
         "pattern": "^[a-z0-9]([a-z0-9._-]*[a-z0-9])?(/[a-z0-9]([a-z0-9._-]*[a-z0-9])?)?$"
       },
-      "additionalProperties": { "type": "string", "maxLength": 2000 }
+      "additionalProperties": {
+        "type": "string",
+        "maxLength": 2000
+      }
     },
     "fieldName": {
       "description": "Lower-case letters, digits and single underscores, starting with a letter.",
@@ -1147,6 +1150,50 @@
           "maxLength": 500
         }
       }
+    },
+    "eventField": {
+      "description": "For `changed`: it's selected only when this field changed, or one of these: the record's own, or `ref.field`, a field of the record one of its references names, such as `instrument.service`, for each record that names the one that changed (ADR 0312).",
+      "type": ["string", "array"],
+      "if": {
+        "type": "string"
+      },
+      "then": {
+        "description": "One of the record's own fields, or `ref.field`, a field of the record one of its references names, such as `instrument.service`.",
+        "type": "string",
+        "maxLength": 101,
+        "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*(\\.[a-z][a-z0-9]*(_[a-z0-9]+)*)?$"
+      },
+      "else": {
+        "minItems": 1,
+        "maxItems": 50,
+        "uniqueItems": true,
+        "items": {
+          "description": "One of the record's own fields, or `ref.field`, a field of the record one of its references names, such as `instrument.service`.",
+          "type": "string",
+          "maxLength": 101,
+          "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*(\\.[a-z][a-z0-9]*(_[a-z0-9]+)*)?$"
+        }
+      }
+    },
+    "eventValues": {
+      "description": "For `changed`, with one `field`, a state field, an enum or a yes-or-no field: a value it changed to (`to`) or from (`from`), or a list of them.",
+      "type": ["string", "boolean", "array"],
+      "if": {
+        "type": "array"
+      },
+      "then": {
+        "minItems": 1,
+        "maxItems": 50,
+        "uniqueItems": true,
+        "items": {
+          "description": "A state, an enum's value, or true or false.",
+          "type": ["string", "boolean"]
+        }
+      }
+    },
+    "eventWhere": {
+      "description": "Only for records these conditions find, as the search API takes them, checked as the event happens: the type's own fields compared with values, or with `{{ now }}` for a date or a time.",
+      "$ref": "https://ikisci.org/schemas/component/v1#/$defs/condition"
     }
   }
 }

@@ -52,6 +52,7 @@ from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import (
     AgentOut,
+    EventSelectorOut,
     Page,
     PersonRef,
     ProjectRef,
@@ -595,8 +596,9 @@ class SignedReportExportOut(Schema):
     issued: list[str] = Field(description="States in which a signed report has been issued.")
 
 
-class TypeNotificationOut(Schema):
-    """A notification a type declares (ADR 0129), as its page previews it."""
+class TypeNotificationOut(EventSelectorOut):
+    """A notification a type declares (ADR 0129), as its page previews it, with the events
+    it's sent on as its manifest says them (ADR 0312)."""
 
     name: str
     kind: str = Field(
@@ -606,7 +608,7 @@ class TypeNotificationOut(Schema):
     label: str
     description: str | None
     declared_by: str = Field(description="The type that declares it: this one or a parent.")
-    when: str = Field(description="When it's sent, in words.")
+    when: str = Field(description="When it's sent, in words: its selector's events.")
     only_some: bool = Field(description="Whether only records its conditions find send it.")
     tells: list[str] = Field(description="Whom it tells, in words.")
     email: bool = Field(description="Whether it's emailed unless someone chooses otherwise.")

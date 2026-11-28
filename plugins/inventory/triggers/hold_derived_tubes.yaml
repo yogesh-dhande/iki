@@ -6,9 +6,9 @@ description: >-
   When a container goes on hold, holds every container in the project split or
   transferred from it, up to ten steps on, with the source's reason. Off until a
   project admin turns it on.
-on: entity.updated
+on: changed
 type: Container
-fields: [on_hold]
+field: on_hold
 action: hold_withdrawn
 input: source
 related:

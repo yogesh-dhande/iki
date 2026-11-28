@@ -69,7 +69,9 @@ notifications:
   in_review:
     label: Ready for review
     description: Reviewers hear when an analyst submits a sample's results for review.
-    when: { field: status, to: in_review }
+    on: changed
+    field: status
+    to: in_review
     notify: { roles: [reviewer], watchers: true }
     message:
       title: "{{ label }} is ready for review"
@@ -77,20 +79,26 @@ notifications:
   released:
     label: Released
     description: Its analyst and whoever logged it hear when QA releases it.
-    when: { field: status, from: [reviewed], to: [released] }
+    on: changed
+    field: status
+    from: [reviewed]
+    to: [released]
     notify: { fields: [analyst], creator: true }
     required: true
   quarantined:
     label: Quarantined
-    when: { field: custody, to: quarantined }
+    on: changed
+    field: custody
+    to: quarantined
     where: { field: due_on, op: gte, value: "{{ now }}" }
     notify: { fields: [received_by, helpers] }
     email: false
   relabelled:
     label: Its protein's LIMS ID changed
-    when: { field: protein.lims_id }
+    on: changed
+    field: protein.lims_id
     notify: { fields: [received_by] }
   logged:
     label: Logged
-    when: { created: true }
+    on: created
     notify: { fields: [received_by] }

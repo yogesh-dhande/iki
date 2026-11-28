@@ -79,7 +79,9 @@ notifications:
     description: >-
       Whoever recorded the plan hears when a check finds that what it makes isn't the
       sequence the clone has.
-    when: { field: matches_product, to: false }
+    on: changed
+    field: matches_product
+    to: false
     notify: { creator: true, watchers: true }
     message:
       title: "{{ hrid }}: the plan doesn't make its product"
@@ -87,7 +89,9 @@ notifications:
   verified:
     label: Verified
     description: Whoever recorded the plan hears when a reviewer verifies the construct.
-    when: { field: status, to: verified }
+    on: changed
+    field: status
+    to: verified
     notify: { creator: true, watchers: true }
 display:
   title: "{{ name or hrid }}"

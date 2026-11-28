@@ -968,8 +968,8 @@ class _Rules:
                     "one revision each (ADR 0125), not an action's results.",
                     source,
                     where,
-                    hint="Read it as an input instead, or trigger the action on "
-                    "`entity.state_changed`.",
+                    hint="Read it as an input instead, or run the action from a trigger "
+                    f"`on: changed` with `field: {name}`.",
                 )
             elif f.cel is not None:
                 self.add(

@@ -9,6 +9,6 @@ kind: Trigger
 name: store_new_samples
 label: Assign storage to new samples
 description: Gives each new sample the default storage, unless someone already said where it is.
-on: entity.created
+on: created
 type: Sample
 action: assign_storage

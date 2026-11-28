@@ -1,9 +1,11 @@
 """Triggers: reading their manifests, and the rules beyond them (ADR 0080).
 
-A plugin's triggers live under `triggers/`. The schema checks each document's shape; the
-rules here check it against the plugin's types and actions: that the type exists and the
-fields it watches are the type's, that the action it runs takes an entity of that type and
-needs nothing else, and that its params fit. The action is the plugin's own, or, named
+A plugin's triggers live under `triggers/`. The schema checks each document's shape, which
+follows its ``on:`` (ADR 0311): a record's events (``created``, ``registered``, ``changed``,
+or a list of them), a request's arrival (``received``), or a schedule. The rules here check
+it against the plugin's types and actions: its events as a notification's are
+(:mod:`iki_spec.selectors`, ADR 0312), that the action it runs takes an entity of that type
+and needs nothing else, and that its params fit. The action is the plugin's own, or, named
 `namespace/plugin.action`, a declared dependency's (ADR 0298), checked the same way. A
 scheduled trigger's schedule must read, come round, and run at most every five minutes, and
 its action must need no inputs.
@@ -14,8 +16,8 @@ project derived from it. Each such input takes many, and isn't the one the entit
 An input ``from_project`` (ADR 0232) is filled by the run itself, so a trigger never gives
 it the entity, nor needs to give it anything.
 
-``request.received`` fires in a service's project as a request of its type is sent there
-(ADR 0232): its type must be a request type.
+``received`` fires in a service's project as a request of its type is sent there (ADR
+0232): its type must be a request type.
 
 A trigger is automation, which a project's Admin turns on (ADR 0080). A calculation, an
 action that ``keeps`` a record, runs by itself whenever what it reads changes (ADR 0310), so
@@ -27,9 +29,9 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from iki_spec import cron, effective, schemas
+from iki_spec import cron, effective, schemas, selectors
 from iki_spec import validate as _validate
-from iki_spec.model import Action, Related, Trigger, qualify
+from iki_spec.model import Action, EventSelector, Related, Trigger, qualify
 from iki_spec.problems import Path
 from iki_spec.workflows import literal
 
@@ -50,13 +52,10 @@ def read_trigger(plugin: str, body: dict[str, Any], document: Document) -> Trigg
         annotations=dict(body.get("annotations") or {}),
         label=body.get("label") or name.replace("_", " ").capitalize(),
         description=body.get("description"),
-        on=body["on"],
+        when=EventSelector.read(body),
         type=qualify(body["type"], plugin) if body.get("type") else "",
         schedule=body.get("schedule") or "",
         timezone=body.get("timezone") or "",
-        fields=tuple(body.get("fields") or ()),
-        state_field=body.get("field") or "",
-        states=tuple(body.get("states") or ()),
         # Qualified: a bare name is the plugin's own, `namespace/plugin.action` a
         # dependency's (ADR 0298).
         action=qualify(body["action"], plugin),
@@ -108,55 +107,22 @@ class _Rules:
         return child == parent or effective.is_a(self.s.types, child, parent)
 
     def trigger(self, trigger: Trigger, source: Document) -> Trigger:
-        scheduled = trigger.on == "schedule"
+        scheduled = trigger.scheduled
         if scheduled:
             self.scheduled(trigger, source)
         elif not trigger.type:
+            on = ", ".join(trigger.when.on)
             self.add(
                 "trigger-type-missing",
-                f"A trigger `on: {trigger.on}` says which entities it fires for, with `type`.",
+                f"A trigger `on: {on}` says which entities it fires for, with `type`.",
                 source,
                 (),
                 hint="Add `type:`, such as `type: Protein`.",
             )
         else:
-            if trigger.schedule or trigger.timezone:
-                self.add(
-                    "trigger-schedule-not-scheduled",
-                    "`schedule` and `timezone` are for `on: schedule`.",
-                    source,
-                    ("schedule",) if trigger.schedule else ("timezone",),
-                    key=True,
-                )
             target = self.s.reference(trigger.type, source, ("type",))
             if target is not None:
-                self.watched(trigger, source)
-                self.entered(trigger, source)
-            if (
-                target is not None
-                and trigger.on == "request.received"
-                and self.s.request_of(target) is None
-            ):
-                self.add(
-                    "trigger-received-not-a-request",
-                    f"`{trigger.type}` isn't a request type, so its records are never sent to "
-                    "a service.",
-                    source,
-                    ("type",),
-                    hint="Name a request type, such as one that extends `iki/requests.Request`.",
-                )
-            if (
-                target is not None
-                and trigger.on == "entity.registered"
-                and not self.s.registered(target)
-            ):
-                self.add(
-                    "trigger-registered-without-identity",
-                    f"`{trigger.type}` has no identity, so its entities are never registered.",
-                    source,
-                    ("on",),
-                    hint="Use `on: entity.created`, which fires for each new entity.",
-                )
+                selectors.check(self.s, target, trigger.when, source, (), noun="trigger")
         action = self.s.action(trigger.action, "trigger-unknown-action", source, ("action",))
         if action is None:
             return trigger
@@ -268,22 +234,6 @@ class _Rules:
                 )
 
     def scheduled(self, trigger: Trigger, source: Document) -> None:
-        for name, attribute in (
-            ("type", "type"),
-            ("fields", "fields"),
-            ("field", "state_field"),
-            ("states", "states"),
-            ("input", "input"),
-            ("related", "related"),
-        ):
-            if getattr(trigger, attribute):
-                self.add(
-                    "trigger-schedule-entity",
-                    f"A scheduled trigger fires for no entity, so it has no `{name}`.",
-                    source,
-                    (name,),
-                    key=True,
-                )
         if not trigger.schedule:
             self.add(
                 "trigger-schedule-missing",
@@ -312,105 +262,6 @@ class _Rules:
                 source,
                 ("schedule",),
             )
-
-    def watched(self, trigger: Trigger, source: Document) -> None:
-        if not trigger.fields:
-            return
-        if trigger.on != "entity.updated":
-            self.add(
-                "trigger-fields-not-updated",
-                "Only a change has fields that changed: `fields` is for `on: entity.updated`.",
-                source,
-                ("fields",),
-                key=True,
-            )
-            return
-        target = self.s.types[trigger.type]
-        fields = {n: f for n, (f, _) in self.s.all_fields(target).items()}
-        chain = {trigger.type, *(t.qualified_name for t in self.s.ancestors(target))}
-        for extension in self.plugin.extensions:
-            if extension.adds_to in chain:
-                fields.update(extension.fields)
-        for index, name in enumerate(trigger.fields):
-            f = fields.get(name)
-            if f is None or f.removed:
-                self.add(
-                    "unknown-field",
-                    f"`{trigger.type}` has no field `{name}`"
-                    + (" any more (it was removed)." if f is not None else "."),
-                    source,
-                    ("fields", index),
-                    hint=schemas._did_you_mean(
-                        name, [n for n, x in fields.items() if not x.removed]
-                    ),
-                )
-            elif f.type == "state":
-                self.add(
-                    "trigger-field-is-state",
-                    f"`{name}` is a state field: setting it isn't a change of the record's "
-                    "values, so it never fires `entity.updated`.",
-                    source,
-                    ("fields", index),
-                    hint=(
-                        f"Use another trigger with `on: entity.state_changed` and `field: {name}`."
-                    ),
-                )
-
-    def entered(self, trigger: Trigger, source: Document) -> None:
-        """A trigger on a state field being set (ADR 0125): its type has the field, and the
-        states it names are the field's."""
-        if trigger.on != "entity.state_changed":
-            for key, value in (("field", trigger.state_field), ("states", trigger.states)):
-                if value:
-                    self.add(
-                        "trigger-state-not-state-changed",
-                        f"`{key}` is for `on: entity.state_changed`: only setting a state field "
-                        "enters a state.",
-                        source,
-                        (key,),
-                        key=True,
-                    )
-            return
-        target = self.s.types[trigger.type]
-        fields = {n: f for n, (f, _) in self.s.all_fields(target).items()}
-        stateful = [n for n, f in fields.items() if f.type == "state" and not f.removed]
-        if not trigger.state_field:
-            self.add(
-                "trigger-state-field-missing",
-                "A trigger `on: entity.state_changed` names the state field it watches, with "
-                "`field`.",
-                source,
-                (),
-                hint=f"Add `field: {stateful[0]}`."
-                if stateful
-                else f"`{trigger.type}` has no state field: give it one, or use another `on:`.",
-            )
-            return
-        f = fields.get(trigger.state_field)
-        if f is None or f.removed or f.type != "state":
-            self.add(
-                "trigger-not-a-state-field",
-                f"`{trigger.type}` has no state field `{trigger.state_field}`"
-                + (
-                    " any more (it was removed)."
-                    if f is not None and f.removed
-                    else (f": it's a {f.type} field." if f is not None else ".")
-                ),
-                source,
-                ("field",),
-                hint=schemas._did_you_mean(trigger.state_field, stateful),
-            )
-            return
-        live = f.live_states
-        for index, name in enumerate(trigger.states):
-            if name not in live:
-                self.add(
-                    "unknown-state",
-                    f"`{name}` isn't one of `{f.name}`'s states, or it's removed.",
-                    source,
-                    ("states", index),
-                    hint=schemas._did_you_mean(name, list(live)),
-                )
 
     def given(self, trigger: Trigger, action: Action, source: Document) -> str:
         """The input the entity goes to, once checked; empty if none can take it."""

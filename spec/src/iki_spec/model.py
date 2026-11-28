@@ -33,6 +33,7 @@ __all__ = [
     "Creates",
     "EntityType",
     "Environment",
+    "EventSelector",
     "Exclusion",
     "Extension",
     "Field",
@@ -1030,34 +1031,105 @@ class StateMove:
     states: tuple[tuple[str, str], ...] = ()
 
 
+#: What a record does that a trigger or a type's notification can select (ADR 0312): made
+#: in a project, registered as a new registry entry (ADR 0115), edited or set to another
+#: state, sent to a service as a request, or one of its results released back.
+RECORD_EVENTS = ("created", "registered", "changed")
+#: The events a trigger selects (ADR 0311): a record's, a request's arrival, or its schedule.
+TRIGGER_EVENTS = (*RECORD_EVENTS, "received", "schedule")
+#: The events a type's notification selects (ADR 0312).
+NOTIFICATION_EVENTS = ("created", "changed", "received", "released")
+#: The events whose trigger's runs are launched as a service account the Admin who turns
+#: it on chooses, on their authority (ADR 0081, ADR 0232): nobody in the project made
+#: them happen.
+ACCOUNT_EVENTS = ("received", "schedule")
+
+
+@dataclass(frozen=True)
+class EventSelector:
+    """Which of a record's events a trigger or a type's notification fires on (ADR 0312):
+    ``on`` one of them or several, and for ``changed``, only when one of ``fields`` changed
+    (the record's own, or ``ref.field``, a field of the record one of its references
+    names), into one of ``to_values`` or out of one of ``from_values``; and only for records
+    ``where`` finds."""
+
+    #: The events, each one of :data:`TRIGGER_EVENTS` or :data:`NOTIFICATION_EVENTS`.
+    on: tuple[str, ...] = ()
+    #: For ``changed``: the fields whose change it fires on, the manifest's ``field``; empty
+    #: for any change.
+    fields: tuple[str, ...] = ()
+    #: For ``changed``, with one field: the values (states, an enum's values, true or false)
+    #: it changes to...
+    to_values: tuple[Any, ...] = ()
+    #: ...or from.
+    from_values: tuple[Any, ...] = ()
+    #: Only for records these conditions find, as the search API takes them.
+    where: dict[str, Any] | None = None
+
+    @classmethod
+    def read(cls, data: Mapping[str, Any]) -> EventSelector:
+        """From a trigger's or a notification's manifest, whose keys it is."""
+
+        def values(value: Any) -> tuple[Any, ...]:  # noqa: ANN401 - manifest data
+            if value is None:
+                return ()
+            return tuple(value) if isinstance(value, list) else (value,)
+
+        return cls(
+            on=values(data.get("on")),
+            fields=values(data.get("field")),
+            to_values=values(data.get("to")),
+            from_values=values(data.get("from")),
+            where=data.get("where"),
+        )
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> EventSelector:
+        """As :func:`dataclasses.asdict` wrote it into a build."""
+        return cls(
+            on=tuple(data["on"]),
+            fields=tuple(data["fields"]),
+            to_values=tuple(data["to_values"]),
+            from_values=tuple(data["from_values"]),
+            where=data.get("where"),
+        )
+
+    @property
+    def own(self) -> tuple[str, ...]:
+        """The record's own fields whose change it fires on."""
+        return tuple(f for f in self.fields if "." not in f)
+
+    @property
+    def referenced(self) -> tuple[tuple[str, str], ...]:
+        """(reference, field) for each field of a record a reference names: its change fires
+        it for each record naming that one."""
+        return tuple((f.split(".", 1)[0], f.split(".", 1)[1]) for f in self.fields if "." in f)
+
+    def changes(self, before: Any, after: Any) -> bool:  # noqa: ANN401 - field values
+        """Whether a field it names changing from ``before`` to ``after`` is a change it
+        fires on: a change, into its ``to`` values and out of its ``from`` ones."""
+        if before == after:
+            return False
+        if self.to_values and after not in self.to_values:
+            return False
+        return not (self.from_values and before not in self.from_values)
+
+
 @dataclass(frozen=True)
 class TypeNotification:
-    """Whom a type's records tell, and when (ADR 0129): on a state's change or a field's, the
-    people its fields name, holders of a lab role in its project, its creator or its
-    watchers, in Iki and by email. A request's (ADR 0132) may tell its service it's been
-    sent, or the asking project that a result of it was released (ADR 0142)."""
+    """Whom a type's records tell, and when (ADR 0129): on a record made, or a state's or a
+    field's change, the people its fields name, holders of a lab role in its project, its
+    creator or its watchers, in Iki and by email. A request's (ADR 0132) may tell its
+    service it's been sent (``received``), or the asking project that a result of it was
+    released (ADR 0142). It selects its events as a trigger does (ADR 0312)."""
 
     name: str
     #: What the settings page and the type's page call it: "A sample is in review".
     label: str
     #: When it's sent, in a sentence, for the settings page.
     description: str | None = None
-    #: When a record is made, rather than when a field changes.
-    created: bool = False
-    #: A request's: when it's sent to a service, which it tells, by its roles there.
-    sent: bool = False
-    #: A request's: when one of its results is released back to the project that asked.
-    released: bool = False
-    #: The field whose change sends it: one of the record's own, or ``ref.field``, a field of
-    #: the record one of its references names.
-    field: str = ""
-    #: Sent only when the field changes to one of these (states, an enum's values, true or
-    #: false)...
-    to_values: tuple[Any, ...] = ()
-    #: ...or from one of these.
-    from_values: tuple[Any, ...] = ()
-    #: Only for records these conditions find, as the search API takes them.
-    where: dict[str, Any] | None = None
+    #: What sends it.
+    when: EventSelector = field(default_factory=EventSelector)
     #: Whom it notifies: the people these fields name...
     notify_fields: tuple[str, ...] = ()
     #: ...holders of these lab roles in the record's project, qualified...
@@ -1074,38 +1146,15 @@ class TypeNotification:
     #: Nobody can turn it off in Iki, by kind, project or record; email stays their choice.
     required: bool = False
 
-    @property
-    def ref(self) -> str | None:
-        """For a field of the record a reference names: the reference."""
-        return self.field.split(".", 1)[0] if "." in self.field else None
-
-    @property
-    def target(self) -> str:
-        """The field whose change sends it, of the record itself or of the one ``ref`` names."""
-        return self.field.split(".", 1)[1] if "." in self.field else self.field
-
     @classmethod
     def from_manifest(cls, name: str, data: dict[str, Any], *, plugin: str) -> TypeNotification:
-        when: dict[str, Any] = data["when"] if isinstance(data.get("when"), dict) else {}
         notify: dict[str, Any] = data["notify"] if isinstance(data.get("notify"), dict) else {}
         message: dict[str, Any] = data["message"] if isinstance(data.get("message"), dict) else {}
-
-        def values(value: Any) -> tuple[Any, ...]:  # noqa: ANN401 - manifest data
-            if value is None:
-                return ()
-            return tuple(value) if isinstance(value, list) else (value,)
-
         return cls(
             name=name,
             label=data.get("label") or name.replace("_", " ").capitalize(),
             description=data.get("description"),
-            created=bool(when.get("created", False)),
-            sent=bool(when.get("sent", False)),
-            released=bool(when.get("released", False)),
-            field=when.get("field") or "",
-            to_values=values(when.get("to")),
-            from_values=values(when.get("from")),
-            where=data.get("where"),
+            when=EventSelector.read(data),
             notify_fields=tuple(notify.get("fields") or ()),
             notify_roles=tuple(lab_role_name(r, plugin) for r in notify.get("roles") or ()),
             notify_creator=bool(notify.get("creator", False)),
@@ -2101,31 +2150,6 @@ class Workflow:
         return done
 
 
-#: What fires a trigger: an entity of its type created, a new registry entry of it
-#: registered (ADR 0115), a record's state field set (ADR 0125), an entity changed, a
-#: request sent to the project as a service (ADR 0232), or its schedule.
-TRIGGER_EVENTS = (
-    "entity.created",
-    "entity.registered",
-    "entity.state_changed",
-    "entity.updated",
-    "request.received",
-    "schedule",
-)
-#: The events that fire a trigger for an entity.
-ENTITY_EVENTS = (
-    "entity.created",
-    "entity.registered",
-    "entity.state_changed",
-    "entity.updated",
-    "request.received",
-)
-#: The events whose trigger's runs are launched as a service account the Admin who turns
-#: it on chooses, on their authority (ADR 0081, ADR 0232): nobody in the project made
-#: them happen.
-ACCOUNT_EVENTS = ("request.received", "schedule")
-
-
 #: Which way a trigger's related entities are (ADR 0123): derived from the entity, or what
 #: it was derived from.
 RELATED_DIRECTIONS = ("downstream", "upstream")
@@ -2154,19 +2178,14 @@ class Trigger:
     name: str
     label: str = ""
     description: str | None = None
-    #: One of :data:`TRIGGER_EVENTS`.
-    on: str = "entity.created"
+    #: What fires it (ADR 0311, ADR 0312): its events, of :data:`TRIGGER_EVENTS`, and what
+    #: narrows them.
+    when: EventSelector = field(default_factory=EventSelector)
     #: The entities it fires for, with their subtypes, qualified; empty on a schedule.
     type: str = ""
     #: On a schedule: cron's five fields, in `timezone` (UTC when empty).
     schedule: str = ""
     timezone: str = ""
-    #: For entity.updated: it fires only when one of these changed; empty for any change.
-    fields: tuple[str, ...] = ()
-    #: For entity.state_changed: the state field it watches (ADR 0125), and the states
-    #: it fires on a record entering; empty for any. Its manifest calls it ``field``.
-    state_field: str = ""
-    states: tuple[str, ...] = ()
     #: The action it runs, qualified: the plugin's own, or a declared dependency's (ADR 0298).
     action: str = ""
     #: The action's input that takes the entity: given, or the only one that takes its type.
@@ -2181,6 +2200,17 @@ class Trigger:
     @property
     def qualified_name(self) -> str:
         return f"{self.plugin}.{self.name}"
+
+    @property
+    def scheduled(self) -> bool:
+        """Whether it runs on a schedule, for no entity."""
+        return self.when.on == ("schedule",)
+
+    @property
+    def runs_as_account(self) -> bool:
+        """Whether its runs are launched as a service account the Admin who turns it on
+        chooses, on their authority (:data:`ACCOUNT_EVENTS`)."""
+        return any(e in ACCOUNT_EVENTS for e in self.when.on)
 
 
 #: Where a component can appear (ADR 0084, ADR 0117).
@@ -2440,6 +2470,7 @@ _DATACLASSES = (
     Rule,
     StateMove,
     TypeNotification,
+    EventSelector,
     RequestSpec,
     ResultSpec,
     WorkItemSpec,
@@ -2634,10 +2665,7 @@ def plugin_from_dict(data: dict[str, Any]) -> Plugin:
                 k: Trigger(
                     **{
                         **v,
-                        "fields": tuple(v["fields"]),
-                        "state_field": v.get("state_field", ""),
-                        "states": tuple(v.get("states", ())),
-                        # ...or related entities.
+                        "when": EventSelector.from_dict(v["when"]),
                         "related": {
                             n: Related(**{**r, "edges": tuple(r["edges"])})
                             for n, r in (v.get("related") or {}).items()
@@ -2751,8 +2779,7 @@ def _notification(data: dict[str, Any]) -> TypeNotification:
     return TypeNotification(
         **{
             **data,
-            "to_values": tuple(data["to_values"]),
-            "from_values": tuple(data["from_values"]),
+            "when": EventSelector.from_dict(data["when"]),
             "notify_fields": tuple(data["notify_fields"]),
             "notify_roles": tuple(data["notify_roles"]),
         }

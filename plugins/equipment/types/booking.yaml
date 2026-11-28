@@ -69,7 +69,9 @@ notifications:
       Whoever a booking is for, and whoever booked it, hear when its instrument
       goes out of service before the booking ends, so they can book another. A
       cancelled booking tells no one.
-    when: { field: instrument.service, to: out_of_service }
+    on: changed
+    field: instrument.service
+    to: out_of_service
     where:
       all:
         - { field: ends_at, op: gte, value: "{{ now }}" }

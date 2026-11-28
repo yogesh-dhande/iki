@@ -8,7 +8,7 @@ kind: Trigger
 name: rank_arriving_requests
 label: Rank requests as they arrive
 description: Gives each request sent to the core the rank of the project that asked.
-on: request.received
+on: received
 type: SequencingRequest
 action: rank_requests
 input: requests

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://ikisci.org/schemas/trigger/v1",
   "title": "Iki trigger (iki/v1)",
-  "description": "Runs one of the plugin's actions by itself: when an entity of a type is created or changed, when a request arrives at a service, or on a schedule. It runs in a project only after one of the project's Admins turns it on there.",
+  "description": "Runs one of the plugin's actions by itself: when a record of a type is made, registered or changed, when a request arrives at a service, or on a schedule. It runs in a project only after one of the project's Admins turns it on there. Which keys it takes follows `on:` (ADR 0311).",
   "type": "object",
   "required": ["apiVersion", "kind", "name", "on", "action"],
   "properties": {
@@ -25,63 +25,26 @@
       "$ref": "https://ikisci.org/schemas/field/v1#/$defs/description"
     },
     "on": {
-      "description": "What fires it: an entity of its type created (`entity.created`, for each project's new record) or changed (`entity.updated`), a new registry entry of a type with an identity registered (`entity.registered`, once for each identity in a registry, by the record that registered it: ADR 0115), one of a record's state fields set (`entity.state_changed`: ADR 0125), a request of its type sent to the project as a service (`request.received`, in the service's project, once: ADR 0232), or the time coming round (`schedule`). On a schedule or a request's arrival, its runs are launched as a service account the Admin who turns it on chooses. Changes a triggered run makes never fire a trigger.",
-      "enum": [
-        "entity.created",
-        "entity.registered",
-        "entity.state_changed",
-        "entity.updated",
-        "request.received",
-        "schedule"
-      ]
-    },
-    "schedule": {
-      "description": "For `on: schedule`: when it runs, in cron's five fields (minute, hour, day of the month, month, day of the week), such as `0 6 * * 1-5` for 6:00 on weekdays. At most every 5 minutes.",
-      "type": "string",
-      "minLength": 9,
-      "maxLength": 200
-    },
-    "timezone": {
-      "description": "For `on: schedule`: the IANA timezone its times are in, such as `Europe/Zurich`. UTC if left out.",
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 64
-    },
-    "type": {
-      "description": "For `entity.created`, `entity.registered`, `entity.state_changed`, `entity.updated` and `request.received` (a request type): the entities it fires for, with their subtypes.",
-      "$ref": "https://ikisci.org/schemas/field/v1#/$defs/typeRef"
-    },
-    "fields": {
-      "description": "For `entity.updated`: it fires only when one of these fields changed. Without them, any change fires it.",
-      "type": "array",
-      "minItems": 1,
-      "maxItems": 50,
-      "uniqueItems": true,
-      "items": {
-        "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
-      }
-    },
-    "field": {
-      "description": "For `entity.state_changed`: the state field it watches, one of its type's.",
-      "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
-    },
-    "states": {
-      "description": "For `entity.state_changed`: it fires only when a record's `field` is set to one of these states. Without them, any change of the field fires it.",
-      "type": "array",
-      "minItems": 1,
-      "maxItems": 30,
-      "uniqueItems": true,
-      "items": {
-        "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
+      "description": "What fires it: an entity of its type made in a project (`created`), a new registry entry of a type with an identity (`registered`, once for each identity, by the record that registered it: ADR 0115), a record of it edited or set to another state (`changed`), or a list of those; a request of its type arriving at the project as a service (`received`, ADR 0232); or the time coming round (`schedule`, ADR 0081). On a schedule or a request's arrival, its runs are launched as a service account the Admin who turns it on chooses. Changes a triggered run makes never fire a trigger.",
+      "type": ["string", "array"],
+      "if": {
+        "type": "string"
+      },
+      "then": {
+        "enum": ["created", "registered", "changed", "received", "schedule"]
+      },
+      "else": {
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {
+          "description": "An event of a record of its type.",
+          "enum": ["created", "registered", "changed"]
+        }
       }
     },
     "action": {
       "description": "The action it runs: on the entity, or, on a schedule, on nothing. A bare name is the plugin's own; `namespace/plugin.action` is a dependency's.",
       "$ref": "https://ikisci.org/schemas/field/v1#/$defs/actionRef"
-    },
-    "input": {
-      "description": "The action's input that takes the entity. It can be left out when only one input takes the trigger's type.",
-      "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
     },
     "params": {
       "description": "The action's params, by name. A string starting with `$` is written `$$`. Those left out take their defaults.",
@@ -91,50 +54,126 @@
         "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
       }
     },
-    "related": {
-      "description": "Other inputs of the action, given the entities related to the one that fired it (ADR 0123): of the input's type, in the project, derived from it (`downstream`) or what it was derived from (`upstream`), through references, runs and the files runs read. Such as `aliquots: { direction: downstream }`, for everything a donor's withdrawn consent touches. Each input takes many; one left with none, when it isn't optional, skips the run.",
-      "type": "object",
-      "minProperties": 1,
-      "maxProperties": 10,
-      "propertyNames": {
-        "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
-      },
-      "additionalProperties": {
-        "description": "One of the action's other inputs, by name: which way, how far and through what its entities are found from the one that fired the trigger.",
-        "type": "object",
-        "required": ["direction"],
-        "properties": {
-          "direction": {
-            "description": "`downstream`: what was derived from the entity. `upstream`: what it was derived from.",
-            "enum": ["downstream", "upstream"]
-          },
-          "depth": {
-            "description": "How many edges away, at most. 10 if left out.",
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 30
-          },
-          "edges": {
-            "description": "Only through these: `reference` (a field names it), `run` (a run made it from it), `file` (a run made it from a file it held), `aliquot` (split from it), `transfer` (some of it was moved into it), or `used` (a draw from it was used in the other record). All if left out.",
-            "type": "array",
-            "minItems": 1,
-            "uniqueItems": true,
-            "items": {
-              "enum": ["reference", "run", "file", "aliquot", "transfer", "used"]
-            }
-          }
-        },
-        "additionalProperties": false
-      }
-    },
     "annotations": {
       "$ref": "https://ikisci.org/schemas/field/v1#/$defs/annotations"
     }
   },
-  "additionalProperties": false,
+  "if": {
+    "properties": {
+      "on": {
+        "const": "schedule"
+      }
+    }
+  },
+  "then": {
+    "title": "a trigger `on: schedule`",
+    "properties": {
+      "schedule": {
+        "description": "When it runs, in cron's five fields (minute, hour, day of the month, month, day of the week), such as `0 6 * * 1-5` for 6:00 on weekdays. At most every 5 minutes.",
+        "type": "string",
+        "minLength": 9,
+        "maxLength": 200
+      },
+      "timezone": {
+        "description": "The IANA timezone its times are in, such as `Europe/Zurich`. UTC if left out.",
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      }
+    }
+  },
+  "else": {
+    "if": {
+      "properties": {
+        "on": {
+          "const": "received"
+        }
+      }
+    },
+    "then": {
+      "title": "a trigger `on: received`",
+      "properties": {
+        "type": {
+          "description": "The request type whose requests it fires for, with its subtypes.",
+          "$ref": "https://ikisci.org/schemas/field/v1#/$defs/typeRef"
+        },
+        "where": {
+          "$ref": "https://ikisci.org/schemas/field/v1#/$defs/eventWhere"
+        },
+        "input": {
+          "description": "The action's input that takes the entity. It can be left out when only one input takes the trigger's type.",
+          "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
+        }
+      }
+    },
+    "else": {
+      "title": "a trigger on a record's events",
+      "properties": {
+        "type": {
+          "description": "The entities it fires for, with their subtypes.",
+          "$ref": "https://ikisci.org/schemas/field/v1#/$defs/typeRef"
+        },
+        "field": {
+          "$ref": "https://ikisci.org/schemas/field/v1#/$defs/eventField"
+        },
+        "to": {
+          "description": "For `changed`, with one `field`: only when it changed to this value, or one of these, such as a state the record entered.",
+          "$ref": "https://ikisci.org/schemas/field/v1#/$defs/eventValues"
+        },
+        "from": {
+          "description": "For `changed`, with one `field`: only when it changed from this value, or one of these, such as a state the record left.",
+          "$ref": "https://ikisci.org/schemas/field/v1#/$defs/eventValues"
+        },
+        "where": {
+          "$ref": "https://ikisci.org/schemas/field/v1#/$defs/eventWhere"
+        },
+        "input": {
+          "description": "The action's input that takes the entity. It can be left out when only one input takes the trigger's type.",
+          "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
+        },
+        "related": {
+          "description": "Other inputs of the action, given the entities related to the one that fired it (ADR 0123): of the input's type, in the project, derived from it (`downstream`) or what it was derived from (`upstream`), through references, runs and the files runs read. Such as `aliquots: { direction: downstream }`, for everything a donor's withdrawn consent touches. Each input takes many; one left with none, when it isn't optional, skips the run.",
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 10,
+          "propertyNames": {
+            "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
+          },
+          "additionalProperties": {
+            "description": "One of the action's other inputs, by name: which way, how far and through what its entities are found from the one that fired the trigger.",
+            "type": "object",
+            "required": ["direction"],
+            "properties": {
+              "direction": {
+                "description": "`downstream`: what was derived from the entity. `upstream`: what it was derived from.",
+                "enum": ["downstream", "upstream"]
+              },
+              "depth": {
+                "description": "How many edges away, at most. 10 if left out.",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 30
+              },
+              "edges": {
+                "description": "Only through these: `reference` (a field names it), `run` (a run made it from it), `file` (a run made it from a file it held), `aliquot` (split from it), `transfer` (some of it was moved into it), or `used` (a draw from it was used in the other record). All if left out.",
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "enum": ["reference", "run", "file", "aliquot", "transfer", "used"]
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    }
+  },
   "patternProperties": {
     "^x-": {
       "description": "A key for tools, such as `x-acme-reviewed`: kept in the file, ignored by Iki, and dropped from the build (ADR 0293)."
     }
-  }
+  },
+  "unevaluatedProperties": false
 }

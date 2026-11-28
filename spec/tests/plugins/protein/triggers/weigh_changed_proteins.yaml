@@ -2,6 +2,6 @@ apiVersion: iki/v1
 kind: Trigger
 name: weigh_changed_proteins
 label: Weigh changed proteins
-on: entity.updated
+on: changed
 type: Protein
 action: compute_properties

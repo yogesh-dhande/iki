@@ -6,13 +6,16 @@ they launched would be. One on the container or VM tier waits for the Admin's ap
 Its action may be a dependency's (ADR 0298): the run is that action's, as its own plugin
 declares it, and the trigger only says when it starts and on what.
 
-An entity created or changed in the project whose trigger it fires is recorded, in the
-change's transaction, as a :class:`TriggerFiring`; a task launches its run once the change
-has committed, and task runners sweep for any left behind each minute.
+A record made, registered or changed fires the triggers turned on in its project whose
+events it is, matched as a type's notifications are (:mod:`iki_server.entities.selectors`,
+ADR 0312): one on ``ref.field`` fires for each of the project's records naming the one
+that changed, at most 1,000. Each is recorded, in the change's transaction, as a
+:class:`TriggerFiring`; a task launches its run once the change has committed, and task
+runners sweep for any left behind each minute.
 
-A request sent to a project as a service fires that project's ``request.received``
-triggers (ADR 0232), as :func:`received`: nobody in the service's project made it, so, as a
-schedule's, its runs are launched as a service account an Admin chooses, on their authority.
+A request sent to a project as a service fires that project's ``received`` triggers (ADR
+0232), as :func:`received`: nobody in the service's project made it, so, as a schedule's,
+its runs are launched as a service account an Admin chooses, on their authority.
 
 Loop protection is GitHub's: what a triggered run writes never fires a trigger, so a
 trigger can't fire itself, or another that fires it back. Chaining belongs in workflows.
@@ -39,8 +42,8 @@ from iki_server.accounts.models import User
 from iki_server.audit import log as audit
 from iki_server.audit.models import Via
 from iki_server.core import sweeps
-from iki_server.entities import registry, search
-from iki_server.entities.models import Entity, Revision, RevisionKind
+from iki_server.entities import registry, search, selectors
+from iki_server.entities.models import Entity, Revision
 from iki_server.entities.values import Invalid
 from iki_server.graph import queries
 from iki_server.notifications import kinds
@@ -58,7 +61,7 @@ from iki_server.runs.models import (
     TriggerFiring,
 )
 from iki_spec import cron
-from iki_spec.model import ACCOUNT_EVENTS, Action, Trigger
+from iki_spec.model import Action, Trigger
 from iki_spec.workflows import literal
 
 __all__ = [
@@ -91,12 +94,6 @@ RECOVER_AT_MOST = 500
 MAX_FAILURES = 5
 
 logger = structlog.get_logger("iki.runs")
-
-_EVENTS = {
-    RevisionKind.CREATED: "entity.created",
-    RevisionKind.EDITED: "entity.updated",
-    RevisionKind.STATE_CHANGED: "entity.state_changed",
-}
 
 #: The run whose results are being written, while they are.
 _writing: ContextVar[ActionRun | None] = ContextVar("iki_trigger_writing", default=None)
@@ -138,69 +135,68 @@ def writing(run: ActionRun) -> Iterator[None]:
 # --- Noticing changes --------------------------------------------------------------------------
 
 
-def noticed(entity: Entity, revision: Revision, *, registered: Revision | None = None) -> int:
-    """Records the firings an entity's new revision makes in its owner project. Call in the
-    change's transaction: a firing exists exactly when its change does. Returns how many.
+def noticed(what: selectors.Happened, revision: Revision) -> int:
+    """Records the firings a record's new revision makes in its owner project: of the
+    triggers turned on there whose events it is, on it, and for a ``ref.field``, on each of
+    the project's records naming it. Call in the change's transaction: a firing exists
+    exactly when its change does. Returns how many."""
+    from iki_server.entities import pipeline
 
-    ``registered``: the record's creation registered a new registry entry too (ADR 0115),
-    whose first revision this is, so ``entity.registered`` fires as well, for the fields
-    either set."""
-    event = _EVENTS.get(RevisionKind(revision.kind))
-    if event is None:
-        return 0
-    # A state change's "changes" are the field and the state it entered (ADR 0125).
-    changed = (
-        [revision.state_field, revision.state_to]
-        if event == "entity.state_changed"
-        else revision.changed_fields
-    )
-    events = [(event, changed)]
-    if registered is not None:
-        events.append(
-            ("entity.registered", sorted({*revision.changed_fields, *registered.changed_fields}))
-        )
-    if _unattended():
+    entity = what.entity
+    if _unattended() or pipeline.is_quiet():
         # Loop protection: a triggered run's changes never fire a trigger, nor do a
-        # calculation's (ADR 0310), which a person's change set off.
+        # calculation's (ADR 0310), which a person's change set off; nor does a bulk
+        # import's, one by one.
         return 0
     if entity.owner_project_id is None:
         return 0
-    on = list(ProjectTrigger.objects.filter(project_id=entity.owner_project_id, enabled=True))
-    if not on:
-        return 0
-    installed = triggers()
+    found = _matching(what, entity.owner_project_id)
     made = [
-        TriggerFiring(trigger=row, event=name, entity_id=entity.pk, revision=revision.number)
-        for row in on
-        for name, changed in events
-        if (spec := installed.get(row.trigger)) is not None
-        and _fires(spec, name, entity.type, changed)
+        TriggerFiring(
+            trigger=row,
+            event=what.event,
+            entity_id=record.pk,
+            revision=revision.number if record.pk == entity.pk else record.revision,
+            **(
+                {"source_id": entity.pk, "source_revision": revision.number}
+                if record.pk != entity.pk
+                else {}
+            ),
+        )
+        for row, record in found
     ]
-    if not made:
-        return 0
-    TriggerFiring.objects.bulk_create(made)
-    from iki_server.runs.tasks import fire_trigger
-
-    for firing in made:
-        fire_trigger.enqueue(str(firing.pk))
-    return len(made)
+    return _made(made)
 
 
 def received(request: Entity, service: Project, revision: int) -> int:
     """Records the firings a request makes as it's sent to ``service`` (ADR 0232): its
-    ``request.received`` triggers for the request's type, in the service's project, not
-    the asking one's. Call in the sending transaction. Returns how many."""
+    ``received`` triggers for the request's type, in the service's project, not the asking
+    one's. Call in the sending transaction. Returns how many."""
     if _unattended():
         return 0
-    installed = triggers()
+    found = _matching(selectors.Happened("received", request), service.pk)
     made = [
-        TriggerFiring(
-            trigger=row, event="request.received", entity_id=request.pk, revision=revision
-        )
-        for row in ProjectTrigger.objects.filter(project=service, enabled=True)
-        if (spec := installed.get(row.trigger)) is not None
-        and _fires(spec, "request.received", request.type, [])
+        TriggerFiring(trigger=row, event="received", entity_id=record.pk, revision=revision)
+        for row, record in found
     ]
+    return _made(made)
+
+
+def _matching(what: selectors.Happened, project: UUID) -> list[tuple[ProjectTrigger, Entity]]:
+    """The triggers turned on in ``project`` that ``what`` fires, each with the record it
+    fires for: the one it happened to, or one of the project's naming it."""
+    installed = triggers()
+    selecting = [
+        selectors.Selecting(row, spec.type, spec.when, row.trigger)
+        for row in ProjectTrigger.objects.filter(project_id=project, enabled=True)
+        if (spec := installed.get(row.trigger)) is not None and spec.type
+    ]
+    if not selecting:
+        return []
+    return [(s.key, record) for s, record in selectors.matching(what, selecting, project=project)]
+
+
+def _made(made: list[TriggerFiring]) -> int:
     if not made:
         return 0
     TriggerFiring.objects.bulk_create(made)
@@ -209,15 +205,6 @@ def received(request: Entity, service: Project, revision: int) -> int:
     for firing in made:
         fire_trigger.enqueue(str(firing.pk))
     return len(made)
-
-
-def _fires(spec: Trigger, event: str, entity_type: str, changed: list[str]) -> bool:
-    if spec.on != event or not registry.is_a(entity_type, spec.type):
-        return False
-    if event == "entity.state_changed":
-        field, state = changed
-        return spec.state_field == field and (not spec.states or state in spec.states)
-    return not spec.fields or bool(set(spec.fields) & set(changed))
 
 
 # --- Firing ------------------------------------------------------------------------------------
@@ -230,7 +217,9 @@ def fire(firing_id: str) -> str:
     with transaction.atomic():
         firing = (
             TriggerFiring.objects.select_for_update(of=("self",), skip_locked=True)
-            .select_related("trigger__project", "trigger__enabled_by", "trigger__run_as", "entity")
+            .select_related(
+                "trigger__project", "trigger__enabled_by", "trigger__run_as", "entity", "source"
+            )
             .filter(pk=firing_id, state=FiringState.PENDING)
             .first()
         )
@@ -320,7 +309,7 @@ def _fire(firing: TriggerFiring) -> None:
             approvals.for_trigger(row),
             transaction.atomic(),
         ):
-            if firing.entity is not None and spec.on in ACCOUNT_EVENTS:
+            if firing.entity is not None and spec.runs_as_account:
                 # A request arrived (ADR 0232): nobody here sent it, so its run is the
                 # service account's, on the Admin's authority, as a schedule's is.
                 assert row.run_as is not None  # noqa: S101 - turned on with one
@@ -354,10 +343,12 @@ def _fire(firing: TriggerFiring) -> None:
                 )
             else:
                 user = authority
-                did = {
-                    "entity.created": "was created",
-                    "entity.registered": "was registered",
-                }.get(firing.event, "changed")
+                did = {"created": "was created", "registered": "was registered"}.get(
+                    firing.event, "changed"
+                )
+                if firing.source is not None:
+                    # A field of what it names changed (ADR 0312).
+                    did = f"refers to {firing.source.hrid}, which changed"
                 given = "".join(
                     f" With {len(ids)} related {name}."
                     for name, ids in inputs.items()
@@ -505,7 +496,7 @@ def tick(now: datetime | None = None) -> int:
         for row in due:
             assert row.next_run_at is not None  # noqa: S101 - filtered on it
             spec = installed.get(row.trigger)
-            if spec is None or spec.on != "schedule":
+            if spec is None or not spec.scheduled:
                 row.next_run_at = None
                 row.save(update_fields=["next_run_at"])
                 continue
@@ -581,7 +572,7 @@ def why_not_enable(user: User, project: Project, spec: Trigger) -> str | None:
     try:
         services.may_launch(user, action, project)
     except PermissionDenied:
-        if spec.on in ACCOUNT_EVENTS:
+        if spec.runs_as_account:
             return (
                 f"Its runs are launched on your authority, and you can't run {action.tier}-tier "
                 "actions in this project."
@@ -592,10 +583,8 @@ def why_not_enable(user: User, project: Project, spec: Trigger) -> str | None:
         )
     except Refused as error:
         return str(error)
-    if spec.on in ACCOUNT_EVENTS and not run_as_choices(project, spec):
-        what = (
-            "A scheduled trigger" if spec.on == "schedule" else "A trigger on a request's arrival"
-        )
+    if spec.runs_as_account and not run_as_choices(project, spec):
+        what = "A scheduled trigger" if spec.scheduled else "A trigger on a request's arrival"
         return (
             f"{what} runs as a service account, and none in {project.name} can run "
             f"{action.tier}-tier actions. Add one as a member first."
@@ -607,7 +596,7 @@ def run_as_choices(project: Project, spec: Trigger) -> list[User]:
     """The service accounts a scheduled trigger may run as in the project: active members
     who can run its action's tier, by name."""
     action = catalog.action(spec.action)
-    if spec.on not in ACCOUNT_EVENTS or action is None:
+    if not spec.runs_as_account or action is None:
         return []
     least = permissions.least_role(services.TIER_PERMISSIONS[action.tier])
     return list(
@@ -638,8 +627,8 @@ def enable(
     why = why_not_enable(user, project, spec)
     if why is not None:
         raise Refused(why)
-    scheduled = spec.on == "schedule"
-    account = spec.on in ACCOUNT_EVENTS
+    scheduled = spec.scheduled
+    account = spec.runs_as_account
     if account and run_as is None:
         raise Refused("Choose the service account it runs as.")
     if not account and run_as is not None:
@@ -672,7 +661,7 @@ def enable(
             data={
                 "trigger": name,
                 "action": spec.action,
-                "on": spec.on,
+                "on": list(spec.when.on),
                 **({"run_as": run_as.name} if run_as else {}),
                 **({"schedule": spec.schedule} if scheduled else {}),
             },
@@ -729,7 +718,7 @@ def firings(project: Project) -> QuerySet[TriggerFiring]:
     """The project's firings, newest first."""
     return (
         TriggerFiring.objects.filter(trigger__project=project)
-        .select_related("trigger", "entity", "run")
+        .select_related("trigger", "entity", "source", "run")
         .order_by("-id")
     )
 

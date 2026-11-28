@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from iki_spec.model import Related, Trigger, plugin_from_dict, plugin_to_dict
+from iki_spec.model import EventSelector, Related, Trigger, plugin_from_dict, plugin_to_dict
 from iki_spec.validate import Result, load_plugin
 
 PLUGIN = """\
@@ -174,7 +174,7 @@ def only(result: Result, code: str) -> str:
 
 GOOD = trigger("""\
 label: Measure new assays
-on: entity.created
+on: created
 type: Assay
 action: measure
 params: { mode: fast }
@@ -190,7 +190,7 @@ def test_a_good_trigger(tmp_path: Path) -> None:
         plugin="acme/lab",
         name="on_assay",
         label="Measure new assays",
-        on="entity.created",
+        when=EventSelector(on=("created",)),
         type="acme/lab.Assay",
         action="acme/lab.measure",
         # Left out, and the only input that takes an Assay.
@@ -217,37 +217,52 @@ def test_plugins_built_before_triggers_have_none(tmp_path: Path) -> None:
 
 
 def test_a_label_defaults_to_the_name(tmp_path: Path) -> None:
-    result = make(tmp_path, trigger("on: entity.created\ntype: Assay\naction: describe\n"))
+    result = make(tmp_path, trigger("on: created\ntype: Assay\naction: describe\n"))
     assert result.plugin is not None
     assert result.plugin.triggers["on_assay"].label == "On assay"
 
 
 def test_subtypes_fire_a_parents_input(tmp_path: Path) -> None:
     # describe takes any Base, and an Assay is one.
-    result = make(tmp_path, trigger("on: entity.created\ntype: Assay\naction: describe\n"))
+    result = make(tmp_path, trigger("on: created\ntype: Assay\naction: describe\n"))
     assert result.problems == []
     assert result.plugin is not None
     assert result.plugin.triggers["on_assay"].input == "thing"
 
 
-def test_updates_can_watch_fields_of_the_type_and_its_parents(tmp_path: Path) -> None:
-    body = "on: entity.updated\ntype: Assay\nfields: [plate, note]\naction: describe\n"
+def test_a_change_can_be_narrowed_to_fields_of_the_type_and_its_parents(tmp_path: Path) -> None:
+    body = "on: changed\ntype: Assay\nfield: [plate, note]\naction: describe\n"
     result = make(tmp_path, trigger(body))
     assert result.problems == []
     assert result.plugin is not None
-    assert result.plugin.triggers["on_assay"].fields == ("plate", "note")
+    assert result.plugin.triggers["on_assay"].when.fields == ("plate", "note")
 
 
-def test_watched_fields_must_be_the_types(tmp_path: Path) -> None:
-    body = "on: entity.updated\ntype: Assay\nfields: [plat]\naction: describe\n"
+def test_one_trigger_fires_on_several_events(tmp_path: Path) -> None:
+    """Create-or-change automation is one trigger (ADR 0311): `field` narrows `changed`
+    only, so every new assay fires it, and a change only of its plate."""
+    body = "on: [created, changed]\ntype: Assay\nfield: plate\naction: describe\n"
+    result = make(tmp_path, trigger(body))
+    assert result.problems == []
+    assert result.plugin is not None
+    found = result.plugin.triggers["on_assay"]
+    assert found.when == EventSelector(on=("created", "changed"), fields=("plate",))
+    assert plugin_from_dict(plugin_to_dict(result.plugin)) == result.plugin
+
+
+def test_the_fields_must_be_the_types(tmp_path: Path) -> None:
+    body = "on: changed\ntype: Assay\nfield: [plate, plat]\naction: describe\n"
     message = only(make(tmp_path, trigger(body)), "unknown-field")
-    assert message == "`acme/lab.Assay` has no field `plat`."
+    assert message == "`plat` isn't a field of `acme/lab.Assay`."
 
 
 def test_a_new_entity_has_no_changed_fields(tmp_path: Path) -> None:
-    body = "on: entity.created\ntype: Assay\nfields: [plate]\naction: describe\n"
-    message = only(make(tmp_path, trigger(body)), "trigger-fields-not-updated")
-    assert "`on: entity.updated`" in message
+    body = "on: created\ntype: Assay\nfield: plate\naction: describe\n"
+    message = only(make(tmp_path, trigger(body)), "event-field")
+    assert message == (
+        "Only a change has fields that changed: `field` narrows `changed`, and this trigger "
+        "is `on: created`."
+    )
 
 
 def test_the_event_is_one_it_knows(tmp_path: Path) -> None:
@@ -256,13 +271,13 @@ def test_the_event_is_one_it_knows(tmp_path: Path) -> None:
 
 
 def test_the_type_must_exist(tmp_path: Path) -> None:
-    result = make(tmp_path, trigger("on: entity.created\ntype: Asay\naction: describe\n"))
+    result = make(tmp_path, trigger("on: created\ntype: Asay\naction: describe\n"))
     assert "unknown-type" in codes(result)
 
 
 def test_the_action_must_be_the_plugins(tmp_path: Path) -> None:
     message = only(
-        make(tmp_path, trigger("on: entity.created\ntype: Assay\naction: measur\n")),
+        make(tmp_path, trigger("on: created\ntype: Assay\naction: measur\n")),
         "trigger-unknown-action",
     )
     assert message == "This plugin has no action `measur`."
@@ -270,14 +285,14 @@ def test_the_action_must_be_the_plugins(tmp_path: Path) -> None:
 
 def test_it_can_run_on_a_self_hosted_machine(tmp_path: Path) -> None:
     # A team's machine is there when the trigger fires, as a person's laptop may not be.
-    assert make(tmp_path, trigger("on: entity.created\ntype: Assay\naction: view\n")).problems == []
+    assert make(tmp_path, trigger("on: created\ntype: Assay\naction: view\n")).problems == []
 
 
 def test_some_input_must_take_the_type(tmp_path: Path) -> None:
     message = only(
         make(
             tmp_path,
-            trigger("on: entity.created\ntype: Readout\naction: measure\nparams: { mode: fast }\n"),
+            trigger("on: created\ntype: Readout\naction: measure\nparams: { mode: fast }\n"),
         ),
         "trigger-wrong-type",
     )
@@ -287,7 +302,7 @@ def test_some_input_must_take_the_type(tmp_path: Path) -> None:
 
 
 def test_a_named_input_must_take_the_type(tmp_path: Path) -> None:
-    body = "on: entity.created\ntype: Readout\naction: describe\ninput: thing\n"
+    body = "on: created\ntype: Readout\naction: describe\ninput: thing\n"
     message = only(make(tmp_path, trigger(body)), "trigger-wrong-type")
     assert message == (
         "The trigger fires for `acme/lab.Readout`, and `describe`'s `thing` takes `acme/lab.Base`."
@@ -295,25 +310,23 @@ def test_a_named_input_must_take_the_type(tmp_path: Path) -> None:
 
 
 def test_a_named_input_must_exist(tmp_path: Path) -> None:
-    body = "on: entity.created\ntype: Assay\naction: describe\ninput: thng\n"
+    body = "on: created\ntype: Assay\naction: describe\ninput: thng\n"
     message = only(make(tmp_path, trigger(body)), "trigger-unknown-input")
     assert message == "`describe` has no input `thng`."
 
 
 def test_two_inputs_that_fit_need_one_named(tmp_path: Path) -> None:
-    result = make(tmp_path, trigger("on: entity.created\ntype: Assay\naction: compare\n"))
+    result = make(tmp_path, trigger("on: created\ntype: Assay\naction: compare\n"))
     assert codes(result) == ["trigger-input-ambiguous"]
     # Naming one leaves the other, which a trigger can't give.
-    named = make(
-        tmp_path, trigger("on: entity.created\ntype: Assay\naction: compare\ninput: left\n")
-    )
+    named = make(tmp_path, trigger("on: created\ntype: Assay\naction: compare\ninput: left\n"))
     message = only(named, "trigger-input-missing")
     assert message.startswith("`compare` also needs `right`")
 
 
 def test_it_gives_only_the_entity(tmp_path: Path) -> None:
     message = only(
-        make(tmp_path, trigger("on: entity.created\ntype: Assay\naction: pair\n")),
+        make(tmp_path, trigger("on: created\ntype: Assay\naction: pair\n")),
         "trigger-input-missing",
     )
     assert "a trigger gives it only the entity that changed" in message
@@ -321,16 +334,16 @@ def test_it_gives_only_the_entity(tmp_path: Path) -> None:
 
 def test_optional_inputs_can_be_left(tmp_path: Path) -> None:
     # describe's note is optional.
-    result = make(tmp_path, trigger("on: entity.created\ntype: Assay\naction: describe\n"))
+    result = make(tmp_path, trigger("on: created\ntype: Assay\naction: describe\n"))
     assert result.problems == []
 
 
 # --- Related entities (ADR 0123) ----------------------------------------------------------------
 
 REVIEW = """\
-on: entity.updated
+on: changed
 type: Assay
-fields: [plate]
+field: plate
 action: review
 related:
   readouts: { direction: downstream, depth: 3, edges: [reference, run] }
@@ -358,7 +371,7 @@ def test_inputs_can_be_given_what_is_related(tmp_path: Path) -> None:
 def test_an_input_given_what_is_related_is_not_the_entitys(tmp_path: Path) -> None:
     # Two take an Assay; one is given those upstream, so the entity goes to the other.
     body = """\
-on: entity.created
+on: created
 type: Assay
 action: compare_many
 related:
@@ -416,7 +429,10 @@ def test_a_schedule_has_nothing_related(tmp_path: Path) -> None:
     body = (
         "on: schedule\nschedule: 0 6 * * *\naction: sync\nrelated: { x: { direction: upstream } }\n"
     )
-    assert "trigger-schedule-entity" in codes(scheduled(tmp_path, body))
+    assert [p.message for p in scheduled(tmp_path, body).problems] == [
+        "`related` isn't a key of a trigger `on: schedule`: it's for a trigger on a record's "
+        "events."
+    ]
 
 
 @pytest.mark.parametrize(
@@ -429,12 +445,12 @@ def test_a_schedule_has_nothing_related(tmp_path: Path) -> None:
     ],
 )
 def test_params_fit_the_action(tmp_path: Path, params: str, code: str) -> None:
-    body = f"on: entity.created\ntype: Assay\naction: measure\nparams: {params}\n"
+    body = f"on: created\ntype: Assay\naction: measure\nparams: {params}\n"
     assert codes(make(tmp_path, trigger(body))) == [code]
 
 
 def test_a_dollar_is_written_twice(tmp_path: Path) -> None:
-    body = "on: entity.created\ntype: Assay\naction: measure\nparams: { mode: fast, tag: $$x }\n"
+    body = "on: created\ntype: Assay\naction: measure\nparams: { mode: fast, tag: $$x }\n"
     result = make(tmp_path, trigger(body))
     assert result.problems == []
 
@@ -444,58 +460,152 @@ def test_names_are_unique(tmp_path: Path) -> None:
     assert codes(result) == ["duplicate-trigger"]
 
 
-def test_a_state_change_names_its_field_and_states(tmp_path: Path) -> None:
-    body = "on: entity.state_changed\ntype: Assay\nfield: stage\nstates: [read]\naction: describe\n"
-    result = make(tmp_path, trigger(body))
+def test_a_state_change_is_a_change_of_its_field(tmp_path: Path) -> None:
+    """A state is a field (ADR 0125): a trigger on one says `changed`, the field, and the
+    states it enters (`to`) or leaves (`from`), as a notification does (ADR 0312)."""
+    body = "on: changed\ntype: Assay\nfield: stage\nfrom: queued\nto: [read, failed]\n"
+    result = make(tmp_path, trigger(body + "action: describe\n"))
     assert result.problems == []
     assert result.plugin is not None
     found = result.plugin.triggers["on_assay"]
-    assert (found.on, found.state_field, found.states) == (
-        "entity.state_changed",
-        "stage",
-        ("read",),
+    assert found.when == EventSelector(
+        on=("changed",), fields=("stage",), to_values=("read", "failed"), from_values=("queued",)
     )
     assert plugin_from_dict(plugin_to_dict(result.plugin)) == result.plugin
-    # Without states, any of the field's.
-    body = "on: entity.state_changed\ntype: Assay\nfield: stage\naction: describe\n"
-    assert make(tmp_path, trigger(body)).problems == []
+
+
+def test_a_trigger_can_select_records_by_their_values(tmp_path: Path) -> None:
+    body = (
+        "on: [created, changed]\ntype: Assay\naction: describe\n"
+        "where: { all: [{ field: stage, op: eq, value: read }, { field: note, op: is_set, "
+        "value: true }] }\n"
+    )
+    result = make(tmp_path, trigger(body))
+    assert result.problems == []
+    assert result.plugin is not None
+    assert result.plugin.triggers["on_assay"].when.where == {
+        "all": [
+            {"field": "stage", "op": "eq", "value": "read"},
+            {"field": "note", "op": "is_set", "value": True},
+        ]
+    }
+
+
+#: A plate a readout names: a field of it is one the readout's trigger can fire on.
+PLATED = """\
+---
+apiVersion: iki/v1
+kind: EntityType
+name: Plated
+schema_version: 1
+hrid: { prefix: PLD }
+fields:
+  assay: { type: ref, to: Assay }
+  either: { type: ref, to: [Assay, Readout] }
+  total: { type: float }
+"""
+
+TALLY = """\
+---
+apiVersion: iki/v1
+kind: Action
+name: tally
+inputs:
+  plated: { type: Plated }
+effects:
+  updates: { plated: { fields: [total] } }
+runs_on: { tier: backend, environment: tools }
+command: [python, ./run.py]
+"""
+
+
+def test_a_trigger_fires_on_a_field_of_what_a_reference_names(tmp_path: Path) -> None:
+    """`ref.field`, as a notification says it (ADR 0312): for each of the project's records
+    naming the assay whose stage changed."""
+    body = "on: changed\ntype: Plated\nfield: assay.stage\nto: failed\naction: tally\n"
+    result = make(tmp_path, trigger(body), more={"types": PLATED, "actions": TALLY})
+    assert result.problems == []
+    assert result.plugin is not None
+    when = result.plugin.triggers["on_assay"].when
+    assert (when.fields, when.referenced, when.to_values) == (
+        ("assay.stage",),
+        (("assay", "stage"),),
+        ("failed",),
+    )
+
+
+@pytest.mark.parametrize(
+    ("field", "code", "message"),
+    [
+        ("assay.stag", "unknown-field", "`stag` isn't a field of `acme/lab.Assay`"),
+        ("total.stage", "event-field", "`total` is a float field"),
+        ("either.stage", "event-field", "one of several types"),
+    ],
+)
+def test_a_referenced_field_is_checked(tmp_path: Path, field: str, code: str, message: str) -> None:
+    body = f"on: changed\ntype: Plated\nfield: {field}\naction: tally\n"
+    assert message in only(
+        make(tmp_path, trigger(body), more={"types": PLATED, "actions": TALLY}), code
+    )
 
 
 @pytest.mark.parametrize(
     ("body", "code", "message"),
     [
+        ("on: changed\ntype: Assay\nfield: stage\nto: [done]\n", "unknown-state", "`done`"),
+        ("on: changed\ntype: Assay\nto: read\n", "event-field", "name it with `field`"),
+        ("on: changed\ntype: Assay\nfield: [stage, plate]\nfrom: read\n", "event-field", "2"),
+        ("on: changed\ntype: Assay\nfield: plate\nto: x\n", "event-values", "string field"),
+        ("on: created\ntype: Assay\nto: read\n", "event-field", "`to` narrows `changed`"),
         (
-            "on: entity.state_changed\ntype: Assay\nstates: [read]\naction: describe\n",
-            "trigger-state-field-missing",
-            "",
+            "on: changed\ntype: Assay\nwhere: { field: stage, op: eq, value: done }\n",
+            "event-where",
+            "no state `done`",
         ),
         (
-            "on: entity.state_changed\ntype: Assay\nfield: plate\naction: describe\n",
-            "trigger-not-a-state-field",
-            "`plate`",
+            "on: changed\ntype: Assay\nwhere: { field: stage, op: eq, value: '{{ now }}' }\n",
+            "event-where",
+            "only if it's a date or a time",
+        ),
+        ("on: registered\ntype: Assay\n", "event-no-identity", "no identity"),
+    ],
+)
+def test_the_selector_is_checked(tmp_path: Path, body: str, code: str, message: str) -> None:
+    assert message in only(make(tmp_path, trigger(body + "action: describe\n")), code)
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        (
+            "on: changed\ntype: Assay\nschedule: 0 6 * * *\n",
+            "`schedule` isn't a key of a trigger on a record's events: it's for a trigger "
+            "`on: schedule`.",
         ),
         (
-            "on: entity.state_changed\ntype: Assay\nfield: stage\nstates: [done]\n"
-            "action: describe\n",
-            "unknown-state",
-            "`done`",
+            "on: received\ntype: Assay\nfield: plate\n",
+            "`field` isn't a key of a trigger `on: received`: it's for a trigger on a "
+            "record's events.",
         ),
         (
-            "on: entity.updated\ntype: Assay\nfield: stage\naction: describe\n",
-            "trigger-state-not-state-changed",
-            "",
+            "on: schedule\nschedule: 0 6 * * *\ntype: Assay\n",
+            "`type` isn't a key of a trigger `on: schedule`: it's for a trigger `on: received` "
+            "or a trigger on a record's events.",
         ),
+        ("on: changed\ntype: Assay\nfields: [plate]\n", "`fields` isn't allowed here."),
         (
-            "on: entity.updated\ntype: Assay\nfields: [stage]\naction: describe\n",
-            "trigger-field-is-state",
-            "`stage`",
+            "on: [created, received]\ntype: Assay\n",
+            "`on[1]` can't be `received`. Choose one of: `created`, `registered`, `changed`.",
         ),
     ],
 )
-def test_state_change_triggers_are_checked(
-    tmp_path: Path, body: str, code: str, message: str
+def test_a_key_outside_its_events_branch_is_refused(
+    tmp_path: Path, body: str, message: str
 ) -> None:
-    assert message in only(make(tmp_path, trigger(body)), code)
+    """Its schema is a union on `on:` (ADR 0311): each event takes only its own keys, and
+    an editor completes only those."""
+    result = make(tmp_path, trigger(body + "action: describe\n"))
+    assert [(p.code, p.message) for p in result.problems] == [("schema", message)]
 
 
 def test_triggers_live_under_triggers(tmp_path: Path) -> None:
@@ -538,8 +648,8 @@ def test_a_scheduled_trigger(tmp_path: Path) -> None:
     assert result.problems == []
     assert result.plugin is not None
     found = result.plugin.triggers["on_assay"]
-    assert (found.on, found.schedule, found.timezone, found.type, found.input) == (
-        "schedule",
+    assert (found.when.on, found.schedule, found.timezone, found.type, found.input) == (
+        ("schedule",),
         "0 6 * * MON-FRI",
         "Europe/Zurich",
         "",
@@ -559,16 +669,8 @@ def test_a_scheduled_trigger(tmp_path: Path) -> None:
             "on: schedule\nschedule: 0 6 * * *\ntimezone: Mars/Olympus\naction: sync\n",
             "trigger-timezone-unknown",
         ),
-        (
-            "on: schedule\nschedule: 0 6 * * *\ntype: Assay\naction: sync\n",
-            "trigger-schedule-entity",
-        ),
         ("on: schedule\nschedule: 0 6 * * *\naction: describe\n", "trigger-input-missing"),
-        ("on: entity.created\naction: describe\n", "trigger-type-missing"),
-        (
-            "on: entity.created\ntype: Assay\nschedule: 0 6 * * *\naction: describe\n",
-            "trigger-schedule-not-scheduled",
-        ),
+        ("on: created\naction: describe\n", "trigger-type-missing"),
     ],
 )
 def test_schedules_are_checked(tmp_path: Path, body: str, code: str) -> None:
@@ -625,12 +727,12 @@ def received(tmp_path: Path, body: str) -> Result:
 
 
 def test_a_request_arriving_fires_its_services_trigger(tmp_path: Path) -> None:
-    result = received(tmp_path, "on: request.received\ntype: Ask\naction: rank\n")
+    result = received(tmp_path, "on: received\ntype: Ask\naction: rank\n")
     assert result.problems == []
     assert result.plugin is not None
     found = result.plugin.triggers["on_assay"]
     # The input from the project takes nothing from the trigger, so `asks` is the one.
-    assert (found.on, found.type, found.input) == ("request.received", "acme/lab.Ask", "asks")
+    assert (found.when.on, found.type, found.input) == (("received",), "acme/lab.Ask", "asks")
     assert result.plugin.actions["rank"].inputs["ranking"].from_project
     assert plugin_from_dict(plugin_to_dict(result.plugin)) == result.plugin
 
@@ -639,16 +741,11 @@ def test_a_request_arriving_fires_its_services_trigger(tmp_path: Path) -> None:
     ("body", "code"),
     [
         (
-            "on: request.received\ntype: Assay\naction: measure\nparams: { mode: fast }\n",
-            "trigger-received-not-a-request",
+            "on: received\ntype: Assay\naction: measure\nparams: { mode: fast }\n",
+            "event-not-a-request",
         ),
         (
-            "on: request.received\ntype: Ask\naction: rank\ninput: ranking\n",
-            "trigger-input-from-project",
-        ),
-        (
-            "on: request.received\ntype: Ask\naction: rank\n"
-            "related:\n  ranking: { direction: downstream }\n",
+            "on: received\ntype: Ask\naction: rank\ninput: ranking\n",
             "trigger-input-from-project",
         ),
     ],
@@ -658,12 +755,24 @@ def test_arrival_triggers_are_checked(tmp_path: Path, body: str, code: str) -> N
     assert code in codes(result), result.problems
 
 
+def test_an_arrival_can_be_narrowed_by_the_requests_values(tmp_path: Path) -> None:
+    body = "on: received\ntype: Ask\naction: rank\nwhere: { field: rank, op: gt, value: 2 }\n"
+    result = received(tmp_path, body)
+    assert result.problems == []
+    assert result.plugin is not None
+    assert result.plugin.triggers["on_assay"].when.where == {
+        "field": "rank",
+        "op": "gt",
+        "value": 2,
+    }
+
+
 def test_an_input_from_the_project_takes_many(tmp_path: Path) -> None:
     global RANK
     saved = RANK
     RANK = saved.replace("cardinality: many, from_project", "from_project")
     try:
-        result = received(tmp_path, "on: request.received\ntype: Ask\naction: rank\n")
+        result = received(tmp_path, "on: received\ntype: Ask\naction: rank\n")
     finally:
         RANK = saved
     assert "from-project-one" in codes(result), result.problems
@@ -687,7 +796,7 @@ deterministic: true
 """
 
 
-@pytest.mark.parametrize("on", ["entity.created", "entity.updated"])
+@pytest.mark.parametrize("on", ["created", "changed"])
 def test_a_trigger_cant_run_a_calculation(tmp_path: Path, on: str) -> None:
     """It already runs by itself, as its records are made and as what it reads changes, in
     every project: a trigger would run it twice, and as an Admin, not the editor."""
@@ -700,7 +809,7 @@ def test_a_trigger_cant_run_a_calculation(tmp_path: Path, on: str) -> None:
 
 def test_recheck_and_watched_references_arent_a_triggers(tmp_path: Path) -> None:
     """What a calculation reads, and whether an edit clears it, is said on its action."""
-    body = "on: entity.updated\ntype: Assay\naction: measure\nparams: { mode: fast }\n"
+    body = "on: changed\ntype: Assay\naction: measure\nparams: { mode: fast }\n"
     for key in ("recheck", "watch_included"):
         result = make(tmp_path, trigger(f"{body}{key}: {{ plate: [code] }}\n"))
         assert [(p.code, p.message) for p in result.problems] == [

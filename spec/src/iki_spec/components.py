@@ -39,8 +39,8 @@ from iki_spec.model import (
     names_people,
     qualify,
 )
-from iki_spec.notifications import now_of
 from iki_spec.problems import Path
+from iki_spec.selectors import now_of
 
 #: A tab for this type is on every record's page where its search finds something for the
 #: record, unless the component has a tab for a nearer type of the record's (ADR 0237).
