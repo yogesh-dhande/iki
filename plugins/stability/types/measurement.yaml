@@ -2,9 +2,15 @@ apiVersion: iki/v1
 kind: EntityType
 name: Measurement
 label: Stability measurement
-schema_version: 3
+schema_version: 4
 hrid: { prefix: STM }
 description: One test on a completed stability pull, with the protocol's method, unit and review.
+includes:
+  # The protocol's test, copied when it's recorded. Its limits and outcome are a shelf-life
+  # specification's, which a study isn't tested to yet: they stay empty.
+  - group: iki/qc.TestResult
+    immutable: [test, method, kind, unit, lower, upper, rounding, acceptance]
+    computed: [reported, outcome]
 fields:
   study: { type: ref, to: Study, required: true, immutable: true, indexed: true }
   pull: { type: ref, to: Pull, required: true, immutable: true, indexed: true }
@@ -16,16 +22,6 @@ fields:
     { type: int, label: Days from start, min: 0, required: true, immutable: true, indexed: true }
   replicate: { type: int, min: 1, max: 20, required: true, immutable: true }
   pulled_on: { type: date, required: true, immutable: true }
-  test: { type: string, max_length: 100, required: true, immutable: true }
-  method: { type: string, max_length: 200, required: true, immutable: true }
-  kind: { type: enum, label: Result, values: [numeric, conforms], required: true, immutable: true }
-  unit: { type: string, max_length: 40, immutable: true }
-  value: { type: float }
-  result: { type: enum, label: Conforms, values: [conforms, does_not_conform] }
-  observation:
-    type: text
-    max_length: 2000
-    description: What was seen, for a result that conforms or doesn't.
   report:
     type: file
     label: Test report
@@ -90,12 +86,14 @@ fields:
             check: history.review[0].by != actor.person && last.review.submitted.by != actor.person && last.review.reviewed.by != actor.person && edits.review.recorded.all(e, e.by != actor.person)
             message: Release requires a signer independent of the analyst, reviewer and editors.
 rules:
-  typed_result:
-    label: A measurement is its test's kind of result
+  # With the group's typed_result, which keeps a conforming result's value and a numeric
+  # one's conformance empty: a measurement also has its result.
+  recorded_result:
+    label: A measurement has its result
     fields: [value, result]
     check: >-
-      record.kind == "conforms" ? record.result != null && record.value == null :
-      record.value != null && record.unit != null && record.result == null
+      record.kind == "conforms" ? record.result != null :
+      record.value != null && record.unit != null
     message: >-
       Give a numeric test's value in its unit, or say whether a conforming test's
       result conforms.

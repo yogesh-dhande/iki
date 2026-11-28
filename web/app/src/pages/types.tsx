@@ -289,6 +289,7 @@ export function TypeDetail() {
                       <span className="cell-meta">
                         <code>{f.name}</code>
                         {f.plugin !== type.plugin ? ` · from ${f.plugin}` : ""}
+                        {f.group_label ? ` · part of ${f.group_label}` : ""}
                       </span>
                       {f.description ? <span className="cell-meta">{f.description}</span> : null}
                     </th>

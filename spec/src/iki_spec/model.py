@@ -36,6 +36,7 @@ __all__ = [
     "Exclusion",
     "Extension",
     "Field",
+    "FieldGroup",
     "FileFormat",
     "FileSignature",
     "Guard",
@@ -220,6 +221,9 @@ class Field:
     #: A row whose roles are every role it may have: a subtype's (ADR 0164), or those of a
     #: row whose role is a string. A row of an enum's other roles takes any number.
     closed: bool = False
+    #: The field group declaring it (ADR 0313), by qualified name, for a field a type or a row
+    #: has by including one; None for its own.
+    group: str | None = None
 
     @property
     def worked_out(self) -> bool:
@@ -1526,6 +1530,9 @@ class EntityType:
     review: ReviewSpec | None = None
     #: A lab's own metadata about it, by name (ADR 0293): kept and shown, never acted on.
     annotations: dict[str, str] = field(default_factory=dict)
+    #: Every field group its own fields come from (ADR 0313), directly or through another
+    #: group, by qualified name, with the schema version its fields were taken from.
+    includes: dict[str, int] = field(default_factory=dict)
 
     @property
     def is_lab_list(self) -> bool:
@@ -2365,6 +2372,31 @@ class FileFormat:
 
 
 @dataclass(frozen=True)
+class FieldGroup:
+    """Fields and rules several types or rows have (ADR 0313): a type or a row that includes
+    it has them as its own, in its own table. It isn't a type: it has no records, and nothing
+    refers to it."""
+
+    plugin: str
+    name: str
+    schema_version: int
+    label: str = ""
+    description: str | None = None
+    #: Its fields, those of the groups it includes first, each with the group declaring it.
+    fields: dict[str, Field] = field(default_factory=dict)
+    #: Its rules, and those of the groups it includes: every including type's.
+    rules: dict[str, Rule] = field(default_factory=dict)
+    #: The groups it includes, directly or through another, with their schema versions.
+    includes: dict[str, int] = field(default_factory=dict)
+    file: str | None = None
+    annotations: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def qualified_name(self) -> str:
+        return f"{self.plugin}.{self.name}"
+
+
+@dataclass(frozen=True)
 class Plugin:
     name: str
     version: str
@@ -2402,6 +2434,10 @@ class Plugin:
     procedures: dict[str, ReviewProcedure] = field(default_factory=dict)
     #: A lab's own metadata about it, by name (ADR 0293): kept and shown, never acted on.
     annotations: dict[str, str] = field(default_factory=dict)
+    #: The field groups it declares, by qualified name (ADR 0313).
+    groups: dict[str, FieldGroup] = field(default_factory=dict)
+    #: plugin name → {group name → the schema version this plugin's tables have} (ADR 0313).
+    group_pins: dict[str, dict[str, int]] = field(default_factory=dict)
 
 
 class _CoreTypes(Mapping[str, EntityType]):
@@ -2516,6 +2552,7 @@ _DATACLASSES = (
     WorkItemSpec,
     ListSpec,
     EntityType,
+    FieldGroup,
     Export,
     ProteinExport,
     CompoundExport,
@@ -2598,6 +2635,17 @@ def _to_json(value: Any) -> Any:  # noqa: ANN401 - walks dataclasses of JSON-sha
             )
             and not (isinstance(value, EntityType) and f.name == "review" and value.review is None)
             and not (isinstance(value, Field) and f.name == "procedure" and not value.procedure)
+            and not (isinstance(value, Field) and f.name == "group" and value.group is None)
+            and not (
+                isinstance(value, EntityType | FieldGroup)
+                and f.name == "includes"
+                and not value.includes
+            )
+            and not (
+                isinstance(value, Plugin)
+                and f.name in {"groups", "group_pins"}
+                and not getattr(value, f.name)
+            )
             and not (
                 isinstance(value, State)
                 and f.name in {"maker", "independent_of"}
@@ -2686,10 +2734,14 @@ def plugin_from_dict(data: dict[str, Any]) -> Plugin:
                         else None,
                         # ...or reviews (ADR 0301).
                         "review": _review(v["review"]) if v.get("review") else None,
+                        # ...or field groups (ADR 0313).
+                        "includes": dict(v.get("includes") or {}),
                     }
                 )
                 for k, v in data["types"].items()
             },
+            "groups": {k: _group(v) for k, v in (data.get("groups") or {}).items()},
+            "group_pins": {k: dict(v) for k, v in (data.get("group_pins") or {}).items()},
             "extensions": tuple(
                 Extension(
                     **{
@@ -2741,6 +2793,17 @@ def plugin_from_dict(data: dict[str, Any]) -> Plugin:
             # ...or starters (ADR 0303).
             "starters": {k: _starter(v) for k, v in (data.get("starters") or {}).items()},
             "recipes": dict(data.get("recipes") or {}),
+        }
+    )
+
+
+def _group(data: dict[str, Any]) -> FieldGroup:
+    return FieldGroup(
+        **{
+            **data,
+            "fields": {n: _field(f) for n, f in data["fields"].items()},
+            "rules": {n: _rule(r) for n, r in (data.get("rules") or {}).items()},
+            "includes": dict(data.get("includes") or {}),
         }
     )
 

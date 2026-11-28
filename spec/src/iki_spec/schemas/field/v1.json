@@ -903,12 +903,17 @@
     "row": {
       "description": "A list's item that's a row of typed fields (ADR 0137), such as a complex's component: its part, its copies and its role. Rows can say per role what each may refer to and how many rows each role takes.",
       "type": "object",
-      "required": ["type", "fields"],
+      "required": ["type"],
+      "anyOf": [{ "required": ["fields"] }, { "required": ["includes"] }],
       "additionalProperties": false,
       "properties": {
         "type": {
           "description": "`row`: each of the list's items is a row of `fields`.",
           "const": "row"
+        },
+        "includes": {
+          "description": "Field groups whose fields each row has (ADR 0313), before its own: groups without rules, whose fields are ones a row can have.",
+          "$ref": "https://ikisci.org/schemas/field-group/v1#/$defs/includes"
         },
         "fields": {
           "description": "Each row's fields, by name, in the order they're shown.",

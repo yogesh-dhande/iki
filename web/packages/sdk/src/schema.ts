@@ -10056,6 +10056,16 @@ export interface components {
              */
             format?: string | null;
             /**
+             * Group
+             * @description The field group it comes from (ADR 0313), such as `iki/qc.TestResult`, whose fields every type including it has under the same names. Null for the type's own field.
+             */
+            group?: string | null;
+            /**
+             * Group Label
+             * @description What people call that group, such as Test result.
+             */
+            group_label?: string | null;
+            /**
              * Immutable
              * @description Can be set once, and can't change after.
              */
@@ -14817,6 +14827,16 @@ export interface components {
              * @description A string's format, such as `dna_sequence`: a sequence's takes `motif` in a search (ADR 0175).
              */
             format?: string | null;
+            /**
+             * Group
+             * @description The field group it comes from (ADR 0313), such as `iki/qc.TestResult`, whose fields every type including it has under the same names. Null for the type's own field.
+             */
+            group?: string | null;
+            /**
+             * Group Label
+             * @description What people call that group, such as Test result.
+             */
+            group_label?: string | null;
             /**
              * Immutable
              * @description Can be set once, and can't change after.

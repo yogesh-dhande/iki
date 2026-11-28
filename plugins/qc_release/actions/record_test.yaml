@@ -11,7 +11,7 @@ inputs:
   repeat_of:
     type: ReleaseTest
     optional: true
-    description: The most recent out-of-specification attempt for this attribute, if this test repeats it after a signed invalidation.
+    description: The most recent out-of-specification attempt for this test, if this test repeats it after a signed invalidation.
   investigation:
     type: OOSInvestigation
     optional: true
@@ -27,7 +27,11 @@ params:
     description: >-
       Reportable counts toward release. Investigational is run under an open
       investigation's plan, such as a retest of the same preparation, and replaces nothing.
-  attribute: { type: string, max_length: 120, required: true }
+  test:
+    type: string
+    max_length: 120
+    required: true
+    description: The test, as the pinned specification's criterion names it.
   method: { type: string, max_length: 200, required: true }
   unit:
     type: string

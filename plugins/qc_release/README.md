@@ -32,8 +32,9 @@ Q6A §2.2). Each context has its own versions and effective dates, and a project
 schedule per material and context. Where the material is released as a grade, such as
 USP or Reagent grade, give the schedule its **Grade**. The certificate states the
 material's name and grade (ICH Q7 §11.41). Create a **Specification version** in that
-schedule with an effective date, a controlled source, and one criterion per attribute.
-Every criterion names its method and its kind of result (ADR 0244):
+schedule with an effective date, a controlled source, and one criterion per test. Every
+criterion names its test, its method and its kind of result (ADR 0244), the fields of
+`iki/qc`'s `AcceptanceCriterion` (ADR 0313), which a release test's result keeps too:
 
 - A **numeric** criterion has a reporting unit and an inclusive lower limit, upper limit or
   both, such as an assay of 99.0–100.5%. Enter each limit as the specification states it,
@@ -46,7 +47,7 @@ Every criterion names its method and its kind of result (ADR 0244):
   identification test or `White crystalline powder` for appearance. It has no limits or
   unit. ICH Q6A lists such tests beside quantitative ones.
 
-List two identification tests as two attributes, as monographs do (`Identification A`,
+List two identification tests as two tests, as monographs do (`Identification A`,
 `Identification B`).
 
 Release Testing QA signs **Approved for publication** on the version. Run **Publish an

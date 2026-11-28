@@ -8030,6 +8030,30 @@
             "description": "A string's format, such as `dna_sequence`: a sequence's takes `motif` in a search (ADR 0175).",
             "title": "Format"
           },
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The field group it comes from (ADR 0313), such as `iki/qc.TestResult`, whose fields every type including it has under the same names. Null for the type's own field.",
+            "title": "Group"
+          },
+          "group_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What people call that group, such as Test result.",
+            "title": "Group Label"
+          },
           "immutable": {
             "description": "Can be set once, and can't change after.",
             "title": "Immutable",
@@ -18900,6 +18924,30 @@
             ],
             "description": "A string's format, such as `dna_sequence`: a sequence's takes `motif` in a search (ADR 0175).",
             "title": "Format"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The field group it comes from (ADR 0313), such as `iki/qc.TestResult`, whose fields every type including it has under the same names. Null for the type's own field.",
+            "title": "Group"
+          },
+          "group_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What people call that group, such as Test result.",
+            "title": "Group Label"
           },
           "immutable": {
             "description": "Can be set once, and can't change after.",

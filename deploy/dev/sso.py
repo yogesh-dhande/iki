@@ -2316,7 +2316,7 @@ def qc_release(alice: requests.Session, project: dict[str, Any]) -> None:
     assay, drying = specification["criteria"]
 
     def test(criterion: dict[str, Any], value: float, **inputs: str) -> dict[str, Any]:
-        params = {key: criterion[key] for key in ("attribute", "method", "unit")}
+        params = {key: criterion[key] for key in ("test", "method", "unit")}
         return launch(
             alice,
             project,

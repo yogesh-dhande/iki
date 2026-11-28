@@ -64,7 +64,7 @@ function result(test, tests, investigations) {
 	const exit = investigations.find((investigation) => investigation.test === test.id);
 	const original = tests.find((attempt) => attempt.id === test.repeat_of);
 	const under = investigations.find((investigation) => investigation.id === test.investigation);
-	const title = node("p", test.attribute);
+	const title = node("p", test.test);
 	title.className = "row-title";
 	return node("li", title, facts([
 		["Test", label(test)],
@@ -124,7 +124,7 @@ var ReleaseCertificate = class extends HTMLElement {
 				].filter(Boolean).join(" · ")],
 				["Testing date", coa.testing_on]
 			]), node("h3", "Results"), ...coa.results.some((row) => row.rounding === "limit_places") ? [Object.assign(node("p", "Each result is rounded to its limits' last place before it's compared (USP General Notices 7.20)."), { className: "note" })] : [], listOf(coa.results, (row) => {
-				const title = node("p", row.attribute);
+				const title = node("p", row.test);
 				title.className = "row-title";
 				return node("li", title, facts([
 					["Method", row.method],

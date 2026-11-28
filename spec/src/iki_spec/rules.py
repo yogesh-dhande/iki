@@ -28,6 +28,7 @@ from iki_spec.model import (
     EntityType,
     Extension,
     Field,
+    FieldGroup,
     Guard,
     Rule,
     in_entry,
@@ -592,12 +593,41 @@ class _Rules:
                 continue
             source = self.loaded.type_sources[qualified]
             types[qualified] = self.entity_type(entity_type, source)
+        if self.s.group_index is not None:
+            sources = self.s.group_index.sources(self.plugin.name)
+            for name, group in self.plugin.groups.items():
+                self.field_group(group, sources[name])
         extensions = []
         for extension, source in zip(
             self.plugin.extensions, self.loaded.extension_sources, strict=True
         ):
             extensions.append(self.extension(extension, source))
         return types, tuple(extensions)
+
+    def field_group(self, group: FieldGroup, source: Document) -> None:
+        """A field group's rules, guards and computed fields (ADR 0313), checked against its
+        fields as a type with only them has them: a mistake in one is found in the group's
+        file, not only in a plugin that includes it. Each including type's copy is checked
+        again against that type's fields."""
+        stand_in = EntityType(
+            plugin=group.plugin,
+            name=group.name,
+            schema_version=group.schema_version,
+            label=group.label,
+            abstract=True,
+            fields=group.fields,
+            rules=group.rules,
+        )
+        types, name = self.s.types, stand_in.qualified_name
+        had = types.get(name)
+        types[name] = stand_in
+        try:
+            self.entity_type(stand_in, source)
+        finally:
+            if had is None:
+                del types[name]
+            else:
+                types[name] = had
 
     def entity_type(self, entity_type: EntityType, source: Document) -> EntityType:
         inherited = {

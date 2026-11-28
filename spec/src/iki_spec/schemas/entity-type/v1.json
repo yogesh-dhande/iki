@@ -87,6 +87,10 @@
         "$ref": "https://ikisci.org/schemas/field/v1"
       }
     },
+    "includes": {
+      "description": "Field groups whose fields its records have as its own (ADR 0313), columns of its table before its own fields, under the groups' names, with the groups' rules. Inheritance: `accumulate`. Inherited and added to: a subtype has every ancestor's and its own, none named as an ancestor's is.",
+      "$ref": "https://ikisci.org/schemas/field-group/v1#/$defs/includes"
+    },
     "refines": {
       "description": "What this type's records take in fields it inherits, each narrower than its parent's (ADR 0283), so every one of its records is one of its parent's too. A field can be made required, an enum's values or a number's range narrowed, a default given, a reference's types narrowed to some of its parent's or their subtypes (ADR 0235), and a list of rows' roles narrowed to every role its rows may have (ADR 0164): a specific complex says what its parts are this way, and a service's result which of its requests it answers. Iki holds a narrowing where it holds the field's own: in every save, and in the database for `required`, `values`, `min` and `max`. Inheritance: `narrow`. Inherited, and a subtype may only narrow it: its records take what its parent's do or less, never more, so each of them is one of its parent's too.",
       "type": "object",

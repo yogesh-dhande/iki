@@ -16,6 +16,7 @@
         "EntityType",
         "EntityTypeExtension",
         "List",
+        "FieldGroup",
         "Action",
         "Environment",
         "Workflow",
@@ -46,6 +47,10 @@
     {
       "if": { "properties": { "kind": { "const": "List" } }, "required": ["kind"] },
       "then": { "$ref": "https://ikisci.org/schemas/list/v1" }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "FieldGroup" } }, "required": ["kind"] },
+      "then": { "$ref": "https://ikisci.org/schemas/field-group/v1" }
     },
     {
       "if": { "properties": { "kind": { "const": "Action" } }, "required": ["kind"] },

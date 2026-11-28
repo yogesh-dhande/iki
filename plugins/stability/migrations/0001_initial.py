@@ -20,6 +20,19 @@ class Migration(iki.Migration):
                 ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
                 ('entity_id', iki.UUIDField()),
                 ('revision', iki.PositiveIntegerField()),
+                ('test', iki.TextField(null=True)),
+                ('method', iki.TextField(null=True)),
+                ('kind', iki.TextField(null=True)),
+                ('unit', iki.TextField(null=True)),
+                ('lower', iki.TextField(null=True)),
+                ('upper', iki.TextField(null=True)),
+                ('rounding', iki.TextField(null=True)),
+                ('acceptance', iki.TextField(null=True)),
+                ('value', iki.FloatField(null=True)),
+                ('reported', iki.TextField(null=True)),
+                ('result', iki.TextField(null=True)),
+                ('observation', iki.TextField(null=True)),
+                ('outcome', iki.TextField(null=True)),
                 ('study', iki.UUIDField(db_column='study_id', null=True)),
                 ('pull', iki.UUIDField(db_column='pull_id', null=True)),
                 ('pull_revision', iki.BigIntegerField(null=True)),
@@ -29,13 +42,6 @@ class Migration(iki.Migration):
                 ('elapsed_days', iki.BigIntegerField(null=True)),
                 ('replicate', iki.BigIntegerField(null=True)),
                 ('pulled_on', iki.DateField(null=True)),
-                ('test', iki.TextField(null=True)),
-                ('method', iki.TextField(null=True)),
-                ('kind', iki.TextField(null=True)),
-                ('unit', iki.TextField(null=True)),
-                ('value', iki.FloatField(null=True)),
-                ('result', iki.TextField(null=True)),
-                ('observation', iki.TextField(null=True)),
                 ('report', iki.UUIDField(db_column='report_id', null=True)),
                 ('notes', iki.TextField(null=True)),
                 ('review_flow', iki.TextField(null=True)),
@@ -140,7 +146,7 @@ class Migration(iki.Migration):
                 ('interval_unit', iki.TextField()),
                 ('elapsed_days', iki.BigIntegerField(db_index=True)),
                 ('replicate', iki.BigIntegerField()),
-                ('tests', iki.ArrayField(base_field=iki.CharField(max_length=100), null=True)),
+                ('tests', iki.ArrayField(base_field=iki.CharField(max_length=120), null=True)),
                 ('opens_on', iki.DateField()),
                 ('due_on', iki.DateField(db_index=True)),
                 ('closes_on', iki.DateField()),
@@ -159,6 +165,19 @@ class Migration(iki.Migration):
             name='Measurement',
             fields=[
                 ('entity', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to=iki.ENTITY)),
+                ('test', iki.CharField(max_length=120)),
+                ('method', iki.CharField(max_length=200)),
+                ('kind', iki.TextField()),
+                ('unit', iki.CharField(max_length=50, null=True)),
+                ('lower', iki.CharField(max_length=17, null=True)),
+                ('upper', iki.CharField(max_length=17, null=True)),
+                ('rounding', iki.TextField(null=True)),
+                ('acceptance', iki.CharField(max_length=500, null=True)),
+                ('value', iki.FloatField(null=True)),
+                ('reported', iki.CharField(max_length=400, null=True)),
+                ('result', iki.TextField(null=True)),
+                ('observation', iki.TextField(null=True)),
+                ('outcome', iki.TextField(null=True)),
                 ('pull_revision', iki.BigIntegerField(null=True)),
                 ('condition', iki.CharField(db_index=True, max_length=24)),
                 ('condition_label', iki.CharField(max_length=100)),
@@ -166,13 +185,6 @@ class Migration(iki.Migration):
                 ('elapsed_days', iki.BigIntegerField(db_index=True)),
                 ('replicate', iki.BigIntegerField()),
                 ('pulled_on', iki.DateField()),
-                ('test', iki.CharField(max_length=100)),
-                ('method', iki.CharField(max_length=200)),
-                ('kind', iki.TextField()),
-                ('unit', iki.CharField(max_length=40, null=True)),
-                ('value', iki.FloatField(null=True)),
-                ('result', iki.TextField(null=True)),
-                ('observation', iki.TextField(null=True)),
                 ('notes', iki.TextField(null=True)),
                 ('review_flow', iki.TextField(null=True)),
                 ('review', iki.StateField(db_comment='A state field (ADR 0125): one of recorded, signed, submitted, reviewed, released.', db_default='recorded', locking=['signed', 'submitted', 'reviewed', 'released'], states=['recorded', 'signed', 'submitted', 'reviewed', 'released'])),
@@ -238,7 +250,7 @@ class Migration(iki.Migration):
                 ('position', iki.PositiveIntegerField()),
                 ('condition', iki.CharField(max_length=24)),
                 ('time_point', iki.CharField(max_length=24)),
-                ('test', iki.CharField(max_length=100)),
+                ('test', iki.CharField(max_length=120)),
             ],
             table='iki__stability_study__test_plan',
             constraints=[
@@ -257,10 +269,10 @@ class Migration(iki.Migration):
                 ('pk', iki.CompositePrimaryKey('entity', 'position')),
                 ('entity', iki.ForeignKey(db_column='entity_id', on_delete=iki.CASCADE, related_name='+', to='iki__stability.study')),
                 ('position', iki.PositiveIntegerField()),
-                ('test', iki.CharField(max_length=100)),
+                ('test', iki.CharField(max_length=120)),
                 ('method', iki.CharField(max_length=200)),
                 ('kind', iki.TextField(db_default='numeric')),
-                ('unit', iki.CharField(max_length=40, null=True)),
+                ('unit', iki.CharField(max_length=50, null=True)),
             ],
             table='iki__stability_study__tests',
             constraints=[
@@ -446,6 +458,10 @@ class Migration(iki.Migration):
         ),
         iki.AddIndex(
             model_name='measurement',
+            index=iki.GinIndex(iki.SearchVector(iki.Left('observation', 100000), config='simple'), name='observatio_fts_34e7625662dcbe6'),
+        ),
+        iki.AddIndex(
+            model_name='measurement',
             index=iki.GinIndex(fields=['condition'], name='condition_trgm_44551198794d17e', opclasses=['gin_trgm_ops']),
         ),
         iki.AddIndex(
@@ -454,11 +470,99 @@ class Migration(iki.Migration):
         ),
         iki.AddIndex(
             model_name='measurement',
-            index=iki.GinIndex(iki.SearchVector(iki.Left('observation', 100000), config='simple'), name='observatio_fts_34e7625662dcbe6'),
-        ),
-        iki.AddIndex(
-            model_name='measurement',
             index=iki.GinIndex(iki.SearchVector(iki.Left('notes', 100000), config='simple'), name='notes_fts_5f18df3aac2768900ff5'),
+        ),
+        iki.AddConstraint(
+            model_name='measurement',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('test'), 1), name='iki__stability_measurement__test__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='measurement',
+            constraint=iki.CheckConstraint(condition=iki.Q(('test__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__test__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='measurement',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('method'), 1), name='iki__stability_measurement__method__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='measurement',
+            constraint=iki.CheckConstraint(condition=iki.Q(('method__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__method__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='measurement',
+            constraint=iki.CheckConstraint(condition=iki.Q(('kind__in', ['numeric', 'conforms'])), name='iki__stability_measurement__kind__values'),
+        ),
+        iki.AddConstraint(
+            model_name='measurement',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('unit'), 1), name='iki__stability_measurement__unit__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='measurement',
+            constraint=iki.CheckConstraint(condition=iki.Q(('unit__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__unit__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='measurement',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('lower'), 1), name='iki__stability_measurement__lower__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='measurement',
+            constraint=iki.CheckConstraint(condition=iki.Q(('lower__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__lower__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='measurement',
+            constraint=iki.CheckConstraint(condition=iki.Q(('lower__regex', '^(?:^-?(0|[1-9][0-9]{0,8})([.][0-9]{1,6})?$)$')), name='iki__stability_measurement__lower__pattern'),
+        ),
+        iki.AddConstraint(
+            model_name='measurement',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('upper'), 1), name='iki__stability_measurement__upper__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='measurement',
+            constraint=iki.CheckConstraint(condition=iki.Q(('upper__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__upper__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='measurement',
+            constraint=iki.CheckConstraint(condition=iki.Q(('upper__regex', '^(?:^-?(0|[1-9][0-9]{0,8})([.][0-9]{1,6})?$)$')), name='iki__stability_measurement__upper__pattern'),
+        ),
+        iki.AddConstraint(
+            model_name='measurement',
+            constraint=iki.CheckConstraint(condition=iki.Q(('rounding__in', ['limit_places', 'unrounded'])), name='iki__stability_measurement__rounding__values'),
+        ),
+        iki.AddConstraint(
+            model_name='measurement',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('acceptance'), 1), name='iki__stability_measurement__acceptance__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='measurement',
+            constraint=iki.CheckConstraint(condition=iki.Q(('acceptance__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__acceptance__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='measurement',
+            constraint=iki.CheckConstraint(condition=iki.Q(('value__gt', float('-inf')), ('value__lt', float('inf'))), name='iki__stability_measurement__value__finite'),
+        ),
+        iki.AddConstraint(
+            model_name='measurement',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('reported'), 1), name='iki__stability_measurement__reported__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='measurement',
+            constraint=iki.CheckConstraint(condition=iki.Q(('reported__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__reported__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='measurement',
+            constraint=iki.CheckConstraint(condition=iki.Q(('result__in', ['conforms', 'does_not_conform'])), name='iki__stability_measurement__result__values'),
+        ),
+        iki.AddConstraint(
+            model_name='measurement',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('observation'), 1), name='iki__stability_measurement__observation__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='measurement',
+            constraint=iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('observation'), 2000), name='iki__stability_measurement__observation__max_length'),
+        ),
+        iki.AddConstraint(
+            model_name='measurement',
+            constraint=iki.CheckConstraint(condition=iki.Q(('outcome__in', ['pass', 'oos'])), name='iki__stability_measurement__outcome__values'),
         ),
         iki.AddConstraint(
             model_name='measurement',
@@ -499,50 +603,6 @@ class Migration(iki.Migration):
         iki.AddConstraint(
             model_name='measurement',
             constraint=iki.CheckConstraint(condition=iki.Q(('replicate__lte', 20)), name='iki__stability_measurement__replicate__max'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('test'), 1), name='iki__stability_measurement__test__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('test__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__test__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('method'), 1), name='iki__stability_measurement__method__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('method__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__method__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('kind__in', ['numeric', 'conforms'])), name='iki__stability_measurement__kind__values'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('unit'), 1), name='iki__stability_measurement__unit__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('unit__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__unit__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('value__gt', float('-inf')), ('value__lt', float('inf'))), name='iki__stability_measurement__value__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('result__in', ['conforms', 'does_not_conform'])), name='iki__stability_measurement__result__values'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('observation'), 1), name='iki__stability_measurement__observation__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('observation'), 2000), name='iki__stability_measurement__observation__max_length'),
         ),
         iki.AddConstraint(
             model_name='measurement',

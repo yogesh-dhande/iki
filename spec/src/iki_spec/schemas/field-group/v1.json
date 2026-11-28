@@ -1,0 +1,175 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ikisci.org/schemas/field-group/v1",
+  "title": "Iki field group (iki/v1)",
+  "description": "Fields and rules several types or rows have (ADR 0313), such as a test result's: a type or a list's row that includes the group has its fields as its own, columns of its own table, under the group's names. A group isn't a type: it has no records, and nothing refers to it. A change to it changes every including type, so its `schema_version` goes up, and so does theirs.",
+  "type": "object",
+  "required": ["apiVersion", "kind", "name", "schema_version", "fields"],
+  "properties": {
+    "apiVersion": {
+      "description": "The spec version this manifest follows.",
+      "const": "iki/v1"
+    },
+    "kind": {
+      "description": "What the manifest declares: `FieldGroup`.",
+      "const": "FieldGroup"
+    },
+    "name": {
+      "description": "The group's name in PascalCase, such as `TestResult`, which no type of the plugin has. Elsewhere it is `plugin.Name`, and `includes` names it by it.",
+      "$ref": "https://ikisci.org/schemas/field/v1#/$defs/typeName"
+    },
+    "label": {
+      "description": "What people call it, such as `Test result`, where a type's page says a field came from it. Defaults to the name split into words.",
+      "$ref": "https://ikisci.org/schemas/field/v1#/$defs/label"
+    },
+    "description": {
+      "$ref": "https://ikisci.org/schemas/field/v1#/$defs/description"
+    },
+    "schema_version": {
+      "description": "Increase it whenever its fields or rules change, and the schema version of each type including it. Another plugin that includes it pins the version its tables have.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "includes": {
+      "description": "Other groups whose fields and rules this one has too, before its own.",
+      "$ref": "#/$defs/includes"
+    },
+    "fields": {
+      "description": "Its fields, by name, which every type or row including it has under these names. A group a row includes has only what a row's fields can: no state fields, lists or JSON, and no flags but `required` and a `default`.",
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 100,
+      "propertyNames": {
+        "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
+      },
+      "additionalProperties": {
+        "$ref": "https://ikisci.org/schemas/field/v1"
+      }
+    },
+    "rules": {
+      "description": "Rules every save of an including type's records keeps (ADR 0127), checked against that type's fields. A row has no rules, so a row can't include a group with rules.",
+      "$ref": "https://ikisci.org/schemas/rule/v1#/$defs/rules"
+    },
+    "annotations": {
+      "$ref": "https://ikisci.org/schemas/field/v1#/$defs/annotations"
+    }
+  },
+  "additionalProperties": false,
+  "patternProperties": {
+    "^x-": {
+      "description": "A key for tools, such as `x-acme-reviewed`: kept in the file, ignored by Iki, and dropped from the build (ADR 0293)."
+    }
+  },
+  "$defs": {
+    "includes": {
+      "description": "Field groups whose fields this has as its own (ADR 0313), in this order and before its own fields: each a group's name, or the group with what this type takes of its fields. A group of another plugin is pinned to a version under `dependencies`.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "https://ikisci.org/schemas/field/v1#/$defs/typeRef"
+          },
+          {
+            "$ref": "#/$defs/include"
+          }
+        ]
+      }
+    },
+    "include": {
+      "description": "A group, and what this type takes of its fields: each narrower than the group's, as a subtype narrows its parent's (ADR 0283).",
+      "type": "object",
+      "required": ["group"],
+      "additionalProperties": false,
+      "properties": {
+        "group": {
+          "description": "The group, `namespace/plugin.Group`, or `Group` for one in the same plugin.",
+          "$ref": "https://ikisci.org/schemas/field/v1#/$defs/typeRef"
+        },
+        "immutable": {
+          "description": "Its fields that can be set once, and can't change after: `true` for all of them.",
+          "$ref": "#/$defs/someFields"
+        },
+        "computed": {
+          "description": "Its fields this type's actions set, which no person fills in, so they aren't required: `true` for all of them.",
+          "$ref": "#/$defs/someFields"
+        },
+        "refines": {
+          "description": "What this type takes in each of the group's fields, by its name.",
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 100,
+          "propertyNames": {
+            "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/refinement"
+          }
+        }
+      }
+    },
+    "someFields": {
+      "oneOf": [
+        { "const": true },
+        {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
+          }
+        }
+      ]
+    },
+    "refinement": {
+      "description": "What one of the group's fields takes in this type, and how it's shown and found. Each part left out is the group's.",
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "required": {
+          "description": "Every record has a value.",
+          "const": true
+        },
+        "values": {
+          "description": "An enum's values, or a list of enums' items': some of the group's.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 500,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "https://ikisci.org/schemas/field/v1#/$defs/enumValue"
+          }
+        },
+        "min": {
+          "description": "A number's or quantity's least value, in its unit: at least the group's.",
+          "type": "number"
+        },
+        "max": {
+          "description": "A number's or quantity's greatest value, in its unit: at most the group's.",
+          "type": "number"
+        },
+        "default": {
+          "description": "What a new record given no value has: one its narrowed field takes."
+        },
+        "to": {
+          "description": "The types a reference may refer to here, each with its subtypes: each one of the group's, or a subtype of one.",
+          "$ref": "https://ikisci.org/schemas/field/v1#/$defs/typed/properties/to"
+        },
+        "label": {
+          "description": "What this type calls it, if not what the group does.",
+          "$ref": "https://ikisci.org/schemas/field/v1#/$defs/label"
+        },
+        "description": {
+          "$ref": "https://ikisci.org/schemas/field/v1#/$defs/description"
+        },
+        "indexed": {
+          "description": "Index it in this type's table, for its searches and sorts.",
+          "const": true
+        }
+      }
+    }
+  }
+}

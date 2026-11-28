@@ -36,7 +36,8 @@ function node(tag, ...contents) {
 
 function summary(item) {
   const v = item.values;
-  if (v.attribute) {
+  // A release test: its test and method (an investigation's test is a reference to one).
+  if (v.test && v.method) {
     const out = v.outcome === "pass" ? "Pass" : "Out of specification";
     // A conforming result says whether it met its requirement; a number, the value its
     // limits were compared with, and the value as measured when rounding changed it.
@@ -50,7 +51,7 @@ function summary(item) {
         : `${v.reported ?? v.value} ${v.unit}${measured}`;
     // An investigational test informs its investigation and replaces nothing.
     const role = v.purpose === "investigational" ? " · Investigational" : "";
-    return [v.attribute, `${seen} · ${out}${role} · ${v.method}`];
+    return [v.test, `${seen} · ${out}${role} · ${v.method}`];
   }
   if (v.version) {
     const state = v.superseded

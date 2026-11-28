@@ -1,6 +1,6 @@
 # 0007. Typed table-per-type entity storage with history and provenance
 
-- Status: Accepted (edit rules amended by [0297](0297-a-value-worked-out-from-a-records-own-values-is-a-computed-field.md): a computed field may be worked out by an expression, not only set by actions)
+- Status: Accepted (edit rules amended by [0297](0297-a-value-worked-out-from-a-records-own-values-is-a-computed-field.md): a computed field may be worked out by an expression, not only set by actions; extended by [0313](0313-a-type-includes-field-groups.md): a field group's fields are columns of each including type's own table)
 - Date: 2026-11-09
 
 ## Context

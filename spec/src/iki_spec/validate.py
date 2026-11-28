@@ -32,6 +32,7 @@ from iki_spec import (
     components,
     conditions,
     effective,
+    groups,
     helm,
     hrid_prefixes,
     migration_api,
@@ -127,6 +128,7 @@ KINDS = {
     "EntityType": "entity-type",
     "EntityTypeExtension": "entity-type-extension",
     "List": "list",
+    "FieldGroup": "field-group",
     "Action": "action",
     "Environment": "environment",
     "Workflow": "workflow",
@@ -141,6 +143,7 @@ DIRECTORIES = {
     "EntityType": TYPES_DIR,
     "EntityTypeExtension": TYPES_DIR,
     "List": TYPES_DIR,
+    "FieldGroup": groups.DIRECTORY,
     "Action": "actions",
     "Environment": "environments",
     "Workflow": "workflows",
@@ -356,9 +359,10 @@ def load_plugin(
             )
             continue
         others[other.plugin.name] = other
-    _Semantics(loaded, others, core=core, historical=historical, hrids=hrids).run(
-        require_setting_policy=require_setting_policy and not historical
-    )
+    index = _include_groups([loaded, *others.values()])
+    _Semantics(
+        loaded, others, core=core, historical=historical, hrids=hrids, group_index=index
+    ).run(require_setting_policy=require_setting_policy and not historical)
     if not core and not historical:
         # An earlier commit's migrations were checked when it was made (ADR 0296).
         loaded.checker.problems += migration_api.check(root, loaded.plugin.name, loaded.plugin.iki)
@@ -428,6 +432,8 @@ class _Loaded:
     component_sources: dict[str, Document] = field(default_factory=dict)
     procedure_sources: dict[str, Document] = field(default_factory=dict)
     starter_sources: dict[str, Document] = field(default_factory=dict)
+    #: Its field groups' manifests (ADR 0313), whose schema checks passed.
+    group_documents: list[Document] = field(default_factory=list)
     # The raw (schema-valid) documents, for checks on things the model drops.
     raw: dict[int, dict[str, Any]] = field(default_factory=dict)
 
@@ -543,6 +549,7 @@ def _read(root: FilePath) -> _Loaded:
             )
             loaded.extension_sources.append(document)
         loaded.raw[id(document)] = body
+    loaded.group_documents = _manifests(root, groups.DIRECTORY, checker)
 
     environments: dict[str, Environment] = {}
     for document in _manifests(root, "environments", checker):
@@ -649,6 +656,11 @@ def _read(root: FilePath) -> _Loaded:
             plugin: dict(spec.get("types", {}))
             for plugin, spec in data.get("dependencies", {}).items()
         },
+        group_pins={
+            plugin: dict(spec["groups"])
+            for plugin, spec in data.get("dependencies", {}).items()
+            if spec.get("groups")
+        },
         settings=_fields(data.get("settings", {}), name),
         types=types,
         extensions=tuple(extensions),
@@ -671,6 +683,74 @@ def _read(root: FilePath) -> _Loaded:
     # Each action's uses of an outside API, with the API as the plugin declares it.
     loaded.plugin = apis.resolve(loaded.plugin)
     return loaded
+
+
+def _include_groups(every: Sequence[_Loaded]) -> groups.Index:
+    """Expands the field groups each plugin's types and rows include (ADR 0313), and gives
+    each plugin its groups. ``every`` is the plugin being read and its dependencies: a
+    type can include a group of any of them."""
+    index = groups.Index()
+    for loaded in every:
+        if loaded.plugin is not None:
+            for document in loaded.group_documents:
+                index.declare(loaded.plugin.name, document, loaded.checker.add)
+    for loaded in every:
+        plugin = loaded.plugin
+        if plugin is None:
+            continue
+        report = loaded.checker.add
+        types: dict[str, EntityType] = {}
+        for name, t in plugin.types.items():
+            source = loaded.type_sources[name]
+            body = loaded.raw.get(id(source)) or {}
+            if t.is_lab_list:
+                types[name] = t
+                continue
+            own = index.rows(
+                plugin.name, t.fields, body.get("fields") or {}, source, ("fields",), report
+            )
+            included = index.expand(
+                plugin.name, body.get("includes"), source, ("includes",), report
+            )
+            if included is None:
+                included = groups.Expanded()
+            fields = dict(included.fields)
+            for n, f in own.items():
+                if n in fields:
+                    report(
+                        "include-collision",
+                        f"`{n}` is already a field of `{fields[n].group}`, which this type "
+                        "includes.",
+                        source,
+                        ("fields", n),
+                        key=True,
+                        hint="Rename it, or use the included group's field.",
+                    )
+                    continue
+                fields[n] = f
+            # The group's rules, and the rule each of its unique fields is (ADR 0082).
+            added = {
+                **included.rules,
+                **unique_rules(included.fields, plugin.name, identity=t.identity),
+            }
+            rules = dict(added)
+            for n, rule in t.rules.items():
+                if n in rules:
+                    report(
+                        "include-collision",
+                        f"`{n}` is already a rule of a group this type includes.",
+                        source,
+                        ("fields", n, "unique") if rule.from_field else ("rules", n),
+                        key=True,
+                        hint="Give this rule another name.",
+                    )
+                    continue
+                rules[n] = rule
+            types[name] = dataclasses.replace(
+                t, fields=fields, rules=rules, includes=included.includes
+            )
+        loaded.plugin = dataclasses.replace(plugin, types=types, groups=index.of(plugin.name))
+    return index
 
 
 def _manifests(
@@ -782,6 +862,7 @@ def _kind_phrase(document: Document) -> str:
         "EntityType": "an entity type",
         "EntityTypeExtension": "an extension",
         "List": "a lab list",
+        "FieldGroup": "a field group",
         "Action": "an action",
         "Environment": "an environment",
         "Workflow": "a workflow",
@@ -797,6 +878,7 @@ def _kind_phrase_plural(kind: str) -> str:
         "EntityType": "entity types",
         "EntityTypeExtension": "extensions",
         "List": "lab lists",
+        "FieldGroup": "field groups",
         "Action": "actions",
         "Environment": "environments",
         "Workflow": "workflows",
@@ -1321,8 +1403,12 @@ class _Semantics:
         core: bool = False,
         historical: bool = False,
         hrids: Mapping[str, str] | None = None,
+        group_index: groups.Index | None = None,
     ) -> None:
         assert loaded.plugin is not None and loaded.plugin_source is not None  # noqa: S101 - an invariant, not a check
+        #: The field groups the plugin and its dependencies declare (ADR 0313); None for a
+        #: built plugin, whose types have their groups' fields already.
+        self.group_index = group_index
         #: A deployment's HRID prefixes (ADR 0033); None outside a deployment's build.
         self.hrids = hrids
         self.loaded = loaded
@@ -1380,6 +1466,7 @@ class _Semantics:
     def run(self, *, require_setting_policy: bool) -> None:
         self.plugin_manifest()
         self.lab_roles()
+        self.field_groups()
         for qualified, entity_type in self.plugin.types.items():
             if qualified not in self.invalid_types:
                 self.entity_type(entity_type, self.loaded.type_sources[qualified])
@@ -1512,6 +1599,82 @@ class _Semantics:
                         source,
                         (*path, "types", type_name),
                         hint="Update the constraint once this plugin works with that version.",
+                    )
+
+    def field_groups(self) -> None:
+        """Its field groups (ADR 0313): each named apart from its types, its own fields
+        checked in its file and its rules with the plugin's; each include's narrowing within
+        what its group's fields take; and each group of another plugin that it includes
+        pinned to the version its tables have."""
+        index = self.group_index
+        if index is None:
+            return
+        sources = index.sources(self.plugin.name)
+        for name, group in self.plugin.groups.items():
+            source = sources[name]
+            if name in self.plugin.types:
+                self.add(
+                    "group-name-taken",
+                    f"`{group.name}` is also a type of this plugin: a group and a type are named "
+                    "in one namespace, so `includes` and `to` can't mistake one for the other.",
+                    source,
+                    ("name",),
+                )
+            for n, f in group.fields.items():
+                if f.group == name:
+                    self.field(f, source, ("fields", n), siblings=group.fields)
+        for narrowing in index.narrowings.get(self.plugin.name, ()):
+            above, r = narrowing.above, narrowing.refinement
+            self.narrowing(above, r, narrowing.source, narrowing.path)
+            if r.to:
+                self.refines_to(above.name, above, r.to, narrowing.source, narrowing.path)
+        for name, (source, at) in sorted(index.named.get(self.plugin.name, {}).items()):
+            owner, short = name.rsplit(".", 1)
+            version = index.version(name)
+            if owner == self.plugin.name or version is None:
+                continue
+            if owner not in self.plugin.dependencies:
+                self.add(
+                    "undeclared-dependency",
+                    f"`{name}` belongs to the {owner} plugin, which plugin.yaml doesn't list under "
+                    "`dependencies`.",
+                    source,
+                    at,
+                    hint=f"Add `{owner}: {{ groups: {{ {short}: {version} }} }}` under "
+                    "`dependencies`.",
+                )
+                continue
+            pinned = self.plugin.group_pins.get(owner, {}).get(short)
+            if pinned is None:
+                self.add(
+                    "group-unpinned",
+                    f"This plugin includes `{name}` without saying which of its versions its "
+                    "tables have.",
+                    self.source,
+                    ("dependencies", owner),
+                    key=True,
+                    hint=f"Add `groups: {{ {short}: {version} }}` under `{owner}`: its "
+                    "migrations made the tables for that version's fields.",
+                )
+            elif pinned != version:
+                self.add(
+                    "group-version",
+                    f"`{name}` is at version {version}, and this plugin's tables have version "
+                    f"{pinned}'s fields.",
+                    self.source,
+                    ("dependencies", owner, "groups", short),
+                    hint=f"Make this plugin's migrations for version {version}, pin "
+                    f"`{short}: {version}`, and release it.",
+                )
+        for owner, pins in self.plugin.group_pins.items():
+            for short in pins:
+                if owner in self.others and index.version(f"{owner}.{short}") is None:
+                    self.add(
+                        "unknown-group",
+                        f"The {owner} plugin has no field group `{short}`.",
+                        self.source,
+                        ("dependencies", owner, "groups", short),
+                        key=True,
                     )
 
     def lab_roles(self) -> None:
@@ -1864,7 +2027,9 @@ class _Semantics:
         every = self.all_fields(entity_type)
         names = {n: f for n, (f, _) in every.items()}
         for name, f in entity_type.fields.items():
-            self.field(f, source, ("fields", name), siblings=names)
+            if f.group is None:
+                # A group's own fields were checked in the group's file.
+                self.field(f, source, ("fields", name), siblings=names)
         self.identity(entity_type, source, every)
         self.refines(entity_type, source)
         if entity_type.display_title is not None:

@@ -8,9 +8,9 @@ inputs:
 params:
   test:
     type: string
-    max_length: 100
+    max_length: 120
     required: true
-    description: The test or attribute from the study protocol.
+    description: The test, as the study protocol names it.
   value: { type: float, description: A numeric test's observed value. }
   result:
     type: enum

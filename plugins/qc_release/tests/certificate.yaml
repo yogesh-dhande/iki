@@ -20,8 +20,8 @@ inputs:
         review_flow: regulated_qc
         sealed: false
         attempts:
-          - { sequence: 1, attribute: NaCl assay, outcome: oos }
-          - { sequence: 2, attribute: NaCl assay, outcome: pass }
+          - { sequence: 1, test: NaCl assay, outcome: oos }
+          - { sequence: 2, test: NaCl assay, outcome: pass }
       included:
         lot:
           - type: iki/lots.GenericLot
@@ -39,7 +39,7 @@ inputs:
               # USP Sodium Chloride, official December 1, 2015, Definition and Assay.
               criteria:
                 - {
-                    attribute: NaCl assay,
+                    test: NaCl assay,
                     method: USP Sodium Chloride assay (2015),
                     unit: "% NaCl, dried basis",
                     lower: "99.0",
@@ -50,7 +50,7 @@ inputs:
         case: 00000000-0000-7000-8003-000000000001
         lot: 00000000-0000-7000-8003-000000000002
         sequence: 1
-        attribute: NaCl assay
+        test: NaCl assay
         method: USP Sodium Chloride assay (2015)
         unit: "% NaCl, dried basis"
         value: 98.9
@@ -64,7 +64,7 @@ inputs:
         case: 00000000-0000-7000-8003-000000000001
         lot: 00000000-0000-7000-8003-000000000002
         sequence: 2
-        attribute: NaCl assay
+        test: NaCl assay
         method: USP Sodium Chloride assay (2015)
         unit: "% NaCl, dried basis"
         value: 99.8
@@ -101,7 +101,7 @@ expect:
           testing_on: 2024-12-31
           review_flow: regulated_qc
           coa:
-            format: iki/coa/v2
+            format: iki/coa/v3
             title: Certificate of analysis
             issuer: "Synthetic Example Chemicals, 1 Example Way · +1 555 0100"
             material: { name: Sodium chloride }
@@ -109,7 +109,7 @@ expect:
             results: [{ lower: "99.0", upper: "100.5", reported: "99.8", rounding: limit_places }]
             issue: { state: released }
           report:
-            format: iki/coa-evidence/v1
+            format: iki/coa-evidence/v2
             title: Certificate evidence
             testing_on: 2024-12-31
             lot: { lot_number: SYNTHETIC-NACL-01, revision: 1 }
@@ -147,8 +147,8 @@ inputs:
         review_flow: research
         sealed: false
         attempts:
-          - { sequence: 1, attribute: Synthetic result, outcome: oos }
-          - { sequence: 2, attribute: Synthetic result, outcome: pass }
+          - { sequence: 1, test: Synthetic result, outcome: oos }
+          - { sequence: 2, test: Synthetic result, outcome: pass }
       included:
         lot:
           - type: iki/lots.GenericLot
@@ -160,18 +160,13 @@ inputs:
               approval: approved
               source: Synthetic method fixture
               criteria:
-                - {
-                    attribute: Synthetic result,
-                    method: Synthetic method,
-                    unit: arbitrary,
-                    lower: "1",
-                  }
+                - { test: Synthetic result, method: Synthetic method, unit: arbitrary, lower: "1" }
   tests:
     - values:
         case: 00000000-0000-7000-8003-000000000001
         lot: 00000000-0000-7000-8003-000000000002
         sequence: 2
-        attribute: Synthetic result
+        test: Synthetic result
         method: Synthetic method
         unit: arbitrary
         value: 2
@@ -195,9 +190,9 @@ inputs:
       values:
         review_flow: research
         review: signed_off
-        coa_digest: 09f390d8bc77a42ee6d87abcebaf6cac5075e0713877488054a7d52ca324fbdc
+        coa_digest: aa5be239efa5491114cca438f8ed94c0726c8e2df053815b91e9b7cdd6f23bf9
         coa:
-          format: iki/coa/v2
+          format: iki/coa/v3
           title: Research certificate of analysis
           intended_use: For research use. Issued on one reviewer's sign-off, not released by a quality unit.
           lot: { lot_number: SYNTHETIC-NACL-01, hrid: LOT-000001, revision: 1 }
@@ -209,7 +204,7 @@ inputs:
             source: Synthetic method fixture
           testing_on: "2024-12-31"
           results:
-            - attribute: NaCl assay
+            - test: NaCl assay
               method: USP Sodium Chloride assay (2015)
               unit: "% NaCl, dried basis"
               lower: "99.1"
@@ -219,14 +214,14 @@ inputs:
               result: pass
           issue: { state: issued }
         report:
-          format: iki/coa-evidence/v1
+          format: iki/coa-evidence/v2
           tests: [{ sequence: 1, value: 98.9, outcome: oos }]
 expect:
   output:
     creates:
       - type: iki/qc_release.CertificateOfAnalysis
         values:
-          digest: 09f390d8bc77a42ee6d87abcebaf6cac5075e0713877488054a7d52ca324fbdc
+          digest: aa5be239efa5491114cca438f8ed94c0726c8e2df053815b91e9b7cdd6f23bf9
           review_flow: research
           coa: { title: Research certificate of analysis, results: [{ reported: "99.8" }] }
 ---
@@ -241,6 +236,6 @@ inputs:
       values:
         review_flow: research
         review: recorded
-        coa_digest: 01405d83ff227703ff9eb3efe7ac751ef0276dc00ef436a88b14ac32530ab0c8
-        coa: { format: iki/coa/v2 }
+        coa_digest: 7bc553a1c0b4d8eccc933a59c534f8912df3181138af5aed38ff337a003a92cb
+        coa: { format: iki/coa/v3 }
 expect: { error: Finish signing the certificate record }

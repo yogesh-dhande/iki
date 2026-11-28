@@ -1,0 +1,45 @@
+# yaml-language-server: $schema=https://ikisci.org/schemas/manifest/v1
+apiVersion: iki/v1
+kind: FieldGroup
+name: AcceptanceCriterion
+label: Acceptance criterion
+schema_version: 1
+description: >-
+  A test and what its result must be: inclusive limits for a number, as the specification
+  states them, or the requirement a conforming result meets.
+includes: [Test]
+fields:
+  lower:
+    type: string
+    label: Inclusive lower limit
+    max_length: 17
+    pattern: "^-?(0|[1-9][0-9]{0,8})([.][0-9]{1,6})?$"
+    pattern_help: a decimal number as the specification states it, such as 99.0
+    description: >-
+      As the specification states it, to its last significant place: 99.0 is significant
+      to its tenths (USP General Notices 7.20).
+  upper:
+    type: string
+    label: Inclusive upper limit
+    max_length: 17
+    pattern: "^-?(0|[1-9][0-9]{0,8})([.][0-9]{1,6})?$"
+    pattern_help: a decimal number as the specification states it, such as 100.5
+    description: >-
+      As the specification states it, to its last significant place: 0.5 is significant to
+      its tenths (USP General Notices 7.20).
+  rounding:
+    type: enum
+    label: Compared as
+    values: [limit_places, unrounded]
+    description: >-
+      limit_places: the result is rounded to the limits' last place before it's compared,
+      looking only at the next digit, 5 or more rounding up (USP General Notices 7.20).
+      97.96 meets "NLT 98.0" as 98.0; 97.94 is 97.9 and doesn't. unrounded: the result is
+      compared as measured, when the specification says so.
+  acceptance:
+    type: string
+    label: Requirement
+    max_length: 500
+    description: >-
+      What a conforming result must show, such as "Meets the requirements" or "White
+      crystalline powder".

@@ -161,22 +161,22 @@ class Migration(iki.Migration):
                 ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
                 ('entity_id', iki.UUIDField()),
                 ('revision', iki.PositiveIntegerField()),
-                ('case', iki.UUIDField(db_column='case_id', null=True)),
-                ('lot', iki.UUIDField(db_column='lot_id', null=True)),
-                ('sequence', iki.BigIntegerField(null=True)),
-                ('attribute', iki.TextField(null=True)),
+                ('test', iki.TextField(null=True)),
                 ('method', iki.TextField(null=True)),
                 ('kind', iki.TextField(null=True)),
                 ('unit', iki.TextField(null=True)),
-                ('value', iki.FloatField(null=True)),
-                ('reported', iki.TextField(null=True)),
-                ('rounding', iki.TextField(null=True)),
                 ('lower', iki.TextField(null=True)),
                 ('upper', iki.TextField(null=True)),
+                ('rounding', iki.TextField(null=True)),
                 ('acceptance', iki.TextField(null=True)),
+                ('value', iki.FloatField(null=True)),
+                ('reported', iki.TextField(null=True)),
                 ('result', iki.TextField(null=True)),
                 ('observation', iki.TextField(null=True)),
                 ('outcome', iki.TextField(null=True)),
+                ('case', iki.UUIDField(db_column='case_id', null=True)),
+                ('lot', iki.UUIDField(db_column='lot_id', null=True)),
+                ('sequence', iki.BigIntegerField(null=True)),
                 ('observed_by', iki.UUIDField(db_column='observed_by_id', null=True)),
                 ('repeat_of', iki.UUIDField(db_column='repeat_of_id', null=True)),
                 ('purpose', iki.TextField(null=True)),
@@ -303,20 +303,20 @@ class Migration(iki.Migration):
             name='ReleaseTest',
             fields=[
                 ('entity', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to=iki.ENTITY)),
-                ('sequence', iki.BigIntegerField(null=True)),
-                ('attribute', iki.CharField(db_index=True, max_length=120, null=True)),
+                ('test', iki.CharField(db_index=True, max_length=120, null=True)),
                 ('method', iki.CharField(max_length=200, null=True)),
                 ('kind', iki.TextField(null=True)),
                 ('unit', iki.CharField(max_length=50, null=True)),
-                ('value', iki.FloatField(null=True)),
-                ('reported', iki.CharField(max_length=400, null=True)),
-                ('rounding', iki.TextField(null=True)),
                 ('lower', iki.CharField(max_length=17, null=True)),
                 ('upper', iki.CharField(max_length=17, null=True)),
+                ('rounding', iki.TextField(null=True)),
                 ('acceptance', iki.CharField(max_length=500, null=True)),
+                ('value', iki.FloatField(null=True)),
+                ('reported', iki.CharField(max_length=400, null=True)),
                 ('result', iki.TextField(null=True)),
                 ('observation', iki.TextField(null=True)),
                 ('outcome', iki.TextField(db_index=True, null=True)),
+                ('sequence', iki.BigIntegerField(null=True)),
                 ('purpose', iki.TextField(null=True)),
                 ('investigation_revision', iki.BigIntegerField(null=True)),
                 ('evidence_revision', iki.BigIntegerField(null=True)),
@@ -365,9 +365,7 @@ class Migration(iki.Migration):
                 ('pk', iki.CompositePrimaryKey('entity', 'position')),
                 ('entity', iki.ForeignKey(db_column='entity_id', on_delete=iki.CASCADE, related_name='+', to='iki__qc_release.specificationversion')),
                 ('position', iki.PositiveIntegerField()),
-                ('attribute', iki.CharField(max_length=120)),
-                ('procedure', iki.CharField(max_length=200, null=True)),
-                ('procedure_revision', iki.CharField(max_length=80, null=True)),
+                ('test', iki.CharField(max_length=120)),
                 ('method', iki.CharField(max_length=200)),
                 ('kind', iki.TextField(db_default='numeric')),
                 ('unit', iki.CharField(max_length=50, null=True)),
@@ -375,6 +373,8 @@ class Migration(iki.Migration):
                 ('upper', iki.CharField(max_length=17, null=True)),
                 ('rounding', iki.TextField(db_default='limit_places', null=True)),
                 ('acceptance', iki.CharField(max_length=500, null=True)),
+                ('procedure', iki.CharField(max_length=200, null=True)),
+                ('procedure_revision', iki.CharField(max_length=80, null=True)),
                 ('source', iki.CharField(max_length=1000, null=True)),
             ],
             table='iki__qc_release_specificationversion__criteria',
@@ -459,7 +459,7 @@ class Migration(iki.Migration):
         ),
         iki.AddIndex(
             model_name='releasetest',
-            index=iki.GinIndex(fields=['attribute'], name='attribute_trgm_c645b8f240a9234', opclasses=['gin_trgm_ops']),
+            index=iki.GinIndex(fields=['test'], name='test_trgm_04427c9cc9613a49db81', opclasses=['gin_trgm_ops']),
         ),
         iki.AddIndex(
             model_name='releasetest',
@@ -467,15 +467,11 @@ class Migration(iki.Migration):
         ),
         iki.AddConstraint(
             model_name='releasetest',
-            constraint=iki.CheckConstraint(condition=iki.Q(('sequence__gte', 1)), name='iki__qc_release_releasetest__sequence__min'),
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('test'), 1), name='iki__qc_release_releasetest__test__not_empty'),
         ),
         iki.AddConstraint(
             model_name='releasetest',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('attribute'), 1), name='iki__qc_release_releasetest__attribute__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='releasetest',
-            constraint=iki.CheckConstraint(condition=iki.Q(('attribute__regex', '[\\r\\n]'), negated=True), name='iki__qc_release_releasetest__attribute__one_line'),
+            constraint=iki.CheckConstraint(condition=iki.Q(('test__regex', '[\\r\\n]'), negated=True), name='iki__qc_release_releasetest__test__one_line'),
         ),
         iki.AddConstraint(
             model_name='releasetest',
@@ -499,27 +495,15 @@ class Migration(iki.Migration):
         ),
         iki.AddConstraint(
             model_name='releasetest',
-            constraint=iki.CheckConstraint(condition=iki.Q(('value__gt', float('-inf')), ('value__lt', float('inf'))), name='iki__qc_release_releasetest__value__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='releasetest',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('reported'), 1), name='iki__qc_release_releasetest__reported__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='releasetest',
-            constraint=iki.CheckConstraint(condition=iki.Q(('reported__regex', '[\\r\\n]'), negated=True), name='iki__qc_release_releasetest__reported__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='releasetest',
-            constraint=iki.CheckConstraint(condition=iki.Q(('rounding__in', ['limit_places', 'unrounded'])), name='iki__qc_release_releasetest__rounding__values'),
-        ),
-        iki.AddConstraint(
-            model_name='releasetest',
             constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('lower'), 1), name='iki__qc_release_releasetest__lower__not_empty'),
         ),
         iki.AddConstraint(
             model_name='releasetest',
             constraint=iki.CheckConstraint(condition=iki.Q(('lower__regex', '[\\r\\n]'), negated=True), name='iki__qc_release_releasetest__lower__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='releasetest',
+            constraint=iki.CheckConstraint(condition=iki.Q(('lower__regex', '^(?:^-?(0|[1-9][0-9]{0,8})([.][0-9]{1,6})?$)$')), name='iki__qc_release_releasetest__lower__pattern'),
         ),
         iki.AddConstraint(
             model_name='releasetest',
@@ -531,11 +515,31 @@ class Migration(iki.Migration):
         ),
         iki.AddConstraint(
             model_name='releasetest',
+            constraint=iki.CheckConstraint(condition=iki.Q(('upper__regex', '^(?:^-?(0|[1-9][0-9]{0,8})([.][0-9]{1,6})?$)$')), name='iki__qc_release_releasetest__upper__pattern'),
+        ),
+        iki.AddConstraint(
+            model_name='releasetest',
+            constraint=iki.CheckConstraint(condition=iki.Q(('rounding__in', ['limit_places', 'unrounded'])), name='iki__qc_release_releasetest__rounding__values'),
+        ),
+        iki.AddConstraint(
+            model_name='releasetest',
             constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('acceptance'), 1), name='iki__qc_release_releasetest__acceptance__not_empty'),
         ),
         iki.AddConstraint(
             model_name='releasetest',
             constraint=iki.CheckConstraint(condition=iki.Q(('acceptance__regex', '[\\r\\n]'), negated=True), name='iki__qc_release_releasetest__acceptance__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='releasetest',
+            constraint=iki.CheckConstraint(condition=iki.Q(('value__gt', float('-inf')), ('value__lt', float('inf'))), name='iki__qc_release_releasetest__value__finite'),
+        ),
+        iki.AddConstraint(
+            model_name='releasetest',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('reported'), 1), name='iki__qc_release_releasetest__reported__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='releasetest',
+            constraint=iki.CheckConstraint(condition=iki.Q(('reported__regex', '[\\r\\n]'), negated=True), name='iki__qc_release_releasetest__reported__one_line'),
         ),
         iki.AddConstraint(
             model_name='releasetest',
@@ -552,6 +556,10 @@ class Migration(iki.Migration):
         iki.AddConstraint(
             model_name='releasetest',
             constraint=iki.CheckConstraint(condition=iki.Q(('outcome__in', ['pass', 'oos'])), name='iki__qc_release_releasetest__outcome__values'),
+        ),
+        iki.AddConstraint(
+            model_name='releasetest',
+            constraint=iki.CheckConstraint(condition=iki.Q(('sequence__gte', 1)), name='iki__qc_release_releasetest__sequence__min'),
         ),
         iki.AddConstraint(
             model_name='releasetest',
@@ -616,27 +624,11 @@ class Migration(iki.Migration):
         ),
         iki.AddConstraint(
             model_name='specificationversion_criteria',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('attribute'), 1), name='iki__qc_release_specificationversion__criteria__att__bbe427a513'),
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('test'), 1), name='iki__qc_release_specificationversion__criteria__test__not_empty'),
         ),
         iki.AddConstraint(
             model_name='specificationversion_criteria',
-            constraint=iki.CheckConstraint(condition=iki.Q(('attribute__regex', '[\\r\\n]'), negated=True), name='iki__qc_release_specificationversion__criteria__att__3294b3a9a3'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationversion_criteria',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('procedure'), 1), name='iki__qc_release_specificationversion__criteria__pro__18a3aaa710'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationversion_criteria',
-            constraint=iki.CheckConstraint(condition=iki.Q(('procedure__regex', '[\\r\\n]'), negated=True), name='iki__qc_release_specificationversion__criteria__pro__fe7c8872d3'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationversion_criteria',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('procedure_revision'), 1), name='iki__qc_release_specificationversion__criteria__pro__4482f09dab'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationversion_criteria',
-            constraint=iki.CheckConstraint(condition=iki.Q(('procedure_revision__regex', '[\\r\\n]'), negated=True), name='iki__qc_release_specificationversion__criteria__pro__e801e65ea8'),
+            constraint=iki.CheckConstraint(condition=iki.Q(('test__regex', '[\\r\\n]'), negated=True), name='iki__qc_release_specificationversion__criteria__test__one_line'),
         ),
         iki.AddConstraint(
             model_name='specificationversion_criteria',
@@ -693,6 +685,22 @@ class Migration(iki.Migration):
         iki.AddConstraint(
             model_name='specificationversion_criteria',
             constraint=iki.CheckConstraint(condition=iki.Q(('acceptance__regex', '[\\r\\n]'), negated=True), name='iki__qc_release_specificationversion__criteria__acc__f591102369'),
+        ),
+        iki.AddConstraint(
+            model_name='specificationversion_criteria',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('procedure'), 1), name='iki__qc_release_specificationversion__criteria__pro__18a3aaa710'),
+        ),
+        iki.AddConstraint(
+            model_name='specificationversion_criteria',
+            constraint=iki.CheckConstraint(condition=iki.Q(('procedure__regex', '[\\r\\n]'), negated=True), name='iki__qc_release_specificationversion__criteria__pro__fe7c8872d3'),
+        ),
+        iki.AddConstraint(
+            model_name='specificationversion_criteria',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('procedure_revision'), 1), name='iki__qc_release_specificationversion__criteria__pro__4482f09dab'),
+        ),
+        iki.AddConstraint(
+            model_name='specificationversion_criteria',
+            constraint=iki.CheckConstraint(condition=iki.Q(('procedure_revision__regex', '[\\r\\n]'), negated=True), name='iki__qc_release_specificationversion__criteria__pro__e801e65ea8'),
         ),
         iki.AddConstraint(
             model_name='specificationversion_criteria',

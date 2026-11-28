@@ -1852,6 +1852,10 @@ class FieldOut(TypedDict):
     display_unit_symbol: str | None
     #: A string's format, such as `dna_sequence`: a sequence's takes `motif` in a search (ADR 0175).
     format: NotRequired[str | None]
+    #: The field group it comes from (ADR 0313), such as `iki/qc.TestResult`, whose fields every type including it has under the same names. Null for the type's own field.
+    group: NotRequired[str | None]
+    #: What people call that group, such as Test result.
+    group_label: NotRequired[str | None]
     #: Can be set once, and can't change after.
     immutable: bool
     #: State fields (ADR 0125): the state new records start in. Null otherwise.
@@ -4253,6 +4257,10 @@ class ParamOut(TypedDict):
     display_unit_symbol: str | None
     #: A string's format, such as `dna_sequence`: a sequence's takes `motif` in a search (ADR 0175).
     format: NotRequired[str | None]
+    #: The field group it comes from (ADR 0313), such as `iki/qc.TestResult`, whose fields every type including it has under the same names. Null for the type's own field.
+    group: NotRequired[str | None]
+    #: What people call that group, such as Test result.
+    group_label: NotRequired[str | None]
     #: Can be set once, and can't change after.
     immutable: bool
     #: State fields (ADR 0125): the state new records start in. Null otherwise.

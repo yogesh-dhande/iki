@@ -51,9 +51,15 @@
       "type": "object",
       "propertyNames": { "$ref": "https://ikisci.org/schemas/field/v1#/$defs/pluginRef" },
       "additionalProperties": {
-        "description": "A plugin this one needs, which a deployment must install with it. `types` pins the schema versions of the types this one uses; `{}` needs the plugin without pinning any, such as one whose lab roles it uses.",
+        "description": "A plugin this one needs, which a deployment must install with it. `types` pins the schema versions of the types this one uses, and `groups` the version of each field group it includes; `{}` needs the plugin without pinning any, such as one whose lab roles it uses.",
         "type": "object",
         "properties": {
+          "groups": {
+            "description": "The schema version of each of its field groups this plugin's types include (ADR 0313), such as `TestResult: 1`: the version its tables have the fields of, which its migrations made. Exactly one, since another version's fields aren't its tables' columns.",
+            "type": "object",
+            "propertyNames": { "$ref": "https://ikisci.org/schemas/field/v1#/$defs/typeName" },
+            "additionalProperties": { "type": "integer", "minimum": 1 }
+          },
           "types": {
             "description": "Schema-version constraints, such as `DNASequence: \">=2,<4\"`.",
             "type": "object",
