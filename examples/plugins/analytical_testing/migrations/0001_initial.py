@@ -48,7 +48,7 @@ class Migration(iki.Migration):
         iki.CreateModel(
             name='AnalyticalRequest',
             fields=[
-                ('qcrequest_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__requests.qcrequest')),
+                ('request_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__requests.request')),
                 ('analyses', iki.ArrayField(base_field=iki.TextField(), null=True)),
             ],
             table='acme__analytical_testing_analyticalrequest',
@@ -57,12 +57,12 @@ class Migration(iki.Migration):
                 iki.CheckConstraint(condition=iki.Q(('analyses__len__lte', 4)), name='acme__analytical_testing_analyticalrequest__analyses__max_items'),
                 iki.CheckConstraint(condition=iki.Q(('analyses__contained_by', ['sec_purity', 'intact_mass', 'peptide_map', 'endotoxin'])), name='acme__analytical_testing_analyticalrequest__analyse__9a8cb4da69'),
             ],
-            bases=('iki__requests.qcrequest',),
+            bases=('iki__requests.request',),
         ),
         iki.CreateModel(
             name='AnalyticalResult',
             fields=[
-                ('qcdeliverable_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__requests.qcdeliverable')),
+                ('deliverable_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__requests.deliverable')),
                 ('analysis', iki.TextField()),
                 ('purity', iki.FloatField(null=True)),
                 ('measured_mass', iki.QuantityField(null=True, unit='u')),
@@ -85,6 +85,6 @@ class Migration(iki.Migration):
                 iki.CheckConstraint(condition=iki.Q(('endotoxin__gte', 0)), name='acme__analytical_testing_analyticalresult__endotoxin__min'),
                 iki.CheckConstraint(condition=iki.Q(('result__in', ['pass', 'fail'])), name='acme__analytical_testing_analyticalresult__result__values'),
             ],
-            bases=('iki__requests.qcdeliverable',),
+            bases=('iki__requests.deliverable',),
         ),
     ]

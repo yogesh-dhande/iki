@@ -31,7 +31,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from django.core.exceptions import PermissionDenied
@@ -49,6 +49,9 @@ from iki_server.org.services import Refused
 from iki_server.signatures import entries
 from iki_spec.model import Field, State, stored_in_list_table
 
+if TYPE_CHECKING:
+    from iki_server.reviews.pins import Pin
+
 __all__ = [
     "CorrectionReason",
     "GuardRefused",
@@ -65,6 +68,7 @@ __all__ = [
     "return_for_edit",
     "set_state",
     "state_fields",
+    "state_fields_of",
     "values_of",
     "why_not",
     "write",
@@ -91,6 +95,34 @@ def state_fields(type_name: str) -> dict[str, Field]:
         for name, f in part.fields.items()
         if f.type == "state" and not f.removed
     }
+
+
+def state_fields_of(
+    entity: Entity, pinned: Mapping[Any, Pin | None] | None = None
+) -> dict[str, Field]:
+    """A record's state fields, as :func:`state_fields`, with its review field as its pinned
+    procedure's flow has it (ADR 0301): the states, guards, roles and signatures the
+    record moves through. Use it, not its type's, wherever a record's states are read.
+    ``pinned`` is what :func:`pins.pins_of` read for it and others, if it was read."""
+    from iki_server.reviews import pins
+
+    fields = state_fields(entity.type)
+    found = pins.review_of(entity.type)
+    if found is None or found[1].opens or found[1].field not in fields:
+        return fields
+    pin = pinned[entity.pk] if pinned is not None else pins.pin_of(entity)
+    review = pins.field_of(entity, pin) if pin is not None else None
+    if review is None:
+        # Not pinned: nothing may move it, which fails closed.
+        placeholder = fields[found[1].field]
+        review = replace(
+            placeholder,
+            states={
+                n: replace(st, set_by=(), guards={}, signatures=())
+                for n, st in placeholder.states.items()
+            },
+        )
+    return {**fields, review.name: review}
 
 
 def locking(fields: Mapping[str, Field], values: Mapping[str, Any]) -> list[str]:
@@ -151,7 +183,7 @@ def locked_why(entity: Entity, *, doing: str = "be changed") -> str | None:
         return _final_release(entity)
     if not entity.locked:
         return None
-    fields = state_fields(entity.type)
+    fields = state_fields_of(entity)
     values = values_of(entity)
     # In its type's order, whichever order they came to lock it in.
     by = [name for name in fields if name in entity.locked_by] or list(entity.locked_by)
@@ -245,11 +277,14 @@ def options_of(
     """:func:`options` for each of a page of records, by ID: their holds and what their
     guards read are read once for all of them. ``values``: each record's, by ID. A
     registry entry has none."""
+    from iki_server.reviews import pins
+
     records = [e for e in entities if e.registry_id is None]
     history = entries.for_records(records) if history is None else history
+    pinned = pins.pins_of(records)
     asks: list[tuple[Entity, Field, list[State], dict[str, tuple[str, bool] | None]]] = []
     for entity in records:
-        for name, f in state_fields(entity.type).items():
+        for name, f in state_fields_of(entity, pinned).items():
             current = values[entity.pk].get(name)
             candidates = [
                 st
@@ -532,7 +567,7 @@ def set_state(
         )
         if locked.registry_id is not None:
             raise Refused(f"{locked.hrid} is a registry entry: its projects' records have states.")
-        fields = state_fields(locked.type)
+        fields = state_fields_of(locked)
         f = fields.get(field)
         if f is None:
             type_label = registry.types()[locked.type].label
@@ -648,7 +683,7 @@ def write(change: pipeline.Plan, checked: pipeline.Checked | None) -> Revision:
     assert change.state is not None  # noqa: S101 - a state change's plan
     name, current, state = change.state
     user, reason, signatures = change.user, change.reason, change.signatures
-    fields = state_fields(locked.type)
+    fields = state_fields_of(locked)
     f = fields[name]
     values = values_of(locked)
     # The field changes while the record is unlocked, under its row's lock: the

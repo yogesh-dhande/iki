@@ -158,6 +158,12 @@ CODES: dict[str, Code] = {
         {"errors": _ERRORS},
     ),
     "too_many": Code(422, "It would reach more than Iki does at once: narrow it."),
+    "procedure_not_chosen": Code(
+        409,
+        "No review procedure is chosen for the record's type in its project, or as the "
+        "deployment's default: a project's Admin chooses one in its starters (ADR 0302).",
+        {"errors": _ERRORS},
+    ),
     # --- Records ---------------------------------------------------------------------------
     "choose_project": Code(
         409,

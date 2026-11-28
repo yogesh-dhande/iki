@@ -25,9 +25,10 @@ class Migration(iki.Migration):
                 ('library_revision', iki.BigIntegerField(null=True)),
                 ('files', iki.ArrayField(base_field=iki.UUIDField(), null=True)),
                 ('statistics', iki.JSONField(null=True)),
-                ('review_flow', iki.TextField(null=True)),
                 ('notes', iki.TextField(null=True)),
                 ('review', iki.TextField(null=True)),
+                ('review_procedure', iki.TextField(null=True)),
+                ('review_flow', iki.TextField(null=True)),
             ],
             table='iki__sequencing_fastqsummary__history',
         ),
@@ -104,9 +105,10 @@ class Migration(iki.Migration):
                 ('read_set_revision', iki.BigIntegerField(null=True)),
                 ('library_revision', iki.BigIntegerField(null=True)),
                 ('statistics', iki.JSONField(null=True)),
-                ('review_flow', iki.TextField(null=True)),
                 ('notes', iki.TextField(null=True)),
-                ('review', iki.StateField(db_comment='A state field (ADR 0125): one of recorded, signed_off, submitted, reviewed, released.', db_default='recorded', locking=['signed_off', 'submitted', 'reviewed', 'released'], states=['recorded', 'signed_off', 'submitted', 'reviewed', 'released'])),
+                ('review', iki.CharField(db_comment="A review state (ADR 0301): one of its pinned procedure flow's states.", max_length=50)),
+                ('review_procedure', iki.CharField(db_index=True, max_length=160, null=True)),
+                ('review_flow', iki.CharField(db_index=True, max_length=50, null=True)),
                 ('sample', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
                 ('read_set', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__sequencing.readset')),
             ],
@@ -170,6 +172,14 @@ class Migration(iki.Migration):
             model_name='fastqsummary',
             index=iki.GinIndex(iki.SearchVector(iki.Left('notes', 100000), config='simple'), name='notes_fts_0bf24ff0d026a9700054'),
         ),
+        iki.AddIndex(
+            model_name='fastqsummary',
+            index=iki.GinIndex(fields=['review_procedure'], name='review_pro_trgm_38acb12c1f70c6', opclasses=['gin_trgm_ops']),
+        ),
+        iki.AddIndex(
+            model_name='fastqsummary',
+            index=iki.GinIndex(fields=['review_flow'], name='review_flo_trgm_b4841b98f98eea', opclasses=['gin_trgm_ops']),
+        ),
         iki.AddConstraint(
             model_name='fastqsummary',
             constraint=iki.CheckConstraint(condition=iki.Q(('read_set_revision__gte', 1)), name='iki__sequencing_fastqsummary__read_set_revision__min'),
@@ -177,10 +187,6 @@ class Migration(iki.Migration):
         iki.AddConstraint(
             model_name='fastqsummary',
             constraint=iki.CheckConstraint(condition=iki.Q(('library_revision__gte', 1)), name='iki__sequencing_fastqsummary__library_revision__min'),
-        ),
-        iki.AddConstraint(
-            model_name='fastqsummary',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review_flow__in', ['research', 'regulated_qc', 'record_only'])), name='iki__sequencing_fastqsummary__review_flow__values'),
         ),
         iki.AddConstraint(
             model_name='fastqsummary',
@@ -192,7 +198,19 @@ class Migration(iki.Migration):
         ),
         iki.AddConstraint(
             model_name='fastqsummary',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review__in', ['recorded', 'signed_off', 'submitted', 'reviewed', 'released'])), name='iki__sequencing_fastqsummary__review__known'),
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_procedure'), 1), name='iki__sequencing_fastqsummary__review_procedure__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='fastqsummary',
+            constraint=iki.CheckConstraint(condition=iki.Q(('review_procedure__regex', '[\\r\\n]'), negated=True), name='iki__sequencing_fastqsummary__review_procedure__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='fastqsummary',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_flow'), 1), name='iki__sequencing_fastqsummary__review_flow__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='fastqsummary',
+            constraint=iki.CheckConstraint(condition=iki.Q(('review_flow__regex', '[\\r\\n]'), negated=True), name='iki__sequencing_fastqsummary__review_flow__one_line'),
         ),
         iki.AddIndex(
             model_name='sequencinglibrary',

@@ -25,9 +25,10 @@ class Migration(iki.Migration):
                 ('source_software', iki.CharField(max_length=200, null=True)),
                 ('comparison', iki.JSONField(null=True)),
                 ('input_revisions', iki.JSONField(null=True)),
-                ('review_flow', iki.TextField(null=True)),
                 ('notes', iki.TextField(null=True)),
-                ('review', iki.StateField(db_comment='A state field (ADR 0125): one of recorded, signed_off, submitted, reviewed, released.', db_default='recorded', locking=['signed_off', 'submitted', 'reviewed', 'released'], states=['recorded', 'signed_off', 'submitted', 'reviewed', 'released'])),
+                ('review', iki.CharField(db_comment="A review state (ADR 0301): one of its pinned procedure flow's states.", max_length=50)),
+                ('review_procedure', iki.CharField(db_index=True, max_length=160, null=True)),
+                ('review_flow', iki.CharField(db_index=True, max_length=50, null=True)),
                 ('adc', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__conjugate.conjugate_entry')),
                 ('antibody', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__antibody.antibody_entry')),
                 ('lot', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
@@ -53,10 +54,11 @@ class Migration(iki.Migration):
                 ('source_software', iki.TextField(null=True)),
                 ('comparison', iki.JSONField(null=True)),
                 ('input_revisions', iki.JSONField(null=True)),
-                ('review_flow', iki.TextField(null=True)),
                 ('raw_files', iki.ArrayField(base_field=iki.UUIDField(), null=True)),
                 ('notes', iki.TextField(null=True)),
                 ('review', iki.TextField(null=True)),
+                ('review_procedure', iki.TextField(null=True)),
+                ('review_flow', iki.TextField(null=True)),
             ],
             table='iki__biologics_ms_msresult__history',
         ),
@@ -87,6 +89,14 @@ class Migration(iki.Migration):
             model_name='msresult',
             index=iki.GinIndex(iki.SearchVector(iki.Left('notes', 100000), config='simple'), name='notes_fts_eda3dbf952ce3643e5a5'),
         ),
+        iki.AddIndex(
+            model_name='msresult',
+            index=iki.GinIndex(fields=['review_procedure'], name='review_pro_trgm_f6024e1dc34fa4', opclasses=['gin_trgm_ops']),
+        ),
+        iki.AddIndex(
+            model_name='msresult',
+            index=iki.GinIndex(fields=['review_flow'], name='review_flo_trgm_8440baf73717ed', opclasses=['gin_trgm_ops']),
+        ),
         iki.AddConstraint(
             model_name='msresult',
             constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('report_sha256'), 1), name='iki__biologics_ms_msresult__report_sha256__not_empty'),
@@ -113,10 +123,6 @@ class Migration(iki.Migration):
         ),
         iki.AddConstraint(
             model_name='msresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review_flow__in', ['research', 'regulated_qc', 'record_only'])), name='iki__biologics_ms_msresult__review_flow__values'),
-        ),
-        iki.AddConstraint(
-            model_name='msresult',
             constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('notes'), 1), name='iki__biologics_ms_msresult__notes__not_empty'),
         ),
         iki.AddConstraint(
@@ -125,7 +131,19 @@ class Migration(iki.Migration):
         ),
         iki.AddConstraint(
             model_name='msresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review__in', ['recorded', 'signed_off', 'submitted', 'reviewed', 'released'])), name='iki__biologics_ms_msresult__review__known'),
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_procedure'), 1), name='iki__biologics_ms_msresult__review_procedure__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='msresult',
+            constraint=iki.CheckConstraint(condition=iki.Q(('review_procedure__regex', '[\\r\\n]'), negated=True), name='iki__biologics_ms_msresult__review_procedure__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='msresult',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_flow'), 1), name='iki__biologics_ms_msresult__review_flow__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='msresult',
+            constraint=iki.CheckConstraint(condition=iki.Q(('review_flow__regex', '[\\r\\n]'), negated=True), name='iki__biologics_ms_msresult__review_flow__one_line'),
         ),
         iki.AddConstraint(
             model_name='msresult_raw_files',

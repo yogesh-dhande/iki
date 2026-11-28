@@ -30,7 +30,7 @@ class Migration(iki.Migration):
                 ('committed_reads', iki.JSONField(null=True)),
                 ('reader_file', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.FILE)),
                 ('reagent_tube', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__inventory.tube')),
-                ('request', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
+                ('request', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__requests.request')),
             ],
             table='iki__plate_assays_assayplate',
             bases=(iki.ENTITY,),
@@ -84,8 +84,10 @@ class Migration(iki.Migration):
                 ('fit_status', iki.TextField(null=True)),
                 ('qualifier', iki.TextField(null=True)),
                 ('point_count', iki.BigIntegerField(null=True)),
-                ('review_flow', iki.TextField(null=True)),
                 ('notes', iki.TextField(null=True)),
+                ('review', iki.CharField(db_comment="A review state (ADR 0301): one of its pinned procedure flow's states.", max_length=50)),
+                ('review_procedure', iki.CharField(db_index=True, max_length=160, null=True)),
+                ('review_flow', iki.CharField(db_index=True, max_length=50, null=True)),
                 ('sample', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
             ],
             table='iki__plate_assays_assayresult',
@@ -120,8 +122,10 @@ class Migration(iki.Migration):
                 ('fit_status', iki.TextField(null=True)),
                 ('qualifier', iki.TextField(null=True)),
                 ('point_count', iki.BigIntegerField(null=True)),
-                ('review_flow', iki.TextField(null=True)),
                 ('notes', iki.TextField(null=True)),
+                ('review', iki.TextField(null=True)),
+                ('review_procedure', iki.TextField(null=True)),
+                ('review_flow', iki.TextField(null=True)),
             ],
             table='iki__plate_assays_assayresult__history',
         ),
@@ -141,7 +145,7 @@ class Migration(iki.Migration):
                 ('plate_revision', iki.BigIntegerField(null=True)),
                 ('plate', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__plate_assays.assayplate')),
                 ('reader_file', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.FILE)),
-                ('request', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
+                ('request', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__requests.request')),
             ],
             table='iki__plate_assays_plateread',
             bases=(iki.ENTITY,),
@@ -170,56 +174,17 @@ class Migration(iki.Migration):
             model_name='PlateRead_History',
         ),
         iki.CreateModel(
-            name='QCAssayResult_History',
-            fields=[
-                ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
-                ('entity_id', iki.UUIDField()),
-                ('revision', iki.PositiveIntegerField()),
-                ('review', iki.TextField(null=True)),
-            ],
-            table='iki__plate_assays_qcassayresult__history',
-        ),
-        iki.AppendOnly(
-            model_name='QCAssayResult_History',
-        ),
-        iki.CreateModel(
-            name='RequestedQCAssayResult_History',
+            name='RequestedAssayResult_History',
             fields=[
                 ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
                 ('entity_id', iki.UUIDField()),
                 ('revision', iki.PositiveIntegerField()),
                 ('request', iki.UUIDField(db_column='request_id', null=True)),
             ],
-            table='iki__plate_assays_requestedqcassayresult__history',
+            table='iki__plate_assays_requestedassayresult__history',
         ),
         iki.AppendOnly(
-            model_name='RequestedQCAssayResult_History',
-        ),
-        iki.CreateModel(
-            name='RequestedResearchAssayResult_History',
-            fields=[
-                ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
-                ('entity_id', iki.UUIDField()),
-                ('revision', iki.PositiveIntegerField()),
-                ('request', iki.UUIDField(db_column='request_id', null=True)),
-            ],
-            table='iki__plate_assays_requestedresearchassayresult__history',
-        ),
-        iki.AppendOnly(
-            model_name='RequestedResearchAssayResult_History',
-        ),
-        iki.CreateModel(
-            name='ResearchAssayResult_History',
-            fields=[
-                ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
-                ('entity_id', iki.UUIDField()),
-                ('revision', iki.PositiveIntegerField()),
-                ('review', iki.TextField(null=True)),
-            ],
-            table='iki__plate_assays_researchassayresult__history',
-        ),
-        iki.AppendOnly(
-            model_name='ResearchAssayResult_History',
+            model_name='RequestedAssayResult_History',
         ),
         iki.CreateModel(
             name='WellMeasurement_History',
@@ -257,21 +222,11 @@ class Migration(iki.Migration):
             table='iki__plate_assays_assayresult__measurements',
         ),
         iki.CreateModel(
-            name='QCAssayResult',
+            name='RequestedAssayResult',
             fields=[
                 ('assayresult_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__plate_assays.assayresult')),
-                ('review', iki.StateField(db_comment='A state field (ADR 0125): one of recorded, submitted, reviewed, released.', db_default='recorded', locking=['submitted', 'reviewed', 'released'], states=['recorded', 'submitted', 'reviewed', 'released'])),
             ],
-            table='iki__plate_assays_qcassayresult',
-            bases=('iki__plate_assays.assayresult',),
-        ),
-        iki.CreateModel(
-            name='ResearchAssayResult',
-            fields=[
-                ('assayresult_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__plate_assays.assayresult')),
-                ('review', iki.StateField(db_comment='A state field (ADR 0125): one of recorded, signed.', db_default='recorded', locking=['signed'], states=['recorded', 'signed'])),
-            ],
-            table='iki__plate_assays_researchassayresult',
+            table='iki__plate_assays_requestedassayresult',
             bases=('iki__plate_assays.assayresult',),
         ),
         iki.CreateModel(
@@ -362,29 +317,10 @@ class Migration(iki.Migration):
             name='item',
             field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__plate_assays.wellmeasurement'),
         ),
-        iki.CreateModel(
-            name='RequestedQCAssayResult',
-            fields=[
-                ('qcassayresult_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__plate_assays.qcassayresult')),
-            ],
-            table='iki__plate_assays_requestedqcassayresult',
-            bases=('iki__plate_assays.qcassayresult',),
-        ),
-        iki.AddConstraint(
-            model_name='qcassayresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review__in', ['recorded', 'submitted', 'reviewed', 'released'])), name='iki__plate_assays_qcassayresult__review__known'),
-        ),
-        iki.CreateModel(
-            name='RequestedResearchAssayResult',
-            fields=[
-                ('researchassayresult_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__plate_assays.researchassayresult')),
-            ],
-            table='iki__plate_assays_requestedresearchassayresult',
-            bases=('iki__plate_assays.researchassayresult',),
-        ),
-        iki.AddConstraint(
-            model_name='researchassayresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review__in', ['recorded', 'signed'])), name='iki__plate_assays_researchassayresult__review__known'),
+        iki.AddField(
+            model_name='requestedassayresult',
+            name='request',
+            field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__requests.request'),
         ),
         iki.AddField(
             model_name='plateread_measurements',
@@ -446,6 +382,14 @@ class Migration(iki.Migration):
         iki.AddIndex(
             model_name='assayresult',
             index=iki.GinIndex(iki.SearchVector(iki.Left('notes', 100000), config='simple'), name='notes_fts_ef4d495d982d245195c9'),
+        ),
+        iki.AddIndex(
+            model_name='assayresult',
+            index=iki.GinIndex(fields=['review_procedure'], name='review_pro_trgm_f9a4a8c066d12a', opclasses=['gin_trgm_ops']),
+        ),
+        iki.AddIndex(
+            model_name='assayresult',
+            index=iki.GinIndex(fields=['review_flow'], name='review_flo_trgm_f2dcff22a4bb5b', opclasses=['gin_trgm_ops']),
         ),
         iki.AddConstraint(
             model_name='assayresult',
@@ -549,11 +493,23 @@ class Migration(iki.Migration):
         ),
         iki.AddConstraint(
             model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review_flow__in', ['research', 'regulated_qc'])), name='iki__plate_assays_assayresult__review_flow__values'),
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('notes'), 1), name='iki__plate_assays_assayresult__notes__not_empty'),
         ),
         iki.AddConstraint(
             model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('notes'), 1), name='iki__plate_assays_assayresult__notes__not_empty'),
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_procedure'), 1), name='iki__plate_assays_assayresult__review_procedure__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='assayresult',
+            constraint=iki.CheckConstraint(condition=iki.Q(('review_procedure__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_assayresult__review_procedure__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='assayresult',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_flow'), 1), name='iki__plate_assays_assayresult__review_flow__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='assayresult',
+            constraint=iki.CheckConstraint(condition=iki.Q(('review_flow__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_assayresult__review_flow__one_line'),
         ),
         iki.AddConstraint(
             model_name='wellmeasurement',
@@ -658,16 +614,6 @@ class Migration(iki.Migration):
         iki.AddConstraint(
             model_name='assayresult_measurements',
             constraint=iki.CheckConstraint(condition=iki.Q(('position__lt', 384)), name='iki__plate_assays_assayresult__measurements__positi__68fbba7bff'),
-        ),
-        iki.AddField(
-            model_name='requestedqcassayresult',
-            name='request',
-            field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__requests.qcrequest'),
-        ),
-        iki.AddField(
-            model_name='requestedresearchassayresult',
-            name='request',
-            field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__requests.researchrequest'),
         ),
         iki.AddConstraint(
             model_name='plateread_measurements',

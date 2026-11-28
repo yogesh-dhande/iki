@@ -46,7 +46,7 @@ class Migration(iki.Migration):
         iki.CreateModel(
             name='ProductionRequest',
             fields=[
-                ('researchrequest_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__requests.researchrequest')),
+                ('request_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__requests.request')),
                 ('requested_mass', iki.QuantityField(unit='mg')),
             ],
             table='acme__protein_production_productionrequest',
@@ -54,12 +54,12 @@ class Migration(iki.Migration):
                 iki.CheckConstraint(condition=iki.Q(('requested_mass__gt', float('-inf')), ('requested_mass__lt', float('inf'))), name='acme__protein_production_productionrequest__request__36408fc458'),
                 iki.CheckConstraint(condition=iki.Q(('requested_mass__gte', 0)), name='acme__protein_production_productionrequest__requested_mass__min'),
             ],
-            bases=('iki__requests.researchrequest',),
+            bases=('iki__requests.request',),
         ),
         iki.CreateModel(
             name='ProductionDeliverable',
             fields=[
-                ('researchdeliverable_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__requests.researchdeliverable')),
+                ('deliverable_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__requests.deliverable')),
                 ('lot_number', iki.CharField(max_length=100, null=True)),
                 ('delivered_mass', iki.QuantityField(null=True, unit='mg')),
                 ('protein', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__protein.protein_entry')),
@@ -71,6 +71,6 @@ class Migration(iki.Migration):
                 iki.CheckConstraint(condition=iki.Q(('delivered_mass__gt', float('-inf')), ('delivered_mass__lt', float('inf'))), name='acme__protein_production_productiondeliverable__del__5bd66cf455'),
                 iki.CheckConstraint(condition=iki.Q(('delivered_mass__gte', 0)), name='acme__protein_production_productiondeliverable__del__0e3445b3db'),
             ],
-            bases=('iki__requests.researchdeliverable',),
+            bases=('iki__requests.deliverable',),
         ),
     ]

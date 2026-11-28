@@ -45,6 +45,7 @@ from iki_spec.model import Field, Guard, State
 
 if TYPE_CHECKING:
     from iki_server.accounts.models import User
+    from iki_server.reviews.pins import Pin
 
 __all__ = ["Ask", "Refusal", "evaluate", "refusals", "refusals_of", "variables_of"]
 
@@ -64,12 +65,16 @@ def _plugin_of(type_name: str, field: str) -> str:
 
 
 @cache
-def variables_of(type_name: str, field: str) -> dict[str, Any]:
-    """What the guards of a state field read, as its plugin's validation checked them."""
+def variables_of(type_name: str, field: str, pin: Pin | None = None) -> dict[str, Any]:
+    """What the guards of a state field read, as its plugin's validation checked them; for
+    a reviewed record, with the states of the flow it's pinned to (ADR 0301)."""
     from iki_server.org import lab_roles
+    from iki_server.reviews import pins
 
     entity_type = registry.types()[type_name]
     fields = shape(type_name).fields()
+    if pin is not None and (found := pins.review_of(type_name)) is not None:
+        fields = {**fields, found[1].field: pins.flow_field(type_name, pin)}
     record = spec_rules.record_schema(entity_type.label, fields, checking.ref_fields)
     states = {n: f for n, f in fields.items() if f.type == "state"}
     roles = spec_rules.role_names(lab_roles.declared(), _plugin_of(type_name, field))
@@ -220,13 +225,19 @@ def refusals_of(
     records' open holds (:func:`holds.open_of`), read if not given."""
     from iki_server.entities import holds
     from iki_server.org import permissions
+    from iki_server.reviews import pins
 
     out: list[dict[str, Refusal]] = [{} for _ in asks]
     work: list[tuple[int, Ask, list[State], _Reading]] = []
-    for i, ask in enumerate(asks):
-        guarded = [s for s in ask.states if s.guards]
-        if guarded and ask.entity.owner_project is not None:
-            work.append((i, ask, guarded, _reading(ask.entity.type, guarded)))
+    guarding = [
+        (i, ask, guarded)
+        for i, ask in enumerate(asks)
+        if (guarded := [s for s in ask.states if s.guards]) and ask.entity.owner_project is not None
+    ]
+    # The procedure and flow each was pinned to (ADR 0301), one read for each type.
+    pinned = pins.pins_of({ask.entity for _, ask, _ in guarding})
+    for i, ask, guarded in guarding:
+        work.append((i, ask, guarded, _reading(ask.entity, guarded, pinned)))
     if not work:
         return out
     ids = {ask.entity.pk for _, ask, _, _ in work}
@@ -244,8 +255,9 @@ def refusals_of(
             [ask.values.get for ask, _ in of_type],
         )
     now = checking.now_values()
-    # Evaluated together, a call for each type and field: their guards read the same.
-    groups: dict[tuple[str, str], _Group] = defaultdict(_Group)
+    # Evaluated together, a call for each type, field and pinned flow (ADR 0301): their
+    # guards read the same.
+    groups: dict[tuple[str, str, Pin | None], _Group] = defaultdict(_Group)
     for i, ask, guarded, reading in work:
         entity, values = ask.entity, ask.values
         type_name = entity.type
@@ -296,7 +308,7 @@ def refusals_of(
             "signatures": list(ask.signatures),
         }
         current = values.get(ask.field) or ""
-        group = groups[type_name, ask.field]
+        group = groups[type_name, ask.field, pinned[entity.pk]]
         lost = checking.unread(form, values.get, reading.reads, refs)
         for state in guarded:
             key = (i, state.name)
@@ -306,9 +318,13 @@ def refusals_of(
                 "state": {"field": ask.field, "from": current, "to": state.name},
             }
             group.missing[key] = lost
-    for (type_name, name), group in groups.items():
+    for (type_name, name, pin), group in groups.items():
         found = evaluate(
-            type_name, variables_of(type_name, name), group.guards, group.contexts, group.missing
+            type_name,
+            variables_of(type_name, name, pin),
+            group.guards,
+            group.contexts,
+            group.missing,
         )
         for (i, to), refusal in found.items():
             out[i][to] = refusal
@@ -328,9 +344,15 @@ class _Reading:
     covered: bool
 
 
-def _reading(type_name: str, guarded: Sequence[State]) -> _Reading:
-    fields = shape(type_name).fields()
-    states = {n: f for n, f in fields.items() if f.type == "state" and not f.removed}
+def _reading(
+    entity: Entity,
+    guarded: Sequence[State],
+    pinned: Mapping[Any, Pin | None],
+) -> _Reading:
+    from iki_server.entities import states as record_states
+
+    # A reviewed record's states are its pinned flow's (ADR 0301).
+    states = record_states.state_fields_of(entity, pinned)
     sources = [
         source
         for s in guarded

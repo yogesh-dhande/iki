@@ -9,6 +9,7 @@ class Migration(iki.Migration):
     initial = True
 
     dependencies = [
+        ('iki__plate_assays', '0001_initial'),
         ('iki_anchors', '0001_iki_0_1'),
     ]
 
@@ -320,7 +321,7 @@ class Migration(iki.Migration):
                 ('investigation_revision', iki.BigIntegerField(null=True)),
                 ('evidence_revision', iki.BigIntegerField(null=True)),
                 ('case', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__qc_release.releasecase')),
-                ('evidence', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
+                ('evidence', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__plate_assays.assayresult')),
                 ('investigation', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
                 ('lab_report', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.FILE)),
                 ('lot', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),

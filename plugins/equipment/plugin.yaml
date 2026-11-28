@@ -2,7 +2,7 @@
 apiVersion: iki/v1
 kind: Plugin
 name: iki/equipment
-version: 0.7.5
+version: 0.7.6
 title: Equipment service
 description: Schedule calibration and maintenance, pin calibration evidence at use, and trace results after failed checks.
 license: Apache-2.0
@@ -20,6 +20,12 @@ roles:
   reviewer:
     label: Equipment reviewer
     description: Independently reviews calibration, maintenance and measurement impacts in regulated QC.
+    distinct: >-
+      Calibration and maintenance evidence is reviewed by the people who look after the
+      instruments, often a metrology or facilities team, not the lab's result reviewers.
   qa:
     label: Equipment QA
     description: Releases reviewed equipment evidence and signs or releases the disposition of affected results.
+    distinct: >-
+      Equipment evidence is released by the QA who own the instrument programme, who aren't
+      always the QA releasing the lab's results.

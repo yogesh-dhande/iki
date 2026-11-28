@@ -36,8 +36,8 @@ class Starter:
     roles: dict[str, ProjectRole]
     required_roles: dict[str, tuple[str, ...]]
     independent_roles: dict[str, tuple[str, ...]]
-    #: What the project's choice governs, as in "New dose-response fits use Research".
-    governs: str = "dose-response fits"
+    #: What the project's choice governs, as in "New release cases use Research".
+    governs: str = "results"
     #: The type whose records pin the flow when an action opens them (ADR 0240). Records
     #: made under one, such as a release case's certificate, follow its pinned flow, not
     #: the project's current choice. Without one, new results must be the chosen flow's
@@ -57,8 +57,6 @@ class Starter:
         return (self.result_base, *self.flows.values())
 
 
-PLATE = "iki/plate_assays."
-ANALYST, REVIEWER, QA = PLATE + "analyst", PLATE + "reviewer", PLATE + "qa"
 FLOW_LABELS = {
     "author_signed": "Author sign-off",
     "research": "Research",
@@ -76,27 +74,6 @@ FLOW_SUMMARIES = {
     "record_only": "A result is kept as evidence, as it was recorded, and no one signs it. "
     "For work whose review happens elsewhere, or not at all.",
 }
-
-DOSE_RESPONSE = Starter(
-    id="dose-response",
-    version="2.0.0",
-    label="Dose-response plate assay",
-    description="Choose the review flow for new dose-response fits and assign the assay roles.",
-    plugin="iki/plate_assays",
-    setting="review_flow",
-    result_base=PLATE + "AssayResult",
-    flows={"research": PLATE + "ResearchAssayResult", "regulated_qc": PLATE + "QCAssayResult"},
-    roles={
-        ANALYST: ProjectRole.EDITOR,
-        REVIEWER: ProjectRole.VIEWER,
-        QA: ProjectRole.VIEWER,
-    },
-    required_roles={
-        "research": (ANALYST, REVIEWER),
-        "regulated_qc": (ANALYST, REVIEWER, QA),
-    },
-    independent_roles={"regulated_qc": (ANALYST, REVIEWER, QA)},
-)
 
 # Release testing, stability and prep verification pin their flow on the record an action
 # opens: a case, a scheduled study, a verification (ADR 0240). A later choice governs only
@@ -198,85 +175,6 @@ PREP_VERIFICATION = Starter(
     governs="plasmid verifications",
     pinned_by=LOTS + "PlasmidVerification",
 )
-# Omics results pin their flow when the import records them (ADR 0266).
-# Record only keeps the report as evidence: its results stay recorded, and no one signs.
-RESULT_STATES = {
-    "research": ("recorded", "signed_off"),
-    "regulated_qc": ("recorded", "submitted", "reviewed", "released"),
-    "record_only": ("recorded",),
-}
-
-
-def _result_review(
-    plugin: str, result: str, *, id: str, label: str, description: str, governs: str
-) -> Starter:
-    analyst, reviewer, qa = (f"{plugin}.{r}" for r in ("analyst", "reviewer", "qa"))
-    return Starter(
-        version="1.0.0",
-        plugin=plugin,
-        setting="review_flow",
-        result_base=f"{plugin}.{result}",
-        flows=dict.fromkeys(RESULT_STATES, f"{plugin}.{result}"),
-        flow_states=RESULT_STATES,
-        roles={analyst: ProjectRole.EDITOR, reviewer: ProjectRole.VIEWER, qa: ProjectRole.VIEWER},
-        required_roles={
-            "research": (reviewer,),
-            "regulated_qc": (analyst, reviewer, qa),
-            "record_only": (),
-        },
-        independent_roles={"regulated_qc": (analyst, reviewer, qa)},
-        pinned_by=f"{plugin}.{result}",
-        id=id,
-        label=label,
-        description=description,
-        governs=governs,
-    )
-
-
-PROTEOMICS_REVIEW = _result_review(
-    "iki/proteomics",
-    "ProteomicsResult",
-    id="proteomics-search-review",
-    label="Proteomics search results",
-    description=(
-        "Choose how newly imported search results are reviewed, or recorded without sign-off, "
-        "and assign who submits, reviews and releases them."
-    ),
-    governs="proteomics search results",
-)
-BIOLOGICS_MS_REVIEW = _result_review(
-    "iki/biologics_ms",
-    "MSResult",
-    id="biologics-ms-review",
-    label="Biologics mass spectrometry",
-    description=(
-        "Choose how new intact mass and peptide map results are reviewed, or recorded without "
-        "sign-off, and assign who submits, reviews and releases them."
-    ),
-    governs="mass spectrometry results",
-)
-SEQUENCING_QUALITY_REVIEW = _result_review(
-    "iki/sequencing",
-    "FASTQSummary",
-    id="sequencing-quality-review",
-    label="FASTQ quality summaries",
-    description=(
-        "Choose how new FASTQ quality summaries are reviewed, or recorded without sign-off, and "
-        "assign who submits, reviews and releases them."
-    ),
-    governs="FASTQ quality summaries",
-)
-SEQUENCING_ANALYSIS_REVIEW = _result_review(
-    "iki/sequencing_analysis",
-    "SequencingAnalysisResult",
-    id="sequencing-analysis-review",
-    label="Sequencing analysis results",
-    description=(
-        "Choose how newly imported variant, count and repertoire results are reviewed, or "
-        "recorded without sign-off, and assign who submits, reviews and releases them."
-    ),
-    governs="sequencing analysis results",
-)
 EXPERIMENT = "iki/experiments."
 AUTHOR, WITNESS, EXPERIMENT_QA = (EXPERIMENT + r for r in ("author", "reviewer", "qa"))
 # Experiments are created by hand, so every flow's records are one type with a route per
@@ -327,15 +225,10 @@ EXPERIMENT_REVIEW = Starter(
     pinned_by=EXPERIMENT + "Experiment",
 )
 CATALOG = (
-    DOSE_RESPONSE,
     LOT_RELEASE_TESTING,
     STABILITY_STUDY,
     PREP_VERIFICATION,
     EXPERIMENT_REVIEW,
-    PROTEOMICS_REVIEW,
-    BIOLOGICS_MS_REVIEW,
-    SEQUENCING_QUALITY_REVIEW,
-    SEQUENCING_ANALYSIS_REVIEW,
 )
 
 
@@ -350,7 +243,7 @@ def installed_starters() -> dict[str, Starter]:
         s.id: s
         for s in CATALOG
         if s.plugin in plugins
-        and plugins[s.plugin].starters.get(s.id) == s.version
+        and plugins[s.plugin].recipes.get(s.id) == s.version
         and s.setting in plugins[s.plugin].settings
         and s.roles.keys() <= roles.keys()
         and all(t in types and types[t].plugin not in detached for t in s.types)
@@ -367,6 +260,16 @@ def effective_flow(project: Project, starter_id: str) -> str | None:
 
 
 def list_starters(project: Project | None = None) -> list[dict[str, Any]]:
+    from iki_server.setup import declared_starters
+
+    declared = [
+        declared_starters.describe(starter, procedure, project)
+        for starter, procedure in declared_starters.declared().values()
+    ]
+    return [*_recipes(project), *declared]
+
+
+def _recipes(project: Project | None) -> list[dict[str, Any]]:
     current = (
         {a.starter: a for a in StarterApplication.objects.filter(project=project)}
         if project
@@ -389,6 +292,8 @@ def list_starters(project: Project | None = None) -> list[dict[str, Any]]:
                     "required_roles": list(s.required_roles[f]),
                     "independent_roles": list(s.independent_roles.get(f, ())),
                     "summary": s.summary(f),
+                    "steps": [],
+                    "apart": [],
                 }
                 for f, t in s.flows.items()
             ],
@@ -398,6 +303,11 @@ def list_starters(project: Project | None = None) -> list[dict[str, Any]]:
                 for r, minimum in s.roles.items()
             ],
             "applied": {"version": a.version, "flow": a.flow} if (a := current.get(s.id)) else None,
+            "procedure": None,
+            "suggested": None,
+            "slots": [],
+            "chosen": None,
+            "default": None,
         }
         for s in installed_starters().values()
     ]

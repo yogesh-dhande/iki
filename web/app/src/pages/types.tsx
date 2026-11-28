@@ -6,7 +6,7 @@
 import { Fragment } from "react";
 
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { Link, useParams } from "@tanstack/react-router";
+import { Link, useParams, useSearch } from "@tanstack/react-router";
 
 import {
   inSentence,
@@ -16,8 +16,8 @@ import {
   type EntityType,
   type FieldDef,
 } from "../entities";
-import { problemOf } from "../api";
-import { typeFlowQuery } from "../flow";
+import { problemOf, projectQuery } from "../api";
+import { reviewFlowName, typeFlowQuery, type TypeFlow } from "../flow";
 import { FlowDiagram, useRoleLabels } from "../flow-diagram";
 import { usePageTitle } from "../layout";
 import { TypeDot } from "../type-color";
@@ -264,7 +264,7 @@ export function TypeDetail() {
         ) : null}
       </section>
       {type.lab_list ? <ListOptions type={type} types={types} /> : null}
-      <TypeFlows name={type.name} />
+      <TypeFlows name={type.name} plural={type.label_plural} />
       <section aria-labelledby="fields-title">
         <h2 className="section-title" id="fields-title">
           Fields
@@ -334,11 +334,17 @@ export function TypeDetail() {
 }
 
 /** How its records move between the states of each state field (ADR 0199): a diagram,
- * and the same in words, with what its guards say. */
-function TypeFlows({ name }: { name: string }) {
+ * and the same in words, with what its guards say. A reviewed type's review field is drawn
+ * once for each flow its records can follow (ADR 0306): `?project=` says whose choice. */
+function TypeFlows({ name, plural }: { name: string; plural: string }) {
+  const { project: slug } = useSearch({ from: "/types/$" });
+  const project = useQuery({ ...projectQuery(slug ?? ""), enabled: Boolean(slug) });
   // Fetched beside the type, not before it: the rest of its page doesn't wait for it, and
   // isn't lost if it can't be read.
-  const { data: flow, error } = useQuery(typeFlowQuery(name));
+  const { data: flow, error } = useQuery({
+    ...typeFlowQuery(name, { project: project.data?.id }),
+    enabled: !slug || Boolean(project.data),
+  });
   const roles = useRoleLabels();
   if (error) {
     return (
@@ -350,7 +356,7 @@ function TypeFlows({ name }: { name: string }) {
       </section>
     );
   }
-  if (!flow?.fields.length) return null;
+  if (!flow || (!flow.fields.length && !flow.review)) return null;
   return (
     <section aria-labelledby="flow-title">
       <h2 className="section-title" id="flow-title">
@@ -360,6 +366,14 @@ function TypeFlows({ name }: { name: string }) {
         Each state field’s states, who moves a record into each and what they sign, and where an
         edit returns it. Choose a state to follow its arrows.
       </p>
+      {flow.review ? (
+        <TypeReview
+          review={flow.review}
+          project={project.data?.name}
+          plural={plural}
+          roles={roles}
+        />
+      ) : null}
       {flow.fields.map((field) => (
         <div className="card flow-card" key={field.name}>
           <h3 className="flow-card-title">{field.label}</h3>
@@ -367,6 +381,69 @@ function TypeFlows({ name }: { name: string }) {
         </div>
       ))}
     </section>
+  );
+}
+
+/** A reviewed type's review: the procedure and flow it follows here, and each other flow
+ * that could be chosen, drawn the same way. */
+function TypeReview({
+  review,
+  project,
+  plural,
+  roles,
+}: {
+  review: NonNullable<TypeFlow["review"]>;
+  project: string | undefined;
+  plural: string;
+  roles: Record<string, string>;
+}) {
+  const used = review.flows.find((f) => f.chosen) ?? review.flows.find((f) => f.default);
+  const flows = [...review.flows].sort((a, b) => Number(b === used) - Number(a === used));
+  const whose = used?.chosen ? ", the project’s choice" : ", the deployment’s default";
+  let says: string;
+  if (review.on_send) {
+    // A request is pinned as it's sent, by the choice of the service it's sent to (ADR 0305).
+    const sent = `${inSentence(plural)} sent to ${project ?? "a project that hasn’t chosen its own"}`;
+    says = used
+      ? `What’s delivered for ${sent} is reviewed under ${reviewFlowName(used)}${whose}. Each keeps the procedure in force when it was sent.`
+      : `No review procedure is chosen for ${sent}, so it can’t take them until its Admin chooses one in Project settings → Starters.`;
+  } else {
+    const where = project ? `in ${project}` : "where a project hasn’t chosen its own";
+    says = used
+      ? `Reviewed ${where} under ${reviewFlowName(used)}${whose}. Each record keeps the procedure it was made under.`
+      : `No review procedure is chosen ${where}, so records can’t be made until a project’s Admin chooses one in Project settings → Starters.`;
+  }
+  return (
+    <>
+      <p>
+        {says}
+        {review.follows
+          ? ` A record follows the procedure of the one its ${review.follows} names.`
+          : ""}
+      </p>
+      {flows.map((f) => (
+        <div className="card flow-card" key={`${f.procedure}:${f.flow}`}>
+          <h3 className="flow-card-title">
+            {reviewFlowName(f)}{" "}
+            <span className="tags">
+              {f.chosen ? <Badge>This project’s choice</Badge> : null}
+              {f.default ? <Badge muted={Boolean(used?.chosen)}>Deployment default</Badge> : null}
+              {f.suggested ? <Badge muted>Suggested</Badge> : null}
+            </span>
+          </h3>
+          <p>{f.summary}</p>
+          {f.field ? (
+            <FlowDiagram flow={f.field} roles={roles} />
+          ) : (
+            <p className="muted">
+              {review.on_send
+                ? "What’s delivered for it is reviewed this way: its own records don’t move through review states."
+                : "It opens work for others: its own records don’t move through review states."}
+            </p>
+          )}
+        </div>
+      ))}
+    </>
   );
 }
 

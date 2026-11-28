@@ -377,7 +377,14 @@ def _with_fields(
             lists.append(_list_model(model, owner, f, plugin, types))
             continue
         model.fields.append(
-            (f.name, _state_column(f, fields) if f.type == "state" else _column(f, plugin, types))
+            (
+                f.name,
+                _review_column(f)
+                if f.procedure
+                else _state_column(f, fields)
+                if f.type == "state"
+                else _column(f, plugin, types),
+            )
         )
         model.constraints.extend(_checks(model.table, f))
         model.indexes.extend(_indexes(model.table, f))
@@ -501,6 +508,20 @@ def _column(
         base = _column(f.items, plugin, types, item=True)
         return _call("ArrayField", _raw(base), **options)
     raise AssertionError(kind)  # pragma: no cover
+
+
+def _review_column(f: Field) -> str:
+    """A reviewed type's review field (ADR 0301): its states are its records' pinned
+    procedure's, so the column names none. ``sync_plugins`` gives the table a foreign key
+    from the pin and this column to the installed procedures' flow states instead."""
+    options: dict[str, Any] = {"max_length": 50}
+    if f.indexed:
+        options["db_index"] = True
+    return _call(
+        "models.CharField",
+        **options,
+        db_comment="A review state (ADR 0301): one of its pinned procedure flow's states.",
+    )
 
 
 def _state_column(f: Field, fields: Mapping[str, Field]) -> str:
@@ -627,7 +648,7 @@ def _checks(table: str, f: Field) -> list[str]:
         rules += _text_rules(column, f, item=False)
     elif kind == "enum":
         rules.append(("values", f"Q({column}__in={list(f.values)!r})"))
-    elif kind == "state":
+    elif kind == "state" and not f.procedure:
         rules.append(("known", f"Q({column}__in={list(f.live_states)!r})"))
     elif kind == "int":
         rules += _bounds(column, f)
