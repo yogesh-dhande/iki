@@ -116,9 +116,11 @@ def register(run: iki.Run) -> iki.Output:
     out = run.output()
     line = out.create("ParentalLine", values, key="line", origin=origin)
     if supplier is not None:
+        # The supplier is a registry entry by its name: the registry's own if it has it.
+        source = out.create("iki/inventory.Supplier", {"name": supplier}, key="supplier")
         out.create(
             "CellLineSource",
-            {"supplier": supplier, "catalogue_id": catalogue_id, "line": line},
+            {"supplier": source, "catalogue_id": catalogue_id, "line": line},
             origin=origin,
         )
     return out
