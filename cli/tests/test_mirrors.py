@@ -41,10 +41,10 @@ def git(repo: Path, *args: str) -> str:
 
 def mirror(tmp_path: Path, name: str, *, change: str | None = None) -> tuple[str, str]:
     """A mirror holding Iki's plugins/dna (with ``change`` appended to its README, if
-    given), and its commit."""
+    given) and plugins/oligo, which it depends on, and its commit."""
     repo = tmp_path / name
     git(tmp_path, "init", "--quiet", "--initial-branch=main", str(repo))
-    for relative in git(ROOT, "ls-files", "plugins/dna").splitlines():
+    for relative in git(ROOT, "ls-files", "plugins/dna", "plugins/oligo").splitlines():
         target = repo / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / relative, target)
@@ -64,6 +64,9 @@ def deployment(tmp_path: Path, sha: str) -> Path:
         "apiVersion: iki/v1\nkind: PluginLock\nplugins:\n"
         f"  - name: iki/dna\n    git: {CANONICAL}\n    path: plugins/dna\n    sha: {sha}\n"
         "    state: active\n    settings: settings/dna.yaml\n"
+        # A primer is an oligonucleotide (ADR 0323), so the dna plugin needs it.
+        f"  - name: iki/oligo\n    git: {CANONICAL}\n    path: plugins/oligo\n    sha: {sha}\n"
+        "    state: active\n"
     )
     return directory
 
@@ -107,7 +110,9 @@ def test_ikis_plugin_comes_from_the_mirror_and_says_so(
     printed = capsys.readouterr().out
     assert f"Fetched iki/dna at {sha[:12]} from {url} (a mirror of {CANONICAL})" in printed
     registry = tmp_path / "plugins" / "iki_installed_plugins"
-    (entry,) = json.loads((registry / "lock.json").read_text())["plugins"]
+    by_name = {p["name"]: p for p in json.loads((registry / "lock.json").read_text())["plugins"]}
+    assert sorted(by_name) == ["iki/dna", "iki/oligo"]
+    entry = by_name["iki/dna"]
     # The lockfile still names Iki's repository; the build records the mirror.
     assert entry["git"] == CANONICAL
     assert entry["sha"] == sha
