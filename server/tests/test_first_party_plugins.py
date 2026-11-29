@@ -83,7 +83,22 @@ def test_lab_stock_lot_inherits_its_material_declaration() -> None:
 
 def test_they_migrate_forwards_and_back_and_store_entities(tmp_path: Path, database: str) -> None:
     out = tmp_path / "build"
-    plugins = build_order(PLUGINS / "lots", PLUGINS / "complex", TEMPLATE, STORAGE_LABELS)
+    plugins = build_order(
+        *(
+            PLUGINS / name
+            for name in (
+                "lots",
+                "antibody",
+                "complex",
+                "oligo",
+                "plasmid",
+                "reagents",
+                "small_molecule",
+            )
+        ),
+        TEMPLATE,
+        STORAGE_LABELS,
+    )
     built = iki("plugin", "build", *plugins, "--output", out, cwd=ROOT)
     assert built.returncode == 0, built.stdout + built.stderr
     migrate(out, database)

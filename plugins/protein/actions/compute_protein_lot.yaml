@@ -36,8 +36,8 @@ keeps:
       - protein.part_bonds_complete
       - protein.molecular_formula
       - concentration_method.calculation
-runs_on: { tier: backend, environment: lot-tools }
-command: [python, ./scripts/lots.py, protein]
+runs_on: { tier: backend, environment: protein-tools }
+command: [python, ./scripts/protein_lots.py]
 deterministic: true
 batchable: 100
 timeout: 5m

@@ -36,7 +36,7 @@ router = Router(tags=["calculations"])
 
 class CalculationOut(Schema):
     name: str = Field(
-        description="Its action's qualified name, such as `iki/lots.compute_protein_lot`."
+        description="Its action's qualified name, such as `iki/protein.compute_protein_lot`."
     )
     plugin: str
     label: str

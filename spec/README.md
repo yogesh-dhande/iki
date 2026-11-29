@@ -308,7 +308,7 @@ type's table, for the subtype's records only; records already there that don't
 fit stop the deploy, named.
 
 ```yaml
-extends: iki/lots.ProteinLot
+extends: iki/protein.ProteinLot
 refines:
   material: { required: true } # every GMP lot names what it was made from
   purity: { min: 95 }
@@ -3860,8 +3860,8 @@ The worker keeps the lease and its control credentials outside the command’s i
 Each entity, an input's or one it includes, says what it is (ADR 0284).
 `types` is its type, then each type that extends, nearest first, ending with
 `iki/core.Entity`: an input takes its type's subtypes too, so a lab's
-`acme/gmp.GmpProteinLot` arrives where an action takes `iki/lots.ProteinLot`.
-Compare with `types`, never with `type`: `"iki/lots.ProteinLot" in
+`acme/gmp.GmpProteinLot` arrives where an action takes `iki/protein.ProteinLot`.
+Compare with `types`, never with `type`: `"iki/protein.ProteinLot" in
 lot["types"]`. `roles` names the field playing each role its type has, its
 own or a parent's: `material`, what its amount is of (`id` for the record
 itself); `residues`, its sequence's field and `alphabet` (`dna`, `rna`,

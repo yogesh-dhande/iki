@@ -6,7 +6,7 @@ kind: EntityType
 name: PlasmidPrep
 label: Plasmid prep
 label_plural: Plasmid preps
-extends: Lot
+extends: iki/lots.Lot
 schema_version: 4
 description: >-
   A prep of a plasmid from its host: its scale and method, its concentration from its
@@ -47,11 +47,6 @@ fields:
     type: string
     max_length: 200
     description: The kit it was made with, such as its supplier's name for it and its lot.
-  host_strain:
-    type: ref
-    to: iki/strains.BaseStrain
-    label: Host strain
-    description: The registered strain it was grown in, such as E. coli DH5α.
   culture_volume:
     type: quantity
     unit: mL

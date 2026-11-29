@@ -41,7 +41,7 @@ after a semicolon inside the object.
 
 ## Record a characterized lot
 
-Create an `iki/lots.PolymerLot` and select the registered polymer in **Lot of**.
+Create an `iki/polymer.PolymerLot` and select the registered polymer in **Lot of**.
 Enter the number-average molar mass (Mn), the mass-average molar mass (Mw), and
 the method used for each. For conventional size-exclusion chromatography, record
 the calibration standard and eluent as well. The lot works out its

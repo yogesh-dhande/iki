@@ -70,7 +70,10 @@ CRITERIA = [
 
 def test_a_lot_is_released_on_its_final_certificate(tmp_path: Path, database: str) -> None:
     build = tmp_path / "build"
-    built = iki("plugin", "build", *build_order(PLUGIN), "--output", build, cwd=ROOT)
+    # The lot's material is a protein, and a compound's lot is released too: since lots
+    # stopped depending on its materials (ADR 0317), their plugins are asked for.
+    plugins = build_order(PLUGIN, PLUGINS / "protein", PLUGINS / "small_molecule")
+    built = iki("plugin", "build", *plugins, "--output", build, cwd=ROOT)
     assert built.returncode == 0, built.stdout + built.stderr
     migrate(build, database)
     sync(build, database)

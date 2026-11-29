@@ -40,8 +40,8 @@ keeps:
       - conjugate.carrier_light_copies
       - conjugate.carrier_heavy_copies
       - concentration_method.calculation
-runs_on: { tier: backend, environment: lot-tools }
-command: [python, ./scripts/lots.py, conjugate]
+runs_on: { tier: backend, environment: conjugate-tools }
+command: [python, ./scripts/conjugate_lots.py]
 deterministic: true
 batchable: 100
 timeout: 5m

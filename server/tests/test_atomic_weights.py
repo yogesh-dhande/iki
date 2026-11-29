@@ -19,7 +19,7 @@ COPIES = sorted(
 )
 #: The plugins that weigh a molecule's average mass, which must each have the table. A
 #: conjugate is weighed by the complex plugin, as any complex is (ADR 0326).
-WEIGHERS = {"biologics_ms", "complex", "lots", "oligo", "protein", "small_molecule"}
+WEIGHERS = {"biologics_ms", "complex", "oligo", "protein", "small_molecule"}
 
 
 def table() -> ModuleType:

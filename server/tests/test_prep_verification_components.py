@@ -19,7 +19,7 @@ from test_browser import (  # noqa: F401 - fixtures
 pytestmark = pytest.mark.built_web_app
 ELEMENT = "prep-verifications"
 MODULE = "prep-verifications.js"
-ACTION = "iki/lots.record_plasmid_verification"
+ACTION = "iki/plasmid.record_plasmid_verification"
 TAB = {"slot": "entity.tab", "label": "Verification"}
 # Entirely synthetic verification and signatures for testing presentation.
 PERSON, PLASMID, ALIGNMENT, REPORT = (f"00000000-0000-0000-0000-00000000000{i}" for i in range(4))
@@ -45,7 +45,7 @@ ITEM: dict[str, Any] = {
 
 @pytest.fixture(scope="module")
 def frame_server() -> Iterator[str]:
-    with serving(PLUGINS / "lots" / "components", {MODULE: ELEMENT}) as origin:
+    with serving(PLUGINS / "plasmid" / "components", {MODULE: ELEMENT}) as origin:
         yield origin
 
 

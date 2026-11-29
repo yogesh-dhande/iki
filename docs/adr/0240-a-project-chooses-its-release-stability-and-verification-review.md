@@ -1,6 +1,7 @@
 # 0240. A project chooses its release, stability and verification review
 
 - Status: Accepted
+- Amended by [0317](0317-each-kind-of-lot-is-its-materials-plugins.md): the plasmid prep verification starter is `iki/plasmid`'s
 - Superseded in part by [0301](0301-a-review-procedure-is-declared-once-and-a-type-says-what-it-needs.md) (procedures declare their routes), [0302](0302-a-project-chooses-each-types-review-procedure-and-the-server-pins-it.md) (the server pins), [0304](0304-lab-roles-are-shared-and-a-procedures-slots-are-bound-at-setup.md) (shared QA) and [0305](0305-a-type-is-a-kind-of-work-not-a-review-procedure.md) (one certificate type)
 - Date: 2026-11-26
 - Note: Lot release testing and Stability study are now the plugins' own starters

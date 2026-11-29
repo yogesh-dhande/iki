@@ -6,7 +6,7 @@ description: Compare a deconvoluted peak list or peptide map with the registered
 inputs:
   antibody: { type: iki/antibody.Antibody, include: [components.part] }
   adc: { type: iki/conjugate.Conjugate, optional: true }
-  lot: { type: iki/lots.BiologicLot, optional: true }
+  lot: { type: iki/protein.BiologicLot, optional: true }
 params:
   analysis:
     type: enum

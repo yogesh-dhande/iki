@@ -443,7 +443,7 @@ class Entities(_Part):
         DataFrame's ``held`` and ``breaks`` columns name the rules::
 
             iki.entities.search(
-                "iki/lots.OligoLot",
+                "iki/oligo.OligoLot",
                 where={"field": "held", "op": "eq", "value": "mass_within_tolerance"},
             ).to_pandas()[["held", "measured_mass"]]
         """

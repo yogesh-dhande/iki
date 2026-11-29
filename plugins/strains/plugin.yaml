@@ -1,11 +1,12 @@
 apiVersion: iki/v1
 kind: Plugin
 name: iki/strains
-version: 0.3.5
+version: 0.4.0
 title: Bacterial and yeast strains
 description: >-
   Register base strains by their source's accession and transformed strains by the
-  base and its set of plasmids. The Lots plugin records isolates and their stock vials.
+  base and its set of plasmids; their isolates and glycerol stock vials; and the strain
+  each plasmid prep was grown in.
 license: Apache-2.0
 iki: ">=0.1"
 homepage: https://ikisci.org/plugins/strains
@@ -13,3 +14,7 @@ dependencies:
   iki/plasmid:
     types:
       Plasmid: ">=1"
+      PlasmidPrep: ">=4"
+  # Its isolates extend Lot, and its glycerol stocks Tube (ADR 0317).
+  iki/lots: { types: { Lot: ">=5" } }
+  iki/inventory: { types: { Tube: ">=1" } }

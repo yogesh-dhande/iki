@@ -193,6 +193,7 @@ def test_explicit_tutorial_delivers_both_signed_fits_in_each_flow(
         "exercise",
         PLUGINS / "samples",
         PLUGINS / "protein",
+        PLUGINS / "small_molecule",
         file_settings={
             "IKI_FILES_BUCKET": settings.IKI_FILES_BUCKET,
             "IKI_FILES_PREFIX": settings.IKI_FILES_PREFIX,

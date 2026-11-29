@@ -4,7 +4,7 @@ kind: EntityType
 name: OligoLot
 label: Oligonucleotide lot
 label_plural: Oligonucleotide lots
-extends: Lot
+extends: iki/lots.Lot
 schema_version: 5
 description: >-
   A synthesis lot of an oligonucleotide: its scale and purification, its yield in OD
@@ -85,7 +85,7 @@ fields:
     description: Its full-length product's share of the peak area, such as by IP-RP HPLC or CE.
   purity_method:
     type: ref
-    to: PurityMethod
+    to: iki/lots.PurityMethod
     label: Purity by
     description: >-
       How its purity was measured, from the lab's list, such as ion-pair reversed-phase
@@ -163,7 +163,7 @@ rules:
       mass, {{ record.mass_basis == "average" ? record.oligonucleotide.molecular_weight :
       record.oligonucleotide.monoisotopic_mass }} Da.
     fields: [measured_mass]
-    hold: { reviewed_by: [qa] }
+    hold: { reviewed_by: [iki/lots.qa] }
   mass_tolerance_is_stated:
     label: A measured mass has its specification's tolerance
     description: >-
@@ -192,7 +192,7 @@ rules:
       Its measured mass can't be checked: its oligonucleotide's {{ record.mass_basis }}
       mass isn't computed, as for a monomer whose structure isn't known.
     fields: [measured_mass]
-    hold: { reviewed_by: [qa] }
+    hold: { reviewed_by: [iki/lots.qa] }
   extinction_260_is_positive:
     label: Its ε260 is more than 0
     check: record.extinction_260 > 0

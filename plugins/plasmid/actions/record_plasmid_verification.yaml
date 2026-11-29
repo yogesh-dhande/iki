@@ -45,7 +45,7 @@ params:
     description: Scope of the comparison and observations that explain the outcome.
 effects:
   creates: [{ type: PlasmidVerification, cardinality: one, derived_from: [prep, alignment] }]
-runs_on: { tier: backend, environment: lot-tools }
+runs_on: { tier: backend, environment: plasmid-tools }
 command: [python, ./scripts/verification.py]
 deterministic: true
 timeout: 1m

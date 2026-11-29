@@ -22,8 +22,8 @@ keeps:
       - oligonucleotide.monoisotopic_mass
       - oligonucleotide.molecular_weight
       - oligonucleotide.extinction_260
-runs_on: { tier: backend, environment: lot-tools }
-command: [python, ./scripts/lots.py, oligo]
+runs_on: { tier: backend, environment: oligo-tools }
+command: [python, ./scripts/oligo_lots.py]
 deterministic: true
 batchable: 100
 timeout: 5m

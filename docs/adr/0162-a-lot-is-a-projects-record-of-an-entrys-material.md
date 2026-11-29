@@ -1,6 +1,7 @@
 # 0162. A lot is a project's record of an entry's material
 
 - Status: Accepted
+- Amended by [0317](0317-each-kind-of-lot-is-its-materials-plugins.md): each kind of lot is its material plugin's, which depends on `iki/lots`
 - Amended 2026-11-27: a lot's supplier refers to the registry's suppliers ([0211](0211-lots-inventory-samples-and-requests.md#amendment-of-2026-11-27-one-vocabulary-for-the-same-thing))
 - Date: 2026-11-19
 - Refines: [0115](0115-registries-keep-identities-projects-keep-records.md),

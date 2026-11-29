@@ -1421,7 +1421,7 @@ def strain_stocks(
     isolate = created(
         alice,
         project,
-        "iki/lots.StrainIsolate",
+        "iki/strains.StrainIsolate",
         {
             "strain": entry_of(strain),
             "isolate_label": "Synthetic clone A",
@@ -1432,7 +1432,7 @@ def strain_stocks(
     stock = created(
         alice,
         project,
-        "iki/lots.GlycerolStock",
+        "iki/strains.GlycerolStock",
         {"isolate": isolate["id"], "contents": isolate["id"], "barcode": barcode},
         {"value": 100, "unit": "uL"},
     )
@@ -1549,7 +1549,7 @@ def reads_aligned(alice: requests.Session, project: dict[str, Any]) -> None:
     prep = created(
         alice,
         project,
-        "iki/lots.PlasmidPrep",
+        "iki/plasmid.PlasmidPrep",
         {"plasmid": design["id"], "notes": "Synthetic prep for the read-verification control."},
     )
     # Bases 201-700, read forward, with another base at 451, between poor ends.
@@ -1610,11 +1610,11 @@ def verify_prep(
     run = launch(
         alice,
         project,
-        "iki/lots.record_plasmid_verification",
+        "iki/plasmid.record_plasmid_verification",
         {"prep": prep["id"], "alignment": alignment["id"]},
         {"outcome": "discrepancy", "notes": "Synthetic control: partial coverage, one mismatch."},
     )
-    (effect,) = [e for e in run["effects"] if e["type"] == "iki/lots.PlasmidVerification"]
+    (effect,) = [e for e in run["effects"] if e["type"] == "iki/plasmid.PlasmidVerification"]
     assessment = record(alice, effect["entity"])
     values = assessment["values"]
     expected = {
@@ -1644,7 +1644,7 @@ def verify_prep(
         or evidence.json()["values"]["aligned"] != alignment["values"]["aligned"]
     ):
         fail(f"{assessment['hrid']} could not reopen the recorded plasmid and alignment revisions")
-    give_lab_roles(alice, project, "iki/lots.verification_reviewer")
+    give_lab_roles(alice, project, "iki/plasmid.verification_reviewer")
     reviewer = api_call(alice, "GET", "/me").json()["id"]
     path = f"/entities/{assessment['id']}"
     assigned = api_call(
@@ -1660,7 +1660,7 @@ def verify_prep(
     if signed["status"] != "signed" or not signed["set"]:
         fail(f"signing the research assessment {assessment['hrid']} gave {signed}")
     tab = api_call(
-        alice, "POST", "/components/iki/lots.prep_verifications/entities", {"entity": prep["id"]}
+        alice, "POST", "/components/iki/plasmid.prep_verifications/entities", {"entity": prep["id"]}
     )
     if tab.status_code != 200 or [r["hrid"] for r in tab.json()["items"]] != [assessment["hrid"]]:
         fail(f"{prep['hrid']}'s Verification tab did not return its assessment: {tab.text[:300]}")
@@ -2098,7 +2098,7 @@ def whole_plasmid(alice: requests.Session, project: dict[str, Any]) -> None:
         prep = created(
             alice,
             project,
-            "iki/lots.PlasmidPrep",
+            "iki/plasmid.PlasmidPrep",
             {"plasmid": entry_of(plasmid), "notes": "pUC19 from BioSample SAMN25333912."},
         )
         library = created(
@@ -2175,20 +2175,22 @@ def whole_plasmid(alice: requests.Session, project: dict[str, Any]) -> None:
         f"{len(named)} differences from L09137.2 named and placed"
     )
     verifications = matching_records(
-        alice, project, "iki/lots.PlasmidVerification", "alignment", result["id"]
+        alice, project, "iki/plasmid.PlasmidVerification", "alignment", result["id"]
     )
     if not verifications:
         launched = launch(
             alice,
             project,
-            "iki/lots.record_plasmid_verification",
+            "iki/plasmid.record_plasmid_verification",
             {"prep": prep["id"], "alignment": result["id"]},
             {
                 "outcome": "discrepancy",
                 "notes": "Its multiple cloning site differs from L09137.2, every read agreeing.",
             },
         )
-        effect = next(e for e in launched["effects"] if e["type"] == "iki/lots.PlasmidVerification")
+        effect = next(
+            e for e in launched["effects"] if e["type"] == "iki/plasmid.PlasmidVerification"
+        )
         verifications = [record(alice, effect["entity"])]
     assessment = verifications[0]["values"]
     if (assessment["alignment"], assessment["prep"]) != (result["id"], prep["id"]):
@@ -3333,14 +3335,14 @@ def bench_material(
     quarantined = created(
         alice,
         project,
-        "iki/lots.ProteinLot",
+        "iki/protein.ProteinLot",
         {"protein": entry_of(protein), "lot_number": f"KIN-{tag}-1"},
         {"value": 5, "unit": "mg"},
     )
     expired = created(
         alice,
         project,
-        "iki/lots.ProteinLot",
+        "iki/protein.ProteinLot",
         {
             "protein": entry_of(protein),
             "lot_number": f"KIN-{tag}-0",
@@ -4136,7 +4138,7 @@ def conjugates(alice: requests.Session, project: dict[str, Any]) -> None:
     lot = created(
         alice,
         project,
-        "iki/lots.ConjugateLot",
+        "iki/conjugate.ConjugateLot",
         {
             "conjugate": conjugate["id"],
             "lot_number": f"DEMO-8V1W-{secrets.token_hex(3)}",
@@ -4194,17 +4196,19 @@ def polymers(alice: requests.Session, project: dict[str, Any]) -> None:
     lot = created(
         alice,
         project,
-        "iki/lots.PolymerLot",
+        "iki/polymer.PolymerLot",
         {
             "polymer": polymer["id"],
             "catalogue_number": "SRM 1478",
             "supplier": supplier(alice, project, "National Institute of Standards and Technology"),
             "notes": "Demonstration lot. Certified values from NIST SRM 1478, July 1992.",
             "mn": 35800,
-            "mn_method": option(alice, project, "iki/lots.MolarMassMethod", "membrane_osmometry"),
+            "mn_method": option(
+                alice, project, "iki/polymer.MolarMassMethod", "membrane_osmometry"
+            ),
             "mw": 37400,
             "mw_method": option(
-                alice, project, "iki/lots.MolarMassMethod", "sedimentation_equilibrium"
+                alice, project, "iki/polymer.MolarMassMethod", "sedimentation_equilibrium"
             ),
         },
     )
@@ -5866,12 +5870,12 @@ def lots(alice: requests.Session, project: dict[str, Any]) -> None:
     lot = created(
         alice,
         project,
-        "iki/lots.OligoLot",
+        "iki/oligo.OligoLot",
         {
             "oligonucleotide": oligo["entity"],
             "lot_number": f"TEG-{secrets.token_hex(3)}",
             "synthesis_scale": 1,
-            "purification": option(alice, project, "iki/lots.OligoPurification", "ie_hplc"),
+            "purification": option(alice, project, "iki/oligo.OligoPurification", "ie_hplc"),
             "concentration": 100,
             "measured_mass": 7182.2,
             "mass_basis": "average",
@@ -5880,7 +5884,7 @@ def lots(alice: requests.Session, project: dict[str, Any]) -> None:
         },
         {"value": 500, "unit": "nmol"},
     )
-    run = launch(alice, project, "iki/lots.compute_oligo_lot", {"lot": lot["id"]})
+    run = launch(alice, project, "iki/oligo.compute_oligo_lot", {"lot": lot["id"]})
     got = record(alice, lot["id"])["values"]
     if (got.get("expected_mass"), got.get("mass_error")) != (7183.08, -0.88):
         fail(f"{run['hrid']} checked {lot['hrid']}'s mass as {got}, not -0.88 Da from 7183.08")
@@ -5901,7 +5905,7 @@ def lots(alice: requests.Session, project: dict[str, Any]) -> None:
     if Decimal(left["value"]) != 495:
         fail(f"{lot['hrid']} has {left} left, not 495 nmol")
     ok(
-        f"iki/lots.compute_oligo_lot found {lot['hrid']}'s ESI-MS mass 0.88 Da from "
+        f"iki/oligo.compute_oligo_lot found {lot['hrid']}'s ESI-MS mass 0.88 Da from "
         f"inotersen's 7183.08, and 50 uL at 100 uM drew 5 nmol ({run['hrid']})"
     )
     # Lot QA holds it while an out-of-specification purity result is investigated (ADR
@@ -5943,7 +5947,7 @@ def lots(alice: requests.Session, project: dict[str, Any]) -> None:
     lot = created(
         alice,
         project,
-        "iki/lots.ProteinLot",
+        "iki/protein.ProteinLot",
         {
             "protein": protein["id"],
             "a280": 0.53,
@@ -5953,12 +5957,12 @@ def lots(alice: requests.Session, project: dict[str, Any]) -> None:
             # The run reads the option of the lab's list it names, whose calculation is
             # Iki's A280 (ADR 0270).
             "concentration_method": option(
-                alice, project, "iki/lots.ProteinConcentrationMethod", "a280"
+                alice, project, "iki/protein.ProteinConcentrationMethod", "a280"
             ),
         },
         {"value": 20, "unit": "mg"},
     )
-    run = launch(alice, project, "iki/lots.compute_protein_lot", {"lot": lot["id"]})
+    run = launch(alice, project, "iki/protein.compute_protein_lot", {"lot": lot["id"]})
     got = record(alice, lot["id"])["values"]
     # Its 4 cystines take 8 H off its sequence's 14,313.18 g/mol: 37,970 / 14,305.12.
     if (got.get("a280_extinction"), got.get("concentration"), got.get("a280_estimate")) != (
@@ -5968,7 +5972,7 @@ def lots(alice: requests.Session, project: dict[str, Any]) -> None:
     ):
         fail(f"{run['hrid']} worked out {lot['hrid']} as {got}, not 1.9968 mg/mL at 2.6543")
     ok(
-        f"iki/lots.compute_protein_lot: {lot['hrid']}'s A280 of 0.53, diluted 1 in 10, is "
+        f"iki/protein.compute_protein_lot: {lot['hrid']}'s A280 of 0.53, diluted 1 in 10, is "
         f"1.9968 mg/mL of lysozyme at its cystines' 2.6543 mL/(mg·cm) ({run['hrid']})"
     )
 
@@ -6608,7 +6612,7 @@ def fv_lot(alice: requests.Session, project: dict[str, Any], fv: dict[str, Any])
     lot = created(
         alice,
         project,
-        "iki/lots.ProteinLot",
+        "iki/protein.ProteinLot",
         {
             "protein": fv["entity"],
             "a280": 0.85,
@@ -6618,12 +6622,12 @@ def fv_lot(alice: requests.Session, project: dict[str, Any], fv: dict[str, Any])
         },
         {"value": 5, "unit": "mg"},
     )
-    run = launch(alice, project, "iki/lots.compute_protein_lot", {"lot": lot["id"]})
+    run = launch(alice, project, "iki/protein.compute_protein_lot", {"lot": lot["id"]})
     got = record(alice, lot["id"])["values"]
     if (got.get("a280_extinction"), got.get("concentration")) != (2.0155, 4.2172):
         fail(f"{run['hrid']} worked out {lot['hrid']} as {got}, not 4.2172 mg/mL at 2.0155")
     ok(
-        f"iki/lots.compute_protein_lot: {lot['hrid']}, a lot of {fv['hrid']}, is 4.2172 mg/mL "
+        f"iki/protein.compute_protein_lot: {lot['hrid']}, a lot of {fv['hrid']}, is 4.2172 mg/mL "
         f"at the Fv's 2.0155 mL/(mg.cm), with its 2 disulfides ({run['hrid']})"
     )
 

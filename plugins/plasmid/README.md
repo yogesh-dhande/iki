@@ -148,11 +148,64 @@ mammalian, yeast and viral), copy number, biosafety level, annotated selection
 markers, replication origins and promoters. Its project record identifies the
 source and MTA.
 
-For the material in a particular tube, open its `iki/lots.PlasmidPrep` and
+For the material in a particular tube, open its `iki/plasmid.PlasmidPrep` and
 the **Verification** tab. Each verification links the evidence and outcome
 to that physical prep and to a revision of the project's plasmid record.
 Opening a recorded result shows the reviewer and its sign-off history.
-[Prep verification in the lots plugin](../lots/README.md#verify-a-plasmid-prep)
+[Prep verification](#verify-a-plasmid-prep)
+
+## Verify a plasmid prep
+
+Open the physical `PlasmidPrep` and its **Verification** tab to find the
+results for that prep. `verified_by` records the method. Each
+`iki/plasmid.PlasmidVerification` preserves an evidence submission and its
+review history, including discrepancies and inconclusive results.
+
+1. Run `record_plasmid_verification` for the prep. Select an existing alignment
+   of its reads, attach an externally reviewed report, or supply both. Record
+   the observed outcome (`match`, `discrepancy` or `inconclusive`) and any
+   notes needed to interpret it, such as incomplete coverage.
+2. Iki checks that the alignment's reference is the DNA sequence registered
+   for the prep's plasmid. It records which project plasmid record and
+   revision the action read, along with the alignment and its revision or
+   the uploaded file. The reference revision is captured when the verification
+   action launches. The alignment retains its original file and the provenance
+   of the comparison that produced it. These evidence references stay pinned
+   through review.
+3. Assign a Verification reviewer in the project. A project's Admin chooses
+   the review path for new verifications in **Project settings → Starters →
+   Plasmid prep verification**, and assigns its roles there. A project that
+   hasn't chosen one uses the deployment's `verification_flow` setting. The
+   record keeps the flow in force when it was recorded, whatever the project
+   chooses later
+   ([ADR 0240](../../docs/adr/0240-a-project-chooses-its-release-stability-and-verification-review.md)).
+
+| Flow                 | Signed transitions                                                                                                                    |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `research` (default) | From Recorded, the assigned reviewer signs off the outcome.                                                                           |
+| `regulated_qc`       | A Verification analyst signs submission, an independent assigned reviewer signs review, and an independent Lot QA signer releases it. |
+
+A correction to the outcome, notes or reviewer returns the result to Recorded
+for a new review. Record new evidence as another verification of the same
+prep. A prep can therefore have several reported observations, each with its
+own reference revision, file and decision.
+
+An `iki/plasmid.PlasmidPrep` (`PREP-000001`) extends `iki/lots.Lot`, kept in µg by
+ng/µL, with its prep method (`iki/plasmid.PlasmidPrepMethod`), kit, culture volume, its
+concentration and its method (`iki/plasmid.DNAConcentrationMethod`), purity ratios,
+supercoiled share, endotoxin, and how it was verified
+(`iki/plasmid.PlasmidVerificationMethod`). Where `iki/strains` is installed, it names the
+strain it was grown in. `compute_plasmid_prep` works out:
+
+- **A plasmid prep's concentration**: A260 × dilution × 50 ng/µL / path
+  length in cm, double-stranded DNA's 50 µg/mL for an absorbance of 1 over
+  1 cm (QIAGEN; Sambrook & Russell, 2001), as a plasmid's sequence is
+  double-stranded by `iki/plasmid`'s rules. Only while its concentration
+  method is A260; a fluorescent dye's is entered as measured. Pure DNA's
+  A260/A280 is about 1.8 and its A260/A230 2.0 to 2.2 (Thermo Fisher's
+  NanoDrop bulletin T009).
+
+Its action keeps its lots (ADR 0310): Iki works it out as a lot is recorded, and again when anything it reads changes. A value a reading gives is kept beside the field it fills, which follows it unless it was set since, by a pool or by hand. [What every lot has](../lots/README.md#what-every-lot-has)
 
 ## Actions
 

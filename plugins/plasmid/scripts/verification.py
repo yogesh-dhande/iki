@@ -75,7 +75,11 @@ def archive(run: dict[str, Any]) -> dict[str, Any]:
         values["notes"] = params["notes"]
     return {
         "creates": [
-            {"type": "iki/lots.PlasmidVerification", "values": values, "derived_from": derived_from}
+            {
+                "type": "iki/plasmid.PlasmidVerification",
+                "values": values,
+                "derived_from": derived_from,
+            }
         ],
     }
 

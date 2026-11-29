@@ -2709,7 +2709,7 @@
             "type": "string"
           },
           "name": {
-            "description": "Its action's qualified name, such as `iki/lots.compute_protein_lot`.",
+            "description": "Its action's qualified name, such as `iki/protein.compute_protein_lot`.",
             "title": "Name",
             "type": "string"
           },
@@ -22601,7 +22601,7 @@
             "type": "string"
           },
           "name": {
-            "description": "Its action's qualified name, such as `iki/lots.compute_protein_lot`.",
+            "description": "Its action's qualified name, such as `iki/protein.compute_protein_lot`.",
             "title": "Name",
             "type": "string"
           },

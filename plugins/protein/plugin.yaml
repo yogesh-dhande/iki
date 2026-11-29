@@ -2,9 +2,11 @@
 apiVersion: iki/v1
 kind: Plugin
 name: iki/protein
-version: 0.16.5
+version: 0.17.0
 title: Protein
-description: Proteins and their structures, with the properties of their sequences and folds, and their alignments.
+description: >-
+  Proteins and their structures, with the properties of their sequences and folds, and their
+  alignments; and lots of proteins and complexes, with their concentration by A280.
 license: Apache-2.0
 iki: ">=0.1"
 homepage: https://ikisci.org/plugins/protein
@@ -12,3 +14,5 @@ dependencies:
   iki/dna:
     types:
       DNASequence: ">=1"
+  # Its lots extend Lot, and name its purity methods (ADR 0317).
+  iki/lots: { types: { Lot: ">=5", PurityMethod: ">=1" } }

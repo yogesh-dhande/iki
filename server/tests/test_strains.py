@@ -10,7 +10,7 @@ __all__ = ["database"]
 
 def test_strain_identity_and_stock_to_data_lineage(tmp_path: Path, database: str) -> None:
     out = tmp_path / "build"
-    plugins = build_order(PLUGINS / "lots", PLUGINS / "experiments")
+    plugins = build_order(PLUGINS / "strains", PLUGINS / "experiments")
     built = iki("plugin", "build", *plugins, "--output", out, cwd=ROOT)
     assert built.returncode == 0, built.stdout + built.stderr
     migrate(out, database)
@@ -104,7 +104,7 @@ def test_strain_identity_and_stock_to_data_lineage(tmp_path: Path, database: str
             project=project, blob=blob, name="isolate-A.pdf", media_type="application/pdf",
         )
         def isolate(of, label, **values):
-            return services.create(user, "iki/lots.StrainIsolate", project, {
+            return services.create(user, "iki/strains.StrainIsolate", project, {
                 "strain": str(of.entry_id), "isolate_label": label, **values,
             }, amount={"value": 240, "unit": "uL"}).entity
 
@@ -119,7 +119,7 @@ def test_strain_identity_and_stock_to_data_lineage(tmp_path: Path, database: str
         assert catalogue["strain"] == yeast.entry_id
 
         def stock(of, barcode, **values):
-            return services.create(user, "iki/lots.GlycerolStock", project, {
+            return services.create(user, "iki/strains.GlycerolStock", project, {
                 "isolate": str(of.pk), "contents": str(of.pk), "barcode": barcode,
                 "prepared_on": "2025-01-02", **values,
             }, amount={"value": 100, "unit": "uL"}).entity
@@ -130,7 +130,7 @@ def test_strain_identity_and_stock_to_data_lineage(tmp_path: Path, database: str
         ])
         source, sibling = banked.aliquots
         assert (banked.source.change, banked.source.balance) == (-200, 40)
-        assert source.type == sibling.type == "iki/lots.GlycerolStock"
+        assert source.type == sibling.type == "iki/strains.GlycerolStock"
         values = services.current_values_of(banked.aliquots)
         for vial in banked.aliquots:
             assert values[vial.pk]["contents"] == values[vial.pk]["isolate"] == clone_a.pk
