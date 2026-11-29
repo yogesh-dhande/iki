@@ -78,7 +78,7 @@ type Drafts = Record<string, Draft>;
 
 function draftsOf(type: EntityType, entity: Entity): Drafts {
   return Object.fromEntries(
-    formFields(type).map((f) => [f.name, toDraft(f, entity.values[f.name], entity)]),
+    formFields(type).map((f) => [f.name, toDraft(f, entity.values[f.name], entity, entity.values)]),
   );
 }
 

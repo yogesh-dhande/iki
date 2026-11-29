@@ -3,9 +3,11 @@ kind: EntityType
 name: Study
 label: Stability study
 label_plural: Stability studies
-schema_version: 5
+schema_version: 6
 hrid: { prefix: STB }
-description: One revision of a protocol for studying a lot at planned conditions and time points.
+description: >-
+  One revision of a protocol for studying a lot at planned conditions and time points,
+  tested against its shelf-life specification.
 # Pinned to its project's choice when it's created: its measurements are reviewed under
 # that procedure for the life of the study (ADRs 0302, 0305).
 review: { opens: true }
@@ -84,6 +86,7 @@ fields:
         amount: { type: float, label: Planned amount, min: 0.000001, required: true }
         amount_unit:
           type: enum
+          format: ucum
           label: Unit
           values: [uL, mL, ug, mg]
           default: uL
@@ -128,5 +131,37 @@ fields:
     type: bool
     label: Pulls generated
     computed: true
+  # Pinned when its pulls are scheduled against its shelf-life specification (ADR 0319), as
+  # a release case pins the version in force on its testing date. A later version doesn't
+  # change them: a protocol amendment is a new study revision.
+  specification_schedule:
+    type: ref
+    to: iki/qc.SpecificationSchedule
+    label: Shelf-life specification
+    computed: true
+    description: >-
+      The material's specification schedule its pulls were scheduled against, usually in
+      its Shelf life context.
+  specification:
+    type: ref
+    to: iki/qc.SpecificationVersion
+    label: Specification version
+    computed: true
+    description: >-
+      The approved version in force on the study's start date, which its measurements are
+      evaluated against.
+  specification_revision: { type: int, min: 1, computed: true }
+  criteria:
+    type: list
+    label: Acceptance criteria
+    computed: true
+    max_items: 30
+    description: >-
+      The pinned version's criterion for each of the study's tests, as it states them: the
+      limits or requirement each measurement is evaluated against (ICH Q6A §2.3).
+    items:
+      type: row
+      identity: [test]
+      includes: [iki/qc.AcceptanceCriterion]
 display:
   title: "{{ name }}"

@@ -12,7 +12,8 @@ params:
   start_well: { type: string, required: true, label: First well }
   direction: { type: enum, values: [across, down], default: across }
   start_concentration: { type: float, required: true, min: 0 }
-  concentration_unit: { type: enum, values: [nM, uM, mM, M], default: nM }
+  concentration_unit:
+    { type: enum, format: ucum, values: [nmol/L, umol/L, mmol/L, mol/L], default: nmol/L }
   fold_dilution: { type: float, default: 2, min: 1 }
   steps: { type: int, min: 1, max: 24, required: true, label: Number of concentrations }
   replicates: { type: int, min: 1, max: 24, default: 1 }

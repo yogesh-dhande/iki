@@ -43,6 +43,8 @@ PLUGIN = PLUGINS / "qc_release"
 #: A synthetic manufacturer, as a certificate states its issuer (ICH Q7 §11.43).
 ISSUER = "Synthetic Example Chemicals, 1 Example Way, Example City · +1 555 0100"
 PREFIX = "iki/qc_release."
+#: Specifications, their approval and publication, are iki/qc's (ADR 0319).
+SPEC = "iki/qc."
 
 
 def test_the_installed_qc_plugin_issues_a_signed_coa(tmp_path: Path, database: str) -> None:
@@ -67,7 +69,9 @@ def test_the_installed_qc_plugin_issues_a_signed_coa(tmp_path: Path, database: s
 
 def exercise_qc() -> None:
     sys.path.insert(0, str(PLUGIN / "scripts"))
+    sys.path.insert(0, str(PLUGINS / "qc" / "scripts"))
     actions = importlib.import_module("qc_release")
+    specifications = importlib.import_module("qc")
     world = build_world()
     ready(world)
     project, editor = world.project, world.users["editor"]
@@ -84,10 +88,10 @@ def exercise_qc() -> None:
     # The project tests its lots under Regulated QC (ADR 0305): each release case is pinned
     # to it as it's opened, and its investigations and certificate follow the case.
     serve(world.users["admin"], project, "regulated_qc", PREFIX + "ReleaseCase")
-    environment = PREFIX + "qc-tools"
-    catalog.compute().bindings[environment] = Binding(
-        environment=environment, templates=(("backend-small", 0),)
-    )
+    for environment in (PREFIX + "qc-tools", SPEC + "qc-tools"):
+        catalog.compute().bindings[environment] = Binding(
+            environment=environment, templates=(("backend-small", 0),)
+        )
 
     def make(kind: str, **values: Any) -> Entity:
         return Entity.objects.get(pk=services.create(editor, kind, project, values).entity.pk)
@@ -103,7 +107,7 @@ def exercise_qc() -> None:
     def start(
         name: str, entities: Mapping[str, Sequence[UUID]], **params: Any
     ) -> tuple[ActionRun, dict[str, Any]]:
-        action = catalog.action(PREFIX + name)
+        action = catalog.action((SPEC if name == "publish_version" else PREFIX) + name)
         assert action is not None
         run = runs.launch(editor, action, project, entities, params, reuse_results=False)
         job = Job.objects.get(run=run)
@@ -116,7 +120,8 @@ def exercise_qc() -> None:
 
     def execute(name: str, entities: Mapping[str, Sequence[UUID]], **params: Any) -> ActionRun:
         run, document = start(name, entities, **params)
-        output = run_output(actions.ACTIONS[name](document))
+        script = specifications if name == "publish_version" else actions
+        output = run_output(script.ACTIONS[name](document))
         try:
             commit(run, output)
         except results.InvalidOutput as error:
@@ -142,17 +147,17 @@ def exercise_qc() -> None:
     lot = make(
         "iki/lots.GenericLot", of=str(material.entry_id), unit="mg", lot_number="Synthetic NaCl lot"
     )
-    schedule = make(PREFIX + "SpecificationSchedule", material=str(material.entry_id), grade="USP")
+    schedule = make(SPEC + "SpecificationSchedule", material=str(material.entry_id), grade="USP")
     specification = json.loads(
-        (PLUGIN / "tests/data/sodium-chloride-specification.json").read_text(encoding="utf-8")
+        (PLUGINS / "qc/tests/data/sodium-chloride-specification.json").read_text(encoding="utf-8")
     )
-    version = make(PREFIX + "SpecificationVersion", schedule=str(schedule.pk), **specification)
+    version = make(SPEC + "SpecificationVersion", schedule=str(schedule.pk), **specification)
     sign("admin", version, "approved", field="approval")
     execute("publish_version", {"schedule": [schedule.pk], "version": [version.pk]})
 
     today = dt.datetime.now(dt.UTC).date()
     successor = make(
-        PREFIX + "SpecificationVersion",
+        SPEC + "SpecificationVersion",
         schedule=str(schedule.pk),
         **{
             **specification,
@@ -173,7 +178,7 @@ def exercise_qc() -> None:
         inchikey="XLYOFNOQVPJJNP-UHFFFAOYSA-N",
     )
     assert control.entry_id is not None
-    control_schedule = make(PREFIX + "SpecificationSchedule", material=str(control.entry_id))
+    control_schedule = make(SPEC + "SpecificationSchedule", material=str(control.entry_id))
     fit_method = {"test": "IC50", "method": "4PL-OLS/1", "unit": "nM"}
     fit_criterion = {
         **fit_method,
@@ -182,7 +187,7 @@ def exercise_qc() -> None:
         "procedure_revision": "2",
     }
     control_spec = make(
-        PREFIX + "SpecificationVersion",
+        SPEC + "SpecificationVersion",
         schedule=str(control_schedule.pk),
         version="1",
         source="Synthetic plate QC fixture",
@@ -209,8 +214,8 @@ def exercise_qc() -> None:
         "fit_status": "fitted",
         "qualifier": "within_range",
         "endpoint_kind": fit_method["test"],
-        "endpoint_value": 5,
-        "concentration_unit": fit_method["unit"],
+        # Entered in µmol/L, which the result keeps; compared in the criterion's nM.
+        "endpoint_value": {"value": 0.005, "unit": "umol/L"},
         "procedure": fit_criterion["procedure"],
     }
     with pytest.raises(Invalid, match="sample or tube"):
@@ -241,6 +246,8 @@ def exercise_qc() -> None:
             recorded = made(execute("record_test", chosen, **fit_method), "ReleaseTest")
             measured = services.current_values_of([recorded])[recorded.pk]
             assert (measured["evidence"], measured["evidence_revision"]) == (fit.pk, fit.revision)
+            # 0.005 µmol/L is the 5 nM the criterion's limit is in.
+            assert measured["value"] == pytest.approx(5)
 
     opening = {"lot": [lot.pk], "schedule": [schedule.pk]}
     case = made(execute("open_release", opening, testing_on=today.isoformat()), "ReleaseCase")
@@ -275,9 +282,12 @@ def exercise_qc() -> None:
     with pytest.raises(results.Rejected, match="changed after this run"):
         commit(pending, run_output(actions.record_test(stale)))
     original = made(first, "ReleaseTest")
-    investigation = made(first, "OOSInvestigation")
-    assert investigation.hrid.startswith("OOS-")
-    assert services.current_values_of([investigation])[investigation.pk]["test"] == original.pk
+    investigation = made(first, "ReleaseOOSInvestigation")
+    assert investigation.hrid.startswith("QOI-")
+    opened = services.current_values_of([investigation])[investigation.pk]
+    assert (opened["found_in"], opened["original"]) == (case.pk, original.pk)
+    # Stamped with its case's procedure, which iki/qc's investigation follows (ADR 0319).
+    assert opened["review_flow"] == "regulated_qc"
     with pytest.raises(Invalid) as corrected:
         services.update(editor, original, {"value": 100.0}, expected_revision=original.revision)
     assert "computed" in corrected.value.errors["value"][0]
@@ -564,12 +574,12 @@ def exercise_qc() -> None:
     with pytest.raises(ValueError, match="later release cycle follows"):
         execute("record_test", inputs, **params(drying, 0.2))
     shelf_life = make(
-        PREFIX + "SpecificationSchedule", material=str(material.entry_id), context="Shelf life"
+        SPEC + "SpecificationSchedule", material=str(material.entry_id), context="Shelf life"
     )
     with pytest.raises(Invalid, match="in that context"):
-        make(PREFIX + "SpecificationSchedule", material=str(material.entry_id))
+        make(SPEC + "SpecificationSchedule", material=str(material.entry_id))
     shelf_version = make(
-        PREFIX + "SpecificationVersion", schedule=str(shelf_life.pk), **specification
+        SPEC + "SpecificationVersion", schedule=str(shelf_life.pk), **specification
     )
     sign("admin", shelf_version, "approved", field="approval")
     execute("publish_version", {"schedule": [shelf_life.pk], "version": [shelf_version.pk]})

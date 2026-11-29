@@ -10115,6 +10115,11 @@ export interface components {
             /** Display Unit Symbol */
             display_unit_symbol: string | null;
             /**
+             * Entered Unit Field
+             * @description Quantities entered in one of their own units (ADR 0316): the field Iki adds beside it, such as `concentration_unit`, which keeps the unit each value was entered in, to show it in. The value itself is in `unit`. Null for a quantity that keeps only `unit`.
+             */
+            entered_unit_field?: string | null;
+            /**
              * Format
              * @description A string's format, such as `dna_sequence`: a sequence's takes `motif` in a search (ADR 0175).
              */
@@ -10141,7 +10146,7 @@ export interface components {
             initial: string | null;
             /**
              * Input Units
-             * @description Quantities: common units values can be given in. Any convertible UCUM unit works.
+             * @description Quantities: common units values can be given in. Any convertible UCUM unit works, unless the field has `entered_unit_field`: then these are the units it takes (ADR 0316).
              */
             input_units: components["schemas"]["UnitOption"][];
             /**
@@ -10224,6 +10229,13 @@ export interface components {
              * @description The unit as people write it, such as Å for Ao.
              */
             unit_symbol: string | null;
+            /**
+             * Value Symbols
+             * @description Enums of UCUM units (`format: ucum`), and lists of them: how people write each value, such as µL for uL. Empty otherwise.
+             */
+            value_symbols?: {
+                [key: string]: string;
+            };
             /**
              * Values
              * @description Enums, and lists of them: the allowed values (for a list, its items').
@@ -15099,6 +15111,11 @@ export interface components {
             /** Display Unit Symbol */
             display_unit_symbol: string | null;
             /**
+             * Entered Unit Field
+             * @description Quantities entered in one of their own units (ADR 0316): the field Iki adds beside it, such as `concentration_unit`, which keeps the unit each value was entered in, to show it in. The value itself is in `unit`. Null for a quantity that keeps only `unit`.
+             */
+            entered_unit_field?: string | null;
+            /**
              * Format
              * @description A string's format, such as `dna_sequence`: a sequence's takes `motif` in a search (ADR 0175).
              */
@@ -15125,7 +15142,7 @@ export interface components {
             initial: string | null;
             /**
              * Input Units
-             * @description Quantities: common units values can be given in. Any convertible UCUM unit works.
+             * @description Quantities: common units values can be given in. Any convertible UCUM unit works, unless the field has `entered_unit_field`: then these are the units it takes (ADR 0316).
              */
             input_units: components["schemas"]["UnitOption"][];
             /**
@@ -15218,6 +15235,13 @@ export interface components {
              * @description The unit as people write it, such as Å for Ao.
              */
             unit_symbol: string | null;
+            /**
+             * Value Symbols
+             * @description Enums of UCUM units (`format: ucum`), and lists of them: how people write each value, such as µL for uL. Empty otherwise.
+             */
+            value_symbols?: {
+                [key: string]: string;
+            };
             /**
              * Values
              * @description Enums, and lists of them: the allowed values (for a list, its items').
@@ -23270,6 +23294,13 @@ export interface components {
              * @description UCUM, as the API takes it.
              */
             code: string;
+            /** Offset */
+            offset?: number | null;
+            /**
+             * Scale
+             * @description A value in the field's unit, in this one: value * scale + offset. Null for a unit that doesn't convert by a scale and an offset, such as pH.
+             */
+            scale?: number | null;
             /**
              * Symbol
              * @description As people write it.

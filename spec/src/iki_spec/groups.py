@@ -25,7 +25,15 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from iki_spec import effective, schemas
-from iki_spec.model import Field, FieldGroup, Refinement, Rule, qualify
+from iki_spec.model import (
+    Field,
+    FieldGroup,
+    Refinement,
+    Rule,
+    entered_unit_field,
+    qualify,
+    with_entered_units,
+)
 from iki_spec.problems import Path
 from iki_spec.rules import read as read_rules
 from iki_spec.yamlsource import Document
@@ -129,10 +137,12 @@ class Index:
             declared.document,
             declared.report,
         )
-        own = {
-            n: Field.from_manifest(n, spec, plugin=plugin)
-            for n, spec in (body.get("fields") or {}).items()
-        }
+        own = with_entered_units(
+            {
+                n: Field.from_manifest(n, spec, plugin=plugin)
+                for n, spec in (body.get("fields") or {}).items()
+            }
+        )
         own = self.rows(plugin, own, body.get("fields") or {}, document, ("fields",), report)
         included = self.expand(
             plugin,
@@ -311,6 +321,10 @@ class Index:
                     continue
                 if flag == "immutable":
                     fields[n] = dataclasses.replace(f, immutable=True)
+                    # Its entered unit is as immutable as it is (ADR 0316).
+                    made = entered_unit_field(f)
+                    if made is not None and made in fields:
+                        fields[made] = dataclasses.replace(fields[made], immutable=True)
                 elif f.cel is None:
                     # Set by the type's actions, so nobody gives it at create.
                     fields[n] = dataclasses.replace(f, computed=True, required=False)

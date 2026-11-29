@@ -1,6 +1,6 @@
 # 0007. Typed table-per-type entity storage with history and provenance
 
-- Status: Accepted (edit rules amended by [0297](0297-a-value-worked-out-from-a-records-own-values-is-a-computed-field.md): a computed field may be worked out by an expression, not only set by actions; extended by [0313](0313-a-type-includes-field-groups.md): a field group's fields are columns of each including type's own table)
+- Status: Accepted (edit rules amended by [0297](0297-a-value-worked-out-from-a-records-own-values-is-a-computed-field.md): a computed field may be worked out by an expression, not only set by actions; extended by [0313](0313-a-type-includes-field-groups.md): a field group's fields are columns of each including type's own table; extended by [0316](0316-a-quantity-keeps-the-unit-it-was-entered-in.md): a quantity keeps the unit it was entered in, in a column beside it)
 - Date: 2026-11-09
 - Refined by [0325](0325-a-subtype-adds-cells-to-the-rows-it-inherits.md): the cells a subtype adds to inherited rows are in a table of its own
 

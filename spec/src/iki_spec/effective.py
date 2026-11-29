@@ -60,6 +60,8 @@ from iki_spec.model import (
     _storage,
     _to_json,
     _viewer,
+    row_identity,
+    with_entered_units,
 )
 
 __all__ = [
@@ -337,7 +339,8 @@ def narrowed(f: Field, r: Refinement, by: str = "") -> Field:
             n: narrowed(c, r.cells[n], by) if n in r.cells else c for n, c in items.fields.items()
         }
         added = dict(items.added)
-        for n, c in r.fields.items():
+        # With the cell Iki adds beside a quantity with `units` (ADR 0316).
+        for n, c in with_entered_units(r.fields).items():
             if n not in cells:
                 cells[n] = c
                 added[n] = by
@@ -345,7 +348,7 @@ def narrowed(f: Field, r: Refinement, by: str = "") -> Field:
         if r.fields or r.identity:
             # Its parent's cells, named: an identity left out reads every cell its parent's
             # rows have, not those this one adds, unless it says so.
-            base = items.identity or tuple(items.fields)
+            base = row_identity(items)
             identity = base + tuple(n for n in r.identity if n not in base)
         items = replace(items, fields=cells, added=added, identity=identity)
     if items is not f.items:
@@ -522,7 +525,7 @@ def identity_signature(declared: Effective) -> dict[str, Any] | None:
             assert f.items is not None  # noqa: S101 - rows have items
             kind["cells"] = {
                 n: [f.items.fields[n].type, f.items.fields[n].format]
-                for n in f.items.identity or tuple(f.items.fields)
+                for n in row_identity(f.items)
                 if n in f.items.fields
             }
         elif f.items is not None:

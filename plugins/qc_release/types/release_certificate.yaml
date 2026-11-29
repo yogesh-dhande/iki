@@ -2,7 +2,7 @@ apiVersion: iki/v1
 kind: EntityType
 name: ReleaseCertificate
 label: Certificate record
-schema_version: 3
+schema_version: 4
 hrid: { prefix: QCA }
 description: A lot's evaluated results and investigation decisions, assembled for review and signed issue.
 # Reviewed under the procedure its release case was pinned to (ADR 0305).
@@ -27,7 +27,7 @@ review:
 fields:
   case: { type: ref, to: ReleaseCase, required: true, immutable: true }
   lot: { type: ref, to: iki/lots.Lot, computed: true, immutable: true }
-  specification: { type: ref, to: SpecificationVersion, computed: true, immutable: true }
+  specification: { type: ref, to: iki/qc.SpecificationVersion, computed: true, immutable: true }
   specification_revision: { type: int, min: 1, computed: true, immutable: true }
   version: { type: string, max_length: 100, computed: true, immutable: true }
   testing_on: { type: date, computed: true, immutable: true }

@@ -38,6 +38,7 @@ def fit() -> dict[str, Any]:
             "revision": 2,
             "well": f"A{i}",
             "dose": dose,
+            "dose_unit": "umol/L",
             "replicate": 1,
             "response": response,
             "exclusion_reason": "Reader flagged saturation" if i == 4 else None,
@@ -53,12 +54,13 @@ def fit() -> dict[str, Any]:
         "normalization": "none",
         "endpoint_kind": "IC50",
         "qualifier": "within_range",
-        "concentration_unit": "uM",
         "response_unit": "AU",
         "channel": "Absorbance",
-        "endpoint_value": 1,
-        "ci_low": 0.8,
-        "ci_high": 1.2,
+        # Kept in mol/L, and shown in the series' unit (ADR 0316).
+        "endpoint_value": 1e-6,
+        "endpoint_value_unit": "umol/L",
+        "ci_low": 0.8e-6,
+        "ci_high": 1.2e-6,
         "bottom": 0,
         "top": 100,
         "hill_slope": -1,
@@ -72,9 +74,9 @@ def test_curve_and_source_revisions(
 ) -> None:
     page = open_frame(browser, frame_server, MODULE, {"values": fit})
     page.get_by_role("img", name="Concentration–response plot").wait_for()
-    assert page.get_by_text("1 uM", exact=True).is_visible()
+    assert page.get_by_text("1 μmol/L", exact=True).is_visible()
     assert page.get_by_text("Within tested range").is_visible()
-    assert page.get_by_text("95% confidence interval 0.8–1.2 uM").is_visible()
+    assert page.get_by_text("95% confidence interval 0.8–1.2 μmol/L").is_visible()
     assert page.locator("circle.included").count() == 5
     assert page.locator("path.excluded").count() == 1
     # The stored sign determines direction on screen. The middle of a log-spaced
@@ -99,10 +101,10 @@ def test_curve_and_source_revisions(
 def test_extrapolated_and_unreportable_results(
     browser: Browser, frame_server: str, fit: dict[str, Any]
 ) -> None:
-    fit.update(qualifier="above_range", endpoint_value=24, ci_low=12, ci_high=40)
+    fit.update(qualifier="above_range", endpoint_value=24e-6, ci_low=12e-6, ci_high=40e-6)
     page = open_frame(browser, frame_server, MODULE, {"values": fit})
     page.get_by_text("Above tested range").wait_for()
-    assert page.get_by_text("24 uM").is_visible()
+    assert page.get_by_text("24 μmol/L").is_visible()
     # A record change replaces the previous curve, while keeping all raw points available.
     fit.update(fit_status="unreportable", fit_reason="Flat response", endpoint_value=None)
     page.locator("assay-dose-response").evaluate("(el, values) => {el.entity = {values}}", fit)
@@ -121,8 +123,8 @@ def test_only_the_shipped_method_s_curve_is_drawn(
     fit.update(fit_version="acme/5PL-WLS/1")
     page = open_frame(browser, frame_server, MODULE, {"values": fit})
     page.get_by_role("img", name="Concentration–response plot").wait_for()
-    assert page.get_by_text("1 uM", exact=True).is_visible()
-    assert page.get_by_text("95% confidence interval 0.8–1.2 uM").is_visible()
+    assert page.get_by_text("1 μmol/L", exact=True).is_visible()
+    assert page.get_by_text("95% confidence interval 0.8–1.2 μmol/L").is_visible()
     assert page.locator("polyline.curve").count() == 0
     assert page.locator("circle.included").count() == 5
     assert page.get_by_text("No line is drawn: this view draws only 4PL-OLS/1 fits.").is_visible()

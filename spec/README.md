@@ -60,7 +60,7 @@ dependencies:
       DNASequence: ">=2,<4" # schema versions this plugin works with
   iki/qc:
     groups:
-      TestResult: 1 # the field group version its tables have (exactly one)
+      TestResult: 2 # the field group version its tables have (exactly one)
 settings:
   uniprot_mirror: { type: string, format: uri, default: "https://rest.uniprot.org" }
 ```
@@ -330,10 +330,11 @@ group's names, and its rules:
 apiVersion: iki/v1
 kind: FieldGroup
 name: TestResult
-schema_version: 1
+schema_version: 2
 includes: [AcceptanceCriterion] # test, method, kind, unit and their limits
 fields:
   value: { type: float, label: Observed value }
+  reported: { type: string, label: Reportable value }
   result: { type: enum, label: Conforms, values: [conforms, does_not_conform] }
   outcome: { type: enum, values: [pass, oos] }
 rules:
@@ -342,6 +343,8 @@ rules:
       check: 'record.kind == "conforms" ? record.value == null : record.result == null',
       message: …,
     }
+  outcome_agrees: # an OOS exactly when the reportable value is outside the limits
+    { fields: [outcome], check: …, message: … }
 ```
 
 ```yaml
@@ -377,7 +380,7 @@ fields:
 - A group's change changes every including type: raise its `schema_version`,
   and each including type's (`iki plugin upgrade-test` checks both). Another
   plugin pins the version its tables have, exactly, under `dependencies`
-  (`groups: { TestResult: 1 }`); an include without one is refused
+  (`groups: { TestResult: 2 }`); an include without one is refused
   (`group-unpinned`), and one of another version (`group-version`) names the
   version to release it for.
 
@@ -1014,7 +1017,12 @@ review:
 - `pinned` is `create` (the project's choice, or the deployment's default)
   or `{by: field}`: the procedure of the record a required, immutable
   reference names. `review: {opens: true}` is a type with no review of its
-  own that pins one for the records that follow it.
+  own that pins one for the records that follow it. An abstract type's
+  reference may name any record (`iki/core.Entity`), as `iki/qc`'s
+  `OOSInvestigation`'s `found_in` does: each concrete subtype narrows it with
+  `refines: { found_in: { to: [...] } }` to types with a review to follow, and
+  is checked for it (`review-pinned-by`;
+  [ADR 0319](../docs/adr/0319-stability-is-tested-against-its-shelf-life-specification.md)).
 - The server stamps both when a record is created
   ([ADR 0302](../docs/adr/0302-a-project-chooses-each-types-review-procedure-and-the-server-pins-it.md)),
   from its project's choice for the type or its nearest ancestor with one,
@@ -1785,16 +1793,40 @@ record's revision keeps, as a container's "in use" flag does.
 | `int`      | `min`, `max`                                                    | 64-bit.                                                                                                       |
 | `float`    | `min`, `max`                                                    | Double precision.                                                                                             |
 | `bool`     |                                                                 |                                                                                                               |
-| `enum`     | `values` (required)                                             | Letters, digits and `_ . + -`.                                                                                |
+| `enum`     | `values` (required), `format`                                   | Letters, digits and `_ . + -`; UCUM units with `format: ucum`.                                                |
 | `date`     |                                                                 | Defaults are written `YYYY-MM-DD`.                                                                            |
 | `datetime` |                                                                 | Always with a time zone. No default.                                                                          |
-| `quantity` | `unit` (required), `display_unit`, `min`, `max`                 | Stored in `unit`, a UCUM code. `min`/`max` are in that unit.                                                  |
+| `quantity` | `unit` (required), `display_unit`, `units`, `min`, `max`        | Stored in `unit`, a UCUM code. `min`/`max` are in that unit. `units`: see below.                              |
 | `file`     | `media_types`, `max_size`                                       | Format IDs or media types, e.g. `[iki/core.fastq, image/*]`, and up to 5 TiB.                                 |
 | `ref`      | `to` (required)                                                 | Another entity, of type `to` or its subtypes; `iki/core.Entity` for any. Or a list of types: any one of them. |
 | `person`   | `role`, `assignment`                                            | Someone in the record's project. See [People in records](#people-in-records).                                 |
 | `list`     | `items` (required), `min_items`, `max_items`                    | `items` is a type and its options, without the flags, or a row (below). No lists of lists.                    |
 | `json`     | `schema`                                                        | Opt-in. `schema` is a JSON Schema the value must match; forms start from its `default`. Not indexable.        |
 | `state`    | `initial`, `states` (both required)                             | One of its states, set on its own by their lab roles. See States.                                             |
+
+A quantity can list the `units` its values are entered in, each of the kind
+its `unit` is, `unit` among them
+([ADR 0316](../docs/adr/0316-a-quantity-keeps-the-unit-it-was-entered-in.md)):
+
+```yaml
+concentration: { type: quantity, unit: mol/L, units: [nmol/L, umol/L, mmol/L, mol/L] }
+```
+
+A value is given as `{"value": 2.5, "unit": "umol/L"}`, in one of them, or
+as a bare number in `unit`. It's stored, searched, sorted and read by rules
+and actions in `unit`, and Iki adds a field beside it, `concentration_unit`,
+that keeps the unit it was entered in: it's shown in it, its history and a
+signature keep it, and an export has it as a column. That field is set with
+its quantity, never on its own, and a type can't declare one of its name. A
+list's items, a computed quantity and one with `display_unit` have no
+`units`.
+
+Where a number's units are of different kinds, such as a planned amount in
+uL or mg, the number is a `float` and its unit an enum with
+`format: ucum`, whose values are UCUM codes (`uL`, `ug/mL`, `{vial}`)
+checked against UCUM's table. A ledger's unit field, a draw target's unit
+and a stock unit are such enums. A string with `format: ucum` holds any UCUM
+unit.
 
 A reference's `to` may list several types, any one of which it may name,
 each with its subtypes (ADR 0136), such as a complex's part:
@@ -1960,8 +1992,9 @@ free (the complex plugin computes them for every type).
 
 String formats, checked by the database too: `dna_sequence`,
 `rna_sequence`, `protein_sequence` (IUPAC codes, either case), `helm`,
-`email`, `uri` and `hostname` (a DNS name in lower case, such as
-`lims.example.org`). `helm` is HELM 2, the Pistoia Alliance's notation for
+`email`, `uri`, `hostname` (a DNS name in lower case, such as
+`lims.example.org`) and `ucum` (a UCUM unit, such as `ug/mL`, checked against
+UCUM's table). `helm` is HELM 2, the Pistoia Alliance's notation for
 macromolecules (version 2.04 of its specification), such as
 `RNA1{[dR](A)[sP].[dR](C)}$$$$V2.0`: the database checks its shape, Iki
 reads the rest with iki-wasm, as browsers do, and says what's wrong and at

@@ -13,6 +13,7 @@ Tilt's port-forwards or with e2e.sh's own.
 
 import argparse
 import base64
+import calendar
 import hashlib
 import hmac
 import html
@@ -26,7 +27,7 @@ import subprocess
 import sys
 import time
 from collections import Counter
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from html.parser import HTMLParser
 from pathlib import Path
@@ -2275,6 +2276,8 @@ def proteomics(alice: requests.Session, project: dict[str, Any]) -> None:
 def qc_release(alice: requests.Session, project: dict[str, Any]) -> None:
     """Release a teaching lot against a public USP excerpt and a signed OOS decision."""
     prefix = "iki/qc_release."
+    # Specifications, their approval and publication, are iki/qc's (ADR 0319).
+    specs = "iki/qc."
     # Alice tests the lot and, as QA, approves its specification. Research's sign-off is
     # someone's who didn't record or investigate it (ADR 0301): bob reviews.
     give_lab_roles(alice, project, "iki/lab_roles.analyst", "iki/lab_roles.qa")
@@ -2321,16 +2324,16 @@ def qc_release(alice: requests.Session, project: dict[str, Any]) -> None:
 
     fixture = (
         Path(__file__).resolve().parents[2]
-        / "plugins/qc_release/tests/data/sodium-chloride-specification.json"
+        / "plugins/qc/tests/data/sodium-chloride-specification.json"
     )
     specification = json.loads(fixture.read_text(encoding="utf-8"))
     schedule = created(
-        alice, project, prefix + "SpecificationSchedule", {"material": material["id"]}
+        alice, project, specs + "SpecificationSchedule", {"material": material["id"]}
     )
     version = created(
         alice,
         project,
-        prefix + "SpecificationVersion",
+        specs + "SpecificationVersion",
         {"schedule": schedule["id"], **specification},
     )
     sign(version, "approval", "approved")
@@ -2338,7 +2341,7 @@ def qc_release(alice: requests.Session, project: dict[str, Any]) -> None:
     launch(
         alice,
         project,
-        prefix + "publish_version",
+        specs + "publish_version",
         {"schedule": schedule["id"], "version": version["id"]},
     )
     case = effect(
@@ -2365,7 +2368,7 @@ def qc_release(alice: requests.Session, project: dict[str, Any]) -> None:
 
     first = test(assay, 98.7)
     original = effect(first, "ReleaseTest")
-    investigation = effect(first, "OOSInvestigation")
+    investigation = effect(first, "ReleaseOOSInvestigation")
     evidence = upload(
         alice,
         project,
@@ -4427,10 +4430,11 @@ def fit_assay_plate(
         [result] = results
         entity = record(alice, result["id"])
         v = entity["values"]
-        reference = sum(series["potencies_uM"]) / len(series["potencies_uM"])
+        # The deposit's potencies are in µM; the endpoint is kept in mol/L (ADR 0316).
+        reference = sum(series["potencies_uM"]) / len(series["potencies_uM"]) * 1e-6
         if (
             v["point_count"] != 33
-            or v["concentration_unit"] != "uM"
+            or v["endpoint_value_unit"] != "umol/L"
             or v["response_unit"] != "percent"
             or v["qualifier"] != "within_range"
             or v["endpoint_kind"] != "IC50"
@@ -5088,83 +5092,168 @@ def equipment_calibration(
     ok(f"{use['hrid']} pins the calibration; {impact['hrid']} keeps QA's repeat decision")
 
 
+#: A human VH1 heavy chain's first framework, which stands for mAb-07 in the registry: the
+#: study's material needs a record, and its shelf-life specification is what's realistic.
+MAB07_STANDIN = "QVQLVQSGAEVKKPGASVKVSCKASGYTFT"
+
+
+def months_before(day: date, months: int) -> date:
+    """The date ``months`` calendar months before ``day``, clamped to a shorter month's end."""
+    year, month = divmod(day.month - 1 - months, 12)
+    year += day.year
+    last = calendar.monthrange(year, month + 1)[1]
+    return day.replace(year=year, month=month + 1, day=min(day.day, last))
+
+
 def stability_study(alice: requests.Session, project: dict[str, Any]) -> None:
-    """Generate a study pull, draw its stored material and sign a trended measurement."""
+    """A mAb drug substance study scheduled against its approved, published shelf-life
+    specification: its 3-month pulls drawn from their stored tubes, each result evaluated
+    against its criterion, an appearance out of specification investigated, and the signed
+    results trended against their limits (ADR 0319)."""
     prefix = "iki/stability."
-    give_lab_roles(alice, project, "iki/lab_roles.coordinator", "iki/lots.qa")
-    # Research's sign-off is someone's who didn't record the measurement: bob reviews.
+    specs = "iki/qc."
+    # Alice coordinates the pulls, records and investigates the results, and as QA approves
+    # the specification. Research's sign-off is someone's who didn't record or investigate
+    # it: bob reviews.
+    give_lab_roles(
+        alice,
+        project,
+        "iki/lab_roles.coordinator",
+        "iki/lab_roles.analyst",
+        "iki/lab_roles.qa",
+        "iki/lots.qa",
+    )
     bob = sign_in_as("bob")
     assign_reviewer(alice, bob, project, "iki/lab_roles.reviewer")
     # The project applies the Stability study starter's Research flow before it creates a
-    # study: the study is pinned to it, and its measurements follow.
+    # study: the study is pinned to it, and its measurements and investigations follow.
     choose_review(alice, project, prefix + "Study")
     token = secrets.token_hex(4)
-    # PubChem CID 2244 identifies aspirin. Its lot, report and test results here are synthetic.
+    me = api_call(alice, "GET", "/me").json()["id"]
     material = created(
         alice,
         project,
-        "iki/small_molecule.Compound",
-        {
-            "name": "Aspirin",
-            "smiles": "CC(=O)OC1=CC=CC=C1C(=O)O",
-            "inchikey": "BSYNRYMUTXBXSQ-UHFFFAOYSA-N",
-        },
+        "iki/protein.Protein",
+        {"name": "mAb-07 (illustrative IgG1)", "sequence": MAB07_STANDIN},
+    )
+    # SPEC-DS-0107 rev 2: a mAb drug substance's shelf-life acceptance criteria (ICH Q6B),
+    # its methods and revisions as a QC lab's would be. Illustrative, as are the lot and
+    # results below.
+    fixture = (
+        Path(__file__).resolve().parents[2]
+        / "plugins/qc/tests/data/mab07-drug-substance-shelf-life.json"
+    )
+    specification = json.loads(fixture.read_text(encoding="utf-8"))
+    schedule = created(
+        alice,
+        project,
+        specs + "SpecificationSchedule",
+        {"material": entry_of(material), "context": "Shelf life"},
+    )
+    version = created(
+        alice,
+        project,
+        specs + "SpecificationVersion",
+        {"schedule": schedule["id"], **specification},
+    )
+    sign_version = signing(alice, version, "approved", "alice", field="approval")
+    if sign_version["status"] != "signed":
+        fail(f"approving {version['hrid']} gave {sign_version}")
+    launch(
+        alice,
+        project,
+        specs + "publish_version",
+        {"schedule": schedule["id"], "version": version["id"]},
     )
     lot = created(
         alice,
         project,
         "iki/lots.GenericLot",
-        {"lot_number": f"Stability demo {token}", "of": entry_of(material), "unit": "mg"},
+        {"lot_number": f"DS-24-0117-{token}", "of": entry_of(material), "unit": "mg"},
     )
     box = created(
-        alice, project, INVENTORY + "Box", {"name": "Stability study", "rows": 1, "columns": 1}
+        alice, project, INVENTORY + "Box", {"name": "mAb-07 stability", "rows": 1, "columns": 2}
     )
-    tube = created(
+    tubes = {
+        code: created(
+            alice,
+            project,
+            INVENTORY + "Tube",
+            {"barcode": f"STB-{code}-{token}", "contents": lot["id"]},
+            amount={"value": "5000", "unit": "uL"},
+        )
+        for code in ("LT", "ACC")
+    }
+    moved(
         alice,
-        project,
-        INVENTORY + "Tube",
-        {"barcode": f"DEMO-STABILITY-{token}", "contents": lot["id"]},
-        amount={"value": "100", "unit": "uL"},
+        [(tubes["LT"], box, "A1"), (tubes["ACC"], box, "A2")],
+        "Store each condition's study tube at its assigned position.",
     )
-    moved(alice, [(tube, box, "A1")], "Store study tube at its assigned position.")
-    # ICH Q1A(R2) §2.1.7.1 general-case conditions:
+    tests = ["Purity (SEC)", "High molecular weight species (SEC)", "Relative potency", "pH"]
+    by_test = {c["test"]: c for c in specification["criteria"]}
+    # Three months ago, so its 3-month pulls are due today and its 6-month pulls later.
+    # ICH Q1A(R2) §2.1.7.2's conditions for a drug substance stored in a refrigerator:
     # https://database.ich.org/sites/default/files/Q1A%28R2%29%20Step4.pdf
+    starts_on = months_before(datetime.now(UTC).date(), 3)
     study = created(
         alice,
         project,
         prefix + "Study",
         {
-            "name": "Aspirin stability demonstration",
+            "name": "mAb-07 drug substance stability",
             "material": entry_of(material),
             "lot": lot["id"],
-            "protocol": "Synthetic practice study",
-            "protocol_revision": "1",
-            "owner": api_call(alice, "GET", "/me").json()["id"],
-            "starts_on": datetime.now(UTC).date().isoformat(),
+            "protocol": "STP-DS-0107 mAb-07 drug substance stability protocol",
+            "protocol_revision": "3",
+            "owner": me,
+            "starts_on": starts_on.isoformat(),
             "conditions": [
                 {
-                    "code": "long_term",
-                    "label": "Long term",
+                    "code": "LT",
+                    "label": "5 °C ± 3 °C",
+                    "temperature": 5,
+                    "temperature_tolerance": 3,
+                },
+                {
+                    "code": "ACC",
+                    "label": "25 °C ± 2 °C / 60% RH ± 5% RH",
                     "temperature": 25,
                     "temperature_tolerance": 2,
                     "humidity": 60,
                     "humidity_tolerance": 5,
-                }
+                },
             ],
             "time_points": [
-                {"code": "T0", "interval": 0, "unit": "month", "days_before": 0, "days_after": 1}
+                {
+                    "code": code,
+                    "interval": months,
+                    "unit": "month",
+                    "days_before": 7,
+                    "days_after": 7,
+                }
+                for code, months in (("M3", 3), ("M6", 6))
             ],
             "assignments": [
                 {
-                    "condition": "long_term",
-                    "time_point": "T0",
+                    "condition": condition,
+                    "time_point": point,
                     "replicate": 1,
-                    "tube": tube["id"],
-                    "amount": 12,
+                    "tube": tubes[condition]["id"],
+                    "amount": 1000,
                     "amount_unit": "uL",
                 }
+                for condition in ("LT", "ACC")
+                for point in ("M3", "M6")
             ],
-            "tests": [{"test": "Demo peak area", "method": "Synthetic method v1", "unit": "AU"}],
+            "tests": [
+                {
+                    "test": name,
+                    "method": by_test[name]["method"],
+                    "kind": by_test[name]["kind"],
+                    **({"unit": by_test[name]["unit"]} if by_test[name].get("unit") else {}),
+                }
+                for name in [*tests, "Appearance"]
+            ],
         },
     )
 
@@ -5177,78 +5266,143 @@ def stability_study(alice: requests.Session, project: dict[str, Any]) -> None:
         found: list[dict[str, Any]] = answer.json()["items"]
         return found
 
-    launch(alice, project, prefix + "schedule_pulls", {"study": study["id"]})
-    [pull] = visible("pull_schedule")
-    if (pull["values"]["status"], pull["values"]["tube"]) != ("scheduled", tube["id"]):
-        fail(f"the study did not schedule its stored tube: {pull}")
-    path = f"/entities/{tube['id']}/amount/draw"
-    draw = {
-        "amount": {"value": 12, "unit": "uL"},
-        "purpose": "qa_sampling",
-        "used_in": pull["id"],
-        "confirm": tube["values"]["barcode"],
-    }
-    drawn = api_call(alice, "POST", path, draw)
-    if drawn.status_code != 200:
-        fail(f"drawing study material answered HTTP {drawn.status_code}: {drawn.text}")
-    movement = drawn.json()["movement"]
-    if (
-        movement["source"] != lot["id"]
-        or movement["used_in"] != pull["id"]
-        or drawn.json()["amount"]["value"] != "88"
-        or api_call(alice, "POST", path, draw).status_code != 422
-    ):
-        fail(f"the ledger did not record exactly one draw for the pull: {drawn.json()}")
-    path = f"/entities/{pull['id']}"
-    etag = api_call(alice, "GET", path).headers["ETag"]
-    changed = api_call(
-        alice,
-        "PATCH",
-        path,
-        {"values": {"pulled_on": movement["created_at"][:10]}},
-        {"If-Match": etag},
-    )
-    if changed.status_code != 200:
-        fail(f"recording the pull date answered HTTP {changed.status_code}: {changed.text}")
-    done = api_call(
-        alice,
-        "POST",
-        path + "/states/status",
-        {"state": "pulled"},
-        {"If-Match": changed.headers["ETag"]},
-    )
-    if done.status_code != 200:
-        fail(f"reconciling the pull answered HTTP {done.status_code}: {done.text}")
-    report = upload(
-        alice, project, "synthetic-stability-report.csv", b"test,peak area\ndemo,1.25\n", "text/csv"
-    )
     launch(
         alice,
         project,
-        prefix + "record_measurement",
-        {"pull": pull["id"]},
-        {"test": "Demo peak area", "value": 1.25, "report": report},
+        prefix + "schedule_pulls",
+        {"study": study["id"], "specification": schedule["id"]},
     )
+    pinned = record(alice, study["id"])["values"]
+    published = record(alice, schedule["id"])["values"]
+    if (
+        pinned["specification"] != version["id"]
+        or [c["test"] for c in pinned["criteria"]] != [*tests, "Appearance"]
+        or published["tested_through"] != starts_on.isoformat()
+    ):
+        fail(f"{study['hrid']} didn't pin its shelf-life specification: {pinned}, {published}")
+    due = {
+        p["values"]["condition"]: p
+        for p in visible("pull_schedule")
+        if p["values"]["time_point"] == "M3"
+    }
+
+    def pulled(condition: str) -> dict[str, Any]:
+        pull, tube = due[condition], tubes[condition]
+        path = f"/entities/{tube['id']}/amount/draw"
+        draw = {
+            "amount": {"value": 1000, "unit": "uL"},
+            "purpose": "qa_sampling",
+            "used_in": pull["id"],
+            "confirm": tube["values"]["barcode"],
+        }
+        drawn = api_call(alice, "POST", path, draw)
+        if drawn.status_code != 200:
+            fail(f"drawing study material answered HTTP {drawn.status_code}: {drawn.text}")
+        movement = drawn.json()["movement"]
+        if (
+            movement["source"] != lot["id"]
+            or movement["used_in"] != pull["id"]
+            or drawn.json()["amount"]["value"] != "4000"
+            or api_call(alice, "POST", path, draw).status_code != 422
+        ):
+            fail(f"the ledger did not record exactly one draw for the pull: {drawn.json()}")
+        path = f"/entities/{pull['id']}"
+        etag = api_call(alice, "GET", path).headers["ETag"]
+        changed = api_call(
+            alice,
+            "PATCH",
+            path,
+            {"values": {"pulled_on": movement["created_at"][:10]}},
+            {"If-Match": etag},
+        )
+        if changed.status_code != 200:
+            fail(f"recording the pull date answered HTTP {changed.status_code}: {changed.text}")
+        done = api_call(
+            alice,
+            "POST",
+            path + "/states/status",
+            {"state": "pulled"},
+            {"If-Match": changed.headers["ETag"]},
+        )
+        if done.status_code != 200:
+            fail(f"reconciling the pull answered HTTP {done.status_code}: {done.text}")
+        return pull
+
+    def measured(pull: dict[str, Any], test: str, **result: str | float) -> dict[str, Any]:
+        report = upload(
+            alice,
+            project,
+            f"{pull['values']['condition']}-M3-{re.sub(r'[^a-z0-9]+', '-', test.lower())}.csv",
+            f"test,result\n{test},{result.get('value', result.get('result'))}\n".encode(),
+            "text/csv",
+        )
+        run = launch(
+            alice,
+            project,
+            prefix + "record_measurement",
+            {"pull": pull["id"]},
+            {"test": test, "report": report, **result},
+        )
+        [made] = [e for e in run["effects"] if e["type"] == prefix + "Measurement"]
+        return record(alice, made["entity"])
+
+    long_term, accelerated = pulled("LT"), pulled("ACC")
+    measured(long_term, "Purity (SEC)", value=98.62)
+    # 94.96% is reported to the limit's tenths, 95.0, and meets NLT 95.0% (USP GN 7.20).
+    edge = measured(accelerated, "Purity (SEC)", value=94.96)
+    measured(accelerated, "High molecular weight species (SEC)", value=3.04)
+    particles = measured(
+        accelerated,
+        "Appearance",
+        result="does_not_conform",
+        observation="Few white proteinaceous particles visible against the black background.",
+    )
+    if (edge["values"]["reported"], edge["values"]["outcome"]) != ("95.0", "pass"):
+        fail(f"{edge['hrid']} wasn't reported as 95.0 and passing: {edge['values']}")
+    if particles["values"]["outcome"] != "oos":
+        fail(f"{particles['hrid']} doesn't conform but isn't out of specification")
     if visible("measurement_trend"):
         fail("the study trended a draft measurement")
-    response = api_call(
+    for measurement in (edge, particles):
+        witness = signing(bob, measurement, "signed_off", "bob", field="review")
+        if witness["status"] != "signed":
+            fail(f"signing off {measurement['hrid']} gave {witness}")
+    trended = {p["values"]["test"]: p["values"] for p in visible("measurement_trend")}
+    if trended.get("Purity (SEC)", {}).get("lower") != "95.0":
+        fail(f"the signed purity wasn't trended against its limit: {trended}")
+    # The appearance's investigation was opened with it, observed by alice. She
+    # investigates; bob, who did neither, signs its conclusion.
+    [investigation] = visible("study_investigations")
+    if investigation["values"]["original"] != particles["id"]:
+        fail(f"{investigation['hrid']} doesn't investigate {particles['hrid']}")
+    current = api_call(alice, "GET", f"/entities/{investigation['id']}")
+    amended = api_call(
         alice,
-        "POST",
-        "/entities/search",
+        "PATCH",
+        f"/entities/{investigation['id']}",
         {
-            "project": project["id"],
-            "type": prefix + "Measurement",
-            "where": {"field": "pull", "op": "eq", "value": pull["id"]},
+            "values": {
+                "investigator": me,
+                "plan": "Inspect the retained 3-month accelerated vial and the 5 °C vial.",
+                "resolution": "confirmed",
+                "findings": (
+                    "Illustrative: the retained 25 °C vial shows the same particles and the "
+                    "5 °C vial none. No assignable laboratory cause; the result is confirmed."
+                ),
+            },
+            "reason": "Record the investigation's conclusion.",
         },
+        {"If-Match": current.headers["ETag"]},
     )
-    if response.status_code != 200:
-        fail(f"looking up the measurement returned HTTP {response.status_code}: {response.text}")
-    [measurement] = response.json()["items"]
-    witness = signing(bob, measurement, "signed_off", "bob", field="review")
-    [point] = visible("measurement_trend")
-    if witness["status"] != "signed" or point["values"]["value"] != 1.25:
-        fail(f"the signed stability measurement was not trended: {point}")
-    ok(f"{study['hrid']} scheduled and drew its stored tube, then trended its signed result")
+    if amended.status_code != 200:
+        fail(f"recording the investigation answered HTTP {amended.status_code}: {amended.text}")
+    concluded = signing(bob, investigation, "signed_off", "bob", field="review")
+    if concluded["status"] != "signed":
+        fail(f"signing off {investigation['hrid']} gave {concluded}")
+    ok(
+        f"{study['hrid']} pinned {version['values']['version']}, reported 94.96% purity as "
+        f"95.0 and passing, and investigated an appearance out of specification"
+    )
 
 
 def register_puc19(

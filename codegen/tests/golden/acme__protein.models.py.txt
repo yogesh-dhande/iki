@@ -1351,6 +1351,8 @@ class Lot(Entity):
     label = models.CharField(max_length=200)
     protein = models.ForeignKey('Protein_Entry', models.PROTECT, related_name='+', null=True)
     yield_mg = models.FloatField(null=True)
+    concentration = QuantityField(unit='mg/mL', null=True)
+    concentration_unit = models.TextField(null=True)
     purification = models.ForeignKey(
         'PurificationMethod_Entry',
         models.PROTECT,
@@ -1386,6 +1388,18 @@ class Lot(Entity):
                 name='acme__protein_lot__yield_mg__min',
             ),
             models.CheckConstraint(
+                condition=Q(concentration__gt=float('-inf'), concentration__lt=float('inf')),
+                name='acme__protein_lot__concentration__finite',
+            ),
+            models.CheckConstraint(
+                condition=Q(concentration__gte=0),
+                name='acme__protein_lot__concentration__min',
+            ),
+            models.CheckConstraint(
+                condition=Q(concentration_unit__in=['ug/mL', 'mg/mL', 'g/L']),
+                name='acme__protein_lot__concentration_unit__values',
+            ),
+            models.CheckConstraint(
                 condition=Q(status__in=['open', 'in_review', 'approved', 'released']),
                 name='acme__protein_lot__status__known',
             ),
@@ -1404,6 +1418,8 @@ class Lot_History(models.Model):
     label = models.TextField(null=True)
     protein = models.UUIDField(db_column='protein_id', null=True)
     yield_mg = models.FloatField(null=True)
+    concentration = QuantityField(unit='mg/mL', null=True)
+    concentration_unit = models.TextField(null=True)
     purification = models.UUIDField(db_column='purification_id', null=True)
     report = models.UUIDField(db_column='report_id', null=True)
     made_by = models.UUIDField(db_column='made_by_id', null=True)
@@ -1424,6 +1440,8 @@ class Lot_inputs(models.Model):
     position = models.PositiveIntegerField()
     protein = models.ForeignKey('Protein_Entry', models.PROTECT, related_name='+')
     amount_mg = models.FloatField(null=True)
+    volume = QuantityField(unit='mL', null=True)
+    volume_unit = models.TextField(null=True)
     by = models.ForeignKey(User, models.PROTECT, related_name='+', null=True)
     certificate = models.ForeignKey(File, models.PROTECT, related_name='+', null=True)
 
@@ -1437,6 +1455,14 @@ class Lot_inputs(models.Model):
             models.CheckConstraint(
                 condition=Q(amount_mg__gte=0),
                 name='acme__protein_lot__inputs__amount_mg__min',
+            ),
+            models.CheckConstraint(
+                condition=Q(volume__gt=float('-inf'), volume__lt=float('inf')),
+                name='acme__protein_lot__inputs__volume__finite',
+            ),
+            models.CheckConstraint(
+                condition=Q(volume_unit__in=['uL', 'mL']),
+                name='acme__protein_lot__inputs__volume_unit__values',
             ),
             models.CheckConstraint(
                 condition=Q(position__lt=10),

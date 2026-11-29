@@ -6,10 +6,10 @@ description: The investigation opened when this result fell outside the specific
 module: ./components/release-records.js
 element: test-investigations
 entities:
-  type: OOSInvestigation
+  type: ReleaseOOSInvestigation
   fields: [resolution, findings]
 slots:
   - slot: entity.tab
     type: ReleaseTest
     search:
-      where: { field: test, op: eq, value: "{{ entity }}" }
+      where: { field: original, op: eq, value: "{{ entity }}" }

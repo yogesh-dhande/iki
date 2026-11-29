@@ -1,6 +1,7 @@
 # 0192. Lot release testing pins a specification and issues a signed certificate
 
 - Status: Accepted
+- Refined by [0319](0319-stability-is-tested-against-its-shelf-life-specification.md): specifications are `iki/qc`'s, and a stability study pins one too
 - Date: 2026-11-23
 - Refines: [0126](0126-an-electronic-signature-is-bound-to-the-revision-it-signs.md),
   [0162](0162-a-lot-is-a-projects-record-of-an-entrys-material.md),

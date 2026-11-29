@@ -4,6 +4,7 @@
 - Date: 2026-11-18
 - Refines: [0115](0115-registries-keep-identities-projects-keep-records.md)
 - Amended by [0325](0325-a-subtype-adds-cells-to-the-rows-it-inherits.md): an identity reads the rows of its record's own type, with the cells a subtype adds
+- Amended by [0316](0316-a-quantity-keeps-the-unit-it-was-entered-in.md): a row's identity doesn't read the unit a value was entered in
 
 ## Context
 

@@ -70,10 +70,12 @@ from iki_server.entities.models import (
 from iki_server.entities.values import (
     Invalid,
     Shape,
+    entered_units,
     ids_in,
     problems_of,
     referable,
     row_columns,
+    set_with,
     shape,
     to_db,
     to_json,
@@ -82,7 +84,7 @@ from iki_server.org import permissions
 from iki_server.org.models import Project, ProjectRole, Registry
 from iki_server.org.permissions import Action
 from iki_server.org.services import Refused
-from iki_spec.model import LIST_LABEL, LIST_POSITION, stored_in_list_table
+from iki_spec.model import ENTERED_UNIT, LIST_LABEL, LIST_POSITION, stored_in_list_table
 
 __all__ = [
     "Supersession",
@@ -193,6 +195,9 @@ def curate(
             if name in kept:
                 errors[name] = [kept[name]]
                 continue
+            if f.made_by == ENTERED_UNIT:
+                errors[name] = [set_with(f)]
+                continue
             if f.registry != "fact":
                 errors[name] = [
                     "is its identity's, which registrars don't change: supersede the entry "
@@ -215,6 +220,12 @@ def curate(
                 continue
             if converted != rows.get(name):
                 new[name] = converted
+            # The unit it was entered in, kept beside it (ADR 0316).
+            new.update(
+                (made, unit)
+                for made, unit in entered_units(fields, {name: value}).items()
+                if unit != rows.get(made)
+            )
         if not errors and new:
             errors = _taken_in_registry(form, locked, rows, new)
         if not errors and listed and isinstance(new.get(LIST_LABEL), str):

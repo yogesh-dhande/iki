@@ -21,6 +21,7 @@ def assign(run: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("The measurements for this plate have already been committed.")
     params = run["params"]
     dose = params["start_concentration"]
+    unit = params.get("concentration_unit", "nmol/L")
     fold = params.get("fold_dilution", 2)
     if not (math.isfinite(dose) and dose > 0 and math.isfinite(fold) and fold > 1):
         raise ValueError("Enter a positive starting concentration and a dilution factor above one.")
@@ -46,8 +47,8 @@ def assign(run: dict[str, Any]) -> dict[str, Any]:
                     "well": well,
                     "sample": sample,
                     "replicate": repeat + 1,
-                    "concentration": dose,
-                    "concentration_unit": params.get("concentration_unit", "nM"),
+                    # In the unit it's entered in, which the plate keeps (ADR 0316).
+                    "concentration": {"value": dose, "unit": unit},
                 }
             )
         # NIST J. Res. 98, 653 (1993), doi:10.6028/jres.098.043.

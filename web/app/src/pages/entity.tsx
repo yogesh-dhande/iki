@@ -724,6 +724,7 @@ function FieldRows({
                       field={f}
                       value={entity.values[f.name]}
                       entity={entity}
+                      values={entity.values}
                       shown={shownIn(entity, type, f.name)}
                     />
                   )}

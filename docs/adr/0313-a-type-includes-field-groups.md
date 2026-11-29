@@ -1,6 +1,7 @@
 # 0313. A type includes field groups
 
 - Status: Accepted
+- Refined by [0319](0319-stability-is-tested-against-its-shelf-life-specification.md): a test result's outcome agrees with its limits
 - Date: 2026-11-28
 - Extends: [0007](0007-typed-table-per-type-entity-storage.md) (a group's fields are columns of
   the including type's table), [0032](0032-plugin-manifest-spec-v1.md) (a new manifest kind),

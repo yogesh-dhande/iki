@@ -78,10 +78,12 @@ from iki_server.entities.values import (
     Refs,
     RowProblems,
     Shape,
+    entered_units,
     history_value,
     problems_of,
     read_rows,
     read_value,
+    set_with,
     shape,
     subtypes,
 )
@@ -90,6 +92,7 @@ from iki_server.org.services import Refused
 from iki_server.reviews import pins
 from iki_server.setup import starter_flows
 from iki_spec.model import (
+    ENTERED_UNIT,
     LIST_LABEL,
     PINNED_FIELDS,
     EntityType,
@@ -967,6 +970,8 @@ def prepare(
             errors[name] = [kept[name]]
         elif name == ledger_field:
             errors[name] = ["is recorded by the amounts ledger when material is drawn into it."]
+        elif f.made_by == ENTERED_UNIT:
+            errors[name] = [set_with(f)]
         elif f.cel is not None:
             errors[name] = [computing.REFUSED]
         elif name in PINNED_FIELDS and pins.review_of(type_name) is not None:
@@ -986,6 +991,9 @@ def prepare(
                 given[name] = _row_ids(f, form.field_value(f, value, refs))
             except ValueError as error:
                 errors.update(problems_of(name, error))
+                continue
+            # The unit it was entered in, kept beside it (ADR 0316).
+            given.update(entered_units(fields, {name: value}))
     for name, f in fields.items():
         if name in kept:
             continue
@@ -996,6 +1004,8 @@ def prepare(
                 given[name] = form.field_value(f, f.default, refs)
             except ValueError as error:
                 errors.update(problems_of(name, error))
+                continue
+            given.update(entered_units(fields, {name: f.default}))
         if f.required and given.get(name) is None and not _wrong(errors, name):
             errors[name] = ["is required."]
     if errors:
@@ -1196,6 +1206,9 @@ def update(
             if name == ledger_field and not _recording_draw:
                 errors[name] = ["is recorded by the amounts ledger when material is drawn into it."]
                 continue
+            if f.made_by == ENTERED_UNIT:
+                errors[name] = [set_with(f)]
+                continue
             if f.cel is not None:
                 errors[name] = [computing.REFUSED]
                 continue
@@ -1244,6 +1257,19 @@ def update(
             # when the client sends null. Compare what will actually be stored.
             if converted is None and not f.required and stored_in_list_table(f):
                 converted = []
+            # The unit it's entered in is the record's too (ADR 0316): 2500 nM is what the
+            # record says once it's re-entered so, though it's the 2.5 μM it was.
+            for made, unit in entered_units(fields, {name: value}).items():
+                if unit == rows.value(form.part_of(made), fields[made]):
+                    continue
+                if f.immutable and current is not None and name not in _repointing:
+                    errors[name] = ["can't change once it's set."]
+                elif form.part_of(made).entry:
+                    for_entry[made] = unit
+                else:
+                    new[made] = unit
+            if name in errors:
+                continue
             if converted == current:
                 continue
             if part.entry:

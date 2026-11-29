@@ -13,6 +13,7 @@ fields:
   item: { type: ref, to: StockItem, required: true, immutable: true, indexed: true }
   unit:
     type: enum
+    format: ucum
     values: [mg, mL, "1"]
     label: Kept in
     required: true

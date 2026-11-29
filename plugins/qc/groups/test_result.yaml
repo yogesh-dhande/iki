@@ -3,7 +3,7 @@ apiVersion: iki/v1
 kind: FieldGroup
 name: TestResult
 label: Test result
-schema_version: 1
+schema_version: 2
 description: >-
   A test's result, with the criterion it was tested to: the value as measured and as
   reported, or whether it conforms, and its outcome against the criterion.
@@ -42,3 +42,19 @@ rules:
     message: >-
       A numeric test has a value in its unit, and a conforming one says whether it
       conforms, without a value.
+  outcome_agrees:
+    label: A result's outcome is its criterion's verdict
+    fields: [outcome]
+    # Decimals compared as stated: a pass is within the inclusive limits, an OOS outside
+    # them, whichever plugin recorded it (ADR 0319).
+    check: >-
+      record.outcome == null || (record.kind == "conforms" ?
+      record.result != null &&
+      (record.outcome == "oos") == (record.result == "does_not_conform") :
+      record.reported != null && (record.lower != null || record.upper != null) &&
+      (record.outcome == "oos") ==
+      ((record.lower != null && double(record.reported) < double(record.lower)) ||
+      (record.upper != null && double(record.reported) > double(record.upper))))
+    message: >-
+      A result is out of specification exactly when its reportable value is outside its
+      limits, or it doesn't conform to its requirement.

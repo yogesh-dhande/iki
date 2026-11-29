@@ -9,12 +9,10 @@ from typing import Any
 from uuid import UUID, uuid5
 
 import iki_action as iki
-from reader import FORMATS, preview_reader
+from reader import FORMATS, MOLAR, in_unit, preview_reader
 
 PLUGIN = "iki/plate_assays"
 SIZES = {"plate_96": 96, "plate_384": 384}
-# SI prefixes, BIPM SI Brochure (9th ed.), Table 7, https://doi.org/10.59161/AUEZ1291.
-MOLAR = {"M": 1.0, "mM": 1e-3, "uM": 1e-6, "nM": 1e-9}
 # Each readout is its own typed field on a well measurement, so a reading keeps its unit.
 READOUT_FIELDS = {"absorbance": "signal", "normalized_activity": "activity_percent"}
 RESPONSE_UNITS = {"absorbance": "AU", "normalized_activity": "percent"}
@@ -174,6 +172,8 @@ def series(run: dict[str, Any]) -> dict[str, Any]:
     author = run["run"].get("requested_by")
     if excluded and not author:
         raise ValueError("Excluding readings requires an authenticated run requester.")
+    # The series is fitted in the unit its first well was entered in, as each well's dose
+    # is kept in mol/L (ADR 0316): a series diluted in mixed units fits as one.
     unit = selected[0]["values"].get("concentration_unit")
     points = []
     included = []
@@ -189,7 +189,7 @@ def series(run: dict[str, Any]) -> dict[str, Any]:
             or values.get("reader_file") != read_values["reader_file"]
         ):
             raise ValueError(f"{well} is not from this committed read.")
-        dose = values["concentration"] * (MOLAR[given_unit] / MOLAR[unit])
+        dose = in_unit(values["concentration"], unit)
         readout = values.get("readout")
         if readout not in READOUT_FIELDS or values.get(READOUT_FIELDS[readout]) is None:
             raise ValueError(f"{well} has no reading of its stated readout.")
@@ -204,6 +204,7 @@ def series(run: dict[str, Any]) -> dict[str, Any]:
                 "well": well,
                 "replicate": values["replicate"],
                 "dose": dose,
+                "dose_unit": unit,
                 "response": response,
                 "exclusion_reason": reason,
                 "excluded_by": author if reason else None,
@@ -228,9 +229,9 @@ def series(run: dict[str, Any]) -> dict[str, Any]:
             "points": points,
             "channel": channels.pop(),
             "response_unit": response_units.pop(),
-            "concentration_unit": unit,
             "measurements": [m["id"] for m in selected],
         },
+        "unit": unit,
     }
 
 
@@ -259,6 +260,11 @@ def fit_output(run: dict[str, Any]) -> dict[str, Any]:
     kind, request = result_type(run)
     measured = series(run)
     fitted = fit(measured["included"], run["params"].get("endpoint_kind", "IC50"))
+    # The endpoint and its limits, in the series' unit, which the result keeps (ADR 0316).
+    for name in ("endpoint_value", "ci_low", "ci_high"):
+        value = fitted.get(name)
+        if value is not None:
+            fitted[name] = {"value": value, "unit": measured["unit"]}
     result = {**fitted, **measured["values"]}
     if request:
         result["request"] = request

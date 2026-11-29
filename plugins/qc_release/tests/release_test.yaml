@@ -95,8 +95,11 @@ expect:
     creates:
       - type: iki/qc_release.ReleaseTest
         values: { value: 98.9, reported: "98.9", outcome: oos, sequence: 1 }
-      - type: iki/qc_release.OOSInvestigation
-        values: { case: 00000000-0000-7000-8003-000000000001, test: { $create: measurement } }
+      - type: iki/qc_release.ReleaseOOSInvestigation
+        values:
+          found_in: 00000000-0000-7000-8003-000000000001
+          original: { $create: measurement }
+          observed_by: 00000000-0000-7000-8005-000000000001
     updates:
       case:
         - require_unchanged: true
@@ -133,8 +136,8 @@ inputs:
       values:
         sample: 00000000-0000-7000-8003-000000000099
         endpoint_kind: IC50
-        endpoint_value: 25
-        concentration_unit: nM
+        endpoint_value: 2.5e-8
+        endpoint_value_unit: nmol/L
         procedure: SOP-A
         procedure_revision: "2"
         fit_version: 4PL-OLS/1
@@ -176,8 +179,8 @@ inputs:
       values:
         sample: 00000000-0000-7000-8003-000000000099
         endpoint_kind: IC50
-        endpoint_value: 25
-        concentration_unit: nM
+        endpoint_value: 2.5e-8
+        endpoint_value_unit: nmol/L
         procedure: SOP-A
         procedure_revision: "2"
         fit_version: 4PL-OLS/1

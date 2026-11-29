@@ -124,6 +124,7 @@
           "values",
           "unit",
           "display_unit",
+          "units",
           "to",
           "items",
           "min_items",

@@ -54,6 +54,7 @@ from iki_spec.model import (
     in_entry,
     split_entry,
     stored_in_list_table,
+    with_entered_units,
 )
 
 __all__ = ["render_models"]
@@ -493,7 +494,8 @@ def _added_cells(t: EntityType, plugin: Plugin, types: Mapping[str, EntityType])
                 ("position", _call("models.PositiveIntegerField")),
             ],
         )
-        for cell in r.fields.values():
+        # With the cell keeping the unit each of its quantities was entered in (ADR 0316).
+        for cell in with_entered_units(r.fields).values():
             model.fields.append((cell.name, _column(cell, plugin.name, types)))
             model.constraints.extend(_checks(table, cell))
         out.append(model.render())

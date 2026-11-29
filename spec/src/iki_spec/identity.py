@@ -111,7 +111,9 @@ def kind_of(f: Field, values: Mapping[str, Any]) -> Kind:
     if f.type == "list" and f.items is not None:
         item = f.items
         if item.type == "row":
-            names = item.identity or tuple(item.fields)
+            from iki_spec.model import row_identity
+
+            names = row_identity(item)
             return Kind(
                 "list",
                 items=Kind("row", row=tuple((n, kind_of(item.fields[n], {})) for n in names)),

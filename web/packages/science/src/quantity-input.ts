@@ -14,6 +14,8 @@ export interface QuantityInputData extends InputOptions {
   units: readonly { code: string; symbol: string }[];
   /** The reference unit shown in help for entering another UCUM code. */
   referenceUnit: string;
+  /** Only `units` are offered: the field takes no other (ADR 0316). */
+  only?: boolean;
 }
 
 let nextId = 0;
@@ -101,7 +103,9 @@ export class QuantityInputElement extends HTMLElement {
     setControl(this.number, model, model.value.number);
     this.select.disabled = !!model.disabled;
     this.select.setAttribute("aria-label", `Unit for ${model.label}`);
-    const options = [...model.units, { code: OTHER_UNIT, symbol: "Other unit…" }];
+    const options = model.only
+      ? [...model.units]
+      : [...model.units, { code: OTHER_UNIT, symbol: "Other unit…" }];
     if (
       this.select.options.length !== options.length ||
       options.some(

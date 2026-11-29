@@ -27,7 +27,7 @@ from typing import Any
 
 from iki_server.entities import registry
 from iki_server.entities.values import shape
-from iki_spec.model import FORMATS, Field
+from iki_spec.model import FORMATS, Field, entered_unit_field
 
 DIALECT = "https://json-schema.org/draft/2020-12/schema"
 
@@ -109,11 +109,19 @@ def _value(f: Field) -> dict[str, Any]:
             out["x-iki-unit"] = f.unit
             if f.display_unit:
                 out["x-iki-display-unit"] = f.display_unit
+            if f.units:
+                # Given as {"value": …, "unit": …} in one of these, kept in x-iki-unit
+                # beside the unit it was entered in (ADR 0316).
+                out["x-iki-units"] = list(f.units)
+                out["x-iki-entered-unit-field"] = entered_unit_field(f)
         return out
     if kind == "bool":
         return {"type": "boolean"}
     if kind == "enum":
-        return {"type": "string", "enum": list(f.values)}
+        enum: dict[str, Any] = {"type": "string", "enum": list(f.values)}
+        if f.format == "ucum":
+            enum["x-iki-format"] = "ucum"
+        return enum
     if kind == "state":
         # Set on its own, by its states' lab roles (ADR 0125): never with other values.
         return {"type": "string", "enum": list(f.live_states), "x-iki-state": True}

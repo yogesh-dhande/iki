@@ -133,6 +133,10 @@
         "seconds": 0.1,
         "tests": 13
       },
+      "plugins/qc/tests/test_specification_actions.py": {
+        "seconds": 0.1,
+        "tests": 14
+      },
       "plugins/qc_release/tests/test_release_actions.py": {
         "seconds": 0.1,
         "tests": 5
@@ -1007,7 +1011,7 @@
       },
       "server/tests/test_stability.py": {
         "seconds": 159.9,
-        "tests": 5
+        "tests": 14
       },
       "server/tests/test_starter_api.py": {
         "seconds": 3.0,
@@ -1546,6 +1550,10 @@
       "plugins/proteomics/tests/test_search_reports.py": {
         "seconds": 0.0,
         "tests": 13
+      },
+      "plugins/qc/tests/test_specification_actions.py": {
+        "seconds": 0.1,
+        "tests": 14
       },
       "plugins/qc_release/tests/test_release_actions.py": {
         "seconds": 0.0,
@@ -2421,7 +2429,7 @@
       },
       "server/tests/test_stability.py": {
         "seconds": 205.5,
-        "tests": 5
+        "tests": 14
       },
       "server/tests/test_starter_api.py": {
         "seconds": 1.6,

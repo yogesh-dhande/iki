@@ -327,7 +327,7 @@ function EntitiesPanel({
     if (field) {
       return {
         label: c.label ?? field.label,
-        cell: (e: Entity) => valueText(field, e.values[field.name], e),
+        cell: (e: Entity) => valueText(field, e.values[field.name], e, e.values),
       };
     }
     const column = COLUMNS[c.field] ?? { label: c.field, cell: () => "" };

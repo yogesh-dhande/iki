@@ -38,6 +38,7 @@ fields:
     }
   stock_unit:
     type: enum
+    format: ucum
     values: [mg, mL, "1"]
     required: true
     immutable: true

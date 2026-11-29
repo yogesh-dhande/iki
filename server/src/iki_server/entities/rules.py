@@ -28,7 +28,7 @@ from iki_server.entities.models import Entity, Revision
 from iki_server.org import permissions
 from iki_server.org.models import Project
 from iki_server.org.permissions import Action
-from iki_spec.model import EntityType
+from iki_spec.model import EntityType, row_identity
 
 Errors = dict[str, list[str]]
 
@@ -229,7 +229,7 @@ def _complex(
     # duplex's sense and antisense strand, or one compound at two of a conjugate's sites.
     item = registry.effective(entity_type.qualified_name).fields["components"].items
     assert item is not None  # noqa: S101 - rows have items
-    others = [n for n in item.identity or item.fields if n not in ("part", "copies")]
+    others = [n for n in row_identity(item) if n not in ("part", "copies")]
     seen: set[tuple[Any, ...]] = set()
     for index, row_values in enumerate(components):
         part = found.get(row_values.get("part"))

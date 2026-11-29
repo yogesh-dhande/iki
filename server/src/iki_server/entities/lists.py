@@ -48,7 +48,9 @@ from iki_server.entities.values import (
     Invalid,
     Refs,
     Shape,
+    entered_units,
     problems_of,
+    set_with,
     shape,
     to_db,
     to_json,
@@ -58,6 +60,7 @@ from iki_server.org.models import Project, Registry
 from iki_server.org.permissions import Action
 from iki_server.org.services import Refused
 from iki_spec.model import (
+    ENTERED_UNIT,
     LIST_CODE,
     LIST_DESCRIPTION,
     LIST_FIELDS,
@@ -341,6 +344,9 @@ def _values(
         if name == LIST_POSITION:
             errors[name] = ["is its place in the list: reorder the list to move it."]
             continue
+        if f.made_by == ENTERED_UNIT:
+            errors[name] = [set_with(f)]
+            continue
         if name == LIST_CODE and not adding:
             errors[name] = [
                 "is the option's identity, which never changes: supersede the option with one "
@@ -356,6 +362,8 @@ def _values(
             out[name] = to_db(f, value, refs)
         except ValueError as error:
             errors.update(problems_of(name, error))
+            continue
+        out.update(entered_units(fields, {name: value}))
     for name, f in fields.items():
         if name == LIST_POSITION or f.removed or not f.required:
             continue
@@ -787,6 +795,7 @@ def _seed_one(entity_type: EntityType, registry_: Registry) -> list[str]:
                 kept = (given if isinstance(given, list) else [given]) if item.type == "ref" else []
                 with refs.keeping(kept):
                     values[name] = to_db(f, given, refs)
+                values.update(entered_units(fields, {name: given}))
             if names_taken(form, registry_.pk, code=values[LIST_CODE], label=values[LIST_LABEL]):
                 # A curator's own option has its label, or its code: the starting one would
                 # read as it.

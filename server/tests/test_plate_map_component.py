@@ -42,8 +42,9 @@ def synthetic_plate(size: str, corner: str) -> dict[str, Any]:
                 {
                     "well": corner,
                     "sample": SAMPLE_ID,
-                    "concentration": 1,
-                    "concentration_unit": "nM",
+                    # Kept in mol/L, beside the unit it was entered in (ADR 0316).
+                    "concentration": 1e-9,
+                    "concentration_unit": "nmol/L",
                     "replicate": 2,
                 },
             ],
@@ -52,8 +53,8 @@ def synthetic_plate(size: str, corner: str) -> dict[str, Any]:
                     {
                         "well": corner,
                         "sample": SAMPLE_ID,
-                        "concentration": 1,
-                        "concentration_unit": "nM",
+                        # As the preview gives it: as it was entered.
+                        "concentration": {"value": 1, "unit": "nmol/L"},
                         "replicate": 2,
                         "channel": "Absorbance",
                         "value": 0.5,
@@ -88,12 +89,12 @@ def test_plate_geometry_assignments_and_preview(
     assert grid.get_by_role("cell", name="A2, Unassigned").text_content() == "·"
     assignments = page.get_by_role("table", name="Well assignments")
     row = assignments.get_by_role("row").filter(has_text=corner)
-    assert row.get_by_role("cell", name="1 nM").is_visible()
+    assert row.get_by_role("cell", name="1 nmol/L").is_visible()
     assert row.get_by_role("cell", name="2", exact=True).is_visible()
     preview = page.get_by_role("table", name="Mapped reader preview")
     assert preview.get_by_role("cell", name="0.5 AU").is_visible()
     assert preview.get_by_role("cell", name="SMP-000001 · Synthetic sample").is_visible()
-    assert preview.get_by_role("cell", name="1 nM").is_visible()
+    assert preview.get_by_role("cell", name="1 nmol/L").is_visible()
     assert page.get_by_role("button").count() == 0
     place(page, ELEMENT, {"runs": [ASSIGN, PREVIEW, COMMIT]})
     page.get_by_role("button", name="Assign a dilution series").click()

@@ -13,7 +13,7 @@
 import { unwrap, type Schemas } from "@ikisci/sdk";
 
 import { iki } from "./api";
-import type { Entity, EntityType, FieldDef } from "./entities";
+import { enteredUnit, type Entity, type EntityType, type FieldDef } from "./entities";
 import { writableFields } from "./requests";
 
 export type SheetLocale = Schemas["SheetEditLocaleIn"];
@@ -55,6 +55,9 @@ export interface SheetColumn {
 export function whyNotInACell(field: FieldDef, service = false): string | null {
   if (field.detached) return "It’s been removed from the type.";
   if (field.cel) return "It’s worked out from the record’s other values as it’s saved.";
+  if (field.made_by === "quantity.units") {
+    return "It’s set with its quantity: type the unit there, such as 2.5 umol/L.";
+  }
   if (field.computed) return "It’s computed: only its plugin’s actions set it.";
   if (field.type === "state") return "It’s a state: set it on the record’s page.";
   if (service) return "It’s the service’s: set once a request is submitted.";
@@ -69,8 +72,10 @@ export function whyNotInACell(field: FieldDef, service = false): string | null {
 }
 
 /** The unit a quantity's cells are in, as its heading says: its display unit, if it has
- * one, as the grid shows it. */
+ * one, as the grid shows it. None for one entered in its own units, whose cells each say
+ * theirs (ADR 0316). */
 export function cellUnit(field: FieldDef): string {
+  if (field.entered_unit_field) return "";
   if (field.display_scale != null && field.display_unit) {
     return field.display_unit_symbol ?? field.display_unit;
   }
@@ -127,6 +132,15 @@ function numberText(value: number): string {
   return String(value);
 }
 
+/** A quantity in the unit it was entered in, as a UCUM code a cell reads back: 2.5 umol/L
+ * (ADR 0316). Twelve significant digits, as the grid. */
+function enteredText(field: FieldDef, value: number, values: Record<string, unknown>): string {
+  const entered = enteredUnit(field, values);
+  if (entered?.scale == null) return `${numberText(value)} ${field.unit ?? ""}`.trim();
+  const converted = value * entered.scale + (entered.offset ?? 0);
+  return `${numberText(Number(converted.toPrecision(12)))} ${entered.code}`;
+}
+
 /** A quantity in the unit its cells are in. Twelve significant digits, as the grid, so
  * 11981 u is 11.981 kDa, not 11.981000000000002. */
 function inCellUnit(field: FieldDef, value: number): number {
@@ -143,7 +157,12 @@ type Named = Pick<Entity, "refs"> & Partial<Pick<Entity, "people">>;
  * it can't be seen), numbers in full, dates and times in ISO 8601, a list's items apart
  * by semicolons.
  */
-export function cellText(field: FieldDef, value: unknown, entity?: Named): string {
+export function cellText(
+  field: FieldDef,
+  value: unknown,
+  entity?: Named,
+  values: Record<string, unknown> = {},
+): string {
   if (value === null || value === undefined) return "";
   if (Array.isArray(value)) {
     const item: FieldDef = { ...field, type: field.items ?? "string" };
@@ -156,6 +175,7 @@ export function cellText(field: FieldDef, value: unknown, entity?: Named): strin
     case "float":
       return numberText(value as number);
     case "quantity":
+      if (field.entered_unit_field) return enteredText(field, value as number, values);
       return numberText(inCellUnit(field, value as number));
     case "ref": {
       // A lab list's option (ADR 0270) by its label, which the sheet reads back, as it
@@ -239,7 +259,7 @@ export function baseText(row: SheetRow, column: SheetColumn): string {
   const entity = row.entity;
   if (column.key === ID) return entity?.hrid ?? `New ${String(row.number ?? "")}`;
   if (!entity || !column.field) return "";
-  return cellText(column.field, entity.values[column.field.name], entity);
+  return cellText(column.field, entity.values[column.field.name], entity, entity.values);
 }
 
 /** A cell's text: as it was typed, or as its record has it. */

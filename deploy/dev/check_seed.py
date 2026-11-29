@@ -49,6 +49,10 @@ def check_seed(atlas: Project) -> None:
     require("iki/equipment.Booking", 3)
     require("iki/samples.ReviewedSample", signature="reviewed")
     require("iki/stability.Measurement", signature="signed_off")
+    # Release testing's specification and stability's shelf-life one, both iki/qc's, and
+    # the signed investigation of the study's result out of specification.
+    require("iki/qc.SpecificationVersion", 2)
+    require("iki/stability.StabilityOOSInvestigation", signature="signed_off")
     require("iki/plate_assays.AssayResult", 2, signature="signed_off")
     require("iki/reagents.StockLot", 2)
     require("iki/qc_release.ReleaseCertificate", signature="signed_off")
