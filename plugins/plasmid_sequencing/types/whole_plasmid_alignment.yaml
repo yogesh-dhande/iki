@@ -201,8 +201,9 @@ fields:
     description: >-
       Each difference of the consensus from the plasmid's sequence, by its HGVS name, with
       the bases it replaces and has, the features it lies in, the longest run of one base it
-      touches, and for reads, the reads across it and those that have its whole allele, each
-      read once, on each strand.
+      touches, and for reads, the reads across it and those that have its whole allele
+      exactly, each read once, on each strand, and apart from them the reads nearer its
+      allele than the reference's.
     schema:
       type: array
       maxItems: 500
@@ -242,11 +243,24 @@ fields:
           length_change: { type: integer }
           homopolymer: { type: integer, minimum: 1 }
           features: { type: array, maxItems: 20, items: { type: string, maxLength: 300 } }
-          depth: { type: integer, minimum: 0 }
-          support: { type: integer, minimum: 0 }
-          forward: { type: integer, minimum: 0 }
-          reverse: { type: integer, minimum: 0 }
-          fraction: { type: number, minimum: 0, maximum: 1 }
+          depth: { type: integer, minimum: 0, description: The reads across it, each once. }
+          support:
+            type: integer
+            minimum: 0
+            description: >-
+              The reads across it whose bases there are its whole allele exactly, N
+              matching any base, each once.
+          forward: { type: integer, minimum: 0, description: Its support read forward. }
+          reverse: { type: integer, minimum: 0, description: Its support read reverse. }
+          fraction: { type: number, minimum: 0, maximum: 1, description: Its support of its depth. }
+          nearer:
+            type: integer
+            minimum: 0
+            description: >-
+              The reads across it whose bases there are nearer its allele than the
+              reference's, in edit distance, each once: those that lean towards it, as one
+              with a sequencing error inside a long insertion does, not those that have it.
+              At least its support.
   features:
     type: json
     computed: true

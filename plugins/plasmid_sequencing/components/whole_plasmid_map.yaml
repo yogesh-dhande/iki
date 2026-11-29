@@ -10,8 +10,8 @@ description: >-
   The plasmid drawn round a ring, or along a line, with the depth of reads along it, the
   stretches under the minimum depth dashed on its backbone, and a mark at each difference
   from its record, over the features it was compared with. Each difference is in a table
-  beneath with its HGVS name, the features it lies in, and the reads that agree with it on
-  each strand.
+  beneath with its HGVS name, the features it lies in, the reads that have its whole
+  allele on each strand, and the reads nearer it than the record.
 module: ./components/whole-plasmid-map.js
 element: whole-plasmid-map
 slots:

@@ -617,12 +617,17 @@ function siteTable(sites, length, primers, open) {
 function percentOf(part, whole) {
 	return whole ? `${String(Math.round(100 * part / whole))}%` : "—";
 }
-/** The reads that agree with a difference, of all those there, and on each strand: a
+/** The reads with a difference's whole allele, of all those there, and on each strand: a
 * difference only one strand's reads show is the sort a sequencing error makes. */
 function readsOf(difference) {
 	if (difference.depth === void 0 || difference.support === void 0) return "—";
 	const strands = difference.forward !== void 0 && difference.reverse !== void 0 ? ` (${String(difference.forward)} forward, ${String(difference.reverse)} reverse)` : "";
 	return `${String(difference.support)} of ${String(difference.depth)}, ${percentOf(difference.support, difference.depth)}${strands}`;
+}
+/** The reads nearer a difference's allele than the reference's, of all those there. */
+function nearerOf(difference) {
+	if (difference.depth === void 0 || difference.nearer === void 0) return "—";
+	return `${String(difference.nearer)} of ${String(difference.depth)}, ${percentOf(difference.nearer, difference.depth)}`;
 }
 /** What a difference changed: each allele's bases, or its length past a dozen. */
 function changeOf(difference) {
@@ -641,9 +646,9 @@ function differenceTable(differences, length) {
 		return element("tr", {}, element("th", {
 			scope: "row",
 			className: "hgvs"
-		}, swatch, difference.hgvs), element("td", { className: "where" }, difference.start === difference.end ? difference.start.toLocaleString("en") : whereOf(difference, length)), element("td", {}, changeOf(difference)), element("td", {}, difference.features?.length ? difference.features.join(", ") : "—"), element("td", {}, readsOf(difference)), element("td", { className: "where" }, run > 1 ? `${String(run)} bases` : "—"));
+		}, swatch, difference.hgvs), element("td", { className: "where" }, difference.start === difference.end ? difference.start.toLocaleString("en") : whereOf(difference, length)), element("td", {}, changeOf(difference)), element("td", {}, difference.features?.length ? difference.features.join(", ") : "—"), element("td", {}, readsOf(difference)), element("td", {}, nearerOf(difference)), element("td", { className: "where" }, run > 1 ? `${String(run)} bases` : "—"));
 	});
-	return element("table", {}, element("caption", {}, "Differences from the record"), tableHead("HGVS", "Bases", "Change", "In", "Reads agreeing", "Repeated base"), element("tbody", {}, ...rows));
+	return element("table", {}, element("caption", {}, "Differences from the record"), tableHead("HGVS", "Bases", "Change", "In", "Reads with its allele", "Reads nearer it than the record", "Repeated base"), element("tbody", {}, ...rows));
 }
 /** Summarize the recorded interval list alongside the minima and the full count. */
 function lowCoverage(coverage, low, length) {

@@ -5,7 +5,9 @@ plugin's import into the same values it first read from NCBI's.
 The records are INSDC's, as NCBI's E-utilities give them, which NCBI places no
 restrictions on: pUC19 (L09137.2, circular), phage lambda (J02459.1, linear), and the
 human mitochondrial genome (NC_012920.1, circular, whose D-loop is written across the
-origin: ``complement(join(16024..16569,1..576))``).
+origin: ``complement(join(16024..16569,1..576))``), and a stretch of the mouse C4 gene
+(D10085.1, linear, whose two exons lie nearer the record's ends than each other:
+``join(<1..105,972..>1035)``).
 """
 
 from __future__ import annotations
@@ -41,6 +43,7 @@ RECORDS = {
     "L09137.2": DATA / "plasmids" / "L09137.2.gb",
     "J02459.1": DATA / "genbank" / "J02459.1.gb",
     "NC_012920.1": DATA / "genbank" / "NC_012920.1.gb",
+    "D10085.1": DATA / "genbank" / "D10085.1.gb",
 }
 FILE_ID = "0190e9a4-0000-7000-8000-000000000001"
 DAY = date(2026, 11, 20)

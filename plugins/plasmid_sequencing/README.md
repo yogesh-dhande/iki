@@ -48,10 +48,14 @@ bases are listed as not placed once.
 
 Each difference is named in HGVS, with the plasmid's features that hold it
 and the run of one base it lies in. For reads it also records the reads
-across it and those with its whole allele, each read once however many
-times it passes, on each strand. A one-base deletion in a long homopolymer
-is a candidate nanopore error, to be weighed by its support: the reads
-alone can't settle it.
+across it and its support: those with its whole allele exactly, each read
+once however many times it passes, on each strand. Reads that each have
+only part of a change of several bases don't support it. Apart from its
+support, it records the reads nearer the allele than the record's bases in
+edit distance (`nearer`), as a read with a sequencing error inside a long
+insertion is: those lean towards the allele without having it. A one-base
+deletion in a long homopolymer is a candidate nanopore error, to be weighed
+by its support: the reads alone can't settle it.
 
 The record keeps each allele's first 200 bases and its whole length; the
 run's difference table (`differences.tsv`) has each allele whole. A long
