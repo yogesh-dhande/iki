@@ -1,6 +1,6 @@
 # 0132. A request is owned by the project that asks, and served by another
 
-- Status: Accepted
+- Status: Accepted (amended by [0314](0314-a-capability-makes-the-fields-it-needs.md): Iki adds a result's and a work item's `request`, and a reviewed result goes back when its review is final)
 - Date: 2026-11-18
 - Refines: [0067](0067-a-project-can-keep-its-entities-to-itself.md),
   [0115](0115-registries-keep-identities-projects-keep-records.md),

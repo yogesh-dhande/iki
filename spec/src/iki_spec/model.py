@@ -24,7 +24,9 @@ __all__ = [
     "LIST_FIELDS",
     "LIST_HRID_PREFIX",
     "LIST_TABLE_ITEMS",
+    "MATERIAL_DRAWS",
     "NUMERIC_OPERATORS",
+    "REQUEST_FIELD",
     "SIGNATURE_MEANINGS",
     "TIERS",
     "Action",
@@ -225,6 +227,9 @@ class Field:
     #: The field group declaring it (ADR 0313), by qualified name, for a field a type or a row
     #: has by including one; None for its own.
     group: str | None = None
+    #: The capability that adds it (ADR 0314), such as ``review`` or ``service.result``, for a
+    #: field Iki makes for one; None for one the type or a group declares.
+    made_by: str | None = None
 
     @property
     def worked_out(self) -> bool:
@@ -1255,11 +1260,24 @@ class RequestSpec:
     completed_states: tuple[str, ...] = ()
 
 
+#: The reference a request's result or work item has to it, which Iki adds (ADR 0314).
+REQUEST_FIELD = "request"
+#: The ledger of draws into a record that receives them, which Iki adds (ADR 0314).
+MATERIAL_DRAWS = "material_draws"
+
+
 @dataclass(frozen=True)
 class WorkItemSpec:
-    """The reference to the request this service-project work item is for (ADR 0132)."""
+    """The request type this service-project work item is for (ADR 0132), which its
+    ``request`` reference names (ADR 0314)."""
 
-    of: str
+    #: The request type, qualified.
+    request: str
+
+    @property
+    def of(self) -> str:
+        """Its reference to the request."""
+        return REQUEST_FIELD
 
 
 @dataclass(frozen=True)
@@ -1267,13 +1285,20 @@ class ResultSpec:
     """What makes a type's records the results of a request (ADR 0132): the service owns
     them, and each goes back to the asking project once its state says it's released."""
 
-    #: Its reference to the request it's a result of.
-    of: str
-    #: The state field, and its states, in which it's released to the asking project.
-    released_field: str
+    #: The request type it's a result of, qualified, which its ``request`` reference names
+    #: (ADR 0314).
+    request: str
+    #: The state field, and its states, in which it's released to the asking project: a
+    #: reviewed type's review field and its final states, once the plugin is read.
+    released_field: str = ""
     released_states: tuple[str, ...] = ()
     #: Immutable reference to the tested material, if the result concerns one.
     material: str | None = None
+
+    @property
+    def of(self) -> str:
+        """Its reference to the request."""
+        return REQUEST_FIELD
 
     def requires_review(self, field: Field, state: str) -> bool:
         """Whether this signed release follows a separately signed review (ADR 0179)."""
@@ -2667,6 +2692,7 @@ def _to_json(value: Any) -> Any:  # noqa: ANN401 - walks dataclasses of JSON-sha
             and not (isinstance(value, EntityType) and f.name == "review" and value.review is None)
             and not (isinstance(value, Field) and f.name == "procedure" and not value.procedure)
             and not (isinstance(value, Field) and f.name == "group" and value.group is None)
+            and not (isinstance(value, Field) and f.name == "made_by" and value.made_by is None)
             and not (
                 isinstance(value, EntityType | FieldGroup)
                 and f.name == "includes"

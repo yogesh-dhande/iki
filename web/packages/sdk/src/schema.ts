@@ -10092,6 +10092,11 @@ export interface components {
              * @description Where a value leads in another system: an https URL with `{value}` in it, for the value, URL-encoded.
              */
             link: string | null;
+            /**
+             * Made By
+             * @description The capability Iki made it for (ADR 0314): `review`, `service.result`, `service.work_item` or `draws.received`. Null for a field the type or a group declares.
+             */
+            made_by?: string | null;
             /** Name */
             name: string;
             /**
@@ -14886,6 +14891,11 @@ export interface components {
              * @description Where a value leads in another system: an https URL with `{value}` in it, for the value, URL-encoded.
              */
             link: string | null;
+            /**
+             * Made By
+             * @description The capability Iki made it for (ADR 0314): `review`, `service.result`, `service.work_item` or `draws.received`. Null for a field the type or a group declares.
+             */
+            made_by?: string | null;
             /** Max */
             max: number | null;
             /** Max Length */

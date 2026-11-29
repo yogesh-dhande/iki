@@ -139,6 +139,36 @@ describe("the type browser", () => {
     expect(screen.getByRole("row", { name: /Molecular weight/ })).not.toHaveTextContent("part of");
   });
 
+  it("says which fields Iki added for a capability", async () => {
+    withTypes();
+    answer(
+      "GET /api/v1/entity-types",
+      page([
+        {
+          ...PROTEIN,
+          fields: [
+            field({
+              name: "request",
+              label: "Request",
+              type: "ref",
+              required: true,
+              immutable: true,
+              made_by: "service.result",
+            }),
+            ...PROTEIN.fields,
+          ],
+        },
+      ]),
+    );
+    await renderApp("/types/iki/protein.Protein/");
+    expect(screen.getByRole("row", { name: /Request/ })).toHaveTextContent(
+      "request · added by Iki for its request",
+    );
+    expect(screen.getByRole("row", { name: /Molecular weight/ })).not.toHaveTextContent(
+      "added by Iki",
+    );
+  });
+
   it("previews whom a type's notifications tell, and when", async () => {
     withTypes();
     answer(

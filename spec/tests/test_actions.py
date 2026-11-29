@@ -179,10 +179,12 @@ def test_the_example_actions_and_environments_are_valid() -> None:
 
 def test_an_action_cannot_replace_draw_evidence(tmp_path: Path) -> None:
     types = TYPES.replace(
-        "hrid: { prefix: ASY }", "hrid: { prefix: ASY }\ndraws: { received: score }"
+        "hrid: { prefix: ASY }", "hrid: { prefix: ASY }\ndraws: { received: true }"
     )
-    types = types.replace("score: { type: float,", "score: { type: json,")
-    assert codes(make(tmp_path, files={"types/types.yaml": types})) == ["updates-draws-received"]
+    action = ACTION.replace("fields: [score]", "fields: [material_draws]")
+    assert codes(make(tmp_path, action, files={"types/types.yaml": types})) == [
+        "updates-draws-received"
+    ]
 
 
 def test_a_minimal_action_is_valid(tmp_path: Path) -> None:

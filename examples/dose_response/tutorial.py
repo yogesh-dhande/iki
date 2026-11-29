@@ -351,7 +351,7 @@ def material(api: Api, receipt: Receipt, core: str, requester: str, flow: str) -
         },
         match="purpose",
     )
-    draws = sample["values"].get("receipt")
+    draws = sample["values"].get("material_draws")
     if not draws:
         api.request(
             "POST",

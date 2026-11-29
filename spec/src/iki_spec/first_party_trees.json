@@ -238,7 +238,9 @@
       "ef81826632d0f3ffd857960706b15d78946d6fa8",
       "b82b0816b536b9ee01f87cb6f1bf5a8105d9affe",
       "b3f5f1cc1ab99d3511471fb7ecb5439945588880",
-      "5b8dfffc6220a9fe4e50dea864367b8222166690"
+      "5b8dfffc6220a9fe4e50dea864367b8222166690",
+      "8cb3c63cca489cdfcdde13ffb2bf69928cd88ff1",
+      "ce7cbf7f808267548bd8c396cd1c20472b0d540f"
     ],
     "iki/inventory": [
       "b4cca08ffdc0fdcabf46c5543dd41a8a09094075",
@@ -475,7 +477,9 @@
       "edd255741e7c06c0a5fe7e23bddb31cee95e18b9",
       "bfe9b3586fcef39a5c8292b47c18e0f9ab557b5f",
       "d87f5733332cc966b3a3b2481bd3e75f19805ac8",
-      "ab2a4f32ca37fef5fcc060dd3225871b4b1d85eb"
+      "ab2a4f32ca37fef5fcc060dd3225871b4b1d85eb",
+      "f0c12fdf63a56234f5fabf5fd53719be10fa6ddc",
+      "8f377999e24cb882b235cae79c14107d4ee249be"
     ],
     "iki/polymer": [
       "cc56225c938a51b2f7fe385320b7216e50a6cb15",
@@ -611,7 +615,9 @@
       "3e72238f140896c99f095a09da5695416af46428",
       "f3f5b6d5471c98066d93af5c3a19c4ae7bf9ab95",
       "263a4bdb193253d92372a8909fe476f41ae0dc0a",
-      "978dc083242d12f88003d8bc2d68d50e42cf0754"
+      "978dc083242d12f88003d8bc2d68d50e42cf0754",
+      "1e7a5b6d563fce4c5304fd7a58a38915a8691863",
+      "9ef6b3734cb27521964c1f2a018344aea8cb6fa2"
     ],
     "iki/samples": [
       "5890be3d58157dc7ac2949073b1fe613621560c0",
@@ -621,7 +627,9 @@
       "d29b694ef80a6093b6d3c11a2fc8d596206f6a05",
       "39ba987f088ff5ed41d893e27fd9edec22ab969f",
       "693ff39129bcbf6481ac74afafc174ce4ecd3d09",
-      "699436e4b8843e078eb101f64bd8f7401b5823f9"
+      "699436e4b8843e078eb101f64bd8f7401b5823f9",
+      "bd2f372e299fb3d9a858588c58c9de3c1046fa5b",
+      "eee2b96c52caf5821993c63cfb4304d46d829e12"
     ],
     "iki/sequencing": [
       "a5c9e5eb42fa4e5d19bcecbfceddcb8213cd8dd0",

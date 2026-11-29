@@ -55,6 +55,14 @@ function TypeLink({ name, types }: { name: string; types: EntityType[] }) {
   );
 }
 
+/** What Iki added a field for (ADR 0314), as its type's page says it. */
+const MADE_BY: Record<string, string> = {
+  review: "added by Iki for its review",
+  "service.result": "added by Iki for its request",
+  "service.work_item": "added by Iki for its request",
+  "draws.received": "added by Iki for draws into it",
+};
+
 export function TypeList() {
   usePageTitle("Entity types");
   const types = useSuspenseQuery(typesQuery).data;
@@ -290,6 +298,7 @@ export function TypeDetail() {
                         <code>{f.name}</code>
                         {f.plugin !== type.plugin ? ` · from ${f.plugin}` : ""}
                         {f.group_label ? ` · part of ${f.group_label}` : ""}
+                        {f.made_by ? ` · ${MADE_BY[f.made_by] ?? "added by Iki"}` : ""}
                       </span>
                       {f.description ? <span className="cell-meta">{f.description}</span> : null}
                     </th>

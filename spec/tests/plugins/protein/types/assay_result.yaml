@@ -7,10 +7,9 @@ description: What a core measured for an assay request, released back once revie
 hrid: { prefix: ARS }
 service:
   result:
-    of: request
+    request: AssayRequest
     released: { field: review, states: [released] }
 fields:
-  request: { type: ref, to: AssayRequest, required: true, immutable: true }
   sample: { type: ref, to: Sample }
   purity: { type: float, min: 0, max: 100 }
   # The instrument's own report, such as a chromatogram.

@@ -8,11 +8,10 @@ hrid: { prefix: DLV }
 description: >-
   What a service returns for a request: its outcome, its report and the material it
   covers. A service's own result type adds the evidence its work produces.
+# Iki adds its `request`, the request it answers, and returns it to the asking project
+# once its review is final (ADR 0314).
 service:
-  result:
-    of: request
-    material: material
-    released: { field: review, states: [accepted, signed_off, released] }
+  result: { request: Request, material: material }
 # Reviewed under the procedure its request was pinned to as it was sent (ADR 0305): the
 # service's choice, so a deliverable can't be returned under another.
 review:
@@ -33,12 +32,6 @@ review:
     signed_off: I checked the report and its evidence and return this deliverable to the requesting project.
     released: I release the independently reviewed deliverable to the requesting project.
 fields:
-  request:
-    type: ref
-    to: Request
-    required: true
-    immutable: true
-    description: The request this deliverable answers.
   outcome:
     type: enum
     values: [fulfilled, unsuccessful]

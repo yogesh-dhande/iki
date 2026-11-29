@@ -6,15 +6,10 @@ label: Work item
 schema_version: 2
 hrid: { prefix: WKI }
 description: A service project's private record of work on a request.
+# Iki adds its `request`, the request sent to the project doing the work (ADR 0314).
 service:
-  work_item: { of: request }
+  work_item: { request: Request }
 fields:
-  request:
-    type: ref
-    to: Request
-    required: true
-    immutable: true
-    description: The request sent to the project doing the work.
   # The request's scale, so a work item's priority reads the same as its request's.
   priority:
     type: enum
