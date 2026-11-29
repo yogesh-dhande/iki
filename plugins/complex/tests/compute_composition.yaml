@@ -1,4 +1,4 @@
-# Run with `iki plugin test plugins/complex --with plugins/oligo --with plugins/dna --with plugins/protein --with plugins/small_molecule --with plugins/antibody` (ADR 0093).
+# Run with `iki plugin test plugins/complex` (ADR 0093): in Iki's tree, it finds the plugins its records' types are from.
 apiVersion: iki/v1
 kind: ActionTest
 name: hemoglobin_a
@@ -770,3 +770,202 @@ expect:
     messages:
       - level: info
         text: "Its molar absorbance at 280 nm isn't computed: Drew-Dickerson dodecamer and netropsin aren't proteins, and Pace's values weigh only proteins' tryptophans, tyrosines and cystines. Its linear DNA's strands are weighed with a 5′ phosphate and a 3′ hydroxyl, as Biopython weighs DNA: a strand made with a 5′ hydroxyl, as a synthetic or PCR-made one is, is HPO3 (79.98 u) lighter."
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: an_adenylated_strand
+description: >-
+  PDB 8V1W, chain C: 5′-phosphorylated d(GTCGGAC) with AMP joined to its
+  terminal phosphate (https://doi.org/10.2210/pdb8V1W/pdb), a pyrophosphate
+  linkage made with the loss of one water. The strand as its free acid,
+  C68H87N28O43P7 (its seven deoxynucleoside monophosphates less six waters),
+  and AMP, C10H14N5O7P (PubChem CID 6083), less H2O: C78H99N33O49P8. Its
+  monoisotopic mass, 2,529.4170 u, is NIST's isotope masses (AME2020) summed by
+  hand, and RDKit's 2026.09 periodic table gives the same, 2,529.41703 u; its
+  average mass by CIAAW's 2024 weights, 2,530.62 u.
+action: compute_composition
+inputs:
+  complex:
+    - type: iki/conjugate.Conjugate
+      values:
+        name: adenylated DNA, PDB 8V1W chain C
+        components:
+          - { role: carrier, copies: 1, loss_formula: none }
+          - { role: attachment, site: 5′ phosphate, copies: 1, loss_formula: H2O }
+      included:
+        components.part:
+          - type: iki/oligo.Oligonucleotide
+            values:
+              {
+                name: 5′-phospho-d(GTCGGAC),
+                helm: "RNA1{P.[dR](G)P.[dR](T)P.[dR](C)P.[dR](G)P.[dR](G)P.[dR](A)P.[dR](C)}$$$$V2.0",
+                molecular_formula: C68H87N28O43P7,
+              }
+          - type: iki/small_molecule.Compound
+            values:
+              {
+                name: adenosine 5′-monophosphate,
+                smiles: "Nc1ncnc2c1ncn2[C@@H]1O[C@H](COP(=O)(O)O)[C@@H](O)[C@H]1O",
+                molecular_formula: C10H14N5O7P,
+              }
+expect:
+  output:
+    updates:
+      complex:
+        - values:
+            molecular_formula: C78H99N33O49P8
+            molecular_weight: 2530.62
+            monoisotopic_mass: 2529.4170
+            chain_count: 1
+            composition_note: "Its parts as they are, neutral: its other parts by their entries' formulas, an oligonucleotide's as its free acid; each attachment less the atoms lost as it's joined."
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: a_discrete_peg_on_a_peptide
+description: >-
+  Diglycine (PubChem CID 11163, C4H8N2O3) with discrete m-PEG4-acid (PubChem
+  CID 21941826, C10H20O6) joined by an amide at its N terminus, the loss of one
+  water: C14H26N2O8, 350.1689 u monoisotopic, NIST's isotope masses (AME2020)
+  summed by hand and RDKit's alike, and 350.37 u average by CIAAW's 2024
+  weights. A PEG of one chain length is one compound, so it has a formula.
+action: compute_composition
+inputs:
+  complex:
+    - type: iki/conjugate.Conjugate
+      values:
+        name: m-PEG4-diglycine
+        components:
+          - { role: carrier, copies: 1, loss_formula: none }
+          - { role: attachment, site: N terminus, copies: 1, loss_formula: H2O }
+      included:
+        components.part:
+          - type: iki/protein.Protein
+            values: { name: diglycine, sequence: GG }
+          - type: iki/small_molecule.Compound
+            values: { name: m-PEG4-acid, smiles: COCCOCCOCCOCCC(=O)O, molecular_formula: C10H20O6 }
+expect:
+  output:
+    updates:
+      complex:
+        - values:
+            molecular_formula: C14H26N2O8
+            molecular_weight: 350.37
+            monoisotopic_mass: 350.1689
+            chain_count: 1
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: an_adc_of_distributed_loading
+description: >-
+  Brentuximab vedotin, its vedotin on interchain cysteines in a distribution
+  of loads, 0 to 8 (Agilent application note 5994-3522EN, table 1; each lot
+  measures its own): as registered, it isn't one species, so it has no one
+  formula or mass, and its composition basis says why.
+action: compute_composition
+inputs:
+  complex:
+    - type: iki/conjugate.Conjugate
+      values:
+        name: brentuximab vedotin
+        components:
+          - { role: carrier, copies: 1, loss_formula: none }
+          - { role: attachment, site: interchain cysteines }
+      included:
+        components.part:
+          - type: iki/antibody.Antibody
+            values: { name: brentuximab }
+          - type: iki/small_molecule.Compound
+            values: { name: vedotin, molecular_formula: C68H105N11O15 }
+expect:
+  output:
+    updates:
+      complex:
+        - values:
+            molecular_formula: null
+            molecular_weight: null
+            monoisotopic_mass: null
+            chain_count: null
+            composition_note: "It has no one formula or mass: vedotin's copies aren't one number, as for distributed loading; the atoms vedotin loses as it's joined aren't given."
+    messages:
+      - level: info
+        text: "It has no one formula or mass: vedotin's copies aren't one number, as for distributed loading; the atoms vedotin loses as it's joined aren't given."
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: a_pegylated_aptamer
+description: >-
+  Pegaptanib: an aptamer with a branched 40 kDa mPEG on its 5′ amino linker
+  (EMA's EPAR for Macugen). A PEG grade is chains of many lengths, so it has no
+  one formula or mass.
+action: compute_composition
+inputs:
+  complex:
+    - type: iki/conjugate.Conjugate
+      values:
+        name: pegaptanib
+        components:
+          - { role: carrier, copies: 1, loss_formula: none }
+          - role: attachment
+            site: 5′ amino linker
+            copies: 1
+            peg_grade: branched mPEG2 40 kDa (2 × 20 kDa), NHS ester
+      included:
+        components.part:
+          - type: iki/oligo.Oligonucleotide
+            values: { name: pegaptanib aptamer }
+          - type: iki/small_molecule.Compound
+            values: { name: mPEG2-NHS, smiles: COCCOC(=O)NCCCCC(NC(=O)OCCOC)C(=O)ON1C(=O)CCC1=O }
+expect:
+  output:
+    updates:
+      complex:
+        - values:
+            molecular_formula: null
+            composition_note: "It has no one formula or mass: mPEG2-NHS is a polydisperse grade (branched mPEG2 40 kDa (2 × 20 kDa), NHS ester), of no one chain length; the atoms mPEG2-NHS loses as it's joined aren't given."
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: a_self_complementary_duplex
+description: >-
+  The Drew-Dickerson dodecamer (PDB 1BNA) as a duplex of one synthetic strand,
+  d(CGCGAATTCGCG) with a 5′ hydroxyl, in both its sense and antisense rows. Its
+  strand, as the oligo plugin weighs it from its HELM, is its four dCMPs, four
+  dGMPs, two dAMPs and two dTMPs less eleven waters and the 5′ HPO3,
+  C116H147N46O70P11, 3,644.6471 u monoisotopic, so the duplex is
+  C232H294N92O140P22, twice that, 7,289.2942 u, and two chains: HPO3
+  lighter on each strand than the DNA sequence of a_dna_duplex_with_a_drug,
+  weighed with a 5′ phosphate.
+action: compute_composition
+inputs:
+  complex:
+    - type: iki/oligo.Duplex
+      values:
+        name: Drew-Dickerson dodecamer duplex
+        components:
+          - { role: sense, copies: 1 }
+          - { role: antisense, copies: 1 }
+      included:
+        components.part:
+          - type: iki/oligo.Oligonucleotide
+            values:
+              {
+                name: d(CGCGAATTCGCG),
+                helm: "RNA1{[dR](C)P.[dR](G)P.[dR](C)P.[dR](G)P.[dR](A)P.[dR](A)P.[dR](T)P.[dR](T)P.[dR](C)P.[dR](G)P.[dR](C)P.[dR](G)}$$$$V2.0",
+                molecular_formula: C116H147N46O70P11,
+              }
+          - type: iki/oligo.Oligonucleotide
+            values:
+              {
+                name: d(CGCGAATTCGCG),
+                helm: "RNA1{[dR](C)P.[dR](G)P.[dR](C)P.[dR](G)P.[dR](A)P.[dR](A)P.[dR](T)P.[dR](T)P.[dR](C)P.[dR](G)P.[dR](C)P.[dR](G)}$$$$V2.0",
+                molecular_formula: C116H147N46O70P11,
+              }
+expect:
+  output:
+    updates:
+      complex:
+        - values:
+            molecular_formula: C232H294N92O140P22
+            molecular_weight: 7292.83
+            monoisotopic_mass: 7289.2942
+            chain_count: 2

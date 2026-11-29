@@ -242,7 +242,7 @@ display:
 | `display.viewers`       | Iki's own viewers, each a tab on its entities' pages, configured by naming fields. See Viewers.                                                                                        |
 | `includes`              | Field groups whose fields its records have as its own: see Field groups.                                                                                                               |
 | `refines`               | Narrows fields it inherits: see What a subtype inherits.                                                                                                                               |
-| `roles`                 | The field playing each role Iki knows: `residues` and `formula`. See Roles.                                                                                                            |
+| `roles`                 | The field playing each role Iki knows: `residues`, `formula`, and the row cells `atom_loss` and `polydisperse`. See Roles.                                                             |
 
 ### Roles
 
@@ -262,6 +262,11 @@ roles: { residues: helm, formula: molecular_formula }
   (`role-field`). Every concrete type extending `iki/core.Sequence` names one,
   its own or a parent's (`residues-unbound`, ADR 0285).
 - `formula` is a string field with its molecular formula.
+- `atom_loss` and `polydisperse` name a cell of a list of rows, as
+  `<list>.<cell>` (ADR 0325): the atoms each copy of a part loses as it's
+  joined, a string cell with the `atom_loss_formula` format, and a grade of
+  no one chain length, such as a PEG's. A complex's composition reads them.
+  A run input's `roles` gives them as `{field, cell}`.
 - What a record is of is its amount's `material` (see Amounts).
 
 A subtype has its ancestors' roles, and can't name another field for one
@@ -1819,6 +1824,45 @@ refines:
       light: { label: Light chain, max: 1, to: { part: iki/protein.Protein } }
 ```
 
+**A subtype adds cells to the rows it inherits** (ADR 0325). Beside `roles`, a
+refinement of a list of rows takes `fields`, cells its rows add, declared as a
+row's are but never a reference, a file or a person (`refines-cell-reference`)
+nor a cell its parent's rows have (`refines-cell-redeclared`); `identity`, cells
+its rows' identity reads besides its parent's (`refines-identity-repeated`,
+`refines-identity-not-identity` for a list outside an identity); and `cells`,
+an inherited cell narrowed as `refines` narrows a field (`refines-unknown-cell`,
+`refines-wider`), where `default: null` leaves its rows without a default.
+
+```yaml
+extends: iki/core.Complex
+roles: { atom_loss: components.loss_formula }
+refines:
+  components:
+    roles:
+      carrier: { min: 1, max: 1, to: { part: iki/protein.Protein } }
+      attachment: { min: 1, to: { part: iki/small_molecule.Compound } }
+    fields:
+      site: { type: string, max_length: 200 }
+      loss_formula: { type: string, format: atom_loss_formula, max_length: 200 }
+    identity: [role, site, loss_formula]
+    cells:
+      copies: { default: null }
+```
+
+An added cell is in a table of the subtype's own, a row at each of its rows'
+positions, so the part stays in the declaring type's table and one search finds
+every complex a molecule is in; a record's rows are read, written, kept in
+history, exported and shown to analysts whole. A row search matches added cells
+in the same row. An identity reads the cells of its record's own type, under the
+declaring type's name, so a subtype that adds identity cells registers entries
+of its own.
+
+A deploy refuses a build whose type's identity reads other fields or cells than
+the deployed one's while the type has registry entries. A migration of its
+plugin recomputes them with `iki.RecomputeIdentities("<type>")`, after the
+migration's schema changes; two entries the new identity makes one stop it,
+for a registrar to reconcile.
+
 **A subtype refines an inherited reference** (ADR 0235): `refines` with `to` names
 a reference an ancestor declares, or a list of references, and gives the types its
 records' may refer to, each with its subtypes. Each is one of the types its parent's
@@ -1976,7 +2020,7 @@ backfill's own code. The module's names are:
 | The migration        | `iki.Migration`                                                                                                                                                                                                                                                                                                              |
 | Tables and columns   | `iki.CreateModel`, `iki.DeleteModel`, `iki.RenameModel`, `iki.AlterModelTable`, `iki.AddField`, `iki.RemoveField`, `iki.AlterField`, `iki.RenameField`                                                                                                                                                                       |
 | Indexes, constraints | `iki.AddIndex`, `iki.RemoveIndex`, `iki.RenameIndex`, `iki.AddConstraint`, `iki.RemoveConstraint`, `iki.GinIndex`, `iki.CheckConstraint`                                                                                                                                                                                     |
-| History              | `iki.AppendOnly`, `iki.ConvertUnit`, `iki.RecordRename`, `iki.RenameEntityType`, `iki.SyncStates`, `iki.RetireStateField`, `iki.RenameStateField`                                                                                                                                                                            |
+| History              | `iki.AppendOnly`, `iki.ConvertUnit`, `iki.RecordRename`, `iki.RenameEntityType`, `iki.RecomputeIdentities`, `iki.SyncStates`, `iki.RetireStateField`, `iki.RenameStateField`                                                                                                                                                 |
 | Stored values        | `iki.MigrateValues`                                                                                                                                                                                                                                                                                                          |
 | Fields               | `iki.TextField`, `iki.CharField`, `iki.BigIntegerField`, `iki.PositiveIntegerField`, `iki.FloatField`, `iki.BooleanField`, `iki.DateField`, `iki.DateTimeField`, `iki.UUIDField`, `iki.JSONField`, `iki.ForeignKey`, `iki.OneToOneField`, `iki.ArrayField`, `iki.CompositePrimaryKey`, `iki.QuantityField`, `iki.StateField` |
 | Conditions           | `iki.Q`, `iki.Length`, `iki.Left`, `iki.GreaterThanOrEqual`, `iki.LessThanOrEqual`, `iki.SearchVector`, `iki.IsPlainList`, `iki.AllMatch`, `iki.NoneMatch`, `iki.AllLengthsBetween`, `iki.AllBetweenInt`, `iki.AllBetweenFloat`                                                                                              |
@@ -2002,9 +2046,9 @@ admits, so a migration made with a newer Iki still runs on the older
 releases the plugin works with. It refuses a migration that needs a model
 of Iki's the anchor's release hasn't got, naming the release that adds it.
 
-| Release | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| ------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.1     | `0001_iki_0_1`         | iki__core `0007_complex_bond_sources`, iki_accounts `0005_placeholders`, iki_amounts `0005_amount_revision`, iki_audit `0006_via_calculation`, iki_bundles `0007_export_scanned_blobs`, iki_core `0001_rate_limit`, iki_entities `0031_one_uniqueness`, iki_files `0011_file_scan_results`, iki_graph `0004_used_edges`, iki_notifications `0002_notifications_about_records`, iki_oauth `0005_delegations`, iki_org `0008_registry_roles`, iki_plugins `0007_preflight_baseline`, iki_reviews `0001_review_procedures`, iki_runs `0058_trigger_firing_source`, iki_scim `0001_initial`, iki_searches `0002_searches_of_every_project`, iki_setup `0006_separate_starter_configuration`, iki_signatures `0005_signing_terms`, iki_spreadsheets `0005_import_headers`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
+| Release | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.1     | `0001_iki_0_1`         | iki__core `0008_complex_composition_note`, iki_accounts `0005_placeholders`, iki_amounts `0005_amount_revision`, iki_audit `0006_via_calculation`, iki_bundles `0007_export_scanned_blobs`, iki_core `0001_rate_limit`, iki_entities `0031_one_uniqueness`, iki_files `0011_file_scan_results`, iki_graph `0004_used_edges`, iki_notifications `0002_notifications_about_records`, iki_oauth `0005_delegations`, iki_org `0008_registry_roles`, iki_plugins `0007_preflight_baseline`, iki_reviews `0001_review_procedures`, iki_runs `0058_trigger_firing_source`, iki_scim `0001_initial`, iki_searches `0002_searches_of_every_project`, iki_setup `0006_separate_starter_configuration`, iki_signatures `0005_signing_terms`, iki_spreadsheets `0005_import_headers`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
 
 A patch release adds nothing plugins depend on, so its migrations come
 after its minor release's anchor.

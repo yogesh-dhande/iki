@@ -4,6 +4,7 @@ deliverable types are tested in test_facility_services.py."""
 
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +26,7 @@ from iki_server.entities.values import Invalid
 from iki_server.files.models import File
 from iki_server.org.models import LabRoleGrant, Project, ProjectMembership, ProjectRole
 from iki_server.org.services import Refused
-from iki_server.reviews import pins
+from iki_server.reviews import choices, pins
 from iki_server.signatures.models import Signature
 from iki_server.signatures.services import verify
 from iki_server.storage import receipts
@@ -530,6 +531,25 @@ def _qc_tube_delivery(world: World, asking: Project, api: Api) -> None:
     with pytest.raises(pins.ProcedureNotChosen, match="hasn't chosen how the deliverables"):
         requests.submit(world.users[REQUESTER], qc, elsewhere, expected_revision=qc.revision)
     assert requests.of(qc) is None and pins.pin_of(qc) is None
+    # Its choice fits the deliverables it returns, which follow the request's procedure,
+    # whoever chooses it: neither the service nor the deployment can choose Record only.
+    unfit = (
+        "iki/core.result_review@1 can't review Deliverable: its flow `record_only` ends in "
+        "`recorded`, and Deliverable's readers take only `accepted`, `signed_off` or "
+        "`released` as complete."
+    )
+    with pytest.raises(Refused, match=re.escape(unfit)):
+        serve(world.users["admin"], elsewhere, "record_only")
+    with pytest.raises(Refused, match=re.escape(unfit)):
+        choices.choose(
+            world.users["org_admin"],
+            project=None,
+            type_name=REQUEST,
+            procedure=CORE,
+            flow="record_only",
+            reason="Cores keep their deliverables as recorded.",
+        )
+    assert choices.fitting(REQUEST)[CORE] == [PLAIN, RESEARCH, REGULATED]
     requests.set_intake(
         world.project, types=[], from_registry=False, sources=[asking], by=world.users["admin"]
     )

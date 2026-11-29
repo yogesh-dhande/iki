@@ -5,6 +5,7 @@
 - Date: 2026-11-19
 - Refines: [0137](0137-a-list-can-hold-rows-of-typed-fields.md),
   [0161](0161-a-complex-is-its-parts-and-their-copies.md)
+- Amended by [0325](0325-a-subtype-adds-cells-to-the-rows-it-inherits.md): a refinement of rows also adds cells to them and to their identity
 
 ## Context
 

@@ -55,7 +55,7 @@ from iki_server.entities.models import (
     Request,
     Revision,
 )
-from iki_server.entities.values import Invalid, shape
+from iki_server.entities.values import Invalid, row_tables, shape
 from iki_server.org import permissions
 from iki_server.org.models import Project
 from iki_server.org.permissions import Action
@@ -1066,8 +1066,14 @@ def guarded_tables() -> list[Guarded]:
                 out[table] = Guarded(table, columns)
             for n, f in part.fields.items():
                 if not f.removed and stored_in_list_table(f):
-                    listed = part.list_model(n)._meta.db_table
-                    out[listed] = Guarded(listed, (), SERVICE if n in service else ASKER)
+                    held = (
+                        [t.model for t in row_tables(part, f)]
+                        if f.is_rows
+                        else [part.list_model(n)]
+                    )
+                    for model in held:
+                        listed = model._meta.db_table
+                        out[listed] = Guarded(listed, (), SERVICE if n in service else ASKER)
     return sorted(out.values(), key=lambda g: g.table)
 
 

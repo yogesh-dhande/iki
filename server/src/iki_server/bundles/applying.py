@@ -63,7 +63,7 @@ from iki_server.entities.dashboards import APP
 from iki_server.entities.models import Entity, ProjectLink, Revision
 from iki_server.entities.pipeline import quietly, set_value, use_files, write_list
 from iki_server.entities.services import identity_lock
-from iki_server.entities.values import Shape, shape
+from iki_server.entities.values import Shape, clear_rows, shape
 from iki_server.files import metadata as stated
 from iki_server.files import services as file_services
 from iki_server.files import storage
@@ -792,7 +792,7 @@ class _Writer:
                 if not stored_in_list_table(f) or f.removed:
                     continue
                 if not fresh:
-                    part.list_model(name)._default_manager.filter(entity_id=entity_id).delete()
+                    clear_rows(part, f, [entity_id])
                 if values.get(name):
                     write_list(part, f, entity_id, values[name])
 

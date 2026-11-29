@@ -346,8 +346,8 @@ def test_fixture_plugins_migrate_forwards_and_back(migrated: Path, database: str
         "acme__dna_vector__entry__history",
         "acme__protein_protein",
         "acme__protein_protein__history",
-        # A reviewed purity check, its release case and the case's findings (ADR 0302),
-        # and a GMP lot.
+        # A reviewed purity check; a release case, its findings, their corrective actions and
+        # the actions' effectiveness checks (ADR 0302); and a GMP lot.
         "acme__protein_puritycheck",
         "acme__protein_puritycheck__history",
         "acme__protein_puritycheck__analysts",
@@ -355,6 +355,10 @@ def test_fixture_plugins_migrate_forwards_and_back(migrated: Path, database: str
         "acme__protein_releasecase__history",
         "acme__protein_casefinding",
         "acme__protein_casefinding__history",
+        "acme__protein_correctiveaction",
+        "acme__protein_correctiveaction__history",
+        "acme__protein_effectivenesscheck",
+        "acme__protein_effectivenesscheck__history",
         "acme__protein_protein__entry",
         "acme__protein_protein__entry__history",
         "acme__protein_compound",

@@ -1,0 +1,124 @@
+# Run with `iki plugin test plugins/conjugate` (ADR 0093).
+apiVersion: iki/v1
+kind: ActionTest
+name: brentuximab_vedotin
+description: >-
+  Brentuximab vedotin: an IgG1, two heavy and two light chains, carrying
+  vedotin on its interchain cysteines in a distribution of loads (Agilent
+  application note 5994-3522EN, table 1): an antibody–drug conjugate, whose
+  lots' reduced-chain DAR weighs each heavy and light chain's load by two.
+action: describe_carrier
+inputs:
+  conjugate:
+    - values:
+        name: brentuximab vedotin
+        components:
+          - { role: carrier, copies: 1, loss_formula: none }
+          - { role: attachment, site: interchain cysteines }
+      included:
+        components.part:
+          - type: iki/antibody.Antibody
+            values:
+              name: brentuximab
+              components: [{ role: heavy, copies: 2 }, { role: light, copies: 2 }]
+          - type: iki/small_molecule.Compound
+            values: { name: vedotin }
+expect:
+  output:
+    updates:
+      conjugate:
+        - values:
+            conjugate_class: antibody_drug
+            carrier_heavy_copies: 2
+            carrier_light_copies: 2
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: certolizumab_pegol
+description: >-
+  Certolizumab pegol: a Fab', one heavy and one light chain, with a 40 kDa
+  PEG on its heavy chain's hinge cysteine (EMA's EPAR for Cimzia): a PEGylated
+  protein, though its carrier is an antibody.
+action: describe_carrier
+inputs:
+  conjugate:
+    - values:
+        name: certolizumab pegol
+        components:
+          - { role: carrier, copies: 1, loss_formula: none }
+          - role: attachment
+            site: heavy chain C-terminal hinge cysteine
+            copies: 1
+            peg_grade: branched mPEG2 40 kDa (2 × 20 kDa), lysyl-maleimide linker
+      included:
+        components.part:
+          - type: iki/antibody.Antibody
+            values:
+              name: certolizumab Fab'
+              components: [{ role: heavy, copies: 1 }, { role: light, copies: 1 }]
+          - type: iki/small_molecule.Compound
+            values: { name: mPEG2-lysyl-maleimide }
+expect:
+  output:
+    updates:
+      conjugate:
+        - values:
+            conjugate_class: pegylated_protein
+            carrier_heavy_copies: 1
+            carrier_light_copies: 1
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: givosiran
+description: >-
+  Givosiran: an siRNA duplex with a triantennary GalNAc ligand on its sense
+  strand's 3′ end (FDA label for Givlaari): an oligo conjugate, its carrier no
+  antibody, so it has no heavy or light chains.
+action: describe_carrier
+inputs:
+  conjugate:
+    - values:
+        name: givosiran
+        components:
+          - { role: carrier, copies: 1, loss_formula: none }
+          - { role: attachment, site: sense strand 3′ end, copies: 1 }
+      included:
+        components.part:
+          - type: iki/oligo.Duplex
+            values: { name: givosiran duplex }
+          - type: iki/small_molecule.Compound
+            values: { name: L96 triantennary GalNAc }
+expect:
+  output:
+    updates:
+      conjugate:
+        - values:
+            conjugate_class: oligo_conjugate
+            carrier_heavy_copies: null
+            carrier_light_copies: null
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: a_fluorescently_labelled_protein
+description: >-
+  Bovine serum albumin labelled with fluorescein isothiocyanate on its lysines,
+  a distribution of labels: a protein conjugate, neither an antibody's nor PEG.
+action: describe_carrier
+inputs:
+  conjugate:
+    - values:
+        name: FITC-BSA
+        components:
+          - { role: carrier, copies: 1, loss_formula: none }
+          - { role: attachment, site: lysine ε-amines, loss_formula: none }
+      included:
+        components.part:
+          - type: iki/protein.Protein
+            values: { name: bovine serum albumin }
+          - type: iki/small_molecule.Compound
+            values: { name: fluorescein isothiocyanate }
+expect:
+  output:
+    updates:
+      conjugate:
+        - values: { conjugate_class: protein_conjugate }

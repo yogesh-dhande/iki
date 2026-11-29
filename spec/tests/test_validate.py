@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from iki_spec import naming, schemas, units
+from iki_spec import effective, naming, schemas, units
 from iki_spec.model import (
     FORMATS,
     SIGNATURE_MEANINGS,
@@ -697,6 +697,141 @@ def test_a_subtype_refines_its_parents_rows_roles(tmp_path: Path) -> None:
     )
     # A role its parent's rows may have, but needn't, it may leave out: it narrows them.
     assert codes(nested(deeper.replace(f"      {light}\n", ""))) == []
+
+
+PARTS = """\
+apiVersion: iki/v1
+kind: EntityType
+name: Assembly
+abstract: true
+schema_version: 1
+identity: [parts]
+fields:
+  parts:
+    type: list
+    required: true
+    immutable: true
+    items:
+      type: row
+      fields:
+        part: { type: ref, to: Batch, required: true }
+        copies: { type: int, min: 1, default: 1 }
+        role: { type: string, pattern: "^[a-z]+$", max_length: 20, default: part, required: true }
+      identity: [part, copies]
+      by: role
+"""
+
+LINKED = """\
+apiVersion: iki/v1
+kind: EntityType
+name: Linked
+extends: Assembly
+schema_version: 1
+hrid: { prefix: LNK }
+roles: { atom_loss: parts.lost }
+refines:
+  parts:
+    roles:
+      carrier: { min: 1, max: 1, to: { part: Batch } }
+      attachment: { min: 1, to: { part: Batch } }
+    fields:
+      site: { type: string, max_length: 50 }
+      lost: { type: string, format: atom_loss_formula, max_length: 50 }
+    identity: [role, site, lost]
+    cells:
+      copies: { default: null }
+"""
+
+
+def test_a_subtype_adds_cells_to_its_inherited_rows(tmp_path: Path) -> None:
+    """ADR 0325: a subtype adds cells to the rows it inherits, and to their identity, and
+    narrows an inherited cell; its records' rows have every cell, the identity it reads its
+    parent's cells and its own, and a role may name one of them."""
+    batch = (
+        TYPE.replace("Assay", "Batch")
+        .replace("ASY", "BTC")
+        .replace(
+            "hrid:",
+            "identity: [name]\n"
+            "fields: { name: { type: string, required: true, immutable: true } }\nhrid:",
+        )
+    )
+
+    def made(linked: str) -> Result:
+        return make(
+            tmp_path,
+            {"types/assembly.yaml": PARTS, "types/batch.yaml": batch, "types/linked.yaml": linked},
+        )
+
+    result = made(LINKED)
+    assert codes(result) == []
+    assert result.plugin is not None
+    assert plugin_from_dict(json.loads(json.dumps(plugin_to_dict(result.plugin)))) == result.plugin
+    declared = effective.resolve(result.plugin.types)
+    row = declared["acme/lab.Linked"].fields["parts"].items
+    assert row is not None
+    assert list(row.fields) == ["part", "copies", "role", "site", "lost"]
+    assert row.added == {"site": "acme/lab.Linked", "lost": "acme/lab.Linked"}
+    assert row.identity == ("part", "copies", "role", "site", "lost")
+    assert (row.fields["copies"].has_default, row.fields["copies"].default) == (True, None)
+    # Its parent's rows are as they were.
+    parent = declared["acme/lab.Assembly"].fields["parts"].items
+    assert parent is not None and (parent.added, parent.identity) == ({}, ("part", "copies"))
+    assert declared["acme/lab.Linked"].run_roles()["atom_loss"] == {
+        "field": "parts",
+        "cell": "lost",
+    }
+    signature = effective.identity_signature(declared["acme/lab.Linked"])
+    assert signature is not None
+    assert list(signature["fields"]["parts"]["cells"]) == ["part", "copies", "role", "site", "lost"]
+    # A cell its parent's rows have, a reference, or a reserved name.
+    redeclared = LINKED.replace("site: { type: string", "role: { type: string")
+    assert "refines-cell-redeclared" in codes(made(redeclared))
+    reference = LINKED.replace(
+        "site: { type: string, max_length: 50 }", "site: { type: ref, to: Batch }"
+    )
+    assert codes(made(reference)) == ["refines-cell-reference"]
+    assert codes(
+        made(LINKED.replace("site: {", "position: {").replace("role, site,", "role, position,"))
+    ) == ["reserved-name"]
+    # An identity cell it hasn't, or one its parent's identity reads already.
+    assert codes(made(LINKED.replace("[role, site, lost]", "[role, sight, lost]"))) == [
+        "unknown-row-field"
+    ]
+    assert codes(made(LINKED.replace("[role, site, lost]", "[copies, site, lost]"))) == [
+        "refines-identity-repeated"
+    ]
+    # A list outside an identity has none to add to.
+    unregistered = PARTS.replace("identity: [parts]\n", "")
+    assert codes(
+        make(
+            tmp_path,
+            {
+                "types/assembly.yaml": unregistered,
+                "types/batch.yaml": batch,
+                "types/linked.yaml": LINKED,
+            },
+        )
+    ) == ["refines-identity-not-identity"]
+    # A cell it narrows is one its parent's rows have, and only narrower.
+    assert codes(made(LINKED.replace("copies: { default: null }", "site: { required: true }"))) == [
+        "refines-unknown-cell"
+    ]
+    assert codes(made(LINKED.replace("copies: { default: null }", "copies: { min: 0 }"))) == [
+        "refines-wider"
+    ]
+    # No default for a cell it requires.
+    required = LINKED.replace(
+        "copies: { default: null }", "copies: { required: true, default: null }"
+    )
+    assert codes(made(required)) == ["refines-default"]
+    # A cell role names a string cell of its rows, an atom loss's with its format.
+    assert codes(made(LINKED.replace("atom_loss: parts.lost", "atom_loss: parts.site"))) == [
+        "role-field"
+    ]
+    assert codes(made(LINKED.replace("atom_loss: parts.lost", "atom_loss: parts.gone"))) == [
+        "unknown-field"
+    ]
 
 
 def test_a_subtype_refines_what_an_inherited_reference_refers_to(tmp_path: Path) -> None:

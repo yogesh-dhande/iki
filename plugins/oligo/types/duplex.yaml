@@ -4,39 +4,37 @@ kind: EntityType
 name: Duplex
 label: Duplex
 label_plural: Duplexes
-schema_version: 2
+schema_version: 3
 description: >-
   Two oligonucleotide strands annealed: an siRNA's sense and antisense strands, by
   their registry entries. Its strands are its identity, by role, in either order, so
   listing the antisense first is the same duplex; the same two strands with their roles
   swapped is another, since which strand guides the silencing is part of its design.
-  Its duplex region and overhangs are found from its strands' bases.
+  Its duplex region and overhangs are found from its strands' bases, and its
+  free-acid formula and masses, as any complex's, by the complex plugin.
 hrid: { prefix: DUP }
-identity: [strands]
-# The fields Iki reads its formula by (ADR 0284).
-roles: { formula: molecular_formula }
+# A complex of two strands (ADR 0326): its parts are iki/core.Complex's, so a search for
+# the complexes a strand is part of finds it, and its formula and masses are any complex's.
+extends: iki/core.Complex
+refines:
+  components:
+    roles:
+      sense:
+        label: Sense strand
+        min: 1
+        max: 1
+        to: { part: Oligonucleotide }
+      antisense:
+        label: Antisense strand
+        min: 1
+        max: 1
+        to: { part: Oligonucleotide }
+    # Which strand is which is part of its design: the same strands, their roles swapped,
+    # are another duplex (ADR 0325). A self-complementary strand is in both rows.
+    identity: [role]
+    cells:
+      copies: { required: true, max: 1 }
 fields:
-  strands:
-    type: list
-    min_items: 2
-    max_items: 2
-    required: true
-    immutable: true
-    items:
-      type: row
-      fields:
-        role: { type: enum, values: [sense, antisense], required: true }
-        strand: { type: ref, to: Oligonucleotide, required: true }
-      by: role
-      identity: [role, strand]
-      roles:
-        sense: { label: Sense strand, min: 1, max: 1 }
-        antisense: { label: Antisense strand, min: 1, max: 1 }
-    description: >-
-      Its sense (passenger) strand and its antisense (guide) strand, each 5′ to 3′.
-      A self-complementary strand is both, two copies of it.
-  name: { type: string, max_length: 255, indexed: true }
-  description: { type: text, max_length: 10000 }
   duplex_length:
     type: quantity
     registry: derived
@@ -94,22 +92,6 @@ fields:
     description: >-
       The two strands' bases aligned antiparallel, and which positions of each pair:
       what its Duplex tab draws.
-  molecular_formula:
-    type: string
-    registry: derived
-    max_length: 1000
-    computed: true
-    label: Molecular formula (free acid)
-    description: Its two strands' formulas together, as the free acid.
-  molecular_weight:
-    type: quantity
-    registry: derived
-    unit: g/mol
-    computed: true
-    indexed: true
-    min: 0
-    label: Molecular weight (free acid)
-    description: Its two strands' weights together, as the free acid.
   molecular_weight_sodium:
     type: quantity
     registry: derived

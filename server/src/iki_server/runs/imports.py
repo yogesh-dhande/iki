@@ -73,7 +73,7 @@ from iki_server.entities.values import (
     Part,
     Refs,
     problems_of,
-    row_columns,
+    row_tables,
     shape,
     to_db,
 )
@@ -98,7 +98,7 @@ from iki_server.runs.models import (
 from iki_server.setup import starter_flows
 from iki_spec import outputs, schemas
 from iki_spec.model import Action as SpecAction
-from iki_spec.model import Field, Software, stored_in_list_table
+from iki_spec.model import Software, stored_in_list_table
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -652,7 +652,7 @@ def _stage_rows(
             results.invalid(check, create.pointer, error)
             errors.extend(check.errors)
             continue
-        except pins.ProcedureNotChosen as error:
+        except (pins.ProcedureNotChosen, pins.ProcedureUnfit) as error:
             # Refused whole, as any output whose record can't be made (ADR 0302).
             raise results.Rejected("conflict", str(error)) from None
         prepared.append((line, create, form, given))
@@ -2071,10 +2071,15 @@ def _insert_part(
     for name, f in part.fields.items():
         if not stored_in_list_table(f) or f.removed:
             continue
-        items = part.list_model(name)._meta
         if f.is_rows:
-            _insert_rows(cursor, f, items, key, key_column, table, condition, type_name)
+            # Each table of its cells, its declaring type's and each adding type's (ADR 0325).
+            for held in row_tables(part, f):
+                _insert_rows(
+                    cursor, held.columns, held.model._meta, f.name, key, key_column, table,
+                    condition, type_name,
+                )  # fmt: skip
             continue
+        items = part.list_model(name)._meta
         item = _column(items.get_field("item"))
         cursor.execute(
             f"INSERT INTO {_q(items.db_table)} (entity_id, position, {_q(item)})"  # noqa: S608
@@ -2089,17 +2094,17 @@ def _insert_part(
 
 def _insert_rows(
     cursor: Any,  # noqa: ANN401 - Django's cursor
-    f: Field,
+    columns: dict[str, str],
     items: Any,  # noqa: ANN401 - a model's _meta
+    name: str,
     key: str,
     key_column: str,
     table: str,
     condition: str,
     type_name: str,
 ) -> None:
-    """A list of rows' table (ADR 0137), each row's fields from its staged object, a
-    reference's or person's into its `<name>_id` column."""
-    columns = row_columns(f)
+    """A table of a list of rows' cells (ADR 0137, 0325), each row's ``columns`` from its
+    staged object, a reference's or person's into its `<name>_id` column."""
     renames = "".join(
         f" || jsonb_build_object({_literal(column)}, e.item->{_literal(name)})"
         for name, column in columns.items()
@@ -2114,7 +2119,7 @@ def _insert_rows(
         f" jsonb_populate_record(NULL::{_q(items.db_table)}, e.item{renames}) AS p"
         f" FROM {table} s JOIN iki_import_resolved r USING (line)"
         f" CROSS JOIN LATERAL jsonb_array_elements(s.parts->{_literal(key)}->"
-        f"{_literal(f.name)}) WITH ORDINALITY AS e(item, position)"
+        f"{_literal(name)}) WITH ORDINALITY AS e(item, position)"
         f" WHERE {condition} AND s.type = %s) q",
         [type_name],
     )

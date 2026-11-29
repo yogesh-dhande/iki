@@ -6,7 +6,8 @@ label: Register a duplex
 description: >-
   Registers two strands as a duplex, such as an siRNA's, by their roles: the same
   strands in the same roles are found again, whichever is given first. Its duplex
-  region, overhangs and mismatches are found from their bases, antiparallel.
+  region, overhangs and mismatches are found from their bases, antiparallel,
+  and its formula and masses by the complex plugin, as any complex's.
 inputs:
   sense: { type: Oligonucleotide, schema_version: ">=1", label: Sense strand }
   antisense: { type: Oligonucleotide, schema_version: ">=1", label: Antisense strand }

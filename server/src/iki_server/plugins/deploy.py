@@ -51,7 +51,7 @@ import hashlib
 import re
 import sys
 import types
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -80,17 +80,19 @@ from iki_server.entities import holds as rule_holds
 from iki_server.entities.models import Entity, ProjectLink, Tombstone, UniqueValue
 from iki_server.graph import edges
 from iki_server.org import holds
-from iki_server.plugins import baseline, integrity, preflight, sync
+from iki_server.plugins import baseline, integrity, preflight, preflight_records, sync
 from iki_server.plugins.models import PluginMigration, PluginPurge, PluginState
 from iki_server.plugins.operations import (
     AppendOnly,
     ConvertUnit,
     MigrateValues,
+    RecomputeIdentities,
     RecordRename,
     RenameEntityType,
 )
 from iki_server.plugins.preflight_types import Report as PreflightReport
 from iki_spec import migration_api, naming, releases
+from iki_spec.effective import identity_signature
 from iki_spec.model import Plugin
 
 Key = tuple[str, str]
@@ -250,6 +252,10 @@ def migrate_deployment(
             # Again, under the deploy's lock: a record may have been made since preflight.
             if (saved := baseline.current()) is not None and (moved := moved_prefixes(saved[1])):
                 raise DeployError("\n".join(moved))
+            if saved is not None and (
+                rehashed := changed_identities(saved[1], recomputed(migrated))
+            ):
+                raise DeployError("\n".join(rehashed))
             report.synced = sync.sync(analyst_role)
             if app_role:
                 report.granted = db_roles.grant(app_role)
@@ -275,6 +281,14 @@ def _check_preflight(applied: set[Key], acknowledged: set[str]) -> None:
         revision, current = saved
         if moved := moved_prefixes(current):
             raise DeployError("\n".join(moved))
+        executor = MigrationExecutor(connection)
+        planned = [
+            op
+            for migration, _ in executor.migration_plan(executor.loader.graph.leaf_nodes())
+            for op in migration.operations
+        ]
+        if rehashed := changed_identities(current, recomputed(planned)):
+            raise DeployError("\n".join(rehashed))
         proposed = registry.plugins()
         if shadowed := list(integrity.shadowed_history(current, proposed)):
             raise DeployError("\n".join(shadowed))
@@ -315,6 +329,46 @@ def moved_prefixes(deployed: Mapping[str, Plugin]) -> list[str]:
             f"build gives it {new}. HRIDs are printed on labels, so a type's records keep one "
             f"prefix: keep {old} with `hrids: {{ {name}: {old} }}` in plugins.lock.yaml, or "
             "take out the override that moves it."
+        )
+    return refusals
+
+
+def recomputed(operations: Iterable[Operation]) -> set[str]:
+    """The types whose entries' identities these migrations recompute (ADR 0325)."""
+    return {op.type_name for op in operations if isinstance(op, RecomputeIdentities)}
+
+
+def changed_identities(deployed: Mapping[str, Plugin], migrated: Collection[str]) -> list[str]:
+    """Each type whose identity this build reads by other fields or cells than the deployed
+    one did, while it has registry entries, and that no migration recomputes (ADR 0325):
+    their hashes would no longer find them, nor tell a new entry from them."""
+    refusals = []
+    for name, entity_type in sorted(registry.types().items()):
+        if entity_type.abstract or name == naming.ENTITY:
+            continue
+        lineage = registry.effective(name).lineage
+        if any(t in migrated for t in lineage):
+            continue
+        new = identity_signature(registry.effective(name))
+        try:
+            old = identity_signature(preflight_records.effective(name, deployed))
+        except (KeyError, ValueError):
+            continue  # a type the deployment hasn't
+        if old is None or old == new:
+            continue
+        entries = Entity.objects.filter(type=name, registry__isnull=False).exclude(
+            identity_hash__isnull=True
+        )
+        count = entries.count()
+        if not count:
+            continue
+        example = entries.order_by("hrid").values_list("hrid", flat=True).first()
+        refusals.append(
+            f"{name}'s identity reads other fields or cells in this build than it does now, "
+            f"and it has {count:,} registry entr{'y' if count == 1 else 'ies'}, such as "
+            f"{example}, which their identity finds. Recompute them with "
+            f'`iki.RecomputeIdentities("{name}")` in a migration of its plugin, after the '
+            "migration's schema changes, or keep its identity as it is."
         )
     return refusals
 

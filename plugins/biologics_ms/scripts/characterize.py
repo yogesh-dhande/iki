@@ -114,11 +114,14 @@ def check_material(
     antibody: dict[str, Any], adc: dict[str, Any] | None, lot: dict[str, Any] | None
 ) -> None:
     if adc:
-        carriers = adc["values"].get("carrier") or []
-        if len(carriers) != 1 or carriers[0] != {
-            "kind": "antibody_drug",
-            "molecule": identity(antibody),
-        }:
+        # Its carrier is the one part in that role, as any complex's parts are (ADR 0326).
+        carriers = [
+            row["part"] for row in adc["values"].get("components") or [] if row["role"] == "carrier"
+        ]
+        if carriers != [identity(antibody)] or adc["values"].get("conjugate_class") not in (
+            "antibody_drug",
+            None,
+        ):
             raise ValueError("Select an antibody–drug conjugate of the reference antibody.")
     if lot is None:
         return

@@ -1063,6 +1063,168 @@ class Compound_Entry_History(models.Model):
         db_table = 'acme__protein_compound__entry__history'
 
 
+class CorrectiveAction(Entity):
+    """Corrective action (acme/protein.CorrectiveAction), schema version 1. What a lot's release team does about a finding, reviewed as its case is."""
+
+    IKI_TYPE = 'acme/protein.CorrectiveAction'
+
+    entity = models.OneToOneField(
+        Entity,
+        models.PROTECT,
+        parent_link=True,
+        primary_key=True,
+        db_column='entity_id',
+        related_name='+',
+    )
+    finding = models.ForeignKey('CaseFinding', models.PROTECT, related_name='+')
+    action = models.TextField(null=True)
+    review = models.CharField(
+        max_length=50,
+        db_comment="A review state (ADR 0301): one of its pinned procedure flow's states.",
+    )
+    review_procedure = models.CharField(max_length=160, null=True, db_index=True)
+    review_flow = models.CharField(max_length=50, null=True, db_index=True)
+
+    class Meta:
+        db_table = 'acme__protein_correctiveaction'
+        constraints = [
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('action'), 1),
+                name='acme__protein_correctiveaction__action__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=LessThanOrEqual(Length('action'), 2000),
+                name='acme__protein_correctiveaction__action__max_length',
+            ),
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('review_procedure'), 1),
+                name='acme__protein_correctiveaction__review_procedure__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=~Q(review_procedure__regex='[\\r\\n]'),
+                name='acme__protein_correctiveaction__review_procedure__one_line',
+            ),
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('review_flow'), 1),
+                name='acme__protein_correctiveaction__review_flow__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=~Q(review_flow__regex='[\\r\\n]'),
+                name='acme__protein_correctiveaction__review_flow__one_line',
+            ),
+        ]
+        indexes = [
+            GinIndex(
+                SearchVector(Left('action', 100000), config='simple'),
+                name='action_fts_02b9740f7d8d540ec5e',
+            ),
+            GinIndex(
+                fields=['review_procedure'],
+                opclasses=['gin_trgm_ops'],
+                name='review_pro_trgm_54ac1be069059f',
+            ),
+            GinIndex(
+                fields=['review_flow'],
+                opclasses=['gin_trgm_ops'],
+                name='review_flo_trgm_633acaf9373a20',
+            ),
+        ]
+
+
+class CorrectiveAction_History(models.Model):
+    """The history of acme__protein_correctiveaction: its values at each revision of each entity."""
+
+    IKI_HISTORY_OF = 'CorrectiveAction'
+    APPEND_ONLY = True
+
+    pk = models.CompositePrimaryKey('entity_id', 'revision')
+    entity_id = models.UUIDField()
+    revision = models.PositiveIntegerField()
+    finding = models.UUIDField(db_column='finding_id', null=True)
+    action = models.TextField(null=True)
+    review = models.TextField(null=True)
+    review_procedure = models.TextField(null=True)
+    review_flow = models.TextField(null=True)
+
+    class Meta:
+        db_table = 'acme__protein_correctiveaction__history'
+
+
+class EffectivenessCheck(Entity):
+    """Effectiveness check (acme/protein.EffectivenessCheck), schema version 1. Whether a corrective action worked, reviewed as its case is."""
+
+    IKI_TYPE = 'acme/protein.EffectivenessCheck'
+
+    entity = models.OneToOneField(
+        Entity,
+        models.PROTECT,
+        parent_link=True,
+        primary_key=True,
+        db_column='entity_id',
+        related_name='+',
+    )
+    corrective_action = models.ForeignKey('CorrectiveAction', models.PROTECT, related_name='+')
+    effective = models.BooleanField(null=True)
+    review = models.CharField(
+        max_length=50,
+        db_comment="A review state (ADR 0301): one of its pinned procedure flow's states.",
+    )
+    review_procedure = models.CharField(max_length=160, null=True, db_index=True)
+    review_flow = models.CharField(max_length=50, null=True, db_index=True)
+
+    class Meta:
+        db_table = 'acme__protein_effectivenesscheck'
+        constraints = [
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('review_procedure'), 1),
+                name='acme__protein_effectivenesscheck__review_procedure__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=~Q(review_procedure__regex='[\\r\\n]'),
+                name='acme__protein_effectivenesscheck__review_procedure__one_line',
+            ),
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('review_flow'), 1),
+                name='acme__protein_effectivenesscheck__review_flow__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=~Q(review_flow__regex='[\\r\\n]'),
+                name='acme__protein_effectivenesscheck__review_flow__one_line',
+            ),
+        ]
+        indexes = [
+            GinIndex(
+                fields=['review_procedure'],
+                opclasses=['gin_trgm_ops'],
+                name='review_pro_trgm_6ce7fbf6c4c666',
+            ),
+            GinIndex(
+                fields=['review_flow'],
+                opclasses=['gin_trgm_ops'],
+                name='review_flo_trgm_4e803ba91f3545',
+            ),
+        ]
+
+
+class EffectivenessCheck_History(models.Model):
+    """The history of acme__protein_effectivenesscheck: its values at each revision of each entity."""
+
+    IKI_HISTORY_OF = 'EffectivenessCheck'
+    APPEND_ONLY = True
+
+    pk = models.CompositePrimaryKey('entity_id', 'revision')
+    entity_id = models.UUIDField()
+    revision = models.PositiveIntegerField()
+    corrective_action = models.UUIDField(db_column='corrective_action_id', null=True)
+    effective = models.BooleanField(null=True)
+    review = models.TextField(null=True)
+    review_procedure = models.TextField(null=True)
+    review_flow = models.TextField(null=True)
+
+    class Meta:
+        db_table = 'acme__protein_effectivenesscheck__history'
+
+
 class Freezer(Entity):
     """Freezer (acme/protein.Freezer), schema version 1. A freezer, holding racks and boxes on its shelves (ADR 0180)."""
 

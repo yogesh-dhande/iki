@@ -10,7 +10,8 @@ export type { DetailsChange } from "./molecular-dom.js";
 export interface ComplexPart {
   name: string;
   role?: string | null;
-  copies?: number;
+  /** Null when it's no one number, as for a conjugate's distributed loading. */
+  copies?: number | null;
 }
 export interface BondEndpoint {
   part: string;
@@ -31,6 +32,8 @@ export interface ComplexCompositionData {
   bondMap?: "incomplete" | "predominant" | "complete" | null;
   partBondsComplete?: boolean | null;
   emptyMessage?: string;
+  /** What its formula and masses are of, or why it has none (its composition basis). */
+  note?: string | null;
   canCompute?: boolean;
   uncountedPartsMessage?: string;
 }
@@ -88,7 +91,7 @@ function partsTable(components: readonly ComplexPart[]) {
         {},
         element("th", { scope: "row" }, row.name),
         element("td", {}, row.role ?? "—"),
-        element("td", { class: "number" }, String(row.copies ?? 1)),
+        element("td", { class: "number" }, row.copies === null ? "—" : String(row.copies ?? 1)),
       ),
     );
   }
@@ -253,7 +256,11 @@ export class ComplexComposition extends HTMLElement {
 
   private empty(values: ComplexCompositionData) {
     const out = [
-      element("p", { role: "status" }, values.emptyMessage ?? "No composition supplied."),
+      element(
+        "p",
+        { role: "status" },
+        values.note ?? values.emptyMessage ?? "No composition supplied.",
+      ),
     ];
     if (values.canCompute) {
       const button = element("button", { type: "button" }, "Compute composition");
@@ -272,11 +279,15 @@ export class ComplexComposition extends HTMLElement {
     const bonds = values.bonds ?? [];
     const disulfides = bonds.filter((b) => b.kind === "disulfide").length;
     const chains = values.chainCount;
+    const counted = components.every((row) => row.copies !== null);
     const copies = components.reduce((n, row) => n + (row.copies ?? 1), 0);
     const summary = element(
       "p",
       {},
-      `${String(components.length)} part${components.length === 1 ? "" : "s"}, ${String(copies)} cop${copies === 1 ? "y" : "ies"} in all` +
+      `${String(components.length)} part${components.length === 1 ? "" : "s"}` +
+        (counted
+          ? `, ${String(copies)} cop${copies === 1 ? "y" : "ies"} in all`
+          : ", not all of them a number of copies") +
         (chains !== null && chains !== undefined
           ? `, ${String(chains)} chain${chains === 1 ? "" : "s"}.`
           : "."),
@@ -297,6 +308,7 @@ export class ComplexComposition extends HTMLElement {
         if (!(error instanceof RangeError)) throw error;
         out.push(element("p", { role: "status" }, error.message));
       }
+      if (values.note) out.push(element("p", {}, values.note));
       const missing = uncounted(values);
       if (missing) out.push(element("p", { role: "note", class: "warning" }, missing));
       const others = bonds.length - disulfides;

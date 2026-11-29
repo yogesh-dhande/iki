@@ -80,3 +80,22 @@ it("requests computation only in the enabled empty state and keeps missing masse
   expect(root.querySelector("button")).toBeNull();
   expect(root.querySelectorAll("table")[1]?.textContent).toContain("Average mass—");
 });
+
+it("shows a part of no one number of copies, and why such a complex has no formula", () => {
+  const complex = document.createElement("iki-complex-composition");
+  const note =
+    "It has no one formula or mass: vedotin's copies aren't one number, as for distributed loading.";
+  complex.data = {
+    parts: [
+      { name: "brentuximab", role: "carrier", copies: 1 },
+      { name: "vedotin", role: "attachment", copies: null },
+    ],
+    note,
+  };
+  const root = complex.shadowRoot;
+  assert(root);
+  expect(root.querySelector("p")?.textContent).toBe("2 parts, not all of them a number of copies.");
+  const rows = [...root.querySelectorAll("tbody tr")].map((row) => row.textContent);
+  expect(rows).toEqual(["brentuximabcarrier1", "vedotinattachment—"]);
+  expect(root.querySelector('[role="status"]')?.textContent).toBe(note);
+});

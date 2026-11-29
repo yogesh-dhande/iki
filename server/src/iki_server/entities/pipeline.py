@@ -56,9 +56,10 @@ from iki_server.entities.values import (
     Invalid,
     Part,
     Shape,
-    row_columns,
+    clear_rows,
     shape,
     to_history,
+    write_rows,
 )
 from iki_server.files.models import FileUse
 from iki_server.notifications import declared
@@ -542,7 +543,7 @@ def _write(form: Shape, rows: Rows, new: Mapping[str, Any], owner_id: Any) -> li
         for name, value in mine.items():
             f = part.fields[name]
             if stored_in_list_table(f):
-                part.list_model(name)._default_manager.filter(entity_id=key).delete()
+                clear_rows(part, f, [key])
                 if value:
                     write_list(part, f, key, value)
             else:
@@ -569,7 +570,7 @@ def _write_each(form: Shape, ids: Sequence[Any], new: Mapping[str, Any]) -> list
             f = part.fields[name]
             if stored_in_list_table(f):
                 assert not value  # noqa: S101 - only cleared
-                part.list_model(name)._default_manager.filter(entity_id__in=ids).delete()
+                clear_rows(part, f, ids)
             else:
                 columns[f"{name}_id" if f.type in FOREIGN_KEYS else name] = value
         if not columns:
@@ -595,14 +596,10 @@ def set_value(instance: Model, f: Field, value: Any) -> None:  # noqa: ANN401 - 
 def write_list(part: Part, f: Field, entity_id: Any, items: list[Any]) -> None:  # noqa: ANN401
     """Writes a list's items, or its rows (ADR 0137), to its table: a new entity's, or one
     whose list was cleared."""
-    model = part.list_model(f.name)
     if f.is_rows:
-        columns = row_columns(f)
-        model._default_manager.bulk_create(
-            model(entity_id=entity_id, position=index, **{c: row[n] for n, c in columns.items()})
-            for index, row in enumerate(items)
-        )
+        write_rows(part, f, entity_id, items)
         return
+    model = part.list_model(f.name)
     model._default_manager.bulk_create(
         model(entity_id=entity_id, position=index, item_id=item) for index, item in enumerate(items)
     )

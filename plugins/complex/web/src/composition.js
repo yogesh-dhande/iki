@@ -47,6 +47,7 @@ class CompositionTab extends ComplexComposition {
             extinctionCoefficient: values.extinction_coefficient_reduced ?? null,
           }
         : null,
+      note: values.composition_note ?? null,
       canCompute: this.#canCompute,
       chainCount: values.chain_count,
       bondMap: values.bond_map,

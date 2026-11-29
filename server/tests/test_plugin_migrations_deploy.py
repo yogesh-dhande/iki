@@ -726,3 +726,99 @@ def test_a_deploy_that_fails_halfway_leaves_the_guards_as_they_were(
     assert "lot" in columns(database, "acme__lab_sample")
     assert write_through(database, probes) == dict.fromkeys(probes, "refused")
     assert query(database, views, "acme__lab_sample") == [("acme__lab_sample",)]
+
+
+#: A registered type whose identity reads its rows (ADR 0138): a sample pooled from its
+#: sources, each by its label, and later by its role in the pool as well (ADR 0325).
+REGISTERED = """\
+apiVersion: iki/v1
+kind: EntityType
+name: Sample
+schema_version: 1
+hrid: { prefix: SMP }
+identity: [name, sources]
+fields:
+  name: { type: string, max_length: 100, required: true, immutable: true }
+  sources:
+    type: list
+    required: true
+    immutable: true
+    items:
+      type: row
+      fields:
+        label: { type: string, max_length: 40, required: true }
+        role: { type: string, max_length: 40 }
+      identity: [label]
+"""
+
+
+def test_an_identity_change_is_refused_on_a_type_with_entries_until_its_migrated(
+    lab: Path, database: str
+) -> None:
+    """ADR 0325: a build whose type's identity reads other cells than the deployed one's
+    stops the deploy while the type has registry entries, naming it and how many, as their
+    hashes would no longer find them; a migration of its plugin that recomputes them,
+    `iki.RecomputeIdentities`, deploys it, each entry's hash by its new identity."""
+    sample = lab / "types" / "sample.yaml"
+    sample.write_text(REGISTERED)
+    made("lab", "--no-input", cwd=lab.parent)
+    v1 = build_to(lab.parent, "v1", "lab")
+    deployed(v1, database)
+    orm(
+        v1,
+        database,
+        RECORDS
+        + "\nresult = [record('Sample', name=n, sources=[{'label': 'R1', 'role': 'tumour'}])"
+        + ".hrid for n in ('Pool A', 'Pool B')]",
+    )
+    entries = (
+        "SELECT hrid, identity_hash FROM iki_entity"
+        " WHERE registry_id IS NOT NULL AND identity_hash IS NOT NULL"
+    )
+    before = dict(query(database, entries))
+    assert len(before) == 2
+    # The same sources, told apart by their roles as well.
+    sample.write_text(REGISTERED.replace("identity: [label]", "identity: [label, role]"))
+    message = refused(build_to(lab.parent, "v2", "lab"), database)
+    assert "acme/lab.Sample's identity reads other fields or cells" in message
+    assert "it has 2 registry entries, such as SMP-" in message
+    assert 'iki.RecomputeIdentities("acme/lab.Sample")' in message
+    assert applied(database, "acme__lab") == ["0001_initial"]
+
+    made("lab", "--empty", "--name", "recompute", cwd=lab.parent)
+    (migration,) = (lab / "migrations").glob("0002_*.py")
+    text = migration.read_text()
+    assert "operations = [\n    ]" in text, text
+    migration.write_text(
+        text.replace(
+            "operations = [\n    ]",
+            'operations = [\n        iki.RecomputeIdentities("acme/lab.Sample"),\n    ]',
+        )
+    )
+    v3 = build_to(lab.parent, "v3", "lab")
+    deployed(v3, database)
+    assert applied(database, "acme__lab") == ["0001_initial", migration.stem]
+    after = dict(query(database, entries))
+    assert after.keys() == before.keys()
+    assert all(after[h] != before[h] for h in before)
+    # Each is found by its new identity: the same sources in the same roles are its entry.
+    # (Its own script: orm's makes the world again.)
+    script = """
+import django, json
+django.setup()
+from iki_server.accounts.models import User
+from iki_server.entities import services
+from iki_server.entities.models import Entity
+user = User.objects.get(email="a@example.com")
+held = Entity.objects.filter(type="acme/lab.Sample", registry__isnull=True).first()
+def record(role):
+    values = {"name": "Pool A", "sources": [{"label": "R1", "role": role}]}
+    return services.create(user, "acme/lab.Sample", held.owner_project, values).entity
+made = record("tumour")
+print(json.dumps([Entity.objects.get(pk=made.entry_id).hrid,
+                  record("normal").entry_id != made.entry_id]))
+"""
+    out = django(v3, database, "-c", script)
+    assert out.returncode == 0, out.stdout + out.stderr
+    again = json.loads(out.stdout.strip().splitlines()[-1])
+    assert again[0] in before and again[1] is True

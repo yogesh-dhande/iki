@@ -79,8 +79,8 @@ from iki_server.entities.values import (
     Shape,
     history_value,
     problems_of,
+    read_rows,
     read_value,
-    row_columns,
     shape,
     subtypes,
 )
@@ -1600,15 +1600,11 @@ def current_values_of(entities: Sequence[Entity]) -> dict[Any, dict[str, Any]]:
             for name, f in part.fields.items():
                 if stored_in_list_table(f) and not f.removed:
                     items: dict[Any, list[Any]] = defaultdict(list)
-                    rows = part.list_model(name)._default_manager.filter(entity_id__in=ids)
-                    rows = rows.order_by("entity_id", "position")
                     if f.is_rows:
-                        columns = row_columns(f)
-                        for found in rows.values("entity_id", *columns.values()):
-                            items[found["entity_id"]].append(
-                                {n: found[c] for n, c in columns.items()}
-                            )
+                        items.update(read_rows(part, f, ids))
                     else:
+                        rows = part.list_model(name)._default_manager.filter(entity_id__in=ids)
+                        rows = rows.order_by("entity_id", "position")
                         for entity_id, item in rows.values_list("entity_id", "item_id"):
                             items[entity_id].append(item)
                     lists[name] = items

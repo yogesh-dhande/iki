@@ -792,9 +792,11 @@ class EntityTypeOut(Schema):
         default_factory=dict,
         description="The field playing each role it has (ADR 0284), its own or a parent's, "
         "as a run's input gives them: `material` (what its amount is of: `id` or a field), "
-        "`residues` (`field` and `alphabet`: dna, rna, protein or helm) and `formula`. Read a "
-        "sequence's residues or a molecule's formula by these, whatever its type calls the "
-        "field.",
+        "`residues` (`field` and `alphabet`: dna, rna, protein or helm), `formula`, and a "
+        "cell of its rows (`field` and `cell`, ADR 0325): `atom_loss`, the atoms each copy of "
+        "a complex's part loses as it's joined, and `polydisperse`, a part's grade standing "
+        "for a distribution of chain lengths. Read a sequence's residues or a molecule's "
+        "formula by these, whatever its type calls the field.",
     )
     hrid_prefix: str | None = Field(
         description="The prefix of its entities' HRIDs, such as PRT. None for an abstract type, "

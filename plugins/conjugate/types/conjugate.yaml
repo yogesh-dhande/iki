@@ -4,143 +4,89 @@ kind: EntityType
 name: Conjugate
 label: Conjugate
 label_plural: Conjugates
-schema_version: 2
+schema_version: 3
 hrid: { prefix: CJG }
 description: >-
   One carrier with one or more covalent attachments. Register a defined
   species with integer copy counts, or a product with distributed loading
   and a measured distribution on each physical lot.
-identity: [carrier, attachments]
-# The fields Iki reads its formula by (ADR 0284).
-roles: { formula: molecular_formula }
-fields:
-  name: { type: string, max_length: 255, indexed: true }
-  description: { type: text, max_length: 10000 }
-  carrier:
-    type: list
-    required: true
-    immutable: true
-    min_items: 1
-    max_items: 1
-    description: The conjugate class and the registered molecule bearing the attachments.
-    items:
-      type: row
-      identity: [kind, molecule]
-      by: kind
-      fields:
-        kind:
-          type: enum
-          label: Conjugate class
-          required: true
-          values: [antibody_drug, oligo_conjugate, pegylated_protein]
-        molecule:
-          type: ref
-          required: true
-          to:
+# A complex of its carrier and attachments (ADR 0326): its parts are iki/core.Complex's, so
+# a search for the complexes a molecule is part of finds the conjugates it's in, and its
+# formula and masses are any complex's, less each attachment's atom loss.
+extends: iki/core.Complex
+# The cells Iki's composition reads each attachment's atom loss and PEG grade by (ADR 0325).
+roles: { atom_loss: components.loss_formula, polydisperse: components.peg_grade }
+refines:
+  components:
+    # Its carrier, and each attached species at each site once, with its copy count when
+    # defined. Their order has no effect on the registry identity.
+    roles:
+      carrier:
+        label: Carrier
+        min: 1
+        max: 1
+        to:
+          part:
             [
               iki/antibody.Antibody,
               iki/protein.Protein,
               iki/oligo.Oligonucleotide,
               iki/oligo.Duplex,
             ]
-      roles:
-        antibody_drug:
-          label: Antibody–drug conjugate
-          max: 1
-          to: { molecule: iki/antibody.Antibody }
-        oligo_conjugate:
-          label: Oligo conjugate
-          max: 1
-          to: { molecule: [iki/oligo.Oligonucleotide, iki/oligo.Duplex] }
-        pegylated_protein:
-          label: PEGylated protein
-          max: 1
-          to: { molecule: [iki/protein.Protein, iki/antibody.Antibody] }
-  attachments:
-    type: list
-    required: true
-    immutable: true
-    min_items: 1
-    max_items: 64
+      attachment:
+        label: Attachment
+        min: 1
+        max: 64
+        to: { part: iki/small_molecule.Compound }
+    fields:
+      site:
+        type: string
+        max_length: 200
+        description: >-
+          An attachment's site on the carrier. Identify the chain or strand and
+          position using the registered sequence's numbering, a terminus, or the
+          residue class for a distribution of sites. Enter “unlocalized” when the
+          location is unknown. Left empty for the carrier.
+      loss_formula:
+        type: string
+        max_length: 200
+        label: Atoms lost per attachment
+        format: atom_loss_formula
+        description: >-
+          Total atoms lost from both reactants per attachment. The registry compares
+          elemental and isotope counts and retains the submitted formula spelling.
+          Enter “none” for a verified atom-conserving conjugation, and for the
+          carrier, whose atoms lost are its attachments'. Leave empty when the
+          elemental change is unknown.
+      peg_grade:
+        type: string
+        max_length: 200
+        label: Polydisperse PEG grade
+        description: >-
+          For a PEG of distributed chain lengths, give the grade including
+          end groups and nominal size. The part identifies its precursor
+          monomer, and copies counts attached PEG chains. For a discrete
+          oligomer, reference its full compound and leave this field empty.
+    # One carrier and its set of attachments (ADR 0182): the same compound at another site,
+    # or joined with another loss, is another conjugate.
+    identity: [role, site, loss_formula, peg_grade]
+    cells:
+      # Attachments per carrier at this site: empty for distributed or unreported loading,
+      # whose measured DAR and peak areas are each lot's.
+      copies: { default: null }
+fields:
+  conjugate_class:
+    type: enum
+    registry: derived
+    computed: true
+    indexed: true
+    label: Conjugate class
+    values: [antibody_drug, protein_conjugate, pegylated_protein, oligo_conjugate]
     description: >-
-      Each attached species and site once, with its copy count when defined.
-      Attachment order has no effect on the registry identity.
-    items:
-      type: row
-      identity: [part, site, copies, loss_formula, peg_grade]
-      fields:
-        part:
-          type: ref
-          to: iki/small_molecule.Compound
-          required: true
-          description: >-
-            The registered attachment, including its linker, or the registered
-            precursor monomer for a polydisperse PEG identified by its grade.
-        site:
-          type: string
-          max_length: 200
-          required: true
-          description: >-
-            A site on the carrier. Identify the chain or strand and position
-            using the registered sequence's numbering, a terminus, or the
-            residue class for a distribution of sites. Enter “unlocalized”
-            when the location is unknown.
-        copies:
-          type: int
-          min: 1
-          max: 10000
-          description: >-
-            Attachments at this site per carrier. Leave empty for distributed
-            or unreported loading. Record measured DAR and peak areas on the lot.
-        loss_formula:
-          type: string
-          max_length: 200
-          label: Atoms lost per attachment
-          format: atom_loss_formula
-          description: >-
-            Total atoms lost from both reactants per attachment. The registry compares
-            elemental and isotope counts and retains the submitted formula spelling.
-            Enter “none” for a verified atom-conserving conjugation.
-            Leave empty when the elemental change is unknown.
-        peg_grade:
-          type: string
-          max_length: 200
-          label: Polydisperse PEG grade
-          description: >-
-            For a PEG of distributed chain lengths, give the grade including
-            end groups and nominal size. The part identifies its precursor
-            monomer, and copies counts attached PEG chains. For a discrete
-            oligomer, reference its full compound and leave this field empty.
-  molecular_formula:
-    type: string
-    computed: true
-    max_length: 1000
-    label: Theoretical molecular formula
-    description: >-
-      Formula of the specified species on its carrier basis, with reduced,
-      unmodified protein chains or a neutral free-acid oligo. See the composition note.
-  molecular_weight:
-    type: quantity
-    unit: u
-    computed: true
-    min: 0
-    label: Theoretical average mass
-    description: Average atomic mass summed over the theoretical formula on the stated carrier basis.
-  monoisotopic_mass:
-    type: quantity
-    unit: u
-    computed: true
-    min: 0
-    label: Theoretical monoisotopic mass
-    description: >-
-      Mass of the theoretical formula on the stated carrier basis, using each
-      unlabelled element's most abundant isotope and each specified isotope's mass.
-  composition_note:
-    type: string
-    max_length: 1000
-    computed: true
-    label: Composition basis
-    description: The carrier basis used or the reason a single composition cannot be calculated.
+      What its carrier and attachments make it: antibody_drug an antibody
+      carrying a payload; pegylated_protein a protein or antibody carrying a
+      polydisperse PEG; protein_conjugate another protein carrying attachments;
+      oligo_conjugate an oligonucleotide or duplex carrying them.
   carrier_heavy_copies:
     type: int
     registry: derived
@@ -156,19 +102,27 @@ fields:
     label: Light chains per antibody
     description: Light chain copies in the carrier antibody, used to weight the lot's reduced-chain DAR.
 rules:
-  grade_is_for_peg:
-    label: A polydisperse PEG grade belongs to a PEGylated protein
+  attachments_have_sites:
+    label: Each attachment has a site, and the carrier is the one it's at
+    description: >-
+      The carrier is one copy, at no site and with no PEG grade, and loses no atoms of its
+      own: an attachment's atom loss is the loss of both reactants, so the carrier's is
+      `none`. Each attachment has its site.
     check: >-
-      record.carrier.exists(c, c.kind == "pegylated_protein") ||
-      record.attachments.all(r, !has(r.peg_grade) || r.peg_grade == null || r.peg_grade == "")
-    message: A PEG grade identifies the reagent for a PEGylated protein.
-    fields: [carrier, attachments]
+      record.components.all(r, r.role == "carrier"
+      ? (!has(r.site) || r.site == null) && (!has(r.peg_grade) || r.peg_grade == null)
+      && r.loss_formula == "none" && r.copies == 1
+      : has(r.site) && r.site != null && r.site != "")
+    message: >-
+      Give each attachment its site, and the carrier one copy, with no site or PEG grade
+      and its atoms lost as none.
+    fields: [components]
   one_row_per_part_and_site:
     label: Each attachment at a site occurs once
     check: >-
-      record.attachments.all(r, record.attachments.exists_one(s,
-      r.part == s.part && r.site == s.site))
+      record.components.all(r, record.components.exists_one(s,
+      r.part == s.part && r.role == s.role && r.site == s.site))
     message: List each attachment at a site once and give its copies in that row.
-    fields: [attachments]
+    fields: [components]
 display:
   title: "{{ name or hrid }}"

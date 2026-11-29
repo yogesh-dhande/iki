@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-18
 - Refines: [0138](0138-an-identity-reads-sequences-and-sets-of-parts-as-what-they-are.md)
+- Amended by [0326](0326-conjugates-and-duplexes-are-complexes.md): a duplex's strands are its components, by role
 
 ## Context
 
