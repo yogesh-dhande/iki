@@ -330,10 +330,7 @@ def provenance(volumes: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
 
 
 def _next_hrid() -> str:
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT nextval(%s::regclass)", [SETUP_HRID_SEQUENCE])
-        (number,) = cursor.fetchone()
-    return hrids.format_hrid(SETUP_HRID_PREFIX, 6, number)
+    return hrids.format_hrid(SETUP_HRID_PREFIX, 6, hrids.draw(SETUP_HRID_SEQUENCE))
 
 
 def _lock(qualified: str, place: str) -> None:

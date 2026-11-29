@@ -65,7 +65,7 @@ from iki_server.entities import (
     unique,
 )
 from iki_server.entities import services as entities
-from iki_server.entities.hrids import sequence_name
+from iki_server.entities.hrids import drawing, sequence_name
 from iki_server.entities.identity import hash_of, identity_of
 from iki_server.entities.models import Entity
 from iki_server.entities.people import Namer
@@ -1496,6 +1496,7 @@ def _insert(imported: RunImport, run: ActionRun) -> tuple[int, int, int]:
                     {**params, "type": type_name},
                 )
             else:
+                drawing(sequence_name(prefix or ""))
                 cursor.execute(
                     "INSERT INTO iki_entity (id, type, hrid, owner_project_id, created_by_id,"  # noqa: S608 - ours; values are parameters
                     " created_at, revision, updated_at)"
@@ -1764,6 +1765,7 @@ def _insert_entries(cursor: Any, table: str, type_name: str, params: dict[str, A
     entity_type = registry.types()[type_name]
     prefix, digits = entity_type.numbering_prefix, entity_type.hrid_digits
     making = f"FROM {table} s JOIN iki_import_resolved r USING (line) WHERE r.makes_entry"
+    drawing(sequence_name(prefix or ""))
     cursor.execute(
         "INSERT INTO iki_entity (id, type, hrid, registry_id, created_by_id,"  # noqa: S608 - ours; values are parameters
         " created_at, identity_hash, revision, updated_at)"

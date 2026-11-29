@@ -29,7 +29,7 @@ from django.contrib.postgres.fields import (
     RangeOperators,
 )
 from django.contrib.postgres.indexes import GinIndex
-from django.db import models
+from django.db import models, transaction
 from django.db.models import Q
 from django.db.models.functions import Coalesce, Now
 
@@ -233,10 +233,14 @@ class Entity(models.Model):
                 self.type = iki_type
             # An entry's table is its identity's type's, which subtypes share.
             entity_type = registry.types()[self.type]
-            if not self.hrid:
-                self.hrid = hrids.next_hrid(entity_type)
             if entering and self.identity_hash is None:
                 self.identity_hash = identity.hash_for(self, entity_type)
+            if not self.hrid:
+                # Its number is drawn in the transaction that records it (see hrids).
+                with transaction.atomic(savepoint=False):
+                    self.hrid = hrids.next_hrid(entity_type)
+                    super().save(*args, **kwargs)
+                return
         super().save(*args, **kwargs)
 
 

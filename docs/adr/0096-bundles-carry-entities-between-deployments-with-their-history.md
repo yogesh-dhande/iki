@@ -134,8 +134,16 @@ confirms it with its own `planned_at`.
 
 Imported entities keep their IDs, and revisions keep their authors, times,
 means and reasons.
-Files' bytes are stored once by SHA-256. HRIDs kept from the source move
-this deployment's sequences past them. Webhooks get one `bundle.imported`
+Files' bytes are stored once by SHA-256. Before the task plans again, it
+moves each sequence whose prefix one of the bundle's HRIDs has past the
+bundle's numbers. It then waits for every transaction that drew from that
+sequence before then: a number is drawn only in the transaction that records
+it, and that transaction holds the sequence's drawing lock until it ends. So
+an HRID the plan keeps is one nobody here will be given, and neither a run
+launched meanwhile nor the import fails on a duplicate. Imports keeping
+numbers of the same sequence take turns, and a later one finds the earlier
+one's records. A type deployed afterwards starts its sequence past HRIDs with
+its prefix that records already have. Webhooks get one `bundle.imported`
 event with counts, in place of `entity.created` for each. The import is a
 record of its own (the bundle's SHA-256, its source, who imported it, when
 and why), and each imported entity's page links to it

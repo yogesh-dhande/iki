@@ -108,7 +108,8 @@ It is idempotent and works from the manifests the build installed:
 
 - **HRID sequences.** There is one per prefix (`iki_hrid_prt`). They are
   created if missing and never dropped, so a number is never reused, even if
-  a plugin leaves and comes back. A new entity gets its type, HRID and
+  a plugin leaves and comes back. A new one starts past the HRIDs with its
+  prefix that records already have, such as ones an import kept (ADR 0096). A new entity gets its type, HRID and
   identity hash when it is first saved. Abstract types can't have entities.
 - **Comments** on every plugin table and column: label, description, unit,
   and what a reference points to.
