@@ -22,6 +22,8 @@ class Migration(iki.Migration):
                 ('entity_id', iki.UUIDField()),
                 ('revision', iki.PositiveIntegerField()),
                 ('certificate', iki.UUIDField(db_column='certificate_id', null=True)),
+                ('lot', iki.UUIDField(db_column='lot_id', null=True)),
+                ('lot_revision', iki.BigIntegerField(null=True)),
                 ('coa', iki.JSONField(null=True)),
                 ('digest', iki.TextField(null=True)),
                 ('review', iki.TextField(null=True)),
@@ -221,11 +223,13 @@ class Migration(iki.Migration):
             name='CertificateOfAnalysis',
             fields=[
                 ('entity', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to=iki.ENTITY)),
+                ('lot_revision', iki.BigIntegerField(null=True)),
                 ('coa', iki.JSONField(null=True)),
                 ('digest', iki.CharField(db_index=True, max_length=64, null=True)),
                 ('review', iki.CharField(db_comment="A review state (ADR 0301): one of its pinned procedure flow's states.", max_length=50)),
                 ('review_procedure', iki.CharField(db_index=True, max_length=160, null=True)),
                 ('review_flow', iki.CharField(db_index=True, max_length=50, null=True)),
+                ('lot', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
                 ('certificate', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__qc_release.releasecertificate')),
             ],
             table='iki__qc_release_certificateofanalysis',
@@ -423,6 +427,10 @@ class Migration(iki.Migration):
         iki.AddIndex(
             model_name='certificateofanalysis',
             index=iki.GinIndex(fields=['review_flow'], name='review_flo_trgm_eb11a066d97c92', opclasses=['gin_trgm_ops']),
+        ),
+        iki.AddConstraint(
+            model_name='certificateofanalysis',
+            constraint=iki.CheckConstraint(condition=iki.Q(('lot_revision__gte', 1)), name='iki__qc_release_certificateofanalysis__lot_revision__min'),
         ),
         iki.AddConstraint(
             model_name='certificateofanalysis',

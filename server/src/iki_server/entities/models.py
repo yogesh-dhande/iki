@@ -826,6 +826,46 @@ class RuleBreach(models.Model):
         return f"{self.entity_id} breaks {self.rule}"
 
 
+class GuardLapse(models.Model):
+    """A record in a state whose standing guard no longer holds (ADR 0320): a record
+    referring to it was made or revised since it was set, such as an investigation opened
+    on a released lot. It's shown on its page and in the API, and the state's setters were
+    told, until the guard holds again or the record leaves the state."""
+
+    id = models.BigAutoField(primary_key=True)
+    entity = models.ForeignKey(Entity, on_delete=models.CASCADE, related_name="lapses")
+    field = models.CharField(max_length=50, db_comment="The state field.")
+    state = models.CharField(max_length=50, db_comment="The state it's in, which it was set to.")
+    guard = models.CharField(max_length=63, db_comment="The standing guard that doesn't hold.")
+    #: The plugin whose extension added the guard, or "" for the type's own.
+    added_by = models.CharField(max_length=112, blank=True, default="")
+    #: What it says, by its description, or its name.
+    label = models.TextField()
+    #: Its message, naming only the records everyone who reads the record can open.
+    message = models.TextField()
+    #: The records whose change found it, in order: ``{id, hrid, change}``, ``change`` being
+    #: ``created`` or ``revised``.
+    since = models.JSONField(default=list)
+    #: The records referring to it its message counted and didn't name.
+    unseen = ArrayField(models.UUIDField(), default=list, blank=True)
+    found_at = models.DateTimeField(db_default=Now())
+    updated_at = models.DateTimeField(db_default=Now())
+
+    class Meta:
+        db_table = "iki_guard_lapse"
+        db_table_comment = (
+            "Records in a state whose standing guard no longer holds since they were set to it."
+        )
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["entity", "field", "guard"], name="iki_guard_lapse_once"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.entity_id}'s {self.field} {self.state}: {self.guard} lapsed"
+
+
 class RulesChecked(models.Model):
     """What a type's records were last checked against by a deploy (ADR 0127): a digest of
     its rules and its plugins' versions. A deploy that changes it checks them again."""
@@ -837,6 +877,25 @@ class RulesChecked(models.Model):
     class Meta:
         db_table = "iki_rules_checked"
         db_table_comment = "What each type's records were last checked against (ADR 0127)."
+
+    def __str__(self) -> str:
+        return f"{self.type} {self.digest[:12]}"
+
+
+class StandingChecked(models.Model):
+    """What a type's records in a state were last checked again by a deploy against (ADR
+    0320): a digest of its standing guards, its ``referred_by`` sets and the versions of the
+    plugins of it and of the types in them. A deploy that changes it checks them again."""
+
+    type = models.CharField(max_length=160, primary_key=True)
+    digest = models.CharField(max_length=64)
+    checked_at = models.DateTimeField(db_default=Now())
+
+    class Meta:
+        db_table = "iki_standing_checked"
+        db_table_comment = (
+            "What each type's standing guards were last checked again against (ADR 0320)."
+        )
 
     def __str__(self) -> str:
         return f"{self.type} {self.digest[:12]}"

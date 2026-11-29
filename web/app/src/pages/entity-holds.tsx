@@ -2,11 +2,14 @@
  * What a record's plugins' rules say of it (ADR 0127): the holds a save opened, kept with
  * a reason and waiting for review by a lab role, and the rules a deploy found it breaks.
  * A hold's reviewer says why it may stand, and that clears it; a breach clears at the next
- * save that keeps the rule.
+ * save that keeps the rule. And the states it's in whose standing guards no longer hold
+ * (ADR 0320), since a record referring to it changed: they clear once the guard holds again,
+ * or it leaves the state.
  */
 
 import { unwrap, type Schemas, isStale } from "@ikisci/sdk";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
 import { fieldErrors, iki, labRolesQuery, problemOf, useApiMutation, type LabRole } from "../api";
@@ -16,6 +19,7 @@ import { changedProblem, useRevisioned, type IfMatch } from "../revisioned";
 import { Button, ConfirmDialog, RelativeTime, TextField, useMessages } from "../ui";
 
 type Hold = Schemas["HoldOut"];
+type Lapse = Schemas["LapseOut"];
 
 /** The lab roles (ADR 0116) that review a hold, as their plugins label them: “QA”, not
  * `iki/lab_roles.qa`. A role no plugin declares now is named by its own short name. */
@@ -25,6 +29,32 @@ function roles(names: string[], declared: readonly LabRole[]): string {
   );
   if (labels.length <= 1) return labels.join("");
   return `${labels.slice(0, -1).join(", ")} or ${labels[labels.length - 1] ?? ""}`;
+}
+
+/** Which records' changes found a lapse: “since QOI-000012 was created”. */
+function Since({ lapse }: { lapse: Lapse }) {
+  const shown = lapse.since;
+  if (!shown.length && !lapse.unseen) return null;
+  return (
+    <span className="row-meta">
+      Since{" "}
+      {shown.map((s, i) => (
+        <span key={s.id}>
+          {i ? (i === shown.length - 1 && !lapse.unseen ? " and " : ", ") : null}
+          <Link to="/entities/$ref/" params={{ ref: s.hrid }}>
+            {s.hrid}
+          </Link>{" "}
+          was {s.change}
+        </span>
+      ))}
+      {lapse.unseen
+        ? `${shown.length ? " and " : ""}${lapse.unseen.toLocaleString()} ${
+            lapse.unseen === 1 ? "record" : "records"
+          } you can’t open changed`
+        : null}
+      . Found <RelativeTime value={lapse.found_at} />.
+    </span>
+  );
 }
 
 function Observations({ hold }: { hold: Hold }) {
@@ -67,11 +97,41 @@ export function EntityHolds({ entity }: { entity: Entity }) {
   const id = useId();
   const holds = entity.holds ?? [];
   const breaches = entity.breaches ?? [];
+  const lapses = entity.lapses ?? [];
   // Who reviews a hold, by their roles' labels: asked for with the holds, not the dialog.
   const declared = useQuery({ ...labRolesQuery, enabled: holds.length > 0 }).data ?? [];
-  if (!holds.length && !breaches.length) return null;
+  if (!holds.length && !breaches.length && !lapses.length) return null;
   return (
     <>
+      {lapses.length ? (
+        <section className="alert alert-warning" aria-labelledby={`${id}-lapses`}>
+          <h2 className="section-title" id={`${id}-lapses`}>
+            No longer holds since it was set
+          </h2>
+          <p>
+            Records referring to it changed since it was set to{" "}
+            {lapses.length === 1 ? "its state" : "its states"}, so{" "}
+            {lapses.length === 1
+              ? "a condition on it no longer holds"
+              : "conditions on them no longer hold"}
+            . {lapses.length === 1 ? "This clears" : "These clear"} once{" "}
+            {lapses.length === 1 ? "it holds" : "they hold"} again, or it leaves the state.
+          </p>
+          <ul className="rows" aria-label="Conditions that no longer hold">
+            {lapses.map((l) => (
+              <li key={`${l.field}:${l.guard}`} className="row">
+                <div className="row-main">
+                  <span className="row-title">
+                    {l.state_label}: {l.label}
+                  </span>
+                  <span className="row-meta">{l.message}</span>
+                  <Since lapse={l} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       {holds.length ? (
         <section className="alert alert-warning" aria-labelledby={`${id}-holds`}>
           <h2 className="section-title" id={`${id}-holds`}>

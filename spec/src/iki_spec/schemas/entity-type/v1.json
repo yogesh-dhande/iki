@@ -410,6 +410,10 @@
       "description": "Rules every save of its records keeps (ADR 0127): CEL checks of the record, fields no two of a project's records share, and ranges none of them overlap. Inheritance: `accumulate`. Inherited and added to: a subtype has every ancestor's and its own, none named as an ancestor's is.",
       "$ref": "https://ikisci.org/schemas/rule/v1#/$defs/rules"
     },
+    "referred_by": {
+      "description": "Named sets of the records that refer to its records (ADR 0320), which its states' guards read as `referrers.<name>`: each the records of a type whose reference field names it, and that a `where` finds. Inheritance: `accumulate`. Inherited and added to: a subtype has every ancestor's and its own, none named as an ancestor's is.",
+      "$ref": "https://ikisci.org/schemas/rule/v1#/$defs/referredBy"
+    },
     "draws": {
       "description": "Its records' draws (ADR 0139, 0180): the guards and purposes a draw from it meets, and, for a record that receives one, the draw it awaits and where the ones it received are kept. Each is inherited on its own: guards accumulate, purposes may narrow, and `target` and `received` are inherited.",
       "type": "object",

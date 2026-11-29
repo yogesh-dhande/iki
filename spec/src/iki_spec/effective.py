@@ -40,6 +40,7 @@ from iki_spec.model import (
     EntityType,
     Field,
     HoldsSpec,
+    ReferredBy,
     Refinement,
     RequestSpec,
     Rule,
@@ -54,6 +55,7 @@ from iki_spec.model import (
     _field,
     _holds,
     _notification,
+    _referred_by,
     _rule,
     _service,
     _stock_catalogue,
@@ -171,6 +173,9 @@ POLICIES: Mapping[str, Policy] = {
     # A subtype's holds are its parent's or narrower (ADR 0321): set by fewer roles, lifted
     # by fewer, stopping more. The fields it makes are its ancestor's.
     "holds": Policy.NARROW,
+    # A subtype's records are referred to as its ancestors' are, and its guards read the
+    # same sets (ADR 0320).
+    "referred_by": Policy.ACCUMULATE,
 }
 #: The blocks whose parts each have a policy of their own (ADR 0294).
 GROUPED = ("draws", "service")
@@ -217,6 +222,8 @@ class Effective:
     #: schema version they were taken from: its ancestors' and its own. Each field says which
     #: group declares it (``Field.group``).
     includes: dict[str, int] = field(default_factory=dict)
+    #: The sets of records referring to its records (ADR 0320): its ancestors' and its own.
+    referred_by: dict[str, ReferredBy] = field(default_factory=dict)
     #: Whose declaration each inherited part is, by the type of ``lineage`` declaring it:
     #: a block by its key (``storage``, ``display.title``, ``draws.target``), and a named
     #: part of one by ``key.name`` (``fields.material``, ``rules.expiry_after_made``,
@@ -454,6 +461,7 @@ def resolve_one(types: Mapping[str, EntityType], name: str) -> Effective:
         holds=_nearest(chain, "holds", sources),
         roles=accumulated("roles", lambda t: t.roles),
         includes=accumulated("includes", lambda t: t.includes),
+        referred_by=accumulated("referred_by", lambda t: t.referred_by),
         sources=sources,
     )
 
@@ -565,6 +573,7 @@ def effective_to_dict(e: Effective) -> dict[str, Any]:
         "holds",
         "roles",
         "includes",
+        "referred_by",
         "sources",
     ):
         value = getattr(e, name)
@@ -603,5 +612,6 @@ def effective_from_dict(name: str, data: Mapping[str, Any]) -> Effective:
         holds=_holds(data["holds"]) if data.get("holds") else None,
         roles=dict(data.get("roles") or {}),
         includes=dict(data.get("includes") or {}),
+        referred_by=_referred_by(data.get("referred_by") or {}),
         sources=dict(data.get("sources") or {}),
     )

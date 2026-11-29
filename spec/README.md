@@ -804,6 +804,54 @@ approved:
   `guard_refused`, with the guard's name.
 - A state has at most 20.
 
+#### The records referring to it: `referred_by`
+
+A type names sets of the records that refer to its records, and its guards
+read them as `referrers.<name>`
+([ADR 0320](../docs/adr/0320-a-lot-is-released-on-its-final-certificate-and-never-with-an-open-investigation.md)):
+
+```yaml
+referred_by:
+  investigations:
+    type: iki/qc.OOSInvestigation # its subtypes too
+    field: lot # a ref, or a list of refs, that can name this type
+    where: record.archived != true # optional, over the referring record
+  certificates:
+    type: CertificateOfAnalysis
+    field: lot
+    revision: lot_revision # its int field keeping the revision it refers to
+```
+
+- A set is the records of its `type` whose `field` names the record, from
+  every project, oldest first, those its `where` is true of. Each has `id`,
+  `hrid`, `type`, `revision`, `archived`, `final` (its review is in a final
+  state; false for a type without a review), `values` (references as IDs) and
+  `states`. A set with a `revision` adds `referred_revision`, and
+  `changed_since`: this record's value fields changed since that revision.
+- Archived records are members: archiving an open investigation doesn't
+  unblock anything.
+- A set is inherited by subtypes. The validator checks its type, that its
+  field is a reference that can name this type, its `revision` field and its
+  `where`, and that a guard reads only sets its type has.
+- A guard's message names only the members whoever reads it can open. Iki
+  counts the others after it ("Iki also counted 1 record in a project you
+  can't open."), never saying what they are. Write messages to read well with
+  an empty list:
+  `{{ list.exists(i, !i.final) ? ". Still open: " : "" }}{{ list.filter(i, !i.final) }}`.
+- A set reads at most 1,000 members of one record. Its guards refuse beyond.
+
+#### Standing guards
+
+A guard with `standing: true` holds for as long as the record is in the
+state, not only as it's set (ADR 0320). When a record in one of its sets is
+created or revised, or the record's own values change, on any write path
+(a bundle, a registry entry's change and a deploy included), it's checked again.
+One that no longer holds flags the record: shown on its page, in the API's
+`lapses` and through MCP, audited, and told to the people with a lab role
+that sets the state. The flag clears when the guard holds again or the record
+leaves the state. A standing guard reads a `referrers` set, and can't read
+`actor`, `state` or `signatures`: no one is acting when it's checked again.
+
 #### Empty values: rules pass, guards refuse
 
 A rule and a guard can read the same expression, and treat an empty value it
@@ -1729,6 +1777,31 @@ Extension fields can't be `required` (existing entities, and the owning
 plugin, wouldn't have them), can't reuse a name the type already has, and
 `iki/core.Entity` can't be extended.
 
+An extension can also add [`referred_by`](#the-records-referring-to-it-referred_by)
+sets and guards to the type's states, beside or instead of fields (ADR 0320).
+They're checked after the type's own, in the same way, and say which plugin
+added them (`added_by`). That's how a plugin says what its own records require
+of another plugin's, without that plugin depending on it:
+
+```yaml
+apiVersion: iki/v1
+kind: EntityTypeExtension
+adds_to: iki/lots.Lot
+referred_by:
+  investigations: { type: iki/qc.OOSInvestigation, field: lot }
+guards:
+  disposition: # a state field of the type
+    released: # one of its states
+      no_open_investigation:
+        standing: true
+        check: referrers.investigations.all(i, i.final)
+        message: Conclude its investigations before releasing it.
+```
+
+The field must be a state field of the type, the state one of its states,
+and the name not one of that state's own guards. An extension with no fields
+has no table.
+
 ## Fields
 
 Every field has a `type`, and may have `label`, `description`, `required`,
@@ -2144,9 +2217,9 @@ admits, so a migration made with a newer Iki still runs on the older
 releases the plugin works with. It refuses a migration that needs a model
 of Iki's the anchor's release hasn't got, naming the release that adds it.
 
-| Release | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 0.1     | `0001_iki_0_1`         | iki__core `0008_complex_composition_note`, iki_accounts `0005_placeholders`, iki_amounts `0005_amount_revision`, iki_audit `0006_via_calculation`, iki_bundles `0007_export_scanned_blobs`, iki_core `0001_rate_limit`, iki_entities `0032_holds`, iki_files `0011_file_scan_results`, iki_graph `0004_used_edges`, iki_notifications `0002_notifications_about_records`, iki_oauth `0005_delegations`, iki_org `0008_registry_roles`, iki_plugins `0007_preflight_baseline`, iki_reviews `0001_review_procedures`, iki_runs `0058_trigger_firing_source`, iki_scim `0001_initial`, iki_searches `0002_searches_of_every_project`, iki_setup `0006_separate_starter_configuration`, iki_signatures `0005_signing_terms`, iki_spreadsheets `0005_import_headers`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
+| Release | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0.1     | `0001_iki_0_1`         | iki__core `0008_complex_composition_note`, iki_accounts `0005_placeholders`, iki_amounts `0005_amount_revision`, iki_audit `0006_via_calculation`, iki_bundles `0007_export_scanned_blobs`, iki_core `0001_rate_limit`, iki_entities `0033_guard_lapse`, iki_files `0011_file_scan_results`, iki_graph `0004_used_edges`, iki_notifications `0002_notifications_about_records`, iki_oauth `0005_delegations`, iki_org `0008_registry_roles`, iki_plugins `0007_preflight_baseline`, iki_reviews `0001_review_procedures`, iki_runs `0058_trigger_firing_source`, iki_scim `0001_initial`, iki_searches `0002_searches_of_every_project`, iki_setup `0006_separate_starter_configuration`, iki_signatures `0005_signing_terms`, iki_spreadsheets `0005_import_headers`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
 
 A patch release adds nothing plugins depend on, so its migrations come
 after its minor release's anchor.

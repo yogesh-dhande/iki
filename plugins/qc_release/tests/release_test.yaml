@@ -98,6 +98,8 @@ expect:
       - type: iki/qc_release.ReleaseOOSInvestigation
         values:
           found_in: 00000000-0000-7000-8003-000000000001
+          # The case's lot, which isn't released while it's open (ADR 0320).
+          lot: 00000000-0000-7000-8003-000000000099
           original: { $create: measurement }
           observed_by: 00000000-0000-7000-8005-000000000001
     updates:

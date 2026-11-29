@@ -450,6 +450,53 @@ describe("holds and breaches", () => {
     const breaks = await screen.findByRole("region", { name: "Breaks its plugins’ rules" });
     expect(within(breaks).getByText("Expires after it's made")).toBeInTheDocument();
   });
+
+  it("shows a released lot whose standing guard no longer holds", async () => {
+    onLab();
+    const message =
+      "Conclude the lot's out-of-specification investigations, and sign their decisions, " +
+      "before releasing it. Still open: QOI-000014. Iki also counted 1 record in a project " +
+      "you can’t open.";
+    answer(
+      "GET /api/v1/entities/LOT-000001",
+      lot({
+        lapses: [
+          {
+            field: "disposition",
+            state: "released",
+            state_label: "Released",
+            guard: "no_open_investigation",
+            added_by: "iki/qc_release",
+            label: "A lot isn't released while an investigation of it is open.",
+            message,
+            since: [
+              {
+                id: "00000000-0000-7000-8000-00000000c201",
+                hrid: "QOI-000014",
+                change: "created",
+              },
+            ],
+            unseen: 1,
+            found_at: "2026-11-28T09:00:00Z",
+            updated_at: "2026-11-28T09:00:00Z",
+          },
+        ],
+      }),
+    );
+    await renderApp("/entities/LOT-000001/");
+    const lapsed = await screen.findByRole("region", { name: "No longer holds since it was set" });
+    expect(lapsed).toHaveTextContent(
+      "Released: A lot isn't released while an investigation of it is open.",
+    );
+    expect(lapsed).toHaveTextContent(message);
+    expect(within(lapsed).getByRole("link", { name: "QOI-000014" })).toHaveAttribute(
+      "href",
+      "/entities/QOI-000014/",
+    );
+    expect(lapsed).toHaveTextContent(
+      "Since QOI-000014 was created and 1 record you can’t open changed.",
+    );
+  });
 });
 
 describe("guards", () => {

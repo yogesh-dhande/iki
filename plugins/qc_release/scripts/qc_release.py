@@ -652,6 +652,8 @@ def record_test(run: dict[str, Any]) -> dict[str, Any]:
                 "ReleaseOOSInvestigation",
                 {
                     "found_in": case["id"],
+                    # The case's lot, which isn't released while it's open (ADR 0320).
+                    "lot": case_values["lot"],
                     "original": {"$create": "measurement"},
                     "observed_by": operator,
                 },
@@ -839,8 +841,15 @@ def issue_certificate(run: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Finish signing the certificate record before issuing its certificate.")
     if not isinstance(coa, dict) or digest(coa) != values.get("coa_digest"):
         raise ValueError("The certificate record's certificate doesn't match its digest.")
-    # Iki pins it to its certificate record's flow, which it's issued under.
-    issued = {"certificate": record["id"], "coa": coa, "digest": values["coa_digest"]}
+    # Iki pins it to its certificate record's flow, which it's issued under. It names the
+    # lot, and the lot's revision it states, so the lot is released on it (ADR 0320).
+    issued = {
+        "certificate": record["id"],
+        "lot": values["lot"],
+        "lot_revision": coa["lot"]["revision"],
+        "coa": coa,
+        "digest": values["coa_digest"],
+    }
     return {
         "creates": [create("CertificateOfAnalysis", issued, record)],
     }

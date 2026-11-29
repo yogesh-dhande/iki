@@ -1,0 +1,109 @@
+# yaml-language-server: $schema=https://ikisci.org/schemas/entity-type-extension/v1
+#
+# When a lot is released (ADR 0320): a lot under release testing on the final certificate
+# of analysis of each of its current release cases, issued for its values as they are; and
+# no lot while an out-of-specification investigation of it is open, a stability study's
+# too (21 CFR 211.165, 211.192). What it was released on stands while it's released: a
+# certificate of it issued since that isn't final yet, its stated values changing, or an
+# investigation of it opened since, flags the lot for Lot QA. A new cycle opened doesn't.
+# A lot bought and released on its supplier's certificate has no release case, and nothing
+# here applies to it. iki/lots doesn't depend on this plugin: this extension says it.
+apiVersion: iki/v1
+kind: EntityTypeExtension
+adds_to: iki/lots.Lot
+description: When QA may release a lot that's tested for release, or investigated.
+referred_by:
+  release_cases:
+    type: ReleaseCase
+    field: lot
+    where: record.superseded != true
+    description: Its current release cases, one cycle of each specification it's tested against.
+  records:
+    type: ReleaseCertificate
+    field: lot
+    description: >-
+      Its certificate records, each naming the release case it was assembled from and
+      the certificate of analysis it issues.
+  certificates:
+    type: CertificateOfAnalysis
+    field: lot
+    revision: lot_revision
+    description: >-
+      The certificates of analysis issued for it, each for the revision of it it states.
+      Each names its certificate record, which names its case.
+  investigations:
+    type: iki/qc.OOSInvestigation
+    field: lot
+    description: >-
+      The out-of-specification investigations of its results, its release testing's and its
+      stability studies'.
+# Each message names the records QA can open, and Iki counts the rest after it.
+guards:
+  disposition:
+    released:
+      no_open_investigation:
+        standing: true
+        description: >-
+          A lot isn't released while an investigation of an out-of-specification result of
+          it is open (21 CFR 211.192).
+        check: referrers.investigations.all(i, i.final)
+        message: >-
+          Conclude the lot's out-of-specification investigations, and sign their decisions,
+          before releasing it{{ referrers.investigations.exists(i, !i.final) ?
+          ". Still open: " : "" }}{{ referrers.investigations.filter(i, !i.final) }}.
+      # A certificate x is of a case c through its record r: r is x's, and is c's.
+      # Checked as the lot is released, and not after: a cycle opened on a released lot
+      # leaves its release standing until it concludes, and the lot's own states, such as
+      # Due for retest, handle the cycle.
+      certified:
+        description: >-
+          A lot under release testing is released on a certificate of analysis issued for
+          each of its current release cycles.
+        check: >-
+          referrers.release_cases.all(c, referrers.certificates.exists(x, referrers.records.exists(r, r.id ==
+          x.values.certificate && r.values.case == c.id)))
+        message: >-
+          Issue a certificate of analysis for each of the lot's current release cycles,
+          and release it on them{{ referrers.release_cases.exists(c, !referrers.certificates.exists(x, referrers.records.exists(r, r.id ==
+          x.values.certificate && r.values.case == c.id))) ? ". None is
+          issued yet for " : "" }}{{ referrers.release_cases.filter(c, !referrers.certificates.exists(x, referrers.records.exists(r, r.id ==
+          x.values.certificate && r.values.case == c.id))) }}.
+      on_its_final_certificate:
+        standing: true
+        description: >-
+          It's released on its certificates of analysis once they're final: signed off, or
+          released by QA, as its release testing's review flow ends.
+        check: >-
+          referrers.certificates.all(x, x.final || !referrers.records.exists(r, r.id == x.values.certificate &&
+          referrers.release_cases.exists(c, c.id == r.values.case)))
+        message: >-
+          Finish the review of the lot's certificates of analysis, and release it on them
+          once they're final{{ referrers.certificates.exists(x, !x.final && referrers.records.exists(r, r.id == x.values.certificate &&
+          referrers.release_cases.exists(c, c.id == r.values.case))) ?
+          ". Still in review: " : "" }}{{ referrers.certificates.filter(x, !x.final &&
+          referrers.records.exists(r, r.id == x.values.certificate &&
+          referrers.release_cases.exists(c, c.id == r.values.case))) }}.
+      states_it_as_it_is:
+        standing: true
+        description: >-
+          Its certificates of analysis state its lot number, and its made, retest and expiry
+          dates, as they are: a certificate issued before one changed doesn't release it.
+        check: >-
+          referrers.certificates.all(x, !referrers.records.exists(r, r.id == x.values.certificate &&
+          referrers.release_cases.exists(c, c.id == r.values.case)) ||
+          !x.changed_since.exists(f, f in ["lot_number", "made_on", "retest_on", "expires_on"]))
+        message: >-
+          The lot's number or dates changed since the certificate of analysis of its
+          current release cycle was issued, so that certificate doesn't state it as it is.
+          Test it again in a new release cycle, and release it on that certificate.
+    available:
+      no_open_investigation:
+        standing: true
+        description: >-
+          A lot isn't used while an investigation of an out-of-specification result of it
+          is open (21 CFR 211.192).
+        check: referrers.investigations.all(i, i.final)
+        message: >-
+          Conclude the lot's out-of-specification investigations, and sign their decisions,
+          before making it available{{ referrers.investigations.exists(i,
+          !i.final) ? ". Still open: " : "" }}{{ referrers.investigations.filter(i, !i.final) }}.

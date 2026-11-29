@@ -15,7 +15,9 @@ iki-wasm here and in browsers alike, over:
   through which agent, when and why. A record's initial state is a change at its creation;
 - ``edits``: who set which of the record's value fields since it last entered a state;
 - ``holds``: the rules holding it for review (ADR 0127);
-- ``covered_subjects``: the commissioned record IDs covered by this result.
+- ``covered_subjects``: the commissioned record IDs covered by this result;
+- ``referrers``: the records referring to it, by its type's ``referred_by`` sets, from
+  every project (ADR 0320, :mod:`iki_server.entities.referrers`).
 
 So a plugin can say which state may follow which (``state.from == "approved"``), keep
 people apart (``last.status.in_review.by != actor.person``: four eyes), and tie fields
@@ -29,16 +31,16 @@ from __future__ import annotations
 import json
 from collections import defaultdict
 from collections.abc import Hashable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cache
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 import structlog
 
-from iki_server.entities import checking, registry, requests
+from iki_server.entities import checking, referrers, registry, requests
 from iki_server.entities.history import FieldNames
-from iki_server.entities.models import Entity, Revision, RevisionKind, RuleHold
+from iki_server.entities.models import Entity, ProjectLink, Revision, RevisionKind, RuleHold
 from iki_server.entities.values import shape
 from iki_spec import rules as spec_rules
 from iki_spec.model import Field, Guard, State
@@ -54,10 +56,13 @@ log = structlog.get_logger(__name__)
 
 @dataclass(frozen=True)
 class Refusal:
-    """A guard that refuses a change: which, and what to tell whoever tries it."""
+    """A guard that refuses a change: which, and what to tell whoever tries it. ``unseen``:
+    the records referring to the record (ADR 0320) in the sets the guard reads that its
+    message doesn't name, as whoever reads it can't open them."""
 
     guard: Guard
     message: str
+    unseen: frozenset[UUID] = frozenset()
 
 
 def _plugin_of(type_name: str, field: str) -> str:
@@ -78,7 +83,9 @@ def variables_of(type_name: str, field: str, pin: Pin | None = None) -> dict[str
     record = spec_rules.record_schema(entity_type.label, fields, checking.ref_fields)
     states = {n: f for n, f in fields.items() if f.type == "state"}
     roles = spec_rules.role_names(lab_roles.declared(), _plugin_of(type_name, field))
-    return spec_rules.guard_variables(record, states, roles, fields[field])
+    return spec_rules.guard_variables(
+        record, states, roles, fields[field], referrers.schema(type_name)
+    )
 
 
 def _change(revision: Revision, frm: str, to: str) -> dict[str, Any]:
@@ -215,19 +222,35 @@ def refusals(
     return refusals_of(user, [Ask(entity, field, states, values, signatures)])[0]
 
 
+#: Who's acting, for a standing guard checked again when no one is (ADR 0320): it reads
+#: nothing of them, as the validator holds it to.
+_NO_ONE: dict[str, Any] = {"person": "", "agent": None, "roles": [], "service_account": False}
+
+
 def refusals_of(
-    user: User,
+    user: User | None,
     asks: Sequence[Ask],
     held: Mapping[UUID, Sequence[RuleHold]] | None = None,
+    *,
+    unseen: list[dict[str, int]] | None = None,
 ) -> list[dict[str, Refusal]]:
     """:func:`refusals` for each of ``asks``, a page of records' at once: what their guards
     read is read once for all of them, and they're evaluated together. ``held``: the
-    records' open holds (:func:`holds.open_of`), read if not given."""
+    records' open holds (:func:`holds.open_of`), read if not given.
+
+    The records referring to each (ADR 0320) are read from every project. A refusal's
+    message names only those ``user`` can open, and counts the rest. ``user`` None: a
+    standing guard checked again, by no one, whose message names only those everyone
+    reading the record can open (:func:`_hidden`), and whose refusal says which it
+    doesn't. ``unseen``: filled in, for each ask, with how many records each of its states'
+    guards read that ``user`` can't open, whether they refuse it or not."""
     from iki_server.entities import holds
     from iki_server.org import permissions
     from iki_server.reviews import pins
 
     out: list[dict[str, Refusal]] = [{} for _ in asks]
+    if unseen is not None:
+        unseen[:] = [{} for _ in asks]
     work: list[tuple[int, Ask, list[State], _Reading]] = []
     guarding = [
         (i, ask, guarded)
@@ -245,6 +268,11 @@ def refusals_of(
     revisions = _revisions(ids, with_edits=any(r.edits for *_, r in work))
     names = {t: FieldNames.for_type(t) for t in {ask.entity.type for _, ask, _, _ in work}}
     drawn = _draws({ask.entity.pk for _, ask, _, r in work if r.draws})
+    # The records referring to them (ADR 0320), from every project, and which of them each
+    # message can name.
+    named = list({ask.entity.pk: ask.entity for _, ask, _, r in work if r.referrers}.values())
+    referring = referrers.read(named, {n for *_, r in work for n in r.referrers})
+    hidden = _hidden(user, named, referring)
     # What their references refer to, one read per type for all of its records.
     referenced: dict[str, dict[Any, dict[str, Any]]] = {}
     for type_name in names:
@@ -283,9 +311,12 @@ def refusals_of(
         }
         project = entity.owner_project
         assert project is not None  # noqa: S101 - only a project's records are asked
-        roles = permissions.lab_roles(user, project)
-        actor = _actor(user, roles, _plugin_of(type_name, ask.field))
-        if not actor["person"]:
+        if user is None:
+            actor = dict(_NO_ONE)
+        else:
+            roles = permissions.lab_roles(user, project)
+            actor = _actor(user, roles, _plugin_of(type_name, ask.field))
+        if user is not None and not actor["person"]:
             # No one to tell apart from whoever made the earlier changes: no guard can say yes.
             out[i] = {
                 s.name: Refusal(g, "It couldn’t be checked: no one is acting.")
@@ -307,17 +338,49 @@ def refusals_of(
             else [],
             "signatures": list(ask.signatures),
         }
+        sets = referring.get(entity.pk, {})
+        unshown = hidden.get(entity.pk, frozenset())
+        base["referrers"] = {n: [m.data for m in members] for n, members in sets.items()}
+        shown = (
+            {
+                **base,
+                "referrers": {
+                    n: [m.data for m in members if m.entity.pk not in unshown]
+                    for n, members in sets.items()
+                },
+            }
+            if unshown
+            else None
+        )
         current = values.get(ask.field) or ""
         group = groups[type_name, ask.field, pinned[entity.pk]]
         lost = checking.unread(form, values.get, reading.reads, refs)
+        # A set too long to read whole isn't worked out on part of it.
+        lost = {
+            **lost,
+            **{
+                f"referrers.{n}": len(members)
+                for n, members in sets.items()
+                if len(members) > referrers.MAX_MEMBERS
+            },
+        }
         for state in guarded:
             key = (i, state.name)
             group.guards[key] = tuple(state.guards.values())
-            group.contexts[key] = {
-                **base,
-                "state": {"field": ask.field, "from": current, "to": state.name},
-            }
+            change = {"field": ask.field, "from": current, "to": state.name}
+            group.contexts[key] = {**base, "state": change}
             group.missing[key] = lost
+            if shown is not None:
+                group.shown[key] = {**shown, "state": change}
+                group.unseen[key] = {
+                    n: frozenset(m.entity.pk for m in members if m.entity.pk in unshown)
+                    for n, members in sets.items()
+                }
+                if unseen is not None:
+                    read = {n for g in state.guards.values() for n in g.referrers}
+                    count = len(frozenset().union(*(group.unseen[key].get(n, ()) for n in read)))
+                    if count:
+                        unseen[i][state.name] = count
     for (type_name, name, pin), group in groups.items():
         found = evaluate(
             type_name,
@@ -325,10 +388,52 @@ def refusals_of(
             group.guards,
             group.contexts,
             group.missing,
+            shown=group.shown,
+            unseen=group.unseen,
         )
         for (i, to), refusal in found.items():
+            if user is not None and refusal.unseen:
+                # Whoever's refused is told how many it counted that they can't open.
+                refusal = replace(
+                    refusal,
+                    message=f"{refusal.message} {referrers.unseen_text(len(refusal.unseen))}",
+                )
             out[i][to] = refusal
     return out
+
+
+def _hidden(
+    user: User | None,
+    records: Sequence[Entity],
+    referring: Mapping[UUID, Mapping[str, Sequence[referrers.Member]]],
+) -> dict[UUID, frozenset[UUID]]:
+    """The records referring to each record that its guards' messages don't name: those
+    ``user`` can't open, or, for no one, those not in every project the record is in, so
+    one message is right for whoever reads it."""
+    every = {m.entity.pk for sets in referring.values() for ms in sets.values() for m in ms}
+    if not every:
+        return {}
+    if user is not None:
+        from iki_server.entities import access
+
+        readable = set(access.visible(user).filter(pk__in=every).values_list("pk", flat=True))
+        return {
+            pk: frozenset(
+                m.entity.pk for ms in sets.values() for m in ms if m.entity.pk not in readable
+            )
+            for pk, sets in referring.items()
+        }
+    projects: dict[UUID, set[UUID]] = defaultdict(set)
+    for entity_id, project_id in ProjectLink.objects.filter(
+        entity_id__in=[r.pk for r in records]
+    ).values_list("entity_id", "project_id"):
+        projects[entity_id].add(project_id)
+    return {
+        pk: frozenset(
+            m.entity.pk for ms in sets.values() for m in ms if not projects[pk] <= m.projects
+        )
+        for pk, sets in referring.items()
+    }
 
 
 @dataclass(frozen=True)
@@ -342,6 +447,8 @@ class _Reading:
     edits: bool
     draws: bool
     covered: bool
+    #: The ``referred_by`` sets its guards read (ADR 0320).
+    referrers: frozenset[str] = frozenset()
 
 
 def _reading(
@@ -367,6 +474,7 @@ def _reading(
         any("edits" in s for s in sources),
         any("draws" in s for s in sources),
         any("covered_subjects" in s for s in sources),
+        frozenset(n for s in guarded for g in s.guards.values() for n in g.referrers),
     )
 
 
@@ -377,6 +485,9 @@ class _Group:
     guards: dict[tuple[int, str], Sequence[Guard]] = field(default_factory=dict)
     contexts: dict[tuple[int, str], Mapping[str, Any]] = field(default_factory=dict)
     missing: dict[tuple[int, str], Mapping[str, int]] = field(default_factory=dict)
+    #: Its messages' contexts, where they name fewer of the records referring to it.
+    shown: dict[tuple[int, str], Mapping[str, Any]] = field(default_factory=dict)
+    unseen: dict[tuple[int, str], Mapping[str, frozenset[UUID]]] = field(default_factory=dict)
 
 
 #: About how much of the guards' contexts one evaluation takes, in bytes of JSON: a page
@@ -391,10 +502,15 @@ def evaluate[K: Hashable](
     guards: Mapping[K, Sequence[Guard]],
     contexts: Mapping[K, Mapping[str, Any]],
     missing: Mapping[K, Mapping[str, int]],
+    *,
+    shown: Mapping[K, Mapping[str, Any]] | None = None,
+    unseen: Mapping[K, Mapping[str, frozenset[UUID]]] | None = None,
 ) -> dict[K, Refusal]:
     """Evaluate the guards for each proposed operation and return its first refusal.
     ``missing``: by operation, the fields its record refers to records it couldn't read
-    (:func:`checking.unread`); an operation not in it has none."""
+    (:func:`checking.unread`); an operation not in it has none. ``shown``: by operation,
+    the context its messages are worked out in, where it names fewer of the records
+    referring to it than its guards read; ``unseen``: those it doesn't, by set (ADR 0320)."""
     expressions: list[tuple[str, str]] = []
     at: dict[Guard, tuple[int, int | None, int]] = {}
     for guard in dict.fromkeys(g for group in guards.values() for g in group):
@@ -411,13 +527,25 @@ def evaluate[K: Hashable](
     results: list[list[spec_rules.Outcome]] = []
     for part in _parts(list(contexts.values())):
         results.extend(spec_rules.evaluate(variables, expressions, part))
+    # Messages that name fewer of the records referring to the record, worked out again.
+    texts: dict[K, list[spec_rules.Outcome]] = {}
+    if shown:
+        keys = [k for k in contexts if k in shown]
+        again: list[list[spec_rules.Outcome]] = []
+        for part in _parts([shown[k] for k in keys]):
+            again.extend(spec_rules.evaluate(variables, expressions, part))
+        texts = dict(zip(keys, again, strict=True))
     out: dict[K, Refusal] = {}
     for key, outcomes in zip(contexts, results, strict=True):
         unread = missing.get(key, {})
+        named = texts.get(key, outcomes)
+        sets = (unseen or {}).get(key, {})
         for guard in guards[key]:
             check, when, message = at[guard]
-            text = outcomes[message].text or guard.message
-            if lost := {n: k for n, k in unread.items() if n in guard.reads}:
+            text = named[message].text or guard.message
+            hidden = frozenset().union(*(sets.get(n, ()) for n in guard.referrers))
+            reads = {*guard.reads, *(f"referrers.{n}" for n in guard.referrers)}
+            if lost := {n: k for n, k in unread.items() if n in reads}:
                 # Worked out on part of a list, it could let the change through wrongly.
                 log.warning(
                     "entities.guard_unworkable", type=type_name, guard=guard.name, unread=lost
@@ -443,7 +571,7 @@ def evaluate[K: Hashable](
                     error=result.error,
                 )
                 text = f"{text} (It couldn’t be checked: {result.error})"
-            out[key] = Refusal(guard, text)
+            out[key] = Refusal(guard, text, hidden)
             break
     return out
 

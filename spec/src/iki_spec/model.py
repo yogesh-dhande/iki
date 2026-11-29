@@ -58,6 +58,7 @@ __all__ = [
     "Meaning",
     "Metric",
     "Plugin",
+    "ReferredBy",
     "Refinement",
     "Related",
     "Resources",
@@ -609,15 +610,62 @@ class Guard:
     description: str | None = None
     #: The record's fields its expressions read, filled in by the validator.
     reads: tuple[str, ...] = ()
+    #: A state's guard that holds for as long as the record is in the state (ADR 0320): when
+    #: a record in one of the ``referred_by`` sets it reads is created or revised, the server
+    #: checks it again, and flags the record while it doesn't hold.
+    standing: bool = False
+    #: The ``referred_by`` sets its expressions read, filled in by the validator (ADR 0320).
+    referrers: tuple[str, ...] = ()
+    #: The plugin whose extension added it to another plugin's state (ADR 0320); None for
+    #: a type's own.
+    added_by: str | None = None
 
     @classmethod
-    def from_manifest(cls, name: str, data: dict[str, Any]) -> Guard:
+    def from_manifest(
+        cls, name: str, data: dict[str, Any], *, added_by: str | None = None
+    ) -> Guard:
         return cls(
             name=name,
             check=data.get("check") or "",
             message=data.get("message") or "",
             when=data.get("when"),
             description=data.get("description"),
+            standing=data.get("standing") is True,
+            added_by=added_by,
+        )
+
+
+@dataclass(frozen=True)
+class ReferredBy:
+    """A named set of the records that refer to a type's records (ADR 0320): those of a type,
+    its subtypes included, whose reference field names the record, and that ``where`` finds.
+    The server works each out before its guards run, and they read it as
+    ``referrers.<name>``."""
+
+    name: str
+    #: The referring type, qualified: its subtypes' records are in the set too.
+    type: str
+    #: Its reference field naming the record.
+    field: str
+    #: CEL over the referring record (``record``): only those it's true of are in the set.
+    where: str | None = None
+    #: Its int field holding the revision of the record it refers to, if it records one:
+    #: each member says which, and whether the record's values are still as they were then.
+    revision: str | None = None
+    description: str | None = None
+    #: The plugin declaring it.
+    plugin: str = ""
+
+    @classmethod
+    def from_manifest(cls, name: str, data: dict[str, Any], *, plugin: str) -> ReferredBy:
+        return cls(
+            name=name,
+            type=qualify(str(data.get("type") or ""), plugin),
+            field=str(data.get("field") or ""),
+            where=data.get("where"),
+            revision=data.get("revision"),
+            description=data.get("description"),
+            plugin=plugin,
         )
 
 
@@ -1768,6 +1816,9 @@ class EntityType:
     #: Every field group its own fields come from (ADR 0313), directly or through another
     #: group, by qualified name, with the schema version its fields were taken from.
     includes: dict[str, int] = field(default_factory=dict)
+    #: The sets of records referring to its records that its guards read (ADR 0320), by
+    #: name. Its subtypes' records have them too.
+    referred_by: dict[str, ReferredBy] = field(default_factory=dict)
 
     @property
     def is_lab_list(self) -> bool:
@@ -1947,6 +1998,12 @@ class Extension:
     rules: dict[str, Rule] = field(default_factory=dict)
     #: A lab's own metadata about it, by name (ADR 0293): kept and shown, never acted on.
     annotations: dict[str, str] = field(default_factory=dict)
+    #: The sets of records referring to the extended type's records its guards read (ADR
+    #: 0320), by name.
+    referred_by: dict[str, ReferredBy] = field(default_factory=dict)
+    #: Guards it adds to the extended type's states (ADR 0320): by state field, then state,
+    #: then name. Each is checked as the type's own guards are, after them.
+    guards: dict[str, dict[str, dict[str, Guard]]] = field(default_factory=dict)
 
     @property
     def table(self) -> str:
@@ -2770,6 +2827,7 @@ _DATACLASSES = (
     Grid,
     Storage,
     Field,
+    ReferredBy,
     RowRole,
     Refinement,
     State,
@@ -2919,6 +2977,16 @@ def _to_json(value: Any) -> Any:  # noqa: ANN401 - walks dataclasses of JSON-sha
                 and f.name in {"recheck_before_signing", "reference_revisions"}
                 and not getattr(value, f.name)
             )
+            and not (
+                isinstance(value, Guard)
+                and f.name in {"standing", "referrers", "added_by"}
+                and not getattr(value, f.name)
+            )
+            and not (
+                isinstance(value, EntityType | Extension)
+                and f.name in {"referred_by", "guards"}
+                and not getattr(value, f.name)
+            )
         }
     if isinstance(value, dict):
         return {k: _to_json(v) for k, v in value.items()}
@@ -2991,6 +3059,8 @@ def plugin_from_dict(data: dict[str, Any]) -> Plugin:
                         "holds": _holds(v["holds"]) if v.get("holds") else None,
                         # ...or field groups (ADR 0313).
                         "includes": dict(v.get("includes") or {}),
+                        # ...or referrers (ADR 0320).
+                        "referred_by": _referred_by(v.get("referred_by") or {}),
                     }
                 )
                 for k, v in data["types"].items()
@@ -3003,6 +3073,11 @@ def plugin_from_dict(data: dict[str, Any]) -> Plugin:
                         **e,
                         "fields": {n: _field(f) for n, f in e["fields"].items()},
                         "rules": {n: _rule(r) for n, r in (e.get("rules") or {}).items()},
+                        "referred_by": _referred_by(e.get("referred_by") or {}),
+                        "guards": {
+                            f: {st: _guards(g) for st, g in states.items()}
+                            for f, states in (e.get("guards") or {}).items()
+                        },
                     }
                 )
                 for e in data["extensions"]
@@ -3451,7 +3526,20 @@ def _field(data: dict[str, Any]) -> Field:
 
 
 def _guards(data: dict[str, Any]) -> dict[str, Guard]:
-    return {n: Guard(**{**g, "reads": tuple(g.get("reads") or ())}) for n, g in data.items()}
+    return {
+        n: Guard(
+            **{
+                **g,
+                "reads": tuple(g.get("reads") or ()),
+                "referrers": tuple(g.get("referrers") or ()),
+            }
+        )
+        for n, g in data.items()
+    }
+
+
+def _referred_by(data: dict[str, Any]) -> dict[str, ReferredBy]:
+    return {n: ReferredBy(**r) for n, r in data.items()}
 
 
 def _row_role(data: dict[str, Any]) -> RowRole:

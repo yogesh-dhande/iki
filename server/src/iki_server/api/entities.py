@@ -78,6 +78,7 @@ from iki_server.entities import (
     search,
     search_exports,
     services,
+    standing,
     states,
     unique,
 )
@@ -185,6 +186,17 @@ class GuardOut(Schema):
     check: str = Field(description="True when the change may be made.")
     when: str | None = Field(None, description="It applies only while this is true.")
     message: str = Field(description="What whoever's refused is told; `{{ }}` holds CEL.")
+    standing: bool = Field(
+        False,
+        description="It holds for as long as a record's in the state, not only as it's set "
+        "(ADR 0320): when a record referring to it changes so it doesn't, the record is "
+        "flagged (`lapses`).",
+    )
+    added_by: str | None = Field(
+        None,
+        description="The plugin whose extension of the type added it (ADR 0320); null for "
+        "the type's own.",
+    )
 
 
 class HoldRuleOut(Schema):
@@ -1261,6 +1273,42 @@ class BreachOut(Schema):
     found_at: datetime
 
 
+class LapseSinceOut(Schema):
+    """A record whose change found a standing guard no longer holds."""
+
+    id: UUID
+    hrid: str
+    change: Literal["created", "revised"]
+
+
+class LapseOut(Schema):
+    """A state the record is in whose standing guard no longer holds (ADR 0320): a record
+    referring to it was made or revised since it was set, such as an out-of-specification
+    investigation opened on a released lot. It clears once the guard holds again, or the
+    record leaves the state."""
+
+    field: str = Field(description="The state field.")
+    state: str = Field(description="The state it's in.")
+    state_label: str
+    guard: str = Field(description="The standing guard that doesn't hold.")
+    added_by: str | None = Field(
+        description="The plugin whose extension of the type added the guard; null for its own."
+    )
+    label: str = Field(description="What the guard says, as its description puts it.")
+    message: str = Field(
+        description="Why it doesn't hold, and what to do. It names only the records you can "
+        "open, and counts those it read that you can't."
+    )
+    since: list[LapseSinceOut] = Field(
+        description="The records you can open whose changes found it, oldest first."
+    )
+    unseen: int = Field(
+        description="How many records it read, or whose changes found it, you can't open."
+    )
+    found_at: datetime
+    updated_at: datetime
+
+
 class RequestSidesOut(Schema):
     """A request's two sides (ADR 0132): the project that asked, which owns it, and the
     service it was sent to."""
@@ -1407,6 +1455,12 @@ class EntityOut(Schema):
     breaches: list[BreachOut] = Field(
         default_factory=list,
         description="Rules it breaks that it was saved before (ADR 0127).",
+    )
+    lapses: list[LapseOut] = Field(
+        default_factory=list,
+        description="States it's in whose standing guards no longer hold since it was set "
+        "to them (ADR 0320), oldest first: such as a released lot with an investigation "
+        "opened on it since.",
     )
     request: RequestSidesOut | None = Field(
         None,
@@ -2056,6 +2110,8 @@ def _state_out(state: State) -> dict[str, Any]:
                 "check": g.check,
                 "when": g.when,
                 "message": g.message,
+                "standing": g.standing,
+                "added_by": g.added_by,
             }
             for g in state.guards.values()
         ],
@@ -2322,6 +2378,7 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
     entries = _entries_of(user, entities)
     holding = _holding(user, entities, entries)
     held, breaches = _holds_of(user, entities, entries)
+    lapses = standing.lapses_of(user, [e.pk for e in entities])
     from iki_server.runs import calculations
 
     recalculations: dict[UUID, list[dict[str, Any]]] = defaultdict(list)
@@ -2428,6 +2485,7 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
                 "hold": _on_hold_out(user, entity, values[entity.pk], on_hold.get(entity.pk)),
                 "holds": held.get(entity.pk, []),
                 "breaches": breaches.get(entity.pk, []),
+                "lapses": lapses.get(entity.pk, []),
                 "request": asked.get(entity.pk),
                 "amount": _amount(entity, amounts_held.get(entity.pk), values[entity.pk]),
                 "draw_refusals": eligibility.refusals(

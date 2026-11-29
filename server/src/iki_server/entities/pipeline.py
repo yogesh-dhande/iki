@@ -51,6 +51,7 @@ from iki_server.entities import (
     requests,
     rules,
     selectors,
+    standing,
 )
 from iki_server.entities.models import Entity, ProjectLink, Revision, RevisionKind
 from iki_server.entities.values import (
@@ -362,6 +363,8 @@ def _commit(plan: Plan, checked: Checked | None) -> Committed:
             )
         if record:
             _tell(plan, revision, was)
+            # The standing guards of the records it refers to, and its own (ADR 0320).
+            standing.noticed(entity, revision, was)
     if checked is not None and record:
         _keep(plan, checked, revision)
     return Committed(revision)
@@ -476,6 +479,17 @@ def commit_alike(
         return []
     form = shape(records[0].type)
     ids = [r.pk for r in records]
+    # What the records referring to others through the sets they're in (ADR 0320) referred
+    # to, before.
+    watched = standing.watched_fields(records[0].type) & set(values)
+    was = (
+        {
+            k: {n: v for n, v in row.items() if n in watched}
+            for k, row in services.current_values_of(list(records)).items()
+        }
+        if watched
+        else {}
+    )
     touched = _write_each(form, ids, values)
     revisions = Revision.objects.bulk_create(
         [
@@ -519,6 +533,8 @@ def commit_alike(
             calculations.through_changed(
                 group, frozenset(names), user, why=f"{', '.join(names)} cleared by a recheck"
             )
+    if watched:
+        standing.noticed_alike(records[0].type, records, was)
     return revisions
 
 
@@ -552,6 +568,17 @@ def curate_each(
     assert not any(stored_in_list_table(f) for f in fields)  # noqa: S101
     assert all(sorted(values[e.pk]) == names for e in entries)  # noqa: S101
     assert all(form.part_of(n) is part for n in names)  # noqa: S101
+    # What the entries referring to others through the sets they're in (ADR 0320) referred
+    # to, before.
+    watched = standing.watched_fields(entries[0].type) & set(names)
+    was = (
+        {
+            k: {n: v for n, v in row.items() if n in watched}
+            for k, row in services.current_values_of(list(entries)).items()
+        }
+        if watched
+        else {}
+    )
     for entry in entries:
         for f in fields:
             set_value(entry, f, values[entry.pk][f.name])
@@ -597,6 +624,13 @@ def curate_each(
         batch_size=_BATCH,
     )
     changed = frozenset(names)
+    # The standing guards of the records holding them, and of those they refer to (ADR
+    # 0320), checked again once for them all.
+    standing.changed(
+        Entity.objects.filter(
+            entry_id__in=ids, registry_id__isnull=True, purged_at__isnull=True
+        ).values_list("pk", flat=True)
+    )
     for entry in entries:
         breaches.check_holders(
             entry,
@@ -604,8 +638,11 @@ def curate_each(
             user=user,
             reason=reason.strip(),
             entry_revision=entry.revision,
+            standing_checked=True,
         )
     calculations.entries_changed(list(entries), changed, user)
+    if watched:
+        standing.noticed_alike(entries[0].type, entries, was)
     return revisions
 
 
