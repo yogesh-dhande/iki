@@ -1009,10 +1009,17 @@ def ran(
 ) -> Any:
     """A finished run that read ``read`` and made ``made``, as a worker leaves it. One that
     ``parked`` first (ADR 0130) has a parked attempt, with that output, before the one that
-    made it."""
+    made it.
+
+    Its HRID is written as given, so the run sequence is moved past it, as every writer of a
+    run's HRID leaves it here: a run renumbered later must not be handed the same number.
+    Sequences outlive each test's rollback, so without that the next number drawn depends on
+    which tests this database ran before."""
     from django.utils import timezone
 
+    from iki_server.bundles.applying import _advance
     from iki_server.runs.models import (
+        HRID_SEQUENCE,
         ActionRun,
         Job,
         JobLog,
@@ -1043,6 +1050,7 @@ def ran(
         timeout=600,
         max_attempts=1 if parked is None else 2,
     )
+    _advance(HRID_SEQUENCE, int(hrid.rpartition("-")[2]))
     if parked is not None:
         waited = Job.objects.create(
             run=run,
