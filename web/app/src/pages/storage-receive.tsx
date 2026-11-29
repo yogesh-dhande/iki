@@ -1353,7 +1353,7 @@ function OpenReceipt({ receipt: initial, request }: { receipt: Receipt; request:
                   showFree
                   compact
                 />
-                <MapLegend planned />
+                <MapLegend contents={shownBox.contents} planned />
               </div>
             ) : null}
             <div className="table-scroll">

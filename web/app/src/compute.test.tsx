@@ -102,7 +102,7 @@ describe("Compute → Overview", () => {
     ]);
     expect(backend.getByRole("link", { name: "Manage Backend workers" })).toHaveAttribute(
       "href",
-      "/admin/compute/workers/?tier=backend",
+      "/admin/compute/workers/?tier=backend#workers",
     );
     // An empty tier is listed, and says what its workers would be.
     expect(

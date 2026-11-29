@@ -147,6 +147,7 @@ function Workers({ workers }: { workers: ComputeOverview["workers"] }) {
                     <Link
                       to="/admin/compute/workers/"
                       search={{ tier: w.tier as Tier }}
+                      hash="workers"
                       aria-label={`Manage ${name} workers`}
                     >
                       Manage

@@ -10,6 +10,7 @@ same element. By role, never by label (Firefox; see test_browser.py)."""
 import json
 import re
 from typing import Any, cast
+from urllib.parse import urlsplit
 
 import pytest
 from org_world import World
@@ -257,4 +258,59 @@ def test_the_requests_shortcut_holds_still_as_the_latest_requests_come(
     page.get_by_role("table", name="1 assay request", exact=True).get_by_role(
         "link", name=request.hrid
     ).wait_for()
+    assert_clean(page)
+
+
+def test_make_token_holds_still_as_the_workers_come(open_as: Any, world: World) -> None:
+    """Compute → Workers draws its token form at once, and lists its workers when they
+    answer: below the form, so a press on Make token as four workers come ends on it, and
+    makes the token. (Above it, they moved Make token 214.6 px down under the press, which
+    ended on the card and made none.)"""
+    from test_workers import LOCAL, ROOMY
+
+    from iki_server.runs import workers
+    from iki_server.runs.models import RegistrationToken
+
+    registration, _ = workers.create_registration(
+        label="GPU pool (us-east-1)", tier="backend", by=world.users["compute_admin"]
+    )
+    for n in range(4):
+        workers.register(
+            registration, name=f"gpu-pool-{n}", version="0.1.0", capacity=ROOMY, plugins=LOCAL
+        )
+
+    def listing(request: Request) -> bool:
+        return request.method == "GET" and urlsplit(request.url).path == "/api/v1/compute/workers"
+
+    page: Page = open_as("compute_admin", "/admin/compute/workers/")
+    # Tall enough that Make token is in the window unscrolled: a browser's scroll anchoring
+    # then can't keep it in place for the workers, as it would below the fold.
+    page.set_viewport_size({"width": 1280, "height": 1400})
+    listed = page.get_by_role("region", name="Workers")
+    listed.get_by_role("rowheader", name=re.compile("^gpu-pool-3")).wait_for()
+    held: list[Route] = []
+    page.route(
+        re.compile(r"/api/v1/compute/workers(\?|$)"),
+        lambda route: held.append(route) if listing(route.request) else route.fallback(),
+    )
+    with page.expect_request(listing):
+        page.reload()
+    tokens = page.get_by_role("region", name="Registration tokens")
+    # Its tokens answer too, below the button: let them, so only the workers come late.
+    tokens.get_by_role("rowheader", name=re.compile("^GPU pool")).wait_for()
+    listed.get_by_text("Loading workers…").wait_for()
+    tokens.get_by_role("textbox", name="What it’s for").fill("Lab 3 HPLC PCs")
+    make = tokens.get_by_role("button", name="Make token")
+    press(page, make)
+    assert page.evaluate("window.scrollY") == 0
+    pressed = make.bounding_box()
+    with page.expect_response(lambda r: listing(r.request)):
+        held[0].continue_()
+    page.unroute(re.compile(r"/api/v1/compute/workers(\?|$)"))
+    listed.get_by_role("rowheader", name=re.compile("^gpu-pool-3")).wait_for()
+    page.evaluate(FRAMES)
+    assert make.bounding_box() == pressed, f"Make token at {pressed}, then {make.bounding_box()}."
+    page.mouse.up()
+    tokens.get_by_text("Copy the token now.").wait_for()
+    assert RegistrationToken.objects.filter(label="Lab 3 HPLC PCs").exists()
     assert_clean(page)

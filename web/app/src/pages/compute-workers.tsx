@@ -3,6 +3,11 @@
  * it's online, and the tokens workers register with. Compute admins revoke a worker (its
  * jobs are retried elsewhere), change a self-hosted one's labels and teams, make a token
  * (shown once), and revoke one, with its workers if it leaked.
+ *
+ * Make token, the page's one primary action, comes first: the workers list answers late,
+ * and below it would push the button down under a press. What the token form reads as its
+ * tier is chosen (Slurm clusters, teams, projects) is drawn as it was while a press is on
+ * (steady.ts), so nothing above Make token moves under one either.
  */
 
 import { unwrap } from "@ikisci/sdk";
@@ -28,6 +33,7 @@ import {
 } from "../compute";
 import { required, useForm } from "../forms";
 import { usePageTitle } from "../layout";
+import { useSteady } from "../steady";
 import {
   Button,
   CheckboxesField,
@@ -52,8 +58,8 @@ export function ComputeWorkersPage() {
     <>
       <ComputeHeader />
       <div className="stack">
-        <Workers />
         <Registrations />
+        <Workers />
       </div>
     </>
   );
@@ -152,7 +158,7 @@ function Workers() {
       ) : (
         <p className="muted">
           {tier === "all"
-            ? "No workers have registered yet. Make a registration token below, and give it to them."
+            ? "No workers have registered yet. Make a registration token above, and give it to them."
             : `No ${TIER_NAME[tier] ?? tier} workers${revoked ? "" : " that aren’t revoked"}.`}
         </p>
       )}
@@ -314,6 +320,16 @@ function Labels({ labels }: { labels: readonly string[] }) {
   );
 }
 
+/** A read's answer as `useSteady` keeps it: what it found, its problem and whether it's still
+ * reading, each as it was while a press is on. */
+function useSteadyRead<T>(read: { data: T | undefined; error: Error | null; isPending: boolean }) {
+  return {
+    data: useSteady(read.data),
+    error: useSteady(read.error),
+    isPending: useSteady(read.isPending),
+  };
+}
+
 const LABELS_HELP =
   "What the machine has, such as chromeleon, gpu or lab-3, separated by commas: lowercase letters, digits, dots, dashes and underscores.";
 
@@ -339,11 +355,14 @@ function ScopeFields({
   const teamIds = teams.map((t) => t.id);
   // Searched as typed, not deferred: only the answer for what's in the box is listed (see
   // quotaScopesQuery), so a box isn't ticked for one team as another takes its place.
-  const foundTeams = useQuery(quotaScopesQuery("team", teamSearch));
-  const foundProjects = useQuery({
-    ...quotaScopesQuery("project", projectSearch, teamIds),
-    enabled: teams.length > 0,
-  });
+  // Each drawn as it was while a press is on: Make token, or Save, is below them.
+  const foundTeams = useSteadyRead(useQuery(quotaScopesQuery("team", teamSearch)));
+  const foundProjects = useSteadyRead(
+    useQuery({
+      ...quotaScopesQuery("project", projectSearch, teamIds),
+      enabled: teams.length > 0,
+    }),
+  );
   // What's chosen stays listed, whatever the search finds.
   const teamOptions = [...teams, ...(foundTeams.data ?? []).filter((t) => !teamIds.includes(t.id))];
   const projectOptions: ScopeProject[] = [
@@ -362,7 +381,7 @@ function ScopeFields({
         optional
         help="Any team, whether you’re a member or not. Archived ones aren’t listed."
       />
-      {foundTeams.isError ? <ProblemAlert problem={problemOf(foundTeams.error)} /> : null}
+      {foundTeams.error ? <ProblemAlert problem={problemOf(foundTeams.error)} /> : null}
       {teamOptions.length ? (
         <CheckboxesField
           label="Teams"
@@ -379,7 +398,7 @@ function ScopeFields({
       ) : null}
       {foundTeams.isPending ? (
         <Loading label={teamSearch.trim() ? "Searching…" : "Loading teams…"} />
-      ) : teamOptions.length || foundTeams.isError ? null : (
+      ) : teamOptions.length || foundTeams.error ? null : (
         <p className="muted" role="status">
           No teams{teamSearch.trim() ? ` with “${teamSearch.trim()}” in the name` : ""}.
         </p>
@@ -394,7 +413,7 @@ function ScopeFields({
             optional
             help="In the teams you chose."
           />
-          {foundProjects.isError ? <ProblemAlert problem={problemOf(foundProjects.error)} /> : null}
+          {foundProjects.error ? <ProblemAlert problem={problemOf(foundProjects.error)} /> : null}
           {projectOptions.length ? (
             <CheckboxesField
               label="Only these projects"
@@ -684,7 +703,8 @@ function NewToken({ onMade }: { onMade: (token: RegistrationCreated) => void }) 
   const [cluster, setCluster] = useState("");
   const selfHosted = tier === "self_hosted";
   const container = tier === "container";
-  const clusters = useQuery({ ...slurmClustersQuery, enabled: container });
+  // Drawn as it was while a press is on: Make token is below it.
+  const clusters = useSteadyRead(useQuery({ ...slurmClustersQuery, enabled: container }));
   const make = useApiMutation(
     async (body: {
       label: string;
@@ -748,9 +768,9 @@ function NewToken({ onMade }: { onMade: (token: RegistrationCreated) => void }) 
         {container ? (
           clusters.isPending ? (
             <Loading label="Loading Slurm clusters…" />
-          ) : clusters.isError ? (
+          ) : clusters.error ? (
             <ProblemAlert problem={problemOf(clusters.error)} />
-          ) : clusters.data.length ? (
+          ) : clusters.data?.length ? (
             <SelectField
               label="Slurm cluster"
               value={cluster}

@@ -7,6 +7,8 @@ import {
   type BoxOccupant,
   type MapMode,
   type Slot,
+  slotText,
+  type SlotText,
 } from "@ikisci/science/box-map";
 import { createElement, useCallback, useMemo } from "react";
 
@@ -115,15 +117,34 @@ export function BoxMap({
   });
 }
 
-/** The map's key: what its shading means. */
+/** The first of `contents` showing each kind of text beside its position, with its
+ * identifier: so the key says what it is with one of the map's own. */
+function examples(contents: readonly Occupant[]) {
+  const found = new Map<SlotText["shows"], { text: string; identifier: string }>();
+  for (const o of contents) {
+    const shown = o.ref ? slotText(cellOf(o)) : undefined;
+    if (o.ref && shown && !found.has(shown.shows))
+      found.set(shown.shows, { text: shown.text, identifier: o.ref.hrid });
+  }
+  return found;
+}
+
+/** The map's key: what its shading means, and what the text by each taken position is. */
 export function MapLegend({
+  contents = [],
   findings = false,
   planned = false,
 }: {
+  /** What the map shows: the key explains its text with an example of each kind. */
+  contents?: readonly Occupant[];
   findings?: boolean;
   /** Also the positions planned for what's being put away: the map's filled “+”. */
   planned?: boolean;
 }) {
+  const shown = examples(contents);
+  const number = shown.get("number");
+  const name = shown.get("name");
+  const count = shown.get("count");
   return (
     <ul className="box-map-legend" aria-label="Key">
       {findings ? (
@@ -162,6 +183,27 @@ export function MapLegend({
           ) : null}
         </>
       )}
+      {number ? (
+        <li>
+          <span>
+            <b>{number.text}</b> = {number.identifier}
+          </span>
+        </li>
+      ) : null}
+      {name ? (
+        <li>
+          <span>
+            <b>{name.text}</b> = {name.identifier}’s name
+          </span>
+        </li>
+      ) : null}
+      {count ? (
+        <li>
+          <span>
+            <b>{count.text}</b> = how many {count.identifier} holds
+          </span>
+        </li>
+      ) : null}
     </ul>
   );
 }
