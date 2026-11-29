@@ -232,7 +232,7 @@ def test_study_draw_and_both_review_paths(tmp_path: Path, database: str) -> None
     built = iki(
         "plugin",
         "build",
-        *build_order(PLUGIN, PLUGINS / "small_molecule"),
+        *build_order(PLUGIN, PLUGINS / "small_molecule", PLUGINS / "protein"),
         potency,
         "--output",
         build,

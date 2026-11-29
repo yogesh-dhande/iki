@@ -72,8 +72,8 @@ Each keeps its HRID prefix, its fields and its schema version. Its table is its 
 plugin's (`iki__oligo_oligolot`).
 
 - Each material plugin depends on `iki/lots`: oligo, protein, conjugate, polymer,
-  plasmid and strains. A kind of lot's disposition, certificates and draws are still
-  `Lot`'s, and Lot QA (`iki/lots.qa`) still releases every lot and a plasmid
+  plasmid and strains. A kind of lot's disposition, hold (ADR 0321), certificates and
+  draws are still `Lot`'s, and Lot QA (`iki/lots.qa`) still releases every lot and a plasmid
   verification. A search of `iki/lots.Lot` still finds every kind.
 - **A prep's host strain is `iki/strains`'.** `iki/strains` depends on `iki/plasmid`,
   for a transformed strain's plasmids, so a prep in `iki/plasmid` can't name a strain
