@@ -1552,6 +1552,85 @@ def test_a_lot_is_released_as_it_is_by_someone_else_and_stays_what_it_is(
                      reason="To the right sequence")
         assert again("iki/protein.compute_protein_lot") == [lot.pk]
 
+        # A registrar's curation reaches a lot in another project (ADR 0281), whose values
+        # are worked out again from the entry as it is now (ADR 0310), as ADR 0162 once
+        # said they weren't. Human insulin, its A and B chains as a complex: registered here
+        # with its two interchain disulfides, A7-B7 and A20-B19, then curated with its
+        # third, A6-A11 within the A chain, as Ryle et al. (Biochem J 60:541, 1955) placed
+        # them. With every thiol free it weighs 5,813.62 g/mol and absorbs 5,960
+        # L/(mol·cm), its four tyrosines (Pace et al., 1995).
+        import json, subprocess, sys, tempfile
+        from pathlib import Path
+        from iki_server.runs import included
+        a_chain = Entity.objects.get(pk=mistyped.pk)  # moved: the right A chain's record
+        def disulfide(part, residue, partner, partner_residue):
+            return {{"kind": "disulfide", "part": str(part.entry_id), "residue": residue,
+                    "partner": str(partner.entry_id), "partner_residue": partner_residue}}
+        interchain = [disulfide(a_chain, 7, insulin, 7), disulfide(a_chain, 20, insulin, 19)]
+        parts = [{{"part": str(a_chain.entry_id), "copies": 1, "role": "a_chain"}},
+                 {{"part": str(insulin.entry_id), "copies": 1, "role": "b_chain"}}]
+        human_insulin = services.create(
+            alice, "iki/complex.ProteinComplex", project,
+            {{"name": "human insulin", "components": parts, "bonds": interchain,
+              "bond_map": "incomplete", "molecular_weight": 5813.62,
+              "extinction_coefficient_reduced": 5960}},
+            by_run=True,
+        ).entity
+        # The protein core's record of it, whose parts have no disulfides of their own.
+        services.create(alice, "iki/protein.Protein", core,
+                        {{"sequence": "FVNQHLCGSHLVEALYLVCGERGFFYTPKT"}})
+        theirs = services.create(
+            alice, "iki/complex.ProteinComplex", core, {{"components": parts}},
+        ).entity
+        assert theirs.entry_id == human_insulin.entry_id
+        services.update(alice, theirs, {{"part_disulfides": 0, "part_bonds_complete": True}},
+                        expected_revision=theirs.revision, by_run=True)
+        insulin_lot = services.create(
+            alice, "iki/protein.ProteinLot", core,
+            {{"protein": str(theirs.pk), "a280": 0.5, "path_length": 1,
+              "cysteines": "cystines"}},
+            amount={{"value": 2, "unit": "mg"}},
+        ).entity
+        made = again("iki/protein.compute_protein_lot")
+        assert made == [insulin_lot.pk], (made, insulin_lot.pk)
+
+        def worked_out(lot):
+            # What the lot's latest calculation gives, from the inputs its worker is given.
+            run = ActionRun.objects.filter(
+                action="iki/protein.compute_protein_lot", inputs__entity_id=str(lot.pk)
+            ).latest("created_at")
+            given = {{"inputs": included.manifest(run).inputs, "params": {{}}}}
+            (tmp / "input.json").write_text(json.dumps(given, default=str))
+            done = subprocess.run(
+                [sys.executable, {str(calculation_script("protein"))!r}],
+                env={{"IKI_INPUT": str(tmp / "input.json"), "IKI_OUTPUT": str(tmp / "out.json")}},
+                capture_output=True, text=True, check=True,
+            )
+            [update] = json.loads((tmp / "out.json").read_text())["updates"]["lot"]
+            return run, update["values"]
+
+        tmp = Path(tempfile.mkdtemp())
+        _, before = worked_out(insulin_lot)
+        # The registrar works in the core too, so the lot is worked out as them.
+        ProjectMembership.objects.create(project=core, user=admin, role=ProjectRole.EDITOR)
+        entry = Entity.objects.get(pk=human_insulin.entry_id)
+        entries.curate(
+            admin, entry,
+            {{"bonds": [disulfide(a_chain, 6, a_chain, 11), *interchain],
+              "bond_map": "complete", "bonds_from": "curated",
+              "bonds_source": "https://doi.org/10.1042/bj0600541"}},
+            reason="Ryle et al. 1955: A6-A11 too",
+            expected_revision=entry.revision,
+        )
+        made = again("iki/protein.compute_protein_lot")
+        assert made == [insulin_lot.pk], (made, insulin_lot.pk)
+        rerun, after = worked_out(insulin_lot)
+        insulin = {{
+            "reason": rerun.reason, "by_registrar": rerun.requested_by_id == admin.pk,
+            "e280": [before["a280_extinction"], after["a280_extinction"]],
+            "concentration": [before["concentration"], after["concentration"]],
+        }}
+
         # Who may release it: QA who neither made it nor recorded it, knowing where it
         # came from. Made by left empty isn't someone else.
         unsaid = oligo_lot(alice)
@@ -1752,9 +1831,20 @@ def test_a_lot_is_released_as_it_is_by_someone_else_and_stays_what_it_is(
         single = errors(lambda: services.create(
             alice, "iki/plasmid.Plasmid", project, {{"sequence": str(ss.entry_id)}},
         ))
-        result = {{"who": who, "mass": mass, "moved": moved, "single": single}}
+        result = {{"who": who, "mass": mass, "moved": moved, "single": single,
+                  "insulin": insulin}}
         """,
     )
+    # A registrar's curation of a complex's bonds works out a lot of it in another
+    # project again, as the registrar: a protein's mass and ε are its identity's, which no
+    # one curates, so its bonds are what a registrar's change to them is. Two cystines,
+    # (5,960 + 2 × 125) / (5,813.62 - 2 × 2.01588) = 1.0689 mL/(mg·cm); three, 6,335 /
+    # 5,807.57 = 1.0908, so an A280 of 0.5 is 0.4678 mg/mL, then 0.4584.
+    insulin = result["insulin"]
+    assert insulin["by_registrar"]
+    assert "PCX-000001 revision 2 changed bond_map, bonds" in insulin["reason"]
+    assert insulin["e280"] == [1.0689, 1.0908]
+    assert insulin["concentration"] == [0.4678, 0.4584]
     assert result["who"] == {
         "unsaid": "Say whether it was made or bought before releasing it.",
         "nobody": "Say who made it before releasing it.",

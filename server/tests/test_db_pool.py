@@ -55,6 +55,25 @@ def test_connections_go_back_whatever_clients_do(django_db_blocker: Any, tmp_pat
                 )
                 raw.close()
 
+            def pipelined(paths: list[str]) -> None:
+                """Each request sent before the one before it is answered, on one connection,
+                as uvicorn sees a browser's next request when it comes before its last
+                answer is quite done."""
+                raw = socket.create_connection((host, int(port)), timeout=10)
+                raw.sendall(
+                    "".join(
+                        f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nCookie: iki_session={cookie}"
+                        "\r\n\r\n"
+                        for path in paths
+                    ).encode()
+                )
+                got = b""
+                deadline = time.monotonic() + 10
+                while got.count(b"HTTP/1.1 200") < len(paths) and time.monotonic() < deadline:
+                    got += raw.recv(65536)
+                raw.close()
+                assert got.count(b"HTTP/1.1 200") == len(paths), got[:500]
+
             def healthy(label: str) -> None:
                 started = time.monotonic()
                 status = ask("GET", "/api/v1/me")
@@ -79,6 +98,11 @@ def test_connections_go_back_whatever_clients_do(django_db_blocker: Any, tmp_pat
                 ask("GET", f"/projects/{world.project.slug}/")
                 ask("GET", "/projects/")
             healthy("pages")
+            for _ in range(10):
+                pipelined(["/api/v1/me", "/api/v1/components", "/api/v1/entity-types"])
+            healthy("requests sent before the last was answered")
+            # The pool takes back a connection a thread drops, and says so: none may be.
+            assert "db.connection_dropped" not in server.text, server.text[-3000:]
 
 
 def test_a_connection_dropped_while_out_of_the_pool_goes_back() -> None:
@@ -123,3 +147,91 @@ def test_a_connection_dropped_while_out_of_the_pool_goes_back() -> None:
         made = pools.pop(alias, None)
         if made is not None:
             made.close()
+
+
+def _request(path: str, cookie: str) -> dict[str, Any]:
+    return {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "https",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "headers": [(b"host", b"testserver"), (b"cookie", f"iki_session={cookie}".encode())],
+        "client": ("127.0.0.1", 50000),
+        "server": ("testserver", 443),
+    }
+
+
+def test_a_request_behind_another_on_its_connection_closes_its_own_connection() -> None:
+    """uvicorn starts a request that came on a connection while the one before it was
+    still answering (as a browser's next request does, once it has the whole of the last
+    answer) from inside that one's final send, so the new request's task begins with the
+    earlier request's context. Django's ThreadSensitiveContext is the outermost one's, so
+    the later request ran its database work in the earlier request's thread, and closed
+    its connections, once that request had ended, in a thread of its own: its connection
+    stayed out of the pool with the earlier request's thread."""
+    import asyncio
+    import threading
+
+    from django.db.backends.signals import connection_created
+
+    from iki_server.asgi import application
+
+    world = build_world()
+    client = Client()
+    client.force_login(world.users["viewer"])
+    cookie = client.cookies[settings.SESSION_COOKIE_NAME].value
+    opened: list[Any] = []
+
+    def record(sender: object, connection: Any, **kwargs: object) -> None:
+        if threading.current_thread() is not threading.main_thread():
+            opened.append(connection)
+
+    async def connection_of_two() -> None:
+        first_done = asyncio.Event()
+        second: list[asyncio.Task[None]] = []
+
+        def receiver() -> Any:
+            calls = 0
+
+            async def receive() -> dict[str, Any]:
+                nonlocal calls
+                calls += 1
+                if calls == 1:
+                    return {"type": "http.request", "body": b"", "more_body": False}
+                await asyncio.Event().wait()  # the client stays
+                raise AssertionError
+
+            return receive
+
+        async def second_send(message: dict[str, Any]) -> None:
+            # The second answers once the first has ended, as a slower one would.
+            if message["type"] == "http.response.start":
+                await first_done.wait()
+
+        async def first_send(message: dict[str, Any]) -> None:
+            if message["type"] == "http.response.body" and not message.get("more_body"):
+                # As uvicorn's on_response_complete does: the next request on the
+                # connection starts from here, in this task's context.
+                second.append(
+                    asyncio.get_running_loop().create_task(
+                        application(_request("/api/v1/components", cookie), receiver(), second_send)
+                    )
+                )
+
+        await application(_request("/api/v1/me", cookie), receiver(), first_send)
+        first_done.set()
+        await asyncio.wait_for(second[0], 30)
+
+    connection_created.connect(record, weak=False)
+    try:
+        asyncio.run(connection_of_two())
+    finally:
+        connection_created.disconnect(record)
+    assert opened, "the requests read the database"
+    kept = [wrapper for wrapper in opened if wrapper.connection is not None]
+    assert not kept, "a request's connection wasn't given back when it ended"

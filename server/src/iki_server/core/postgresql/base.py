@@ -6,6 +6,13 @@ its place in the pool with it for good: psycopg counts the connection as in use,
 after enough of them every request waits out the pool's timeout while the database has
 room. Here the connection goes back when its wrapper is collected, and a warning says
 which request and thread opened it, so the code that kept it can be put right.
+
+The one path known to drop them was a request that came on a connection before the one
+ahead of it had quite finished answering: it began in that request's context, so it did
+its database work in that request's thread and closed its connections in another
+(``iki_server.asgi`` gives each request a context of its own). This stays for whatever
+else runs Django in a thread that ends: a slip there costs a warning, not an outage. The
+real server's pool test fails on any warning.
 """
 
 from __future__ import annotations
