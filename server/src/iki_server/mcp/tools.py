@@ -546,6 +546,9 @@ def build() -> MCPServer:
     async def get_file(
         file_id: FileId,
         limit: Limit = DEFAULT_LIMIT,
+        samples_cursor: Annotated[
+            str | None, Field(description="The previous samples.next_cursor.")
+        ] = None,
         records_cursor: Annotated[
             str | None, Field(description="The previous records.next_cursor.")
         ] = None,
@@ -553,20 +556,25 @@ def build() -> MCPServer:
             str | None, Field(description="The previous runs.next_cursor.")
         ] = None,
     ) -> CallToolResult:
-        """Read a file's metadata, SHA-256, byte size, acquisition date, samples and origin
+        """Read a file's metadata, SHA-256, byte size, acquisition date and origin
         (including the URI and pinned version for a registration), and what the file states
         about itself: its facts (instrument, serial, operator, software, protocol, each with
-        where in the file it's stated) and a SAM or BAM file's read groups. The records page
-        gives the revisions that held it. The runs page lists the runs that read or made it.
-        Each has its own next_cursor. file.scan gives the malware scan status. When
-        file.scan.usable is true, get_file_download_link can issue a link to the bytes."""
+        where in the file it's stated) and a SAM or BAM file's read groups. The samples page
+        lists the samples it belongs to, each with the run it came through (null when the
+        sample holds it). The records page gives the revisions that held it. The runs page
+        lists the runs that read or made it. Each has its own next_cursor. file.scan gives
+        the malware scan status. When file.scan.usable is true, get_file_download_link can
+        issue a link to the bytes."""
         where = path("/files/{id}", id=str(file_id))
         file = await call("GET", where)
+        samples = await call(
+            "GET", f"{where}/samples", query={"limit": limit, "cursor": samples_cursor}
+        )
         records = await call(
             "GET", f"{where}/records", query={"limit": limit, "cursor": records_cursor}
         )
         runs = await call("GET", f"{where}/runs", query={"limit": limit, "cursor": runs_cursor})
-        return answer({"file": file, "records": records, "runs": runs})
+        return answer({"file": file, "samples": samples, "records": records, "runs": runs})
 
     @server.tool(annotations=READ, title="Get a file download link")
     async def get_file_download_link(file_id: FileId) -> CallToolResult:

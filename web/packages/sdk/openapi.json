@@ -8607,14 +8607,6 @@
             "title": "Read Groups",
             "type": "array"
           },
-          "samples": {
-            "description": "The samples it belongs to that you can read.",
-            "items": {
-              "$ref": "#/components/schemas/SampleOut"
-            },
-            "title": "Samples",
-            "type": "array"
-          },
           "scan": {
             "$ref": "#/components/schemas/FileScanOut",
             "description": "The deployment's malware scan of the file's bytes."
@@ -8648,8 +8640,7 @@
           "facts",
           "used_by",
           "read_groups",
-          "origin",
-          "samples"
+          "origin"
         ],
         "title": "FileDetailOut",
         "type": "object"
@@ -18820,6 +18811,35 @@
           "next_cursor"
         ],
         "title": "Page[RunOut]",
+        "type": "object"
+      },
+      "Page_SampleOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SampleOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as cursor for the next page; null at the end.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[SampleOut]",
         "type": "object"
       },
       "Page_SavedMappingOut_": {
@@ -55209,7 +55229,7 @@
     },
     "/api/v1/files/{file_id}": {
       "get": {
-        "description": "With where it came from, the samples it belongs to, and how many records and runs\nuse it, of those you can read.",
+        "description": "With where it came from, and how many records and runs use it, of those you can\nread. The samples it belongs to, the records that hold it and the runs that used it are\neach a list of their own.",
         "operationId": "iki_server_api_files_get_file",
         "parameters": [
           {
@@ -55684,6 +55704,123 @@
           }
         ],
         "summary": "The runs that used a file",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/api/v1/files/{file_id}/samples": {
+      "get": {
+        "description": "Every sample you can read that the file belongs to (ADR 0177): those that hold it in\na file field, then those a run you can read read with it, each with the newest such\nrun. By HRID within each.",
+        "operationId": "iki_server_api_files_file_samples",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "File Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "From the previous page's next_cursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From the previous page's next_cursor.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_SampleOut_"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "The samples a file belongs to",
         "tags": [
           "files"
         ]

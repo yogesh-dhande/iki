@@ -373,11 +373,11 @@ def using_runs(user: Any, file: File) -> QuerySet[Any]:  # noqa: ANN401 - User
     return visible_runs(user).filter(Exists(RunFile.objects.filter(file=file, run=OuterRef("pk"))))
 
 
-def file_fields(entity_type: str) -> dict[str, Field]:
+def file_fields(entity_type: str, *, removed: bool = False) -> dict[str, Field]:
     """A type's fields that can hold files: file fields, lists of files, and lists of rows
-    with a file in them."""
+    with a file in them; with ``removed``, and those it had, which its history keeps."""
     out = {}
-    for name, f in shape(entity_type).fields().items():
+    for name, f in shape(entity_type).fields(removed=removed).items():
         holds = f.type == "file" or (
             f.type == "list"
             and f.items is not None
@@ -402,13 +402,19 @@ class Span:
 
 def held_spans(entity: Entity, file_id: uuid.UUID) -> list[Span]:
     """The revisions of `entity` that held the file, as spans, with the fields that held
-    it: from the revision that set it to the one before the revision that took it out."""
-    from iki_server.entities.services import values_at
+    it: from the revision that set it to the one before the revision that took it out.
+
+    A field a plugin has since removed held what its history kept (ADR 0033). It holds
+    nothing now, so a span only it held ends at the latest revision rather than going on.
+    Its value goes when a revision after the removal next writes its table, which names no
+    field of it, so each of those revisions is read too."""
+    from iki_server.entities.services import values_and_entries_at
     from iki_server.runs.input_files import file_ids
 
-    fields = file_fields(entity.type)
+    fields = file_fields(entity.type, removed=True)
     if not fields:
         return []
+    retired = {n for n, f in fields.items() if f.removed}
     first = (
         FileUse.objects.filter(file_id=file_id, entity=entity)
         .values_list("revision", flat=True)
@@ -418,13 +424,13 @@ def held_spans(entity: Entity, file_id: uuid.UUID) -> list[Span]:
     changes = [
         r.number
         for r in Revision.objects.filter(entity=entity, number__gte=first).order_by("number")
-        if r.number == first or fields.keys() & names.changed(r)
+        if r.number == first or retired or fields.keys() & names.changed(r)
     ]
+    read = values_and_entries_at([(entity, n, None) for n in changes], removed=True)
     spans: list[Span] = []
     open_from: int | None = None
     open_fields: tuple[str, ...] = ()
-    for number in changes:
-        values = values_at(entity, number, removed=True)
+    for number, (values, _) in zip(changes, read, strict=True):
         holding = tuple(
             sorted(n for n, f in fields.items() if file_id in file_ids(f, values.get(n)))
         )
@@ -437,31 +443,47 @@ def held_spans(entity: Entity, file_id: uuid.UUID) -> list[Span]:
             spans.append(Span(open_from, number - 1, open_fields))
             open_from, open_fields = None, ()
     if open_from is not None:
-        spans.append(Span(open_from, None, open_fields))
+        still = not set(open_fields) <= retired
+        spans.append(Span(open_from, None if still else max(changes), open_fields))
     return spans
 
 
-def samples_of(user: Any, file: File) -> list[tuple[Entity, Any]]:  # noqa: ANN401 - User
-    """The samples the file belongs to that the user can read, each with the run it came
-    through (None when the sample holds it itself), the sample's own first."""
-    from iki_server.runs.models import ActionRun, RunInput
+def samples(user: Any, file: File) -> QuerySet[Entity]:  # noqa: ANN401 - User
+    """Every sample the file belongs to that the user can read: those that hold it, and
+    those read by a run they can read that read or made it, however many runs that is.
+    Each is annotated ``own``, whether it holds the file itself."""
+    from iki_server.runs.models import RunFile, RunInput
+    from iki_server.runs.services import visible_runs
 
-    samples = registry.sample_types()
-    if not samples:
-        return []
-    readable = access.visible(user).filter(type__in=samples)
-    own = list(holding_records(user, file).filter(type__in=samples).order_by("hrid"))
-    out: list[tuple[Entity, Any]] = [(e, None) for e in own]
-    seen = {e.pk for e in own}
-    runs = using_runs(user, file).order_by("-pk")[:50]
-    rows = (
-        RunInput.objects.filter(run__in=runs, entity__in=readable.values("pk"))
-        .select_related("entity", "run")
-        .order_by("entity__hrid", "-run_id")
+    types = registry.sample_types()
+    held = FileUse.objects.filter(file=file)
+    runs = RunFile.objects.filter(file=file, run__in=visible_runs(user).values("pk"))
+    read_with = RunInput.objects.filter(run__in=runs.values("run_id"))
+    found = (
+        access.visible(user)
+        .filter(type__in=types)
+        .filter(Q(pk__in=held.values("entity_id")) | Q(pk__in=read_with.values("entity_id")))
+        .annotate(own=Exists(held.filter(entity=OuterRef("pk"))))
     )
-    for row in rows:
-        if row.entity_id not in seen:
-            seen.add(row.entity_id)
-            run: ActionRun = row.run
-            out.append((row.entity, run))
-    return out
+    # Where no type is a sample there are none, and the list is still in its order.
+    return found if types else found.none()
+
+
+#: :func:`samples`' order: the samples that hold the file first, then by HRID.
+SAMPLE_ORDER = ("-own", "hrid", "pk")
+
+
+def through_runs(user: Any, file: File, entities: Sequence[Entity]) -> dict[Any, Any]:  # noqa: ANN401 - User
+    """For each of ``entities`` that a run the user can read read, with the file, the
+    newest such run."""
+    from iki_server.runs.models import RunInput
+
+    rows = (
+        RunInput.objects.filter(
+            run__in=using_runs(user, file).values("pk"), entity__in=[e.pk for e in entities]
+        )
+        .order_by("entity_id", "-run_id")
+        .distinct("entity_id")
+        .select_related("run")
+    )
+    return {row.entity_id: row.run for row in rows}

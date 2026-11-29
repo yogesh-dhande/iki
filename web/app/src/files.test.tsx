@@ -362,9 +362,9 @@ describe("a project's Files", () => {
       ...A,
       scan: { state: "pending", usable: false },
       origin: { kind: "upload" },
-      samples: [],
       read_groups: [],
     });
+    answer(`GET /api/v1/files/${A.id}/samples`, page([]));
     answer(`GET /api/v1/files/${A.id}/records`, page([]));
     answer(`GET /api/v1/files/${A.id}/runs`, page([]));
     await renderApp(`/files/${A.id}/`);
@@ -393,9 +393,9 @@ describe("a project's Files", () => {
       name: "EnVision_plate-07.xlsm",
       scan,
       origin: { kind: "upload", run: null, uri: null, version: null },
-      samples: [],
       read_groups: [],
     });
+    answer(`GET /api/v1/files/${A.id}/samples`, page([]));
     answer(`GET /api/v1/files/${A.id}/records`, page([]));
     answer(`GET /api/v1/files/${A.id}/runs`, page([]));
   }
@@ -483,9 +483,38 @@ describe("a project's Files", () => {
         source_label: "as given when it was added",
       },
       origin: { kind: "upload", run: null, uri: null, version: null },
-      samples: [],
       read_groups: [],
     });
+    // A reference many runs read with many samples: a page at a time, its own first.
+    answer(`GET /api/v1/files/${A.id}/samples`, ({ query }: { query: URLSearchParams }) =>
+      query.get("cursor") === "after-1"
+        ? page([
+            {
+              id: "00000000-0000-7000-8000-00000000s002",
+              hrid: "SMP-000002",
+              title: "HeLa lysate B",
+              type: "iki/samples.Sample",
+              via_run: {
+                id: "00000000-0000-7000-8000-00000000r001",
+                hrid: "RUN-000004",
+                action: "iki/protein.fold",
+                label: "Fold",
+              },
+            },
+          ])
+        : {
+            items: [
+              {
+                id: "00000000-0000-7000-8000-00000000s001",
+                hrid: "SMP-000001",
+                title: "HeLa lysate A",
+                type: "iki/samples.Sample",
+                via_run: null,
+              },
+            ],
+            next_cursor: "after-1",
+          },
+    );
     answer(
       `GET /api/v1/files/${A.id}/records`,
       page([
@@ -517,7 +546,7 @@ describe("a project's Files", () => {
         },
       ]),
     );
-    await renderApp(`/files/${A.id}/`);
+    const { user } = await renderApp(`/files/${A.id}/`);
     expect(screen.getByRole("heading", { level: 1, name: "1abc.pdb" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Download" })).toHaveAttribute(
       "href",
@@ -547,6 +576,19 @@ describe("a project's Files", () => {
       "/runs/RUN-000004/",
     );
     expect(within(runs).getByText("Given as a param")).toBeInTheDocument();
+    const samples = screen.getByText("Samples", { selector: "dt" })
+      .nextElementSibling as HTMLElement;
+    expect(within(samples).getByRole("link", { name: "HeLa lysate A SMP-000001" })).toHaveAttribute(
+      "href",
+      "/entities/00000000-0000-7000-8000-00000000s001/",
+    );
+    await user.click(within(samples).getByRole("button", { name: "Show more samples" }));
+    expect(await within(samples).findByRole("link", { name: "RUN-000004" })).toHaveAttribute(
+      "href",
+      "/runs/RUN-000004/",
+    );
+    expect(within(samples).getByText(/read with it by/)).toBeInTheDocument();
+    expect(within(samples).queryByRole("button", { name: "Show more samples" })).toBeNull();
   });
 
   it("shows what a file states of its instrument, and where it states it", async () => {
@@ -564,9 +606,9 @@ describe("a project's Files", () => {
     answer(`GET /api/v1/files/${fcs.id}`, {
       ...fcs,
       origin: { kind: "upload", run: null, uri: null, version: null },
-      samples: [],
       read_groups: [],
     });
+    answer(`GET /api/v1/files/${fcs.id}/samples`, page([]));
     answer(`GET /api/v1/files/${fcs.id}/records`, page([]));
     answer(`GET /api/v1/files/${fcs.id}/runs`, page([]));
     await renderApp(`/files/${fcs.id}/`);
@@ -590,12 +632,12 @@ describe("a project's Files", () => {
     answer(`GET /api/v1/files/${bam.id}`, {
       ...bam,
       origin: { kind: "upload", run: null, uri: null, version: null },
-      samples: [],
       read_groups: [
         { ID: "HV7KCDSX5.1", SM: "NA12878", LB: "lib1", PL: "ILLUMINA", DT: "2026-03-15" },
         { ID: "HV7KCDSX5.2", SM: "NA12878", LB: "lib1", PL: "ILLUMINA" },
       ],
     });
+    answer(`GET /api/v1/files/${bam.id}/samples`, page([]));
     answer(`GET /api/v1/files/${bam.id}/records`, page([]));
     answer(`GET /api/v1/files/${bam.id}/runs`, page([]));
     await renderApp(`/files/${bam.id}/`);

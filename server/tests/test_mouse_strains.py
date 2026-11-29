@@ -140,7 +140,7 @@ def test_banked_germplasm_traces_to_its_catalogue_and_data(tmp_path: Path, datab
         amounts.draw(user, embryos, amounts.Given(Decimal(10), "uL"), used_in=observation,
                      confirm="EXAMPLE-E")
         assert amounts.amounts_of([embryos])[embryos.pk].value == 0
-        assert [e.pk for e, _ in listing.samples_of(user, report)] == [observation.pk]
+        assert list(listing.samples(user, report).values_list("pk", flat=True)) == [observation.pk]
         with search.time_limit():
             history = graph(user, observation.pk, 5, 0)
         edges = {row[:4] for row in history.edges}
