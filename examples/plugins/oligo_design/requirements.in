@@ -1,1 +1,4 @@
 rdkit==2026.9.2
+# Runs iki-wasm, Iki's HELM reader, which the plugin runtime's HELM reader calls
+# (`iki_runtime: { helm: true }` in environments/oligo-tools.yaml).
+wasmtime==51.0.0

@@ -7,12 +7,16 @@ name: Release
 #   - the Helm chart, with a CycloneDX SBOM, also signed and attested in ghcr.io;
 #   - @ikisci/component, @ikisci/science and @ikisci/ui on npm, at the release version;
 #   - iki-plugin-runtime on PyPI: the wheel the release ships in iki-spec (ADR 0288);
+#   - iki-wasm's module, iki_wasm.wasm, the one a lab's own image reads HELM with
+#     (ADR 0288): built as the server image builds it, checked against the SHA-256
+#     committed in server/iki_wasm.wasm.sha256, with a cosign keyless signature
+#     bundle, SLSA build provenance and its SHA-256 beside it (no .wasm is in git);
 #   - iki-writer, the SDK plugins' writers build against, on crates.io, at the release
 #     version: packaged in the writer builder, checked against the checksum committed
 #     beside it (which Iki's own writers' Cargo.locks pin), then published;
 #     its version moves with the workspace's, so the commit that bumps it runs
 #     scripts/pin-iki-writer.sh and rebuilds Iki's writers' digests;
-#   - a GitHub release with the worker and chart artifacts.
+#   - a GitHub release with the worker, chart, plugin runtime and iki-wasm artifacts.
 # Container images are published by publish.yml on the same tag.
 #
 # Run it manually (workflow_dispatch) for a dry run: everything is built,
@@ -480,6 +484,73 @@ jobs:
         with:
           packages-dir: dist/
 
+  iki-wasm:
+    name: Build iki-wasm on amd64
+    needs: version
+    permissions:
+      contents: read
+    # The server images' own build of it, which checks it against server/iki_wasm.wasm.sha256.
+    # The pinned actionlint does not support $/ workflow calls yet. This resolves to the same commit.
+    uses: ./.github/workflows/build-server-wasm.yml # zizmor: ignore[self-repository]
+
+  sign-iki-wasm:
+    name: Sign and attest iki-wasm
+    needs: [version, iki-wasm]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # keyless signing: GitHub OIDC token for Sigstore
+      attestations: write # store the module's provenance attestation on GitHub
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.iki-wasm.outputs.artifact-id }}
+          path: ${{ runner.temp }}/server-wasm
+      # The module released is the one the pin names: checked again here, where it's taken
+      # from the build's payload, and its SHA-256 written beside it as sha256sum writes it.
+      - name: Take the module, checked against its pin
+        env:
+          ARTIFACT_ID: ${{ needs.iki-wasm.outputs.artifact-id }}
+        run: |
+          if [ -z "$ARTIFACT_ID" ]; then
+            echo '::error::The iki-wasm build did not return an artifact ID.'
+            exit 1
+          fi
+          scripts/verify-server-wasm.sh "$RUNNER_TEMP/server-wasm"
+          mkdir -p dist
+          cp "$RUNNER_TEMP/server-wasm/iki_wasm.wasm" dist/iki_wasm.wasm
+          (cd dist && sha256sum iki_wasm.wasm > iki_wasm.wasm.sha256 && cat iki_wasm.wasm.sha256)
+          echo "$(cat server/iki_wasm.wasm.sha256)  iki_wasm.wasm" | diff -u - dist/iki_wasm.wasm.sha256
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+      - name: Sign (keyless)
+        run: cosign sign-blob --yes --bundle dist/iki_wasm.wasm.sigstore.json dist/iki_wasm.wasm > /dev/null
+      - name: Attest build provenance (SLSA)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/iki_wasm.wasm
+      - name: Verify the signature and attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IDENTITY: ${{ github.server_url }}/${{ github.workflow_ref }}
+          REPO: ${{ github.repository }}
+        run: |
+          cosign verify-blob dist/iki_wasm.wasm --bundle dist/iki_wasm.wasm.sigstore.json \
+            --certificate-identity "$IDENTITY" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          gh attestation verify dist/iki_wasm.wasm --repo "$REPO" \
+            --predicate-type https://slsa.dev/provenance/v1 > /dev/null
+          echo "iki_wasm.wasm's signature and SLSA provenance verified"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: iki-wasm
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
   iki-writer:
     name: Package and publish iki-writer to crates.io
     needs: version
@@ -530,7 +601,7 @@ jobs:
 
   github-release:
     name: GitHub release
-    needs: [version, sign-worker, chart, publish-chart, npm, publish-plugin-runtime]
+    needs: [version, sign-worker, chart, publish-chart, npm, publish-plugin-runtime, sign-iki-wasm]
     if: needs.version.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -539,7 +610,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: "{worker-signed,chart,plugin-runtime}"
+          pattern: "{worker-signed,chart,plugin-runtime,iki-wasm}"
           path: dist
           merge-multiple: true
       - name: Create release

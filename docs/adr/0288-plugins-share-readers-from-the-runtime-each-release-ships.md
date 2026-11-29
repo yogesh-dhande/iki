@@ -151,8 +151,12 @@ with it, and its own HELM reader is gone.
   Python environments already do.
 - An Iki upgrade that changes iki-wasm rebuilds the environments with its HELM reader,
   as one that changes the wheel rebuilds those with the runtime.
-- A lab's own image that reads HELM with the runtime brings the module itself, from its
-  Iki's iki-spec, at the fixed place or named by `$IKI_RUNTIME_WASM`.
+- A lab's own image that reads HELM with the runtime brings the module itself, at the
+  fixed place or named by `$IKI_RUNTIME_WASM`. Each release attaches it to its GitHub
+  release, as `iki_wasm.wasm` with its SHA-256 beside it, a cosign keyless signature
+  bundle and SLSA build provenance. The release builds it as the server images do, and
+  checks it against `server/iki_wasm.wasm.sha256` before it signs it: git holds the
+  digest, never the module. Its Iki's iki-spec carries the same file.
 - PyPI's pending publisher for `iki-plugin-runtime` has to exist before the first
   tagged release. It names this repository, `release.yml` and the `pypi` environment.
 

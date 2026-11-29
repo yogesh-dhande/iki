@@ -19,6 +19,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
+import yaml
 
 from iki_runtime import airr, fastq, helm, text
 from iki_spec import helm as iki_spec_helm
@@ -383,6 +384,24 @@ def test_its_version_is_ikis() -> None:
     assert config["project"]["version"] == version
     release = (ROOT / ".github" / "workflows" / "release.yml").read_text()
     assert "runtime/pyproject.toml" in release
+
+
+def test_each_release_attaches_the_iki_wasm_module_its_pin_names() -> None:
+    """A lab's own image reads HELM with the module its release attaches: built as the
+    server images build it, checked against the SHA-256 git holds (never the module),
+    signed, and attached to the GitHub release with its SHA-256."""
+    jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "release.yml").read_text())["jobs"]
+    assert jobs["iki-wasm"]["uses"] == "./.github/workflows/build-server-wasm.yml"
+    script = "\n".join(step.get("run", "") for step in jobs["sign-iki-wasm"]["steps"])
+    assert "scripts/verify-server-wasm.sh" in script
+    assert "server/iki_wasm.wasm.sha256" in script
+    assert "cosign sign-blob" in script
+    assert "sign-iki-wasm" in jobs["github-release"]["needs"]
+    (download,) = [
+        s for s in jobs["github-release"]["steps"] if "download-artifact" in s.get("uses", "")
+    ]
+    assert "iki-wasm" in download["with"]["pattern"]
+    assert not list(ROOT.glob("server/*.wasm"))
 
 
 def test_its_build_backend_is_pinned_so_every_build_is_the_same_file() -> None:

@@ -99,6 +99,18 @@ FROM_IONIS: list[tuple[str, str, str | None, float, str]] = [
         NO_CHROMOPHORE + " Cholesterol's one C=C absorbs below 210 nm.",
     ),
     (
+        "3cholTEG",
+        "Cholesterol-TEG glyceryl (cholesteryl carbamate on triethylene glycol and glycerol, "
+        "as from a 3′ CPG)",
+        # The 3′ one, from a CPG: its glycerol joins the strand by its 1-hydroxyl and
+        # keeps its 2-hydroxyl, whose stereocentre Glen Research's structure (20-2975)
+        # leaves undefined, as this does.
+        "O(CC(CO[H:1])O)CCOCCOCCOCCCNC(O[C@H]1CC[C@@]2(C)C(=CC[C@H]3[C@@H]4CC[C@H]"
+        "([C@H](C)CCCC(C)C)[C@@]4(C)CC[C@@H]32)C1)=O",
+        0,
+        NO_CHROMOPHORE + " Cholesterol's one C=C absorbs below 210 nm.",
+    ),
+    (
         "3GN3C12hp",
         "Triantennary GalNAc (GalNAc3, as L96), on a hydroxyprolinol linker",
         # Its constitution, with each GalNAc's stereochemistry (N-acetyl-beta-D-

@@ -43,7 +43,8 @@ description: >-
   A probe with 6-FAM on its 5′ end and BHQ-1 on its 3′: a different oligonucleotide
   from the plain one, with the same bases. Each adds what IDT lists it adding (6-FAM
   537.5, BHQ-1 554.5 g/mol), and its ε260 is the strand's by nearest neighbours with
-  theirs (IDT: 20,960 and 8,000) added.
+  theirs (IDT: 20,960 and 8,000) added. Its weight is its formula's by CIAAW's standard
+  atomic weights (phosphorus 30.973761998), 4103.984.
 action: design_oligonucleotide
 params:
   bases: ACGTACGTAC
@@ -67,10 +68,47 @@ expect:
           helm: "RNA1{P.[dR](A)P.[dR](C)P.[dR](G)P.[dR](T)P.[dR](A)P.[dR](C)P.[dR](G)P.[dR](T)P.[dR](A)P.[dR](C)P}|CHEM1{[5FAM]}|CHEM2{[BHQ1]}$RNA1,CHEM1,1:R1-1:R1|RNA1,CHEM2,31:R2-1:R1$$$V2.0"
           bases: ACGTACGTAC
           molecular_formula: C149H174N45O73P11
-          molecular_weight: 4103.99
+          molecular_weight: 4103.98
           extinction_260: 129360
           modifications:
             - 5′ 6-FAM (6-carboxyfluorescein on a C6 amino linker)
             - 3′ BHQ-1 (Black Hole Quencher 1)
           purpose: probe
+  tolerance: 1.0e-6
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: a_3_prime_cholesterol_teg_anchor
+description: >-
+  A DNA strand anchored to lipid membranes by cholesterol-TEG on its 3′ end, made on
+  Glen Research's 3′-cholesteryl-TEG CPG (20-2975): its TEG on a glycerol, not the 5′
+  amidite's. It weighs the strand by IDT's residue weights (3012.02 g/mol) and the
+  755.97 Glen gives the CPG's unit (F.W.), 3767.99, and adds C40H70NO10P.
+action: design_oligonucleotide
+params:
+  bases: ACGTACGTAC
+  backbone: phosphodiester
+  three_prime: cholesterol-TEG
+  name: membrane anchor, 3′ cholesterol-TEG
+  purpose: other
+expect:
+  output:
+    creates:
+      - { type: iki/oligo.Monomer }
+      - { type: iki/oligo.Monomer }
+      - { type: iki/oligo.Monomer }
+      - { type: iki/oligo.Monomer }
+      - { type: iki/oligo.Monomer }
+      - { type: iki/oligo.Monomer }
+      - { type: iki/oligo.Monomer }
+      - type: iki/oligo.Oligonucleotide
+        values:
+          helm: "RNA1{[dR](A)P.[dR](C)P.[dR](G)P.[dR](T)P.[dR](A)P.[dR](C)P.[dR](G)P.[dR](T)P.[dR](A)P.[dR](C)P}|CHEM1{[3cholTEG]}$RNA1,CHEM1,30:R2-1:R1$$$V2.0"
+          bases: ACGTACGTAC
+          molecular_formula: C137H193N39O67P10
+          molecular_weight: 3767.99
+          extinction_260: 100400
+          modifications:
+            - 3′ Cholesterol-TEG glyceryl (cholesteryl carbamate on triethylene glycol and glycerol, as from a 3′ CPG)
+          purpose: other
   tolerance: 1.0e-6

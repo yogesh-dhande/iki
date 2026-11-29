@@ -95,7 +95,7 @@ BSD-3-Clause), the small_molecule plugin's release, which asks for 512 MiB.
   it's registered, and again when what it reads of its monomers changes. One
   whose HELM names a monomer it doesn't list is
   named, and nothing of it is computed.
-- **`register_monomer_library`**: registers the library's 28 monomers.
+- **`register_monomer_library`**: registers the library's 29 monomers.
 - **`compute_monomer`**: checks a monomer's structure (it reads, its caps are
   H or OH, a sugar has R1, R2 and R3, a base R1, a linker R1 and R2) and
   computes its structure key, attachment points, formula and weight. Iki

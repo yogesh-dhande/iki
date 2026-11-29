@@ -1,6 +1,6 @@
 # The monomer library
 
-`monomers.json` holds the 28 monomers the oligo plugin seeds its registry from
+`monomers.json` holds the 29 monomers the oligo plugin seeds its registry from
 (`register_monomer_library`), and resolves HELM's symbols by when a run isn't
 given a monomer. `build_monomers.py` builds it, with RDKit, from the Pistoia
 Alliance's HELM monomer sets,
@@ -40,8 +40,28 @@ a linker's R1 and R2 are its two hydroxyls; a modifier joins through its R1.
     6aR), checked against D-biotin's standard InChIKey,
     YBJHBAHKTGYVGT-ZKWXMUAHSA-N. It adds 481.5 g/mol, as IDT lists 5′
     biotin-TEG.
-  - `cholTEG`: its cholesterol has no stereochemistry; given cholesterol's,
-    checked against its standard InChIKey, HVYWMOMLDIMFJA-DPAQBDIFSA-N.
+  - `cholTEG`, cholesterol-TEG on a 5′ end (Glen Research's 10-1976), and
+    `3cholTEG`, on a 3′ end (from Glen's 3′-cholesteryl-TEG CPG, 20-2975,
+    whose glycerol joins the strand by its 1-hydroxyl and keeps its 2-hydroxyl):
+    their cholesterol has no stereochemistry; given cholesterol's, checked
+    against its standard InChIKey, HVYWMOMLDIMFJA-DPAQBDIFSA-N (`server/tests/`
+    checks it). The glycerol's stereocentre is left undefined, as Glen's
+    structure leaves it. `3cholTEG` adds 755.97 g/mol through a 3′ phosphate,
+    the F.W. Glen gives (IDT: 756).
+
+    `cholTEG` adds C37H64NO8P, 681.89 g/mol, through a 5′ phosphate: its
+    amidite's formula as Glen and LGC Biosearch give it, C46H82N3O7P (Biosearch
+    LK2189), less the diisopropylamino and cyanoethyl groups synthesis removes
+    (C9H18N2), with the oxygen oxidation adds. Glen's F.W. (682.89),
+    Biosearch's unit weight (682.90) and IDT's (/5Chol-TEG/, 682.9) are one
+    hydrogen more, which no closed-shell molecule of those atoms has (its
+    hydrogens, nitrogen and phosphorus would be an odd count). Nor is it how
+    Biosearch computes its other units: each other amidite on the same page
+    (LK2163, LK2170, LK2194, LK2199) has a unit weight of exactly its formula
+    less C9H18N2, plus O. So the plugin keeps 681.89. HELM agrees: `cholTEG`'s
+    R1 joins its phosphate's R1, and each loses its leaving group (H and OH),
+    as its specification says (HELM 2.04, 5.1.4).
+
   - `3GN3C12hp`, triantennary GalNAc as in L96: its constitution has no
     stereochemistry; given each GalNAc's (N-acetyl-β-D-galactosamine) and its
     prolinol's (trans-4-hydroxy-L-prolinol), as EMA's assessment report for
