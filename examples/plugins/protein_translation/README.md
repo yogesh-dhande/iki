@@ -28,8 +28,8 @@ Use the Iki CLI that matches your deployment. Set `IKI_SRC` to a checkout
 containing the pinned DNA and Protein plugins. From this example directory, run
 
 ```sh
-iki plugin validate . --with "$IKI_SRC/plugins/dna" --with "$IKI_SRC/plugins/protein"
-iki plugin makemigrations . --check --no-input --with "$IKI_SRC/plugins/dna" --with "$IKI_SRC/plugins/protein"
+iki plugin validate . --with "$IKI_SRC/plugins/oligo" --with "$IKI_SRC/plugins/dna" --with "$IKI_SRC/plugins/protein"
+iki plugin makemigrations . --check --no-input --with "$IKI_SRC/plugins/oligo" --with "$IKI_SRC/plugins/dna" --with "$IKI_SRC/plugins/protein"
 IKI_CHECKOUT="$IKI_SRC" python -m pytest tests
 ```
 

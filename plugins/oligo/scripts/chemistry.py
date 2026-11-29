@@ -24,7 +24,11 @@ polymers are numbered as the canonical form numbers them, a repeat of a fixed co
 written out, a ring starts at the unit it reads least from, and a missing monomer (``_``)
 alone or as a base is left out, as HELM says it adds nothing. What has no one structure is
 refused: a monomer that's one of several or a mixture, a repeat of a range of counts, an
-unknown monomer or position, a polymer group, a monomer in in-line SMILES, a BLOB.
+unknown monomer or position, a polymer group, a monomer in in-line SMILES, a BLOB. The one
+exception is a base that's a mixture (or a list) of natural bases, as a degenerate primer's
+is, synthesised from mixed phosphoramidites (ADR 0323): `[dR](C+T)P` is Y. Such a strand
+is many molecules, so it has bases, positions and a strand chemistry but no one formula,
+weight or ε260.
 """
 
 from __future__ import annotations
@@ -132,6 +136,9 @@ class Node:
     branch_of: int | None
     #: The unit it's in (its nucleotide, for RNA), from 0.
     unit: int
+    #: For a base that's a mixture or a list of bases (`(C+T)`), the symbols of its
+    #: members, each once, in order; otherwise empty.
+    members: tuple[str, ...] = ()
 
 
 @dataclass
@@ -257,11 +264,16 @@ def _polymer(found: iki_helm.Polymer, canonical: str, helm: Helm) -> Polymer:
                 f"{where} has a monomer in in-line SMILES ([{m.id}]): register it as a "
                 "monomer, so its structure is the registry's, and use its symbol."
             )
+        members: tuple[str, ...] = ()
         if m.list:
-            raise HelmError(
-                f"{where} has a monomer that's one of several, or a mixture ({m.id[1:-1]}): "
-                "a molecule's weight and formula need each monomer known." + helm.numbered(where)
-            )
+            members = _members(m.id)
+            if not m.branch or found.type != "RNA" or any(x in UNKNOWN for x in members):
+                raise HelmError(
+                    f"{where} has a monomer that's one of several, or a mixture "
+                    f"({m.id[1:-1]}): a molecule's weight and formula need each monomer known. "
+                    "Only a base may be a mixture, of natural bases, as a degenerate "
+                    "primer's is: [dR](C+T)P." + helm.numbered(where)
+                )
         if m.id in UNKNOWN:
             raise HelmError(
                 f"{where} has an unknown monomer ({m.id}): a molecule's weight and "
@@ -276,14 +288,24 @@ def _polymer(found: iki_helm.Polymer, canonical: str, helm: Helm) -> Polymer:
         index = len(polymer.nodes)
         if m.branch and backbone is None:
             raise HelmError(f"{where}: a branch is one monomer after the one it hangs from.")
-        polymer.nodes.append(Node(m.id, index, backbone if m.branch else None, m.unit - 1))
+        polymer.nodes.append(Node(m.id, index, backbone if m.branch else None, m.unit - 1, members))
         if not m.branch:
             backbone = index
         polymer.positions[m.position] = index
-    if found.ambiguous or len(polymer.positions) != len(found.monomers):
-        # What's left of what has no one structure: a repeat of a range of counts.
-        start = canonical.find(f"{where}{{")
-        ranged = _RANGE.search(canonical, start, canonical.find("}", start)) if start >= 0 else None
+    # A base that's a mixture of bases is ambiguous too, and read; what's left of what has
+    # no one structure is a repeat of a range of counts.
+    mixed = any(n.members for n in polymer.nodes)
+    start = canonical.find(f"{where}{{")
+    ranged = (
+        _RANGE.search(canonical, start, canonical.find("}", start))
+        if found.ambiguous and start >= 0
+        else None
+    )
+    if (
+        ranged is not None
+        or (found.ambiguous and not mixed)
+        or len(polymer.positions) != len(found.monomers)
+    ):
         if ranged is not None:
             low, high = ranged.groups()
             raise HelmError(
@@ -295,6 +317,24 @@ def _polymer(found: iki_helm.Polymer, canonical: str, helm: Helm) -> Polymer:
             "monomer known." + helm.numbered(where)
         )
     return polymer
+
+
+def _members(text: str) -> tuple[str, ...]:
+    """The symbols a mixture or list names, each once, in order: `(C:0.5+T:0.5)` is C and
+    T, and `([5meC],T)` is 5meC and T."""
+    found: dict[str, None] = {}
+    for part in re.split(r"[+,]", text.strip()[1:-1]):
+        symbol = part.split(":", 1)[0].strip()
+        if symbol.startswith("[") and symbol.endswith("]"):
+            symbol = symbol[1:-1]
+        found.setdefault(symbol, None)
+    return tuple(found)
+
+
+def mixed(helm: Helm) -> list[int]:
+    """The positions, from 1 along the strand's units, whose base is a mixture."""
+    strand = strand_polymer(helm)
+    return sorted({n.unit + 1 for n in strand.nodes if n.members})
 
 
 def _unreadable(text: str, error: iki_helm.HelmError) -> str:
@@ -423,12 +463,25 @@ def free(smiles: str) -> Chem.Mol:
 class Built:
     """An oligonucleotide built: its molecule, and what each monomer of its HELM is."""
 
-    mol: Chem.Mol
+    #: None for a strand with a mixture of bases, which is many molecules.
+    mol: Chem.Mol | None
     helm: Helm
     monomers: dict[tuple[str, str], Monomer]
 
     def of(self, polymer: Polymer, node: Node) -> Monomer:
-        return self.monomers[(polymer.type, node.id)]
+        """The monomer a node is: a mixture's first."""
+        return self.monomers[(polymer.type, node.members[0] if node.members else node.id)]
+
+    def mixture(self, polymer: Polymer, node: Node) -> tuple[Monomer, ...]:
+        """The monomers a mixture is, or none."""
+        return tuple(self.monomers[(polymer.type, m)] for m in node.members)
+
+    @property
+    def molecule(self) -> Chem.Mol:
+        """Its one molecule. Raises HelmError for a mixture, which has none."""
+        if self.mol is None:
+            raise HelmError("A strand with a mixture of bases is many molecules, not one.")
+        return self.mol
 
 
 class MissingError(HelmError):
@@ -468,9 +521,37 @@ def bonds(helm: Helm) -> list[tuple[tuple[str, int], int, tuple[str, int], int]]
     return out
 
 
+def check_mixtures(helm: Helm, monomers: Mapping[tuple[str, str], Monomer]) -> None:
+    """Each base that's a mixture is of natural bases (ADR 0323). Raises HelmError naming
+    one that isn't."""
+    for p in helm.polymers:
+        for n in p.nodes:
+            for symbol in n.members:
+                m = monomers[(p.type, symbol)]
+                found = natural(m)
+                if found is None or found[0] != "base":
+                    raise HelmError(
+                        f"{p.id}'s base {n.unit + 1} is a mixture with {m.label} in it, "
+                        "which isn't a natural base: only natural bases are mixed at a "
+                        "position, as a degenerate primer's are, such as [dR](C+T)P."
+                        + helm.numbered(p.id)
+                    )
+
+
+def assemble(helm: Helm, monomers: Mapping[tuple[str, str], Monomer]) -> Built:
+    """``helm`` read with its monomers: built into its molecule (:func:`build`), or, for a
+    strand with a mixture of bases, which is many molecules, not built."""
+    check_mixtures(helm, monomers)
+    if any(n.members for p in helm.polymers for n in p.nodes):
+        return Built(None, helm, dict(monomers))
+    return build(helm, monomers)
+
+
 def build(helm: Helm, monomers: Mapping[tuple[str, str], Monomer]) -> Built:
     """The molecule ``helm`` is, from its monomers' structures. Raises HelmError saying
     what can't be built."""
+    if any(n.members for p in helm.polymers for n in p.nodes):
+        raise HelmError("A strand with a mixture of bases is many molecules: it can't be built.")
     missing = sorted(
         {(p.type, n.id) for p in helm.polymers for n in p.nodes} - set(monomers),
     )
@@ -661,6 +742,8 @@ class Nucleotide:
     base: Monomer | None = None
     linker: Monomer | None = None
     others: list[Monomer] = field(default_factory=list)
+    #: For a base that's a mixture of bases, each of them; its base is the first.
+    mixture: tuple[Monomer, ...] = ()
 
     @property
     def nucleotide(self) -> bool:
@@ -673,8 +756,31 @@ class Nucleotide:
         and nothing for a unit that isn't a nucleotide."""
         if self.base is None:
             return "-" if self.nucleotide else ""
+        if self.mixture:
+            letters = {(m.natural_analogue or "").upper() for m in self.mixture}
+            if len(letters) == 1:
+                (one,) = letters
+                return one if one in ("A", "C", "G", "T", "U") else "N"
+            return IUPAC.get(frozenset("T" if x == "U" else x for x in letters), "N")
         analogue = (self.base.natural_analogue or "").upper()
         return analogue if analogue in ("A", "C", "G", "T", "U") else "N"
+
+
+#: The IUPAC code (Cornish-Bowden, Nucleic Acids Res. 13, 3021, 1985) of each set of bases
+#: a mixture may be, U read as T.
+IUPAC: dict[frozenset[str], str] = {
+    frozenset("AG"): "R",
+    frozenset("CT"): "Y",
+    frozenset("CG"): "S",
+    frozenset("AT"): "W",
+    frozenset("GT"): "K",
+    frozenset("AC"): "M",
+    frozenset("CGT"): "B",
+    frozenset("AGT"): "D",
+    frozenset("ACT"): "H",
+    frozenset("ACG"): "V",
+    frozenset("ACGT"): "N",
+}
 
 
 def strand_polymer(helm: Helm) -> Polymer:
@@ -737,6 +843,8 @@ def nucleotides(built: Built) -> list[Nucleotide]:
         slot = m.role if m.role in ("sugar", "base", "linker") else None
         if slot and getattr(unit, slot) is None:
             setattr(unit, slot, m)
+            if n.members:
+                unit.mixture = built.mixture(p, n)
         else:
             unit.others.append(m)
     return [units[k] for k in sorted(units)]
@@ -977,6 +1085,17 @@ def _brief(m: Monomer | None) -> dict[str, Any] | None:
     return {"symbol": m.symbol, "name": m.name, "modified": modified(m)}
 
 
+def _base_brief(n: Nucleotide) -> dict[str, Any] | None:
+    """A nucleotide's base, as its position draws it: a mixture as its bases together."""
+    if not n.mixture:
+        return _brief(n.base)
+    return {
+        "symbol": "(" + "+".join(m.symbol for m in n.mixture) + ")",
+        "name": f"A mixture of {_and([m.name for m in n.mixture])}",
+        "modified": False,
+    }
+
+
 def positions(built: Built) -> dict[str, Any]:
     """Each nucleotide's sugar, base and linker, 5′ to 3′, numbered from 1, and the groups
     at each end: what the record page draws. A unit that isn't a nucleotide, such as a 5′
@@ -994,7 +1113,7 @@ def positions(built: Built) -> dict[str, Any]:
                     "position": len(drawn) + 1,
                     "base": n.letter() or None,
                     "sugar": _brief(n.sugar),
-                    "nucleobase": _brief(n.base),
+                    "nucleobase": _base_brief(n),
                     "linker": _brief(n.linker),
                     "others": [_brief(m) for m in n.others],
                 }
@@ -1029,12 +1148,50 @@ def stereo_labels(mol: Chem.Mol) -> list[str]:
 
 def unique_keys(helm: Helm) -> list[tuple[str, str]]:
     """Each monomer its HELM names, by (polymer type, symbol), in the order it first
-    names them."""
+    names them: a mixture's each."""
     seen: dict[tuple[str, str], None] = {}
     for p in helm.polymers:
         for n in p.nodes:
-            seen.setdefault((p.type, n.id), None)
+            for symbol in n.members or (n.id,):
+                seen.setdefault((p.type, symbol), None)
     return list(seen)
+
+
+#: What a strand is, as `strand_chemistry` says (ADR 0323).
+DNA, RNA, MODIFIED = "dna", "rna", "modified"
+
+
+def strand_chemistry(built: Built) -> str:
+    """``dna`` if every nucleotide of its strand is natural DNA: a 2′-deoxyribose with A, C,
+    G or T (or a mixture of them), joined by phosphodiesters. ``rna`` for natural RNA, the
+    same with ribose and U. Otherwise ``modified``. Groups joined at its ends, a dye, a
+    biotin or a 5′ phosphate, aren't its strand, so they don't count."""
+    units = nucleotides(built)
+    at = [i for i, n in enumerate(units) if n.nucleotide]
+    if not at or ends(built)["internal"]:
+        return MODIFIED
+    kinds: set[str] = set()
+    for i, n in enumerate(units):
+        if not n.nucleotide:
+            if at[0] < i < at[-1]:
+                return MODIFIED  # a spacer or modifier in the chain
+            continue
+        sugar = natural(n.sugar)
+        if sugar is None or sugar[0] != "sugar" or n.base is None or n.others:
+            return MODIFIED
+        allowed = "ACGT" if sugar[1] == "DNA" else "ACGU"
+        for b in n.mixture or (n.base,):
+            found = natural(b)
+            if found is None or found[0] != "base" or found[1] not in allowed:
+                return MODIFIED
+        if n.linker is not None:
+            linker = natural(n.linker)
+            if linker is None or linker[1] != "phosphate":
+                return MODIFIED
+        kinds.add(sugar[1])
+    if len(kinds) != 1:
+        return MODIFIED
+    return DNA if kinds == {"DNA"} else RNA
 
 
 _COUNTED = re.compile(r"(\[\d+[A-Z][a-z]?\]|[A-Z][a-z]?)(\d*)")

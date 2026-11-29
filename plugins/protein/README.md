@@ -354,7 +354,7 @@ their weights.
 From the repository root:
 
 ```sh
-uv run iki plugin validate plugins/protein --with plugins/dna
+uv run iki plugin validate plugins/protein --with plugins/oligo --with plugins/dna
 cd plugins && uv run iki plugin makemigrations protein --with dna   # after changing a manifest
 ```
 

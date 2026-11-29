@@ -21,11 +21,26 @@ DNA = PLUGINS / "dna"
 SCRIPT = DNA / "scripts" / "sequences.py"
 
 
+#: What the oligo plugin computes of a primer of natural DNA, which its checks read.
+NATURAL_DNA = {"strand_chemistry": "dna", "modifications": []}
+
+
 def run(
-    tmp_path: Path, kind: str, name: str, bases: list[str], *, script: Path = SCRIPT
+    tmp_path: Path,
+    kind: str,
+    name: str,
+    bases: list[str],
+    *,
+    script: Path = SCRIPT,
+    strand: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    given = (strand or NATURAL_DNA) if kind == "primers" else {}
     entities = [
-        {"id": f"00000000-0000-0000-0000-{i:012d}", "hrid": f"X-{i}", "values": {"bases": b}}
+        {
+            "id": f"00000000-0000-0000-0000-{i:012d}",
+            "hrid": f"X-{i}",
+            "values": {"bases": b, **given},
+        }
         for i, b in enumerate(bases)
     ]
     (tmp_path / "input.json").write_text(json.dumps({"inputs": {name: entities}}))
@@ -43,7 +58,7 @@ def run(
     assert result.stdout.splitlines()[-1].startswith("::progress 1 ")
     output: dict[str, Any] = json.loads((tmp_path / "out.json").read_text())
     assert not list(schemas.check("run-output", output))
-    return {u["entity"][-1]: u["values"] for u in output["updates"][name]}
+    return {u["entity"][-1]: u["values"] for u in output.get("updates", {}).get(name, [])}
 
 
 def test_composition_counts_gc_among_bases_whose_pairing_is_known(tmp_path: Path) -> None:
@@ -84,16 +99,78 @@ def test_a_primer_carries_its_tm_in_sodium_and_in_a_pcr_buffer(
     assert found["melting_temperature"] == wasm.melting_temperature(bases)
     assert found["melting_temperature"] == pytest.approx(sodium, abs=0.05)
     assert found["buffer_melting_temperature"] == pytest.approx(buffer, abs=0.05)
-    assert found["length"] == len(bases)
+    assert found["thermodynamics_note"] == "Of its bases: its strand is natural DNA."
 
 
 def test_primers_with_ambiguous_bases_get_no_melting_temperature(tmp_path: Path) -> None:
     (found,) = run(tmp_path, "primers", "primer", ["ACGTNACGTACGTACGT"]).values()
-    assert "melting_temperature" not in found
-    assert "buffer_melting_temperature" not in found
-    assert "hairpin_free_energy" not in found
+    # Empty, not left out, so working them out again clears what an edit made stale.
+    assert found["melting_temperature"] is None
+    assert found["buffer_melting_temperature"] is None
+    assert found["hairpin_free_energy"] is None
     assert found["gc_content"] == 50.0
     assert found["longest_run"] == 1
+    assert "ambiguity codes N" in found["thermodynamics_note"]
+
+
+def test_a_primer_with_a_dye_on_its_5_end_gets_its_bases_tm(tmp_path: Path) -> None:
+    """A 5′ 6-FAM M13 reverse primer: SantaLucia's parameters are for the strand, so its
+    Tm is its bases', and the note says the dye isn't counted (ADR 0323)."""
+    dye = "5′ 6-FAM (6-carboxyfluorescein on a C6 amino linker)"
+    bases = "AGCGGATAACAATTTCACACAGGA"
+    (found,) = run(
+        tmp_path,
+        "primers",
+        "primer",
+        [bases],
+        strand={"strand_chemistry": "dna", "modifications": [dye]},
+    ).values()
+    assert found["melting_temperature"] == pytest.approx(54.8, abs=0.05)
+    assert found["thermodynamics_note"] == (
+        f"Of its bases alone: its {dye} isn't counted, as SantaLucia's and Primer3's "
+        "parameters describe the strand."
+    )
+
+
+@pytest.mark.parametrize(
+    ("chemistry", "modifications", "why"),
+    [
+        # Fomivirsen's backbone: no nearest-neighbour set describes phosphorothioates.
+        ("modified", ["Phosphorothioate (20)"], "no nearest-neighbour parameters describe"),
+        ("rna", [], "its strand is RNA, and these are DNA's parameters"),
+    ],
+)
+def test_a_strand_that_isnt_natural_dna_gets_no_tm(
+    tmp_path: Path, chemistry: str, modifications: list[str], why: str
+) -> None:
+    (found,) = run(
+        tmp_path,
+        "primers",
+        "primer",
+        ["GCGTTTGCTCTTCTTCTTGCG"],
+        strand={"strand_chemistry": chemistry, "modifications": modifications},
+    ).values()
+    for field in (
+        "melting_temperature",
+        "buffer_melting_temperature",
+        "hairpin_free_energy",
+        "self_dimer_free_energy",
+        "end_stability",
+    ):
+        assert found[field] is None, field
+    # Of its bases, whatever its chemistry.
+    assert found["gc_content"] == 52.38
+    assert found["longest_run"] == 3
+    assert why in found["thermodynamics_note"]
+    for modification in modifications:
+        assert modification in found["thermodynamics_note"]
+
+
+def test_a_primer_whose_bases_arent_computed_yet_is_left_until_they_are(
+    tmp_path: Path,
+) -> None:
+    """Its oligonucleotide's calculation writes its bases; this one runs again then."""
+    assert run(tmp_path, "primers", "primer", [""]) == {}
 
 
 def test_a_primer_that_folds_back_on_itself_reports_the_hairpin(tmp_path: Path) -> None:

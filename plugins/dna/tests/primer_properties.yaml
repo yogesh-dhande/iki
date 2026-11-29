@@ -1,0 +1,85 @@
+# Run with `iki plugin test plugins/dna` (ADR 0093).
+apiVersion: iki/v1
+kind: ActionTest
+name: a_primer_of_natural_dna_gets_its_tms_and_checks
+description: >-
+  M13 reverse (-27), AGCGGATAACAATTTCACACAGGA: SantaLucia's Tm at 50 mM Na⁺ and 50 nM
+  of strands is 54.8 °C, which Biopython 1.88's Tm_NN gives too (DNA_NN3, saltcorr=5),
+  and 60.0 °C with 1.5 mM Mg²⁺ and 0.6 mM dNTPs (Owczarzy et al. 2008, eq. 16).
+action: primer_properties
+inputs:
+  primer:
+    - values:
+        name: M13 reverse (-27)
+        bases: AGCGGATAACAATTTCACACAGGA
+        strand_chemistry: dna
+        modifications: []
+expect:
+  output:
+    updates:
+      primer:
+        - values:
+            gc_content: 41.67
+            longest_run: 3
+            melting_temperature: 54.8
+            buffer_melting_temperature: 60.0
+            thermodynamics_note: "Of its bases: its strand is natural DNA."
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: a_dye_at_its_5_end_isnt_counted
+description: >-
+  The same primer with 6-FAM on its 5′ phosphate, as a labelled sequencing primer is:
+  the parameters describe the strand, so its Tm is its bases', and the note says so.
+action: primer_properties
+inputs:
+  primer:
+    - values:
+        name: 6-FAM M13 reverse (-27)
+        bases: AGCGGATAACAATTTCACACAGGA
+        strand_chemistry: dna
+        modifications: [5′ 6-FAM (6-carboxyfluorescein on a C6 amino linker)]
+expect:
+  output:
+    updates:
+      primer:
+        - values:
+            melting_temperature: 54.8
+            buffer_melting_temperature: 60.0
+            thermodynamics_note: >-
+              Of its bases alone: its 5′ 6-FAM (6-carboxyfluorescein on a C6 amino
+              linker) isn't counted, as SantaLucia's and Primer3's parameters describe
+              the strand.
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: a_phosphorothioate_strand_gets_no_tm
+description: >-
+  Fomivirsen (Vitravene), GCGTTTGCTCTTCTTCTTGCG, a phosphorothioate DNA: no
+  nearest-neighbour parameters describe its backbone, so its Tms and checks are left
+  empty, saying why, and its GC content is of its bases.
+action: primer_properties
+inputs:
+  primer:
+    - values:
+        name: fomivirsen
+        bases: GCGTTTGCTCTTCTTCTTGCG
+        strand_chemistry: modified
+        modifications: [Phosphorothioate (20)]
+expect:
+  output:
+    updates:
+      primer:
+        - values:
+            gc_content: 52.38
+            longest_run: 3
+            melting_temperature: null
+            buffer_melting_temperature: null
+            hairpin_free_energy: null
+            self_dimer_free_energy: null
+            end_stability: null
+            thermodynamics_note: >-
+              Its melting temperatures, hairpin, self-dimer and 3′ end stability weren't
+              computed: its strand has modifications no nearest-neighbour parameters
+              describe: Phosphorothioate (20). Its GC content and longest run are of its
+              bases.

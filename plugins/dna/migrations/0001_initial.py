@@ -9,6 +9,7 @@ class Migration(iki.Migration):
     initial = True
 
     dependencies = [
+        ('iki__oligo', '0001_initial'),
         ('iki_anchors', '0001_iki_0_1'),
     ]
 
@@ -141,8 +142,6 @@ class Migration(iki.Migration):
                 ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
                 ('entity_id', iki.UUIDField()),
                 ('revision', iki.PositiveIntegerField()),
-                ('bases', iki.TextField(null=True)),
-                ('length', iki.QuantityField(null=True, unit='{b}')),
                 ('gc_content', iki.QuantityField(null=True, unit='%')),
                 ('melting_temperature', iki.QuantityField(null=True, unit='Cel')),
                 ('buffer_melting_temperature', iki.QuantityField(null=True, unit='Cel')),
@@ -150,6 +149,7 @@ class Migration(iki.Migration):
                 ('self_dimer_free_energy', iki.QuantityField(null=True, unit='kcal/mol')),
                 ('end_stability', iki.QuantityField(null=True, unit='kcal/mol')),
                 ('longest_run', iki.QuantityField(null=True, unit='{b}')),
+                ('thermodynamics_note', iki.TextField(null=True)),
             ],
             table='iki__dna_primer__entry__history',
         ),
@@ -265,21 +265,19 @@ class Migration(iki.Migration):
         iki.CreateModel(
             name='Primer',
             fields=[
-                ('sequence_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__core.sequence')),
+                ('oligonucleotide_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__oligo.oligonucleotide')),
                 ('direction', iki.TextField(null=True)),
                 ('vendor', iki.CharField(max_length=200, null=True)),
                 ('order_number', iki.CharField(max_length=100, null=True)),
                 ('target', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__dna.dnasequence_entry')),
             ],
             table='iki__dna_primer',
-            bases=('iki__core.sequence',),
+            bases=('iki__oligo.oligonucleotide',),
         ),
         iki.CreateModel(
             name='Primer_Entry',
             fields=[
-                ('entity', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to=iki.ENTITY)),
-                ('bases', iki.CharField(max_length=200)),
-                ('length', iki.QuantityField(db_index=True, null=True, unit='{b}')),
+                ('oligonucleotide_entry_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__oligo.oligonucleotide_entry')),
                 ('gc_content', iki.QuantityField(null=True, unit='%')),
                 ('melting_temperature', iki.QuantityField(db_index=True, null=True, unit='Cel')),
                 ('buffer_melting_temperature', iki.QuantityField(db_index=True, null=True, unit='Cel')),
@@ -287,13 +285,13 @@ class Migration(iki.Migration):
                 ('self_dimer_free_energy', iki.QuantityField(db_index=True, null=True, unit='kcal/mol')),
                 ('end_stability', iki.QuantityField(null=True, unit='kcal/mol')),
                 ('longest_run', iki.QuantityField(null=True, unit='{b}')),
+                ('thermodynamics_note', iki.TextField(null=True)),
             ],
             table='iki__dna_primer__entry',
+            indexes=[
+                iki.GinIndex(iki.SearchVector(iki.Left('thermodynamics_note', 100000), config='simple'), name='thermodyna_fts_df5ea3bc7a4872f'),
+            ],
             constraints=[
-                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('bases'), 1), name='iki__dna_primer__entry__bases__not_empty'),
-                iki.CheckConstraint(condition=iki.Q(('bases__regex', '[\\r\\n]'), negated=True), name='iki__dna_primer__entry__bases__one_line'),
-                iki.CheckConstraint(condition=iki.Q(('bases__regex', '^[ACGTRYSWKMBDHVNacgtryswkmbdhvn]*$')), name='iki__dna_primer__entry__bases__format'),
-                iki.CheckConstraint(condition=iki.Q(('length__gt', float('-inf')), ('length__lt', float('inf'))), name='iki__dna_primer__entry__length__finite'),
                 iki.CheckConstraint(condition=iki.Q(('gc_content__gt', float('-inf')), ('gc_content__lt', float('inf'))), name='iki__dna_primer__entry__gc_content__finite'),
                 iki.CheckConstraint(condition=iki.Q(('gc_content__gte', 0)), name='iki__dna_primer__entry__gc_content__min'),
                 iki.CheckConstraint(condition=iki.Q(('gc_content__lte', 100)), name='iki__dna_primer__entry__gc_content__max'),
@@ -303,8 +301,10 @@ class Migration(iki.Migration):
                 iki.CheckConstraint(condition=iki.Q(('self_dimer_free_energy__gt', float('-inf')), ('self_dimer_free_energy__lt', float('inf'))), name='iki__dna_primer__entry__self_dimer_free_energy__finite'),
                 iki.CheckConstraint(condition=iki.Q(('end_stability__gt', float('-inf')), ('end_stability__lt', float('inf'))), name='iki__dna_primer__entry__end_stability__finite'),
                 iki.CheckConstraint(condition=iki.Q(('longest_run__gt', float('-inf')), ('longest_run__lt', float('inf'))), name='iki__dna_primer__entry__longest_run__finite'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('thermodynamics_note'), 1), name='iki__dna_primer__entry__thermodynamics_note__not_empty'),
+                iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('thermodynamics_note'), 2000), name='iki__dna_primer__entry__thermodynamics_note__max_length'),
             ],
-            bases=(iki.ENTITY,),
+            bases=('iki__oligo.oligonucleotide_entry',),
         ),
         iki.CreateModel(
             name='CodonOptimization',

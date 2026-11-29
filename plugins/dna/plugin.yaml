@@ -2,14 +2,18 @@
 apiVersion: iki/v1
 kind: Plugin
 name: iki/dna
-version: 0.13.2
+version: 0.14.0
 title: DNA
 description: >-
-  DNA sequences, with their features, and primers; and the designs that make a new
-  sequence from one: a coding sequence rewritten in a host's own codons.
+  DNA sequences, with their features, and primers, which are oligonucleotides; and the
+  designs that make a new sequence from one: a coding sequence rewritten in a host's own
+  codons.
 license: Apache-2.0
 iki: ">=0.1"
 homepage: https://ikisci.org/plugins/dna
+# A primer is an oligonucleotide (ADR 0323), and refers to the monomers it's made of.
+dependencies:
+  iki/oligo: { types: { Oligonucleotide: ">=3", Monomer: ">=1" } }
 settings:
   ncbi_email:
     type: string

@@ -152,6 +152,7 @@ class Migration(iki.Migration):
                 ('helm', iki.CharField(max_length=100000)),
                 ('bases', iki.CharField(db_index=True, max_length=600, null=True)),
                 ('length', iki.QuantityField(db_index=True, null=True, unit='{nt}')),
+                ('strand_chemistry', iki.TextField(db_index=True, null=True)),
                 ('molecular_formula', iki.CharField(db_index=True, max_length=500, null=True)),
                 ('molecular_weight', iki.QuantityField(db_index=True, null=True, unit='g/mol')),
                 ('molecular_weight_sodium', iki.QuantityField(null=True, unit='g/mol')),
@@ -174,6 +175,7 @@ class Migration(iki.Migration):
                 ('monomers', iki.ArrayField(base_field=iki.UUIDField(), null=True)),
                 ('bases', iki.TextField(null=True)),
                 ('length', iki.QuantityField(null=True, unit='{nt}')),
+                ('strand_chemistry', iki.TextField(null=True)),
                 ('molecular_formula', iki.TextField(null=True)),
                 ('molecular_weight', iki.QuantityField(null=True, unit='g/mol')),
                 ('molecular_weight_sodium', iki.QuantityField(null=True, unit='g/mol')),
@@ -474,7 +476,7 @@ class Migration(iki.Migration):
         ),
         iki.AddConstraint(
             model_name='oligonucleotide_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('bases__regex', '^(?:^[ACGTUN-]*$)$')), name='iki__oligo_oligonucleotide__entry__bases__pattern'),
+            constraint=iki.CheckConstraint(condition=iki.Q(('bases__regex', '^(?:^[ACGTURYSWKMBDHVN-]*$)$')), name='iki__oligo_oligonucleotide__entry__bases__pattern'),
         ),
         iki.AddConstraint(
             model_name='oligonucleotide_entry',
@@ -483,6 +485,10 @@ class Migration(iki.Migration):
         iki.AddConstraint(
             model_name='oligonucleotide_entry',
             constraint=iki.CheckConstraint(condition=iki.Q(('length__gte', 0)), name='iki__oligo_oligonucleotide__entry__length__min'),
+        ),
+        iki.AddConstraint(
+            model_name='oligonucleotide_entry',
+            constraint=iki.CheckConstraint(condition=iki.Q(('strand_chemistry__in', ['dna', 'rna', 'modified'])), name='iki__oligo_oligonucleotide__entry__strand_chemistry__values'),
         ),
         iki.AddConstraint(
             model_name='oligonucleotide_entry',

@@ -39,13 +39,15 @@ expect:
       - type: iki/dna.Primer
         key: primer-1-1
         values:
-          bases: "GCATCTGACTCCTGTGGAGAAGTCTGCCG"
+          # GCATCTGACTCCTGTGGAGAAGTCTGCCG, as natural DNA (ADR 0323)
+          helm: "RNA1{[dR](G)P.[dR](C)P.[dR](A)P.[dR](T)P.[dR](C)P.[dR](T)P.[dR](G)P.[dR](A)P.[dR](C)P.[dR](T)P.[dR](C)P.[dR](C)P.[dR](T)P.[dR](G)P.[dR](T)P.[dR](G)P.[dR](G)P.[dR](A)P.[dR](G)P.[dR](A)P.[dR](A)P.[dR](G)P.[dR](T)P.[dR](C)P.[dR](T)P.[dR](G)P.[dR](C)P.[dR](C)P.[dR](G)}$$$$V2.0"
           direction: forward
           name: HBB sickle g.20A>T forward
       - type: iki/dna.Primer
         key: primer-1-2
         values:
-          bases: "CGGCAGACTTCTCCACAGGAGTCAGATGC"
+          # CGGCAGACTTCTCCACAGGAGTCAGATGC, as natural DNA (ADR 0323)
+          helm: "RNA1{[dR](C)P.[dR](G)P.[dR](G)P.[dR](C)P.[dR](A)P.[dR](G)P.[dR](A)P.[dR](C)P.[dR](T)P.[dR](T)P.[dR](C)P.[dR](T)P.[dR](C)P.[dR](C)P.[dR](A)P.[dR](C)P.[dR](A)P.[dR](G)P.[dR](G)P.[dR](A)P.[dR](G)P.[dR](T)P.[dR](C)P.[dR](A)P.[dR](G)P.[dR](A)P.[dR](T)P.[dR](G)P.[dR](C)}$$$$V2.0"
           direction: reverse
           name: HBB sickle g.20A>T reverse
     updates:
@@ -101,12 +103,14 @@ expect:
       - type: iki/dna.Primer
         key: primer-1-1
         values:
-          bases: "AATTTGAGCTCGGTACCCGGGGATCC"
+          # AATTTGAGCTCGGTACCCGGGGATCC, as natural DNA (ADR 0323)
+          helm: "RNA1{[dR](A)P.[dR](A)P.[dR](T)P.[dR](T)P.[dR](T)P.[dR](G)P.[dR](A)P.[dR](G)P.[dR](C)P.[dR](T)P.[dR](C)P.[dR](G)P.[dR](G)P.[dR](T)P.[dR](A)P.[dR](C)P.[dR](C)P.[dR](C)P.[dR](G)P.[dR](G)P.[dR](G)P.[dR](G)P.[dR](A)P.[dR](T)P.[dR](C)P.[dR](C)}$$$$V2.0"
           direction: forward
       - type: iki/dna.Primer
         key: primer-1-2
         values:
-          bases: "ACCGAGCTCAAATTCACTGGCCGTCG"
+          # ACCGAGCTCAAATTCACTGGCCGTCG, as natural DNA (ADR 0323)
+          helm: "RNA1{[dR](A)P.[dR](C)P.[dR](C)P.[dR](G)P.[dR](A)P.[dR](G)P.[dR](C)P.[dR](T)P.[dR](C)P.[dR](A)P.[dR](A)P.[dR](A)P.[dR](T)P.[dR](T)P.[dR](C)P.[dR](A)P.[dR](C)P.[dR](T)P.[dR](G)P.[dR](G)P.[dR](C)P.[dR](C)P.[dR](G)P.[dR](T)P.[dR](C)P.[dR](G)}$$$$V2.0"
           direction: reverse
     updates:
       mutagenesis:

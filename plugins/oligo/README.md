@@ -20,13 +20,21 @@ extinction and bases are computed from the monomers' structures.
     the chemical groups (CHEM) on it. Two strands are two oligonucleotides and
     a duplex. A position that's one of several monomers, a mixture, a repeat of
     unknown count, an inline SMILES or an unknown monomer (`*`, `X`, `N`, `?`)
-    has no one formula, so it's refused, saying which. A gap (`_`) is no
+    has no one formula, so it's refused, saying which. The one exception is a
+    base that's a mixture of natural bases, as a degenerate primer's is
+    (`[dR](C+T)P`, made with mixed phosphoramidites): its bases give the base's
+    IUPAC code (Y), and it has no one formula, weight or ε260, which are left
+    empty with a note saying why. A gap (`_`) is no
     monomer: canonical HELM leaves it out, so it adds nothing.
   - Its entry keeps what's computed from it: the monomers it's made of
     (references to the registry), its bases, length, formula, average
     molecular weight, monoisotopic mass, ε260 with a note on how it was
-    computed or why it wasn't, its modifications, and each position's sugar,
-    base and linker, which its **Chemistry** tab draws.
+    computed or why it wasn't, its modifications, what its strand is
+    (`strand_chemistry`: `dna`, `rna` or `modified`, a group at its ends
+    aside), and each position's sugar, base and linker, which its
+    **Chemistry** tab draws. The dna plugin's primers are oligonucleotides, and
+    compute their melting temperatures only for a `dna` strand
+    ([ADR 0323](../../docs/adr/0323-a-primer-is-an-oligonucleotide.md)).
   - Each project's record keeps its own name, description, organism and
     purpose (antisense, siRNA strand, primer, probe, aptamer).
 - **`iki/oligo.Monomer`** (`MON-000001`): a HELM monomer, by its polymer type
@@ -110,8 +118,8 @@ ways computes the same: a repeat is written out, a gap (`_`) adds nothing (it's
 no part of the identity either), a cyclic strand's bases and positions start where
 its canonical form starts it, and a message names polymers as the canonical
 form numbers them (saying what each is when that isn't how it was written).
-What has no one structure is refused: a monomer that's one of several or a
-mixture, a repeat of a range of counts, an unknown monomer or position, a
+What has no one structure is refused, a base mixed of natural bases aside: a
+monomer that's one of several or a mixture, a repeat of a range of counts, an unknown monomer or position, a
 polymer group, a monomer in in-line SMILES, a BLOB.
 
 A molecule is built from its monomers with RDKit: along a polymer, each

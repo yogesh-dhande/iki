@@ -54,7 +54,8 @@ REPO = Path(__file__).resolve().parents[2]
 EXTERNAL_SECRETS = ("https://charts.external-secrets.io", "2.15.0")
 #: Iki's plugins the deployment installs (plugins/<name>), and the action of theirs the
 #: backend run launches: live_runs.RELEVANT covers them, since the run is what tests them.
-PLUGINS = ("dna", "protein")
+#: The dna plugin needs the oligo plugin: a primer is an oligonucleotide (ADR 0323).
+PLUGINS = ("oligo", "dna", "protein")
 ACTION = "iki/protein.compute_properties"
 #: The protein the backend run computes the properties of: human haemoglobin's beta chain.
 HBB = (
@@ -448,7 +449,7 @@ def build_plugins(
     more: Mapping[str, Path] | None = None,
     compute: list[dict[str, Any]] | None = None,
 ) -> Path:
-    """The server's and the worker's plugins: iki/dna and iki/protein, their tools bound
+    """The server's and the worker's plugins: iki/oligo, iki/dna and iki/protein, their tools bound
     to the backend workers (as deploy/dev builds them), in root/plugins-build. A cloud's
     run may add plugins (more: each name's directory) and compute documents of its own
     (compute), such as the VM tier's templates."""
@@ -488,7 +489,11 @@ def build_plugins(
                 "environment": e,
                 "templates": [{"template": "backend-small"}],
             }
-            for e in ("iki/dna.sequence-tools", "iki/protein.protein-tools")
+            for e in (
+                "iki/oligo.oligo-tools",
+                "iki/dna.sequence-tools",
+                "iki/protein.protein-tools",
+            )
         ),
         *(compute or []),
     ]

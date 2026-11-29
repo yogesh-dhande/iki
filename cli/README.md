@@ -74,7 +74,7 @@ between types and plugins, the rules for tables, indexes, identities and
 settings, and what its actions read, write and run in.
 
 ```console
-$ iki plugin validate plugins/protein --with plugins/dna
+$ iki plugin validate plugins/protein --with plugins/oligo --with plugins/dna
 plugins/protein/types/protein.yaml:12:45: error: `Da` isn't a UCUM unit. [unknown-unit]
  12 |   molecular_weight: { type: quantity, unit: Da, computed: true }
     |                                             ^
@@ -103,7 +103,7 @@ After changing a plugin's manifests, make the migration that changes the
 database to match, and commit it with the change. It needs no database.
 
 ```console
-$ iki plugin makemigrations plugins/protein --with plugins/dna
+$ iki plugin makemigrations plugins/protein --with plugins/oligo --with plugins/dna
 Was protein.organism renamed to protein.host_organism (a CharField)? [y/N] y
 Migrations for 'iki__protein':
   plugins/protein/migrations/0002_rename_organism_protein_host_organism_and_more.py
@@ -177,7 +177,7 @@ Compiles plugins into Django apps for the server: a package
 deployment installs; their dependencies must be among them.
 
 ```console
-$ iki plugin build plugins/dna plugins/protein --output build/plugins
+$ iki plugin build plugins/oligo plugins/dna plugins/protein --output build/plugins
 Built build/plugins/iki_plugin_iki__dna
 Built build/plugins/iki_plugin_iki__protein
 ```

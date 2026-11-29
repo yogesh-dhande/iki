@@ -27,6 +27,7 @@ expect:
       - type: iki/oligo.Oligonucleotide
         values:
           bases: "TCACTTTCATAATGCTGG"
+          strand_chemistry: modified
           length: 18
           molecular_formula: "C234H340N61O128P17S17"
           molecular_weight: 7127.17
@@ -59,6 +60,7 @@ expect:
       - type: iki/oligo.Oligonucleotide
         values:
           bases: "GCGTTTGCTCTTCTTCTTGCG"
+          strand_chemistry: modified
           molecular_formula: "C204H263N63O114P20S20"
           molecular_weight: 6682.35
           monoisotopic_mass: 6677.5886
@@ -123,6 +125,7 @@ expect:
       - type: iki/oligo.Oligonucleotide
         values:
           bases: "AUGGAAUACUCUUGGUUACTT"
+          strand_chemistry: modified
           molecular_formula: "C202H252N72O147P20"
           molecular_weight: 6660.07
           monoisotopic_mass: 6656.9209
@@ -218,7 +221,7 @@ expect:
       - { type: iki/oligo.Monomer }
       - { type: iki/oligo.Monomer }
       - type: iki/oligo.Oligonucleotide
-        values: { bases: AGCGT, length: 5, extinction_260: 50200 }
+        values: { bases: AGCGT, length: 5, strand_chemistry: dna, extinction_260: 50200 }
 ---
 apiVersion: iki/v1
 kind: ActionTest
@@ -243,6 +246,7 @@ expect:
       - type: iki/oligo.Oligonucleotide
         values:
           bases: ACGT
+          strand_chemistry: dna
           molecular_weight: 1711.29
           extinction_260: 61260
           modifications: [5′ 6-FAM (6-carboxyfluorescein on a C6 amino linker)]
@@ -390,15 +394,59 @@ expect:
 ---
 apiVersion: iki/v1
 kind: ActionTest
-name: a_mixture_has_no_one_weight
+name: a_degenerate_primer_is_its_bases_iupac_codes_with_no_one_weight
 description: >-
-  A position that's one of several monomers (a degenerate base, written as a HELM
-  list) has no one formula, so it's refused.
+  515F, the Earth Microbiome Project's 16S rRNA V4 forward primer (Parada et al.,
+  Environ. Microbiol. 18, 1403, 2016), GTGYCAGCMGCCGCGGTAA: synthesised with a mixture of
+  C and T at its fourth base and of A and C at its ninth, written in HELM as mixtures of
+  natural bases. Its bases give their IUPAC codes, Y and M, and its strand is DNA. It's
+  four molecules, so it has no one formula or weight, and its note says why.
 action: register_oligonucleotide
 params:
-  helm: "RNA1{[dR](A,C)P.[dR](G)}$$$$V2.0"
+  helm: "RNA1{[dR](G)P.[dR](T)P.[dR](G)P.[dR](C+T)P.[dR](C)P.[dR](A)P.[dR](G)P.[dR](C)P.[dR](A+C)P.[dR](G)P.[dR](C)P.[dR](C)P.[dR](G)P.[dR](C)P.[dR](G)P.[dR](G)P.[dR](T)P.[dR](A)P.[dR](A)}$$$$V2.0"
+  purpose: primer
 expect:
-  error: "a molecule's weight and formula need each monomer known"
+  output:
+    creates:
+      - { type: iki/oligo.Monomer, values: { symbol: A } }
+      - { type: iki/oligo.Monomer, values: { symbol: C } }
+      - { type: iki/oligo.Monomer, values: { symbol: G } }
+      - { type: iki/oligo.Monomer, values: { symbol: P } }
+      - { type: iki/oligo.Monomer, values: { symbol: T } }
+      - { type: iki/oligo.Monomer, values: { symbol: dR } }
+      - type: iki/oligo.Oligonucleotide
+        values:
+          bases: GTGYCAGCMGCCGCGGTAA
+          length: 19
+          strand_chemistry: dna
+          modifications: []
+          extinction_note: >-
+            Not computed: its bases 4 and 9 are mixtures, so it's a mixture of molecules,
+            with no one formula, weight or ε260.
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: only_a_base_is_mixed
+description: >-
+  A linkage that's a phosphate or a phosphorothioate is no degenerate base: the strand
+  has no one structure there, so it's refused, saying what may be mixed.
+action: register_oligonucleotide
+params:
+  helm: "RNA1{[dR](A)(P,[sP]).[dR](G)}$$$$V2.0"
+expect:
+  error: "Only a base may be a mixture, of natural bases"
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: a_mixed_base_is_natural
+description: >-
+  A mixture of 5-methylcytosine and thymine isn't a degenerate base a primer is made
+  with: only natural bases are mixed at a position.
+action: register_oligonucleotide
+params:
+  helm: "RNA1{[dR]([5meC]+T)P.[dR](G)}$$$$V2.0"
+expect:
+  error: "which isn't a natural base"
 ---
 apiVersion: iki/v1
 kind: ActionTest

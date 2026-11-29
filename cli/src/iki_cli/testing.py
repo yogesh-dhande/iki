@@ -535,6 +535,7 @@ def _judge(
                 *outputs.created_refs_in_updates(
                     test.action, output.get("updates") or {}, installed
                 ),
+                *outputs.entry_refs_in_updates(test.action, output.get("updates") or {}, installed),
                 *outputs.check_creates(test.action, creates, installed),
             ]
         ]

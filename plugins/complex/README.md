@@ -142,7 +142,7 @@ as it's drawn for the eye.
 ## Tests
 
 ```console
-iki plugin test plugins/complex --with plugins/dna --with plugins/protein --with plugins/small_molecule --with plugins/antibody
+iki plugin test plugins/complex --with plugins/oligo --with plugins/dna --with plugins/protein --with plugins/small_molecule --with plugins/antibody
 ```
 
 `tests/compute_composition.yaml` computes hemoglobin A, amivantamab with its

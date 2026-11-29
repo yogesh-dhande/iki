@@ -173,6 +173,13 @@ def test_a_reference_names_the_registry_entry_if_there_is_one() -> None:
     assert iki.Entity({**record, "entry_id": ENTRY}).ref == ENTRY
 
 
+def test_an_entry_is_referred_to_by_its_identity() -> None:
+    """ADR 0324: what Iki finds in the registry as it writes the results."""
+    assert iki.entry("iki/oligo.Monomer", polymer_type="RNA", symbol="dR") == {
+        "$entry": {"type": "iki/oligo.Monomer", "values": {"polymer_type": "RNA", "symbol": "dR"}}
+    }
+
+
 def test_an_output_qualifies_its_own_types_and_says_only_what_it_has() -> None:
     run = iki.Run(run_input(protein=[entity("acme/protein.Protein")]))
     out = run.output()
