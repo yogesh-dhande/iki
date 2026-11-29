@@ -90,7 +90,10 @@ them: each container's shape is kept in `iki_storage_container` when it's
 first used, and a trigger checks each position against it. The check that
 two records aren't in one position is deferred to the end of a transaction,
 so a move that swaps two tubes is one change. Iki refuses a container
-inside itself, through any depth.
+inside itself, through any depth: each move of a batch is checked against
+what holds what once all of them are made, all the way out. Moves of a
+container that holds something, or that the batch fills, take turns, so two
+at once can't each put one inside the other's.
 
 **A position is a container's, and the container's project decides it.**
 Putting something in a container, or taking it out, needs Editor in the
@@ -388,6 +391,13 @@ server checks the scanned identity in the context of the selected records
 and their source. When the vendor label could confirm more than one tube,
 the operator scans the unique symbol or explicitly enters the tube's Iki
 ID. The movement retains the confirmation used for the write.
+
+Receiving and counting move tubes on the scans they made. A receipt puts a
+tube away on the scan behind its line's outcome, which a note edited since
+keeps; a count moves or places one on the scan that found it at that slot.
+Each is checked as a scan sent with the move is, in the move's scope and
+under its locks. A tube checked by hand has no scan: it's kept in custody,
+then put away with its scan.
 
 For Move and check-in, one scan can identify a tube across the whole selection.
 Send `POST /api/v1/storage/scan/resolve` with `scope: "confirmation"`, the scanned

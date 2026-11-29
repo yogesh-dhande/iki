@@ -760,6 +760,7 @@ def complete(
         slots = observed_slots([line for line, _ in found])
         wrong: dict[str, list[str]] = {}
         wanted: list[storage.Wanted] = []
+        scanned: dict[UUID, storage.Confirmation] = {}
         decisions: Counter[str] = Counter()
         assumed_missing: list[ReconciliationLine] = []
         for line, what in found:
@@ -802,6 +803,8 @@ def complete(
                         line.entity, container, position, evidence=f"Scanned at {position}."
                     )
                 )
+                if (proof := _scan_of(line)) is not None:
+                    scanned[line.entity.pk] = proof
             elif line.resolution == Resolution.REMOVED:
                 assert line.entity is not None  # noqa: S101
                 slot = line.resolved_position
@@ -844,6 +847,7 @@ def complete(
                     user,
                     wanted,
                     reason=f"Reconciled {container.hrid}.",
+                    confirmations=scanned,
                     operation=reconciliation.operation,
                 )
                 moved = len(events)
@@ -882,6 +886,21 @@ def complete(
             },
         )
         return reconciliation
+
+
+def _scan_of(line: ReconciliationLine) -> storage.Confirmation | None:
+    """The scan that found ``line``'s record where it's moved or placed: what confirms, to
+    the move, that it's the tube scanned there, where its type needs a scan to move it (ADR
+    0180). The move checks it as it would a scan given with it."""
+    observed = line.current_observation
+    after = observed.after if observed is not None else None
+    code = after.get("code") if isinstance(after, dict) else None
+    if not isinstance(code, str) or not code.strip():
+        return None
+    assert isinstance(after, dict)  # noqa: S101
+    return storage.Confirmation(
+        code, "iki_id" if after.get("identity_basis") == "iki_id" else "label"
+    )
 
 
 def cancel(
