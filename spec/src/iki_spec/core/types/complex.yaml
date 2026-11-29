@@ -10,7 +10,7 @@ name: Complex
 label: Complex
 label_plural: Complexes
 abstract: true
-schema_version: 2
+schema_version: 3
 description: >-
   Molecules held together as one: an antibody's chains, hemoglobin's chains
   and hemes, a receptor bound to its ligand, or any other complex. It's
@@ -18,7 +18,9 @@ description: >-
   parts is one registry entry, whichever type of complex registered it.
 # Its parts and their copies (ADR 0138's sets of parts): not their roles, which each
 # type of complex names its own way, so a protein complex of the same parts as an antibody
-# is that antibody.
+# is that antibody. A type whose rows say more of each part, such as a duplex's strands'
+# roles or a conjugate's attachment sites, adds those cells to its rows' identity
+# (ADR 0325), so its entries are its own.
 identity: [components]
 # The field Iki reads its formula by (ADR 0284), which compute_composition fills.
 roles: { formula: molecular_formula }
@@ -35,7 +37,8 @@ fields:
     description: >-
       What it's made of: each part once, with how many copies of it the complex
       has, and its role in it. An IgG is its heavy chain, two copies, and its
-      light chain, two copies.
+      light chain, two copies. A type of complex may say more of each part, such
+      as the site a conjugate's attachment is at.
     items:
       type: row
       fields:
@@ -51,8 +54,10 @@ fields:
           min: 1
           max: 10000
           default: 1
-          required: true
-          description: How many of it the complex has.
+          description: >-
+            How many of it the complex has. Empty when it isn't one number, as for a
+            complex of unknown stoichiometry or a conjugate's distributed loading:
+            then the complex has no one formula or mass.
         role:
           type: string
           pattern: "^[a-z][a-z0-9]*(_[a-z0-9]+)*$"
@@ -199,6 +204,16 @@ fields:
     description: >-
       Its mass from each element's most abundant isotope (AME2020), each
       cysteine's thiol free: each disulfide takes 2.01565 u off.
+  composition_note:
+    type: string
+    registry: derived
+    label: Composition basis
+    max_length: 1000
+    computed: true
+    description: >-
+      What its formula and masses are of, such as an oligonucleotide's free acid
+      or a protein's chains without their glycans, or why it has none: a part
+      without one formula, copies that aren't one number, or a polydisperse part.
   chain_count:
     type: int
     registry: derived

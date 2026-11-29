@@ -15,6 +15,7 @@ in. They are:
   ``Q`` takes ``negated`` and ``connector``.
 - Iki's own operations, which keep history as ADR 0033 says (``AppendOnly``,
   ``ConvertUnit``, ``RecordRename``, ``RenameEntityType``, the state operations of ADR 0125),
+  ``RecomputeIdentities``, which a type whose identity changed needs (ADR 0325),
   and ``MigrateValues``, the one way a plugin migration changes stored values.
 - Iki's checks of array items, and the core models plugin tables refer to (``ENTITY``,
   ``FILE``, ``USER``).
@@ -968,6 +969,91 @@ class RenameEntityType(migrations.operations.base.Operation):
         return f"rename_type_{self.new_name.split('.')[-1].lower()}"
 
 
+class IdentityCollision(Exception):  # noqa: N818 - reads as "the identities collide"
+    """Recomputed identities would make two registry entries one (ADR 0325)."""
+
+
+class RecomputeIdentities(migrations.operations.base.Operation):
+    """Recomputes the identity hash of each registry entry of a type, and of its subtypes,
+    by the identity this build gives it (ADR 0325): the deliberate migration of a type
+    whose identity reads other fields or cells than it did, without which a deploy stops.
+    It runs after the migration's schema changes, reading each entry's values as they are
+    then. Two entries that the new identity makes one stop it, naming both, for a registrar
+    to reconcile (ADR 0165); then the deploy changes nothing."""
+
+    reversible = False
+    reduces_to_sql = False
+
+    def __init__(self, type_name: str) -> None:
+        self.type_name = type_name
+
+    def state_forwards(self, app_label: str, state: ProjectState) -> None:
+        pass
+
+    def database_forwards(
+        self,
+        app_label: str,
+        schema_editor: BaseDatabaseSchemaEditor,
+        from_state: ProjectState,
+        to_state: ProjectState,
+    ) -> None:
+        from iki_server.audit import log as audit
+        from iki_server.entities import identity, registry
+        from iki_server.entities.models import Entity
+        from iki_server.entities.services import current_values_of
+        from iki_server.files.models import File
+
+        names = sorted(registry.subtypes(self.type_name))
+        entries = list(
+            Entity.objects.filter(
+                type__in=names, registry__isnull=False, identity_hash__isnull=False
+            ).order_by("hrid")
+        )
+        values = current_values_of(entries)
+
+        def sha256(file_id: Any) -> str:  # noqa: ANN401 - a file's ID
+            return File.objects.get(pk=file_id).sha256
+
+        new: dict[Any, str] = {}
+        for entry in entries:
+            digest = identity.hash_of(
+                values.get(entry.pk, {}), registry.types()[entry.type], sha256
+            )
+            if digest is not None:
+                new[entry.pk] = digest
+        by_hash: dict[tuple[Any, str], list[str]] = {}
+        for entry in entries:
+            if entry.pk in new:
+                by_hash.setdefault((entry.registry_id, new[entry.pk]), []).append(entry.hrid)
+        changed = [e for e in entries if e.pk in new and new[e.pk] != e.identity_hash]
+        others = Entity.objects.filter(
+            registry__isnull=False,
+            identity_hash__in={new[e.pk] for e in changed},
+        ).exclude(pk__in=[e.pk for e in entries])
+        for registry_id, held, hrid in others.values_list("registry_id", "identity_hash", "hrid"):
+            by_hash.setdefault((registry_id, str(held)), []).append(hrid)
+        same = sorted(sorted(hrids) for hrids in by_hash.values() if len(hrids) > 1)
+        if same:
+            raise IdentityCollision(
+                f"{self.type_name}'s identity, as this build gives it, makes "
+                + "; ".join(" and ".join(group) for group in same[:5])
+                + " one entry each: a registrar reconciles them (ADR 0165) before this deploys."
+            )
+        for entry in changed:
+            Entity.objects.filter(pk=entry.pk).update(identity_hash=new[entry.pk])
+        audit.record(
+            "registry.identities_recomputed",
+            data={"type": self.type_name, "entries": len(entries), "changed": len(changed)},
+        )
+
+    def describe(self) -> str:
+        return f"Recompute the identities of {self.type_name}'s registry entries"
+
+    @property
+    def migration_name_fragment(self) -> str:
+        return f"recompute_{self.type_name.split('.')[-1].lower()}_identities"
+
+
 class _Django:
     """One of Django's operations under Iki's name and arguments."""
 
@@ -1524,6 +1610,7 @@ __all__ = [
     "PositiveIntegerField",
     "Q",
     "QuantityField",
+    "RecomputeIdentities",
     "RecordRename",
     "RemoveConstraint",
     "RemoveField",

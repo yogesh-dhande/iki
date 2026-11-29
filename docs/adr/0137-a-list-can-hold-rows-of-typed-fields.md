@@ -7,6 +7,7 @@
   [0037](0037-entity-search.md),
   [0120](0120-a-state-can-lock-a-record-and-the-database-holds-the-lock.md),
   [0123](0123-queries-walk-the-graph-of-what-depends-on-what.md)
+- Refined by [0325](0325-a-subtype-adds-cells-to-the-rows-it-inherits.md): a subtype adds cells to the rows it inherits
 
 ## Context
 

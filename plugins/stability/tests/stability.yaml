@@ -3,10 +3,11 @@ kind: ActionTest
 name: schedule_a_public_long_term_condition
 description: The general-case long-term storage condition is from ICH Q1A(R2) §2.1.7.1. Dates, tube and window are synthetic scheduling fixtures.
 action: schedule_pulls
-settings: { review_flow: regulated_qc }
 inputs:
   study:
     - values:
+        review_procedure: iki/core.result_review@1
+        review_flow: research
         name: Synthetic stability study
         material: 00000000-0000-7000-8003-000000000011
         starts_on: "2028-01-31"
@@ -36,7 +37,7 @@ expect:
     updates:
       study:
         - require_unchanged: true
-          values: { scheduled: true, review_flow: regulated_qc }
+          values: { scheduled: true }
     creates:
       - type: iki/stability.Pull
         values:
@@ -65,8 +66,10 @@ expect: { error: Reconcile the draw and close the pull before recording its test
 ---
 apiVersion: iki/v1
 kind: ActionTest
-name: a_measurement_keeps_the_planned_method_and_review
-description: Synthetic measurement, method and dates for testing capture and review routing.
+name: a_measurement_keeps_the_planned_method
+description: >-
+  Synthetic measurement, method and dates for testing capture. Iki pins it to its study's
+  review procedure as it's created.
 action: record_measurement
 params: { test: Demo peak area, value: 1.25 }
 inputs:
@@ -85,6 +88,7 @@ inputs:
       included:
         study:
           - values:
+              review_procedure: iki/core.result_review@1
               review_flow: regulated_qc
               scheduled: true
               tests: [{ test: Demo peak area, method: Synthetic method v1, unit: AU }]
@@ -101,7 +105,6 @@ expect:
           method: Synthetic method v1
           unit: AU
           value: 1.25
-          review_flow: regulated_qc
 ---
 apiVersion: iki/v1
 kind: ActionTest
@@ -112,10 +115,11 @@ description: >-
   weeks, by mass at the tube's concentration; appearance only at the start. It says why
   in its design justification. Dates, tubes, amounts and tests are synthetic.
 action: schedule_pulls
-settings: { review_flow: research }
 inputs:
   study:
     - values:
+        review_procedure: iki/core.result_review@1
+        review_flow: research
         name: Synthetic reduced-schedule study
         material: 00000000-0000-7000-8003-000000000011
         starts_on: "2028-01-31"
@@ -190,6 +194,8 @@ action: schedule_pulls
 inputs:
   study:
     - values:
+        review_procedure: iki/core.result_review@1
+        review_flow: research
         name: Synthetic unjustified study
         material: 00000000-0000-7000-8003-000000000011
         starts_on: "2028-01-31"
@@ -232,6 +238,7 @@ inputs:
       included:
         study:
           - values:
+              review_procedure: iki/core.result_review@1
               review_flow: research
               scheduled: true
               tests:
@@ -263,6 +270,7 @@ inputs:
       included:
         study:
           - values:
+              review_procedure: iki/core.result_review@1
               review_flow: research
               scheduled: true
               tests: [{ test: Appearance, method: Synthetic visual v1, kind: conforms }]
@@ -287,7 +295,47 @@ inputs:
       included:
         study:
           - values:
+              review_procedure: iki/core.result_review@1
               review_flow: research
               scheduled: true
               tests: [{ test: Appearance, method: Synthetic visual v1, kind: conforms }]
 expect: { error: "Appearance conforms or doesn't: say which, without a value." }
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: refuse_a_study_whose_measurements_would_be_final_unsigned
+description: A study pinned to a flow that locks a measurement unsigned schedules nothing.
+action: schedule_pulls
+inputs:
+  study:
+    - values:
+        review_procedure: iki/core.result_review@1
+        review_flow: accepted
+        name: Synthetic stability study
+        material: 00000000-0000-7000-8003-000000000011
+        starts_on: "2028-01-31"
+        owner: 00000000-0000-7000-8003-000000000013
+        conditions:
+          - {
+              code: long_term,
+              label: Long term,
+              temperature: 25,
+              temperature_tolerance: 2,
+              humidity: 60,
+              humidity_tolerance: 5,
+            }
+        time_points: [{ code: M1, interval: 1, unit: month, days_before: 2, days_after: 3 }]
+        assignments:
+          - { condition: long_term, time_point: M1, replicate: 1, amount: 12, amount_unit: uL }
+        tests: [{ test: Demo peak area, method: Synthetic method v1, unit: AU }]
+      included:
+        lot:
+          - type: iki/lots.GenericLot
+            values: { of: 00000000-0000-7000-8003-000000000011 }
+        assignments.tube:
+          # The harness allocates the study and the included lot the first two IDs.
+          - values: { contents: 00000000-0000-7000-8003-000000000002 }
+expect:
+  error: >-
+    The study must be reviewed under core's Research or Regulated QC result review, as the
+    Stability study starter chooses.

@@ -5,6 +5,7 @@
 - Refines: [0015](0015-gitops-config-and-export-import-bundles.md),
   [0034](0034-deployment-lockfile-and-plugin-builds.md),
   [0134](0134-a-deploys-migrations-and-their-guards-are-one-transaction.md)
+- Refined by [0325](0325-a-subtype-adds-cells-to-the-rows-it-inherits.md): a deploy refuses an identity change on a type with entries unless a migration recomputes them
 
 ## Context
 

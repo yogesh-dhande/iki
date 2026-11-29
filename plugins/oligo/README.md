@@ -53,12 +53,15 @@ extinction and bases are computed from the monomers' structures.
     cap (`R1=H`), is unique: two symbols can't name one structure. The caps are
     in it because a free one stays on the molecule: a methyl capped with H is
     methane, and with OH methanol.
-- **`iki/oligo.Duplex`** (`DUP-000001`): two strands annealed, by their roles
-  (sense and antisense). Its identity is its strands by role, in either order
-  (ADR 0138's rows); the same strands with their roles swapped is another
-  duplex. Its duplex region, overhangs, mismatches and pairing are found from
-  its strands' bases, which its **Pairing** tab draws, and its formula and
-  weight are its strands' together.
+- **`iki/oligo.Duplex`** (`DUP-000001`): two strands annealed, a complex
+  (`iki/core.Complex`, ADR 0326) whose parts are one sense and one antisense
+  strand, so "complexes containing this strand" finds the duplexes it's in.
+  Its identity is its strands by role, in either order (ADR 0325); the same
+  strands with their roles swapped is another duplex. Its duplex region,
+  overhangs, mismatches and pairing are found from its strands' bases, which
+  its **Pairing** tab draws, and its weight as a sodium salt is its strands'
+  together. Its free-acid formula and masses are any complex's, from the
+  complex plugin's `compute_composition`: install `iki/complex` for them.
 
 ## Actions
 
@@ -99,7 +102,7 @@ BSD-3-Clause), the small_molecule plugin's release, which asks for 512 MiB.
   runs it once for each monomer, as it's registered (ADR 0310).
 - **`register_duplex`**, **`analyse_duplex`**: a duplex of two strands, with its
   pairing. `analyse_duplex` keeps each duplex (ADR 0310): it reads the
-  strands the duplex's rows name (`include: [strands.strand]`), so Iki works
+  strands the duplex's parts name (`include: [components.part]`), so Iki works
   it out once for each entry, as one is registered from its form, and again
   when what it reads of a strand changes.
 

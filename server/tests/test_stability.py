@@ -19,17 +19,19 @@ from first_party_dependencies import PLUGINS, ROOT, build_order
 from iki_test_plugins import run_output
 from org_world import build_world
 from scan_fixtures import clean_blob
+from service_reviews import serve
 from test_plugin_migrations import database, django, iki, migrate, sync
 from test_signatures import begin, ready, signed
 
 from iki_server.accounts.models import User
 from iki_server.amounts import services as amounts
 from iki_server.amounts.models import Amount, DrawPurpose, Movement
-from iki_server.entities import registry, services, states
+from iki_server.entities import services, states
 from iki_server.entities.models import Entity
 from iki_server.files.models import File
 from iki_server.org.models import LabRoleGrant
 from iki_server.org.services import Refused
+from iki_server.reviews import pins
 from iki_server.runs import catalog, queue, results
 from iki_server.runs import services as runs
 from iki_server.runs.models import ActionRun, Job
@@ -42,6 +44,7 @@ __all__ = ["database"]
 
 PLUGIN = PLUGINS / "stability"
 PREFIX = "iki/stability."
+LAB = "iki/lab_roles."
 
 
 @pytest.fixture
@@ -120,9 +123,6 @@ def test_study_draw_and_both_review_paths(tmp_path: Path, database: str) -> None
     build = tmp_path / "build"
     built = iki("plugin", "build", *build_order(PLUGIN), "--output", build, cwd=ROOT)
     assert built.returncode == 0, built.stdout + built.stderr
-    (build / "iki_plugin_iki__stability" / "settings.json").write_text(
-        '{"review_flow":"research"}', encoding="utf-8"
-    )
     migrate(build, database)
     sync(build, database)
     exercise = django(
@@ -142,9 +142,9 @@ def exercise_stability() -> None:
     ready(world)
     editor = world.users["editor"]
     for who, grants in {
-        "editor": (PREFIX + "coordinator", PREFIX + "analyst", PREFIX + "reviewer", "iki/lots.qa"),
-        "runner": (PREFIX + "reviewer",),
-        "admin": (PREFIX + "qa", "iki/lots.qa"),
+        "editor": (LAB + "coordinator", LAB + "analyst", LAB + "reviewer", "iki/lots.qa"),
+        "runner": (LAB + "reviewer",),
+        "admin": (LAB + "qa", "iki/lots.qa"),
     }.items():
         membership = world.project.memberships.get(user=world.users[who])
         for grant in grants:
@@ -275,7 +275,7 @@ def exercise_stability() -> None:
             editor, pull, "status", state, expected_revision=pull.revision, reason=reason
         )
 
-    def observation(pull: Entity) -> Entity:
+    def observation(pull: Entity, *, refused: tuple[str, str] | None = None) -> Entity:
         prior = set(Entity.objects.filter(type=PREFIX + "Measurement").values_list("pk", flat=True))
         report = File.objects.create(
             name="Synthetic report.csv",
@@ -290,9 +290,17 @@ def exercise_stability() -> None:
         run, doc = start("record_measurement", "pull", pull, test="Demo peak area", value=1.25)
         commit(run, workflow.measure(doc))
         found = Entity.objects.filter(type=PREFIX + "Measurement").exclude(pk__in=prior).get()
+        if refused is not None:  # Who would sign it first, and into what.
+            who, state = refused
+            with pytest.raises(Refused, match="attaching its report"):
+                begin(world, who, str(found.pk), state, field="review")
         services.update(editor, found, {"report": str(report.pk)}, expected_revision=found.revision)
         return found
 
+    # A study is reviewed under its project's choice, pinned as it's created (ADR 0305).
+    with pytest.raises(pins.ProcedureNotChosen):
+        study_on("01", today)
+    serve(world.users["admin"], world.project, "research", PREFIX + "Study")
     research_study = study_on("01", today)
     pull = pull_for(research_study)
     with pytest.raises(states.GuardRefused, match="scan-confirmed draw"):
@@ -347,12 +355,12 @@ def exercise_stability() -> None:
     with pytest.raises(amounts.Wrong, match="not awaiting a draw"):
         draw(pull)
 
-    # The deployment changes its choice. Older studies still use their pinned flow.
-    registry.settings("iki/stability")["review_flow"] = "regulated_qc"
-    research = observation(pull)
-    with pytest.raises(Refused, match="QC measurement"):
+    # The project changes its choice. Older studies' measurements still use their pinned flow.
+    serve(world.users["admin"], world.project, "regulated_qc", PREFIX + "Study")
+    research = observation(pull, refused=("runner", "signed_off"))
+    with pytest.raises(Refused, match="no state"):
         begin(world, "editor", str(research.pk), "submitted", field="review")
-    sign = signed(world, "runner", str(research.pk), "signed", field="review").signature
+    sign = signed(world, "runner", str(research.pk), "signed_off", field="review").signature
     assert sign is not None and all(check.ok for check in verify(sign))
 
     previous_day = today - dt.timedelta(days=1)
@@ -368,11 +376,11 @@ def exercise_stability() -> None:
     )
     set_status(qc, "pulled")
 
-    result = observation(qc)
-    with pytest.raises(Refused, match="research measurement"):
-        begin(world, "runner", str(result.pk), "signed", field="review")
+    result = observation(qc, refused=("editor", "submitted"))
+    with pytest.raises(Refused, match="no state"):
+        begin(world, "runner", str(result.pk), "signed_off", field="review")
     signed(world, "editor", str(result.pk), "submitted", field="review")
-    with pytest.raises(Refused, match="independent"):
+    with pytest.raises(Refused, match="someone other than"):
         begin(world, "editor", str(result.pk), "reviewed", field="review")
     signed(world, "runner", str(result.pk), "reviewed", field="review")
     signed(world, "admin", str(result.pk), "released", field="review")

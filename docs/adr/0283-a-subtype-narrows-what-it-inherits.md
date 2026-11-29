@@ -4,6 +4,7 @@
 - Date: 2026-11-27
 - Amends: [0164](0164-a-subtype-says-which-roles-its-rows-take.md),
   [0235](0235-a-services-own-request-types-carry-its-fields.md)
+- Extended by [0325](0325-a-subtype-adds-cells-to-the-rows-it-inherits.md): a refinement of a list of rows adds cells, identity cells and narrowed cells
 
 ## Context
 

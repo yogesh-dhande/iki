@@ -243,9 +243,91 @@ def list_model(plugin: str, owner: type[models.Model], name: str) -> type[models
 
 
 def row_columns(f: Field) -> dict[str, str]:
-    """A list of rows' fields, each with the column of its table holding it."""
+    """A list of rows' fields its declaring type's table holds, each with its column: every
+    cell but those a subtype adds (ADR 0325), which :func:`row_tables` gives too."""
     assert f.items is not None  # noqa: S101 - lists have items
-    return {n: f"{n}_id" if cell.type in FOREIGN_KEYS else n for n, cell in f.items.fields.items()}
+    return {
+        n: f"{n}_id" if cell.type in FOREIGN_KEYS else n
+        for n, cell in f.items.fields.items()
+        if n not in f.items.added
+    }
+
+
+@dataclass(frozen=True)
+class RowTable:
+    """One table holding cells of a list's rows (ADR 0137): a row of it for each of theirs,
+    by the record (or entry) and its position."""
+
+    model: type[models.Model]
+    #: Each cell it holds → its column.
+    columns: dict[str, str]
+
+
+def row_tables(part: Part, f: Field) -> list[RowTable]:
+    """The tables holding a list of rows' cells, as ``f``, the field as a record's type has
+    it, says: the declaring type's, ``part``'s, then the table of each type in the record's
+    lineage that adds cells to its rows (ADR 0325), in the declaring type's place, its
+    records' or its entries'."""
+    assert f.items is not None  # noqa: S101 - lists have items
+    out = [RowTable(part.list_model(f.name), row_columns(f))]
+    adders: dict[str, dict[str, str]] = {}
+    for n, by in f.items.added.items():
+        adders.setdefault(by, {})[n] = n
+    for by, columns in adders.items():
+        t = registry.types()[by]
+        owner = naming.entry_model(t.name) if part.entry else t.name
+        model = apps.get_model(naming.app_label(t.plugin), naming.list_model(owner, f.name))
+        out.append(RowTable(model, columns))
+    return out
+
+
+def read_rows(part: Part, f: Field, ids: Iterable[Any]) -> dict[Any, list[dict[str, Any]]]:
+    """The rows of list ``f`` of each of the records (or entries) ``ids``, in order, with
+    every cell, whichever table holds it (ADR 0325)."""
+    keys = list(ids)
+    out: dict[Any, list[dict[str, Any]]] = {}
+    tables = row_tables(part, f)
+    first, rest = tables[0], tables[1:]
+    found = first.model._default_manager.filter(entity_id__in=keys).order_by(
+        "entity_id", "position"
+    )
+    at: dict[tuple[Any, int], dict[str, Any]] = {}
+    for r in found.values("entity_id", "position", *first.columns.values()):
+        row = {n: r[c] for n, c in first.columns.items()}
+        out.setdefault(r["entity_id"], []).append(row)
+        at[r["entity_id"], r["position"]] = row
+    for table in rest:
+        for row in at.values():
+            row.update(dict.fromkeys(table.columns))
+        added = table.model._default_manager.filter(entity_id__in=keys)
+        for r in added.values("entity_id", "position", *table.columns.values()):
+            held = at.get((r["entity_id"], r["position"]))
+            if held is not None:
+                held.update({n: r[c] for n, c in table.columns.items()})
+    return out
+
+
+def write_rows(part: Part, f: Field, entity_id: Any, rows: list[Mapping[str, Any]]) -> None:  # noqa: ANN401 - a UUID
+    """Writes a list's rows to its tables (ADR 0325): a new record's, or one whose rows
+    were cleared."""
+    for table in row_tables(part, f):
+        table.model._default_manager.bulk_create(
+            table.model(
+                entity_id=entity_id,
+                position=index,
+                **{c: row.get(n) for n, c in table.columns.items()},
+            )
+            for index, row in enumerate(rows)
+        )
+
+
+def clear_rows(part: Part, f: Field, ids: Iterable[Any]) -> None:
+    """Deletes the rows of list ``f`` of the records (or entries) ``ids`` from each of its
+    tables (ADR 0325)."""
+    keys = list(ids)
+    tables = row_tables(part, f) if f.is_rows else [RowTable(part.list_model(f.name), {})]
+    for table in reversed(tables):
+        table.model._default_manager.filter(entity_id__in=keys).delete()
 
 
 def subtypes(qualified: str) -> set[str]:
@@ -900,12 +982,7 @@ def to_json(
 def read_value(instance: models.Model, f: Field, part: Part) -> Any:  # noqa: ANN401 - a model value
     """A field's current value, from the model instance (or extension row) that holds it."""
     if f.is_rows:
-        columns = row_columns(f)
-        found = part.list_model(f.name)._default_manager.filter(entity_id=instance.pk)
-        return [
-            {n: r[c] for n, c in columns.items()}
-            for r in found.order_by("position").values(*columns.values())
-        ]
+        return read_rows(part, f, [instance.pk]).get(instance.pk, [])
     if stored_in_list_table(f):
         rows = part.list_model(f.name)._default_manager.filter(entity_id=instance.pk)
         return list(rows.order_by("position").values_list("item_id", flat=True))

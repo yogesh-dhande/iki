@@ -6,7 +6,10 @@
   canonical unit: the unit it was entered in is kept beside it, in its own column),
   [0032](0032-plugin-manifest-spec-v1.md) (a quantity's `units`, and `format: ucum` for
   fields whose values are units), [0314](0314-a-capability-makes-the-fields-it-needs.md)
-  (the entered unit is a field Iki makes)
+  (the entered unit is a field Iki makes), [0325](0325-a-subtype-adds-cells-to-the-rows-it-inherits.md)
+  (a cell a subtype adds keeps its entered unit too)
+- Amends: [0138](0138-an-identity-reads-sequences-and-sets-of-parts-as-what-they-are.md)
+  (a row's identity doesn't read the unit its values were entered in)
 - Follows: [0243](0243-a-stability-protocol-plans-its-own-pulls.md) and
   [0315](0315-a-records-ledger-unit-can-be-its-own.md) (an amount of mixed kinds is a number
   and a field naming its unit)
@@ -75,6 +78,13 @@ that keeps the entered unit.
   with a message to give the quantity as `{"value": …, "unit": …}`.
 - Entering the same concentration in another unit is a change: once someone enters
   `2500 nmol/L` where it said `2.5 umol/L`, the record says `2500 nmol/L`.
+- A row's quantity with `units` gets its cell the same way, in the rows a type declares
+  and in the cells a subtype adds to the rows it inherits (ADR 0325). A subtype can't
+  narrow an inherited entered-unit cell (`refines-made-cell`): it takes its quantity's
+  `units`.
+- An entered unit isn't part of what a row is. A row's identity that doesn't name its
+  cells reads every cell but these, and one that names one is refused
+  (`identity-entered-unit`): `1 mL` and `1000 uL` are the same row.
 - A type that declares a field of that name is refused (`made-field-declared`). A declared
   name can't contain `__`, which is Django's lookup separator, so the field Iki adds is
   named with one underscore, like every other field.

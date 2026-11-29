@@ -12,7 +12,7 @@ draws:
     from: tube
     source: lot
     state: { field: status, states: [scheduled] }
-    drawn_by: [coordinator]
+    drawn_by: [iki/lab_roles.coordinator]
     stored: true
     ready: study_revision
     amount: amount
@@ -60,7 +60,7 @@ fields:
   owner:
     type: person
     label: Pull coordinator
-    role: coordinator
+    role: iki/lab_roles.coordinator
     assignment: { field: status, states: [scheduled] }
     required: true
   pulled_on:
@@ -77,7 +77,7 @@ fields:
       scheduled: { label: Scheduled }
       pulled:
         label: Pulled
-        set_by: [coordinator]
+        set_by: [iki/lab_roles.coordinator]
         locks: true
         guards:
           draw_recorded:
@@ -91,7 +91,7 @@ fields:
             message: Explain the deviation before closing an early or late pull.
       missed:
         label: Missed
-        set_by: [coordinator]
+        set_by: [iki/lab_roles.coordinator]
         locks: true
         reason: required
         guards:

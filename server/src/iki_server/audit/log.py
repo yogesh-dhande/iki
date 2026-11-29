@@ -90,6 +90,7 @@ ACTIONS: dict[str, str] = {
     "plugin.purge_cancelled": "Cancelled a plugin’s purge",
     "plugin.purge_tombstoned": "Purged a plugin’s entities, leaving tombstones",
     "plugin.purged": "Dropped a purged plugin’s tables",
+    "registry.identities_recomputed": "Recomputed a type’s registry entries’ identities",
     "bundle.export_requested": "Asked for a bundle of entities for another deployment",
     "bundle.exported": "Exported a bundle of entities for another deployment",
     "bundle.downloaded": "Downloaded a bundle of entities",

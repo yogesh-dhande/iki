@@ -3,6 +3,12 @@
 - Status: Accepted
 - Superseded in part by [0301](0301-a-review-procedure-is-declared-once-and-a-type-says-what-it-needs.md) (procedures declare their routes), [0302](0302-a-project-chooses-each-types-review-procedure-and-the-server-pins-it.md) (the server pins), [0304](0304-lab-roles-are-shared-and-a-procedures-slots-are-bound-at-setup.md) (shared QA) and [0305](0305-a-type-is-a-kind-of-work-not-a-review-procedure.md) (one certificate type)
 - Date: 2026-11-26
+- Note: Lot release testing and Stability study are now the plugins' own starters
+  (`iki/qc_release.lot_release_testing`, `iki/stability.stability_study`, ADR 0303) for
+  core's result review, played by the shared lab roles, with no `review_flow` setting. A
+  release case and a study are pinned as they're created, and their investigations,
+  certificates and measurements follow them (ADR 0305). Plasmid prep verification is
+  still a recipe.
 - Refines: [0198](0198-a-project-applies-a-versioned-assay-starter.md),
   [0223](0223-applying-an-assay-starter-configures-the-project.md),
   [0192](0192-lot-release-testing-pins-a-specification-and-issues-a-signed-certificate.md),

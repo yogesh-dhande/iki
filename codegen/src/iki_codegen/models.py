@@ -51,8 +51,10 @@ from iki_spec.model import (
     Extension,
     Field,
     Plugin,
+    in_entry,
     split_entry,
     stored_in_list_table,
+    with_entered_units,
 )
 
 __all__ = ["render_models"]
@@ -108,6 +110,7 @@ def render_models(plugin: Plugin, types: Mapping[str, EntityType]) -> str:
             out.extend(_entry(entity_type, plugin, every))
         elif entity_type.extends and identity_owner(entity_type.extends, every) is not None:
             out.extend(_subtype_entry(entity_type, plugin, every))
+        out.extend(_added_cells(entity_type, plugin, every))
     for extension in sorted(plugin.extensions, key=lambda e: e.adds_to):
         out.extend(_extension(extension, every))
     return "".join(out).rstrip() + "\n"
@@ -445,6 +448,58 @@ def _list_model(
             )
         )
     return model
+
+
+def _added_cells(t: EntityType, plugin: Plugin, types: Mapping[str, EntityType]) -> list[str]:
+    """For each list of rows ``t`` inherits and adds cells to (ADR 0325), a table of those
+    cells, in its own table's place: a row for each of its records' rows, by the record (or
+    its registry entry, for a list its entries hold) and the row's position, beside the
+    declaring type's rows, which hold every cell its parent's rows have."""
+    out: list[str] = []
+    for name, r in sorted(t.refines.items()):
+        if not r.fields:
+            continue
+        declared = resolve_one(types, t.qualified_name)
+        f = declared.fields.get(name)
+        if f is None or not f.is_rows or f.removed:
+            continue  # the validator says so
+        declarer = types[declared.declared_by(name)]
+        entry = in_entry(declarer.fields[name], declarer.identity)
+        owner = _Model(
+            name=naming.entry_model(t.name) if entry else t.name,
+            base="models.Model",
+            doc="",
+            table=naming.entry_table(t.table) if entry else t.table,
+        )
+        table = naming.list_table(owner.table, name)
+        model = _Model(
+            name=naming.list_model(owner.name, name),
+            base="models.Model",
+            doc=f"The cells {t.qualified_name} adds to the rows of {declarer.qualified_name}."
+            f"{name}, a row for each of theirs, by its position (ADR 0325).",
+            table=table,
+            attributes=[f"IKI_LIST_OF = {(owner.name, name)!r}", "IKI_ADDED_CELLS = True"],
+            fields=[
+                ("pk", _call("models.CompositePrimaryKey", "entity", "position")),
+                (
+                    "entity",
+                    _call(
+                        "models.ForeignKey",
+                        owner.name,
+                        _raw("models.CASCADE"),
+                        db_column="entity_id",
+                        related_name="+",
+                    ),
+                ),
+                ("position", _call("models.PositiveIntegerField")),
+            ],
+        )
+        # With the cell keeping the unit each of its quantities was entered in (ADR 0316).
+        for cell in with_entered_units(r.fields).values():
+            model.fields.append((cell.name, _column(cell, plugin.name, types)))
+            model.constraints.extend(_checks(table, cell))
+        out.append(model.render())
+    return out
 
 
 # --- Columns -----------------------------------------------------------------------------------

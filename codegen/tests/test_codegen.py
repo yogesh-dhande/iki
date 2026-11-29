@@ -8,7 +8,7 @@ import pytest
 from iki_codegen import REGISTRY, build, conflicts, in_dependency_order, render_models
 from iki_codegen.build import with_hosts
 from iki_spec import naming
-from iki_spec.model import BUILTIN_TYPES, Plugin, plugin_from_dict
+from iki_spec.model import BUILTIN_TYPES, Field, Plugin, plugin_from_dict
 from iki_spec.validate import load_plugin
 
 PLUGINS = Path(__file__).parents[2] / "spec" / "tests" / "plugins"
@@ -354,3 +354,22 @@ def test_a_plugins_writers_are_staged_for_the_image_to_build(tmp_path: Path) -> 
         assert (writers / "sdk" / "iki-writer" / name).is_file(), name
     locked = json.loads((tmp_path / "iki_installed_plugins" / "lock.json").read_text())
     assert locked["plugins"][0]["writers"] == {"acme/liquid_handling.tecan_worklist": tracked}
+
+
+def test_a_quantity_cell_a_subtype_adds_keeps_its_entered_unit(plugins: list[Plugin]) -> None:
+    """ADR 0316 with ADR 0325: the table of the cells a subtype adds to its rows (here its
+    entries', as its components are its identity) has the column keeping the unit each
+    quantity was entered in, held to the units it lists."""
+    protein = plugins[1]
+    bispecific = protein.types["acme/protein.Bispecific"]
+    titer = Field(name="titer", type="quantity", unit="g/L", units=("mg/L", "g/L"))
+    refined = replace(
+        bispecific,
+        refines={"components": replace(bispecific.refines["components"], fields={"titer": titer})},
+    )
+    changed = replace(protein, types={**protein.types, refined.qualified_name: refined})
+    rendered = render_models(changed, types([plugins[0], changed]))  # type: ignore[arg-type]
+    added = rendered[rendered.index("class Bispecific_Entry_components(") :]
+    assert "    titer = QuantityField(unit='g/L', null=True)\n" in added
+    assert "    titer_unit = models.TextField(null=True)\n" in added
+    assert "condition=Q(titer_unit__in=['mg/L', 'g/L'])" in added

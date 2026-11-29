@@ -171,6 +171,28 @@ def test_first_party_test_from_plugin_directory_finds_transitive_dependencies(
     assert "iki/lots has no action tests" in capsys.readouterr().out
 
 
+def test_a_first_party_test_finds_the_plugins_its_records_types_are_from(
+    first_party: Path,
+) -> None:
+    """A test of the complex plugin's composition gives it a conjugate, of a plugin that
+    depends on the complex plugin: in Iki's tree, that plugin, and what it depends on, are
+    found from the test's records' types, as its own dependencies are."""
+    from iki_cli.testing import _test_dependencies
+
+    manifest(first_party / "dna", "iki/dna")
+    complex_ = manifest(first_party / "complex", "iki/complex", "iki/dna")
+    manifest(first_party / "small_molecule", "iki/small_molecule")
+    manifest(first_party / "conjugate", "iki/conjugate", "iki/complex", "iki/small_molecule")
+    (complex_ / "tests").mkdir()
+    (complex_ / "tests" / "compose.yaml").write_text(
+        "apiVersion: iki/v1\nkind: ActionTest\nname: adc\naction: compose\n"
+        "inputs:\n  complex:\n    - type: iki/conjugate.Conjugate\n      values: {}\n"
+    )
+    found = [p.name for p in _test_dependencies(complex_, ())]
+    assert sorted(found) == ["conjugate", "dna", "small_molecule"]
+    assert found.index("small_molecule") < found.index("conjugate")
+
+
 def test_first_party_test_keeps_explicit_overrides_and_fixture_only_dependencies(
     first_party: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

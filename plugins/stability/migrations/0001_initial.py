@@ -44,8 +44,9 @@ class Migration(iki.Migration):
                 ('pulled_on', iki.DateField(null=True)),
                 ('report', iki.UUIDField(db_column='report_id', null=True)),
                 ('notes', iki.TextField(null=True)),
-                ('review_flow', iki.TextField(null=True)),
                 ('review', iki.TextField(null=True)),
+                ('review_procedure', iki.TextField(null=True)),
+                ('review_flow', iki.TextField(null=True)),
             ],
             table='iki__stability_measurement__history',
         ),
@@ -95,7 +96,8 @@ class Migration(iki.Migration):
                 ('starts_on', iki.DateField()),
                 ('design_justification', iki.TextField(null=True)),
                 ('scheduled', iki.BooleanField(null=True)),
-                ('review_flow', iki.TextField(null=True)),
+                ('review_procedure', iki.CharField(db_index=True, max_length=160, null=True)),
+                ('review_flow', iki.CharField(db_index=True, max_length=50, null=True)),
                 ('lot', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
                 ('material', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
                 ('owner', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.USER)),
@@ -125,6 +127,7 @@ class Migration(iki.Migration):
                 ('design_justification', iki.TextField(null=True)),
                 ('tests', iki.JSONField(null=True)),
                 ('scheduled', iki.BooleanField(null=True)),
+                ('review_procedure', iki.TextField(null=True)),
                 ('review_flow', iki.TextField(null=True)),
             ],
             table='iki__stability_study__history',
@@ -186,8 +189,9 @@ class Migration(iki.Migration):
                 ('replicate', iki.BigIntegerField()),
                 ('pulled_on', iki.DateField()),
                 ('notes', iki.TextField(null=True)),
-                ('review_flow', iki.TextField(null=True)),
-                ('review', iki.StateField(db_comment='A state field (ADR 0125): one of recorded, signed, submitted, reviewed, released.', db_default='recorded', locking=['signed', 'submitted', 'reviewed', 'released'], states=['recorded', 'signed', 'submitted', 'reviewed', 'released'])),
+                ('review', iki.CharField(db_comment="A review state (ADR 0301): one of its pinned procedure flow's states.", max_length=50)),
+                ('review_procedure', iki.CharField(db_index=True, max_length=160, null=True)),
+                ('review_flow', iki.CharField(db_index=True, max_length=50, null=True)),
                 ('report', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.FILE)),
                 ('pull', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__stability.pull')),
                 ('study', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__stability.study')),
@@ -316,6 +320,14 @@ class Migration(iki.Migration):
             model_name='study',
             index=iki.GinIndex(iki.SearchVector(iki.Left('design_justification', 100000), config='simple'), name='design_jus_fts_7d4f2cfc86e1efd'),
         ),
+        iki.AddIndex(
+            model_name='study',
+            index=iki.GinIndex(fields=['review_procedure'], name='review_pro_trgm_e201d2a58649e7', opclasses=['gin_trgm_ops']),
+        ),
+        iki.AddIndex(
+            model_name='study',
+            index=iki.GinIndex(fields=['review_flow'], name='review_flo_trgm_7c3f3d9c9641fe', opclasses=['gin_trgm_ops']),
+        ),
         iki.AddConstraint(
             model_name='study',
             constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__stability_study__name__not_empty'),
@@ -350,7 +362,19 @@ class Migration(iki.Migration):
         ),
         iki.AddConstraint(
             model_name='study',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review_flow__in', ['research', 'regulated_qc'])), name='iki__stability_study__review_flow__values'),
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_procedure'), 1), name='iki__stability_study__review_procedure__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='study',
+            constraint=iki.CheckConstraint(condition=iki.Q(('review_procedure__regex', '[\\r\\n]'), negated=True), name='iki__stability_study__review_procedure__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='study',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_flow'), 1), name='iki__stability_study__review_flow__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='study',
+            constraint=iki.CheckConstraint(condition=iki.Q(('review_flow__regex', '[\\r\\n]'), negated=True), name='iki__stability_study__review_flow__one_line'),
         ),
         iki.AddIndex(
             model_name='pull',
@@ -471,6 +495,14 @@ class Migration(iki.Migration):
         iki.AddIndex(
             model_name='measurement',
             index=iki.GinIndex(iki.SearchVector(iki.Left('notes', 100000), config='simple'), name='notes_fts_5f18df3aac2768900ff5'),
+        ),
+        iki.AddIndex(
+            model_name='measurement',
+            index=iki.GinIndex(fields=['review_procedure'], name='review_pro_trgm_c36a81a6386f72', opclasses=['gin_trgm_ops']),
+        ),
+        iki.AddIndex(
+            model_name='measurement',
+            index=iki.GinIndex(fields=['review_flow'], name='review_flo_trgm_9128d61700fa50', opclasses=['gin_trgm_ops']),
         ),
         iki.AddConstraint(
             model_name='measurement',
@@ -614,11 +646,19 @@ class Migration(iki.Migration):
         ),
         iki.AddConstraint(
             model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review_flow__in', ['research', 'regulated_qc'])), name='iki__stability_measurement__review_flow__values'),
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_procedure'), 1), name='iki__stability_measurement__review_procedure__not_empty'),
         ),
         iki.AddConstraint(
             model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review__in', ['recorded', 'signed', 'submitted', 'reviewed', 'released'])), name='iki__stability_measurement__review__known'),
+            constraint=iki.CheckConstraint(condition=iki.Q(('review_procedure__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__review_procedure__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='measurement',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_flow'), 1), name='iki__stability_measurement__review_flow__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='measurement',
+            constraint=iki.CheckConstraint(condition=iki.Q(('review_flow__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__review_flow__one_line'),
         ),
         iki.AddConstraint(
             model_name='study_assignments',

@@ -3,9 +3,12 @@ kind: EntityType
 name: Study
 label: Stability study
 label_plural: Stability studies
-schema_version: 4
+schema_version: 5
 hrid: { prefix: STB }
 description: One revision of a protocol for studying a lot at planned conditions and time points.
+# Pinned to its project's choice when it's created: its measurements are reviewed under
+# that procedure for the life of the study (ADRs 0302, 0305).
+review: { opens: true }
 fields:
   name: { type: string, max_length: 160, required: true, immutable: true }
   material: { type: ref, to: iki/core.Entity, required: true, immutable: true }
@@ -19,7 +22,11 @@ fields:
     description: The prior design record, when issuing a new protocol revision.
   starts_on: { type: date, required: true, immutable: true }
   owner:
-    { type: person, label: Pull coordinator, role: coordinator, required: true, immutable: true }
+    type: person
+    label: Pull coordinator
+    role: iki/lab_roles.coordinator
+    required: true
+    immutable: true
   conditions:
     type: list
     required: true
@@ -121,11 +128,6 @@ fields:
   scheduled:
     type: bool
     label: Pulls generated
-    computed: true
-  review_flow:
-    type: enum
-    label: Pinned measurement review
-    values: [research, regulated_qc]
     computed: true
 display:
   title: "{{ name }}"

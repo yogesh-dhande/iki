@@ -15,7 +15,20 @@ from typing import Any
 import iki_action as iki
 
 PLUGIN = "iki/stability"
-FLOWS = {"research", "regulated_qc"}
+#: The procedure a study's measurements are reviewed under, which its project's Stability
+#: study starter chooses (ADR 0305), and the flows in which a final measurement is signed.
+PROCEDURE = "iki/core.result_review@1"
+FLOWS = ("research", "regulated_qc")
+
+
+def reviewed(study: dict[str, Any]) -> None:
+    """A study's measurements are signed before they're final: its pin is core's Research
+    or Regulated QC result review."""
+    if study.get("review_procedure") != PROCEDURE or study.get("review_flow") not in FLOWS:
+        raise ValueError(
+            "The study must be reviewed under core's Research or Regulated QC result review, "
+            "as the Stability study starter chooses."
+        )
 
 
 def anniversary(start: date, months: int) -> date:
@@ -41,6 +54,7 @@ def schedule(run: dict[str, Any]) -> dict[str, Any]:
     values = study["values"]
     if values.get("scheduled"):
         raise ValueError("Pulls have already been scheduled for this protocol revision.")
+    reviewed(values)
     conditions = {entry["code"]: entry for entry in values["conditions"]}
     time_points = {entry["code"]: entry for entry in values["time_points"]}
     tests = [row["test"] for row in values["tests"]]
@@ -114,9 +128,6 @@ def schedule(run: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("The selected lot must identify its material before scheduling pulls.")
     if material != values["material"]:
         raise ValueError("The selected material does not match the lot.")
-    flow = run.get("settings", {}).get("review_flow", "research")
-    if flow not in FLOWS:
-        raise ValueError("Choose a stability measurement review flow before scheduling this study.")
     start = date.fromisoformat(values["starts_on"])
     tube_conditions: dict[str, str] = {}
     pulls = []
@@ -168,7 +179,7 @@ def schedule(run: dict[str, Any]) -> dict[str, Any]:
                 {
                     "entity": study["id"],
                     "require_unchanged": True,
-                    "values": {"scheduled": True, "review_flow": flow},
+                    "values": {"scheduled": True},
                 }
             ]
         },
@@ -184,10 +195,9 @@ def measure(run: dict[str, Any]) -> dict[str, Any]:
         or not values.get("pulled_on")
     ):
         raise ValueError("Reconcile the draw and close the pull before recording its test.")
+    # Iki pins the measurement to its study's review procedure as it's created.
     study = pull["included"]["study"][0]["values"]
-    flow = study.get("review_flow")
-    if flow not in FLOWS or not study.get("scheduled"):
-        raise ValueError("The study has no pinned measurement review flow.")
+    reviewed(study)
     params = run["params"]
     test = next((row for row in study["tests"] if row["test"] == params["test"]), None)
     if test is None:
@@ -232,7 +242,6 @@ def measure(run: dict[str, Any]) -> dict[str, Any]:
                     **typed,
                     "pull": pull["id"],
                     "pull_revision": pull["revision"],
-                    "review_flow": flow,
                     "report": params.get("report"),
                     "notes": params.get("notes"),
                 },

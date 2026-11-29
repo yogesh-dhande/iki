@@ -367,7 +367,8 @@ def test_a_monomers_structure_key_tells_its_free_caps_apart() -> None:
 def test_a_self_complementary_strand_is_both_strands_of_its_duplex() -> None:
     """The Dickerson–Drew dodecamer, d(CGCGAATTCGCG), pairs with itself across all 12
     positions as a B-DNA duplex (Drew et al., PNAS 78, 2179, 1981; PDB 1BNA): one
-    registered strand in both roles, two copies, so twice its formula and weight."""
+    registered strand in both roles: the duplex's parts are it, once as each (ADR 0326),
+    whose formula, twice the strand's, the complex plugin's test computes."""
     text = "RNA1{" + "P.".join(f"[dR]({b})" for b in "CGCGAATTCGCG") + "}$$$$V2.0"
     strand: dict[str, Any] = {"id": "OLI-1", "hrid": "OLI-000001", "values": _computed(text)}
     assert (strand["values"]["molecular_formula"], strand["values"]["molecular_weight"]) == (
@@ -376,13 +377,12 @@ def test_a_self_complementary_strand_is_both_strands_of_its_duplex() -> None:
     )
     made = oligos.duplex({"params": {}, "inputs": {"sense": [strand], "antisense": [strand]}})
     (duplex,) = made["creates"]
-    assert duplex["values"]["strands"] == [
-        {"role": "sense", "strand": "OLI-1"},
-        {"role": "antisense", "strand": "OLI-1"},
+    assert duplex["values"]["components"] == [
+        {"role": "sense", "part": "OLI-1", "copies": 1},
+        {"role": "antisense", "part": "OLI-1", "copies": 1},
     ]
     assert (duplex["values"]["duplex_length"], duplex["values"]["mismatches"]) == (12, 0)
-    assert duplex["values"]["molecular_formula"] == "C232H294N92O140P22"
-    assert duplex["values"]["molecular_weight"] == 7292.84
+    assert "molecular_formula" not in duplex["values"]
     assert duplex["derived_from"] == ["OLI-1"]
 
 
@@ -484,7 +484,8 @@ def test_a_molecule_with_no_acidic_proton_has_no_sodium_salt() -> None:
 def test_a_duplexs_sodium_salt_is_its_strands() -> None:
     """Patisiran (Onpattro) is 13,424 Da as the free acid and 14,304 Da as its sodium
     salt, C412H480N148Na40O290P40 (EMA's EPAR for Onpattro, Table 1): its 40
-    phosphates' protons, 20 on each strand."""
+    phosphates' protons, 20 on each strand. Its free acid's formula and weight are any
+    complex's, the complex plugin's (ADR 0326)."""
     sense = {
         "hrid": "OLI-000001",
         "values": {
@@ -504,7 +505,7 @@ def test_a_duplexs_sodium_salt_is_its_strands() -> None:
         },
     }
     values = oligos.duplex_values(sense, antisense)
-    assert values["molecular_weight"] == 13424.39
+    assert "molecular_weight" not in values
     assert values["molecular_weight_sodium"] == pytest.approx(14303.67, abs=0.01)
     assert values["molecular_weight_sodium"] == pytest.approx(14304, abs=0.5)
 

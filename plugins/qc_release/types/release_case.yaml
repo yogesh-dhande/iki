@@ -2,9 +2,12 @@ apiVersion: iki/v1
 kind: EntityType
 name: ReleaseCase
 label: Lot release case
-schema_version: 4
+schema_version: 5
 hrid: { prefix: QRC }
 description: One cycle of a lot's tests against the specification in force on its testing date, in one specification context.
+# Pinned to its project's choice when it's opened: its investigations and certificate are
+# reviewed under that procedure for the life of the case (ADRs 0302, 0305).
+review: { opens: true }
 fields:
   lot: { type: ref, to: iki/lots.Lot, computed: true, immutable: true }
   lot_revision: { type: int, min: 1, computed: true, immutable: true }
@@ -45,11 +48,6 @@ fields:
   specification_revision: { type: int, min: 1, computed: true, immutable: true }
   version: { type: string, max_length: 100, computed: true, immutable: true }
   testing_on: { type: date, computed: true, immutable: true }
-  review_flow:
-    type: enum
-    values: [research, regulated_qc]
-    computed: true
-    immutable: true
   attempts:
     type: json
     computed: true
@@ -77,7 +75,7 @@ rules:
       record.lot != null && record.lot_revision != null && record.lot_number != null &&
       record.material != null && record.schedule != null && record.schedule_revision != null &&
       record.specification != null && record.specification_revision != null &&
-      record.version != null && record.testing_on != null && record.review_flow != null &&
+      record.version != null && record.testing_on != null &&
       record.attempts != null && record.sealed != null && record.cycle != null &&
       record.context != null
     message: Open the lot release case with the effective specification action.

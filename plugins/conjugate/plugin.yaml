@@ -2,17 +2,20 @@
 apiVersion: iki/v1
 kind: Plugin
 name: iki/conjugate
-version: 0.3.6
+version: 0.4.0
 title: Conjugates
 description: >-
   Register antibody–drug conjugates, oligo conjugates and PEGylated proteins
-  by carrier, attachment sites and loading. Compute elemental composition and
-  masses for a specified molecular species and link measured loading to its lots.
+  as complexes of a carrier and attachments, by site and loading. Their
+  elemental composition and masses are the complex plugin's, and measured
+  loading is each lot's.
 license: Apache-2.0
 iki: ">=0.1"
 homepage: https://ikisci.org/plugins/conjugate
 dependencies:
   iki/antibody: { types: { Antibody: ">=2" } }
-  iki/oligo: { types: { Oligonucleotide: ">=1", Duplex: ">=2" } }
+  # Its formula and masses are any complex's, computed by compute_composition (ADR 0326).
+  iki/complex: {}
+  iki/oligo: { types: { Oligonucleotide: ">=1", Duplex: ">=3" } }
   iki/protein: { types: { Protein: ">=3" } }
   iki/small_molecule: { types: { Compound: ">=1" } }

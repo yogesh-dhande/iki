@@ -6,6 +6,7 @@
   [0105](0105-an-input-can-include-what-its-references-name.md),
   [0165](0165-a-subtype-of-a-registered-type-has-registry-fields-of-its-own.md),
   [0282](0282-a-types-records-have-its-effective-declaration.md)
+- Refined by [0325](0325-a-subtype-adds-cells-to-the-rows-it-inherits.md): a role may name a cell of a list of rows, `<list>.<cell>`
 
 ## Context
 

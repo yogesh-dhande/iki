@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from iki_spec import naming, schemas, units
+from iki_spec import effective, model, naming, schemas, units
 from iki_spec.model import (
     FORMATS,
     SIGNATURE_MEANINGS,
@@ -699,6 +699,176 @@ def test_a_subtype_refines_its_parents_rows_roles(tmp_path: Path) -> None:
     assert codes(nested(deeper.replace(f"      {light}\n", ""))) == []
 
 
+PARTS = """\
+apiVersion: iki/v1
+kind: EntityType
+name: Assembly
+abstract: true
+schema_version: 1
+identity: [parts]
+fields:
+  parts:
+    type: list
+    required: true
+    immutable: true
+    items:
+      type: row
+      fields:
+        part: { type: ref, to: Batch, required: true }
+        copies: { type: int, min: 1, default: 1 }
+        role: { type: string, pattern: "^[a-z]+$", max_length: 20, default: part, required: true }
+      identity: [part, copies]
+      by: role
+"""
+
+LINKED = """\
+apiVersion: iki/v1
+kind: EntityType
+name: Linked
+extends: Assembly
+schema_version: 1
+hrid: { prefix: LNK }
+roles: { atom_loss: parts.lost }
+refines:
+  parts:
+    roles:
+      carrier: { min: 1, max: 1, to: { part: Batch } }
+      attachment: { min: 1, to: { part: Batch } }
+    fields:
+      site: { type: string, max_length: 50 }
+      lost: { type: string, format: atom_loss_formula, max_length: 50 }
+    identity: [role, site, lost]
+    cells:
+      copies: { default: null }
+"""
+
+
+def test_a_subtype_adds_cells_to_its_inherited_rows(tmp_path: Path) -> None:
+    """ADR 0325: a subtype adds cells to the rows it inherits, and to their identity, and
+    narrows an inherited cell; its records' rows have every cell, the identity it reads its
+    parent's cells and its own, and a role may name one of them."""
+    batch = (
+        TYPE.replace("Assay", "Batch")
+        .replace("ASY", "BTC")
+        .replace(
+            "hrid:",
+            "identity: [name]\n"
+            "fields: { name: { type: string, required: true, immutable: true } }\nhrid:",
+        )
+    )
+
+    def made(linked: str) -> Result:
+        return make(
+            tmp_path,
+            {"types/assembly.yaml": PARTS, "types/batch.yaml": batch, "types/linked.yaml": linked},
+        )
+
+    result = made(LINKED)
+    assert codes(result) == []
+    assert result.plugin is not None
+    assert plugin_from_dict(json.loads(json.dumps(plugin_to_dict(result.plugin)))) == result.plugin
+    declared = effective.resolve(result.plugin.types)
+    row = declared["acme/lab.Linked"].fields["parts"].items
+    assert row is not None
+    assert list(row.fields) == ["part", "copies", "role", "site", "lost"]
+    assert row.added == {"site": "acme/lab.Linked", "lost": "acme/lab.Linked"}
+    assert row.identity == ("part", "copies", "role", "site", "lost")
+    assert (row.fields["copies"].has_default, row.fields["copies"].default) == (True, None)
+    # Its parent's rows are as they were.
+    parent = declared["acme/lab.Assembly"].fields["parts"].items
+    assert parent is not None and (parent.added, parent.identity) == ({}, ("part", "copies"))
+    assert declared["acme/lab.Linked"].run_roles()["atom_loss"] == {
+        "field": "parts",
+        "cell": "lost",
+    }
+    signature = effective.identity_signature(declared["acme/lab.Linked"])
+    assert signature is not None
+    assert list(signature["fields"]["parts"]["cells"]) == ["part", "copies", "role", "site", "lost"]
+    # A cell it adds with `units` keeps the unit it was entered in beside it (ADR 0316),
+    # which isn't part of what the row is.
+    dosed = LINKED.replace(
+        "      lost: {",
+        "      dose: { type: quantity, unit: mol/L, units: [umol/L, mol/L] }\n      lost: {",
+    )
+    result = made(dosed)
+    assert codes(result) == []
+    assert result.plugin is not None
+    row = effective.resolve(result.plugin.types)["acme/lab.Linked"].fields["parts"].items
+    assert row is not None and list(row.fields)[-3:] == ["dose", "dose_unit", "lost"]
+    assert row.added["dose_unit"] == "acme/lab.Linked"
+    assert row.fields["dose_unit"].made_by == "quantity.units"
+    assert codes(made(dosed.replace("[role, site, lost]", "[role, site, dose_unit]"))) == [
+        "identity-entered-unit"
+    ]
+    assert codes(
+        made(dosed.replace("      lost: {", "      dose_unit: { type: string }\n      lost: {"))
+    ) == ["made-field-declared"]
+    # An inherited one takes its quantity's units, and isn't narrowed.
+    measured = PARTS.replace(
+        "        copies: { type: int",
+        "        volume: { type: quantity, unit: L, units: [uL, L] }\n        copies: { type: int",
+    )
+    narrowed = LINKED.replace("copies: { default: null }", "volume_unit: { required: true }")
+    assert codes(
+        make(
+            tmp_path,
+            {
+                "types/assembly.yaml": measured,
+                "types/batch.yaml": batch,
+                "types/linked.yaml": narrowed,
+            },
+        )
+    ) == ["refines-made-cell"]
+    # A cell its parent's rows have, a reference, or a reserved name.
+    redeclared = LINKED.replace("site: { type: string", "role: { type: string")
+    assert "refines-cell-redeclared" in codes(made(redeclared))
+    reference = LINKED.replace(
+        "site: { type: string, max_length: 50 }", "site: { type: ref, to: Batch }"
+    )
+    assert codes(made(reference)) == ["refines-cell-reference"]
+    assert codes(
+        made(LINKED.replace("site: {", "position: {").replace("role, site,", "role, position,"))
+    ) == ["reserved-name"]
+    # An identity cell it hasn't, or one its parent's identity reads already.
+    assert codes(made(LINKED.replace("[role, site, lost]", "[role, sight, lost]"))) == [
+        "unknown-row-field"
+    ]
+    assert codes(made(LINKED.replace("[role, site, lost]", "[copies, site, lost]"))) == [
+        "refines-identity-repeated"
+    ]
+    # A list outside an identity has none to add to.
+    unregistered = PARTS.replace("identity: [parts]\n", "")
+    assert codes(
+        make(
+            tmp_path,
+            {
+                "types/assembly.yaml": unregistered,
+                "types/batch.yaml": batch,
+                "types/linked.yaml": LINKED,
+            },
+        )
+    ) == ["refines-identity-not-identity"]
+    # A cell it narrows is one its parent's rows have, and only narrower.
+    assert codes(made(LINKED.replace("copies: { default: null }", "site: { required: true }"))) == [
+        "refines-unknown-cell"
+    ]
+    assert codes(made(LINKED.replace("copies: { default: null }", "copies: { min: 0 }"))) == [
+        "refines-wider"
+    ]
+    # No default for a cell it requires.
+    required = LINKED.replace(
+        "copies: { default: null }", "copies: { required: true, default: null }"
+    )
+    assert codes(made(required)) == ["refines-default"]
+    # A cell role names a string cell of its rows, an atom loss's with its format.
+    assert codes(made(LINKED.replace("atom_loss: parts.lost", "atom_loss: parts.site"))) == [
+        "role-field"
+    ]
+    assert codes(made(LINKED.replace("atom_loss: parts.lost", "atom_loss: parts.gone"))) == [
+        "unknown-field"
+    ]
+
+
 def test_a_subtype_refines_what_an_inherited_reference_refers_to(tmp_path: Path) -> None:
     """ADR 0235: a subtype narrows an inherited reference to types among its parent's, and
     its rules read what the narrower type has."""
@@ -1110,6 +1280,20 @@ def test_a_quantity_keeps_the_unit_it_was_entered_in(tmp_path: Path) -> None:
 )
 def test_units_a_quantity_can_be_entered_in(tmp_path: Path, spec: str, message: str) -> None:
     assert message in only(make(tmp_path, fields(f"x: {spec}\n")), "quantity-units")
+
+
+def test_a_row_is_told_apart_by_its_values_not_the_units_they_were_entered_in() -> None:
+    """ADR 0316: 1 mL and 1000 uL are the same row, so a row's identity, unless it names its
+    cells, reads every cell but the ones keeping an entered unit."""
+    cells = model.with_entered_units(
+        {
+            "part": Field(name="part", type="string"),
+            "volume": Field(name="volume", type="quantity", unit="mL", units=("uL", "mL")),
+        }
+    )
+    row = Field(name="parts", type="row", fields=cells)
+    assert list(cells) == ["part", "volume", "volume_unit"]
+    assert model.row_identity(row) == ("part", "volume")
 
 
 def test_the_entered_unit_field_is_iki_s(tmp_path: Path) -> None:

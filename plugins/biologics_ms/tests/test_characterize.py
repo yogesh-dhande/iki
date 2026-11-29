@@ -65,7 +65,16 @@ def test_header_without_observations_is_refused(tmp_path, analysis, blank_lines)
 
 def test_an_adc_lot_must_belong_to_the_selected_conjugate():
     antibody = {"id": "antibody"}
-    adc = {"id": "adc", "values": {"carrier": [{"kind": "antibody_drug", "molecule": "antibody"}]}}
+    adc = {
+        "id": "adc",
+        "values": {
+            "conjugate_class": "antibody_drug",
+            "components": [
+                {"role": "carrier", "part": "antibody", "copies": 1},
+                {"role": "attachment", "part": "payload", "site": "interchain cysteines"},
+            ],
+        },
+    }
     lot = {
         "id": "lot",
         "type": "iki/lots.ConjugateLot",
@@ -102,7 +111,16 @@ def test_a_labs_own_kind_of_lot_is_a_lot_of_its_antibody_or_conjugate():
     them, are checked by what they are of, through the material role their type inherits,
     not by their type's name."""
     antibody = {"id": "antibody"}
-    adc = {"id": "adc", "values": {"carrier": [{"kind": "antibody_drug", "molecule": "antibody"}]}}
+    adc = {
+        "id": "adc",
+        "values": {
+            "conjugate_class": "antibody_drug",
+            "components": [
+                {"role": "carrier", "part": "antibody", "copies": 1},
+                {"role": "attachment", "part": "payload", "site": "interchain cysteines"},
+            ],
+        },
+    }
     gmp = lot_of("acme/gmp.DrugSubstanceLot", "iki/lots.ProteinLot", protein="antibody")
     SCRIPT["check_material"](antibody, None, gmp)
     conjugated = lot_of("acme/gmp.ADCLot", "iki/lots.ConjugateLot", conjugate="adc")

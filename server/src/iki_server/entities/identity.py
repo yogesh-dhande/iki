@@ -56,7 +56,10 @@ def _hash(entity_type: EntityType, value: Callable[[str, Field], Any]) -> str | 
     owner = registry.identity_owner(entity_type)
     if owner is None:
         return None
-    fields = _fields(owner)
+    # Named for the type declaring the identity, so its subtypes share one namespace; read
+    # by the record's own type's fields, whose rows may have cells of their identity that
+    # its parent's haven't (ADR 0325).
+    fields = _fields(entity_type)
     given = {name: value(name, fields[name]) for name in owner.identity}
     # A sequence is read by its topology and strands (ADR 0138), themselves identity fields.
     return identity_hash(
@@ -85,7 +88,7 @@ def spelled(
     owner = registry.identity_owner(entity_type)
     if owner is None:
         return {}
-    fields = _fields(owner)
+    fields = _fields(entity_type)
     out: dict[str, Any] = {}
     for name in owner.identity:
         value, current = given.get(name), stored.get(name)
@@ -111,7 +114,7 @@ def placed(
     owner = registry.identity_owner(entity_type)
     if owner is None or not spelled:
         return dict(given)
-    fields = _fields(owner)
+    fields = _fields(entity_type)
     out = dict(given)
     for viewer in _viewers(entity_type):
         name = viewer.sequence

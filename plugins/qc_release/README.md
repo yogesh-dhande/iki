@@ -8,18 +8,26 @@ Lot QA records a decision and keeps its supporting documents, including supplier
 
 ## Set up a project
 
-Install `iki/qc_release` and its dependencies. A project's Admin chooses the review flow
-in **Project settings → Starters → Lot release testing** and assigns its lab roles there.
-Release Testing QA approves specifications in either flow. Research investigations and
-certificates need one QC reviewer's sign-off. Regulated QC needs a QC analyst, an
-independent QC reviewer and a separate Release Testing QA signer.
-A project that hasn't chosen uses the deployment's `review_flow` setting (`research` by
-default), so a regulated certificate is only ever issued under an explicit choice. Each
-release case keeps the flow it was opened with, and its investigations and certificate
-follow it when the project's choice changes
-([ADR 0240](../../docs/adr/0240-a-project-chooses-its-release-stability-and-verification-review.md)).
-Release Testing QA is its own grant: it doesn't give the Lot QA authority to release or
-reject the lot itself.
+Install `iki/qc_release` and its dependencies. A release case's investigations and
+certificate are reviewed under core's result review (`iki/core.result_review@1`). A
+project's Admin applies the **Lot release testing** starter
+(`iki/qc_release.lot_release_testing`) in **Project settings → Starters** to choose
+Research (suggested) or Regulated QC, and grants the shared lab roles (Analyst, Reviewer,
+Sample and result QA) to its members. Analysts need Editor access; reviewers and QA need at
+least Viewer access. QA approves the specifications in either flow.
+
+| Flow         | Who signs an investigation or certificate                                                                                                                                               |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Research     | A reviewer who didn't create or edit it, test the lot, or investigate the result signs it off.                                                                                          |
+| Regulated QC | The analyst who made it signs its submission, an independent reviewer signs its review, and someone in QA who did neither releases it. Neither may have tested the lot or investigated. |
+
+An Org Admin can instead set the deployment's default in Admin → Review procedures, with
+a reason, for every project that hasn't chosen. Until one of them chooses, a case can't be
+opened: the run is refused with 409 `procedure_not_chosen`. Each release case is pinned to
+the choice as it's opened, and its investigations, certificate record and certificate of
+analysis follow the case when the project's choice changes
+([ADR 0305](../../docs/adr/0305-a-type-is-a-kind-of-work-not-a-review-procedure.md)).
+The QA role doesn't give Lot QA's authority to release or reject the lot itself.
 
 Set `certificate_issuer` to the manufacturer's name, address and telephone, as each
 certificate states them (ICH Q7 §11.43). A regulated certificate can't be prepared without
@@ -50,7 +58,7 @@ criterion names its test, its method and its kind of result (ADR 0244), the fiel
 List two identification tests as two tests, as monographs do (`Identification A`,
 `Identification B`).
 
-Release Testing QA signs **Approved for publication** on the version. Run **Publish an
+QA signs **Approved for publication** on the version. Run **Publish an
 approved specification version** on the schedule and that signed version. The first version
 can establish a historical baseline. Publication appends versions and retains all earlier
 ones. A successor starts after its predecessor and after the latest testing date any release
@@ -90,9 +98,9 @@ tested under. The deployment's `successor_effective_dates` setting says how soon
    the fit method all agree.
    Regulated release requires a QA-released plate-assay result.
 3. Open the investigation created with an out-of-specification observation. Set its
-   **Investigator**, which assigns it to that person. In Regulated QC the investigator must
-   hold the analyst role, and neither the investigator nor the submitter can review or
-   release it.
+   **Investigator**, which assigns it to that person. The investigator must hold the
+   Analyst role. Neither the investigator nor whoever observed the result can sign it off,
+   review or release it, nor can its submitter.
    - **Testing during the investigation.** Write the investigation's **Testing plan** under
      the lab's approved procedure, for example a retest of the same preparation. Then record
      each test it plans with **Investigational** as the purpose and the open investigation
@@ -124,12 +132,12 @@ tested under. The deployment's `successor_effective_dates` setting says how soon
      analyst, its value as measured and its evidence, the full pinned criteria and each
      signed investigation.
      It stays internal to the lab.
-5. Sign the certificate record through the selected flow. It's internal: it keeps the
+5. Sign the certificate record through its case's flow. It's internal: it keeps the
    evidence for audit and has no export.
 6. Run **Issue the certificate of analysis** on the signed record. The certificate of
    analysis holds only what the certificate states. It doesn't name the tests,
    investigations or people behind it. A research certificate's reviewer issues it, and
-   Release Testing QA issues a regulated one. That signature is its own.
+   QA issues a regulated one. That signature is its own.
    Use **Export** on the issued certificate to download it as signed HTML or
    machine-readable JSON, which is what the lab sends. A recipient can check the
    signature against the file they hold, and any edit fails that check. The HTML can be
@@ -170,6 +178,5 @@ assignable cause, then records a 99.9% repeat and a 0.2% loss-on-drying result. 
 keeps both assay attempts and references the investigation.
 [FDA guidance on investigating OOS results, sections IV–V](https://www.fda.gov/media/158416/download)
 
-A versioned starter would be useful for a lab's approved specification and review-role
-setup. A lab administrator should establish the actual controlled methods, limits and
+A lab administrator should establish the actual controlled methods, limits and
 authorized signers before using this procedure for commercial disposition.

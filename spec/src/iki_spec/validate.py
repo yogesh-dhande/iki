@@ -109,6 +109,7 @@ from iki_spec.model import (
     matches_format,
     names_people,
     qualify,
+    row_identity,
     split_entry,
     unique_rules,
     with_entered_units,
@@ -170,6 +171,8 @@ MAX_FILE_SIZE = 5 * 1024**4
 # Columns and attributes every entity table or model already has.
 #: A row's table's own columns (ADR 0137), which its fields can't be named.
 ROW_COLUMNS = frozenset({"entity", "entity_id", "position", "pk", "id"})
+#: Cells kept as a foreign key: none a subtype adds to its rows is one (ADR 0325).
+FOREIGN_KEY_TYPES = frozenset({"ref", "file", "person"})
 
 RESERVED_FIELD_NAMES = frozenset(
     {
@@ -2309,25 +2312,41 @@ class _Semantics:
                     self.lab_role(given.role, source, ("slots", slot, "role"))
 
     def followers(self, entity_type: EntityType) -> list[EntityType]:
-        """The reviewed types whose records follow ``entity_type``'s procedure: those
-        ``pinned: {by: field}`` by a reference to it or a subtype."""
-        lineage = {entity_type.qualified_name}
-        out = []
-        for t in self.types.values():
-            review = t.review
-            if review is None or review.by is None:
-                continue
-            ref = self.all_fields(t).get(review.by)
-            if ref is None:
-                continue
-            targets = ref[0].to
-            if any(
-                target in lineage
-                or (target in self.types and entity_type in self.ancestors(self.types[target]))
-                for target in targets
-            ):
-                out.append(t)
+        """The reviewed types whose records follow ``entity_type``'s procedure, however far,
+        nearest first: those ``pinned: {by: field}`` by a reference that may name one of its
+        records, then those pinned by a reference to one of theirs."""
+        out: list[EntityType] = []
+        seen = {entity_type.qualified_name}
+        queue = [entity_type]
+        while queue:
+            current = queue.pop(0)
+            for t in self.types.values():
+                if t.qualified_name not in seen and self.follows(t, current):
+                    seen.add(t.qualified_name)
+                    out.append(t)
+                    queue.append(t)
         return out
+
+    def followed(self, entity_type: EntityType) -> list[EntityType]:
+        """The types the record ``entity_type``'s ``pinned: {by: field}`` names may be."""
+        review = entity_type.review
+        if review is None or review.by is None:
+            return []
+        ref = self.all_fields(entity_type).get(review.by)
+        if ref is None:
+            return []
+        return [self.types[t] for t in ref[0].to if t in self.types]
+
+    def follows(self, follower: EntityType, entity_type: EntityType) -> bool:
+        """Whether ``follower``'s ``by`` may name a record of ``entity_type``: it refers to
+        that type, an ancestor of it or a subtype."""
+        lineage = {t.qualified_name for t in [entity_type, *self.ancestors(entity_type)]}
+        name = entity_type.qualified_name
+        return any(
+            target.qualified_name in lineage
+            or name in {a.qualified_name for a in self.ancestors(target)}
+            for target in self.followed(follower)
+        )
 
     def people_kind(self, entity_type: EntityType) -> Callable[[str], bool | None]:
         """For a person path of its records (``investigator``, ``test.observed_by``):
@@ -2502,6 +2521,28 @@ class _Semantics:
                     hint=f"Give `{t.name}` `review: {{opens: true}}`, so a procedure is "
                     "pinned on it when it's created.",
                 )
+        # However far it follows, a record reaches one whose procedure was chosen.
+        seen = {entity_type.qualified_name}
+        queue = [entity_type]
+        while queue:
+            for followed in self.followed(queue.pop(0)):
+                owner = self.review_owner(followed)
+                if owner is None:
+                    continue
+                if owner.qualified_name == entity_type.qualified_name:
+                    self.add(
+                        "review-pinned-by",
+                        f"Following `{review.by}` comes back to `{entity_type.name}`, so no "
+                        "record along the way has a procedure chosen for it.",
+                        source,
+                        at,
+                        hint="End the chain at a type whose procedure a project chooses: one "
+                        "with `review: {opens: true}`, or a review that isn't `pinned`.",
+                    )
+                    return
+                if owner.qualified_name not in seen:
+                    seen.add(owner.qualified_name)
+                    queue.append(owner)
 
     def person_paths(
         self,
@@ -3844,6 +3885,9 @@ class _Semantics:
                     hint=f"Take `{role}` out of `roles`.",
                 )
                 continue
+            if role in effective.CELL_ROLES:
+                self.cell_role(entity_type, role, name, source, at)
+                continue
             found = every.get(name)
             if found is None or found[0].removed:
                 self.add(
@@ -3890,6 +3934,51 @@ class _Semantics:
                 source,
                 ("roles",) if isinstance(source.data, dict) and "roles" in source.data else (),
                 hint="Add `roles: { residues: <field> }`.",
+            )
+
+    def cell_role(
+        self, entity_type: EntityType, role: str, name: str, source: Document, at: Path
+    ) -> None:
+        """A role a cell of its rows plays (ADR 0325): ``<list>.<cell>``, a string cell of a
+        list of rows its records have, as its effective declaration has them, so a cell its
+        own refinement adds."""
+        rows, _, cell = name.partition(".")
+        fields = self.effective_of(entity_type).fields
+        f = fields.get(rows)
+        if f is None or f.removed or not f.is_rows:
+            self.add(
+                "role-field",
+                f"The {role} role is a cell of a list of rows, as `<list>.<cell>`, and `{rows}` "
+                + ("isn't one of its fields." if f is None or f.removed else "isn't one of them."),
+                source,
+                at,
+                hint=schemas._did_you_mean(rows, [n for n, x in fields.items() if x.is_rows]),
+            )
+            return
+        assert f.items is not None  # noqa: S101 - rows have items
+        found = f.items.fields.get(cell)
+        if found is None or found.removed:
+            self.add(
+                "unknown-field",
+                f"`{cell}` isn't a cell of `{rows}`'s rows.",
+                source,
+                at,
+                hint=schemas._did_you_mean(cell, list(f.items.fields)),
+            )
+        elif found.type != "string" or (
+            role == "atom_loss" and found.format != "atom_loss_formula"
+        ):
+            self.add(
+                "role-field",
+                f"`{name}` is {_a(found.type)} cell"
+                + (
+                    ": the atoms a part loses are a string with `format: atom_loss_formula`, "
+                    "such as H2O."
+                    if role == "atom_loss"
+                    else ": a polydisperse part's grade is a string, such as mPEG-NHS 40 kDa."
+                ),
+                source,
+                at,
             )
 
     def amount(
@@ -4644,7 +4733,7 @@ class _Semantics:
                 )
             seen.add(export.export)
             if isinstance(export, ReportExport):
-                self.report_export(export, source, path, fields)
+                self.report_export(entity_type, export, source, path, fields)
                 continue
             if isinstance(export, PluginExport):
                 writer_manifest.check_export(self, entity_type, export, source, path, fields)
@@ -4668,7 +4757,12 @@ class _Semantics:
                     )
 
     def report_export(
-        self, export: ReportExport, source: Document, path: Path, fields: dict[str, Field]
+        self,
+        entity_type: EntityType,
+        export: ReportExport,
+        source: Document,
+        path: Path,
+        fields: dict[str, Field],
     ) -> None:
         report, review = fields.get(export.report), fields.get(export.review)
         if report is None or report.type != "json":
@@ -4685,6 +4779,22 @@ class _Semantics:
                 source,
                 (*path, "review"),
             )
+            return
+        spec = self.review_spec(entity_type) if review.procedure else None
+        if spec is not None:
+            # A pinned procedure's states are signed as it says. A derived review's flows
+            # each end in a signed state that locks (ADR 0301), so it issues there.
+            for index, name in enumerate(export.issued):
+                if not spec.derived or not spec.needs.locks or name not in spec.needs.final:
+                    self.add(
+                        "export-state",
+                        f"`{name}` must be a final state of a derived `{export.review}`, "
+                        "which every flow it can be reviewed under signs and locks.",
+                        source,
+                        (*path, "issued", index),
+                        hint="Declare `review: {derived: true}`, `needs: locks`, and the "
+                        "state in `needs: final`.",
+                    )
             return
         for index, name in enumerate(export.issued):
             state = review.states.get(name)
@@ -5293,6 +5403,15 @@ class _Semantics:
                     (*path, "identity", row.identity.index(name)),
                     hint=f"Its fields are: {', '.join(row.fields)}.",
                 )
+            elif row.fields[name].made_by == ENTERED_UNIT:
+                self.add(
+                    "identity-entered-unit",
+                    f"`{name}` says the unit a value was entered in, which doesn't change what "
+                    "the row is: its quantity is compared in its own unit.",
+                    source,
+                    (*path, "identity", row.identity.index(name)),
+                    hint=f"Leave `{name}` out of the identity.",
+                )
         if row.row_id is not None:
             self.row_id(row, source, path)
         if row.by is None:
@@ -5511,6 +5630,157 @@ class _Semantics:
                 self.refines_to(name, above, r.to, source, at)
             if r.roles:
                 self.refines_roles(name, above, r.roles, lineage, source, at)
+            if r.fields or r.identity or r.cells:
+                self.refines_rows(name, above, r, lineage, source, at)
+
+    def refines_rows(
+        self,
+        name: str,
+        above: Field,
+        r: Refinement,
+        lineage: list[EntityType],
+        source: Document,
+        at: Path,
+    ) -> None:
+        """A refinement's ``fields``, ``identity`` and ``cells`` (ADR 0325): of an inherited
+        list of rows, cells its rows add, each a value its own table keeps; cells added to
+        their identity, of a list in the type's identity; and inherited cells, narrowed."""
+        row = above.items if above.is_rows else None
+        if row is None:
+            for part in ("fields", "identity", "cells"):
+                if getattr(r, part):
+                    self.add(
+                        "refines-not-rows",
+                        f"`{part}` refines the cells of a list of rows, and `{name}` isn't one.",
+                        source,
+                        (*at, part),
+                        key=True,
+                    )
+            return
+        made = with_entered_units(r.fields)
+        cells = {**row.fields, **{n: c for n, c in made.items() if n not in row.fields}}
+        # A cell it adds with `units` gets the cell beside it that keeps the entered unit,
+        # whose name no cell of its rows may have (ADR 0316).
+        for cell_name, cell in r.fields.items():
+            taken = entered_unit_field(cell)
+            if taken is not None and (taken in r.fields or taken in row.fields):
+                self.add(
+                    "made-field-declared",
+                    f"`{taken}` is the cell Iki adds to keep the unit `{cell_name}` was entered "
+                    "in, and its rows have a cell of that name.",
+                    source,
+                    (*at, "fields", cell_name),
+                    key=True,
+                    hint=f"Name `{cell_name}` otherwise, or the cell `{taken}`.",
+                )
+        for cell_name, cell in r.fields.items():
+            where: Path = (*at, "fields", cell_name)
+            if cell_name in row.fields:
+                self.add(
+                    "refines-cell-redeclared",
+                    f"`{name}`'s rows have `{cell_name}` already: a subtype adds cells its "
+                    "parent's rows don't have, and narrows those they do in `cells`.",
+                    source,
+                    where,
+                    key=True,
+                    hint=f"Move it to `cells: {{ {cell_name}: ... }}`, or choose another name.",
+                )
+                continue
+            if cell_name in ROW_COLUMNS:
+                self.add(
+                    "reserved-name",
+                    f"`{cell_name}` is reserved in a row: each row's table has it already.",
+                    source,
+                    where,
+                    key=True,
+                    hint="Choose a more specific name.",
+                )
+                continue
+            if cell.type in FOREIGN_KEY_TYPES:
+                self.add(
+                    "refines-cell-reference",
+                    f"`{cell_name}` is {_a(cell.type)} cell. A cell a subtype adds holds a "
+                    "value: what a row refers to is its parent's cells, which Iki's graph, "
+                    "searches and access read from one table for every subtype.",
+                    source,
+                    (*where, "type"),
+                    hint="Refer to it from a cell the declaring type gives its rows, narrowed "
+                    "with `cells` or a role's `to`.",
+                )
+                continue
+            self.field(cell, source, where, siblings=cells)
+        if r.identity:
+            owner = next((t for t in lineage if t.identity), None)
+            if owner is None or name not in owner.identity:
+                self.add(
+                    "refines-identity-not-identity",
+                    f"`{name}` isn't part of "
+                    + (
+                        "an identity: this type has none."
+                        if owner is None
+                        else f"`{owner.name}`'s identity, so its rows' identity has no cells."
+                    ),
+                    source,
+                    (*at, "identity"),
+                    key=True,
+                )
+            else:
+                base = row_identity(row)
+                for index, cell_name in enumerate(r.identity):
+                    where = (*at, "identity", index)
+                    if cell_name not in cells:
+                        self.add(
+                            "unknown-row-field",
+                            f"The row has no field `{cell_name}`.",
+                            source,
+                            where,
+                            hint=f"Its fields are: {', '.join(cells)}.",
+                        )
+                    elif cells[cell_name].made_by == ENTERED_UNIT:
+                        self.add(
+                            "identity-entered-unit",
+                            f"`{cell_name}` says the unit a value was entered in, which doesn't "
+                            "change what the row is: its quantity is compared in its own unit.",
+                            source,
+                            where,
+                            hint=f"Leave `{cell_name}` out of the identity.",
+                        )
+                    elif cell_name in base:
+                        self.add(
+                            "refines-identity-repeated",
+                            f"`{cell_name}` is in its parent's rows' identity already.",
+                            source,
+                            where,
+                            hint=f"Leave it out: they're told apart by {', '.join(base)} already.",
+                        )
+        for cell_name, narrowing in r.cells.items():
+            where = (*at, "cells", cell_name)
+            inherited = row.fields.get(cell_name)
+            if inherited is not None and inherited.made_by == ENTERED_UNIT:
+                self.add(
+                    "refines-made-cell",
+                    f"`{cell_name}` is the cell Iki adds to keep the unit a quantity was entered "
+                    "in (ADR 0316): it takes that quantity's `units`, and isn't narrowed.",
+                    source,
+                    where,
+                    key=True,
+                )
+                continue
+            if inherited is None or inherited.removed:
+                self.add(
+                    "refines-unknown-cell",
+                    f"`cells` narrows a cell its parent's rows have, and `{cell_name}` isn't "
+                    f"one of `{name}`'s"
+                    + (": declare it in `fields`." if cell_name in r.fields else "."),
+                    source,
+                    where,
+                    key=True,
+                    hint=schemas._did_you_mean(cell_name, list(row.fields)),
+                )
+                continue
+            self.narrowing(inherited, narrowing, source, where)
+            if narrowing.to:
+                self.refines_to(cell_name, inherited, narrowing.to, source, where)
 
     def narrowing(self, above: Field, r: Refinement, source: Document, at: Path) -> None:
         """A refinement's ``required``, ``values``, ``min``, ``max`` and ``default``: each one
@@ -5608,6 +5878,15 @@ class _Semantics:
                     (*at, "default"),
                     key=True,
                 )
+            elif r.default is None:
+                # `default: null`: its records given no value have none (ADR 0325).
+                if mine_field.required:
+                    self.add(
+                        "refines-default",
+                        f"`{name}` is required, so it can't default to no value.",
+                        source,
+                        (*at, "default"),
+                    )
             else:
                 for message in value_problems(mine_field, r.default):
                     self.add("invalid-default", f"The default {message}", source, (*at, "default"))
@@ -6350,7 +6629,7 @@ def _identifies(f: Field) -> bool:
     if item is None:
         return False
     if item.type == "row":
-        names = item.identity or tuple(item.fields)
+        names = row_identity(item)
         return all(
             n in item.fields and item.fields[n].type in IDENTITY_TYPES - {"file"} for n in names
         )

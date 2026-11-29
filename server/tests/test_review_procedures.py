@@ -1,10 +1,10 @@
-"""Each project chooses its release testing, stability and prep verification (ADR 0240), and
-its omics results' review from their plugins' starters (ADR 0303).
+"""Each project chooses its prep verification (ADR 0240), and its release testing,
+stability and omics results' review from their plugins' starters (ADR 0303).
 
-The recipes are checked against the plugins' own manifests. The installed plugins then
-show that a project's choice reaches its runs, that a Research project needs no QA grant
-to issue its certificate, and that a release case opened under one choice finishes under
-it after the project changes.
+The recipe is checked against its plugin's own manifest. The installed plugins then show
+that a project's choice reaches its runs and records, that a Research project issues its
+certificate on one reviewer's sign-off, and that a release case opened under one choice
+finishes under it after the project changes.
 """
 
 import datetime as dt
@@ -44,7 +44,7 @@ from iki_spec.validate import load_plugin
 
 __all__ = ["database"]
 
-PROCEDURES = (starters.LOT_RELEASE_TESTING, starters.STABILITY_STUDY, starters.PREP_VERIFICATION)
+PROCEDURES = (starters.PREP_VERIFICATION,)
 QC = "iki/qc_release."
 LAB = "iki/lab_roles."
 CORE = "iki/core.result_review@1"
@@ -78,7 +78,7 @@ def test_each_recipe_is_its_plugins_own(recipe: starters.Starter) -> None:
         assert signers <= required, (flow, signers - required)
         assert set(recipe.independent_roles.get(flow, ())) <= required
         # Research is the simpler route: no analyst's submission, nothing to keep
-        # independent. Release testing's QA approves its specifications in either flow.
+        # independent.
         if flow == "research":
             assert flow not in recipe.independent_roles
             assert required < set(recipe.required_roles["regulated_qc"])
@@ -102,10 +102,6 @@ def test_the_installed_procedures_follow_each_projects_choice(
     )
     built = iki("plugin", "build", *plugins, "--output", build, cwd=ROOT)
     assert built.returncode == 0, built.stdout + built.stderr
-    # The deployment's default is the stricter flow. A project chooses Research over it.
-    (build / "iki_plugin_iki__qc_release" / "settings.json").write_text(
-        '{"review_flow":"regulated_qc"}', encoding="utf-8"
-    )
     migrate(build, database)
     sync(build, database)
     checked = django(
@@ -140,43 +136,6 @@ def exercise_procedures() -> None:
         action = next(a for a in catalog.actions().values() if a.plugin == plugin)
         return runs.plugin_settings(action, where)[name]
 
-    # A second project chose nothing: the deployment's defaults apply there.
-    elsewhere = Project.objects.create(team=world.team, name="Stability Lab")
-    ProjectMembership.objects.create(project=elsewhere, user=editor, role=ProjectRole.EDITOR)
-    assert setting("iki/qc_release", "review_flow", elsewhere) == "regulated_qc"
-    assert setting("iki/stability", "review_flow", elsewhere) == "research"
-    assert setting("iki/lots", "verification_flow", elsewhere) == "research"
-
-    # This project's Admin chooses Research for all three. Each asks for its reviewer, and
-    # neither an analyst nor stability or Lot QA. Release Testing QA approves specifications.
-    choose(
-        starters.LOT_RELEASE_TESTING,
-        "research",
-        {QC + "reviewer": ["runner"], QC + "qa": ["admin"]},
-    )
-    choose(
-        starters.STABILITY_STUDY,
-        "research",
-        {"iki/stability.coordinator": ["editor"], "iki/stability.reviewer": ["runner"]},
-    )
-    choose(starters.PREP_VERIFICATION, "research", {"iki/lots.verification_reviewer": ["runner"]})
-    granted = set(
-        LabRoleGrant.objects.filter(membership__project=project).values_list("role", flat=True)
-    )
-    assert granted == {
-        QC + "reviewer",
-        QC + "qa",
-        "iki/stability.coordinator",
-        "iki/stability.reviewer",
-        "iki/lots.verification_reviewer",
-    }
-    assert setting("iki/qc_release", "review_flow") == "research"
-    assert setting("iki/stability", "review_flow") == "research"
-    assert setting("iki/lots", "verification_flow") == "research"
-
-    # Omics results follow their plugin's own starter (ADR 0303): core's result review.
-    # Proteomics records its search results without sign-off: no one is named, nothing
-    # granted. Mass spectrometry chooses Regulated QC, with three different signers.
     def adopt(qualified: str, flow: str, roles: dict[str, list[str]]) -> None:
         assignments = {
             LAB + role: [member[who] for who in people] for role, people in roles.items()
@@ -185,6 +144,43 @@ def exercise_procedures() -> None:
         plan = declared_starters.preview(*args, by=admin)
         assert declared_starters.apply(*args, by=admin, plan=plan["plan"])["changed"]
 
+    def pin(where: Project, kind: str) -> tuple[str, str] | None:
+        chosen = pins.chosen(where, kind)
+        return (chosen.procedure_id, chosen.flow) if chosen is not None else None
+
+    # The deployment's default for release testing is the stricter flow, with its reason.
+    declared_starters.set_default(
+        world.users["org_admin"],
+        QC + "lot_release_testing",
+        "1.0.0",
+        "regulated_qc",
+        slots=None,
+        reason="Release testing is GxP work unless a project says otherwise.",
+    )
+    # A second project chose nothing: the deployment's defaults apply there, and a
+    # stability study there has no review procedure until someone chooses one.
+    elsewhere = Project.objects.create(team=world.team, name="Stability Lab")
+    ProjectMembership.objects.create(project=elsewhere, user=editor, role=ProjectRole.EDITOR)
+    assert pin(elsewhere, QC + "ReleaseCase") == (CORE, "regulated_qc")
+    assert pin(elsewhere, "iki/stability.Study") is None
+    assert setting("iki/lots", "verification_flow", elsewhere) == "research"
+
+    # This project's Admin chooses Research for all three. Each asks for its reviewer and
+    # no analyst. Release testing's QA approves its specifications, in either flow.
+    adopt(QC + "lot_release_testing", "research", {"reviewer": ["runner"], "qa": ["admin"]})
+    adopt("iki/stability.stability_study", "research", {"reviewer": ["runner"]})
+    choose(starters.PREP_VERIFICATION, "research", {"iki/lots.verification_reviewer": ["runner"]})
+    granted = set(
+        LabRoleGrant.objects.filter(membership__project=project).values_list("role", flat=True)
+    )
+    assert granted == {LAB + "reviewer", LAB + "qa", "iki/lots.verification_reviewer"}
+    assert pin(project, QC + "ReleaseCase") == (CORE, "research")
+    assert pin(project, "iki/stability.Study") == (CORE, "research")
+    assert setting("iki/lots", "verification_flow") == "research"
+
+    # Omics results follow their plugin's own starter (ADR 0303): core's result review.
+    # Proteomics records its search results without sign-off: no one is named, nothing
+    # granted. Mass spectrometry chooses Regulated QC, with three different signers.
     adopt("iki/proteomics.search_review", "record_only", {})
     adopt(
         "iki/biologics_ms.ms_review",
@@ -276,7 +272,7 @@ def exercise_procedures() -> None:
         return execute("record_test", {"case": [case.pk], **more}, **params, value=value)
 
     first = observe(assay, 98.7)
-    original, investigation = made(first, "ReleaseTest"), made(first, "ResearchOOSInvestigation")
+    original, investigation = made(first, "ReleaseTest"), made(first, "OOSInvestigation")
     evidence = b"Synthetic evidence: the titrant was standardized against the wrong lot."
     attachment = File.objects.create(
         blob=clean_blob(sha256="d" * 64, size=len(evidence), storage_uri="s3://iki/procedures"),
@@ -306,12 +302,12 @@ def exercise_procedures() -> None:
 
     # The project now chooses Regulated QC, with three different signers. The open case
     # keeps Research: its certificate is a research certificate, not refused for the switch.
-    choose(
-        starters.LOT_RELEASE_TESTING,
+    adopt(
+        QC + "lot_release_testing",
         "regulated_qc",
-        {QC + "analyst": ["editor"], QC + "reviewer": ["runner"], QC + "qa": ["admin"]},
+        {"analyst": ["editor"], "reviewer": ["runner"], "qa": ["admin"]},
     )
-    assert setting("iki/qc_release", "review_flow") == "regulated_qc"
+    assert pin(project, QC + "ReleaseCase") == (CORE, "regulated_qc")
     certificate = made(
         execute(
             "prepare_certificate",
@@ -321,16 +317,17 @@ def exercise_procedures() -> None:
                 "investigations": [investigation.pk],
             },
         ),
-        "ResearchCertificate",
+        "ReleaseCertificate",
     )
     assert flow_of(certificate) == "research"
+    assert certificate.hrid.startswith("QCA-")
     sign("runner", certificate, "signed_off")
     # Its certificate of analysis is issued under the research procedure too.
     coa = made(
         execute("issue_certificate", {"certificate": [certificate.pk]}), "CertificateOfAnalysis"
     )
     assert flow_of(coa) == "research"
-    sign("runner", coa, "issued")
+    sign("runner", coa, "signed_off")
     issued = Api(world.browser("viewer")).get(
         f"/entities/{coa.pk}/export", format="signed-report-json"
     )
@@ -347,5 +344,5 @@ def exercise_procedures() -> None:
     )
     assert flow_of(regulated) == "regulated_qc"
     assert flow_of(case) == "research"
-    # The other project's runs still read the deployment's default.
-    assert setting("iki/qc_release", "review_flow", elsewhere) == "regulated_qc"
+    # The other project still follows the deployment's default.
+    assert pin(elsewhere, QC + "ReleaseCase") == (CORE, "regulated_qc")

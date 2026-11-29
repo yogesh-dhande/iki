@@ -240,6 +240,9 @@ class Field:
     #: The capability that adds it (ADR 0314), such as ``review`` or ``service.result``, for a
     #: field Iki makes for one; None for one the type or a group declares.
     made_by: str | None = None
+    #: A row's cells a subtype adds (ADR 0325): each cell's name → the type adding it, whose
+    #: own table keeps it beside the declaring type's rows. Empty for the declaring type's.
+    added: dict[str, str] = field(default_factory=dict)
 
     @property
     def worked_out(self) -> bool:
@@ -382,6 +385,13 @@ def entered_unit_field(f: Field) -> str | None:
     """The name of the field keeping the unit ``f``'s value was entered in, such as
     ``concentration_unit``; None for a field that keeps only its canonical unit."""
     return f"{f.name}_unit" if f.type == "quantity" and f.units else None
+
+
+def row_identity(row: Field) -> tuple[str, ...]:
+    """The cells a row is told apart by: those it names, or every cell but the ones Iki
+    adds to keep an entered unit, which says how a value was entered, not what it is
+    (ADR 0316)."""
+    return row.identity or tuple(n for n, c in row.fields.items() if c.made_by != ENTERED_UNIT)
 
 
 def with_entered_units(fields: Mapping[str, Field]) -> dict[str, Field]:
@@ -1116,12 +1126,20 @@ class Refinement:
     to: tuple[str, ...] = ()
     #: A list of rows' roles (ADR 0164): every role its rows may have, within its parent's.
     roles: dict[str, RowRole] = field(default_factory=dict)
+    #: A list of rows' (ADR 0325): cells its rows add, the cells its rows' identity reads
+    #: besides its parent's, and each inherited cell, narrowed.
+    fields: dict[str, Field] = field(default_factory=dict)
+    identity: tuple[str, ...] = ()
+    cells: dict[str, Refinement] = field(default_factory=dict)
 
     @classmethod
     def from_manifest(cls, data: dict[str, Any], *, plugin: str) -> Refinement:
         to = data.get("to")
         roles = data.get("roles")
         values = data.get("values")
+        added = data.get("fields")
+        identity = data.get("identity")
+        cells = data.get("cells")
         return cls(
             required=data.get("required") is True,
             values=tuple(str(v) for v in values) if isinstance(values, list) else (),
@@ -1140,6 +1158,23 @@ class Refinement:
                 if isinstance(r, dict)
             }
             if isinstance(roles, dict)
+            else {},
+            fields={
+                n: Field.from_manifest(n, cell, plugin=plugin)
+                for n, cell in added.items()
+                if isinstance(cell, dict) and isinstance(cell.get("type"), str)
+            }
+            if isinstance(added, dict)
+            else {},
+            identity=tuple(n for n in identity if isinstance(n, str))
+            if isinstance(identity, list)
+            else (),
+            cells={
+                n: cls.from_manifest(c, plugin=plugin)
+                for n, c in cells.items()
+                if isinstance(c, dict)
+            }
+            if isinstance(cells, dict)
             else {},
         )
 
@@ -2765,6 +2800,7 @@ def _to_json(value: Any) -> Any:  # noqa: ANN401 - walks dataclasses of JSON-sha
                 and f.name in {"groups", "group_pins"}
                 and not getattr(value, f.name)
             )
+            and not (isinstance(value, Field) and f.name == "added" and not value.added)
             and not (
                 isinstance(value, State)
                 and f.name in {"maker", "independent_of"}
@@ -3294,6 +3330,8 @@ def _field(data: dict[str, Any]) -> Field:
             "row_id": data.get("row_id"),
             "by": data.get("by"),
             "roles": {n: _row_role(r) for n, r in (data.get("roles") or {}).items()},
+            # Only a subtype's rows have cells it adds (ADR 0325).
+            "added": dict(data.get("added") or {}),
         }
     )
 
@@ -3313,6 +3351,9 @@ def _refinement(data: dict[str, Any]) -> Refinement:
             "values": tuple(data.get("values") or ()),
             "to": tuple(data.get("to") or ()),
             "roles": {n: _row_role(r) for n, r in (data.get("roles") or {}).items()},
+            "fields": {n: _field(c) for n, c in (data.get("fields") or {}).items()},
+            "identity": tuple(data.get("identity") or ()),
+            "cells": {n: _refinement(c) for n, c in (data.get("cells") or {}).items()},
         }
     )
 

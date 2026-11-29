@@ -1,13 +1,12 @@
 apiVersion: iki/v1
 kind: Plugin
 name: iki/qc_release
-version: 0.13.3
+version: 0.14.1
 title: QC release testing
 description: Effective-dated lot specifications, out-of-specification investigations and signed certificates of analysis.
 license: Apache-2.0
 iki: ">=0.1"
 homepage: https://ikisci.org/plugins/qc_release
-starters: { lot-release-testing: "1.0.0" }
 dependencies:
   iki/qc:
     groups: { AcceptanceCriterion: 1, TestResult: 1 }
@@ -16,16 +15,8 @@ dependencies:
   iki/plate_assays:
     # An endpoint kept in mol/L, beside the unit it was entered in (ADR 0316).
     types: { AssayResult: ">=5" }
+  iki/lab_roles: {}
 settings:
-  review_flow:
-    type: enum
-    label: Release testing review
-    values: [research, regulated_qc]
-    default: research
-    description: >-
-      The deployment's default for projects that haven't chosen one with the Lot release
-      testing starter. A release case keeps the flow it was opened with for its
-      investigations and certificate.
   successor_effective_dates:
     type: enum
     label: When a successor specification can take effect
@@ -43,13 +34,3 @@ settings:
     description: >-
       The manufacturer's name, address and telephone, as each certificate of analysis
       states them (ICH Q7 §11.43). A regulated certificate needs it.
-roles:
-  analyst:
-    label: QC analyst
-    description: Records tests and signs an investigation or certificate submission.
-  reviewer:
-    label: QC reviewer
-    description: Signs off research work or independently reviews regulated QC work.
-  qa:
-    label: Release testing QA
-    description: Approves specifications and releases independently reviewed regulated work.
