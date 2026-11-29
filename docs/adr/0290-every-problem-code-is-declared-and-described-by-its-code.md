@@ -57,10 +57,20 @@ gives.
 - `Problem` is their union, discriminated by `code`; `Problem409` and its
   siblings are each status's.
 - Each operation declares the errors its shape implies, each with its
-  status's union: 401 and 403 when it's signed in, 404 when its path names
-  something, 409 when it changes something, 422 when it takes input, and 412
-  and 428 when it takes `If-Match` (ADR 0289), with the 412's `ETag`.
-  `default` is any problem.
+  status's union: 401, 403 and 429 when it's signed in, 404 when its path
+  names something, 409 when it changes something, 422 when it takes input,
+  and 412 and 428 when it takes `If-Match` (ADR 0289), with the 412's
+  `ETag`. `default` is any problem.
+- Each response says the headers its problems carry, from shared
+  `components.headers`: every 401 its `WWW-Authenticate` challenge; every
+  429 its `Retry-After`, `RateLimit` and `RateLimit-Policy`. Every counted
+  response has the last two, which the API's description says once, as
+  GitHub's documentation says its own, rather than each response. A code that
+  says to ask again declares `retry_after` in the catalogue, and a test reads
+  the source so that exactly those codes are given `Retry-After`. Where only
+  some of a status's codes carry it (`file_scanning` among the 409s,
+  `storage_unavailable` among the 503s), the header is optional and names
+  them. Reads of a file's bytes declare their 409 and 503.
 
 **The SDKs read problems from the document.** The TypeScript SDK's
 `Problem` is the generated union, with `ClientProblem` for what the client

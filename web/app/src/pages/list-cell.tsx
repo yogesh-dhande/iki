@@ -11,7 +11,9 @@
  * A list of options' cell (`multiple`) takes several, apart by semicolons: choosing one
  * replaces what's typed after the last. A list longer than its first answer
  * (SHOWN_MATCHES) is searched by the API as people type: it shows the first matches, and
- * the cell's own option, and says when there are more.
+ * says when there are more. Opened on its own option, it shows that one first, however far
+ * down the list it is: looked up by the ID the record holds, or else by its label or code,
+ * exactly, never by a search that may give others first.
  */
 
 import { useQuery } from "@tanstack/react-query";
@@ -20,7 +22,10 @@ import { createPortal } from "react-dom";
 
 import type { EntityType } from "../entities";
 import {
+  exactOptionQuery,
+  isActive,
   matching,
+  namedOptionsQuery,
   narrowText,
   optionMatchesQuery,
   SHOWN_MATCHES,
@@ -45,6 +50,7 @@ function withLast(text: string, label: string): string {
 }
 
 const NONE: ListOption[] = [];
+const NO_IDS: string[] = [];
 
 /** The option a cell's text names, by its label or code, in any case. */
 function namedBy(options: readonly ListOption[], text: string): ListOption | undefined {
@@ -61,6 +67,7 @@ export function ListCell({
   projectId,
   multiple,
   text,
+  saved = NO_IDS,
   typedFirst,
   onText,
   onCommit,
@@ -72,6 +79,8 @@ export function ListCell({
   projectId: string;
   multiple: boolean;
   text: string;
+  /** The options the record holds in the cell, by ID, while its text is theirs: unchanged. */
+  saved?: readonly string[] | undefined;
   /** Editing began with a key typed: it narrows the options from the start. */
   typedFirst: boolean;
   onText: (text: string) => void;
@@ -92,18 +101,25 @@ export function ListCell({
   // The first answer had them all: they're narrowed here, as people type.
   const whole = first.data !== undefined && !first.data.more;
   const typed = lastPart(text);
-  // A longer list is searched by the API for what's typed, or for the cell's own option
-  // where the first answer hasn't it.
-  const asking =
-    first.data !== undefined &&
-    !whole &&
-    typed.trim() !== "" &&
-    (narrowing || !namedBy(firstOptions, typed));
+  // A longer list is searched by the API for what's typed.
+  const searched = first.data !== undefined && !whole && narrowing && typed.trim() !== "";
   const byText = useQuery({
     ...optionMatchesQuery(list.name, scope, typed, false),
-    enabled: asking,
+    enabled: searched,
   });
-  const searched = !whole && narrowing && typed.trim() !== "";
+  // Opened on its own option, which the first answer hasn't: looked up exactly, by the ID
+  // the record holds, or by what the cell says where that's all there is.
+  const seeking =
+    first.data !== undefined &&
+    !whole &&
+    !narrowing &&
+    typed.trim() !== "" &&
+    !namedBy(firstOptions, typed);
+  const byId = useQuery(namedOptionsQuery(list.name, scope, "id", seeking ? saved : NO_IDS));
+  const exactly = useQuery({
+    ...exactOptionQuery(list.name, scope, typed),
+    enabled: seeking && saved.length === 0,
+  });
   const found = useMemo(
     () =>
       searched
@@ -114,13 +130,12 @@ export function ListCell({
     [searched, byText.data, narrowing, firstOptions, typed],
   );
   // The cell's own option, which it opened on: shown, though it's past the first matches.
-  const own = useMemo(
-    () =>
-      narrowing
-        ? undefined
-        : (namedBy(firstOptions, typed) ?? namedBy(byText.data?.items ?? NONE, typed)),
-    [narrowing, firstOptions, byText.data, typed],
-  );
+  // An option no dropdown offers any more isn't, as the list doesn't offer it.
+  const own = useMemo(() => {
+    if (narrowing) return undefined;
+    const held = (byId.data ?? NONE).filter(isActive);
+    return namedBy(firstOptions, typed) ?? namedBy(held, typed) ?? exactly.data ?? undefined;
+  }, [narrowing, firstOptions, byId.data, exactly.data, typed]);
   const shown = useMemo(() => {
     const top = found.slice(0, SHOWN_MATCHES);
     return own && !top.some((o) => o.id === own.id)

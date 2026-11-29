@@ -20,7 +20,7 @@ from iki_server.accounts.models import User
 from iki_server.api.common import caller, project, require
 from iki_server.api.entities import FieldOut, RunRefOut, field_out
 from iki_server.api.pagination import PageParams, cursor_after, page, page_by, page_sorted
-from iki_server.api.problems import Problem
+from iki_server.api.problems import Problem, downloads
 from iki_server.api.schemas import AgentOut, FileScanOut, Page, PersonRef, agent_out
 from iki_server.audit.models import Via
 from iki_server.entities import access, registry, schema
@@ -2409,6 +2409,7 @@ def list_artifacts(request: HttpRequest, ref: str, params: Query[PageParams]) ->
     "/runs/{ref}/artifacts/{artifact_id}/content",
     response={302: None},
     summary="Download an artifact",
+    openapi_extra=downloads(),
 )
 def download_artifact(request: HttpRequest, ref: str, artifact_id: UUID) -> HttpResponse:
     """Redirects to a signed URL that works for five minutes, which downloads it under its

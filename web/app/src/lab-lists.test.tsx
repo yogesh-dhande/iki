@@ -168,9 +168,11 @@ function registry(over: Partial<Schemas["RegistryOut"]> = {}): Schemas["Registry
   };
 }
 
-/** The list's options, as the API pages, searches and names them. */
+/** The list's options, as the API pages, searches and names them, and reads one by its
+ * code. */
 function onOptions(every: Schemas["OptionOut"][] = EVERY): void {
   answer(`GET ${OPTIONS}`, ({ query }: Sent) => optionPage(every, query));
+  for (const o of every) answer(`GET ${OPTIONS}/${o.code}`, o);
   answer(`GET /api/v1/lists/${CATEGORY}/options`, ({ query }: Sent) =>
     optionPage([CHROMATOGRAPHY], query),
   );
@@ -900,8 +902,8 @@ describe("a list's page", () => {
     ).toBeVisible();
   });
 
-  it("shows a long list a page at a time, finds an option, and opens at a record's", async () => {
-    onList();
+  it("shows a long list a page at a time, as the API pages it, and finds an option with it", async () => {
+    onList({ options: 250, retired: 0 });
     const many = Array.from({ length: 250 }, (_, i) =>
       option(i + 1, `resin_${String(i + 1)}`, `Resin ${String(i + 1)}`),
     );
@@ -910,47 +912,109 @@ describe("a list's page", () => {
     const table = await screen.findByRole("table", { name: /Purification methods, in the order/ });
     const rows = () => within(table).getAllByRole("rowheader");
     expect(rows()).toHaveLength(100);
+    // Its first page alone: no page reads the list whole.
+    const asked = () =>
+      calls("GET", OPTIONS)
+        .map((c) => c.query)
+        .filter((q) => q.get("registry") === MAIN_REGISTRY.id && !q.has("id"));
+    expect(asked().map((q) => [q.get("limit"), q.get("cursor")])).toEqual([["100", null]]);
     const pages = screen.getByRole("navigation", { name: "Pages of options" });
     expect(within(pages).getByRole("status")).toHaveTextContent("1–100 of 250");
     await user.click(within(pages).getByRole("button", { name: "Next 100" }));
-    expect(within(pages).getByRole("status")).toHaveTextContent("101–200 of 250");
+    await waitFor(() => {
+      expect(within(pages).getByRole("status")).toHaveTextContent("101–200 of 250");
+    });
     expect(rows()[0]).toHaveTextContent("Resin 101");
     await user.click(within(pages).getByRole("button", { name: "Next 50" }));
-    expect(rows()).toHaveLength(50);
-    expect(within(pages).getByRole("button", { name: "Next 0" })).toHaveAttribute(
+    await waitFor(() => {
+      expect(rows()).toHaveLength(50);
+    });
+    expect(within(pages).getByRole("button", { name: "Next" })).toHaveAttribute(
       "aria-disabled",
       "true",
     );
-    // Found by its label or code, from the first page of what matches.
+    // Back a page, from the cursor it came by.
+    await user.click(within(pages).getByRole("button", { name: "Previous 100" }));
+    await waitFor(() => {
+      expect(rows()[0]).toHaveTextContent("Resin 101");
+    });
+    expect(asked().map((q) => q.get("cursor"))).toEqual([null, "100", "200"]);
+    // Found by its label or code, by the API, from the first page of what matches.
     await user.type(
       screen.getByRole("searchbox", { name: "Find an option, by its label or code" }),
       "resin_24",
     );
-    expect(rows().map((r) => r.textContent)).toEqual([
-      "Resin 24",
-      ...Array.from({ length: 10 }, (_, i) => `Resin ${String(240 + i)}`),
-    ]);
+    await waitFor(() => {
+      expect(rows().map((r) => r.textContent)).toEqual([
+        "Resin 24",
+        ...Array.from({ length: 10 }, (_, i) => `Resin ${String(240 + i)}`),
+      ]);
+    });
+    expect(asked().at(-1)?.get("q")).toBe("resin_24");
+    expect(asked().at(-1)?.get("cursor")).toBeNull();
+    expect(screen.getByText("11 options match.")).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Pages of options" })).toBeNull();
     await user.type(screen.getByRole("searchbox"), "x");
-    expect(screen.getByText("No option’s label or code has “resin_24x” in it.")).toBeVisible();
+    expect(
+      await screen.findByText("No option’s label or code has “resin_24x” in it."),
+    ).toBeVisible();
   });
 
-  it("opens a long list at the page of the option a record's link names", async () => {
+  it("pages a search that finds more than a page, not knowing how many until its last", async () => {
+    onList({ options: 250, retired: 0 });
+    onOptions(
+      Array.from({ length: 250 }, (_, i) =>
+        option(i + 1, `resin_${String(i + 1)}`, `Resin ${String(i + 1)}`),
+      ),
+    );
+    const { user } = await renderApp(PAGE);
+    await user.type(
+      await screen.findByRole("searchbox", { name: "Find an option, by its label or code" }),
+      "resin_1",
+    );
+    const pages = await screen.findByRole("navigation", { name: "Pages of options" });
+    // resin_1, resin_10 to 19, and 100 to 199: 111.
+    await waitFor(() => {
+      expect(within(pages).getByRole("status")).toHaveTextContent(/^1–100$/);
+    });
+    expect(screen.getByText("More than 100 options match.")).toBeInTheDocument();
+    await user.click(within(pages).getByRole("button", { name: "Next" }));
+    await waitFor(() => {
+      expect(within(pages).getByRole("status")).toHaveTextContent("101–111 of 111");
+    });
+  });
+
+  it("shows the option a record's link names above a long list's first page", async () => {
     const scrolled = vi.fn();
     Element.prototype.scrollIntoView = scrolled;
-    onList();
+    onList({ options: 250, retired: 0 });
     onOptions(
       Array.from({ length: 250 }, (_, i) =>
         option(i + 1, `resin_${String(i + 1)}`, `Resin ${String(i + 1)}`),
       ),
     );
     await renderApp(`${PAGE}#option-resin_230`);
-    const target = await screen.findByRole("row", { current: true });
+    const linked = await screen.findByRole("table", { name: "The option a record’s link names" });
+    const target = within(linked).getByRole("row", { current: true });
     expect(target).toHaveTextContent("Resin 230");
-    expect(scrolled.mock.contexts).toContain(target);
+    await waitFor(() => {
+      expect(scrolled.mock.contexts).toContain(target);
+    });
+    // Read by its code: the list, a page at a time, from its first.
+    expect(calls("GET", `${OPTIONS}/resin_230`)).toHaveLength(1);
     expect(
       within(screen.getByRole("navigation", { name: "Pages of options" })).getByRole("status"),
-    ).toHaveTextContent("201–250 of 250");
+    ).toHaveTextContent("1–100 of 250");
+  });
+
+  it("shows the option a record's link names in its place, where it's on the page", async () => {
+    onList();
+    await renderApp(`${PAGE}#option-sec`);
+    const table = await screen.findByRole("table", { name: /Purification methods, in the order/ });
+    await waitFor(() => {
+      expect(within(table).getByRole("row", { current: true })).toHaveTextContent("Size exclusion");
+    });
+    expect(screen.queryByRole("table", { name: "The option a record’s link names" })).toBeNull();
   });
 
   it("moves an option to a position in a long list's order, by keyboard", async () => {
@@ -961,7 +1025,14 @@ describe("a list's page", () => {
     onOptions(many);
     answer(`PUT /api/v1/lists/${METHOD}/order`, many);
     const { user } = await renderApp(PAGE);
+    await screen.findByRole("table", { name: /Purification methods, in the order/ });
+    // The whole order is read only once Reorder is opened: every option, archived ones too.
+    const whole = () => calls("GET", OPTIONS).filter((c) => c.query.get("archived") === "true");
+    expect(whole()).toEqual([]);
     await user.click(await screen.findByRole("button", { name: "Reorder" }));
+    await waitFor(() => {
+      expect(whole()).toHaveLength(3);
+    });
     const order = screen.getByRole("list", { name: "Purification methods, in their new order" });
     expect(within(order).getAllByRole("listitem")).toHaveLength(100);
     const pages = screen.getByRole("navigation", { name: "Pages of the order" });

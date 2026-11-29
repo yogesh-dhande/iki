@@ -241,16 +241,96 @@ _IMPLIED = {
     "404": "There's no such thing, or you can't see it.",
     "409": "Refused by one of Iki's rules, or in conflict with what's recorded.",
     "422": "Some fields or parameters are invalid: `errors` says which, and why.",
+    "429": "Too many requests, or too many of them waiting: `code` says which. Ask again "
+    "after `Retry-After` seconds.",
 }
+
+_TEXT: dict[str, Any] = {"type": "string"}
+
+#: The response headers problems carry, shared by every operation's responses.
+HEADERS: dict[str, dict[str, Any]] = {
+    "WWW-Authenticate": {
+        "description": "How to authenticate (RFC 9110): a Bearer challenge whose "
+        "`resource_metadata` is the protected resource metadata (RFC 9728), which names "
+        'the authorization server; with `error="invalid_token"` when a token was sent and '
+        "isn't one Iki takes.",
+        "required": True,
+        "schema": _TEXT,
+    },
+    "Retry-After": {
+        "description": "How many seconds to wait before asking again (RFC 9110).",
+        "required": True,
+        "schema": {"type": "integer", "minimum": 0},
+    },
+    "RateLimit-Policy": {
+        "description": 'The caller\'s allowance (draft-ietf-httpapi-ratelimit-headers): `"api";'
+        "q=600;w=60` is 600 requests a minute. Every counted response has it, as the API's "
+        "description says.",
+        "required": True,
+        "schema": _TEXT,
+    },
+    "RateLimit": {
+        "description": 'What\'s left of it: `"api";r=0;t=12` is no requests left, for 12 more '
+        "seconds. Every counted response has it.",
+        "required": True,
+        "schema": _TEXT,
+    },
+}
+
+
+def _header(name: str) -> dict[str, str]:
+    return {"$ref": f"#/components/headers/{name}"}
+
+
+def _headers(status: str, by_status: dict[str, dict[str, Code]]) -> dict[str, Any]:
+    """The headers a problem of ``status`` carries: a challenge with every 401; the
+    caller's allowance with every 429; ``Retry-After`` with every problem whose code
+    always has it, and, where only some of its status's codes do, said which."""
+    out: dict[str, Any] = {}
+    if status == "401":
+        out["WWW-Authenticate"] = _header("WWW-Authenticate")
+    those = by_status.get(status, {})
+    retried = [code for code, declared in those.items() if declared.retry_after]
+    if retried and len(retried) == len(those):
+        out["Retry-After"] = _header("Retry-After")
+    elif retried:
+        # Inline, as it isn't always sent: generators read a reference's as required.
+        out["Retry-After"] = {
+            "description": "How many seconds to wait before asking again (RFC 9110), with "
+            + " or ".join(f"`{c}`" for c in retried)
+            + ".",
+            "schema": HEADERS["Retry-After"]["schema"],
+        }
+    if status == "429":
+        out["RateLimit-Policy"] = _header("RateLimit-Policy")
+        out["RateLimit"] = _header("RateLimit")
+    return out
+
+
+def downloads() -> dict[str, Any]:
+    """``openapi_extra`` for a read of a file's bytes: the 409 while it's scanned or held,
+    and the 503 when its storage can't be reached."""
+    return {
+        "responses": {
+            409: {
+                "description": "`file_scanning`: it's being scanned, so ask again after "
+                "`Retry-After`. `file_quarantined` or `file_not_scanned`: it's held.",
+            },
+            503: {
+                "description": "`storage_unavailable`: Iki can't reach its file storage, so "
+                "ask again after `Retry-After`. `storage_not_configured`: there's none.",
+            },
+        }
+    }
 
 
 def documented(schema: dict[str, Any]) -> dict[str, Any]:
     """The OpenAPI document with the problems its operations answer: a schema per code
     that carries members, and per status for the rest; `Problem`, their union; and each
-    operation's responses for the statuses its shape implies (401 and 403 when it's
+    operation's responses for the statuses its shape implies (401, 403 and 429 when it's
     signed in, 404 when its path names something, 409 when it changes something, 422
     when it takes input), beside the ones it declares, each with the problems of that
-    status. `default` is any problem."""
+    status and the headers they carry. `default` is any problem."""
     codes = {c: d for c, d in CODES.items() if not d.worker}
     components = schema.setdefault("components", {})
     schemas = components.setdefault("schemas", {})
@@ -265,6 +345,7 @@ def documented(schema: dict[str, Any]) -> dict[str, Any]:
         by_status.setdefault(str(declared.status), {})[code] = declared
     for status, those in sorted(by_status.items()):
         schemas[f"Problem{status}"] = _union(those, f"A {status} problem: one of these codes.")
+    components.setdefault("headers", {}).update(HEADERS)
     components.setdefault("responses", {})["Problem"] = {
         "description": "An error, as a problem (ADR 0027).",
         "content": _content({"$ref": "#/components/schemas/Problem"}),
@@ -277,9 +358,11 @@ def documented(schema: dict[str, Any]) -> dict[str, Any]:
             # `default` beside them must be a string, as they all are in JSON.
             responses = {str(k): v for k, v in operation.get("responses", {}).items()}
             parameters = operation.get("parameters", [])
+            # Signing in is where a caller is counted against their allowance.
             implied = {
                 "401": bool(operation.get("security")),
                 "403": bool(operation.get("security")),
+                "429": bool(operation.get("security")),
                 "404": any(p.get("in") == "path" for p in parameters),
                 "409": method != "get",
                 "422": bool(parameters) or "requestBody" in operation,
@@ -288,9 +371,13 @@ def documented(schema: dict[str, Any]) -> dict[str, Any]:
                 if applies:
                     responses.setdefault(status, {"description": _IMPLIED[status]})
             for status, answer in responses.items():
-                if status[:1] in ("4", "5") and "content" not in answer:
+                if status[:1] not in ("4", "5"):
+                    continue
+                if "content" not in answer:
                     name = f"Problem{status}" if status in by_status else "Problem"
                     answer["content"] = _content({"$ref": f"#/components/schemas/{name}"})
+                if headers := _headers(status, by_status):
+                    answer["headers"] = {**headers, **answer.get("headers", {})}
             responses.setdefault("default", {"$ref": "#/components/responses/Problem"})
             operation["responses"] = dict(sorted(responses.items()))
     return schema

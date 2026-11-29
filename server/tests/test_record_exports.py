@@ -27,6 +27,7 @@ from org_world import World, build_world
 from rdkit import Chem
 from rdkit.Chem import rdDepictor
 from test_oauth import bearer, signed_in_token
+from test_problems import answers_as_documented
 
 from iki_server.audit.models import AuditEvent
 from iki_server.entities import access, exports, plugin_writers, record_exports, services
@@ -414,6 +415,7 @@ def test_a_person_and_a_project_have_a_few_exports_waiting_at_once(
     said = problem(refused, 429, "too_many_exports")
     assert said["detail"].startswith("You have 3 exports waiting to be written.")
     assert refused["Retry-After"] == "60"
+    answers_as_documented(refused, "post", "/entity-exports")
     assert RecordExport.objects.filter(requested_by=world.users["viewer"]).count() == 3
     # Someone else's are their own; but the project's records are in four at most.
     editor = api_as(world, "editor")

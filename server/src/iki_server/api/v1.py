@@ -83,6 +83,8 @@ api = _Api(
     version="1",
     description=(
         "Iki's REST API. Errors are RFC 9457 problem details; lists use cursors. "
+        "Every response to a signed-in request, or one counted against its address, has "
+        "RateLimit and RateLimit-Policy headers: what's left of the caller's allowance. "
         "Live updates (Server-Sent Events) come from GET /api/v1/events."
     ),
     urls_namespace="api-v1",

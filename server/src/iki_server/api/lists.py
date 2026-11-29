@@ -191,6 +191,12 @@ class OptionFilters(Scope, PageParams):
     q: str | None = Field(
         None, max_length=200, description="Only options whose label or code has this in it."
     )
+    exact: str | None = Field(
+        None,
+        max_length=200,
+        description="Only the option whose label or code is this, in any case: the one a "
+        "sheet's cell names. A list names each option once by either.",
+    )
     id: list[UUID] = Field(
         default_factory=list,
         max_length=MAX_LIMIT,
@@ -258,6 +264,7 @@ def list_options(request: HttpRequest, name: str, filters: Query[OptionFilters])
         name,
         archived=filters.archived or named,
         q=filters.q,
+        exact=filters.exact,
         ids=filters.id or None,
         hrids=filters.hrid or None,
     )

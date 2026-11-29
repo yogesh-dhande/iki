@@ -3693,6 +3693,8 @@ class OptionFilters(TypedDict):
     archived: NotRequired[bool]
     #: From the previous page's next_cursor.
     cursor: NotRequired[str | None]
+    #: Only the option whose label or code is this, in any case: the one a sheet's cell names. A list names each option once by either.
+    exact: NotRequired[str | None]
     #: Only these options, by HRID, as a filter's address names them: repeat it for several. Archived and superseded ones too.
     hrid: NotRequired[list[str]]
     #: Only these options, by ID, as records' references hold them: repeat it for several. Archived and superseded ones too, as records may still name them.
@@ -4807,7 +4809,7 @@ class Plain428Problem(TypedDict):
 
 
 class Plain429Problem(TypedDict):
-    """A 429 problem that carries no more members: `rate_limited`: Too many requests: wait for `Retry-After` seconds.; `too_many_exports`: Too many exports are waiting: export more once one is ready."""
+    """A 429 problem that carries no more members: `rate_limited`: Too many requests: wait for `Retry-After` seconds.; `too_many_exports`: Too many exports are waiting: export more once one is ready, or after `Retry-After`."""
     code: Literal['rate_limited', 'too_many_exports']
     #: What went wrong, for people.
     detail: str
@@ -4841,7 +4843,7 @@ class Plain500Problem(TypedDict):
 
 
 class Plain503Problem(TypedDict):
-    """A 503 problem that carries no more members: `unavailable`: Iki can't do this right now: try again after `Retry-After`.; `sandbox_unavailable`: The export sandbox is busy or away: try again shortly.; `helm_unavailable`: HELM can't be read right now: try again shortly.; `storage_not_configured`: This deployment has no file storage set up.; `storage_unavailable`: Iki can't reach its file storage: try again shortly."""
+    """A 503 problem that carries no more members: `unavailable`: Iki can't do this right now: try again after `Retry-After`.; `sandbox_unavailable`: The export sandbox is busy or away: try again after `Retry-After`.; `helm_unavailable`: HELM can't be read right now: try again after `Retry-After`.; `storage_not_configured`: This deployment has no file storage set up.; `storage_unavailable`: Iki can't reach its file storage: try again after `Retry-After`."""
     code: Literal['unavailable', 'sandbox_unavailable', 'helm_unavailable', 'storage_not_configured', 'storage_unavailable']
     #: What went wrong, for people.
     detail: str

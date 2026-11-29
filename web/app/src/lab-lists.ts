@@ -129,6 +129,29 @@ export async function fetchOptionMatches(
   return { items: found.items, more: Boolean(found.next_cursor) };
 }
 
+/**
+ * The active option whose label or code is `text`, in any case, found by the API wherever
+ * it is in the list: what a sheet's cell names when it's opened on text alone. A search
+ * for the text (optionMatchesQuery) gives the first options with it in their labels,
+ * which in a long list may all come before it. A list names each option once by its
+ * label or code, so there's one at most; null, for none.
+ */
+export function exactOptionQuery(name: string, scope: ListScope, text: string) {
+  const exact = text.trim();
+  return queryOptions({
+    queryKey: [...LAB_LISTS, "options", name, scopeKey(scope), "exact", exact.toLocaleLowerCase()],
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await iki.GET("/api/v1/lists/{name}/options", {
+          params: { path: { name }, query: { ...query(scope), exact, limit: 1 } },
+          signal,
+        }),
+      ).items[0] ?? null,
+    enabled: exact !== "",
+    staleTime: 30_000,
+  });
+}
+
 /** The most options one request names (the API's page). */
 const NAMED_PER_REQUEST = 100;
 
@@ -175,12 +198,66 @@ export function namedOptionsQuery(
   });
 }
 
+/** How many of a list's options its page shows at once, and asks the API for. */
+export const OPTIONS_PER_PAGE = 100;
+
+/**
+ * A page of a list's options (OPTIONS_PER_PAGE), in its order, as the list's own page reads
+ * them: the active ones, or with `every` archived and superseded ones too; only those
+ * whose label or code has `typed` in it; from `cursor`, the page before's `next_cursor`.
+ */
+export function optionsPageQuery(
+  name: string,
+  scope: ListScope,
+  { every, typed, cursor }: { every: boolean; typed: string; cursor: string | undefined },
+) {
+  const q = typed.trim();
+  return queryOptions({
+    queryKey: [...LAB_LISTS, "options", name, scopeKey(scope), "page", every, q, cursor ?? ""],
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await iki.GET("/api/v1/lists/{name}/options", {
+          params: {
+            path: { name },
+            query: {
+              ...query(scope),
+              archived: every,
+              limit: OPTIONS_PER_PAGE,
+              ...(q ? { q } : {}),
+              ...(cursor ? { cursor } : {}),
+            },
+          },
+          signal,
+        }),
+      ),
+    staleTime: 30_000,
+  });
+}
+
+/** One of a list's options, by its code, whatever's become of it: the one a record's link
+ * to the list names (`#option-sec`), or one being changed, as it is now. */
+export function optionQuery(name: string, scope: ListScope, code: string) {
+  return queryOptions({
+    queryKey: [...LAB_LISTS, "options", name, scopeKey(scope), "code", code],
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await iki.GET("/api/v1/lists/{name}/options/{code}", {
+          params: { path: { name, code }, query: query(scope) },
+          signal,
+        }),
+      ),
+    enabled: code !== "",
+    staleTime: 30_000,
+  });
+}
+
 /**
  * Every one of a list's options, archived and superseded ones too, in its order: for its
- * page, whose curators reorder the whole list (an order names every option, and the
- * revision of each it was made from) and page through it. A list has 10,000 options at
- * most (LIST_MAX_OPTIONS). Nothing else reads a list whole: pickers ask for what's typed
- * (optionMatchesQuery), and records' options are read by ID (namedOptionsQuery).
+ * curators' reordering, as an order names every option, and the revision of each it was
+ * made from. A list has 10,000 options at most (LIST_MAX_OPTIONS), so it's read only when
+ * a curator opens Reorder. Nothing else reads a list whole: its page reads a page of it at
+ * a time (optionsPageQuery), pickers ask for what's typed (optionMatchesQuery), and
+ * records' options are read by ID (namedOptionsQuery).
  */
 export function wholeListQuery(name: string, scope: ListScope) {
   return queryOptions({

@@ -32,7 +32,7 @@ from ninja import Field, Query, Router, Schema, Status
 from iki_server.accounts.models import User
 from iki_server.api.common import caller, project, require
 from iki_server.api.pagination import PageParams, page, page_sorted
-from iki_server.api.problems import Problem
+from iki_server.api.problems import Problem, downloads
 from iki_server.api.runs import RunStatusName
 from iki_server.api.schemas import AgentOut, FileScanOut, Page, ProjectRef, UserOut, agent_out
 from iki_server.audit import log as audit
@@ -1260,7 +1260,12 @@ def _download_link(me: User, file_id: UUID) -> ContentUrlOut:
     return ContentUrlOut(url=url, expires_at=expires_at, sha256=blob.sha256)
 
 
-@router.get("/files/{file_id}/content", response={302: None}, summary="Download a file")
+@router.get(
+    "/files/{file_id}/content",
+    response={302: None},
+    summary="Download a file",
+    openapi_extra=downloads(),
+)
 def download_file(request: HttpRequest, file_id: UUID) -> HttpResponse:
     """Redirects to a signed URL that works for five minutes. It downloads the file under
     its name, rather than opening it in the browser."""
@@ -1271,7 +1276,12 @@ def download_file(request: HttpRequest, file_id: UUID) -> HttpResponse:
     return response
 
 
-@router.get("/files/{file_id}/content-url", response=ContentUrlOut, summary="A link to read a file")
+@router.get(
+    "/files/{file_id}/content-url",
+    response=ContentUrlOut,
+    summary="A link to read a file",
+    openapi_extra=downloads(),
+)
 def file_content_url(request: HttpRequest, file_id: UUID, response: HttpResponse) -> ContentUrlOut:
     """For pages that read a file themselves, such as the structure viewer: the store
     lets Iki's pages read it from the link (CORS), which ``/content``'s redirect can't

@@ -142,11 +142,12 @@ def option_rows(
     ids: Iterable[Any] | None = None,
     hrids: Iterable[str] | None = None,
     q: str | None = None,
+    exact: str | None = None,
 ) -> QuerySet[Any]:
     """A list's options in a registry, as rows to sort by :data:`ORDER`: the active ones, or
     with ``archived`` every one, archived and superseded ones too. ``ids`` and ``hrids``:
-    only these; ``q``: only those whose label or code has it in it, in any case.
-    :func:`as_options` reads them."""
+    only these; ``q``: only those whose label or code has it in it, in any case; ``exact``:
+    only the one whose label or code it is, in any case. :func:`as_options` reads them."""
     list_type(type_name)
     model = shape(type_name).entry_model
     assert model is not None  # noqa: S101 - lists' options are entries
@@ -162,6 +163,11 @@ def option_rows(
     if q and (text := q.strip()):
         found = found.filter(
             Q(**{f"{LIST_LABEL}__icontains": text}) | Q(**{f"{LIST_CODE}__icontains": text})
+        )
+    if exact is not None:
+        text = exact.strip()
+        found = found.filter(
+            Q(**{f"{LIST_LABEL}__iexact": text}) | Q(**{f"{LIST_CODE}__iexact": text})
         )
     return found.select_related("superseded_by").annotate(
         list_position=Coalesce(LIST_POSITION, Value(0))

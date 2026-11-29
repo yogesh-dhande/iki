@@ -203,8 +203,9 @@ export function page<T>(items: T[]): { items: T[]; next_cursor: null } {
 
 /**
  * A lab list's options as the API pages them (ADR 0270): the active ones, or with
- * `archived` every one; only those named by `id` or `hrid` (whatever became of them), or
- * whose label or code has `q` in it; `limit` at a time from `cursor`, a position here.
+ * `archived` every one; only those named by `id` or `hrid` (whatever became of them),
+ * whose label or code has `q` in it, or whose label or code is `exact`, in any case;
+ * `limit` at a time from `cursor`, a position here.
  */
 export function optionPage<
   T extends { id: string; hrid: string; label: string; code: string; archived: boolean },
@@ -216,12 +217,16 @@ export function optionPage<
   const hrids = query.getAll("hrid");
   const named = ids.length > 0 || hrids.length > 0;
   const q = (query.get("q") ?? "").trim().toLocaleLowerCase();
+  const exact = query.get("exact")?.trim().toLocaleLowerCase();
   const found = every.filter(
     (o) =>
       (named || query.get("archived") === "true" || (!o.archived && !o.superseded_by)) &&
       (!ids.length || ids.includes(o.id)) &&
       (!hrids.length || hrids.includes(o.hrid)) &&
-      (!q || o.label.toLocaleLowerCase().includes(q) || o.code.toLocaleLowerCase().includes(q)),
+      (!q || o.label.toLocaleLowerCase().includes(q) || o.code.toLocaleLowerCase().includes(q)) &&
+      (exact === undefined ||
+        o.label.toLocaleLowerCase() === exact ||
+        o.code.toLocaleLowerCase() === exact),
   );
   const limit = Number(query.get("limit") ?? "50");
   const from = Number(query.get("cursor") ?? "0");
