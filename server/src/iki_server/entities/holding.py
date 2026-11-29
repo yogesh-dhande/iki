@@ -262,9 +262,11 @@ def hold_roles(user: User, entity: Entity) -> tuple[list[str], str | None]:
     found = _refusal(user, entity, spec.set_by, "On hold")
     if found is not None:
         return [], found[0]
-    from iki_server.entities import services
-
-    mine = permissions.lab_roles(user, services.owner_of(entity))
+    # Its project, as the refusal read it: one a page of records has loaded already, so
+    # asking for each of its rows makes no query of its own.
+    owner = entity.owner_project
+    assert owner is not None  # noqa: S101 - the refusal turns a registry entry away
+    mine = permissions.lab_roles(user, owner)
     return [r for r in spec.set_by if r in mine], None
 
 
