@@ -37,11 +37,23 @@ export function slotName(slot: Slot): string {
   return `${slot.label}, ${occupant.identifier}${name}${count}${out}`;
 }
 
-function shortText(occupant: BoxOccupant): string {
-  if (!occupant.identifier) return "";
-  if (occupant.count !== undefined) return String(occupant.count);
-  if (occupant.name && occupant.name !== occupant.identifier) return occupant.name;
-  return /0*(\d+)$/.exec(occupant.identifier)?.[1] ?? occupant.identifier;
+/** What a taken position shows beside its label, and what that is: how many a container in
+ * it holds, the record's name, or its identifier's number (42 for TUB-000042), or the whole
+ * identifier when it doesn't end in one. A map's key says which, with an example of each. */
+export interface SlotText {
+  text: string;
+  shows: "count" | "name" | "number" | "identifier";
+}
+
+export function slotText(occupant: BoxOccupant): SlotText | undefined {
+  if (!occupant.identifier) return undefined;
+  if (occupant.count !== undefined) return { text: String(occupant.count), shows: "count" };
+  if (occupant.name && occupant.name !== occupant.identifier)
+    return { text: occupant.name, shows: "name" };
+  const digits = /0*(\d+)$/.exec(occupant.identifier)?.[1];
+  return digits
+    ? { text: digits, shows: "number" }
+    : { text: occupant.identifier, shows: "identifier" };
 }
 
 function boxNode<T extends "span" | "div">(
@@ -267,7 +279,7 @@ export class BoxMapElement extends HTMLElement {
       const [name, position, what] = cell.children;
       if (name) name.textContent = finding ? `${cell.title}: ${finding.label}` : cell.title;
       if (position) position.textContent = slot.label;
-      if (what) what.textContent = occupant ? shortText(occupant) : "";
+      if (what) what.textContent = occupant ? (slotText(occupant)?.text ?? "") : "";
     }
   }
 }

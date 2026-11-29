@@ -7,7 +7,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { BoxMap, slotKey, slotName } from "./box-map";
+import { BoxMap, MapLegend, slotKey, slotName } from "./box-map";
 import {
   freeSlots,
   letters,
@@ -146,6 +146,57 @@ describe("the box map", () => {
     const cell = screen.getByRole("gridcell", { name: `A1, ${hrid}` });
     expect(cell).toHaveAttribute("title", `A1, ${hrid}`);
     expect(within(cell).getByText(digits)).toBeVisible();
+  });
+
+  it("says in its key what the text by a position is, with one of its own of each kind", () => {
+    const plain = (hrid: string) => ({
+      hrid,
+      title: hrid,
+      type: "acme/lims.Tube",
+      archived: false,
+      purged: false,
+    });
+    const box = {
+      ...tube(1, 3),
+      ref: { ...plain("BOX-000014"), type: "acme/lims.Box" },
+      container: true,
+      count: 3,
+    };
+    const contents = [
+      tube(1, 1, { ref: plain("TUB-000042") }),
+      tube(1, 2, { ref: plain("TUB-000043") }),
+      tube(2, 1),
+      box,
+    ];
+    render(
+      <>
+        <BoxMap label="Shelf" shape={NINE} contents={contents} />
+        <MapLegend contents={contents} />
+      </>,
+    );
+    const key = screen.getByRole("list", { name: "Key" });
+    const said = within(key)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent.trim());
+    // The first of each kind: TUB-000043 shows its number as TUB-000042 does.
+    expect(said.slice(-3)).toEqual([
+      "42 = TUB-000042",
+      "Lysate 2.1 = TUBE-000021’s name",
+      "3 = how many BOX-000014 holds",
+    ]);
+    expect(within(screen.getByRole("gridcell", { name: /^A1,/ })).getByText("42")).toBeVisible();
+    expect(
+      within(screen.getByRole("gridcell", { name: "A3, BOX-000014, holding 3" })).getByText("3"),
+    ).toBeVisible();
+  });
+
+  it("says nothing of a position's text when nothing in it shows any", () => {
+    render(<MapLegend contents={[{ ...tube(1, 1), id: null, ref: null }]} />);
+    expect(
+      within(screen.getByRole("list", { name: "Key" }))
+        .getAllByRole("listitem")
+        .map((item) => item.textContent.trim()),
+    ).toEqual(["Taken", "Free", "Checked out", "Another project’s"]);
   });
 
   it("moves between positions with the arrow keys, Home, End and Page keys, and opens one", async () => {

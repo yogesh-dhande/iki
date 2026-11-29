@@ -150,7 +150,21 @@ def test_from_a_freezer_to_a_box_by_keyboard_and_a_bulk_move(
     expect(page.get_by_role("link", name="Freezer 3").first).to_be_visible()
     grid = page.get_by_role("grid", name="Kinase retains’s positions")
     expect(grid.get_by_role("gridcell")).to_have_count(81)
+    # Each tube shows its ID's number by its position, and the key says so, with the first.
+    first = kept["tubes"][0]["hrid"]
+    number = first.split("-")[-1].lstrip("0")
+    expect(grid.get_by_role("gridcell", name=f"A1, {first}")).to_contain_text(number)
+    key = page.get_by_role("list", name="Key")
+    expect(key.get_by_role("listitem").filter(has_text=" = ")).to_have_text([f"{number} = {first}"])
     checked(page)
+    # On a phone, the key wraps within the screen.
+    page.set_viewport_size({"width": 390, "height": 844})
+    said = key.get_by_role("listitem").filter(has_text=" = ")
+    said.scroll_into_view_if_needed()
+    box = said.bounding_box()
+    assert box and box["x"] >= 16 - 1 and box["x"] + box["width"] <= 390 - 16 + 1, box
+    assert page.evaluate(NO_SIDEWAYS_SCROLL)
+    page.set_viewport_size({"width": 1280, "height": 720})
 
     # Round the map by keyboard: one tab stop, then the arrow keys.
     a1 = grid.get_by_role("gridcell", name=re.compile(r"^A1, "))

@@ -686,7 +686,7 @@ function ContainerView({ c, at }: { c: Container; at: string | undefined }) {
               }
             }}
           />
-          <MapLegend />
+          <MapLegend contents={c.contents} />
           <p className="field-help">
             {selecting
               ? "Arrow keys move between positions; Space or Enter selects one."
