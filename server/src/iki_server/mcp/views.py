@@ -119,7 +119,13 @@ async def endpoint(request: HttpRequest) -> HttpResponseBase:
         return response(problem)
     app = runtime.app()
     if app is None:
-        return response(Problem(503, "The MCP server is starting. Try again in a moment."))
+        return response(
+            Problem(
+                503,
+                "The MCP server is starting. Try again in a moment.",
+                headers={"Retry-After": "5"},
+            )
+        )
     request.user_pk = user.pk  # type: ignore[attr-defined]
     message = _message(request.body)
     found = message.get("params")

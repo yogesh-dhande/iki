@@ -45,6 +45,8 @@ class Code:
     required: tuple[str, ...] = ()
     #: Answered only by the worker protocol (``/api/worker``), never by ``/api/v1``.
     worker: bool = False
+    #: Always answered with ``Retry-After``: the seconds to wait before asking again.
+    retry_after: bool = False
 
 
 #: Members each schema may hold, beside the ones a code declares.
@@ -116,9 +118,13 @@ CODES: dict[str, Code] = {
         {"errors": _ERRORS},
         ("errors",),
     ),
-    "rate_limited": Code(429, "Too many requests: wait for `Retry-After` seconds."),
+    "rate_limited": Code(
+        429, "Too many requests: wait for `Retry-After` seconds.", retry_after=True
+    ),
     "internal_error": Code(500, "Something went wrong on Iki's side: the request ID finds it."),
-    "unavailable": Code(503, "Iki can't do this right now: try again after `Retry-After`."),
+    "unavailable": Code(
+        503, "Iki can't do this right now: try again after `Retry-After`.", retry_after=True
+    ),
     # --- Changes and their preconditions (ADR 0289) ------------------------------------------
     "precondition_required": Code(
         428, "Send `If-Match` with the one ETag you read, or `If-None-Match: *`."
@@ -256,9 +262,19 @@ CODES: dict[str, Code] = {
     "report_not_issued": Code(404, "The report hasn't been issued, so it isn't exported."),
     "writer_refused": Code(422, "The plugin's writer refused the record: `detail` says why."),
     "writer_failed": Code(422, "The plugin's writer failed: tell whoever looks after it."),
-    "too_many_exports": Code(429, "Too many exports are waiting: export more once one is ready."),
-    "sandbox_unavailable": Code(503, "The export sandbox is busy or away: try again shortly."),
-    "helm_unavailable": Code(503, "HELM can't be read right now: try again shortly."),
+    "too_many_exports": Code(
+        429,
+        "Too many exports are waiting: export more once one is ready, or after `Retry-After`.",
+        retry_after=True,
+    ),
+    "sandbox_unavailable": Code(
+        503,
+        "The export sandbox is busy or away: try again after `Retry-After`.",
+        retry_after=True,
+    ),
+    "helm_unavailable": Code(
+        503, "HELM can't be read right now: try again after `Retry-After`.", retry_after=True
+    ),
     # --- Runs ------------------------------------------------------------------------------
     "inputs_outside_project": Code(
         409,
@@ -285,11 +301,15 @@ CODES: dict[str, Code] = {
     "artifact_deleted": Code(410, "The artifact was deleted once its retention was over."),
     "artifact_not_kept": Code(409, "The artifact didn't finish uploading."),
     # --- Files -----------------------------------------------------------------------------
-    "file_scanning": Code(409, "The file is being scanned: try again after `Retry-After`."),
+    "file_scanning": Code(
+        409, "The file is being scanned: try again after `Retry-After`.", retry_after=True
+    ),
     "file_quarantined": Code(409, "The scanner found malware in the file, so it's held."),
     "file_not_scanned": Code(409, "The scanner couldn't inspect the file, so it's held."),
     "storage_not_configured": Code(503, "This deployment has no file storage set up."),
-    "storage_unavailable": Code(503, "Iki can't reach its file storage: try again shortly."),
+    "storage_unavailable": Code(
+        503, "Iki can't reach its file storage: try again after `Retry-After`.", retry_after=True
+    ),
     # --- Storage ---------------------------------------------------------------------------
     "scan_ambiguous": Code(
         409,

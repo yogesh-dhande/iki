@@ -2,15 +2,22 @@
 document describes each by its ``code``."""
 
 import ast
+import functools
 import json
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
+from api_client import Api, problem
+from botocore.exceptions import BotoCoreError
 from django.test import override_settings
+from org_world import build_world
 
 from iki_server.api.problem_codes import CODES, DEFAULT_CODES
 from iki_server.api.problems import Problem, UndeclaredProblem, body
+from iki_server.files import scan_state, storage
+from iki_server.files.models import Blob, File
 
 SOURCE = Path(__file__).parents[1] / "src" / "iki_server"
 
@@ -191,10 +198,15 @@ def test_a_problem_the_catalogue_doesnt_declare_fails_the_tests_and_is_logged_in
     assert answered.code == "no_such_code"
 
 
-def _document() -> dict[str, Any]:
+@functools.cache
+def _written() -> str:
     from iki_server.api.v1 import api
 
-    document: dict[str, Any] = json.loads(json.dumps(api.get_openapi_schema()))
+    return json.dumps(api.get_openapi_schema())
+
+
+def _document() -> dict[str, Any]:
+    document: dict[str, Any] = json.loads(_written())
     return document
 
 
@@ -241,7 +253,7 @@ def test_each_operation_names_the_problems_its_shape_implies() -> None:
             at = (method, path)
             assert responses["default"] == {"$ref": "#/components/responses/Problem"}, at
             parameters = operation.get("parameters", [])
-            implied = {"401", "403"}
+            implied = {"401", "403", "429"}
             if any(p["in"] == "path" for p in parameters):
                 implied.add("404")
             if method != "get":
@@ -261,6 +273,25 @@ def test_each_operation_names_the_problems_its_shape_implies() -> None:
                     assert member["properties"]["status"]["enum"] == [int(status)], (at, ref)
             if "412" in responses:
                 assert "ETag" in responses["412"]["headers"], at
+            for status, answer in responses.items():
+                if status[0] not in "45":
+                    continue
+                headers = {
+                    name: _resolve(document, h["$ref"]) if "$ref" in h else h
+                    for name, h in answer.get("headers", {}).items()
+                }
+                those = [d for d in CODES.values() if str(d.status) == status and not d.worker]
+                retried = [d for d in those if d.retry_after]
+                if status == "401":
+                    assert headers["WWW-Authenticate"]["required"] is True, at
+                if retried:
+                    # Required only where every code of the status carries it.
+                    required = headers["Retry-After"].get("required", False)
+                    assert required is (len(retried) == len(those)), (at, status)
+                else:
+                    assert "Retry-After" not in headers, (at, status)
+                if status == "429":
+                    assert {"RateLimit", "RateLimit-Policy"} <= set(headers), at
 
 
 def test_a_stale_change_answers_the_problem_the_document_describes() -> None:
@@ -270,3 +301,134 @@ def test_a_stale_change_answers_the_problem_the_document_describes() -> None:
     answered = body(Problem(412, "Old.", code="stale", extensions={"stale": []}))
     assert set(answered) <= set(schema["properties"])
     assert set(schema["required"]) <= set(answered)
+
+
+def _keyword(node: ast.Call, name: str) -> ast.expr | None:
+    return next((k.value for k in node.keywords if k.arg == name), None)
+
+
+def test_retry_after_comes_with_exactly_the_codes_that_say_so() -> None:
+    """A code the catalogue says carries Retry-After is never given a problem without it,
+    and no other code is given one with it, so the document's headers are what's sent."""
+    for node, where in _problem_calls():
+        first = node.args[0] if node.args else None
+        status = first.value if isinstance(first, ast.Constant) else None
+        codes = _codes(node)
+        if codes is None:
+            if _keyword(node, "code") is not None or not isinstance(status, int):
+                continue
+            if (default := DEFAULT_CODES.get(status)) is None:
+                continue
+            codes = [default]
+        headers = _keyword(node, "headers")
+        sent = isinstance(headers, ast.Dict) and any(
+            isinstance(k, ast.Constant) and k.value == "Retry-After" for k in headers.keys
+        )
+        for code in codes:
+            assert sent is CODES[code].retry_after, (code, where, node.lineno)
+
+
+# --- What the server sends is what the document says --------------------------------------------
+
+#: The headers the document describes for problems.
+_DESCRIBED = ("WWW-Authenticate", "Retry-After", "RateLimit", "RateLimit-Policy")
+
+
+def answers_as_documented(response: Any, method: str, path: str) -> dict[str, Any]:
+    """Checks a problem the API answered against the document's operation for ``method``
+    and ``path`` (its template, under ``/api/v1``): its status is declared, with its
+    code's schema, and it carries each header the document says it always does and none
+    the document doesn't describe. The headers as described, for more checks."""
+    document = _document()
+    responses = document["paths"]["/api/v1" + path][method]["responses"]
+    status = str(response.status_code)
+    assert status in responses, (method, path, status)
+    answer = responses[status]
+    schema = _resolve(document, answer["content"]["application/problem+json"]["schema"]["$ref"])
+    code = response.json()["code"]
+    assert code in schema["discriminator"]["mapping"], (status, code)
+    headers = {
+        name: _resolve(document, h["$ref"]) if "$ref" in h else h
+        for name, h in answer.get("headers", {}).items()
+    }
+    for name in _DESCRIBED:
+        if name in response:
+            assert name in headers, (method, path, status, name)
+    for name, header in headers.items():
+        if header.get("required"):
+            assert name in response, (method, path, status, name)
+    if "Retry-After" in response:
+        assert int(response["Retry-After"]) >= 0
+    return headers
+
+
+@pytest.mark.django_db
+def test_a_401_says_how_to_authenticate_as_the_document_does() -> None:
+    anonymous = Api().get("/me")
+    problem(anonymous, 401, "not_authenticated")
+    answers_as_documented(anonymous, "get", "/me")
+    assert anonymous["WWW-Authenticate"].startswith('Bearer realm="iki", resource_metadata=')
+    wrong = Api().call("GET", "/me", headers={"Authorization": "Bearer not-one-iki-gave"})
+    problem(wrong, 401, "invalid_token")
+    answers_as_documented(wrong, "get", "/me")
+    assert 'error="invalid_token"' in wrong["WWW-Authenticate"]
+
+
+@pytest.mark.django_db
+def test_a_429_says_when_to_ask_again_as_the_document_does(settings: Any) -> None:
+    settings.IKI_API_RATE_LIMIT_PER_MINUTE = 1
+    api = Api(build_world().browser("viewer"))
+    assert api.get("/me").status_code == 200
+    refused = api.get("/me")
+    problem(refused, 429, "rate_limited")
+    answers_as_documented(refused, "get", "/me")
+    assert {"Retry-After", "RateLimit", "RateLimit-Policy"} <= set(refused.headers)
+
+
+@pytest.mark.django_db
+def test_a_file_that_isnt_ready_says_when_to_ask_again_as_the_document_does(
+    settings: Any,
+) -> None:
+    """A file being scanned is 409 with Retry-After; storage that can't be reached is 503
+    with it; storage that isn't set up is 503 without, as there's no use asking again."""
+
+    world = build_world()
+    blob = Blob.objects.create(
+        sha256="0" * 64, size=12, storage_uri="s3://instrument/plate-reader.csv"
+    )
+    file = File.objects.create(
+        blob=blob,
+        project=world.project,
+        name="plate-reader.csv",
+        created_by=world.users["editor"],
+        media_type="text/csv",
+    )
+    reader = Api(world.browser("viewer"))
+    template = "/files/{file_id}/content-url"
+    url = f"/files/{file.pk}/content-url"
+    scanning = reader.get(url)
+    problem(scanning, 409, "file_scanning")
+    headers = answers_as_documented(scanning, "get", template)
+    assert "Retry-After" in scanning and "Retry-After" in headers
+    scan_state.record_result(blob, state="clean", scanner="test", signature_version="1")
+    settings.IKI_FILES_BUCKET = ""
+    missing = reader.get(url)
+    problem(missing, 503, "storage_not_configured")
+    answers_as_documented(missing, "get", template)
+    assert "Retry-After" not in missing
+    settings.IKI_FILES_BUCKET = "iki"
+    with patch.object(storage, "download_url", side_effect=BotoCoreError()):
+        away = reader.get(url)
+    problem(away, 503, "storage_unavailable")
+    answers_as_documented(away, "get", template)
+    assert away["Retry-After"] == "30"
+
+
+def test_an_export_refused_for_too_many_waiting_is_documented_as_a_429() -> None:
+    """`POST /entity-exports` answers `too_many_exports` with Retry-After
+    (test_record_exports checks the answer against this)."""
+    document = _document()
+    answer = document["paths"]["/api/v1/entity-exports"]["post"]["responses"]["429"]
+    schema = _resolve(document, answer["content"]["application/problem+json"]["schema"]["$ref"])
+    assert "too_many_exports" in schema["discriminator"]["mapping"]
+    assert answer["headers"]["Retry-After"] == {"$ref": "#/components/headers/Retry-After"}

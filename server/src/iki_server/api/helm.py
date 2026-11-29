@@ -108,7 +108,12 @@ def read_helm(request: HttpRequest, payload: HelmIn) -> dict[str, Any]:
     try:
         found = helm.read_all(payload.helm)
     except UnavailableError as error:
-        raise Problem(503, f"Iki can't read HELM now: {error}", code="helm_unavailable") from None
+        raise Problem(
+            503,
+            f"Iki can't read HELM now: {error}",
+            code="helm_unavailable",
+            headers={"Retry-After": "30"},
+        ) from None
     return {
         "readings": [
             {"error": r.message, "at": r.at} if isinstance(r, helm.HelmError) else r for r in found
