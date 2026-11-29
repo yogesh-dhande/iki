@@ -2,6 +2,7 @@
 account, so they run everywhere, CI included, while test_aws_live.py's checks don't."""
 
 import json
+import shutil
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -141,3 +142,99 @@ def test_teardown_stops_on_a_variable_it_cannot_read(tmp_path: Path) -> None:
     assert "Failed to load state" in result.stderr
     assert "Couldn't read var.name" in result.stderr
     assert "variables are for deployment" not in result.stderr
+
+
+#: OpenTofu as a destroy that stopped partway left it: some of production's resources
+#: are still in its state, but its outputs (the VPC's ID among them) are gone.
+FAKE_TOFU_PARTLY_DESTROYED = """#!/usr/bin/env bash
+case $2 in
+  console)
+    case $(cat) in
+      var.name) echo '"iki-test-x"' ;;
+      var.region) echo '"us-east-1"' ;;
+      var.dr_region) echo '"us-west-2"' ;;
+    esac ;;
+  output) echo '{}' ;;
+  state) echo 'module.network.aws_subnet.private[0]' ;;
+  destroy) echo "tofu destroy" >>"$CALLS" ;;
+  *) exit 1 ;;
+esac
+"""
+
+#: The account after that destroy: the cluster is gone, the VPC (found only by the
+#: deployment's tag) keeps two detached VPC CNI interfaces, and the cluster's groups are
+#: left: the load balancer controller's, EKS's cluster group (each with a rule naming
+#: the other) and one a node's interface still uses.
+FAKE_AWS_LEFTOVERS = r"""#!/usr/bin/env bash
+echo "aws $*" >>"$CALLS"
+case "$1 $2" in
+  "sts get-caller-identity") echo 000000000000 ;;
+  "eks describe-cluster"|"s3api head-bucket") exit 254 ;;
+  "ec2 describe-vpcs")
+    [[ $* == *"Name=tag:iki.ikisci.org/deployment,Values=iki-test-x"* ]] && echo vpc-0left ;;
+  "ec2 describe-network-interfaces")
+    case $* in
+      *"Name=vpc-id,Values=vpc-0left Name=status,Values=available"*)
+        printf 'eni-cni1\teni-cni2\n' ;;
+      *"Name=group-id,Values=sg-inuse"*) echo eni-node ;;
+    esac ;;
+  "ec2 describe-security-groups")
+    case $* in
+      *"Name=tag:elbv2.k8s.aws/cluster,Values=iki-test-x"*) echo sg-alb ;;
+      *"Name=tag-key,Values=kubernetes.io/cluster/iki-test-x"*) printf 'sg-cluster\tsg-inuse\n' ;;
+      *"Name=tag:aws:eks:cluster-name,Values=iki-test-x"*) echo sg-cluster ;;
+    esac ;;
+  "ec2 describe-security-group-rules")
+    case $* in
+      *sg-cluster*) printf 'sgr-in\tFalse\n' ;;
+      *sg-alb*) printf 'sgr-out\tTrue\n' ;;
+    esac ;;
+esac
+exit 0
+"""
+
+
+def test_teardown_clears_the_clusters_leftovers_once_production_lost_its_outputs(
+    tmp_path: Path,
+) -> None:
+    """A destroy that stopped partway drops OpenTofu's outputs: teardown then found no VPC
+    and cleared nothing, so the next destroy failed on the same leftovers again."""
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    (tools / "tofu").write_text(FAKE_TOFU_PARTLY_DESTROYED)
+    (tools / "aws").write_text(FAKE_AWS_LEFTOVERS)
+    for tool in tools.iterdir():
+        tool.chmod(0o755)
+    jq = shutil.which("jq")
+    assert jq, "teardown.sh needs jq"
+    (tools / "jq").symlink_to(jq)
+    (tmp_path / "deploy" / "aws" / "production" / ".terraform").mkdir(parents=True)
+    calls = tmp_path / "calls"
+    result = subprocess.run(  # noqa: S603 - the script under test
+        [str(TEARDOWN), "iki-test-x"],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=tmp_path,
+        env={
+            "PATH": f"{tools}:/usr/bin:/bin",
+            "HOME": str(tmp_path),
+            "IKI_TEARDOWN_YES": "1",
+            "CALLS": str(calls),
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    made = calls.read_text().splitlines()
+    cleared = [c for c in made if " delete-" in c or " revoke-" in c]
+    assert cleared == [
+        "aws ec2 delete-network-interface --network-interface-id eni-cni1",
+        "aws ec2 delete-network-interface --network-interface-id eni-cni2",
+        "aws ec2 revoke-security-group-egress --group-id sg-alb --security-group-rule-ids sgr-out",
+        "aws ec2 revoke-security-group-ingress --group-id sg-cluster"
+        " --security-group-rule-ids sgr-in",
+        "aws ec2 delete-security-group --group-id sg-alb",
+        "aws ec2 delete-security-group --group-id sg-cluster",
+    ]
+    # Cleared before OpenTofu destroys the rest; the group a node still uses is left.
+    assert made.index("tofu destroy") > made.index(cleared[-1])
+    assert not any("sg-inuse" in c for c in cleared)
