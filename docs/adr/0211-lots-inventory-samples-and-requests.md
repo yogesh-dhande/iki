@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Amended 2026-11-27: suppliers are an inventory registry type; a request and its work items share one priority scale; a work item's instrument is an equipment booking
+- Amended by [0318](0318-a-draw-target-covers-what-it-drew.md): coverage follows any draw target's draw, not only a sample's
 - Lab roles refined by [0304](0304-lab-roles-are-shared-and-a-procedures-slots-are-bound-at-setup.md): a procedure's slots bind to the shared roles
 - Date: 2026-11-24
 - Holds amended by [0321](0321-a-hold-says-who-sets-it-who-lifts-it-and-what-it-stops.md): a container's hold is lifted by whom its type's `holds:` says, not by any Editor who gives a reason, and is set only as a hold
@@ -36,7 +37,7 @@ The Request family declares its shared intake contract once. For example, `sends
 
 Request and Deliverable are abstract parents. Plain, Research and QC are their concrete subtypes. Each concrete deliverable declares its own immutable request reference and release condition. Plain delivery is an explicit locked return. Research requires signed review. QC requires signed authorship, independent review and independent QA release. The paired reference prevents an unsigned plain deliverable from answering a QC request. Each deliverable has one immutable material reference for its subject, such as a tested sample or a sequencing tube. The decision to mark a request delivered uses the actual releases and their coverage of each commissioned subject. Production, sequencing and analytical work can retain evidence checks for what was requested. An arbitrary collaboration can leave those service-specific fields empty. [ADR 0195](0195-core-facility-requests-return-signed-deliverables.md)
 
-When a deliverable names an `iki/samples.Sample` or a subtype, its assigned `source` describes the planned withdrawal. Coverage of that source begins with the recorded draw. The `DRAWN` movement names the sample in `used_in` and the tube or lot whose balance was debited in `entity`. A draw from an aliquot follows its split history back to the commissioned tube, including through further splits. A draw directly from a commissioned lot covers that lot.
+When a deliverable names a record whose type declares a draw target, such as an `iki/samples.Sample` subtype or a stability pull ([ADR 0318](0318-a-draw-target-covers-what-it-drew.md)), its assigned `source` describes the planned withdrawal. Coverage of that source begins with the recorded draw. The `DRAWN` movement names that record in `used_in` and the tube or lot whose balance was debited in `entity`. A draw from an aliquot follows its split history back to the commissioned tube, including through further splits. A draw directly from a commissioned lot covers that lot.
 
 ADR 0132 makes `sends` a declaration on the type. Subtypes inherit the declaration. A plugin needing different shared fields declares another request type with its own `request` block and declares deliverables that answer it. A requester selects records for the declared fields. Neither participant can choose additional fields to expose at runtime.
 

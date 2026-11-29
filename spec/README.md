@@ -1501,6 +1501,10 @@ fields:
   with `unit` naming an enum or string field that holds its UCUM unit, so one type plans
   some draws by volume and others by mass (ADR 0243). The draw is any amount that
   converts to it, such as a volume at the container's concentration.
+  A record with a draw target stands for its draw's material (ADR 0318): a service's
+  deliverable naming it covers the tube or lot its draw debited, and that material's
+  aliquot history, whatever plugin declares it. A record that only receives draws
+  covers none of them.
 - A destination type declares `draws: { received: true }`, and Iki adds
   `material_draws`, a computed JSON field (ADR 0314), once in its lineage
   (`draws-received-twice`) and never on a registered type

@@ -29,7 +29,7 @@ from test_signatures import begin, ready, signed
 from iki_server.accounts.models import User
 from iki_server.amounts import services as amounts
 from iki_server.amounts.models import Amount, DrawPurpose, Movement
-from iki_server.entities import services, states
+from iki_server.entities import requests, services, states
 from iki_server.entities.models import Entity
 from iki_server.files.models import File
 from iki_server.org.models import LabRoleGrant
@@ -492,6 +492,10 @@ def exercise_stability() -> None:
         "STUDY-001",
     )
     assert movement.change == -12 and Amount.objects.get(entity=tube).value == 88
+    # A pull awaits one draw of its assigned tube, as a pending sample does (ADR 0318): a
+    # service's result on the pull covers a request for that tube, and not another's.
+    assert requests.covers({tube.pk}, pull.pk)
+    assert not requests.covers({wrong_tube.pk}, pull.pk)
     with pytest.raises(states.GuardRefused, match="match the UTC date"):
         set_status(pull, "pulled")
     pull.refresh_from_db()

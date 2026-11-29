@@ -6,7 +6,7 @@ A request type declares the record fields it sends with `sends`. For example, th
 a work item runs on is a Booking for it, which shows on the work item's lineage. A
 request and its work items share one priority scale: routine, high and urgent. A work item can be scheduled and started, or finished straight from the queue, as a desk-based task is. The asking project sees the deliverable when the service releases it. [Ownership and intake](../../docs/adr/0132-a-request-is-owned-by-the-project-that-asks-and-served-by-another.md)
 
-A service's requests are Requests, or a type of its own that extends Request, and what it returns for one is a Deliverable, or a type of its own that extends Deliverable. A report for commissioned material identifies one subject in its immutable `material` field. The service can complete the request once it has returned every recorded deliverable and covered each commissioned subject. A report on an aliquot covers its commissioned source tube, including after further splits. Several reports on the same tube cover that tube once.
+A service's requests are Requests, or a type of its own that extends Request, and what it returns for one is a Deliverable, or a type of its own that extends Deliverable. A report for commissioned material identifies one subject in its immutable `material` field. The service can complete the request once it has returned every recorded deliverable and covered each commissioned subject. A report on an aliquot covers its commissioned source tube, including after further splits, and a report on a record that awaited one draw, such as a sample or a stability pull, covers what it drew. Several reports on the same tube cover that tube once.
 
 ## How deliverables are reviewed
 
@@ -20,7 +20,7 @@ A request is pinned to the service's choice as it's sent, and every deliverable 
 | Research (suggested)    | A reviewer who didn't create or edit the deliverable signs it off.                                                                                           |
 | Regulated QC            | Whoever made it signs its submission, an independent reviewer signs its review, and someone in QA who did neither signs its release: three different people. |
 
-The steps are played by the shared lab roles (Analyst, Reviewer, Sample and result QA). Each signature, and the final step, checks that the request is still open and in progress at the service, and that the deliverable's material is still on the request, or is an aliquot or sample of it.
+The steps are played by the shared lab roles (Analyst, Reviewer, Sample and result QA). Each signature, and the final step, checks that the request is still open and in progress at the service, and that the deliverable's material is still on the request, or is an aliquot of it or a record that received its draw, such as a pending sample or a stability pull ([ADR 0318](../../docs/adr/0318-a-draw-target-covers-what-it-drew.md)).
 
 ## A service's own fields
 

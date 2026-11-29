@@ -82,7 +82,7 @@
                       "description": null,
                       "check": "record.material == null || size(covered_subjects) > 0",
                       "when": null,
-                      "message": "The material must still be on the request, or be an aliquot or sample of it.",
+                      "message": "The material must still be on the request, or be an aliquot of it or a record that received its draw.",
                       "standing": false,
                       "added_by": null
                     }
@@ -169,7 +169,7 @@
                       "description": null,
                       "check": "record.material == null || size(covered_subjects) > 0",
                       "when": null,
-                      "message": "The material must still be on the request, or be an aliquot or sample of it.",
+                      "message": "The material must still be on the request, or be an aliquot of it or a record that received its draw.",
                       "standing": false,
                       "added_by": null
                     }
@@ -275,7 +275,7 @@
                       "description": null,
                       "check": "record.material == null || size(covered_subjects) > 0",
                       "when": null,
-                      "message": "The material must still be on the request, or be an aliquot or sample of it.",
+                      "message": "The material must still be on the request, or be an aliquot of it or a record that received its draw.",
                       "standing": false,
                       "added_by": null
                     }
@@ -333,7 +333,7 @@
                       "description": null,
                       "check": "record.material == null || size(covered_subjects) > 0",
                       "when": null,
-                      "message": "The material must still be on the request, or be an aliquot or sample of it.",
+                      "message": "The material must still be on the request, or be an aliquot of it or a record that received its draw.",
                       "standing": false,
                       "added_by": null
                     }
@@ -391,7 +391,7 @@
                       "description": null,
                       "check": "record.material == null || size(covered_subjects) > 0",
                       "when": null,
-                      "message": "The material must still be on the request, or be an aliquot or sample of it.",
+                      "message": "The material must still be on the request, or be an aliquot of it or a record that received its draw.",
                       "standing": false,
                       "added_by": null
                     }
