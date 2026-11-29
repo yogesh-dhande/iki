@@ -338,7 +338,7 @@ function RevisionValues({
             <dt>{f.label}</dt>
             <dd>
               <div className="field-value">
-                <Value field={f} value={values[f.name]} entity={shown} />
+                <Value field={f} value={values[f.name]} entity={shown} values={values} />
               </div>
             </dd>
           </div>

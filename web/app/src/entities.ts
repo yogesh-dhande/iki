@@ -508,9 +508,35 @@ export function formatNumber(value: number): string {
   return number.format(value);
 }
 
-/** A quantity in the unit people read it in, and in the unit it's stored in. */
-export function quantity(field: FieldDef, value: number): { shown: string; stored: string } {
+/**
+ * The unit a quantity's value was entered in (ADR 0316), from the record's (or the row's)
+ * values: one of its `input_units`, which it's shown in. Undefined for a quantity that
+ * keeps only its own unit, or one entered in a unit that doesn't convert by a scale.
+ */
+export function enteredUnit(
+  field: Pick<FieldDef, "entered_unit_field" | "input_units">,
+  values: Record<string, unknown> | undefined,
+): Schemas["UnitOption"] | undefined {
+  const entered = field.entered_unit_field ? values?.[field.entered_unit_field] : undefined;
+  const found = field.input_units.find((u) => u.code === entered);
+  return found?.scale != null ? found : undefined;
+}
+
+/**
+ * A quantity in the unit people read it in, and in the unit it's stored in: the unit it
+ * was entered in (`values` holds which), or else its display unit.
+ */
+export function quantity(
+  field: FieldDef,
+  value: number,
+  values?: Record<string, unknown>,
+): { shown: string; stored: string } {
   const stored = `${formatNumber(value)} ${field.unit_symbol ?? field.unit ?? ""}`.trim();
+  const entered = enteredUnit(field, values);
+  if (entered?.scale != null) {
+    const converted = clean(value * entered.scale + (entered.offset ?? 0));
+    return { shown: `${formatNumber(converted)} ${entered.symbol}`, stored };
+  }
   if (field.display_scale != null && field.display_unit) {
     const converted = clean(value * field.display_scale + (field.display_offset ?? 0));
     const unit = field.display_unit_symbol ?? field.display_unit;
@@ -550,11 +576,16 @@ export function formatSize(bytes: number): string {
   return `${size.toFixed(size < 10 ? 1 : 0)} ${unit}`;
 }
 
-/** A value as plain text, for the grid and for comparing revisions. */
+/**
+ * A value as plain text, for the grid and for comparing revisions. `values` are the
+ * record's, or a row's, with the value: they say the unit a quantity was entered in (ADR
+ * 0316). Without them, a quantity reads in its own unit.
+ */
 export function valueText(
   field: FieldDef,
   value: unknown,
   entity?: Pick<Entity, "refs" | "files" | "people"> & Partial<Pick<Entity, "request">>,
+  values?: Record<string, unknown>,
 ): string {
   if (value === null || value === undefined) return "";
   if (Array.isArray(value) && field.items === "row") {
@@ -563,7 +594,12 @@ export function valueText(
     return value
       .map((row) =>
         cells
-          .map((c) => valueText(c, (row as Record<string, unknown>)[c.name], entity))
+          .map((c) => {
+            const cells = row as Record<string, unknown>;
+            // Its quantities' units are shown with them.
+            if (c.made_by === "quantity.units") return "";
+            return valueText(c, cells[c.name], entity, cells);
+          })
           .filter(Boolean)
           .join(" · "),
       )
@@ -583,7 +619,10 @@ export function valueText(
     case "float":
       return formatNumber(value as number);
     case "quantity":
-      return quantity(field, value as number).shown;
+      return quantity(field, value as number, values).shown;
+    case "enum":
+      // A unit (`format: ucum`), as people write it: µL for uL.
+      return field.value_symbols?.[value as string] ?? (value as string);
     case "date":
       return formatDate(value as string);
     case "datetime":

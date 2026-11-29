@@ -257,7 +257,12 @@ function RegistryEntryPage({ entry, type }: { entry: Entry; type: EntityType | u
                 <span className="cell-meta">{registryNote(f)}</span>
               </dt>
               <dd>
-                <Value field={f} value={entry.values[f.name]} entity={entry} />
+                <Value
+                  field={f}
+                  value={entry.values[f.name]}
+                  entity={entry}
+                  values={entry.values}
+                />
               </dd>
             </div>
           ))}
@@ -441,7 +446,9 @@ function Curate({ entry, type, types }: { entry: Entry; type: EntityType; types:
       types={types}
       registryId={entry.registry.id}
       draftsOf={(e) =>
-        Object.fromEntries(facts.map((f) => [f.name, e ? toDraft(f, e.values[f.name], e) : null]))
+        Object.fromEntries(
+          facts.map((f) => [f.name, e ? toDraft(f, e.values[f.name], e, e.values) : null]),
+        )
       }
       save={async ({ values, reason, header }) =>
         unwrap(
@@ -504,7 +511,7 @@ function Supersede({ entry, types }: { entry: Entry; types: EntityType[] }) {
       fieldsOf(name).map((f) => [
         f.name,
         entry.values[f.name] !== undefined && entry.values[f.name] !== null
-          ? toDraft(f, entry.values[f.name], entry)
+          ? toDraft(f, entry.values[f.name], entry, entry.values)
           : target
             ? initialDraft(f, target)
             : null,
@@ -827,7 +834,12 @@ function OptionPage({ entry, type }: { entry: Entry; type: EntityType }) {
             <div key={f.name} className="value-row">
               <dt>{f.label}</dt>
               <dd>
-                <Value field={f} value={entry.values[f.name]} entity={entry} />
+                <Value
+                  field={f}
+                  value={entry.values[f.name]}
+                  entity={entry}
+                  values={entry.values}
+                />
               </dd>
             </div>
           ))}

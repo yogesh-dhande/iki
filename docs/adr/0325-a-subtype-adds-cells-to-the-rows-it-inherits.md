@@ -6,6 +6,7 @@
 - Amends: [0164](0164-a-subtype-says-which-roles-its-rows-take.md) (a refinement can't
   add cells to a row), [0138](0138-an-identity-reads-sequences-and-sets-of-parts-as-what-they-are.md)
   (whose rows an identity reads)
+- Extended by [0316](0316-a-quantity-keeps-the-unit-it-was-entered-in.md): a quantity cell it adds with `units` keeps its entered unit beside it
 - Refines: [0007](0007-typed-table-per-type-entity-storage.md),
   [0137](0137-a-list-can-hold-rows-of-typed-fields.md),
   [0181](0181-check-a-proposed-plugin-against-existing-records.md),

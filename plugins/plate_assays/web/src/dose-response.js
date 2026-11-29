@@ -53,6 +53,27 @@ function number(value, digits = 6) {
   return value.toLocaleString("en-US", { maximumSignificantDigits: digits });
 }
 
+// The molar units a plate's doses are entered in, each in mol/L, which Iki keeps a
+// result's endpoint and limits in (ADR 0316). A point's dose is in its series' unit.
+const MOLAR = { "mol/L": 1, "mmol/L": 1e-3, "umol/L": 1e-6, "nmol/L": 1e-9 };
+const SYMBOLS = { "mol/L": "mol/L", "mmol/L": "mmol/L", "umol/L": "μmol/L", "nmol/L": "nmol/L" };
+
+// The result in its series' unit: the endpoint and its limits, kept in mol/L, in the
+// unit the series' doses were entered in, which the curve is drawn in.
+function inSeriesUnit(values) {
+  const points = values.points ?? [];
+  const unit = points.find((p) => p.dose_unit)?.dose_unit ?? values.endpoint_value_unit ?? "mol/L";
+  const scale = MOLAR[unit] ?? 1;
+  const shown = (name) => (Number.isFinite(values[name]) ? values[name] / scale : values[name]);
+  return {
+    ...values,
+    endpoint_value: shown("endpoint_value"),
+    ci_low: shown("ci_low"),
+    ci_high: shown("ci_high"),
+    dose_unit: SYMBOLS[unit] ?? unit,
+  };
+}
+
 // Ritz et al., PLoS ONE (2015), eqs. 2–3, https://doi.org/10.1371/journal.pone.0146021.
 // The stored Hill slope uses the increasing-positive sign convention (−b in eq. 2).
 function responseAt(logDose, fit) {
@@ -133,7 +154,7 @@ function graph(fit, points) {
     svg(
       "text",
       { x: (left + right) / 2, y: bottom + 48, "text-anchor": "middle" },
-      `Concentration (${fit.concentration_unit}, log scale)`,
+      `Concentration (${fit.dose_unit}, log scale)`,
     ),
   );
   if (curve) {
@@ -172,7 +193,7 @@ function measurements(fit, points) {
     "Well",
     "Reading",
     "Replicate",
-    `Dose (${fit.concentration_unit})`,
+    `Dose (${fit.dose_unit})`,
     `Response (${fit.response_unit})`,
     "Fit inclusion",
   ];
@@ -211,7 +232,7 @@ class DoseResponse extends HTMLElement {
   }
 
   set entity(entity) {
-    const fit = entity?.values ?? {};
+    const fit = inSeriesUnit(entity?.values ?? {});
     const out = node("section", undefined, { "aria-label": "Dose response" });
     out.append(node("h2", fit.endpoint_kind ?? "Dose response"));
     if (!fit.fit_status) {
@@ -226,14 +247,14 @@ class DoseResponse extends HTMLElement {
         below_range: "Below tested range",
       }[fit.qualifier];
       out.append(
-        node("p", `${number(fit.endpoint_value)} ${fit.concentration_unit}`, { class: "endpoint" }),
+        node("p", `${number(fit.endpoint_value)} ${fit.dose_unit}`, { class: "endpoint" }),
       );
       if (qualifier) out.append(node("p", qualifier));
       if (Number.isFinite(fit.ci_low) && Number.isFinite(fit.ci_high)) {
         out.append(
           node(
             "p",
-            `95% confidence interval ${number(fit.ci_low)}–${number(fit.ci_high)} ${fit.concentration_unit}`,
+            `95% confidence interval ${number(fit.ci_low)}–${number(fit.ci_high)} ${fit.dose_unit}`,
           ),
         );
       }

@@ -4427,10 +4427,11 @@ def fit_assay_plate(
         [result] = results
         entity = record(alice, result["id"])
         v = entity["values"]
-        reference = sum(series["potencies_uM"]) / len(series["potencies_uM"])
+        # The deposit's potencies are in µM; the endpoint is kept in mol/L (ADR 0316).
+        reference = sum(series["potencies_uM"]) / len(series["potencies_uM"]) * 1e-6
         if (
             v["point_count"] != 33
-            or v["concentration_unit"] != "uM"
+            or v["endpoint_value_unit"] != "umol/L"
             or v["response_unit"] != "percent"
             or v["qualifier"] != "within_range"
             or v["endpoint_kind"] != "IC50"

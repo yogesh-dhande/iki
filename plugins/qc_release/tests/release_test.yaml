@@ -133,8 +133,8 @@ inputs:
       values:
         sample: 00000000-0000-7000-8003-000000000099
         endpoint_kind: IC50
-        endpoint_value: 25
-        concentration_unit: nM
+        endpoint_value: 2.5e-8
+        endpoint_value_unit: nmol/L
         procedure: SOP-A
         procedure_revision: "2"
         fit_version: 4PL-OLS/1
@@ -176,8 +176,8 @@ inputs:
       values:
         sample: 00000000-0000-7000-8003-000000000099
         endpoint_kind: IC50
-        endpoint_value: 25
-        concentration_unit: nM
+        endpoint_value: 2.5e-8
+        endpoint_value_unit: nmol/L
         procedure: SOP-A
         procedure_revision: "2"
         fit_version: 4PL-OLS/1

@@ -2,7 +2,7 @@ apiVersion: iki/v1
 kind: EntityType
 name: AssayPlate
 label: Assay plate
-schema_version: 5
+schema_version: 6
 hrid: { prefix: APL }
 description: >-
   A physical plate: the samples, dilution series and controls assigned to its wells, and
@@ -48,8 +48,8 @@ fields:
         sample: { type: ref, to: iki/core.Entity }
         control: { type: string, max_length: 100 }
         replicate: { type: int, min: 1, max: 384, default: 1, required: true }
-        concentration: { type: float, min: 0 }
-        concentration_unit: { type: enum, values: [nM, uM, mM, M] }
+        concentration:
+          { type: quantity, unit: mol/L, units: [nmol/L, umol/L, mmol/L, mol/L], min: 0 }
   preview:
     {
       type: json,

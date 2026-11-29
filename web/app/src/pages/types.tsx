@@ -61,6 +61,7 @@ const MADE_BY: Record<string, string> = {
   "service.result": "added by Iki for its request",
   "service.work_item": "added by Iki for its request",
   "draws.received": "added by Iki for draws into it",
+  "quantity.units": "added by Iki for the unit its value was entered in",
 };
 
 export function TypeList() {
@@ -130,11 +131,14 @@ export function fieldKind(field: FieldDef, types: EntityType[]): string {
       case "float":
         return "Number";
       case "quantity":
-        return `Quantity in ${field.unit_symbol ?? field.unit ?? ""}`;
+        // Entered in one of its own units (ADR 0316), each value shown in the one it was.
+        return field.entered_unit_field
+          ? `Quantity in ${field.input_units.map((u) => u.symbol).join(", ")}, kept in ${field.unit_symbol ?? field.unit ?? ""}`
+          : `Quantity in ${field.unit_symbol ?? field.unit ?? ""}`;
       case "bool":
         return "Yes or no";
       case "enum":
-        return `One of: ${field.values.join(", ")}`;
+        return `One of: ${field.values.map((v) => field.value_symbols?.[v] ?? v).join(", ")}`;
       case "state": {
         // A state field (ADR 0125): its states, where new records start, and which lock them.
         const states = field.states.map((st) => {

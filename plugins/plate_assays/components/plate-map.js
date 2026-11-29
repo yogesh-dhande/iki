@@ -75,8 +75,25 @@ function assignedTo(row, refs) {
 	if (row.sample) return ref ? [ref.hrid, ref.title].filter(Boolean).join(" · ") : row.sample;
 	return row.control || "Unassigned";
 }
+const MOLAR = {
+	"mol/L": 1,
+	"mmol/L": .001,
+	"umol/L": 1e-6,
+	"nmol/L": 1e-9
+};
+const SYMBOLS = {
+	"mol/L": "mol/L",
+	"mmol/L": "mmol/L",
+	"umol/L": "μmol/L",
+	"nmol/L": "nmol/L"
+};
 function concentration(row) {
-	return row.concentration == null ? null : `${row.concentration} ${row.concentration_unit ?? ""}`.trim();
+	const given = row.concentration;
+	if (given == null) return null;
+	if (typeof given === "object") return `${Number(given.value.toPrecision(12))} ${SYMBOLS[given.unit] ?? given.unit}`;
+	const unit = row.concentration_unit ?? "mol/L";
+	const value = row.concentration / (MOLAR[unit] ?? 1);
+	return `${Number(value.toPrecision(12))} ${SYMBOLS[unit] ?? unit}`;
 }
 function wellGrid(shape, assignments, refs) {
 	const [rows, cols] = shape;

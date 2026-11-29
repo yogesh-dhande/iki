@@ -3,7 +3,7 @@ kind: ActionTest
 name: synthetic_serial_dilution_across_two_rows
 action: assign_dilution_series
 # Concentration ratios in a serial dilution: NIST J. Res. 98 (1993), p. 653.
-description: Synthetic twofold dilution of a standard from 40 nM, each dose in two wells.
+description: Synthetic twofold dilution of a standard from 40 nmol/L, each dose in two wells, kept in the unit it was entered in.
 inputs:
   plate:
     - values: { size: plate_96, assignments: [{ well: C1, control: blank, replicate: 1 }] }
@@ -12,7 +12,7 @@ params:
   start_well: A01
   direction: across
   start_concentration: 40
-  concentration_unit: nM
+  concentration_unit: nmol/L
   fold_dilution: 2
   steps: 3
   replicates: 2
@@ -25,12 +25,12 @@ expect:
             preview: null
             assignments:
               - { well: C1, control: blank }
-              - { well: A1, concentration: 40, replicate: 1 }
-              - { well: B1, concentration: 40, replicate: 2 }
-              - { well: A2, concentration: 20, replicate: 1 }
-              - { well: B2, concentration: 20, replicate: 2 }
-              - { well: A3, concentration: 10, replicate: 1 }
-              - { well: B3, concentration: 10, replicate: 2 }
+              - { well: A1, concentration: { value: 40, unit: nmol/L }, replicate: 1 }
+              - { well: B1, concentration: { value: 40, unit: nmol/L }, replicate: 2 }
+              - { well: A2, concentration: { value: 20, unit: nmol/L }, replicate: 1 }
+              - { well: B2, concentration: { value: 20, unit: nmol/L }, replicate: 2 }
+              - { well: A3, concentration: { value: 10, unit: nmol/L }, replicate: 1 }
+              - { well: B3, concentration: { value: 10, unit: nmol/L }, replicate: 2 }
 ---
 apiVersion: iki/v1
 kind: ActionTest

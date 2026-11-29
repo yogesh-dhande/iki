@@ -19,6 +19,7 @@ __all__ = [
     "APPROVAL_ROLES",
     "BUILTIN_TYPES",
     "CONDITION_OPERATORS",
+    "ENTERED_UNIT",
     "FIELD_TYPES",
     "FORMATS",
     "LIST_FIELDS",
@@ -73,6 +74,7 @@ __all__ = [
     "Workflow",
     "WorkflowStep",
     "action_from_dict",
+    "entered_unit_field",
     "names_people",
     "person_role",
     "plugin_from_dict",
@@ -82,6 +84,7 @@ __all__ = [
     "reads_through",
     "stored_in_list_table",
     "unique_rules",
+    "with_entered_units",
     "workflow_from_dict",
 ]
 
@@ -118,6 +121,9 @@ FORMATS: dict[str, str] = {
     # A DNS name in lower case, such as lims.example.com: what an action's `network`
     # can name through a setting.
     "hostname": r"^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$",
+    # A UCUM unit's code (ADR 0316): printable ASCII, as the unit schema asks; what it
+    # names is checked against UCUM's table as it's written (`value_problems`).
+    "ucum": r"^[!-~]+$",
 }
 
 _FORMAT_RE = {name: re.compile(pattern) for name, pattern in FORMATS.items()}
@@ -183,6 +189,10 @@ class Field:
     values: tuple[str, ...] = ()
     unit: str | None = None
     display_unit: str | None = None
+    #: A quantity's: the units a value may be entered in, each of the same kind as ``unit``
+    #: (ADR 0316). Each value keeps the one it was entered in, in the field Iki makes
+    #: for it (:func:`entered_unit_field`); empty for a quantity that keeps only ``unit``.
+    units: tuple[str, ...] = ()
     media_types: tuple[str, ...] = ()
     max_size: int | None = None  # bytes
     #: A reference's targets, qualified: it refers to an entity of one of these types, or
@@ -300,6 +310,7 @@ class Field:
             values=tuple(data.get("values", ())),
             unit=data.get("unit"),
             display_unit=data.get("display_unit"),
+            units=tuple(data.get("units", ())),
             media_types=tuple(data.get("media_types", ())),
             max_size=parse_size(data["max_size"]) if "max_size" in data else None,
             to=(qualify(to, plugin),)
@@ -330,11 +341,13 @@ class Field:
             )
             if isinstance(moved, dict) and isinstance(moved.get("field"), str)
             else None,
-            fields={
-                n: cls.from_manifest(n, cell, plugin=plugin)
-                for n, cell in (data.get("fields") or {}).items()
-                if isinstance(cell, dict)
-            }
+            fields=with_entered_units(
+                {
+                    n: cls.from_manifest(n, cell, plugin=plugin)
+                    for n, cell in (data.get("fields") or {}).items()
+                    if isinstance(cell, dict)
+                }
+            )
             if data.get("type") == "row"
             else {},
             identity=tuple(data.get("identity") or ())
@@ -361,6 +374,51 @@ class Field:
 #: people, each with its foreign key; and rows (ADR 0137), a column per row's field. Other
 #: lists are arrays in their owner's row.
 LIST_TABLE_ITEMS = ("ref", "file", "person", "row")
+
+
+#: What Iki adds for a quantity with ``units`` (ADR 0316): the field keeping the unit
+#: each value was entered in.
+ENTERED_UNIT = "quantity.units"
+
+
+def entered_unit_field(f: Field) -> str | None:
+    """The name of the field keeping the unit ``f``'s value was entered in, such as
+    ``concentration_unit``; None for a field that keeps only its canonical unit."""
+    return f"{f.name}_unit" if f.type == "quantity" and f.units else None
+
+
+def row_identity(row: Field) -> tuple[str, ...]:
+    """The cells a row is told apart by: those it names, or every cell but the ones Iki
+    adds to keep an entered unit, which says how a value was entered, not what it is
+    (ADR 0316)."""
+    return row.identity or tuple(n for n, c in row.fields.items() if c.made_by != ENTERED_UNIT)
+
+
+def with_entered_units(fields: Mapping[str, Field]) -> dict[str, Field]:
+    """``fields``, each quantity with ``units`` followed by the field Iki adds to keep the
+    unit its value was entered in (ADR 0316): one of those units, set with the value, as
+    immutable as it is. A declared field of that name is kept, for the validator to refuse
+    (``made-field-declared``)."""
+    out: dict[str, Field] = {}
+    for name, f in fields.items():
+        out[name] = f
+        made = entered_unit_field(f)
+        if made is None or made in fields:
+            continue
+        out[made] = Field(
+            name=made,
+            type="enum",
+            format="ucum",
+            values=f.units,
+            label=f"{f.label} unit",
+            description=f"The unit its {f.label.lower()} was entered in, which it's shown in.",
+            immutable=f.immutable,
+            computed=True,
+            registry=f.registry,
+            removed=f.removed,
+            made_by=ENTERED_UNIT,
+        )
+    return out
 
 
 def stored_in_list_table(f: Field) -> bool:
@@ -2712,7 +2770,7 @@ def _to_json(value: Any) -> Any:  # noqa: ANN401 - walks dataclasses of JSON-sha
             and not (isinstance(value, Action) and f.name == "keeps" and value.keeps is None)
             and not (isinstance(value, Plugin) and f.name == "writers" and not value.writers)
             and not (
-                f.name in {"reason_on_clear", "cel", "cel_reads"}
+                f.name in {"reason_on_clear", "cel", "cel_reads", "units"}
                 and isinstance(value, Field)
                 and not getattr(value, f.name)
             )
@@ -3237,6 +3295,7 @@ def _field(data: dict[str, Any]) -> Field:
             **data,
             "values": tuple(data["values"]),
             "media_types": tuple(data["media_types"]),
+            "units": tuple(data.get("units") or ()),
             # Plugins built before references to several types name one.
             "to": (data["to"],) if isinstance(data.get("to"), str) else tuple(data.get("to") or ()),
             "items": _field(data["items"]) if data["items"] is not None else None,

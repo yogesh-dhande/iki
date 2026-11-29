@@ -74,8 +74,8 @@ inputs:
               well: A1
               channel: Absorbance 484 nm
               readout: absorbance
-              concentration: 10
-              concentration_unit: nM
+              concentration: 1.0e-8
+              concentration_unit: nmol/L
               replicate: 1
               signal: 0.933769
           - values:
@@ -85,8 +85,8 @@ inputs:
               well: A2
               channel: Absorbance 484 nm
               readout: absorbance
-              concentration: 20
-              concentration_unit: nM
+              concentration: 2.0e-8
+              concentration_unit: nmol/L
               replicate: 1
               signal: 0.866429
 expect:

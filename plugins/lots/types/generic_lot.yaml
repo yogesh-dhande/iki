@@ -30,6 +30,7 @@ fields:
     description: What it's a lot of.
   unit:
     type: enum
+    format: ucum
     values: [mg, mL, "1"]
     label: Kept in
     required: true

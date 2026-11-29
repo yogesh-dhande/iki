@@ -235,7 +235,7 @@
           ]
         },
         "format": {
-          "description": "A built-in format the value must match, checked by the database. `helm` is HELM 2, the Pistoia Alliance's notation for macromolecules, which an identity reads in its canonical form (ADR 0144).",
+          "description": "A built-in format the value must match, checked by the database. `helm` is HELM 2, the Pistoia Alliance's notation for macromolecules, which an identity reads in its canonical form (ADR 0144). `ucum` is a UCUM unit's code, such as `mg` or `ug/mL`, checked against UCUM's table (ADR 0316): on a string, any unit; on an enum, each of its values.",
           "enum": [
             "dna_sequence",
             "rna_sequence",
@@ -244,7 +244,8 @@
             "atom_loss_formula",
             "email",
             "uri",
-            "hostname"
+            "hostname",
+            "ucum"
           ]
         },
         "topology": {
@@ -287,13 +288,15 @@
           "type": "number"
         },
         "values": {
-          "description": "The allowed values.",
+          "description": "The allowed values: names, or UCUM units for an enum with `format: ucum`.",
           "type": "array",
           "minItems": 1,
           "maxItems": 500,
           "uniqueItems": true,
           "items": {
-            "$ref": "#/$defs/enumValue"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
           }
         },
         "unit": {
@@ -303,6 +306,16 @@
         "display_unit": {
           "description": "The UCUM unit values are shown in by default, if not the canonical one.",
           "$ref": "https://ikisci.org/schemas/unit/v1"
+        },
+        "units": {
+          "description": "For a quantity: the units a value may be entered in, each of the same kind as `unit` (ADR 0316). Each value keeps the unit it was entered in, in a field Iki adds, `<field>_unit`, and is shown in it; it's stored, searched and sorted in `unit`.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "https://ikisci.org/schemas/unit/v1"
+          }
         },
         "media_types": {
           "description": "The format IDs or media types the file may have, such as `iki/core.fastq`, `application/json` or `image/*`.",
@@ -603,12 +616,37 @@
                 "indexed",
                 "removed",
                 "default",
-                "values"
+                "values",
+                "format"
               ]
             },
             "properties": {
               "default": {
                 "type": "string"
+              }
+            },
+            "if": {
+              "required": ["format"]
+            },
+            "then": {
+              "properties": {
+                "format": {
+                  "const": "ucum"
+                },
+                "values": {
+                  "items": {
+                    "$ref": "https://ikisci.org/schemas/unit/v1"
+                  }
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "values": {
+                  "items": {
+                    "$ref": "#/$defs/enumValue"
+                  }
+                }
               }
             }
           }
@@ -695,6 +733,7 @@
                 "default",
                 "unit",
                 "display_unit",
+                "units",
                 "min",
                 "max"
               ]
@@ -907,7 +946,14 @@
       "description": "A list's item that's a row of typed fields (ADR 0137), such as a complex's component: its part, its copies and its role. Rows can say per role what each may refer to and how many rows each role takes.",
       "type": "object",
       "required": ["type"],
-      "anyOf": [{ "required": ["fields"] }, { "required": ["includes"] }],
+      "anyOf": [
+        {
+          "required": ["fields"]
+        },
+        {
+          "required": ["includes"]
+        }
+      ],
       "additionalProperties": false,
       "properties": {
         "type": {
@@ -1008,6 +1054,7 @@
           "values",
           "unit",
           "display_unit",
+          "units",
           "media_types",
           "max_size",
           "to",

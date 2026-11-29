@@ -17,12 +17,14 @@ SERIES = (DATA / "mars-96-series.csv").read_bytes()
 
 
 def series_layout():
+    """A plate's assignments as Iki gives them: each dose kept in mol/L, beside the unit
+    it was entered in (ADR 0316)."""
     return [
         {
             "well": f"a{i:02}",
             "sample": SAMPLE,
-            "concentration": dose,
-            "concentration_unit": "nM",
+            "concentration": dose * 1e-9,
+            "concentration_unit": "nmol/L",
             "replicate": 1,
         }
         for i, dose in enumerate([1, 2, 4, 8, 16, 32, 64, 128], 1)
@@ -42,8 +44,8 @@ def test_join_retains_source_well_controls_and_concentration():
     assert result["readings"][0] == {
         "well": "A1",
         "sample": SAMPLE,
-        "concentration": 1,
-        "concentration_unit": "nM",
+        # Given back in the unit it was entered in, which the well keeps.
+        "concentration": {"value": 1, "unit": "nmol/L"},
         "replicate": 1,
         "value": 0.933769,
         "unit": "AU",
@@ -125,6 +127,7 @@ def test_preview_explains_missing_repeated_and_unassigned_together():
         ({"concentration": -1}, "nonnegative concentration"),
         ({"concentration": float("nan")}, "finite"),
         ({"concentration_unit": None}, "concentration unit"),
+        ({"concentration_unit": "nM"}, "concentration unit (mol/L, mmol/L, umol/L or nmol/L)"),
         ({"well": "I1"}, "outside this 96-well plate"),
         ({"well": "A13"}, "outside this 96-well plate"),
     ],

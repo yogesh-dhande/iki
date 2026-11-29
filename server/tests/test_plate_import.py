@@ -75,8 +75,8 @@ def exercise_import(project: Project) -> None:
             "well": f"A{i + 1}",
             "sample": str(sample.pk),
             "replicate": 1,
-            "concentration": dose,
-            "concentration_unit": "nM",
+            # Kept in mol/L, beside the unit it was entered in (ADR 0316).
+            "concentration": {"value": dose, "unit": "nmol/L"},
         }
         for i, dose in enumerate([1, 2, 4, 8, 16, 32, 64, 128])
     ]
@@ -168,8 +168,8 @@ def exercise_import(project: Project) -> None:
     assert str(values["reader_file"]) == str(reader.pk)
     by_well = {v["well"]: v for v in entities.current_values_of(measurements).values()}
     assert str(by_well["A3"]["sample"]) == str(sample.pk)
-    assert by_well["A3"]["concentration"] == 4
-    assert by_well["A3"]["concentration_unit"] == "nM"
+    assert by_well["A3"]["concentration"] == pytest.approx(4e-9)
+    assert by_well["A3"]["concentration_unit"] == "nmol/L"
     assert by_well["A9"]["concentration"] is None
     assert (
         Lineage.objects.filter(
@@ -189,6 +189,8 @@ def exercise_import(project: Project) -> None:
     assert stored["fit_status"] == "fitted" and stored["fit_reason"] is None
     assert stored["point_count"] == len(stored["measurements"]) == 8
     assert stored["ci_low"] < stored["endpoint_value"] < stored["ci_high"]
+    # Kept in mol/L, in the unit the series was entered in (ADR 0316).
+    assert {stored[f"{n}_unit"] for n in ("endpoint_value", "ci_low", "ci_high")} == {"nmol/L"}
     assert values["reader_format"] == "bmg_mars_absorbance/1"
     assert values["acquisition"]["test_name"] == "Synthetic decreasing dose response"
 

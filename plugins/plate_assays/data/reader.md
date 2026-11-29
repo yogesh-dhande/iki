@@ -27,8 +27,8 @@ has no per-cell unit label, so check the display before export.
 [MARS CSV export settings](https://help.benchling.com/hc/en-us/articles/29043817765517-BMG-LabTech-MARS-Configuration-Guide).
 
 Assign each measured well to a sample ID or a named control and specify its
-replicate number. For a dilution series, record the concentration and its
-unit for each well. The layout uses A1–H12 for 96 wells and A1–P24 for 384
+replicate number. For a dilution series, record each well's concentration in
+nmol/L, µmol/L, mmol/L or mol/L: the plate keeps the unit you enter it in. The layout uses A1–H12 for 96 wells and A1–P24 for 384
 wells. Each measured cell joins by its labelled row and column. A zero is a
 reading. An empty cell has no reading. The preview gives the original file
 row and well for every match and identifies repeated coordinates, missing

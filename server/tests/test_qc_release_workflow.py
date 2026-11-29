@@ -209,8 +209,8 @@ def exercise_qc() -> None:
         "fit_status": "fitted",
         "qualifier": "within_range",
         "endpoint_kind": fit_method["test"],
-        "endpoint_value": 5,
-        "concentration_unit": fit_method["unit"],
+        # Entered in µmol/L, which the result keeps; compared in the criterion's nM.
+        "endpoint_value": {"value": 0.005, "unit": "umol/L"},
         "procedure": fit_criterion["procedure"],
     }
     with pytest.raises(Invalid, match="sample or tube"):
@@ -241,6 +241,8 @@ def exercise_qc() -> None:
             recorded = made(execute("record_test", chosen, **fit_method), "ReleaseTest")
             measured = services.current_values_of([recorded])[recorded.pk]
             assert (measured["evidence"], measured["evidence_revision"]) == (fit.pk, fit.revision)
+            # 0.005 µmol/L is the 5 nM the criterion's limit is in.
+            assert measured["value"] == pytest.approx(5)
 
     opening = {"lot": [lot.pk], "schedule": [schedule.pk]}
     case = made(execute("open_release", opening, testing_on=today.isoformat()), "ReleaseCase")

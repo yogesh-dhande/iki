@@ -367,6 +367,8 @@ function QuantityInput(props: InputProps) {
           value: draft as QuantityDraft,
           units: field.input_units,
           referenceUnit: field.unit_symbol ?? field.unit ?? "",
+          // A quantity entered in its own units takes only those (ADR 0316).
+          only: Boolean(field.entered_unit_field),
         } satisfies QuantityInputData,
         "onvalue-change": (event: CustomEvent<QuantityDraft>) => {
           onChange(event.detail);

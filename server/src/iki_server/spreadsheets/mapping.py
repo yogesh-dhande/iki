@@ -256,7 +256,8 @@ def unit_choices(f: Field) -> tuple[str, ...]:
     """The units a quantity's column may be in that a form offers: its own, then those of
     its kind."""
     assert f.unit is not None  # noqa: S101 - quantities have units
-    return units.common_alternatives(f.unit)
+    # One entered in its own units takes only those (ADR 0316).
+    return f.units or units.common_alternatives(f.unit)
 
 
 # --- Saved mappings ---------------------------------------------------------------------------
