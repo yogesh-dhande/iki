@@ -1,0 +1,50 @@
+# yaml-language-server: $schema=https://ikisci.org/schemas/manifest/v1
+apiVersion: iki/v1
+kind: Action
+name: register_primer
+label: Register a primer
+description: >-
+  Registers a primer by its bases, 5′ to 3′ in IUPAC codes, or, for a modified one, by
+  its HELM, with its name, direction and the sequence it binds. It's an oligonucleotide
+  (ADR 0323): its weight, formula, ε260 and bases are computed from the monomers it's
+  made of, and its melting temperatures and checks when its strand is unmodified DNA. A
+  degenerate base (Y, N) is a mixture of the bases it stands for. One registered already
+  as a primer is found again; one registered as another kind of oligonucleotide is
+  refused, naming it. Its monomers must be registered: Register the HELM monomer library
+  registers DNA's.
+inputs:
+  target:
+    type: DNASequence
+    schema_version: ">=1"
+    optional: true
+    label: The sequence it binds
+params:
+  bases:
+    type: string
+    format: dna_sequence
+    label: Bases
+    max_length: 600
+    description: >-
+      Its bases, 5′ to 3′, in IUPAC codes, such as GTAAAACGACGGCCAGT. Give these or
+      its HELM.
+  helm:
+    type: string
+    format: helm
+    label: HELM
+    max_length: 100000
+    description: >-
+      For a modified primer, its HELM: its strand as RNA1, each nucleotide its sugar,
+      base and linker, and the groups on it, such as a 5′ 6-FAM,
+      RNA1{P.[dR](A)P.[dR](C)}|CHEM1{[5FAM]}$RNA1,CHEM1,1:R1-1:R1$$$V2.0. Give this or
+      its bases.
+  name: { type: string, max_length: 255, label: Name }
+  description: { type: text, max_length: 10000, label: Description }
+  direction: { type: enum, values: [forward, reverse], label: Direction }
+  purpose: { type: enum, values: [primer, probe], default: primer, label: Purpose }
+effects:
+  creates:
+    - { type: Primer }
+runs_on: { tier: backend, environment: sequence-tools }
+command: [python, ./scripts/register_primers.py, register]
+deterministic: true
+timeout: 5m

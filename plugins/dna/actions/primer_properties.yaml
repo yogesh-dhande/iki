@@ -2,15 +2,19 @@
 apiVersion: iki/v1
 kind: Action
 name: primer_properties
-label: Compute length, GC content, both Tms and the primer's own checks
+label: Compute GC content, both Tms and the primer's own checks
+description: >-
+  A primer's GC content and longest run, from its bases, and, when its strand is
+  unmodified DNA, its melting temperatures, hairpin, self-dimer and 3′ end stability: of
+  its bases alone, any group at its ends aside (ADR 0323). A modified strand's are left
+  empty, its note saying what no parameters describe.
 inputs:
-  primer: { type: Primer, schema_version: ">=1" }
+  primer: { type: Primer, schema_version: ">=3" }
 effects:
   updates:
     primer:
       fields:
         [
-          length,
           gc_content,
           melting_temperature,
           buffer_melting_temperature,
@@ -18,12 +22,13 @@ effects:
           self_dimer_free_energy,
           end_stability,
           longest_run,
+          thermodynamics_note,
         ]
 software:
   - { name: Iki oligo measurement module, version: "0.12.0", url: https://ikisci.org/plugins/dna }
   - { name: Iki oligo checks module, version: "0.12.0", url: https://ikisci.org/plugins/dna }
 keeps:
-  primer: { reads: [bases] }
+  primer: { reads: [bases, strand_chemistry, modifications] }
 runs_on: { tier: backend, environment: sequence-tools }
 command: [python, ./scripts/sequences.py, primers]
 deterministic: true

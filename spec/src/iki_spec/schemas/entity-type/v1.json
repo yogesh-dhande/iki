@@ -414,8 +414,8 @@
           }
         },
         "received": {
-          "description": "An optional computed JSON field on a record, inherited by its subtypes. Iki appends each material draw into the record here, in the ledger transaction, so reviews sign the quantities and source revisions used. Inheritance: `nearest`. Inherited: a subtype has its nearest ancestor's, unless it declares its own, which replaces it.",
-          "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
+          "description": "`true`: Iki adds `material_draws`, a computed JSON field, and appends each material draw into the record there, in the ledger transaction, so reviews sign the quantities and source revisions used (ADR 0314). Inheritance: `nearest`. Inherited: a subtype has its nearest ancestor's, unless it declares its own, which replaces it.",
+          "const": true
         }
       }
     },
@@ -520,20 +520,20 @@
           "additionalProperties": false
         },
         "result": {
-          "description": "Its records are what a service makes for a request (ADR 0132): made in the service's project, which owns them, and sent back to the asking project once the service's own state field says it's released. Inheritance: `nearest`. Inherited: a subtype has its nearest ancestor's, unless it declares its own, which replaces it.",
+          "description": "Its records are what a service makes for a request (ADR 0132): made in the service's project, which owns them, and sent back to the asking project once it's released: when its review is final, for a reviewed type, or in the states `released` names. Iki adds its `request` field (ADR 0314). Inheritance: `nearest`. Inherited: a subtype has its nearest ancestor's, unless it declares its own, which replaces it.",
           "type": "object",
-          "required": ["of", "released"],
+          "required": ["request"],
           "properties": {
-            "of": {
-              "description": "Its reference to the request it's a result of: a required, immutable `ref` to a request type.",
-              "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
+            "request": {
+              "description": "The request type it's a result of. Iki adds `request`, a required, immutable reference to it; a subtype narrows it to its own request type with `refines`.",
+              "$ref": "https://ikisci.org/schemas/field/v1#/$defs/typeRef"
             },
             "material": {
               "description": "An immutable reference to material covered by the request. It may be empty only when the request specifies no physical material.",
               "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
             },
             "released": {
-              "description": "The state field, and its states, in which it goes back to the asking project. It stays there after, as a correction shows in its state and history.",
+              "description": "For a type without a review: the state field, and its states, in which it goes back to the asking project. A reviewed type goes back when its review is final, and doesn't say. It stays there after, as a correction shows in its state and history.",
               "type": "object",
               "required": ["field", "states"],
               "properties": {
@@ -561,11 +561,11 @@
           "x-iki-provisional": true,
           "description": "Its records are internal work for a request (ADR 0132). Only the service project creates and keeps them. Provisional: a minor release may change its shape (ADR 0293). Inheritance: `nearest`. Inherited: a subtype has its nearest ancestor's, unless it declares its own, which replaces it.",
           "type": "object",
-          "required": ["of"],
+          "required": ["request"],
           "properties": {
-            "of": {
-              "description": "The name of the required, immutable reference to the request.",
-              "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
+            "request": {
+              "description": "The request type it's work for. Iki adds `request`, a required, immutable reference to it (ADR 0314).",
+              "$ref": "https://ikisci.org/schemas/field/v1#/$defs/typeRef"
             }
           },
           "additionalProperties": false

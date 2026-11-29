@@ -5,8 +5,9 @@ schema_version: 4
 label: Experiment
 hrid: { prefix: EXP }
 description: A project record for an experiment, its evidence, any external notebook entry and the signatures the project's review flow asks for.
+# Iki adds `material_draws`, the ledger of what was drawn into it (ADR 0314).
 draws:
-  received: material_draws
+  received: true
 fields:
   title: { type: string, required: true, max_length: 200 }
   eln_id:
@@ -61,11 +62,6 @@ fields:
     items: { type: file }
     max_items: 100
     description: Direct evidence files, including a versioned notebook rendition if available. The signature binds each file's content hash.
-  material_draws:
-    type: json
-    label: Material used
-    computed: true
-    description: The incoming amounts ledger movements recorded for this experiment, including their sources, amounts, units and operators.
   result_pins:
     type: list
     label: Captured results

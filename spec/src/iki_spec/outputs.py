@@ -7,6 +7,8 @@ these, so a plugin's action test fails where a real run's output would be refuse
 - each create is of a type the action declares it creates (or a subtype), no more than
   its cardinality allows
 - each key is used once, and a ``{"$create": key}`` names an earlier create's
+- a ``{"$entry": {"type": …, "values": …}}`` names a type with an identity, the plugin's
+  or a dependency's, by exactly its identity's fields (ADR 0324); the server finds it
 - ``fills`` names values the create gives, of its registry entry's facts, not its identity
 - a creates file's line (ADR 0056) is of a type the action declares, many of, refers only
   to the keys of ``creates``, and has no key or ``fills`` of its own
@@ -30,9 +32,12 @@ __all__ = [
     "Types",
     "check_creates",
     "check_creates_file",
+    "check_entry_refs",
     "created_refs",
     "creates_line",
     "declared",
+    "entry_refs",
+    "entry_refs_in_updates",
     "fills",
     "keys",
     "pointer",
@@ -101,6 +106,148 @@ def created_refs(item: Mapping[str, Any], types: Types) -> list[tuple[str, str, 
                 (name, v["$create"], (i,)) for i, v in enumerate(value) if _is_created_ref(v)
             )
     return found
+
+
+@dataclass(frozen=True)
+class EntryRef:
+    """A ``{"$entry": {"type": …, "values": …}}`` in a ref field (ADR 0324): the registry
+    entry of ``type`` whose identity is ``values``."""
+
+    type: str
+    values: Mapping[str, Any]
+
+
+def _entry_ref(value: object) -> EntryRef | None:
+    if not isinstance(value, dict) or set(value) != {"$entry"}:
+        return None
+    named = value["$entry"]
+    if (
+        not isinstance(named, dict)
+        or set(named) != {"type", "values"}
+        or not isinstance(named["type"], str)
+        or not isinstance(named["values"], dict)
+    ):
+        return None
+    return EntryRef(named["type"], named["values"])
+
+
+def entry_refs(
+    item: Mapping[str, Any], types: Types
+) -> list[tuple[str, EntryRef, tuple[int, ...]]]:
+    """Each ``{"$entry": …}`` in an item's ref fields (and lists of refs): (field, what it
+    names, list index if any). Elsewhere, as in a JSON field, it's kept as written."""
+    found: list[tuple[str, EntryRef, tuple[int, ...]]] = []
+    type_name = item.get("type")
+    refs = types.ref_fields(type_name) if isinstance(type_name, str) else frozenset()
+    for name, value in (item.get("values") or {}).items():
+        if name not in refs:
+            continue
+        one = _entry_ref(value)
+        if one is not None:
+            found.append((name, one, ()))
+        elif isinstance(value, list):
+            for i, v in enumerate(value):
+                each = _entry_ref(v)
+                if each is not None:
+                    found.append((name, each, (i,)))
+    return found
+
+
+def _malformed_entry_refs(
+    item: Mapping[str, Any], types: Types
+) -> list[tuple[str, tuple[int, ...]]]:
+    """Each value of a ref field that has ``$entry`` but isn't ``{"$entry": {"type": …,
+    "values": {…}}}``: (field, list index if any)."""
+    out: list[tuple[str, tuple[int, ...]]] = []
+    type_name = item.get("type")
+    refs = types.ref_fields(type_name) if isinstance(type_name, str) else frozenset()
+
+    def odd(v: object) -> bool:
+        return isinstance(v, dict) and "$entry" in v and _entry_ref(v) is None
+
+    for name, value in (item.get("values") or {}).items():
+        if name not in refs:
+            continue
+        if odd(value):
+            out.append((name, ()))
+        elif isinstance(value, list):
+            out.extend((name, (i,)) for i, v in enumerate(value) if odd(v))
+    return out
+
+
+def check_entry_refs(
+    action: Action, item: Mapping[str, Any], at: tuple[object, ...], types: Types, report: Report
+) -> None:
+    """Each ``{"$entry": …}`` an item's ref fields give: of a type the plugin has, its own
+    or a dependency's, with an identity, by exactly its identity's fields (ADR 0324)."""
+    for name, where in _malformed_entry_refs(item, types):
+        report(
+            pointer(*at, "values", name, *where),
+            'Refer to an entry by its identity as {"$entry": {"type": "<type>", "values": '
+            "{<its identity's fields>}}}.",
+        )
+    for name, ref, where in entry_refs(item, types):
+        here = pointer(*at, "values", name, *where, "$entry")
+        type_name = ref.type if "." in ref.type else qualify(ref.type, action.plugin)
+        found = types.fillable(type_name)
+        if found is None:
+            report(
+                here + "/type",
+                f"{type_name} isn't a type of this plugin's or of one it depends on.",
+            )
+            continue
+        identity, _ = found
+        if not identity:
+            report(
+                here + "/type",
+                f"{type_name} has no identity, so it has no registry entries to find: refer "
+                "to one of its records by its ID.",
+            )
+            continue
+        missing = sorted(identity - set(ref.values))
+        extra = sorted(set(ref.values) - identity)
+        if missing:
+            report(
+                here + "/values",
+                f"It gives no {', '.join(missing)}: give each of {type_name}'s identity's "
+                f"fields ({', '.join(sorted(identity))}).",
+            )
+        for other in extra:
+            report(
+                here + "/values/" + other.replace("~", "~0").replace("/", "~1"),
+                f"`{other}` isn't {type_name}'s identity's: give only "
+                f"{', '.join(sorted(identity))}.",
+            )
+
+
+def entry_refs_in_updates(
+    action: Action, updates: Mapping[str, Any], types: Types
+) -> list[Problem]:
+    """What's wrong with each ``{"$entry": …}`` an output's ``updates`` give a ref field the
+    action declares it updates, as :func:`check_entry_refs` says."""
+    typed = {name: i.type for name, i in action.inputs.items()}
+    sets = {u.input: set(u.fields) for u in action.updates}
+    out: list[Problem] = []
+
+    def report(at: str, detail: str) -> None:
+        out.append(Problem(at, detail))
+
+    for name, items in updates.items():
+        type_name = typed.get(name)
+        if type_name is None or name not in sets or not isinstance(items, list):
+            continue
+        for index, item in enumerate(items):
+            if not isinstance(item, Mapping) or not isinstance(item.get("values"), Mapping):
+                continue
+            values = {k: v for k, v in item["values"].items() if k in sets[name]}
+            check_entry_refs(
+                action,
+                {"type": type_name, "values": values},
+                ("updates", name, index),
+                types,
+                report,
+            )
+    return out
 
 
 def declared(
@@ -250,6 +397,7 @@ def check_creates(
             continue  # the output's schema says so
         item = qualified(action, given)
         keys(item, at, seen, types, report)
+        check_entry_refs(action, item, at, types, report)
         if declared(action, item, at, counts, types, report) is not None:
             fills(item, at, types, report)
     return out
@@ -273,6 +421,15 @@ def creates_line(
                 f"No create in `creates` has the key {key!r}: a line can refer only to those.",
             )
             return None
+    errors: list[str] = []
+
+    def noted(at_: str, detail: str) -> None:
+        errors.append(at_)
+        report(at_, detail)
+
+    check_entry_refs(action, item, at, types, noted)
+    if errors:
+        return None
     found = declared(action, item, at, None, types, report)
     if found is None:
         return None

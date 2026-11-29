@@ -30,9 +30,9 @@ and for verification, subject to their access and delivery settings.
    plugin’s own name. Run these commands from the copied directory.
 
    ```sh
-   iki plugin makemigrations . --with "$IKI_CHECKOUT/plugins/dna" --with "$IKI_CHECKOUT/plugins/plasmid"
-   iki plugin validate . --with "$IKI_CHECKOUT/plugins/dna" --with "$IKI_CHECKOUT/plugins/plasmid"
-   iki plugin makemigrations . --check --no-input --with "$IKI_CHECKOUT/plugins/dna" --with "$IKI_CHECKOUT/plugins/plasmid"
+   iki plugin makemigrations . --with "$IKI_CHECKOUT/plugins/oligo" --with "$IKI_CHECKOUT/plugins/dna" --with "$IKI_CHECKOUT/plugins/plasmid"
+   iki plugin validate . --with "$IKI_CHECKOUT/plugins/oligo" --with "$IKI_CHECKOUT/plugins/dna" --with "$IKI_CHECKOUT/plugins/plasmid"
+   iki plugin makemigrations . --check --no-input --with "$IKI_CHECKOUT/plugins/oligo" --with "$IKI_CHECKOUT/plugins/dna" --with "$IKI_CHECKOUT/plugins/plasmid"
    python -m pytest -q tests/test_review_guards.py
    ```
 

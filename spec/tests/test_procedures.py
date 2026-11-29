@@ -303,7 +303,7 @@ def test_a_reviewed_type_gets_its_review_field_and_pinned_fields(tmp_path: Path)
                 "  value: { type: float }\n",
                 "  value: { type: float }\n  review_flow: { type: string }\n",
             ),
-            "review-field-declared",
+            "made-field-declared",
         ),
         (("      on: [signed]\n", "      on: [approved]\n"), "review-unneeded-state"),
         (("[people: [analysts, case.investigator]]", "[people: [value]]"), "not-a-person"),

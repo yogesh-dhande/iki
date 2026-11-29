@@ -1,6 +1,7 @@
 # 0165. A subtype of a registered type has registry fields of its own
 
 - Status: Accepted
+- Refined by [0323](0323-a-primer-is-an-oligonucleotide.md): the dna plugin's Primer is a subtype of Oligonucleotide, so its refusal keeps one molecule one entry
 - Extended by [0284](0284-run-inputs-say-what-each-record-is.md): beside its `types`, each record carries its roles, and an input can say what it reads
 - Date: 2026-11-19
 - Refines: [0115](0115-registries-keep-identities-projects-keep-records.md),

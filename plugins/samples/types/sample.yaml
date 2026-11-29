@@ -4,13 +4,14 @@ kind: EntityType
 name: Sample
 label: Sample
 abstract: true
-schema_version: 2
+schema_version: 3
 sample: true
 description: >-
   A portion drawn from one tube or lot for identified work, with its measurements. Each
   kind of sample is a testing procedure the lab chooses as it creates one.
+# Iki adds `material_draws`, the draw it was taken by (ADR 0314).
 draws:
-  received: receipt
+  received: true
 due: due_on
 fields:
   source: { type: ref, to: [iki/inventory.Tube, iki/lots.Lot], required: true, immutable: true }
@@ -25,7 +26,6 @@ fields:
     pattern: "^RUN-[0-9]+$"
     immutable: true
     description: The run this sample was taken for, when the work is an action run.
-  receipt: { type: json, computed: true, label: Material draw }
   measurements:
     type: list
     max_items: 200

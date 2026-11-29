@@ -33,7 +33,8 @@ the header says, as NCBI's source modifier `[topology=circular]` does.
 
 A SnapGene file (`.dna`, told by its first bytes) holds one sequence: its bases, whether
 it's circular and double-stranded, its features, its primers (each a Primer bound to it,
-and a `primer_bind` feature where SnapGene shows it binding), and notes, of which its
+an oligonucleotide by its HELM, and a `primer_bind` feature where SnapGene shows it
+binding), and notes, of which its
 description and accession are kept. What it holds that a DNA sequence has no place for
 (methylation, a linear molecule's overhangs, SnapGene's history, reads aligned to it) is
 left out, and the run says so; the file is kept, as the record's origin.
@@ -58,6 +59,7 @@ from typing import TYPE_CHECKING, Any, TextIO
 from xml.etree import ElementTree
 
 import iki_action as iki
+import strands
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
@@ -773,8 +775,8 @@ UNREAD = {0x10: "an alignable sequence", 0x12: "sequencing traces", 0x13: "uraci
 #: The DNA packet's flags beyond its topology (bit 0) and strands (bit 1): how the strain
 #: it's grown in methylates it, as SnapGene marks it for its restriction analysis.
 METHYLATION = ((0x04, "Dam"), (0x08, "Dcm"), (0x10, "EcoKI"))
-#: A primer's most bases, as iki/dna.Primer takes them.
-PRIMER_BASES = 200
+#: A primer's most bases, as an oligonucleotide's bases take them (ADR 0323).
+PRIMER_BASES = 600
 
 
 class _Text(HTMLParser):
@@ -1402,11 +1404,17 @@ def finish(
             create["key"] = f"sequence:{done}"
         creates.add(create, record.organism)
         for primer in record.primers:
-            named = primer.get("name") or f"Primer {len(primer['bases'])} b"
+            bases = primer.pop("bases")
+            named = primer.get("name") or f"Primer {len(bases)} b"
+            # An oligonucleotide by its HELM, made of the registry's monomers (ADR 0323).
             creates.add(
                 {
                     "type": "iki/dna.Primer",
-                    "values": {**primer, "target": {"$create": create["key"]}},
+                    "values": {
+                        **primer,
+                        **strands.primer_values(bases=bases),
+                        "target": {"$create": create["key"]},
+                    },
                     "origin": {**found, "id": named[:255]},
                 }
             )

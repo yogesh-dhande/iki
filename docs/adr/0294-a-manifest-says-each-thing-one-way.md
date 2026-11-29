@@ -1,6 +1,6 @@
 # 0294. A manifest says each thing one way
 
-- Status: Accepted
+- Status: Accepted (amended by [0314](0314-a-capability-makes-the-fields-it-needs.md): `service.result` and `service.work_item` name their request type, and `draws.received` is `true`)
 - Date: 2026-11-27
 - Amends: [0032](0032-plugin-manifest-spec-v1.md) (the shape of the
   iki/v1 manifests, before they freeze at M1)

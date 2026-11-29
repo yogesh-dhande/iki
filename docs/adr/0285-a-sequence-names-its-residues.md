@@ -1,6 +1,7 @@
 # 0285. A sequence names its residues
 
 - Status: Accepted
+- Refined by [0323](0323-a-primer-is-an-oligonucleotide.md): a primer's residues are its HELM, its parent's
 - Date: 2026-11-27
 - Amends: [0147](0147-oligonucleotides-are-found-by-their-bases.md)
 

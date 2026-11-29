@@ -1,6 +1,7 @@
 # 0064. A run's new entities can refer to one another
 
 - Status: Accepted
+- Extended by [0324](0324-a-run-refers-to-a-registered-entry-by-its-identity.md): a run refers to a registered entry by its identity, `{"$entry": …}`
 - Date: 2026-11-12
 - Refines: [0044](0044-run-results-are-written-all-or-nothing.md),
   [0055](0055-batches-and-packing.md),

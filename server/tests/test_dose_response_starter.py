@@ -358,7 +358,7 @@ def _run_example(world: World, flow: str, directory: Path, adapter: SdkApi) -> N
         UUID(ids["tube"]),
         UUID(ids["plate"]),
     )
-    [draw] = sample_values["receipt"]
+    [draw] = sample_values["material_draws"]
     assert (draw["record"], draw["amount"], draw["unit"]) == (ids["tube"], "10", "uL")
     other = Project.objects.create(team=world.team, name="Another asking project")
     ProjectMembership.objects.create(project=other, user=admin, role=ProjectRole.EDITOR)

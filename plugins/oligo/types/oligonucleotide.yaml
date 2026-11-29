@@ -5,7 +5,7 @@ name: Oligonucleotide
 label: Oligonucleotide
 label_plural: Oligonucleotides
 extends: iki/core.Sequence
-schema_version: 2
+schema_version: 3
 description: >-
   A single-stranded oligonucleotide, modified or not, by its HELM: an antisense
   oligonucleotide, an siRNA's strand, a primer or a probe, with the chemical groups on
@@ -43,13 +43,14 @@ fields:
     type: string
     registry: derived
     max_length: 600
-    pattern: "^[ACGTUN-]*$"
+    pattern: "^[ACGTURYSWKMBDHVN-]*$"
     computed: true
     indexed: true
     description: >-
       Its bases, 5′ to 3′, each its base's natural analogue: 5-methylcytosine is C,
-      a base with none is N, and an abasic site (a sugar with no base) is -. Its
-      sugars and linkers aren't in it, so a search by bases finds an
+      a base with none is N, and an abasic site (a sugar with no base) is -. A
+      mixture of bases, as a degenerate primer has, is its IUPAC code: C or T is Y.
+      Its sugars and linkers aren't in it, so a search by bases finds an
       oligonucleotide plain and modified alike.
   length:
     type: quantity
@@ -61,6 +62,21 @@ fields:
     description: >-
       How many nucleotides it has: its units with a sugar, an abasic site among
       them. A unit without one, such as a 5′ phosphate, isn't counted.
+  strand_chemistry:
+    type: enum
+    values: [dna, rna, modified]
+    registry: derived
+    computed: true
+    indexed: true
+    label: Strand
+    description: >-
+      What its strand is, from its monomers' structures: dna, every nucleotide a
+      2′-deoxyribose with A, C, G or T, joined by phosphodiesters; rna, a ribose with
+      A, C, G or U, the same; modified, anything else, such as a phosphorothioate, a
+      2′-O-methyl or LNA sugar, 5-methylcytosine, an abasic site, or DNA and RNA
+      together. Groups joined at its ends, a dye, a biotin or a 5′ phosphate, aren't
+      its strand. A primer's melting temperatures are computed only for DNA
+      (ADR 0323).
   molecular_formula:
     type: string
     registry: derived
@@ -71,7 +87,7 @@ fields:
     description: >-
       Its formula as the free acid, in Hill order, as the WHO's INN lists give it:
       every phosphate and phosphorothioate protonated, and a cationic dye's charge
-      taken by one.
+      taken by one. None for a mixture of bases, which is many molecules.
   molecular_weight:
     type: quantity
     registry: derived

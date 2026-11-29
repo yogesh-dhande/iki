@@ -449,7 +449,7 @@ pub struct RunOutputCreate {
     /// A name for it, unique in `creates`, that a later create's ref fields can give as `{"$create": "<key>"}` to refer to it, such as a structure to the chains made with it, or a `creates_file`'s lines to the organisms they're from. Not in a `creates_file`'s lines themselves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
-    /// Its fields' values. A ref field (or an item of a list of refs) may be `{"$create": "<key>"}`: the entity an earlier create with that key made or reused.
+    /// Its fields' values. A ref field (or an item of a list of refs) may be `{"$create": "<key>"}`: the entity an earlier create with that key made or reused; or `{"$entry": {"type": "<type>", "values": {…}}}`: the registry entry of that type, or a subtype, whose identity is those values, exactly its identity fields (ADR 0324).
     pub values: serde_json::Map<String, serde_json::Value>,
     /// For a create that declares receive_into: the starting amount and location within the input container. Only fresh inline creates can receive material.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -493,7 +493,7 @@ pub struct RunOutput {
     #[serde(rename = "apiVersion")]
     pub api_version: RunOutputApiVersion,
     pub kind: RunOutputKind,
-    /// By input name (one the action declares it updates): the entities it was given there, and the new values of fields the action declares.
+    /// By input name (one the action declares it updates): the entities it was given there, and the new values of fields the action declares. A ref field may refer to a registered entry by its identity, `{"$entry": …}`, as a create's may (ADR 0324).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updates: Option<std::collections::BTreeMap<String, Vec<RunOutputUpdatesValueItem>>>,
     /// New entities, of types the action declares it creates.

@@ -393,6 +393,14 @@ class FieldOut(Schema):
     group_label: str | None = Field(
         None, description="What people call that group, such as Test result."
     )
+    made_by: str | None = Field(
+        None,
+        description=(
+            "The capability Iki made it for (ADR 0314): `review`, `service.result`, "
+            "`service.work_item` or `draws.received`. Null for a field the type or a group "
+            "declares."
+        ),
+    )
     required: bool
     immutable: bool = Field(description="Can be set once, and can't change after.")
     computed: bool = Field(
@@ -1626,6 +1634,7 @@ def field_out(name: str, f: SpecField, plugin: str) -> dict[str, Any]:
         "plugin": plugin,
         "group": f.group,
         "group_label": _group_label(f.group),
+        "made_by": f.made_by,
         "required": f.required,
         "immutable": f.immutable,
         "unique": f.unique,

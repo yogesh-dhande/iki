@@ -508,7 +508,7 @@ filtered and sorted by how many they have, in the grid and through the API.
 ## Tests
 
 ```console
-iki plugin test plugins/antibody --with plugins/dna --with plugins/protein
+iki plugin test plugins/antibody --with plugins/oligo --with plugins/dna --with plugins/protein
 ```
 
 `tests/assemble.yaml` assembles trastuzumab as an IgG, a Fab and an Fv, each

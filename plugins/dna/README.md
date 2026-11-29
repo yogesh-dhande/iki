@@ -30,11 +30,20 @@ them.
   - Its length and GC content are computed by the plugin's
     `compute_composition` action, a calculation Iki runs once for each
     sequence, when it's registered (ADR 0310).
-- **`iki/dna.Primer`** (`PRM-000001`): an oligonucleotide, up to 200 bases,
-  optionally bound to the sequence it targets. Its identity is its bases,
-  registered as a sequence's is. Its length, GC content and melting
-  temperature are computed by `primer_properties`, a calculation Iki runs
-  once for each primer, when it's registered (ADR 0310), and are its entry's.
+- **`iki/dna.Primer`** (`PRM-000001`): a primer or probe, which is an
+  oligonucleotide: it extends the oligo plugin's `Oligonucleotide`
+  ([ADR 0323](../../docs/adr/0323-a-primer-is-an-oligonucleotide.md)), so its
+  identity is its canonical HELM. A primer registered already as an
+  oligonucleotide is refused as a primer, naming it, and a 5′-biotin or 6-FAM
+  primer is a primer too, and another one from its plain primer. Its bases,
+  length, weight, formula and ε260 are its oligonucleotide's, computed by the
+  oligo plugin from the monomers it's made of. It adds the direction it primes
+  in, the sequence it binds, its vendor and order number. Its GC content,
+  melting temperatures and checks are computed by `primer_properties`, a
+  calculation Iki runs for each primer once the oligo plugin has worked out its
+  bases (ADR 0310), and are its entry's: when its strand is unmodified DNA, of
+  its bases alone, any group at its ends aside, and otherwise left empty, with
+  a note saying why.
 
 - **`iki/dna.CodonOptimization`** (`OPT-000001`): a design that rewrites a
   coding region in a host's own codons, keeping the protein exactly
@@ -99,8 +108,15 @@ them.
     where the person viewing it may run it
     ([ADR 0170](../../docs/adr/0170-a-component-can-offer-its-plugins-actions-on-its-entity.md)).
 
-`DNASequence` and `Primer` extend `iki/core.Sequence`, so a search for
-sequences finds them alongside proteins and other plugins' sequences.
+`DNASequence` extends `iki/core.Sequence`, and `Primer` does through
+`Oligonucleotide`, so a search for sequences finds them alongside proteins and
+other plugins' sequences, and a search for oligonucleotides finds primers.
+
+A primer refers to the monomers its HELM names by their identity
+([ADR 0324](../../docs/adr/0324-a-run-refers-to-a-registered-entry-by-its-identity.md)),
+so the oligo plugin's library must be registered first: run **Register the HELM
+monomer library** (`iki/oligo.register_monomer_library`) once. A primer run
+before it fails, naming the monomer that isn't registered.
 
 ## Settings
 
@@ -178,8 +194,16 @@ and `align_multiple` MAFFT 7.505, so each alignment they make is recorded as mad
   crispr.mit.edu. Where nothing was searched, or the nuclease isn't the one
   those weights were measured on, no specificity is reported and the record
   says why.
-- **`primer_properties`**: a primer's length, GC content and melting
-  temperature, for many at once.
+- **`register_primer`**: registers a primer by its bases, 5′ to 3′ in IUPAC
+  codes, or a modified one by its HELM, with its name, direction and the
+  sequence it binds. A degenerate base is a mixture of the bases it stands for
+  (Y is `[dR](C+T)`), so a degenerate primer has no one weight.
+- **`import_primers`**: registers each row of a CSV file, such as an order
+  sheet (`name`, `bases` or `helm`, `direction`, `description`, `vendor`,
+  `order_number`), failing whole on a row it can't import unless told to skip
+  such rows. Each records the row it came from.
+- **`primer_properties`**: a primer's GC content, melting temperatures and
+  checks, for many at once.
 - **`import_sequences`**: registers each record of a FASTA or GenBank file
   (up to 10,000, and 1 GiB), or a SnapGene file (`.dna`), as a DNA sequence,
   and a SnapGene file's primers as primers. A sequence already registered
@@ -290,6 +314,15 @@ cold. An oligo that is its own complement carries SantaLucia's symmetry term and
 all the strands are that one species, as Biopython's `Tm_NN` has it with
 `selfcomp=True`. It is computed only for primers of A, C, G and T alone.
 
+The parameters describe natural DNA, so a primer's checks are computed only
+when the oligo plugin says its strand is (`strand_chemistry: dna`): every
+nucleotide a 2′-deoxyribose with A, C, G or T, joined by phosphodiesters. A
+group joined at an end, a 5′ biotin, a dye or a quencher, isn't its strand: the
+checks are of its bases, and its note says the group isn't counted. A strand
+with a phosphorothioate, a 2′-modified or locked sugar or 5-methylcytosine, or
+an RNA one, gets its GC content and longest run, which are of its bases, and
+its other checks are left empty, its note naming what no parameters describe.
+
 **Hairpins and self-dimers** are the most stable structure the primer folds into
 or pairs with itself as, by free energy at 37 °C, on the DNA parameters of the
 Nearest Neighbor Database (_Nucleic Acids Res_ 38:D280, 2010; _J Mol Biol_
@@ -386,8 +419,9 @@ wrote (`server/tests/data/snapgene/`). It reads:
 - each feature's name, type, strand, qualifiers and segments, as the GenBank
   import keeps them. A segment that runs past the end of a circle and back is
   two parts across the origin; gaps between segments aren't parts;
-- each primer, as an `iki/dna.Primer` bound to the sequence, and each binding
-  site SnapGene would show as a `primer_bind` feature named for its primer.
+- each primer, as an `iki/dna.Primer` bound to the sequence, by its HELM as
+  natural DNA, and each binding site SnapGene would show as a `primer_bind`
+  feature named for its primer.
 
 What a DNA sequence can't hold isn't kept, and the run says so for each file.
 That covers:
@@ -526,7 +560,7 @@ From the repository root:
 
 ```sh
 scripts/build-oligo-checks-wasm.sh                   # the primer checks' module
-uv run iki plugin validate plugins/dna
+uv run iki plugin validate plugins/dna --with plugins/oligo
 cd plugins && uv run iki plugin makemigrations dna   # after changing a manifest
 ```
 
