@@ -33,14 +33,16 @@ export const LAB_LISTS = [...ENTITIES, "lab-lists"] as const;
  * scrolled: as Benchling's dropdowns and GitHub's pickers do once a list is long. */
 export const LONG_LIST = 15;
 
-/** The most of a long list's matches its search shows at once, saying how many more there
- * are: as GitHub's pickers do. A list may have thousands of options, and nobody scrolls
- * through them; they type a few letters of the one they want. */
+/** The most of a list's matches a picker shows at once, and asks the API for: as GitHub's
+ * pickers show their first matches, and Slack's menus load theirs from the server once a
+ * list is longer than a menu holds. A list may have thousands of options, and nobody
+ * scrolls through them; they type a few letters of the one they want. A list this short
+ * or shorter comes whole in the first answer, and is narrowed in the browser. */
 export const SHOWN_MATCHES = 50;
 
-/** What a search shows of its matches, when it doesn't show them all. */
-export function narrowText(shown: number, matched: number): string {
-  return `Showing ${shown.toLocaleString()} of ${matched.toLocaleString()}. Type to narrow them.`;
+/** What a picker says when more match than it shows. */
+export function narrowText(shown: number): string {
+  return `Showing the first ${shown.toLocaleString()}. Type to narrow them.`;
 }
 
 /** The built-in fields every option has (ADR 0270), before its list's own. */
@@ -84,20 +86,110 @@ export function labListQuery(name: string, scope: ListScope) {
   });
 }
 
+/** A list's first options that match what's typed, in its order, and whether more do. */
+export interface OptionMatches {
+  items: ListOption[];
+  more: boolean;
+}
+
 /**
- * A list's options, in its order: the active ones a dropdown offers, or with `every`,
- * archived and superseded ones too, as records may still name them. A list has 10,000
- * options at most (LIST_MAX_OPTIONS), so it's read whole, every page, and searched in the
- * browser, which shows a few of its matches at a time (SHOWN_MATCHES).
+ * The first of a list's options (SHOWN_MATCHES) whose label or code has `typed` in it, in
+ * its order, found by the API: the active ones a dropdown offers, or with `every`,
+ * archived and superseded ones too, as records may still name them. With nothing typed,
+ * its first options; when those are all of them (`more` false), a picker narrows them as
+ * people type without asking again. A list may have 10,000 options (LIST_MAX_OPTIONS),
+ * and no picker reads them all.
  */
-export function optionsQuery(name: string, scope: ListScope, every = false) {
+export function optionMatchesQuery(name: string, scope: ListScope, typed: string, every = false) {
   return queryOptions({
-    queryKey: [...LAB_LISTS, "options", name, scopeKey(scope), every],
+    queryKey: [...LAB_LISTS, "options", name, scopeKey(scope), every, "matching", typed.trim()],
+    queryFn: ({ signal }) => fetchOptionMatches(name, scope, typed, every, signal),
+    staleTime: 30_000,
+  });
+}
+
+/** What {@link optionMatchesQuery} asks the API, for a query of several registries'. */
+export async function fetchOptionMatches(
+  name: string,
+  scope: ListScope,
+  typed: string,
+  every: boolean,
+  signal?: AbortSignal,
+): Promise<OptionMatches> {
+  const q = typed.trim();
+  const found = unwrap(
+    await iki.GET("/api/v1/lists/{name}/options", {
+      params: {
+        path: { name },
+        query: { ...query(scope), archived: every, limit: SHOWN_MATCHES, ...(q ? { q } : {}) },
+      },
+      ...(signal ? { signal } : {}),
+    }),
+  );
+  return { items: found.items, more: Boolean(found.next_cursor) };
+}
+
+/** The most options one request names (the API's page). */
+const NAMED_PER_REQUEST = 100;
+
+/**
+ * A list's options by ID, as records' references hold them, or by HRID, as a filter's
+ * address names them, whatever's become of them since: so they read by their labels
+ * without the list being read.
+ */
+export function namedOptionsQuery(
+  name: string,
+  scope: ListScope,
+  by: "id" | "hrid",
+  named: readonly string[],
+) {
+  const wanted = [...new Set(named)].sort();
+  return queryOptions({
+    queryKey: [...LAB_LISTS, "options", name, scopeKey(scope), "named", by, wanted],
+    queryFn: async ({ signal }) => {
+      const chunks = [];
+      for (let at = 0; at < wanted.length; at += NAMED_PER_REQUEST) {
+        chunks.push(wanted.slice(at, at + NAMED_PER_REQUEST));
+      }
+      const pages = await Promise.all(
+        chunks.map(async (chunk) =>
+          unwrap(
+            await iki.GET("/api/v1/lists/{name}/options", {
+              params: {
+                path: { name },
+                query: {
+                  ...query(scope),
+                  ...(by === "id" ? { id: chunk } : { hrid: chunk }),
+                  limit: NAMED_PER_REQUEST,
+                },
+              },
+              signal,
+            }),
+          ),
+        ),
+      );
+      return pages.flatMap((p) => p.items);
+    },
+    enabled: wanted.length > 0,
+    staleTime: 30_000,
+  });
+}
+
+/**
+ * Every one of a list's options, archived and superseded ones too, in its order: for its
+ * page, whose curators reorder the whole list (an order names every option, and the
+ * revision of each it was made from) and page through it. A list has 10,000 options at
+ * most (LIST_MAX_OPTIONS). Nothing else reads a list whole: pickers ask for what's typed
+ * (optionMatchesQuery), and records' options are read by ID (namedOptionsQuery).
+ */
+export function wholeListQuery(name: string, scope: ListScope) {
+  return queryOptions({
+    queryKey: [...LAB_LISTS, "options", name, scopeKey(scope), "whole"],
     queryFn: ({ signal }) =>
       everyPage(async (page) =>
         unwrap(
           await iki.GET("/api/v1/lists/{name}/options", {
-            params: { path: { name }, query: { ...query(scope), archived: every, ...page } },
+            params: { path: { name }, query: { ...query(scope), archived: true, ...page } },
             signal,
           }),
         ),
@@ -204,17 +296,23 @@ export function listSearch(project: string | undefined): TypePageSearch {
 }
 
 /**
- * How the options of `lists` read, by HRID: "Protein A affinity", "Dialysis (archived)".
- * For a filter's chip, whose value is an option's HRID, as the address holds it. In a
- * project's registry, or across projects, every registry's the reader sees.
+ * How the options named read, by HRID: "Protein A affinity", "Dialysis (archived)". For
+ * a filter's chip, whose value is an option's HRID, as the address holds it: `named` is
+ * each list's HRIDs. In a project's registry, or across projects, every registry's the
+ * reader sees.
  */
-export function useOptionTexts(lists: readonly string[], projectId: string | undefined) {
-  const registries = useQuery({ ...registriesQuery(), enabled: !projectId && lists.length > 0 });
+export function useOptionTexts(
+  named: ReadonlyMap<string, readonly string[]>,
+  projectId: string | undefined,
+) {
+  const registries = useQuery({ ...registriesQuery(), enabled: !projectId && named.size > 0 });
   const scopes: ListScope[] = projectId
     ? [{ project: projectId }]
     : (registries.data ?? []).map((r) => ({ registry: r.id }));
   const found = useQueries({
-    queries: lists.flatMap((name) => scopes.map((scope) => optionsQuery(name, scope, true))),
+    queries: [...named].flatMap(([name, hrids]) =>
+      scopes.map((scope) => namedOptionsQuery(name, scope, "hrid", hrids)),
+    ),
   });
   const texts = new Map<string, string>();
   for (const q of found) {

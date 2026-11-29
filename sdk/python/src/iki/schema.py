@@ -3199,6 +3199,8 @@ class ListOut(TypedDict):
     options: int
     plugin: str
     registry: RegistryRef
+    #: How many are archived or superseded: no dropdown offers them, and the records naming them keep them.
+    retired: int
     #: The list's type, such as iki/lots.PurityMethod.
     type: str
 
@@ -3691,6 +3693,10 @@ class OptionFilters(TypedDict):
     archived: NotRequired[bool]
     #: From the previous page's next_cursor.
     cursor: NotRequired[str | None]
+    #: Only these options, by HRID, as a filter's address names them: repeat it for several. Archived and superseded ones too.
+    hrid: NotRequired[list[str]]
+    #: Only these options, by ID, as records' references hold them: repeat it for several. Archived and superseded ones too, as records may still name them.
+    id: NotRequired[list[str]]
     #: Items per page.
     limit: NotRequired[int]
     #: A project you read, by ID: its registry's lists, which its records pick from.

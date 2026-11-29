@@ -316,17 +316,21 @@ export function FilterBar({
   }, [address]);
 
   const results = rows.map((row) => toFilter(row, offered));
-  // A lab list's options (ADR 0270) by their labels, though the address names them by HRID.
-  const lists = [
-    ...new Set(
-      rows.flatMap((row) => {
-        const field = offered.find((f) => f.name === row.field);
-        const list = field ? listOfItems(field, types) : undefined;
-        return list ? [list.name] : [];
-      }),
-    ),
-  ];
-  const optionTexts = useOptionTexts(lists, projectId);
+  // A lab list's options (ADR 0270) by their labels, though the address names them by HRID:
+  // only those the filters name, each list's, whatever the list's length.
+  const named = new Map<string, string[]>();
+  rows.forEach((row, index) => {
+    const field = offered.find((f) => f.name === row.field);
+    const list = field ? listOfItems(field, types) : undefined;
+    const result = results[index];
+    if (!list || !result || !("filter" in result)) return;
+    const value: unknown = result.filter.value;
+    const hrids = (Array.isArray(value) ? value : [value]).filter(
+      (v): v is string => typeof v === "string" && v !== "",
+    );
+    named.set(list.name, [...(named.get(list.name) ?? []), ...hrids]);
+  });
+  const optionTexts = useOptionTexts(named, projectId);
   const ready = results.flatMap((r) => (r && "filter" in r ? [r.filter] : []));
   useSettled(
     ready,

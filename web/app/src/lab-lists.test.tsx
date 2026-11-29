@@ -14,7 +14,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { queryClient } from "./api";
 import { valueText } from "./entities";
-import { entity, field, KINASE, renderApp } from "./entity-fixtures";
+import { entity, field, KINASE, nth, renderApp } from "./entity-fixtures";
 import { filterable } from "./filters";
 import { matching, optionText } from "./lab-lists";
 import { movedTo } from "./pages/list-options";
@@ -25,6 +25,7 @@ import {
   calls,
   made,
   MAIN_REGISTRY,
+  optionPage,
   page,
   problem,
   project,
@@ -147,6 +148,7 @@ function list(over: Partial<Schemas["ListOut"]> = {}): Schemas["ListOut"] {
     description: null,
     registry: MAIN_REGISTRY,
     options: 2,
+    retired: 1,
     detached: false,
     can: { curate: false },
     ...over,
@@ -166,16 +168,12 @@ function registry(over: Partial<Schemas["RegistryOut"]> = {}): Schemas["Registry
   };
 }
 
-/** The list's options: the active ones, or with `archived`, every one. */
+/** The list's options, as the API pages, searches and names them. */
 function onOptions(every: Schemas["OptionOut"][] = EVERY): void {
-  answer(`GET ${OPTIONS}`, ({ query }: Sent) =>
-    page(
-      query.get("archived") === "true"
-        ? every
-        : every.filter((o) => !o.archived && !o.superseded_by),
-    ),
+  answer(`GET ${OPTIONS}`, ({ query }: Sent) => optionPage(every, query));
+  answer(`GET /api/v1/lists/${CATEGORY}/options`, ({ query }: Sent) =>
+    optionPage([CHROMATOGRAPHY], query),
   );
-  answer(`GET /api/v1/lists/${CATEGORY}/options`, page([CHROMATOGRAPHY]));
 }
 
 function onLab(): void {
@@ -306,7 +304,7 @@ describe("a record's dropdown of a lab list", () => {
     expect(method).toHaveValue("Ni-NTA affinity");
   });
 
-  it("shows a long list's first matches as people type, and how many there are", async () => {
+  it("searches a list of thousands with the API as people type, showing its first matches", async () => {
     onLab();
     // A lab's vendor catalogue: 5,000 options, which nobody scrolls through.
     const many = Array.from({ length: 5000 }, (_, i) =>
@@ -323,19 +321,47 @@ describe("a record's dropdown of a lab list", () => {
     const options = await screen.findByRole("listbox");
     expect(within(options).getAllByRole("option")).toHaveLength(50);
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Showing 50 of 5,000. Type to narrow them.",
+      "Showing the first 50. Type to narrow them.",
     );
-    // "Resin 49", "Resin 490" to "Resin 499" and "Resin 4900" to "Resin 4999": 111.
+    // "Resin 49", "Resin 490" to "Resin 499" and "Resin 4900" to "Resin 4999": 111, so
+    // still more than it shows.
     await user.type(method, "Resin 49");
     await waitFor(() => {
-      expect(screen.getByRole("status")).toHaveTextContent("Showing 50 of 111.");
+      expect(within(options).getAllByRole("option")[0]).toHaveTextContent("Resin 49");
     });
-    expect(within(options).getAllByRole("option")[0]).toHaveTextContent("Resin 49");
+    expect(screen.getByRole("status")).toHaveTextContent("Showing the first 50.");
     await user.type(method, "87");
-    expect(within(options).getAllByRole("option")).toHaveLength(1);
+    await waitFor(() => {
+      expect(within(options).getAllByRole("option")).toHaveLength(1);
+    });
     expect(screen.getByRole("status")).toHaveTextContent("");
     await user.click(within(options).getByRole("option", { name: "Resin 4987" }));
     expect(method).toHaveValue("Resin 4987");
+    // Each answer is a page of what's typed: the list is never read whole.
+    const asked = calls("GET", OPTIONS).map((c) => c.query);
+    expect(asked.every((q) => q.get("limit") === "50" && !q.get("cursor"))).toBe(true);
+    expect(asked.at(-1)?.get("q")).toBe("Resin 4987");
+  });
+
+  it("reads a long list's option the record names by its label, though it's past the first", async () => {
+    onLab();
+    const many = Array.from({ length: 5000 }, (_, i) =>
+      option(i + 1, `resin_${String(i + 1)}`, `Resin ${String(i + 1)}`),
+    );
+    onOptions(many);
+    const own = nth(many, 3999);
+    onPrep(prep({ method: own.id }, { [own.id]: ref(own) }));
+    const { user } = await renderApp("/entities/PRP-000001/edit/");
+    const method = await waitFor(() => {
+      const box = screen.getByRole("combobox", { name: /^Method/ });
+      expect(box).toHaveAttribute("aria-autocomplete", "list");
+      return box;
+    });
+    expect(method).toHaveValue("Resin 4000");
+    await user.click(method);
+    const options = await screen.findByRole("listbox");
+    // Its own first, unmarked: past a long list's first options isn't archived.
+    expect(within(options).getAllByRole("option")[0]).toHaveTextContent(/^Resin 4000$/);
   });
 
   it("says when a list has no options", async () => {
@@ -494,6 +520,43 @@ describe("filtering by a list's option", () => {
         name: "Filter 1: Method is Dialysis (archived)",
       }),
     ).toBeVisible();
+  });
+
+  it("reads an address's option by its HRID, past a long list's first", async () => {
+    signedIn();
+    const many = Array.from({ length: 5000 }, (_, i) =>
+      option(i + 1, `resin_${String(i + 1)}`, `Resin ${String(i + 1)}`, {
+        archived: i === 4321,
+      }),
+    );
+    const named = nth(many, 4321);
+    onOptions(many);
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <FilterBar
+          type={PREP}
+          types={[PREP, METHOD_TYPE]}
+          fields={filterable(PREP, [])}
+          applied={[{ field: "method", op: "eq", value: named.hrid }]}
+          projectId={KINASE.id}
+          noun="preps"
+          onApply={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    const chip = await screen.findByRole("button", {
+      name: "Filter 1: Method is Resin 4322 (archived)",
+    });
+    // Asked for by its HRID: the list isn't read for it.
+    expect(calls("GET", OPTIONS).some((c) => c.query.getAll("hrid").includes(named.hrid))).toBe(
+      true,
+    );
+    await user.click(chip);
+    const value = await screen.findByRole("combobox", { name: "Filter 1: value" });
+    await waitFor(() => {
+      expect(value).toHaveValue("Resin 4322 (archived)");
+    });
   });
 });
 

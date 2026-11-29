@@ -32,7 +32,7 @@ import {
 import { FieldInput, inSentenceLabel, orList } from "../entity-inputs";
 import { encode, initialDraft, isBlank, toDraft } from "../entity-values";
 import { required, useForm } from "../forms";
-import { optionsQuery } from "../lab-lists";
+import { namedOptionsQuery } from "../lab-lists";
 import { usePageTitle } from "../layout";
 import {
   createdMessage,
@@ -752,8 +752,8 @@ function OptionPage({ entry, type }: { entry: Entry; type: EntityType }) {
   const fields = type.fields.filter((f) => f.name !== "position");
   // What's become of it, as its list says: archived, or superseded by which option.
   const option = useQuery(
-    optionsQuery(type.name, { registry: entry.registry.id }, true),
-  ).data?.find((o) => o.id === entry.id);
+    namedOptionsQuery(type.name, { registry: entry.registry.id }, "id", [entry.id]),
+  ).data?.[0];
   const archived = Boolean(option?.archived);
   const by = entry.superseded?.by;
   const replacement = option?.superseded_by?.label ?? (by ? (by.code ? by.title : by.hrid) : "");

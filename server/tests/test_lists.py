@@ -303,6 +303,20 @@ def test_an_archived_option_stays_on_the_records_that_have_it(world: World) -> N
     )
     assert archived.status_code == 200 and archived.json()["archived"], archived.content
     assert "dialysis" not in [o["code"] for o in options(editor, world.project)]
+    # The list says how many it offers and how many it doesn't, as its page counts them.
+    listed = editor.get(f"/lists/{METHOD}", project=str(world.project.pk)).json()
+    assert (listed["options"], listed["retired"]) == (2, 1)
+    # A record's option, or a filter's, is read by its ID or HRID, whatever became of it,
+    # without reading the list: a list may have thousands.
+    sec = option(editor, world.project, "sec")
+    for named in ({"id": [dialysis["id"], sec["id"]]}, {"hrid": [dialysis["hrid"], sec["hrid"]]}):
+        found = options(editor, world.project, **named)
+        assert [(o["code"], o["archived"]) for o in found] == [
+            ("sec", False),
+            ("dialysis", True),
+        ], named
+    too_many = editor.get(OPTIONS, project=str(world.project.pk), hrid=["OPTION-000001"] * 101)
+    problem(too_many, 422, "validation_failed")
     # A new record can't pick it.
     refused = problem(
         prep(editor, world.project, {"name": "Prep 8", "method": dialysis["id"]}),

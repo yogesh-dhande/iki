@@ -13908,6 +13908,11 @@
           "registry": {
             "$ref": "#/components/schemas/RegistryRef"
           },
+          "retired": {
+            "description": "How many are archived or superseded: no dropdown offers them, and the records naming them keep them.",
+            "title": "Retired",
+            "type": "integer"
+          },
           "type": {
             "description": "The list's type, such as iki/lots.PurityMethod.",
             "title": "Type",
@@ -13922,6 +13927,7 @@
           "description",
           "registry",
           "options",
+          "retired",
           "detached",
           "can"
         ],
@@ -16177,6 +16183,25 @@
             ],
             "description": "From the previous page's next_cursor.",
             "title": "Cursor"
+          },
+          "hrid": {
+            "description": "Only these options, by HRID, as a filter's address names them: repeat it for several. Archived and superseded ones too.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Hrid",
+            "type": "array"
+          },
+          "id": {
+            "description": "Only these options, by ID, as records' references hold them: repeat it for several. Archived and superseded ones too, as records may still name them.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Id",
+            "type": "array"
           },
           "limit": {
             "default": 50,
@@ -57094,6 +57119,37 @@
               ],
               "description": "Only options whose label or code has this in it.",
               "title": "Q"
+            }
+          },
+          {
+            "description": "Only these options, by ID, as records' references hold them: repeat it for several. Archived and superseded ones too, as records may still name them.",
+            "in": "query",
+            "name": "id",
+            "required": false,
+            "schema": {
+              "description": "Only these options, by ID, as records' references hold them: repeat it for several. Archived and superseded ones too, as records may still name them.",
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 100,
+              "title": "Id",
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only these options, by HRID, as a filter's address names them: repeat it for several. Archived and superseded ones too.",
+            "in": "query",
+            "name": "hrid",
+            "required": false,
+            "schema": {
+              "description": "Only these options, by HRID, as a filter's address names them: repeat it for several. Archived and superseded ones too.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 100,
+              "title": "Hrid",
+              "type": "array"
             }
           }
         ],

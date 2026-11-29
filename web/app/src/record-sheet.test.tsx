@@ -16,7 +16,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { queryClient } from "./api";
 import { entity, field, KINASE, nth } from "./entity-fixtures";
 import { RecordSheet } from "./pages/record-sheet";
-import { answer, calls, page, problem } from "./test-server";
+import { answer, calls, optionPage, page, problem, type Sent } from "./test-server";
 
 // jsdom lays nothing out; the sheet draws the rows that fit in its scrolling region.
 const sizes = { clientHeight: 600, clientWidth: 1000, offsetHeight: 600, offsetWidth: 1000 };
@@ -528,7 +528,7 @@ describe("a sheet's lab list cells (ADR 0270)", () => {
 
   function openPreps(options = [PROTEIN_A, SEC], record = prep()) {
     answer("GET /api/v1/entity-types", page([PREP, LIST]));
-    answer(`GET /api/v1/lists/${METHOD}/options`, page(options));
+    answer(`GET /api/v1/lists/${METHOD}/options`, ({ query }: Sent) => optionPage(options, query));
     answer(`POST ${PATH}`, (request: { body: { rows: Schemas["SheetEditCheckRowIn"][] } }) => ({
       rows: request.body.rows.map((r) => checked(r, { values: {}, shown: {} })),
     }));
@@ -586,7 +586,7 @@ describe("a sheet's lab list cells (ADR 0270)", () => {
     scrolled.mockRestore();
   });
 
-  it("shows a long list's first matches, and the cell's own option, and how many there are", async () => {
+  it("searches a long list as it's typed, showing its first matches and the cell's own option", async () => {
     const many = Array.from({ length: 5000 }, (_, i) =>
       option(i + 10, `resin_${String(i + 1)}`, `Resin ${String(i + 1)}`),
     );
@@ -607,11 +607,17 @@ describe("a sheet's lab list cells (ADR 0270)", () => {
     expect(nth(shown, 0)).toHaveTextContent("Resin 3000");
     expect(nth(shown, 0)).toHaveAttribute("aria-selected", "true");
     expect(nth(shown, 1)).toHaveTextContent("Resin 1");
-    expect(screen.getByText("Showing 50 of 5,000. Type to narrow them.")).toBeVisible();
+    expect(screen.getByText("Showing the first 50. Type to narrow them.")).toBeVisible();
+    // Searched by the API as it's typed: no list is read whole.
     const box = screen.getByRole("combobox", { name: "Method, PRP-000001" });
     await user.clear(box);
     await user.keyboard("Resin 4999");
-    expect(within(options).getAllByRole("option")).toHaveLength(1);
+    await waitFor(() => {
+      expect(within(options).getAllByRole("option")).toHaveLength(1);
+    });
+    const asked = calls("GET", `/api/v1/lists/${METHOD}/options`).map((c) => c.query);
+    expect(asked.every((q) => q.get("limit") === "50")).toBe(true);
+    expect(asked.at(-1)?.get("q")).toBe("Resin 4999");
     await user.keyboard("{Enter}");
     expect(method()).toHaveTextContent("Resin 4999");
   });

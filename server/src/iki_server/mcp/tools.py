@@ -430,16 +430,35 @@ def build() -> MCPServer:
         q: Annotated[
             str | None, Field(description="Only options whose label or code has this in it.")
         ] = None,
+        ids: Annotated[
+            list[UUID] | None,
+            Field(
+                description="Only these options, by ID, as a record's field holds them: "
+                "archived and superseded ones too.",
+                max_length=100,
+            ),
+        ] = None,
+        hrids: Annotated[
+            list[str] | None,
+            Field(
+                description="Only these options, by HRID, such as OPTION-000123: archived and "
+                "superseded ones too.",
+                max_length=100,
+            ),
+        ] = None,
         limit: Limit = DEFAULT_LIMIT,
         cursor: Cursor = None,
     ) -> CallToolResult:
         """A lab list's options in its order, each with its ID, code and label. A record's
         field referring to the list takes the option's ID; only active ones can be chosen
-        anew. Its curators change the list, in Iki: there's no tool for it."""
-        query = {
+        anew. Search a long list with q rather than reading it all. Its curators change the
+        list, in Iki: there's no tool for it."""
+        query: Query = {
             "project": str(project),
             "archived": archived,
             "q": q,
+            "id": [str(i) for i in ids] if ids else None,
+            "hrid": hrids or None,
             "limit": limit,
             "cursor": cursor,
         }
