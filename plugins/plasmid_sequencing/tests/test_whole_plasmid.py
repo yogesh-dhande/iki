@@ -97,13 +97,17 @@ def test_public_puc19_reads_show_their_multiple_cloning_site_insert(
     assert insertion["length_change"] == 84
     assert len(insertion["observed"]) == 84
     assert (deletion["depth"], deletion["support"], deletion["fraction"]) == (35, 35, 1.0)
-    # The 84 inserted bases: every read across them has the whole insertion.
-    assert (insertion["depth"], insertion["support"]) == (34, 34)
-    assert (substitution["forward"], substitution["reverse"]) == (20, 14)
+    # The 84 inserted bases: every read across them is nearer the insertion than the
+    # reference, but nanopore reads' errors fall inside it, and only six read all 84 bases
+    # exactly. Support counts those; nearer counts the rest apart.
+    assert (insertion["depth"], insertion["support"], insertion["nearer"]) == (34, 6, 34)
+    # One read is nearer A than T there, but doesn't read A exactly.
+    assert (substitution["support"], substitution["nearer"]) == (33, 34)
+    assert (substitution["forward"], substitution["reverse"]) == (20, 13)
     homopolymer_deletions = found["differences"][3:]
     assert [d["fraction"] for d in homopolymer_deletions] == [0.778, 0.703]
     for each in found["differences"]:
-        assert each["support"] <= each["depth"] <= found["reads_aligned"]
+        assert each["support"] <= each["nearer"] <= each["depth"] <= found["reads_aligned"]
     assert found["read_set"] == replay.READ_SET_ID
     assert found["read_set_revision"] == 2
     assert found["sample"] == replay.SAMPLE_ID
