@@ -4286,3 +4286,155 @@ def test_a_draw_targets_planned_amount_can_name_its_unit(tmp_path: Path) -> None
     assert problems(
         "required: true, immutable: true }\n  status", "required: true }\n  status"
     ) == ["invalid-draw-target"]
+
+
+ROLES_PLUGIN = (
+    PLUGIN
+    + """\
+roles:
+  stock_keeper: { label: Stock keeper }
+  qa: { label: Lot QA }
+"""
+)
+
+HELD_LOT = """\
+apiVersion: iki/v1
+kind: EntityType
+name: Lot
+schema_version: 1
+hrid: { prefix: LOT }
+amount: { unit: mg }
+holds:
+  set_by: [stock_keeper, qa]
+  lifted_by:
+    qa: [qa]
+    stock_keeper: [stock_keeper, qa]
+  blocks: [draw, transfer, split]
+"""
+
+
+def test_a_type_that_holds_gets_its_hold_fields_and_says_who_lifts_each_hold(
+    tmp_path: Path,
+) -> None:
+    """ADR 0321: `holds:` makes on_hold, hold_reason and held_as, made by `holds`, and keeps
+    who lifts a hold by the role it was set as, qualified as the plugin's."""
+    result = make(tmp_path, HELD_LOT, ROLES_PLUGIN)
+    assert codes(result) == []
+    assert result.plugin is not None
+    lot = result.plugin.types["acme/lab.Lot"]
+    made = {n: lot.fields[n] for n in ("on_hold", "hold_reason", "held_as")}
+    assert {n: (f.type, f.computed, f.made_by) for n, f in made.items()} == {
+        "on_hold": ("bool", True, "holds"),
+        "hold_reason": ("text", True, "holds"),
+        "held_as": ("string", True, "holds"),
+    }
+    assert made["on_hold"].indexed and made["on_hold"].default is False
+    assert lot.holds is not None
+    assert lot.holds.lifters("acme/lab.qa") == ("acme/lab.qa",)
+    assert lot.holds.lifters("acme/lab.stock_keeper") == ("acme/lab.stock_keeper", "acme/lab.qa")
+    restored = plugin_from_dict(json.loads(json.dumps(plugin_to_dict(result.plugin))))
+    assert restored == result.plugin
+    # A list lifts a hold set as any role.
+    either = HELD_LOT.replace(
+        "  lifted_by:\n    qa: [qa]\n    stock_keeper: [stock_keeper, qa]\n",
+        "  lifted_by: [qa]\n",
+    )
+    listed = make(tmp_path, either, ROLES_PLUGIN)
+    assert codes(listed) == []
+    assert listed.plugin is not None
+    spec = listed.plugin.types["acme/lab.Lot"].holds
+    assert spec is not None
+    assert spec.lifters("acme/lab.stock_keeper") == ("acme/lab.qa",)
+
+
+def test_a_hold_names_roles_that_exist_and_lifts_every_hold_it_sets(tmp_path: Path) -> None:
+    keyed_by_another = HELD_LOT.replace("    qa: [qa]\n", "    engineer: [qa]\n")
+    assert "holds-lifted-by-not-set-by" in codes(make(tmp_path, keyed_by_another, ROLES_PLUGIN))
+    assert "holds-unlifted" in codes(make(tmp_path, keyed_by_another, ROLES_PLUGIN))
+    unknown = HELD_LOT.replace("set_by: [stock_keeper, qa]", "set_by: [stock_keeper, qa, cook]")
+    assert codes(make(tmp_path, unknown, ROLES_PLUGIN)) != []
+    nothing = HELD_LOT.replace("blocks: [draw, transfer, split]", "blocks: [draw, sell]")
+    assert "schema" in codes(make(tmp_path, nothing, ROLES_PLUGIN))
+
+
+def test_a_hold_stops_only_what_its_type_can_do(tmp_path: Path) -> None:
+    """Draws need an amount, on the concrete type at least; `book` needs a type that books
+    it, keeping its records' times apart per a reference to it."""
+    no_amount = HELD_LOT.replace("amount: { unit: mg }\n", "")
+    assert codes(make(tmp_path, no_amount, ROLES_PLUGIN)) == ["holds-blocks-without-an-amount"]
+    abstract = no_amount.replace("hrid: { prefix: LOT }", "abstract: true")
+    child = """
+---
+apiVersion: iki/v1
+kind: EntityType
+name: ProteinLot
+extends: Lot
+schema_version: 1
+hrid: { prefix: PLT }
+amount: { unit: mg }
+"""
+    assert codes(make(tmp_path, abstract + child, ROLES_PLUGIN)) == []
+    instrument = """\
+apiVersion: iki/v1
+kind: EntityType
+name: Instrument
+schema_version: 1
+hrid: { prefix: INS }
+holds: { set_by: [qa], lifted_by: [qa], blocks: [book] }
+"""
+    assert codes(make(tmp_path, instrument, ROLES_PLUGIN)) == ["holds-blocks-book-not-bookable"]
+    booking = """
+---
+apiVersion: iki/v1
+kind: EntityType
+name: Booking
+schema_version: 1
+hrid: { prefix: BKG }
+fields:
+  instrument: { type: ref, to: Instrument, required: true }
+  starts_at: { type: datetime, required: true }
+  ends_at: { type: datetime, required: true }
+rules:
+  one_at_a_time:
+    no_overlap: { from: starts_at, to: ends_at, per: [instrument] }
+    message: It's booked then already.
+"""
+    assert codes(make(tmp_path, instrument + booking, ROLES_PLUGIN)) == []
+
+
+def test_a_type_that_holds_doesnt_declare_its_hold_fields(tmp_path: Path) -> None:
+    declared = HELD_LOT + "fields:\n  on_hold: { type: bool, default: false }\n"
+    assert codes(make(tmp_path, declared, ROLES_PLUGIN)) == ["made-field-declared"]
+
+
+def test_a_subtype_may_only_narrow_its_parents_holds(tmp_path: Path) -> None:
+    """ADR 0321: a lab narrows a type's holds, fewer roles or more blocks, and its records
+    keep the parent's hold fields, made once."""
+    parent = HELD_LOT.replace("hrid: { prefix: LOT }", "abstract: true")
+
+    def child(holds: str) -> str:
+        return f"""
+---
+apiVersion: iki/v1
+kind: EntityType
+name: CriticalReagentLot
+extends: Lot
+schema_version: 1
+hrid: {{ prefix: CRL }}
+holds: {holds}
+"""
+
+    narrowed = make(
+        tmp_path,
+        parent + child("{ set_by: [qa], lifted_by: [qa], blocks: [draw, transfer, split] }"),
+        ROLES_PLUGIN,
+    )
+    assert codes(narrowed) == []
+    assert narrowed.plugin is not None
+    critical = narrowed.plugin.types["acme/lab.CriticalReagentLot"]
+    assert "on_hold" not in critical.fields
+    assert narrowed.plugin.types["acme/lab.Lot"].fields["on_hold"].made_by == "holds"
+    widened = child("{ set_by: [stock_keeper, qa], lifted_by: [stock_keeper], blocks: [draw] }")
+    found = only(make(tmp_path, parent + widened, ROLES_PLUGIN), "holds-widened")
+    assert "`acme/lab.stock_keeper` lifts a hold set as `acme/lab.qa`" in found
+    assert "a hold doesn't stop `transfer`" in found

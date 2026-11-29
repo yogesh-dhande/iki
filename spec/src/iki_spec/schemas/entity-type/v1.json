@@ -349,9 +349,70 @@
         }
       }
     },
+    "holds": {
+      "description": "Its records can be put on hold (ADR 0321): who sets a hold, who lifts one and what a hold stops. Iki adds `on_hold`, `hold_reason` and `held_as`, set and lifted only as a hold, each with a reason its history keeps (`POST /entities/{ref}/hold`, `.../hold/lift`). A subtype narrows it: fewer roles set or lift a hold, and a hold stops more. Inheritance: `narrow`. Inherited, and a subtype may only narrow it: its records take what its parent's do or less, never more, so each of them is one of its parent's too.",
+      "type": "object",
+      "required": ["set_by", "lifted_by", "blocks"],
+      "additionalProperties": false,
+      "properties": {
+        "set_by": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "https://ikisci.org/schemas/field/v1#/$defs/roleRef"
+          },
+          "description": "The lab roles that put a record on hold. Whoever does holds one of them in the record's project, and says which they're acting as when they hold more than one."
+        },
+        "lifted_by": {
+          "description": "Who lifts a hold: a list of lab roles, who lift any hold, or a map from each role of `set_by` to the roles that lift a hold set as it, so QA's holds are lifted by QA alone.",
+          "oneOf": [
+            {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 20,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "https://ikisci.org/schemas/field/v1#/$defs/roleRef"
+              }
+            },
+            {
+              "type": "object",
+              "minProperties": 1,
+              "maxProperties": 20,
+              "propertyNames": {
+                "$ref": "https://ikisci.org/schemas/field/v1#/$defs/roleRef"
+              },
+              "additionalProperties": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 20,
+                "uniqueItems": true,
+                "items": {
+                  "$ref": "https://ikisci.org/schemas/field/v1#/$defs/roleRef"
+                }
+              }
+            }
+          ]
+        },
+        "blocks": {
+          "description": "What a held record can't take part in: `draw`, `transfer` and `split` for a record with an amount (ADR 0139), `book` for one whose bookings another type keeps apart (a `no_overlap` rule per a reference to it, ADR 0127). Empty: a hold only says it's held.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": ["draw", "transfer", "split", "book"]
+          }
+        }
+      }
+    },
     "rules": {
       "description": "Rules every save of its records keeps (ADR 0127): CEL checks of the record, fields no two of a project's records share, and ranges none of them overlap. Inheritance: `accumulate`. Inherited and added to: a subtype has every ancestor's and its own, none named as an ancestor's is.",
       "$ref": "https://ikisci.org/schemas/rule/v1#/$defs/rules"
+    },
+    "referred_by": {
+      "description": "Named sets of the records that refer to its records (ADR 0320), which its states' guards read as `referrers.<name>`: each the records of a type whose reference field names it, and that a `where` finds. Inheritance: `accumulate`. Inherited and added to: a subtype has every ancestor's and its own, none named as an ancestor's is.",
+      "$ref": "https://ikisci.org/schemas/rule/v1#/$defs/referredBy"
     },
     "draws": {
       "description": "Its records' draws (ADR 0139, 0180): the guards and purposes a draw from it meets, and, for a record that receives one, the draw it awaits and where the ones it received are kept. Each is inherited on its own: guards accumulate, purposes may narrow, and `target` and `received` are inherited.",

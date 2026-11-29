@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[2] / "plugins/lots/scripts/verification.py"
+SCRIPT = Path(__file__).resolve().parents[2] / "plugins/plasmid/scripts/verification.py"
 
 
 def uid(n: int) -> str:
@@ -51,7 +51,7 @@ def test_archive_both_evidence_sources(tmp_path: Path, monkeypatch: pytest.Monke
     output = json.loads(target.read_text(encoding="utf-8"))
     assert output["creates"] == [
         {
-            "type": "iki/lots.PlasmidVerification",
+            "type": "iki/plasmid.PlasmidVerification",
             "derived_from": [uid(1), uid(5)],
             "values": {
                 "prep": uid(1),

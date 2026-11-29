@@ -1,0 +1,156 @@
+# yaml-language-server: $schema=https://ikisci.org/schemas/manifest/v1
+apiVersion: iki/v1
+kind: EntityType
+name: ConjugateLot
+label: Conjugate lot
+label_plural: Conjugate lots
+extends: iki/protein.BiologicLot
+schema_version: 5
+description: >-
+  Physical material of a registered conjugate, with its measured concentration.
+  An antibody–drug conjugate lot can record its drug load distribution, average
+  drug-to-antibody ratio (DAR), unconjugated antibody and free drug.
+hrid: { prefix: CJLOT }
+# How much of it is left (ADR 0139): kept by conjugate mass, drawn by volume at its
+# concentration, so 5 mg of a 2 mg/mL lot is 2.5 mL; only its conjugate's, so a transfer into it
+# takes only another lot of the same conjugate.
+amount:
+  unit: mg
+  label: Amount
+  description: How much conjugate material is left.
+  concentration: concentration
+  material: conjugate
+fields:
+  conjugate:
+    type: ref
+    to: iki/conjugate.Conjugate
+    label: Lot of
+    required: true
+    immutable: true
+    description: The registered conjugate this lot contains.
+  dar_method:
+    type: enum
+    label: DAR by
+    values: [hic, lc_ms_intact, lc_ms_reduced, rp_hplc_reduced, uv_vis]
+    indexed: true
+    description: >-
+      How its reported DAR was measured: hic by hydrophobic interaction chromatography,
+      lc_ms_intact by the deconvoluted masses of the intact conjugate, lc_ms_reduced or
+      rp_hplc_reduced by its reduced light and heavy chains, uv_vis from its absorbance
+      at two wavelengths. When it's its distribution's method, its DAR is the one the
+      distribution gives.
+  distribution_method:
+    type: enum
+    label: Distribution by
+    values: [hic, lc_ms_intact, lc_ms_reduced, rp_hplc_reduced]
+    description: >-
+      How its drug load distribution was measured. HIC and intact LC-MS separate the
+      intact conjugate's species; reduced LC-MS and RP-HPLC separate its light and heavy
+      chains. A distribution needs one.
+  drug_loads:
+    type: list
+    label: Drug load distribution
+    max_items: 40
+    description: >-
+      Each species' share of the peak area, by its drug load: of the intact conjugate
+      (by HIC or intact LC-MS), or of its light and heavy chains (reduced), such as L0
+      and L1, and H0 to H3, for a cysteine conjugate. Its DAR is worked out from them.
+    items:
+      type: row
+      fields:
+        chain:
+          type: enum
+          values: [intact, light, heavy]
+          default: intact
+          required: true
+          description: Whether it's a species of the intact conjugate, or of one of its chains.
+        drug_load:
+          type: int
+          label: Drugs
+          min: 0
+          max: 20
+          required: true
+          description: How many drugs each molecule of it carries.
+        area:
+          type: float
+          label: Area (%)
+          min: 0
+          max: 100
+          required: true
+          description: Its share of its peaks' area.
+      identity: [chain, drug_load]
+  dar:
+    type: float
+    label: DAR
+    min: 0
+    max: 20
+    indexed: true
+    description: >-
+      Its average number of drugs per antibody: worked out from its drug load
+      distribution when that's recorded, the mean of each load weighted by its share,
+      and for reduced chains each chain's mean times the copies in the registered
+      antibody carrier (two of each in an IgG, one in a Fab). For UV/Vis or a lot
+      without a distribution, enter the measured ratio.
+  distribution_dar:
+    type: float
+    label: DAR from its distribution
+    computed: true
+    min: 0
+    max: 20
+    description: >-
+      What its drug load distribution gives, kept beside a DAR measured another way. Its
+      DAR follows it when its DAR is by the distribution's method, and is emptied with it
+      if it was what it gave; one entered since is kept.
+  unconjugated:
+    type: quantity
+    label: Unconjugated antibody (area)
+    unit: "%"
+    computed: true
+    min: 0
+    max: 100
+    description: >-
+      The share of its intact species' peak area with no drug (DAR 0), from its
+      distribution: the molar share only if every species responds alike at its
+      detection wavelength, as a payload that absorbs there doesn't.
+  free_drug:
+    type: quantity
+    label: Free drug
+    unit: "%"
+    min: 0
+    max: 100
+    description: Its unconjugated payload, by RP-HPLC, as a share of all its payload.
+rules:
+  distribution_by_its_method:
+    label: A distribution is of what its method separates
+    check: >-
+      size(record.drug_loads) == 0 ||
+      (record.distribution_method in ["hic", "lc_ms_intact"] &&
+      record.drug_loads.all(r, r.chain == "intact")) ||
+      (record.distribution_method in ["lc_ms_reduced", "rp_hplc_reduced"] &&
+      record.drug_loads.all(r, r.chain != "intact"))
+    message: >-
+      Say how its drug load distribution was measured. HIC and intact LC-MS give the
+      intact conjugate's species, and reduced LC-MS and RP-HPLC give its light and heavy
+      chains'.
+    fields: [distribution_method, drug_loads]
+  one_kind_of_distribution:
+    label: Its distribution is of the intact conjugate or of its chains
+    check: >-
+      record.drug_loads.all(r, r.chain == "intact") ||
+      record.drug_loads.all(r, r.chain != "intact")
+    message: >-
+      Its drug load distribution is of the intact conjugate or of its reduced chains,
+      not both: record one, as its DAR method measured it.
+    fields: [drug_loads]
+  both_chains_reduced:
+    label: A reduced distribution has both chains
+    check: >-
+      record.drug_loads.all(r, r.chain == "intact") ||
+      (record.drug_loads.exists(r, r.chain == "light") &&
+      record.drug_loads.exists(r, r.chain == "heavy"))
+    message: >-
+      A reduced conjugate's DAR is its light chains' and its heavy chains': record the
+      species of both.
+    fields: [drug_loads]
+display:
+  title: "{{ lot_number or hrid }}"

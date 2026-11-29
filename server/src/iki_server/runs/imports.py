@@ -61,6 +61,7 @@ from iki_server.entities import (
     pipeline,
     registry,
     requests,
+    standing,
     unique,
 )
 from iki_server.entities import services as entities
@@ -992,6 +993,8 @@ def _write(imported: RunImport, run: ActionRun, document: Mapping[str, Any]) -> 
             # Lines were checked as they were staged; those that break rules that hold
             # are held now they're records (ADR 0127).
             holds.hold_imported(run)
+            # The standing guards of the records they refer to (ADR 0320).
+            standing.imported(run)
             counts = (
                 created + staged_created,
                 reused + staged_reused,

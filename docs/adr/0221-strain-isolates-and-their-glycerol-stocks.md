@@ -1,6 +1,7 @@
 # 0221. Strain isolates and their glycerol stocks
 
 - Status: Accepted
+- Amended by [0317](0317-each-kind-of-lot-is-its-materials-plugins.md): isolates and glycerol stocks are `iki/strains`'
 - Date: 2026-11-25
 - Refines [0185](0185-strain-identity-and-physical-stocks.md).
 - Builds on [0162](0162-a-lot-is-a-projects-record-of-an-entrys-material.md), [0180](0180-where-material-is-and-how-its-received-moved-and-counted.md) and [0211](0211-lots-inventory-samples-and-requests.md).

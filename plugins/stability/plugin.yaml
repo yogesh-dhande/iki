@@ -1,14 +1,14 @@
 apiVersion: iki/v1
 kind: Plugin
 name: iki/stability
-version: 0.8.0
+version: 0.9.0
 title: Stability studies
 description: Design lot stability studies, schedule storage pulls, test them against the shelf-life specification and trend reviewed measurements.
 license: Apache-2.0
 iki: ">=0.1"
 dependencies:
   iki/qc:
-    types: { SpecificationSchedule: ">=3", SpecificationVersion: ">=5", OOSInvestigation: ">=1" }
+    types: { SpecificationSchedule: ">=3", SpecificationVersion: ">=5", OOSInvestigation: ">=2" }
     groups: { Test: 1, AcceptanceCriterion: 1, TestResult: 2 }
   iki/lots: { types: { Lot: ">=2" } }
   iki/inventory: { types: { Tube: ">=1" } }

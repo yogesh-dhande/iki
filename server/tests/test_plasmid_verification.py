@@ -2,15 +2,15 @@
 
 import runpy
 import shutil
+import sys
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
 import pytest
 from django.core.exceptions import PermissionDenied
-from first_party_dependencies import FIRST_PARTY, ROOT, build_order, withs
+from first_party_dependencies import FIRST_PARTY, PLUGINS, ROOT, build_order, withs
 from org_world import build_world
-from test_lots import LOTS
 from test_plugin_migrations import database, git, iki, migrate, orm, sync, upgrade
 from test_signatures import begin, ready, signed, standing
 from test_states import roles
@@ -27,7 +27,19 @@ from iki_spec import rules as cel
 
 __all__ = ["database"]
 
-TYPE = "iki/lots.PlasmidVerification"
+PLASMID = PLUGINS / "plasmid"
+TYPE = "iki/plasmid.PlasmidVerification"
+
+
+def verification_archive() -> Any:
+    """The verification script's archive, imported as the worker runs it: from its
+    scripts directory, beside the action helper."""
+    scripts = str(PLASMID / "scripts")
+    sys.path.insert(0, scripts)
+    try:
+        return runpy.run_path(str(PLASMID / "scripts" / "verification.py"))["archive"]
+    finally:
+        sys.path.remove(scripts)
 
 
 def test_pinned_subtype_fields_stay_with_their_own_evidence() -> None:
@@ -73,7 +85,9 @@ def test_prep_evidence_is_pinned_and_signed_under_its_recorded_flow(
 ) -> None:
     build = tmp_path / "build"
     sequencing = ROOT / "plugins" / "plasmid_sequencing"
-    compiled = iki("plugin", "build", *build_order(LOTS, sequencing), "--output", build, cwd=ROOT)
+    compiled = iki(
+        "plugin", "build", *build_order(PLASMID, sequencing), "--output", build, cwd=ROOT
+    )
     assert compiled.returncode == 0, compiled.stdout + compiled.stderr
     migrate(build, database)
     sync(build, database)
@@ -91,7 +105,7 @@ def test_prep_evidence_is_pinned_and_signed_under_its_recorded_flow(
 def test_a_whole_plasmid_verification_reads_its_alignments_verdict() -> None:
     """A whole-plasmid result's verdict is its one classification (core Alignment's), so a
     match recorded over one that differs needs a reason."""
-    archive = runpy.run_path(str(LOTS / "scripts" / "verification.py"))["archive"]
+    archive = verification_archive()
     plasmid = {"id": "record", "revision": 1, "values": {"sequence": "reference"}}
     prep = {"id": "prep", "values": {"plasmid": "entry"}, "included": {"plasmid": [plasmid]}}
     alignment = {
@@ -133,8 +147,8 @@ def snapshot(entity: Entity) -> dict[str, Any]:
 def exercise_review(blob: Blob) -> None:
     world = build_world()
     ready(world)
-    analyst_role = "iki/lots.verification_analyst"
-    reviewer_role = "iki/lots.verification_reviewer"
+    analyst_role = "iki/plasmid.verification_analyst"
+    reviewer_role = "iki/plasmid.verification_reviewer"
     qa_role = "iki/lots.qa"
     roles(
         world,
@@ -144,7 +158,7 @@ def exercise_review(blob: Blob) -> None:
     )
     analyst = world.users["editor"]
     reviewer = world.users["admin"]
-    archive = runpy.run_path(str(LOTS / "scripts" / "verification.py"))["archive"]
+    archive = verification_archive()
 
     def create(kind: str, values: dict[str, Any], *, by_run: bool = False) -> Entity:
         entity = services.create(analyst, kind, world.project, values, by_run=by_run).entity
@@ -271,7 +285,7 @@ def exercise_review(blob: Blob) -> None:
     off = Recalculation.objects.get(pk=flag.pk)
     assert off.run is None and off.why == f"It's turned off in {world.project.name}: {reason}"
 
-    prep = create("iki/lots.PlasmidPrep", {"plasmid": str(plasmid.entry_id)})
+    prep = create("iki/plasmid.PlasmidPrep", {"plasmid": str(plasmid.entry_id)})
     aligned = File.objects.create(
         blob=blob, name="alignment.fa", media_type="text/plain", project=world.project
     )
@@ -429,7 +443,7 @@ def exercise_review(blob: Blob) -> None:
         values("regulated_qc", whole_alignment)
     bound = values("regulated_qc", whole_alignment, override_reason)
     create(TYPE, bound, by_run=True)
-    other_prep = create("iki/lots.PlasmidPrep", {"plasmid": str(plasmid.entry_id)})
+    other_prep = create("iki/plasmid.PlasmidPrep", {"plasmid": str(plasmid.entry_id)})
     with pytest.raises(services.Invalid, match="different physical prep"):
         create(TYPE, bound | {"prep": str(other_prep.pk)}, by_run=True)
 

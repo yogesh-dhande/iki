@@ -49,7 +49,14 @@ SPEC = "iki/qc."
 
 def test_the_installed_qc_plugin_issues_a_signed_coa(tmp_path: Path, database: str) -> None:
     build = tmp_path / "build"
-    built = iki("plugin", "build", *build_order(PLUGIN), "--output", build, cwd=ROOT)
+    built = iki(
+        "plugin",
+        "build",
+        *build_order(PLUGIN, PLUGINS / "small_molecule"),
+        "--output",
+        build,
+        cwd=ROOT,
+    )
     assert built.returncode == 0, built.stdout + built.stderr
     settings = {"certificate_issuer": ISSUER}
     (build / "iki_plugin_iki__qc_release" / "settings.json").write_text(

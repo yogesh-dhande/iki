@@ -93,6 +93,11 @@ class Migration(iki.Migration):
                 ('location', iki.TextField(null=True)),
                 ('service', iki.TextField(null=True)),
                 ('calibration', iki.TextField(null=True)),
+                ('on_hold', iki.BooleanField(null=True)),
+                ('hold_reason', iki.TextField(null=True)),
+                ('held_as', iki.TextField(null=True)),
+                ('held_because', iki.UUIDField(db_column='held_because_id', null=True)),
+                ('held_because_revision', iki.BigIntegerField(null=True)),
             ],
             table='iki__equipment_instrument__history',
         ),
@@ -127,21 +132,15 @@ class Migration(iki.Migration):
                 ('entity', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to=iki.ENTITY)),
                 ('name', iki.CharField(db_index=True, max_length=200)),
                 ('location', iki.CharField(max_length=200, null=True)),
-                ('service', iki.StateField(db_comment='A state field (ADR 0125): one of in_service, out_of_service, retired.', db_default='in_service', locking=['retired'], states=['in_service', 'out_of_service', 'retired'])),
+                ('service', iki.StateField(db_comment='A state field (ADR 0125): one of in_service, retired.', db_default='in_service', locking=['retired'], states=['in_service', 'retired'])),
                 ('calibration', iki.StateField(db_comment='A state field (ADR 0125): one of due, calibrated, failed, not_required.', db_default='due', states=['due', 'calibrated', 'failed', 'not_required'])),
+                ('on_hold', iki.BooleanField(db_default=False, db_index=True, null=True)),
+                ('hold_reason', iki.TextField(null=True)),
+                ('held_as', iki.CharField(db_index=True, max_length=112, null=True)),
+                ('held_because_revision', iki.BigIntegerField(null=True)),
+                ('held_because', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
             ],
             table='iki__equipment_instrument',
-            indexes=[
-                iki.GinIndex(fields=['name'], name='name_trgm_6604f6d6e27d19e595aa', opclasses=['gin_trgm_ops']),
-            ],
-            constraints=[
-                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__equipment_instrument__name__not_empty'),
-                iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__equipment_instrument__name__one_line'),
-                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('location'), 1), name='iki__equipment_instrument__location__not_empty'),
-                iki.CheckConstraint(condition=iki.Q(('location__regex', '[\\r\\n]'), negated=True), name='iki__equipment_instrument__location__one_line'),
-                iki.CheckConstraint(condition=iki.Q(('service__in', ['in_service', 'out_of_service', 'retired'])), name='iki__equipment_instrument__service__known'),
-                iki.CheckConstraint(condition=iki.Q(('calibration__in', ['due', 'calibrated', 'failed', 'not_required'])), name='iki__equipment_instrument__calibration__known'),
-            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -219,6 +218,62 @@ class Migration(iki.Migration):
             ],
             table='iki__equipment_calibrationimpact',
             bases=(iki.ENTITY,),
+        ),
+        iki.AddIndex(
+            model_name='instrument',
+            index=iki.GinIndex(fields=['name'], name='name_trgm_6604f6d6e27d19e595aa', opclasses=['gin_trgm_ops']),
+        ),
+        iki.AddIndex(
+            model_name='instrument',
+            index=iki.GinIndex(iki.SearchVector(iki.Left('hold_reason', 100000), config='simple'), name='hold_reaso_fts_07aa835a1eb2468'),
+        ),
+        iki.AddIndex(
+            model_name='instrument',
+            index=iki.GinIndex(fields=['held_as'], name='held_as_trgm_df58812b8a9d19df8', opclasses=['gin_trgm_ops']),
+        ),
+        iki.AddConstraint(
+            model_name='instrument',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__equipment_instrument__name__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='instrument',
+            constraint=iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__equipment_instrument__name__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='instrument',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('location'), 1), name='iki__equipment_instrument__location__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='instrument',
+            constraint=iki.CheckConstraint(condition=iki.Q(('location__regex', '[\\r\\n]'), negated=True), name='iki__equipment_instrument__location__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='instrument',
+            constraint=iki.CheckConstraint(condition=iki.Q(('service__in', ['in_service', 'retired'])), name='iki__equipment_instrument__service__known'),
+        ),
+        iki.AddConstraint(
+            model_name='instrument',
+            constraint=iki.CheckConstraint(condition=iki.Q(('calibration__in', ['due', 'calibrated', 'failed', 'not_required'])), name='iki__equipment_instrument__calibration__known'),
+        ),
+        iki.AddConstraint(
+            model_name='instrument',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('hold_reason'), 1), name='iki__equipment_instrument__hold_reason__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='instrument',
+            constraint=iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('hold_reason'), 2000), name='iki__equipment_instrument__hold_reason__max_length'),
+        ),
+        iki.AddConstraint(
+            model_name='instrument',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('held_as'), 1), name='iki__equipment_instrument__held_as__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='instrument',
+            constraint=iki.CheckConstraint(condition=iki.Q(('held_as__regex', '[\\r\\n]'), negated=True), name='iki__equipment_instrument__held_as__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='instrument',
+            constraint=iki.CheckConstraint(condition=iki.Q(('held_because_revision__gte', 1)), name='iki__equipment_instrument__held_because_revision__min'),
         ),
         iki.AddIndex(
             model_name='equipmentservice',

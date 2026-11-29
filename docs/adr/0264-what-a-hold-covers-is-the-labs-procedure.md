@@ -1,6 +1,6 @@
 # 0264. What a hold covers is the lab's procedure
 
-- Status: Accepted
+- Status: Accepted (amended by [0321](0321-a-hold-says-who-sets-it-who-lifts-it-and-what-it-stops.md): a hold says who lifts it; a derived hold names its source and is lifted as its source's hold is, on a container Iki checked was made from it)
 - Date: 2026-11-26
 - Refines: [0211](0211-lots-inventory-samples-and-requests.md)
 - Builds on: [0260](0260-a-labs-storage-layout-and-containers-are-its-own.md)
@@ -25,8 +25,8 @@ source's reason. Like every trigger, it is off until a project admin turns it
 on ([ADR 0080](0080-triggers-run-actions-when-entities-change.md)).
 
 **Case by case is the action.** **Hold stock derived from a withdrawn
-container** holds the containers selected, with an optional reason of its own;
-without one it gives the source's.
+container** holds the containers selected, with the source's reason and the
+launcher's reason for the run after it.
 
 Both keep what makes a derived hold trustworthy. Each names the source's HRID.
 A container already on hold keeps its own hold and reason. Nothing is released

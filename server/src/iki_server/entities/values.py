@@ -11,6 +11,7 @@ whose CHECK constraints hold them to the same rules again.
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import math
 import uuid
@@ -165,10 +166,11 @@ def shape(qualified: str) -> Shape:
     parts = []
     entries = []
     registered = False
+    names = {t.qualified_name for t in chain}
     for t in chain:
         # Each table's fields as this type's records have them: narrowed by the types below
-        # the one declaring each (ADR 0283).
-        fields = declared.own_fields(t.qualified_name)
+        # the one declaring each (ADR 0283), their states with the guards extensions add.
+        fields = _guarded(declared.own_fields(t.qualified_name), names)
         record, entry = split_entry(fields, t.identity)
         registered = registered or bool(t.identity)
         label = naming.app_label(t.plugin)
@@ -196,7 +198,6 @@ def shape(qualified: str) -> Shape:
                     entry=True,
                 )
             )
-    names = {t.qualified_name for t in chain}
     for e in registry.extensions():
         if e.adds_to not in names:
             continue
@@ -230,6 +231,30 @@ def shape(qualified: str) -> Shape:
             )
     storage = declared.storage
     return Shape(entity_type, tuple(parts + entries), storage.barcode if storage else None)
+
+
+def _guarded(fields: dict[str, Field], chain: Collection[str]) -> dict[str, Field]:
+    """``fields``, each state field's states with the guards installed extensions of the
+    types in ``chain`` add to them (ADR 0320), after its own, in the plugins' order."""
+    added = [e for e in registry.extensions() if e.adds_to in chain and e.guards]
+    if not added:
+        return fields
+    out = dict(fields)
+    for e in added:
+        for name, states in e.guards.items():
+            f = out.get(name)
+            if f is None or f.type != "state":
+                continue
+            out[name] = dataclasses.replace(
+                f,
+                states={
+                    n: dataclasses.replace(st, guards={**st.guards, **states[n]})
+                    if n in states
+                    else st
+                    for n, st in f.states.items()
+                },
+            )
+    return out
 
 
 #: Kinds of field stored as a foreign key, in a column named ``<field>_id``: an entity,

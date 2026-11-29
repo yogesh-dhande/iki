@@ -441,6 +441,7 @@ def test_the_api_says_what_a_detached_plugin_keeps(
         "states": {},
         "sign": [],
         "take": [],
+        "hold": None,
     }
     deployed("acme/prediction")
     structure = editor.get("/entity-types/acme/protein.ProteinStructure").json()
@@ -461,4 +462,5 @@ def test_the_api_says_what_a_detached_plugin_keeps(
         "states": {},
         "sign": [],
         "take": [],
+        "hold": None,
     }

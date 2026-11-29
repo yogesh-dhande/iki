@@ -3,9 +3,11 @@ kind: Action
 name: hold_withdrawn
 label: Hold stock derived from a withdrawn container
 description: >-
-  Puts the selected containers made from a withdrawn container on hold. Each hold
-  names the source and gives the reason entered here, or the source's own reason.
-  Containers already on hold keep their own hold.
+  Puts the selected containers made from a withdrawn container on hold. Each hold says it's
+  held because the source is, with the source's hold, who set it and as which role, and
+  your reason for the run after it. Whoever lifts a hold like the source's lifts theirs,
+  whoever extended it. A container already on hold keeps its own hold, and one that wasn't
+  split or transferred from the source, up to ten steps on, isn't held.
 inputs:
   source: { type: Container, label: Withdrawn container }
   tubes:
@@ -13,20 +15,13 @@ inputs:
     cardinality: many
     optional: true
     label: Containers to hold
-    description: The containers made from the source, such as its aliquots, that this hold covers.
-params:
-  reason:
-    type: string
-    max_length: 500
-    pattern: "\\S"
-    pattern_help: a reason, not only spaces
     description: >-
-      The reason recorded on each container's hold, after the source's HRID. Leave it
-      blank to give the source's hold reason.
+      The containers split or transferred from the source, such as its aliquots, that this
+      hold covers. Iki checks each was made from it.
+    derived_from: { input: source, edges: [aliquot, transfer] }
 effects:
-  updates:
-    source: { fields: [hold_reason] }
-    tubes: { fields: [on_hold, hold_reason] }
+  holds:
+    tubes: { from: source }
 runs_on: { tier: backend, environment: stock-tools }
 command: [python, ./scripts/hold.py]
 retries: { max: 2, on: [worker_lost, interrupted] }

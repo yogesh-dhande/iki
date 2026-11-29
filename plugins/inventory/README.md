@@ -1,7 +1,8 @@
 # Inventory
 
 `iki/inventory` is the storage plugin for Freezer, Shelf, Rack, Box, and the
-containers they hold, and the registry of the suppliers material comes from. Its manifest has no plugin dependencies. Ownership is
+containers they hold, and the registry of the suppliers material comes from. It depends
+only on `iki/lab_roles`, whose roles put a container on hold and lift its hold. Ownership is
 described in [ADR 0211](../../docs/adr/0211-lots-inventory-samples-and-requests.md).
 
 ## Describe your storage
@@ -22,7 +23,7 @@ or 10 × 10 for 1.5 mL tubes, positions A1 onwards along each row.
 ## Containers
 
 A container is one barcoded vessel holding material from one record. Every
-container has a barcode, contents, hold and preparation date, whatever it holds.
+container has a barcode, contents, preparation date and hold, whatever it holds.
 A **Tube** is the container for liquid: its ledger is a volume in µL, it can
 record a concentration, and drawing from it needs its code scanned first. A
 glycerol stock from `iki/lots` or a banked cell vial is a tube, so it can sit
@@ -63,21 +64,33 @@ for GMP material is the lab's own procedure, which its own plugin adds.
 
 ## Holds
 
-Withdrawing a container from use records a reason, and a draw from it is
-refused until the hold is lifted. Lifting a hold needs a reason too. A lot's
-release and restrictions are its own and follow its containers through the
-ledger. [Amount ledger](../../docs/adr/0139-a-records-amount-is-a-ledger-of-what-moved.md)
+A container is withdrawn from use by putting it on hold from its page, with why, such
+as "Fridge FR-04 (2–8 °C) alarmed at 14 °C for 3 h; DEV-2026-041 open." An analyst, a
+coordinator or QA (`iki/lab_roles`) puts it on hold, saying which they act as when they
+hold more than one. Nothing is drawn, transferred or split from it, or transferred into
+it, until the hold is lifted, and each refusal gives the reason. QA's hold is lifted
+only by QA; an analyst's or a coordinator's by a coordinator or QA. Lifting a hold
+needs a reason too, such as "Excursion assessed under DEV-2026-041: within the
+stability data; released for use." One search, **On hold** is yes, finds every held
+container, lot and instrument. A lot's release and restrictions are its own and follow
+its containers through the ledger.
+[Amount ledger](../../docs/adr/0139-a-records-amount-is-a-ledger-of-what-moved.md) ·
+[Holds](../../docs/adr/0321-a-hold-says-who-sets-it-who-lifts-it-and-what-it-stops.md)
 
 What else goes on hold when a container does is the lab's procedure. Choose
 one per project:
 
 | Procedure          | How                                                                        | What's held                                                                                               |
 | ------------------ | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| Case by case       | Run **Hold stock derived from a withdrawn container** after withdrawing it | The containers selected, with the reason entered or the source's                                          |
+| Case by case       | Run **Hold stock derived from a withdrawn container** after withdrawing it | The containers selected, with the source's reason and yours for the run                                   |
 | All derived stock  | A project admin turns on **Hold all stock derived from withdrawn stock**   | Every container split or transferred from it in the project, up to ten steps on, with the source's reason |
 | The container only | Neither                                                                    | Nothing else                                                                                              |
 
-Either way, each derived hold names the source's HRID, a container already on
-hold keeps its own hold and reason, nothing is ever released automatically, and
-the run checks that neither the source nor a derived container changed since
-it read them. [Hold procedures](../../docs/adr/0264-what-a-hold-covers-is-the-labs-procedure.md)
+Either way, each derived hold says it's held because the source is, linking to it,
+with the role its hold was set as and its reason: "Held because TUB-000123 is on hold
+(QA: ...)". It records who extended it, the run's launcher or whoever turned the
+trigger on, as their own lab role or none, never as QA's; and it's lifted as the
+source's hold is, so a QA hold's derived holds are lifted only by QA. Iki checks that each container selected was split or transferred from the
+source, up to ten steps on, and doesn't start the run with one that wasn't, naming it. A container already on hold keeps its own hold and reason, nothing is
+ever released automatically, and the run checks that neither the source nor a derived
+container changed since it read them. [Hold procedures](../../docs/adr/0264-what-a-hold-covers-is-the-labs-procedure.md)

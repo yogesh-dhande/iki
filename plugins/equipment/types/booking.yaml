@@ -24,8 +24,8 @@ fields:
     type: person
     label: Booked for
     description: >-
-      Who the time is for: it's on their home, and they hear when the instrument goes out
-      of service. Left empty, it's for whoever booked it.
+      Who the time is for: it's on their home, and they hear when the instrument is put on
+      hold. Left empty, it's for whoever booked it.
   # Any record, so equipment needs no plugin of its own: a request, a sample, an
   # experiment. A booking can name only what its project may use (ADR 0067), such as a
   # request sent to it (ADR 0132), and shows it only to those who can read it.
@@ -53,30 +53,29 @@ rules:
     no_overlap: { from: starts_at, to: ends_at, per: [instrument] }
     while: { field: cancelled, states: [false] }
     message: "{{ record.instrument.name }} is booked then already."
+  # A held instrument can't be booked at all (ADR 0321): its hold says why.
   instrument_in_service:
     label: Its instrument is in service
     check: record.instrument.service == "in_service"
     when: "!record.cancelled"
-    message: >-
-      {{ record.instrument.name }} isn't in service: book another, or ask an
-      Engineer.
+    message: "{{ record.instrument.name }} is retired: book another."
     fields: [instrument]
 # What its records tell, and whom (ADR 0129).
 notifications:
   instrument_down:
-    label: Instrument out of service
+    label: Instrument on hold
     description: >-
       Whoever a booking is for, and whoever booked it, hear when its instrument
-      goes out of service before the booking ends, so they can book another. A
+      is put on hold before the booking ends, so they can book another. A
       cancelled booking tells no one.
     on: changed
-    field: instrument.service
-    to: out_of_service
+    field: instrument.on_hold
+    to: true
     where:
       all:
         - { field: ends_at, op: gte, value: "{{ now }}" }
         - { field: cancelled, op: eq, value: false }
     notify: { fields: [booked_by], creator: true }
     message:
-      title: "{{ instrument }} is out of service"
+      title: "{{ instrument }} is on hold"
       body: "The booking “{{ purpose }}” starts {{ starts_at }}."

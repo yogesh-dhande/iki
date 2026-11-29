@@ -57,7 +57,16 @@ from iki_server.bundles.models import (
     ImportState,
 )
 from iki_server.bundles.review import ReviewedPlan
-from iki_server.entities import breaches, computing, hrids, lists, registry, requests, states
+from iki_server.entities import (
+    breaches,
+    computing,
+    hrids,
+    lists,
+    registry,
+    requests,
+    standing,
+    states,
+)
 from iki_server.entities import services as entity_services
 from iki_server.entities.dashboards import APP
 from iki_server.entities.models import Entity, ProjectLink, Revision
@@ -370,6 +379,9 @@ class _Writer:
             )
         }
         self._reserve_hrids(planned)
+        # What the records it updates referred to, for the standing guards of the records
+        # they refer to (ADR 0320).
+        was = standing.before(r.entity_id for r in planned.values() if r.action != EntityPlan.NEW)
         self._entries(planned)
         for line in self.bundle.lines("entities.ndjson"):
             row = planned.get(line["id"])
@@ -394,6 +406,8 @@ class _Writer:
             user=self.made.applied_by,
             reason=f"Imported from {self.made.trusted_as}, as it was there: {self.made.reason}",
         )
+        # The standing guards of the records they refer to, and their own (ADR 0320).
+        standing.changed([r.entity_id for r in planned.values()], was)
         self.counts["breaking"] = sum(checked.broken.values())
         self.counts["held"] = sum(checked.held.values())
         return {

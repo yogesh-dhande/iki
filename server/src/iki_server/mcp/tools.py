@@ -820,7 +820,16 @@ def build() -> MCPServer:
         person may set each, and why not (set one with set_entity_state). A locked record
         with can.correct allows a reasoned correction through update_entity. On a signed or
         locked record, a lab list's option in `refs` relabelled since has `relabelled.was`,
-        the label its signer read."""
+        the label its signer read. `hold` is its hold while it's on hold (who held it, as
+        which role, why, and who lifts it; `hold.because`, for a hold extended from the
+        record it was made from, is that record's hold: its HRID, the role it was set as
+        and its reason, as "held because TUB-000123 is on hold (QA: ...)"), and `can.hold`
+        whether the person may put it on
+        hold or lift it (hold_entity, lift_entity_hold); `holds` are rules' holds, which a
+        person reviews in Iki. `lapses` lists the states it's in whose standing guards
+        no longer hold, since a record referring to it changed (such as an investigation
+        opened on a released lot): each says why and what to do, and `since` which records'
+        changes found it; tell whoever's working on it."""
         found = await call(
             "GET",
             path("/entities/{ref}", ref=ref),
@@ -1042,6 +1051,75 @@ def build() -> MCPServer:
                 "POST",
                 path("/entities/{ref}/states/{field}", ref=ref, field=field),
                 body={"state": state, "reason": reason},
+                if_match=f'"{revision}"',
+            )
+        )
+
+    @server.tool(annotations=CHANGE, title="Put a record on hold")
+    async def hold_entity(
+        ref: Ref,
+        revision: Revision,
+        reason: Annotated[
+            str,
+            Field(
+                min_length=1,
+                max_length=2000,
+                description="Why it's held, for its history: such as a deviation, a "
+                "temperature excursion or a result out of its specification.",
+            ),
+        ],
+        role: Annotated[
+            str | None,
+            Field(
+                description="The lab role the person holds it as, one of get_entity's "
+                "can.hold.set_as, by name: needed when there are several. It decides who "
+                "lifts the hold, so ask the person; never guess it.",
+                max_length=112,
+            ),
+        ] = None,
+    ) -> CallToolResult:
+        """Puts a record on hold (ADR 0321), for a type that can be held: get_entity's
+        can.hold says whether the person may, and as which roles. While it's held it can't
+        be drawn from, transferred, split or booked, as its type's hold says, and stays as
+        it is otherwise: a released lot stays released. Only someone with a role that lifts
+        a hold set as this one lifts it. A record on hold already is refused
+        (`already_on_hold`)."""
+        body: dict[str, Any] = {"reason": reason}
+        if role:
+            body["role"] = role
+        return answer(
+            await call(
+                "POST",
+                path("/entities/{ref}/hold", ref=ref),
+                body=body,
+                if_match=f'"{revision}"',
+            )
+        )
+
+    @server.tool(annotations=CHANGE, title="Lift a record's hold")
+    async def lift_entity_hold(
+        ref: Ref,
+        revision: Revision,
+        reason: Annotated[
+            str,
+            Field(
+                min_length=1,
+                max_length=2000,
+                description="Why the hold is lifted, for its history: such as what the "
+                "investigation found.",
+            ),
+        ],
+    ) -> CallToolResult:
+        """Lifts a record's hold (ADR 0321): get_entity's can.hold.lift says whether the
+        person may, and hold.lifted_by which roles lift it. QA's hold, for one, is often
+        lifted by QA alone. Lifting it changes nothing else. A record that isn't on hold is
+        refused (`not_on_hold`). This isn't a rule's hold (`holds`), which a person reviews
+        in Iki."""
+        return answer(
+            await call(
+                "POST",
+                path("/entities/{ref}/hold/lift", ref=ref),
+                body={"reason": reason},
                 if_match=f'"{revision}"',
             )
         )

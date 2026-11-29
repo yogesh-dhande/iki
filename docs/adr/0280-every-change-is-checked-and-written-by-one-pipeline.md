@@ -71,6 +71,13 @@ write makes no revision, but still keeps its rules and holds.
 
 `commit_alike` writes the same values to many records at once, in a few queries for
 all of them. It's what a registry entry's change clears on the records holding it.
+`curate_each` writes many registry entries of one type at once, each its own values of
+its own table, in a few queries for all of them: a lab list's new order (ADR 0270),
+where moving the last of 10,000 options to the top moves every one. Each still gets its
+revision, with the reason, and its history row; the records holding each are checked,
+and the calculations reading what changed worked out again, as one entry's change does.
+Like `commit_alike`, it tells no webhook one by one: the list's audit event says what
+the reorder did.
 
 **Some plans are evaluated by the change around them.** For these, `commit` takes no
 `checked`:

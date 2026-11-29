@@ -39,6 +39,8 @@ from iki_spec.model import (
     Draws,
     EntityType,
     Field,
+    HoldsSpec,
+    ReferredBy,
     Refinement,
     RequestSpec,
     Rule,
@@ -51,7 +53,9 @@ from iki_spec.model import (
     _draws,
     _export,
     _field,
+    _holds,
     _notification,
+    _referred_by,
     _rule,
     _service,
     _stock_catalogue,
@@ -166,6 +170,12 @@ POLICIES: Mapping[str, Policy] = {
     "amount": Policy.ONCE,
     # Reviewed once in a lineage (ADR 0301): the fields it adds are its subtypes' fields.
     "review": Policy.ONCE,
+    # A subtype's holds are its parent's or narrower (ADR 0321): set by fewer roles, lifted
+    # by fewer, stopping more. The fields it makes are its ancestor's.
+    "holds": Policy.NARROW,
+    # A subtype's records are referred to as its ancestors' are, and its guards read the
+    # same sets (ADR 0320).
+    "referred_by": Policy.ACCUMULATE,
 }
 #: The blocks whose parts each have a policy of their own (ADR 0294).
 GROUPED = ("draws", "service")
@@ -203,12 +213,17 @@ class Effective:
     #: narrows it, and the target and received field, its own or its nearest ancestor's.
     draws: Draws = field(default_factory=Draws)
     storage: Storage | None = None
+    #: Who holds its records, who lifts a hold and what it stops (ADR 0321): the nearest
+    #: type's that declares it, which narrows its ancestors'.
+    holds: HoldsSpec | None = None
     #: The field playing each role (ADR 0284), its own or an ancestor's.
     roles: dict[str, str] = field(default_factory=dict)
     #: Every field group its records' fields come from (ADR 0313), by qualified name, with the
     #: schema version they were taken from: its ancestors' and its own. Each field says which
     #: group declares it (``Field.group``).
     includes: dict[str, int] = field(default_factory=dict)
+    #: The sets of records referring to its records (ADR 0320): its ancestors' and its own.
+    referred_by: dict[str, ReferredBy] = field(default_factory=dict)
     #: Whose declaration each inherited part is, by the type of ``lineage`` declaring it:
     #: a block by its key (``storage``, ``display.title``, ``draws.target``), and a named
     #: part of one by ``key.name`` (``fields.material``, ``rules.expiry_after_made``,
@@ -443,8 +458,10 @@ def resolve_one(types: Mapping[str, EntityType], name: str) -> Effective:
             received=_nearest(chain, "draws.received", sources),
         ),
         storage=_nearest(chain, "storage", sources),
+        holds=_nearest(chain, "holds", sources),
         roles=accumulated("roles", lambda t: t.roles),
         includes=accumulated("includes", lambda t: t.includes),
+        referred_by=accumulated("referred_by", lambda t: t.referred_by),
         sources=sources,
     )
 
@@ -462,6 +479,7 @@ _AT: Mapping[str, Any] = {
     "draws.target": lambda t: t.draws.target,
     "draws.received": lambda t: t.draws.received,
     "storage": lambda t: t.storage,
+    "holds": lambda t: t.holds,
 }
 
 
@@ -552,8 +570,10 @@ def effective_to_dict(e: Effective) -> dict[str, Any]:
         "stock_catalogue",
         "draws",
         "storage",
+        "holds",
         "roles",
         "includes",
+        "referred_by",
         "sources",
     ):
         value = getattr(e, name)
@@ -589,7 +609,9 @@ def effective_from_dict(name: str, data: Mapping[str, Any]) -> Effective:
         stock_catalogue=_stock_catalogue(catalogue) if catalogue else None,
         draws=_draws(data.get("draws") or {}),
         storage=_storage(data.get("storage")),
+        holds=_holds(data["holds"]) if data.get("holds") else None,
         roles=dict(data.get("roles") or {}),
         includes=dict(data.get("includes") or {}),
+        referred_by=_referred_by(data.get("referred_by") or {}),
         sources=dict(data.get("sources") or {}),
     )

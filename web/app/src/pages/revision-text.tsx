@@ -58,6 +58,8 @@ export const KIND: Record<string, string> = {
   superseded: "Superseded",
   moved: "Moved",
   state_changed: "State set",
+  held: "Put on hold",
+  hold_lifted: "Hold lifted",
 };
 
 /** What a revision did: its kind, or for a state change (ADR 0125), which field, from

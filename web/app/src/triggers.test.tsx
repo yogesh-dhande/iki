@@ -107,12 +107,13 @@ const FIRING: Schemas["FiringOut"] = {
 const HOLD: Schemas["ProjectTriggerOut"] = {
   ...OFF,
   name: "iki/inventory.hold_derived_tubes",
-  label: "Hold portions of withdrawn stock",
+  label: "Hold all stock derived from withdrawn stock",
   on: ["changed"],
-  type: "iki/inventory.Tube",
+  type: "iki/inventory.Container",
   field: ["on_hold"],
+  to: [true],
   action: "iki/inventory.hold_withdrawn",
-  action_label: "Hold withdrawn",
+  action_label: "Hold stock derived from a withdrawn container",
   input: "source",
   related: {
     tubes: { direction: "downstream", depth: 10, edges: ["aliquot", "transfer"] },
@@ -510,8 +511,8 @@ describe("a trigger on a request's arrival", () => {
 
 /** A lot's concentration, worked out from its absorbance and its protein's coefficient. */
 const LOT_CONCENTRATION: Schemas["ProjectCalculationOut"] = {
-  name: "iki/lots.compute_protein_lot",
-  plugin: "iki/lots",
+  name: "iki/protein.compute_protein_lot",
+  plugin: "iki/protein",
   label: "Compute a protein lot's concentration",
   description: null,
   type: "iki/protein.Protein",
@@ -544,7 +545,7 @@ describe("a project's calculations", () => {
     const [row] = within(rows).getAllByRole("listitem");
     expect(row).toHaveTextContent(
       "Works out each protein’s concentration from its a280, its path length and its protein’s " +
-        "extinction coefficient reduced, from the iki/lots plugin.",
+        "extinction coefficient reduced, from the iki/protein plugin.",
     );
     expect(row).toHaveTextContent(
       "On, as in every project · 2 records wait to be worked out again",

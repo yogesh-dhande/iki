@@ -443,7 +443,7 @@ class Entities(_Part):
         DataFrame's ``held`` and ``breaks`` columns name the rules::
 
             iki.entities.search(
-                "iki/lots.OligoLot",
+                "iki/oligo.OligoLot",
                 where={"field": "held", "op": "eq", "value": "mass_within_tolerance"},
             ).to_pandas()[["held", "measured_mass"]]
         """
@@ -625,6 +625,50 @@ class Entities(_Part):
                 "POST",
                 _path("/entities/{ref}/states/{field}", ref=ref, field=field),
                 json={"state": state, "reason": reason},
+                headers=if_match(revision),
+            ),
+        )
+
+    def hold(self, ref: str, *, revision: int, reason: str, role: str | None = None) -> EntityOut:
+        """Puts a record on hold, for a type that can be held: its ``can["hold"]`` says
+        whether you may, and as which lab roles (``set_as``). Give ``role`` when you hold
+        more than one: it decides who lifts the hold. While it's held it can't be drawn
+        from, transferred, split or booked, as its type's hold says. A record on hold
+        already raises ``iki.Conflict`` with the code ``already_on_hold``. ``revision`` as
+        for :meth:`update`::
+
+            vial = iki.entities.get("TUB-000123")
+            iki.entities.hold(
+                "TUB-000123",
+                revision=vial["revision"],
+                reason="2–8 °C fridge alarmed at 14 °C for 3 h; held pending QA assessment.",
+                role="iki/lab_roles.qa",
+            )
+        """
+        body: dict[str, Any] = {"reason": reason}
+        if role is not None:
+            body["role"] = role
+        return cast(
+            "EntityOut",
+            self._client.request(
+                "POST",
+                _path("/entities/{ref}/hold", ref=ref),
+                json=body,
+                headers=if_match(revision),
+            ),
+        )
+
+    def lift_hold(self, ref: str, *, revision: int, reason: str) -> EntityOut:
+        """Lifts a record's hold, with why: it needs a lab role that lifts a hold set as
+        that one (its ``hold["lifted_by"]``; ``can["hold"]["lift"]`` says whether you
+        may). A record that isn't on hold raises ``iki.Conflict`` with the code
+        ``not_on_hold``. Lifting it changes nothing else."""
+        return cast(
+            "EntityOut",
+            self._client.request(
+                "POST",
+                _path("/entities/{ref}/hold/lift", ref=ref),
+                json={"reason": reason},
                 headers=if_match(revision),
             ),
         )

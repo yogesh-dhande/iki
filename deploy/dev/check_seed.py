@@ -5,7 +5,7 @@ import sys
 
 from django.db.models import F
 
-from iki_server.entities.models import Entity
+from iki_server.entities.models import Entity, Revision, RevisionKind
 from iki_server.org.models import Project
 from iki_server.runs.models import ActionRun, RunStatus
 
@@ -80,10 +80,19 @@ def check_seed(atlas: Project) -> None:
     )
     require("iki/requests.Deliverable", signature="signed_off", returned_from="Analytical Core")
     require("iki/requests.Deliverable", 2, signature="released", returned_from="Analytical Core")
-    require("iki/lots.PlasmidVerification", signature="signed_off")
+    require("iki/plasmid.PlasmidVerification", signature="signed_off")
 
     # The plasmid scenario banks its transformed strain as a physical isolate stock.
-    require("iki/lots.GlycerolStock")
+    require("iki/strains.GlycerolStock")
+
+    # An oligo lot under an OOS investigation, and an instrument out of tolerance, are on
+    # hold (ADR 0321).
+    for kind in ("iki/oligo.OligoLot", "iki/equipment.Instrument"):
+        held = Revision.objects.filter(
+            entity__in=records.filter(owner_project=atlas, type=kind), kind=RevisionKind.HELD
+        )
+        if not held.exists():
+            missing.append(f"{atlas.name}: no {kind} put on hold")
 
     # The original product scenarios still execute, including the protein operations
     # that followed the fake hosted prediction. Several produce a shared core type, so
@@ -98,7 +107,7 @@ def check_seed(atlas: Project) -> None:
         "iki/dna.align_reads",
         "iki/dna.compute_composition",
         "iki/dna.consensus",
-        "iki/lots.compute_oligo_lot",
+        "iki/oligo.compute_oligo_lot",
         "iki/mouse_strains.register_mgi_strain",
         "iki/plasmid.annotate_dna_sequence",
         "iki/plasmid.assemble",

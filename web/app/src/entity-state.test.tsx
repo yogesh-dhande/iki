@@ -345,7 +345,7 @@ describe("a record's state fields", () => {
   });
 
   it("asks for a reason before clearing a marked Boolean", async () => {
-    const held = sample({ values: { ...sample().values, on_hold: true } });
+    const held = sample({ values: { ...sample().values, identity_queried: true } });
     onSample(held);
     answer(
       "GET /api/v1/entity-types",
@@ -355,18 +355,23 @@ describe("a record's state fields", () => {
           ...SAMPLE,
           fields: [
             ...SAMPLE.fields,
-            field({ name: "on_hold", label: "On hold", type: "bool", reason_on_clear: true }),
+            field({
+              name: "identity_queried",
+              label: "Identity queried",
+              type: "bool",
+              reason_on_clear: true,
+            }),
           ],
         },
       ]),
     );
     answer(
       `PATCH /api/v1/entities/${SAMPLE_ID}`,
-      sample({ revision: 3, values: { ...held.values, on_hold: false } }),
+      sample({ revision: 3, values: { ...held.values, identity_queried: false } }),
     );
     const { user } = await renderApp("/entities/SMP-000001/");
     await user.click(await screen.findByRole("link", { name: "Edit" }));
-    const flag = await screen.findByRole("group", { name: /^On hold/ });
+    const flag = await screen.findByRole("group", { name: /^Identity queried/ });
     const reason = screen.getByRole("textbox", { name: /^Reason/ });
     expect(reason).not.toBeRequired();
     await user.click(within(flag).getByRole("radio", { name: "No" }));
@@ -379,7 +384,7 @@ describe("a record's state fields", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByText("Saved revision 3 of SMP-000001.");
     expect(calls("PATCH")[0]?.body).toEqual({
-      values: { on_hold: false },
+      values: { identity_queried: false },
       reason: "Confirmed the specimen identifier.",
     });
   });

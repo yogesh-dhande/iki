@@ -76,10 +76,10 @@ FLOW_SUMMARIES = {
 
 # Prep verification pins its flow on the verification it opens (ADR 0240). A later choice
 # governs only verifications opened after it, and the ones in progress finish as they began.
-LOTS = "iki/lots."
-VER_ANALYST, VER_REVIEWER, LOT_QA = (
-    LOTS + r for r in ("verification_analyst", "verification_reviewer", "qa")
-)
+PLASMID = "iki/plasmid."
+VER_ANALYST, VER_REVIEWER = (PLASMID + r for r in ("verification_analyst", "verification_reviewer"))
+#: Lot QA releases a prep's verification, as it releases the prep (ADR 0317).
+LOT_QA = "iki/lots.qa"
 PREP_VERIFICATION = Starter(
     id="plasmid-prep-verification",
     version="1.0.0",
@@ -88,10 +88,13 @@ PREP_VERIFICATION = Starter(
         "Choose how new verifications of physical plasmid preps are reviewed, and assign who "
         "submits, reviews and releases them."
     ),
-    plugin="iki/lots",
+    plugin="iki/plasmid",
     setting="verification_flow",
-    result_base=LOTS + "PlasmidVerification",
-    flows={"research": LOTS + "PlasmidVerification", "regulated_qc": LOTS + "PlasmidVerification"},
+    result_base=PLASMID + "PlasmidVerification",
+    flows={
+        "research": PLASMID + "PlasmidVerification",
+        "regulated_qc": PLASMID + "PlasmidVerification",
+    },
     flow_states={
         "research": ("recorded", "signed_off"),
         "regulated_qc": ("recorded", "submitted", "reviewed", "released"),
@@ -107,7 +110,7 @@ PREP_VERIFICATION = Starter(
     },
     independent_roles={"regulated_qc": (VER_ANALYST, VER_REVIEWER, LOT_QA)},
     governs="plasmid verifications",
-    pinned_by=LOTS + "PlasmidVerification",
+    pinned_by=PLASMID + "PlasmidVerification",
 )
 EXPERIMENT = "iki/experiments."
 AUTHOR, WITNESS, EXPERIMENT_QA = (EXPERIMENT + r for r in ("author", "reviewer", "qa"))

@@ -10,10 +10,75 @@ class Migration(iki.Migration):
 
     dependencies = [
         ('iki__dna', '0001_initial'),
+        ('iki__lots', '0001_initial'),
         ('iki_anchors', '0001_iki_0_1'),
     ]
 
     operations = [
+        iki.CreateModel(
+            name='AggregatesMethod',
+            fields=[
+                ('entity', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to=iki.ENTITY)),
+            ],
+            table='iki__protein_aggregatesmethod',
+            bases=(iki.ENTITY,),
+        ),
+        iki.CreateModel(
+            name='AggregatesMethod_Entry_History',
+            fields=[
+                ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
+                ('entity_id', iki.UUIDField()),
+                ('revision', iki.PositiveIntegerField()),
+                ('code', iki.TextField(null=True)),
+                ('label', iki.TextField(null=True)),
+                ('description', iki.TextField(null=True)),
+                ('position', iki.BigIntegerField(null=True)),
+            ],
+            table='iki__protein_aggregatesmethod__entry__history',
+        ),
+        iki.AppendOnly(
+            model_name='AggregatesMethod_Entry_History',
+        ),
+        iki.CreateModel(
+            name='AggregatesMethod_History',
+            fields=[
+                ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
+                ('entity_id', iki.UUIDField()),
+                ('revision', iki.PositiveIntegerField()),
+            ],
+            table='iki__protein_aggregatesmethod__history',
+        ),
+        iki.AppendOnly(
+            model_name='AggregatesMethod_History',
+        ),
+        iki.CreateModel(
+            name='BiologicLot_History',
+            fields=[
+                ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
+                ('entity_id', iki.UUIDField()),
+                ('revision', iki.PositiveIntegerField()),
+                ('concentration', iki.QuantityField(null=True, unit='mg/mL')),
+                ('concentration_method', iki.UUIDField(db_column='concentration_method_id', null=True)),
+                ('a280', iki.FloatField(null=True)),
+                ('path_length', iki.QuantityField(null=True, unit='cm')),
+                ('dilution_factor', iki.FloatField(null=True)),
+                ('extinction_coefficient', iki.QuantityField(null=True, unit='mL/(mg.cm)')),
+                ('a280_extinction', iki.QuantityField(null=True, unit='mL/(mg.cm)')),
+                ('a280_basis', iki.TextField(null=True)),
+                ('a280_estimate', iki.BooleanField(null=True)),
+                ('a280_concentration', iki.QuantityField(null=True, unit='mg/mL')),
+                ('purity', iki.QuantityField(null=True, unit='%')),
+                ('purity_method', iki.UUIDField(db_column='purity_method_id', null=True)),
+                ('aggregates', iki.QuantityField(null=True, unit='%')),
+                ('aggregates_method', iki.UUIDField(db_column='aggregates_method_id', null=True)),
+                ('endotoxin', iki.QuantityField(null=True, unit='{EU}/mg')),
+                ('buffer', iki.TextField(null=True)),
+            ],
+            table='iki__protein_biologiclot__history',
+        ),
+        iki.AppendOnly(
+            model_name='BiologicLot_History',
+        ),
         iki.CreateModel(
             name='Protein_Entry_History',
             fields=[
@@ -49,6 +114,57 @@ class Migration(iki.Migration):
         ),
         iki.AppendOnly(
             model_name='Protein_History',
+        ),
+        iki.CreateModel(
+            name='ProteinConcentrationMethod',
+            fields=[
+                ('entity', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to=iki.ENTITY)),
+            ],
+            table='iki__protein_proteinconcentrationmethod',
+            bases=(iki.ENTITY,),
+        ),
+        iki.CreateModel(
+            name='ProteinConcentrationMethod_Entry_History',
+            fields=[
+                ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
+                ('entity_id', iki.UUIDField()),
+                ('revision', iki.PositiveIntegerField()),
+                ('code', iki.TextField(null=True)),
+                ('label', iki.TextField(null=True)),
+                ('description', iki.TextField(null=True)),
+                ('position', iki.BigIntegerField(null=True)),
+                ('calculation', iki.TextField(null=True)),
+            ],
+            table='iki__protein_proteinconcentrationmethod__entry__history',
+        ),
+        iki.AppendOnly(
+            model_name='ProteinConcentrationMethod_Entry_History',
+        ),
+        iki.CreateModel(
+            name='ProteinConcentrationMethod_History',
+            fields=[
+                ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
+                ('entity_id', iki.UUIDField()),
+                ('revision', iki.PositiveIntegerField()),
+            ],
+            table='iki__protein_proteinconcentrationmethod__history',
+        ),
+        iki.AppendOnly(
+            model_name='ProteinConcentrationMethod_History',
+        ),
+        iki.CreateModel(
+            name='ProteinLot_History',
+            fields=[
+                ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
+                ('entity_id', iki.UUIDField()),
+                ('revision', iki.PositiveIntegerField()),
+                ('protein', iki.UUIDField(db_column='protein_id', null=True)),
+                ('cysteines', iki.TextField(null=True)),
+            ],
+            table='iki__protein_proteinlot__history',
+        ),
+        iki.AppendOnly(
+            model_name='ProteinLot_History',
         ),
         iki.CreateModel(
             name='ProteinStructure_Entry',
@@ -109,6 +225,35 @@ class Migration(iki.Migration):
             model_name='ProteinStructure_History',
         ),
         iki.CreateModel(
+            name='AggregatesMethod_Entry',
+            fields=[
+                ('entity', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to=iki.ENTITY)),
+                ('code', iki.CharField(db_index=True, max_length=64)),
+                ('label', iki.CharField(db_index=True, max_length=200)),
+                ('description', iki.TextField(null=True)),
+                ('position', iki.BigIntegerField(null=True)),
+            ],
+            table='iki__protein_aggregatesmethod__entry',
+            indexes=[
+                iki.GinIndex(fields=['code'], name='code_trgm_f5037a2b56bbe5085236', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(fields=['label'], name='label_trgm_566b68a9f902418533a', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(iki.SearchVector(iki.Left('description', 100000), config='simple'), name='descriptio_fts_4e4dfbc3999db4b'),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('code'), 1), name='iki__protein_aggregatesmethod__entry__code__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('code__regex', '[\\r\\n]'), negated=True), name='iki__protein_aggregatesmethod__entry__code__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('code__regex', '^(?:^[A-Za-z0-9][A-Za-z0-9_.+-]*$)$')), name='iki__protein_aggregatesmethod__entry__code__pattern'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('label'), 1), name='iki__protein_aggregatesmethod__entry__label__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('label__regex', '[\\r\\n]'), negated=True), name='iki__protein_aggregatesmethod__entry__label__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('label__regex', '^(?:^\\S(?:.*\\S)?$)$')), name='iki__protein_aggregatesmethod__entry__label__pattern'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('description'), 1), name='iki__protein_aggregatesmethod__entry__description__not_empty'),
+                iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('description'), 2000), name='iki__protein_aggregatesmethod__entry__description__max_length'),
+                iki.CheckConstraint(condition=iki.Q(('position__gte', 1)), name='iki__protein_aggregatesmethod__entry__position__min'),
+                iki.CheckConstraint(condition=iki.Q(('position__lte', 10000)), name='iki__protein_aggregatesmethod__entry__position__max'),
+            ],
+            bases=(iki.ENTITY,),
+        ),
+        iki.CreateModel(
             name='Protein_Entry',
             fields=[
                 ('entity', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to=iki.ENTITY)),
@@ -143,6 +288,61 @@ class Migration(iki.Migration):
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
+            name='ProteinConcentrationMethod_Entry',
+            fields=[
+                ('entity', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to=iki.ENTITY)),
+                ('code', iki.CharField(db_index=True, max_length=64)),
+                ('label', iki.CharField(db_index=True, max_length=200)),
+                ('description', iki.TextField(null=True)),
+                ('position', iki.BigIntegerField(null=True)),
+                ('calculation', iki.TextField(null=True)),
+            ],
+            table='iki__protein_proteinconcentrationmethod__entry',
+            indexes=[
+                iki.GinIndex(fields=['code'], name='code_trgm_cda566a4754627794b00', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(fields=['label'], name='label_trgm_5e89a3c4cd2e7c6caab', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(iki.SearchVector(iki.Left('description', 100000), config='simple'), name='descriptio_fts_ddb4d8215fb3775'),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('code'), 1), name='iki__protein_proteinconcentrationmethod__entry__code__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('code__regex', '[\\r\\n]'), negated=True), name='iki__protein_proteinconcentrationmethod__entry__code__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('code__regex', '^(?:^[A-Za-z0-9][A-Za-z0-9_.+-]*$)$')), name='iki__protein_proteinconcentrationmethod__entry__code__pattern'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('label'), 1), name='iki__protein_proteinconcentrationmethod__entry__lab__04fb0ce66f'),
+                iki.CheckConstraint(condition=iki.Q(('label__regex', '[\\r\\n]'), negated=True), name='iki__protein_proteinconcentrationmethod__entry__label__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('label__regex', '^(?:^\\S(?:.*\\S)?$)$')), name='iki__protein_proteinconcentrationmethod__entry__label__pattern'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('description'), 1), name='iki__protein_proteinconcentrationmethod__entry__des__de1c1a170c'),
+                iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('description'), 2000), name='iki__protein_proteinconcentrationmethod__entry__des__1d769d119a'),
+                iki.CheckConstraint(condition=iki.Q(('position__gte', 1)), name='iki__protein_proteinconcentrationmethod__entry__position__min'),
+                iki.CheckConstraint(condition=iki.Q(('position__lte', 10000)), name='iki__protein_proteinconcentrationmethod__entry__position__max'),
+                iki.CheckConstraint(condition=iki.Q(('calculation__in', ['a280'])), name='iki__protein_proteinconcentrationmethod__entry__cal__85d4d81919'),
+            ],
+            bases=(iki.ENTITY,),
+        ),
+        iki.CreateModel(
+            name='BiologicLot',
+            fields=[
+                ('lot_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__lots.lot')),
+                ('concentration', iki.QuantityField(db_index=True, null=True, unit='mg/mL')),
+                ('a280', iki.FloatField(null=True)),
+                ('path_length', iki.QuantityField(db_default=1.0, null=True, unit='cm')),
+                ('dilution_factor', iki.FloatField(db_default=1.0, null=True)),
+                ('extinction_coefficient', iki.QuantityField(null=True, unit='mL/(mg.cm)')),
+                ('a280_extinction', iki.QuantityField(null=True, unit='mL/(mg.cm)')),
+                ('a280_basis', iki.TextField(null=True)),
+                ('a280_estimate', iki.BooleanField(null=True)),
+                ('a280_concentration', iki.QuantityField(null=True, unit='mg/mL')),
+                ('purity', iki.QuantityField(db_index=True, null=True, unit='%')),
+                ('aggregates', iki.QuantityField(null=True, unit='%')),
+                ('endotoxin', iki.QuantityField(null=True, unit='{EU}/mg')),
+                ('buffer', iki.CharField(max_length=300, null=True)),
+                ('aggregates_method', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__protein.aggregatesmethod_entry')),
+                ('purity_method', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__lots.puritymethod_entry')),
+                ('concentration_method', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__protein.proteinconcentrationmethod_entry')),
+            ],
+            table='iki__protein_biologiclot',
+            bases=('iki__lots.lot',),
+        ),
+        iki.CreateModel(
             name='ProteinStructure',
             fields=[
                 ('entity', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to=iki.ENTITY)),
@@ -161,6 +361,36 @@ class Migration(iki.Migration):
                 iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('description'), 10000), name='iki__protein_proteinstructure__description__max_length'),
             ],
             bases=(iki.ENTITY,),
+        ),
+        iki.CreateModel(
+            name='ProteinStructure_Entry_chains',
+            fields=[
+                ('pk', iki.CompositePrimaryKey('entity', 'position')),
+                ('entity', iki.ForeignKey(db_column='entity_id', on_delete=iki.CASCADE, related_name='+', to='iki__protein.proteinstructure_entry')),
+                ('position', iki.PositiveIntegerField()),
+            ],
+            table='iki__protein_proteinstructure__entry__chains',
+        ),
+        iki.CreateModel(
+            name='ProteinStructure_Entry_resolutions',
+            fields=[
+                ('pk', iki.CompositePrimaryKey('entity', 'position')),
+                ('entity', iki.ForeignKey(db_column='entity_id', on_delete=iki.CASCADE, related_name='+', to='iki__protein.proteinstructure_entry')),
+                ('position', iki.PositiveIntegerField()),
+                ('method', iki.TextField()),
+                ('resolution', iki.QuantityField(null=True, unit='Ao')),
+            ],
+            table='iki__protein_proteinstructure__entry__resolutions',
+        ),
+        iki.CreateModel(
+            name='ProteinLot',
+            fields=[
+                ('biologiclot_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__protein.biologiclot')),
+                ('cysteines', iki.TextField(null=True)),
+                ('protein', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
+            ],
+            table='iki__protein_proteinlot',
+            bases=('iki__protein.biologiclot',),
         ),
         iki.CreateModel(
             name='Protein',
@@ -184,32 +414,126 @@ class Migration(iki.Migration):
             ],
             bases=('iki__core.sequence',),
         ),
-        iki.CreateModel(
-            name='ProteinStructure_Entry_chains',
-            fields=[
-                ('pk', iki.CompositePrimaryKey('entity', 'position')),
-                ('entity', iki.ForeignKey(db_column='entity_id', on_delete=iki.CASCADE, related_name='+', to='iki__protein.proteinstructure_entry')),
-                ('position', iki.PositiveIntegerField()),
-                ('item', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__protein.protein_entry')),
-            ],
-            table='iki__protein_proteinstructure__entry__chains',
+        iki.AddConstraint(
+            model_name='biologiclot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('concentration__gt', float('-inf')), ('concentration__lt', float('inf'))), name='iki__protein_biologiclot__concentration__finite'),
         ),
-        iki.CreateModel(
-            name='ProteinStructure_Entry_resolutions',
-            fields=[
-                ('pk', iki.CompositePrimaryKey('entity', 'position')),
-                ('entity', iki.ForeignKey(db_column='entity_id', on_delete=iki.CASCADE, related_name='+', to='iki__protein.proteinstructure_entry')),
-                ('position', iki.PositiveIntegerField()),
-                ('method', iki.TextField()),
-                ('resolution', iki.QuantityField(null=True, unit='Ao')),
-            ],
-            table='iki__protein_proteinstructure__entry__resolutions',
-            constraints=[
-                iki.CheckConstraint(condition=iki.Q(('method__in', ['xray', 'nmr', 'cryo_em', 'electron_crystallography', 'neutron', 'predicted', 'other'])), name='iki__protein_proteinstructure__entry__resolutions____97a8864fde'),
-                iki.CheckConstraint(condition=iki.Q(('resolution__gt', float('-inf')), ('resolution__lt', float('inf'))), name='iki__protein_proteinstructure__entry__resolutions____8a09c77485'),
-                iki.CheckConstraint(condition=iki.Q(('resolution__gte', 0)), name='iki__protein_proteinstructure__entry__resolutions____f247cda886'),
-                iki.CheckConstraint(condition=iki.Q(('position__lt', 20)), name='iki__protein_proteinstructure__entry__resolutions____d1167100e1'),
-            ],
+        iki.AddConstraint(
+            model_name='biologiclot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('concentration__gte', 0)), name='iki__protein_biologiclot__concentration__min'),
+        ),
+        iki.AddConstraint(
+            model_name='biologiclot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('a280__gt', float('-inf')), ('a280__lt', float('inf'))), name='iki__protein_biologiclot__a280__finite'),
+        ),
+        iki.AddConstraint(
+            model_name='biologiclot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('a280__gte', 0)), name='iki__protein_biologiclot__a280__min'),
+        ),
+        iki.AddConstraint(
+            model_name='biologiclot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('path_length__gt', float('-inf')), ('path_length__lt', float('inf'))), name='iki__protein_biologiclot__path_length__finite'),
+        ),
+        iki.AddConstraint(
+            model_name='biologiclot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('path_length__gte', 0)), name='iki__protein_biologiclot__path_length__min'),
+        ),
+        iki.AddConstraint(
+            model_name='biologiclot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('dilution_factor__gt', float('-inf')), ('dilution_factor__lt', float('inf'))), name='iki__protein_biologiclot__dilution_factor__finite'),
+        ),
+        iki.AddConstraint(
+            model_name='biologiclot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('dilution_factor__gte', 1)), name='iki__protein_biologiclot__dilution_factor__min'),
+        ),
+        iki.AddConstraint(
+            model_name='biologiclot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('extinction_coefficient__gt', float('-inf')), ('extinction_coefficient__lt', float('inf'))), name='iki__protein_biologiclot__extinction_coefficient__finite'),
+        ),
+        iki.AddConstraint(
+            model_name='biologiclot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('extinction_coefficient__gte', 0)), name='iki__protein_biologiclot__extinction_coefficient__min'),
+        ),
+        iki.AddConstraint(
+            model_name='biologiclot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('a280_extinction__gt', float('-inf')), ('a280_extinction__lt', float('inf'))), name='iki__protein_biologiclot__a280_extinction__finite'),
+        ),
+        iki.AddConstraint(
+            model_name='biologiclot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('a280_extinction__gte', 0)), name='iki__protein_biologiclot__a280_extinction__min'),
+        ),
+        iki.AddConstraint(
+            model_name='biologiclot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('a280_basis__in', ['measured', 'cystines', 'reduced'])), name='iki__protein_biologiclot__a280_basis__values'),
+        ),
+        iki.AddConstraint(
+            model_name='biologiclot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('a280_concentration__gt', float('-inf')), ('a280_concentration__lt', float('inf'))), name='iki__protein_biologiclot__a280_concentration__finite'),
+        ),
+        iki.AddConstraint(
+            model_name='biologiclot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('a280_concentration__gte', 0)), name='iki__protein_biologiclot__a280_concentration__min'),
+        ),
+        iki.AddConstraint(
+            model_name='biologiclot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('purity__gt', float('-inf')), ('purity__lt', float('inf'))), name='iki__protein_biologiclot__purity__finite'),
+        ),
+        iki.AddConstraint(
+            model_name='biologiclot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('purity__gte', 0)), name='iki__protein_biologiclot__purity__min'),
+        ),
+        iki.AddConstraint(
+            model_name='biologiclot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('purity__lte', 100)), name='iki__protein_biologiclot__purity__max'),
+        ),
+        iki.AddConstraint(
+            model_name='biologiclot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('aggregates__gt', float('-inf')), ('aggregates__lt', float('inf'))), name='iki__protein_biologiclot__aggregates__finite'),
+        ),
+        iki.AddConstraint(
+            model_name='biologiclot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('aggregates__gte', 0)), name='iki__protein_biologiclot__aggregates__min'),
+        ),
+        iki.AddConstraint(
+            model_name='biologiclot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('aggregates__lte', 100)), name='iki__protein_biologiclot__aggregates__max'),
+        ),
+        iki.AddConstraint(
+            model_name='biologiclot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('endotoxin__gt', float('-inf')), ('endotoxin__lt', float('inf'))), name='iki__protein_biologiclot__endotoxin__finite'),
+        ),
+        iki.AddConstraint(
+            model_name='biologiclot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('endotoxin__gte', 0)), name='iki__protein_biologiclot__endotoxin__min'),
+        ),
+        iki.AddConstraint(
+            model_name='biologiclot',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('buffer'), 1), name='iki__protein_biologiclot__buffer__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='biologiclot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('buffer__regex', '[\\r\\n]'), negated=True), name='iki__protein_biologiclot__buffer__one_line'),
+        ),
+        iki.AddField(
+            model_name='proteinstructure_entry_chains',
+            name='item',
+            field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__protein.protein_entry'),
+        ),
+        iki.AddConstraint(
+            model_name='proteinstructure_entry_resolutions',
+            constraint=iki.CheckConstraint(condition=iki.Q(('method__in', ['xray', 'nmr', 'cryo_em', 'electron_crystallography', 'neutron', 'predicted', 'other'])), name='iki__protein_proteinstructure__entry__resolutions____97a8864fde'),
+        ),
+        iki.AddConstraint(
+            model_name='proteinstructure_entry_resolutions',
+            constraint=iki.CheckConstraint(condition=iki.Q(('resolution__gt', float('-inf')), ('resolution__lt', float('inf'))), name='iki__protein_proteinstructure__entry__resolutions____8a09c77485'),
+        ),
+        iki.AddConstraint(
+            model_name='proteinstructure_entry_resolutions',
+            constraint=iki.CheckConstraint(condition=iki.Q(('resolution__gte', 0)), name='iki__protein_proteinstructure__entry__resolutions____f247cda886'),
+        ),
+        iki.AddConstraint(
+            model_name='proteinstructure_entry_resolutions',
+            constraint=iki.CheckConstraint(condition=iki.Q(('position__lt', 20)), name='iki__protein_proteinstructure__entry__resolutions____d1167100e1'),
         ),
         iki.AddIndex(
             model_name='proteinstructure_entry',
@@ -306,6 +630,10 @@ class Migration(iki.Migration):
         iki.AddConstraint(
             model_name='proteinstructure_entry',
             constraint=iki.CheckConstraint(condition=iki.Q(('accessible_surface_area__gte', 0)), name='iki__protein_proteinstructure__entry__accessible_su__9bfeb3f329'),
+        ),
+        iki.AddConstraint(
+            model_name='proteinlot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('cysteines__in', ['cystines', 'reduced'])), name='iki__protein_proteinlot__cysteines__values'),
         ),
         iki.AddConstraint(
             model_name='proteinstructure_entry_chains',

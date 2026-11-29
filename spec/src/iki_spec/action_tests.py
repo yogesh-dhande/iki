@@ -302,6 +302,13 @@ class _Check:
                         "service.",
                         (*at, index, "request"),
                     )
+                if entity.get("derived_from") and given.derived_from is None:
+                    self.add(
+                        "not-derived",
+                        f"{name} isn't `derived_from` another input, so its entities aren't "
+                        "made from one.",
+                        (*at, index, "derived_from"),
+                    )
         for name, given in action.inputs.items():
             if name not in inputs and not given.optional:
                 self.add("missing-input", f"Give {action.name}'s {name} input.", ("inputs",))
@@ -475,10 +482,18 @@ def run_input(
             "values": values,
         }
 
-    for name, entities in test.inputs.items():
+    # Each input made from another (ADR 0321) after it, so its entity has its ID.
+    order = sorted(test.inputs, key=lambda n: action.inputs[n].derived_from is not None)
+    for name in order:
+        entities = test.inputs[name]
         put = action.inputs[name]
         for entity in entities:
             document = made(entity, entity.get("type") or put.type, put)
+            if entity.get("derived_from") and put.derived_from is not None:
+                # Made from the other input's entity, as the server checks at launch.
+                made_from = inputs.get(put.derived_from.input) or []
+                if made_from:
+                    document["derived_from"] = made_from[0]["id"]
             if "request" in entity:
                 # A request's two sides, as the server gives them (ADR 0232): by default
                 # sent from another project to the test's, which serves it.

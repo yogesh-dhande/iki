@@ -2,9 +2,9 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://ikisci.org/schemas/entity-type-extension/v1",
   "title": "Iki entity type extension (iki/v1)",
-  "description": "Fields this plugin adds to another plugin's entity type. They live in this plugin's own table, joined to the type's.",
+  "description": "What this plugin adds to another plugin's entity type: fields, which live in this plugin's own table, joined to the type's; rules; the sets of records referring to its records; and guards on its states.",
   "type": "object",
-  "required": ["apiVersion", "kind", "adds_to", "fields"],
+  "required": ["apiVersion", "kind", "adds_to"],
   "properties": {
     "apiVersion": {
       "description": "The spec version this manifest follows.",
@@ -35,6 +35,31 @@
     },
     "rules": {
       "$ref": "https://ikisci.org/schemas/rule/v1#/$defs/rules"
+    },
+    "referred_by": {
+      "description": "Named sets of the records that refer to the type's records (ADR 0320), which the guards this extension adds read as `referrers.<name>`.",
+      "$ref": "https://ikisci.org/schemas/rule/v1#/$defs/referredBy"
+    },
+    "guards": {
+      "description": "Guards this plugin adds to the type's states (ADR 0320), by state field, then state: each is checked as the type's own guards are, after them, and shown and refused in its own words. So a plugin says when another's records may be set to a state without that plugin depending on it.",
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 20,
+      "propertyNames": {
+        "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
+      },
+      "additionalProperties": {
+        "description": "The guards it adds to one state field's states, by state.",
+        "type": "object",
+        "minProperties": 1,
+        "maxProperties": 50,
+        "propertyNames": {
+          "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
+        },
+        "additionalProperties": {
+          "$ref": "https://ikisci.org/schemas/rule/v1#/$defs/stateGuards"
+        }
+      }
     },
     "annotations": {
       "$ref": "https://ikisci.org/schemas/field/v1#/$defs/annotations"

@@ -78,10 +78,21 @@ from iki_server.entities import (
     search,
     search_exports,
     services,
+    standing,
     states,
     unique,
 )
 from iki_server.entities.history import FieldNames
+from iki_server.entities.holding import (
+    RoleNeeded,
+    current_of,
+    hold_roles,
+    lift_refusal,
+    lifters,
+    spec_of,
+)
+from iki_server.entities.holding import hold as put_on_hold
+from iki_server.entities.holding import lift as lift_hold
 from iki_server.entities.models import (
     Entity,
     ProjectLink,
@@ -175,6 +186,17 @@ class GuardOut(Schema):
     check: str = Field(description="True when the change may be made.")
     when: str | None = Field(None, description="It applies only while this is true.")
     message: str = Field(description="What whoever's refused is told; `{{ }}` holds CEL.")
+    standing: bool = Field(
+        False,
+        description="It holds for as long as a record's in the state, not only as it's set "
+        "(ADR 0320): when a record referring to it changes so it doesn't, the record is "
+        "flagged (`lapses`).",
+    )
+    added_by: str | None = Field(
+        None,
+        description="The plugin whose extension of the type added it (ADR 0320); null for "
+        "the type's own.",
+    )
 
 
 class HoldRuleOut(Schema):
@@ -964,6 +986,24 @@ class SignCan(Schema):
     signatures: list[SignatureCan]
 
 
+class HoldRoleOut(Schema):
+    name: str = Field(description="The lab role, qualified, such as iki/lab_roles.qa.")
+    label: str
+
+
+class HoldCan(Schema):
+    """Whether you may put a record on hold, or lift its hold (ADR 0321)."""
+
+    set: bool = Field(description="You may put it on hold now.")
+    set_as: list[HoldRoleOut] = Field(
+        description="The lab roles you may hold it as: send one as `role` when there are "
+        "several. Empty when you may not."
+    )
+    set_why_not: str | None = Field(description="Why you may not put it on hold.")
+    lift: bool = Field(description="You may lift its hold now.")
+    lift_why_not: str | None = Field(description="Why you may not lift its hold.")
+
+
 class EntityCan(Schema):
     edit: bool = Field(
         description="Change it, archive or restore it: false for everyone when its plugin is "
@@ -1005,6 +1045,12 @@ class EntityCan(Schema):
         default_factory=list,
         description="The assignment fields you may take it in (ADR 0122), with `POST "
         "/entities/{ref}/take`: each names nobody who can be named now, and you can be.",
+    )
+    hold: HoldCan | None = Field(
+        None,
+        description="For a type that can be held (ADR 0321): whether you may put it on hold "
+        "with `POST /entities/{ref}/hold`, as which roles, and lift its hold with `.../hold/"
+        "lift`. Null for a type that isn't held.",
     )
 
 
@@ -1125,6 +1171,51 @@ class HoldOccurrenceOut(Schema):
     )
 
 
+class HeldBecauseOut(Schema):
+    """The hold a derived hold extends (ADR 0321): the record it was made from, as the
+    revision it names had it, and who put that on hold."""
+
+    id: UUID
+    hrid: str
+    revision: int = Field(description="Its revision whose hold this one extends.")
+    reason: str = Field(description="Why it's on hold, as whoever held it said.")
+    held_as: str | None = Field(description="The lab role its hold was set as, qualified.")
+    held_as_label: str | None = Field(description="What people call that role, such as QA.")
+    held_by: UserOut | None = Field(description="Who put it on hold.")
+    held_at: datetime | None
+
+
+class OnHoldOut(Schema):
+    """A record's hold (ADR 0321): set by someone with one of its type's roles, or extended
+    from the record it was made from by someone who may change it, and kept from what the
+    hold stops until someone it lets lift it does."""
+
+    reason: str = Field(description="Why it's on hold, as its history keeps it.")
+    held_as: str | None = Field(
+        description="The lab role it was held as, qualified. Null for a hold extended from "
+        "another record's by someone who holds none of its type's roles, or several."
+    )
+    held_as_label: str | None = Field(description="What people call that role, such as QA.")
+    held_by: UserOut | None = Field(
+        description="Who put it on hold: for a run's hold, who launched the run or turned "
+        "its trigger on."
+    )
+    because: HeldBecauseOut | None = Field(
+        None,
+        description="For a hold extended from another record's, such as an aliquot's from "
+        "the vial it was split from: that record's hold, which says why and who lifts this "
+        "one. Null for a hold set by hand, or one whose record you can't read.",
+    )
+    agent: str | None = Field(None, description="The app or agent that held it for them.")
+    via: str = Field(description="How it was held: web, api, mcp, or run for a run's hold.")
+    held_at: datetime
+    revision: int = Field(description="The revision that put it on hold.")
+    lifted_by: list[HoldRoleOut] = Field(description="The lab roles that lift this hold.")
+    blocks: list[Literal["draw", "transfer", "split", "book"]] = Field(
+        description="What it can't take part in while it's held."
+    )
+
+
 class HoldOut(Schema):
     """A rule holding the record for review (ADR 0127): a save broke it, and was kept
     with a reason."""
@@ -1182,6 +1273,42 @@ class BreachOut(Schema):
     found_at: datetime
 
 
+class LapseSinceOut(Schema):
+    """A record whose change found a standing guard no longer holds."""
+
+    id: UUID
+    hrid: str
+    change: Literal["created", "revised"]
+
+
+class LapseOut(Schema):
+    """A state the record is in whose standing guard no longer holds (ADR 0320): a record
+    referring to it was made or revised since it was set, such as an out-of-specification
+    investigation opened on a released lot. It clears once the guard holds again, or the
+    record leaves the state."""
+
+    field: str = Field(description="The state field.")
+    state: str = Field(description="The state it's in.")
+    state_label: str
+    guard: str = Field(description="The standing guard that doesn't hold.")
+    added_by: str | None = Field(
+        description="The plugin whose extension of the type added the guard; null for its own."
+    )
+    label: str = Field(description="What the guard says, as its description puts it.")
+    message: str = Field(
+        description="Why it doesn't hold, and what to do. It names only the records you can "
+        "open, and counts those it read that you can't."
+    )
+    since: list[LapseSinceOut] = Field(
+        description="The records you can open whose changes found it, oldest first."
+    )
+    unseen: int = Field(
+        description="How many records it read, or whose changes found it, you can't open."
+    )
+    found_at: datetime
+    updated_at: datetime
+
+
 class RequestSidesOut(Schema):
     """A request's two sides (ADR 0132): the project that asked, which owns it, and the
     service it was sent to."""
@@ -1220,8 +1347,10 @@ class AmountOut(Schema):
         "it's shown in `unit`."
     )
     held_by: str | None = Field(
-        description="The state field whose state holds it, such as quarantine: none of it is "
-        "drawn, transferred or split off until that changes. None if nothing holds it."
+        description="What holds it: `on_hold`, while its hold stops drawing, transferring or "
+        "splitting it (ADR 0321), or the state field whose state holds it, such as a lot's "
+        "disposition while it's rejected: none of it is taken that way until that changes. "
+        "None if nothing holds it."
     )
     revision: int = Field(
         ge=1,
@@ -1312,6 +1441,12 @@ class EntityOut(Schema):
         description="For a record of a type with an identity, its registry entry (ADR 0115): "
         "the values marked `registry` are the entry's.",
     )
+    hold: OnHoldOut | None = Field(
+        None,
+        description="Its hold (ADR 0321), while it's on hold: why, who put it on hold, as "
+        "which role and when, and who lifts it. Null when it isn't. A rule's holds, which a "
+        "review clears, are `holds`.",
+    )
     holds: list[HoldOut] = Field(
         default_factory=list,
         description="The rules holding it for review (ADR 0127), oldest first. While any "
@@ -1320,6 +1455,12 @@ class EntityOut(Schema):
     breaches: list[BreachOut] = Field(
         default_factory=list,
         description="Rules it breaks that it was saved before (ADR 0127).",
+    )
+    lapses: list[LapseOut] = Field(
+        default_factory=list,
+        description="States it's in whose standing guards no longer hold since it was set "
+        "to them (ADR 0320), oldest first: such as a released lot with an investigation "
+        "opened on it since.",
     )
     request: RequestSidesOut | None = Field(
         None,
@@ -1398,6 +1539,30 @@ class EntityPatch(Schema):
     )
 
 
+class HoldIn(Schema):
+    reason: str = Field(
+        min_length=1,
+        max_length=2000,
+        description="Why it's put on hold, such as a deviation or a result out of its "
+        "specification: its history keeps it.",
+    )
+    role: str | None = Field(
+        None,
+        max_length=112,
+        description="The lab role you hold it as, qualified, of `can.hold.set_as`: needed when "
+        "you hold more than one. It says who lifts the hold.",
+    )
+
+
+class LiftIn(Schema):
+    reason: str = Field(
+        min_length=1,
+        max_length=2000,
+        description="Why its hold is lifted, such as the investigation's outcome: its history "
+        "keeps it.",
+    )
+
+
 class StateIn(Schema):
     state: str = Field(description="The state to set it to, by name.", max_length=50)
     reason: str = Field(
@@ -1448,6 +1613,8 @@ class RevisionOut(Schema):
         "superseded",
         "moved",
         "state_changed",
+        "held",
+        "hold_lifted",
     ]
     entry: bool = Field(
         False,
@@ -1943,6 +2110,8 @@ def _state_out(state: State) -> dict[str, Any]:
                 "check": g.check,
                 "when": g.when,
                 "message": g.message,
+                "standing": g.standing,
+                "added_by": g.added_by,
             }
             for g in state.guards.values()
         ],
@@ -2209,6 +2378,7 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
     entries = _entries_of(user, entities)
     holding = _holding(user, entities, entries)
     held, breaches = _holds_of(user, entities, entries)
+    lapses = standing.lapses_of(user, [e.pk for e in entities])
     from iki_server.runs import calculations
 
     recalculations: dict[UUID, list[dict[str, Any]]] = defaultdict(list)
@@ -2255,6 +2425,7 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
     permissions.remember_roles(user, [p for p in projects.values() if p.pk in restricted_projects])
     offered = states.options_of(user, entities, values, history=signed_history)
     signs = _signs_can(user, entities, values, signing, offered)
+    on_hold = current_of(entities, values)
     out = []
     for entity in entities:
         fields = shape(entity.type).fields()
@@ -2311,8 +2482,10 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
                 else [],
                 "entry": _entry_of(entity, entries, holding),
                 "needs_recalculation": recalculations.get(entity.pk, []),
+                "hold": _on_hold_out(user, entity, values[entity.pk], on_hold.get(entity.pk)),
                 "holds": held.get(entity.pk, []),
                 "breaches": breaches.get(entity.pk, []),
+                "lapses": lapses.get(entity.pk, []),
                 "request": asked.get(entity.pk),
                 "amount": _amount(entity, amounts_held.get(entity.pk), values[entity.pk]),
                 "draw_refusals": eligibility.refusals(
@@ -2338,10 +2511,76 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
                     "states": _states_can(transitions),
                     "sign": signs.get(entity.pk, []),
                     "take": take.get(entity.pk, []) if entity.type not in frozen else [],
+                    "hold": _hold_can(user, entity, values[entity.pk]),
                 },
             }
         )
     return out
+
+
+def _role_out(role: str) -> dict[str, str]:
+    return {"name": role, "label": lab_roles.label(role)}
+
+
+def _on_hold_out(
+    user: User,
+    entity: Entity,
+    values: Mapping[str, Any],
+    found: Any,  # noqa: ANN401 - a holding.Current
+) -> dict[str, Any] | None:
+    """A held record's hold (ADR 0321), as ``OnHoldOut``."""
+    spec = spec_of(entity.type)
+    if found is None or spec is None:
+        return None
+    source = found.because
+    because = None
+    if source is not None and access.can_read(user, source.entity):
+        because = {
+            "id": source.entity.pk,
+            "hrid": source.entity.hrid,
+            "revision": source.revision,
+            "reason": source.reason,
+            "held_as": source.held_as or None,
+            "held_as_label": lab_roles.label(source.held_as) if source.held_as else None,
+            "held_by": source.by,
+            "held_at": source.at,
+        }
+    _, lifting = lifters(entity, values)
+    return {
+        "reason": found.reason,
+        "held_as": found.held_as or None,
+        "held_as_label": lab_roles.label(found.held_as) if found.held_as else None,
+        "held_by": found.by,
+        "because": because,
+        "agent": found.agent.client_name if found.agent is not None else None,
+        "via": found.via,
+        "held_at": found.at,
+        "revision": found.revision,
+        "lifted_by": [_role_out(r) for r in lifting],
+        "blocks": list(spec.blocks),
+    }
+
+
+def _hold_can(user: User, entity: Entity, values: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Whether ``user`` may put ``entity`` on hold, as which roles, or lift its hold, as
+    ``HoldCan``; None for a type that isn't held."""
+    if spec_of(entity.type) is None or entity.registry_id is not None:
+        return None
+    held = values.get("on_hold") is True
+    set_why: str | None
+    if held:
+        roles: list[str] = []
+        set_why = "It's on hold already: its hold is lifted before another is set."
+    else:
+        roles, set_why = hold_roles(user, entity)
+    lift_why = lift_refusal(user, entity, values)
+    return {
+        "set": bool(roles),
+        "set_as": [_role_out(r) for r in roles],
+        "set_why_not": None if roles else set_why,
+        "lift": lift_why is None,
+        "lift_why_not": lift_why,
+    }
 
 
 def _projects_of(user: User, entities: list[Entity]) -> dict[Any, list[Any]]:
@@ -3552,6 +3791,98 @@ def set_entity_state(
             ],
         ) from None
     return _one(me, _find(me, str(entity.pk)), response)
+
+
+@router.post(
+    "/entities/{ref}/hold",
+    response=EntityOut,
+    summary="Put a record on hold",
+    openapi_extra=preconditions.changes(),
+)
+def hold_entity(
+    request: HttpRequest,
+    ref: str,
+    payload: HoldIn,
+    response: HttpResponse,
+    project: UUID | None = None,
+    if_match: IfMatch = None,
+) -> dict[str, Any]:
+    """Puts a record of a type that can be held (ADR 0321) on hold, with your reason, as a
+    revision of its own: it can't then be drawn from, transferred, split or booked, as its
+    type's hold says, until someone it lets lift the hold does. It needs one of its type's
+    `set_by` lab roles in the record's project: `can.hold` says whether you may, and as
+    which roles. Hold more than one of them, and say which you're acting as in `role`
+    (422 `hold_role_required` otherwise). A record on hold already answers 409
+    `already_on_hold`. Its states, values and reviews go on as before. Send If-Match with
+    the ETag you read."""
+    me = caller(request)
+    entity = _find(me, ref, project)
+    expected = preconditions.expected(if_match)
+    try:
+        put_on_hold(
+            me, entity, payload.reason, expected_revision=expected, role=payload.role or None
+        )
+    except PermissionDenied as denied:
+        raise Problem(403, str(denied)) from None
+    except services.Stale as stale:
+        raise preconditions.stale_revision(stale.current) from None
+    except RoleNeeded as error:
+        raise Problem(
+            422,
+            "Say which role you're holding it as.",
+            code="hold_role_required",
+            errors=[{"pointer": "#/role", "detail": " ".join(error.errors["role"])}],
+        ) from None
+    except Invalid as error:
+        raise _hold_invalid(error) from None
+    return _one(me, _find(me, str(entity.pk)), response)
+
+
+@router.post(
+    "/entities/{ref}/hold/lift",
+    response=EntityOut,
+    summary="Lift a record's hold",
+    openapi_extra=preconditions.changes(),
+)
+def lift_entity_hold(
+    request: HttpRequest,
+    ref: str,
+    payload: LiftIn,
+    response: HttpResponse,
+    project: UUID | None = None,
+    if_match: IfMatch = None,
+) -> dict[str, Any]:
+    """Lifts a record's hold (ADR 0321), with your reason, as a revision of its own. It
+    needs a lab role in the record's project that lifts a hold set as the one it was, as
+    its type says: QA's hold, say, only by QA. `can.hold.lift` says whether you may, and
+    `hold.lifted_by` who does. A record that isn't on hold answers 409 `not_on_hold`.
+    Lifting it changes nothing else. Send If-Match with the ETag you read."""
+    me = caller(request)
+    entity = _find(me, ref, project)
+    expected = preconditions.expected(if_match)
+    try:
+        lift_hold(me, entity, payload.reason, expected_revision=expected)
+    except PermissionDenied as denied:
+        raise Problem(403, str(denied)) from None
+    except services.Stale as stale:
+        raise preconditions.stale_revision(stale.current) from None
+    except Invalid as error:
+        raise _hold_invalid(error) from None
+    return _one(me, _find(me, str(entity.pk)), response)
+
+
+def _hold_invalid(error: Invalid) -> Problem:
+    """A hold, or its lifting, refused for what was sent, or a rule it breaks."""
+    if getattr(error, "broken", ()):
+        return _invalid(error)
+    return Problem(
+        422,
+        "Some of what was sent is invalid.",
+        errors=[
+            {"pointer": f"#/{key}", "detail": " ".join(messages)}
+            for key, messages in error.errors.items()
+        ],
+    )
 
 
 @router.post(

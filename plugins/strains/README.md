@@ -2,8 +2,8 @@
 
 Use `iki/strains` to register microbial strains. A base strain has a collection
 accession. A transformed strain has a base and a set of registered plasmids.
-With `iki/lots` installed, the lab can trace individual isolates and the
-glycerol stocks made from them.
+It traces individual isolates and the glycerol stocks made from them as lots
+and tubes.
 
 ## Register base strains
 
@@ -54,7 +54,7 @@ A different base or a different plasmid set identifies another strain.
 
 ## Track isolates and stocks
 
-1. In Lots, create a **Strain isolate lot** for each clone of interest. Choose its
+1. Create a **Strain isolate lot** for each clone of interest. Choose its
    base or transformed strain and enter the label on the isolate. Link the
    transformation record or the parent stock when known. Attach the verification
    evidence for that isolate. A project that tracks strains without distinguishing
@@ -73,6 +73,12 @@ A different base or a different plasmid set identifies another strain.
 5. Open **Lineage** on the result. Follow **Upstream** to the vial, its
    isolate and the strain. A transformed strain also links to its base and
    its plasmids.
+
+An isolate, `iki/strains.StrainIsolate` (`ISO-000001`), extends `iki/lots.Lot`, so its
+disposition, certificates and QA release are a lot's, and a glycerol stock,
+`iki/strains.GlycerolStock` (`GST-000001`), is an `iki/inventory.Tube`. A plasmid prep
+names the registered strain it was grown in, its **Host strain**, which this plugin adds
+to `iki/plasmid.PlasmidPrep` (ADR 0317).
 
 [Strain identity](../../docs/adr/0185-strain-identity-and-physical-stocks.md) ·
 [Isolates and stocks](../../docs/adr/0221-strain-isolates-and-their-glycerol-stocks.md)

@@ -9,6 +9,7 @@ class Migration(iki.Migration):
     initial = True
 
     dependencies = [
+        ('iki__lots', '0001_initial'),
         ('iki_anchors', '0001_iki_0_1'),
     ]
 
@@ -92,6 +93,70 @@ class Migration(iki.Migration):
             model_name='Monomer_History',
         ),
         iki.CreateModel(
+            name='OligoCounterion',
+            fields=[
+                ('entity', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to=iki.ENTITY)),
+            ],
+            table='iki__oligo_oligocounterion',
+            bases=(iki.ENTITY,),
+        ),
+        iki.CreateModel(
+            name='OligoCounterion_Entry_History',
+            fields=[
+                ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
+                ('entity_id', iki.UUIDField()),
+                ('revision', iki.PositiveIntegerField()),
+                ('code', iki.TextField(null=True)),
+                ('label', iki.TextField(null=True)),
+                ('description', iki.TextField(null=True)),
+                ('position', iki.BigIntegerField(null=True)),
+            ],
+            table='iki__oligo_oligocounterion__entry__history',
+        ),
+        iki.AppendOnly(
+            model_name='OligoCounterion_Entry_History',
+        ),
+        iki.CreateModel(
+            name='OligoCounterion_History',
+            fields=[
+                ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
+                ('entity_id', iki.UUIDField()),
+                ('revision', iki.PositiveIntegerField()),
+            ],
+            table='iki__oligo_oligocounterion__history',
+        ),
+        iki.AppendOnly(
+            model_name='OligoCounterion_History',
+        ),
+        iki.CreateModel(
+            name='OligoLot_History',
+            fields=[
+                ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
+                ('entity_id', iki.UUIDField()),
+                ('revision', iki.PositiveIntegerField()),
+                ('oligonucleotide', iki.UUIDField(db_column='oligonucleotide_id', null=True)),
+                ('synthesis_scale', iki.QuantityField(null=True, unit='umol')),
+                ('purification', iki.UUIDField(db_column='purification_id', null=True)),
+                ('counterion', iki.UUIDField(db_column='counterion_id', null=True)),
+                ('yield_od', iki.FloatField(null=True)),
+                ('extinction_260', iki.QuantityField(null=True, unit='L/(mol.cm)')),
+                ('yield_amount', iki.QuantityField(null=True, unit='nmol')),
+                ('concentration', iki.QuantityField(null=True, unit='umol/L')),
+                ('purity', iki.QuantityField(null=True, unit='%')),
+                ('purity_method', iki.UUIDField(db_column='purity_method_id', null=True)),
+                ('measured_mass', iki.QuantityField(null=True, unit='u')),
+                ('mass_basis', iki.TextField(null=True)),
+                ('mass_tolerance', iki.QuantityField(null=True, unit='u')),
+                ('mass_specification', iki.TextField(null=True)),
+                ('expected_mass', iki.QuantityField(null=True, unit='u')),
+                ('mass_error', iki.QuantityField(null=True, unit='u')),
+            ],
+            table='iki__oligo_oligolot__history',
+        ),
+        iki.AppendOnly(
+            model_name='OligoLot_History',
+        ),
+        iki.CreateModel(
             name='Oligonucleotide_Entry',
             fields=[
                 ('entity', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to=iki.ENTITY)),
@@ -148,6 +213,54 @@ class Migration(iki.Migration):
         ),
         iki.AppendOnly(
             model_name='Oligonucleotide_History',
+        ),
+        iki.CreateModel(
+            name='OligoPurification',
+            fields=[
+                ('entity', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to=iki.ENTITY)),
+            ],
+            table='iki__oligo_oligopurification',
+            bases=(iki.ENTITY,),
+        ),
+        iki.CreateModel(
+            name='OligoPurification_Entry',
+            fields=[
+                ('entity', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to=iki.ENTITY)),
+                ('code', iki.CharField(db_index=True, max_length=64)),
+                ('label', iki.CharField(db_index=True, max_length=200)),
+                ('description', iki.TextField(null=True)),
+                ('position', iki.BigIntegerField(null=True)),
+            ],
+            table='iki__oligo_oligopurification__entry',
+            bases=(iki.ENTITY,),
+        ),
+        iki.CreateModel(
+            name='OligoPurification_Entry_History',
+            fields=[
+                ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
+                ('entity_id', iki.UUIDField()),
+                ('revision', iki.PositiveIntegerField()),
+                ('code', iki.TextField(null=True)),
+                ('label', iki.TextField(null=True)),
+                ('description', iki.TextField(null=True)),
+                ('position', iki.BigIntegerField(null=True)),
+            ],
+            table='iki__oligo_oligopurification__entry__history',
+        ),
+        iki.AppendOnly(
+            model_name='OligoPurification_Entry_History',
+        ),
+        iki.CreateModel(
+            name='OligoPurification_History',
+            fields=[
+                ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
+                ('entity_id', iki.UUIDField()),
+                ('revision', iki.PositiveIntegerField()),
+            ],
+            table='iki__oligo_oligopurification__history',
+        ),
+        iki.AppendOnly(
+            model_name='OligoPurification_History',
         ),
         iki.CreateModel(
             name='Duplex_Entry',
@@ -249,6 +362,57 @@ class Migration(iki.Migration):
                 iki.CheckConstraint(condition=iki.Q(('molecular_weight__gte', 0)), name='iki__oligo_monomer__entry__molecular_weight__min'),
             ],
             bases=(iki.ENTITY,),
+        ),
+        iki.CreateModel(
+            name='OligoCounterion_Entry',
+            fields=[
+                ('entity', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to=iki.ENTITY)),
+                ('code', iki.CharField(db_index=True, max_length=64)),
+                ('label', iki.CharField(db_index=True, max_length=200)),
+                ('description', iki.TextField(null=True)),
+                ('position', iki.BigIntegerField(null=True)),
+            ],
+            table='iki__oligo_oligocounterion__entry',
+            indexes=[
+                iki.GinIndex(fields=['code'], name='code_trgm_f453286b4df4529ed7bf', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(fields=['label'], name='label_trgm_8ef7159ea9af56100b1', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(iki.SearchVector(iki.Left('description', 100000), config='simple'), name='descriptio_fts_e32b0213f56bb24'),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('code'), 1), name='iki__oligo_oligocounterion__entry__code__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('code__regex', '[\\r\\n]'), negated=True), name='iki__oligo_oligocounterion__entry__code__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('code__regex', '^(?:^[A-Za-z0-9][A-Za-z0-9_.+-]*$)$')), name='iki__oligo_oligocounterion__entry__code__pattern'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('label'), 1), name='iki__oligo_oligocounterion__entry__label__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('label__regex', '[\\r\\n]'), negated=True), name='iki__oligo_oligocounterion__entry__label__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('label__regex', '^(?:^\\S(?:.*\\S)?$)$')), name='iki__oligo_oligocounterion__entry__label__pattern'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('description'), 1), name='iki__oligo_oligocounterion__entry__description__not_empty'),
+                iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('description'), 2000), name='iki__oligo_oligocounterion__entry__description__max_length'),
+                iki.CheckConstraint(condition=iki.Q(('position__gte', 1)), name='iki__oligo_oligocounterion__entry__position__min'),
+                iki.CheckConstraint(condition=iki.Q(('position__lte', 10000)), name='iki__oligo_oligocounterion__entry__position__max'),
+            ],
+            bases=(iki.ENTITY,),
+        ),
+        iki.CreateModel(
+            name='OligoLot',
+            fields=[
+                ('lot_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__lots.lot')),
+                ('synthesis_scale', iki.QuantityField(db_index=True, null=True, unit='umol')),
+                ('yield_od', iki.FloatField(null=True)),
+                ('extinction_260', iki.QuantityField(null=True, unit='L/(mol.cm)')),
+                ('yield_amount', iki.QuantityField(null=True, unit='nmol')),
+                ('concentration', iki.QuantityField(null=True, unit='umol/L')),
+                ('purity', iki.QuantityField(db_index=True, null=True, unit='%')),
+                ('measured_mass', iki.QuantityField(null=True, unit='u')),
+                ('mass_basis', iki.TextField(db_default='monoisotopic')),
+                ('mass_tolerance', iki.QuantityField(null=True, unit='u')),
+                ('mass_specification', iki.CharField(max_length=200, null=True)),
+                ('expected_mass', iki.QuantityField(null=True, unit='u')),
+                ('mass_error', iki.QuantityField(null=True, unit='u')),
+                ('counterion', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__oligo.oligocounterion_entry')),
+                ('purity_method', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__lots.puritymethod_entry')),
+            ],
+            table='iki__oligo_oligolot',
+            bases=('iki__lots.lot',),
         ),
         iki.CreateModel(
             name='Oligonucleotide',
@@ -384,9 +548,163 @@ class Migration(iki.Migration):
             constraint=iki.CheckConstraint(condition=iki.NoneMatch('modifications', '[\\r\\n]'), name='iki__oligo_oligonucleotide__entry__modifications__item_one_line'),
         ),
         iki.AddField(
+            model_name='oligolot',
+            name='oligonucleotide',
+            field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__oligo.oligonucleotide_entry'),
+        ),
+        iki.AddIndex(
+            model_name='oligopurification_entry',
+            index=iki.GinIndex(fields=['code'], name='code_trgm_21de6754934a22bc7868', opclasses=['gin_trgm_ops']),
+        ),
+        iki.AddIndex(
+            model_name='oligopurification_entry',
+            index=iki.GinIndex(fields=['label'], name='label_trgm_496a5b4152b204e342c', opclasses=['gin_trgm_ops']),
+        ),
+        iki.AddIndex(
+            model_name='oligopurification_entry',
+            index=iki.GinIndex(iki.SearchVector(iki.Left('description', 100000), config='simple'), name='descriptio_fts_2d1fd589b7a91f9'),
+        ),
+        iki.AddConstraint(
+            model_name='oligopurification_entry',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('code'), 1), name='iki__oligo_oligopurification__entry__code__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='oligopurification_entry',
+            constraint=iki.CheckConstraint(condition=iki.Q(('code__regex', '[\\r\\n]'), negated=True), name='iki__oligo_oligopurification__entry__code__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='oligopurification_entry',
+            constraint=iki.CheckConstraint(condition=iki.Q(('code__regex', '^(?:^[A-Za-z0-9][A-Za-z0-9_.+-]*$)$')), name='iki__oligo_oligopurification__entry__code__pattern'),
+        ),
+        iki.AddConstraint(
+            model_name='oligopurification_entry',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('label'), 1), name='iki__oligo_oligopurification__entry__label__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='oligopurification_entry',
+            constraint=iki.CheckConstraint(condition=iki.Q(('label__regex', '[\\r\\n]'), negated=True), name='iki__oligo_oligopurification__entry__label__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='oligopurification_entry',
+            constraint=iki.CheckConstraint(condition=iki.Q(('label__regex', '^(?:^\\S(?:.*\\S)?$)$')), name='iki__oligo_oligopurification__entry__label__pattern'),
+        ),
+        iki.AddConstraint(
+            model_name='oligopurification_entry',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('description'), 1), name='iki__oligo_oligopurification__entry__description__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='oligopurification_entry',
+            constraint=iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('description'), 2000), name='iki__oligo_oligopurification__entry__description__max_length'),
+        ),
+        iki.AddConstraint(
+            model_name='oligopurification_entry',
+            constraint=iki.CheckConstraint(condition=iki.Q(('position__gte', 1)), name='iki__oligo_oligopurification__entry__position__min'),
+        ),
+        iki.AddConstraint(
+            model_name='oligopurification_entry',
+            constraint=iki.CheckConstraint(condition=iki.Q(('position__lte', 10000)), name='iki__oligo_oligopurification__entry__position__max'),
+        ),
+        iki.AddField(
+            model_name='oligolot',
+            name='purification',
+            field=iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__oligo.oligopurification_entry'),
+        ),
+        iki.AddField(
             model_name='oligonucleotide_entry_monomers',
             name='item',
             field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__oligo.monomer_entry'),
+        ),
+        iki.AddConstraint(
+            model_name='oligolot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('synthesis_scale__gt', float('-inf')), ('synthesis_scale__lt', float('inf'))), name='iki__oligo_oligolot__synthesis_scale__finite'),
+        ),
+        iki.AddConstraint(
+            model_name='oligolot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('synthesis_scale__gte', 0)), name='iki__oligo_oligolot__synthesis_scale__min'),
+        ),
+        iki.AddConstraint(
+            model_name='oligolot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('yield_od__gt', float('-inf')), ('yield_od__lt', float('inf'))), name='iki__oligo_oligolot__yield_od__finite'),
+        ),
+        iki.AddConstraint(
+            model_name='oligolot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('yield_od__gte', 0)), name='iki__oligo_oligolot__yield_od__min'),
+        ),
+        iki.AddConstraint(
+            model_name='oligolot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('extinction_260__gt', float('-inf')), ('extinction_260__lt', float('inf'))), name='iki__oligo_oligolot__extinction_260__finite'),
+        ),
+        iki.AddConstraint(
+            model_name='oligolot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('extinction_260__gte', 0)), name='iki__oligo_oligolot__extinction_260__min'),
+        ),
+        iki.AddConstraint(
+            model_name='oligolot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('yield_amount__gt', float('-inf')), ('yield_amount__lt', float('inf'))), name='iki__oligo_oligolot__yield_amount__finite'),
+        ),
+        iki.AddConstraint(
+            model_name='oligolot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('yield_amount__gte', 0)), name='iki__oligo_oligolot__yield_amount__min'),
+        ),
+        iki.AddConstraint(
+            model_name='oligolot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('concentration__gt', float('-inf')), ('concentration__lt', float('inf'))), name='iki__oligo_oligolot__concentration__finite'),
+        ),
+        iki.AddConstraint(
+            model_name='oligolot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('concentration__gte', 0)), name='iki__oligo_oligolot__concentration__min'),
+        ),
+        iki.AddConstraint(
+            model_name='oligolot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('purity__gt', float('-inf')), ('purity__lt', float('inf'))), name='iki__oligo_oligolot__purity__finite'),
+        ),
+        iki.AddConstraint(
+            model_name='oligolot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('purity__gte', 0)), name='iki__oligo_oligolot__purity__min'),
+        ),
+        iki.AddConstraint(
+            model_name='oligolot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('purity__lte', 100)), name='iki__oligo_oligolot__purity__max'),
+        ),
+        iki.AddConstraint(
+            model_name='oligolot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('measured_mass__gt', float('-inf')), ('measured_mass__lt', float('inf'))), name='iki__oligo_oligolot__measured_mass__finite'),
+        ),
+        iki.AddConstraint(
+            model_name='oligolot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('measured_mass__gte', 0)), name='iki__oligo_oligolot__measured_mass__min'),
+        ),
+        iki.AddConstraint(
+            model_name='oligolot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('mass_basis__in', ['monoisotopic', 'average'])), name='iki__oligo_oligolot__mass_basis__values'),
+        ),
+        iki.AddConstraint(
+            model_name='oligolot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('mass_tolerance__gt', float('-inf')), ('mass_tolerance__lt', float('inf'))), name='iki__oligo_oligolot__mass_tolerance__finite'),
+        ),
+        iki.AddConstraint(
+            model_name='oligolot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('mass_tolerance__gte', 0)), name='iki__oligo_oligolot__mass_tolerance__min'),
+        ),
+        iki.AddConstraint(
+            model_name='oligolot',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('mass_specification'), 1), name='iki__oligo_oligolot__mass_specification__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='oligolot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('mass_specification__regex', '[\\r\\n]'), negated=True), name='iki__oligo_oligolot__mass_specification__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='oligolot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('expected_mass__gt', float('-inf')), ('expected_mass__lt', float('inf'))), name='iki__oligo_oligolot__expected_mass__finite'),
+        ),
+        iki.AddConstraint(
+            model_name='oligolot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('expected_mass__gte', 0)), name='iki__oligo_oligolot__expected_mass__min'),
+        ),
+        iki.AddConstraint(
+            model_name='oligolot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('mass_error__gt', float('-inf')), ('mass_error__lt', float('inf'))), name='iki__oligo_oligolot__mass_error__finite'),
         ),
         iki.AddConstraint(
             model_name='oligonucleotide_entry_monomers',

@@ -57,6 +57,8 @@ from iki_spec.model import (
     GRID_POSITIONS,
     GRID_ROWS,
     GUARD_GROUPS,
+    HOLD_AMOUNT_BLOCKS,
+    HOLD_FIELDS,
     LIST_CODE,
     LIST_FIELDS,
     LIST_LABEL,
@@ -79,11 +81,13 @@ from iki_spec.model import (
     FileFormat,
     Grid,
     Guard,
+    HoldsSpec,
     LabRole,
     ListSpec,
     Plugin,
     PluginExport,
     ProteinExport,
+    ReferredBy,
     Refinement,
     ReportExport,
     RequestSpec,
@@ -372,6 +376,7 @@ def load_plugin(
         others[other.plugin.name] = other
     index = _include_groups([loaded, *others.values()])
     _release_on_review([loaded, *others.values()])
+    _make_hold_fields([loaded, *others.values()])
     _Semantics(
         loaded, others, core=core, historical=historical, hrids=hrids, group_index=index
     ).run(require_setting_policy=require_setting_policy and not historical)
@@ -557,6 +562,8 @@ def _read(root: FilePath) -> _Loaded:
                     description=body.get("description"),
                     file=document.file,
                     rules=_rules(body, added, name, extension=True),
+                    referred_by=_referred_by(body.get("referred_by"), name),
+                    guards=_added_guards(body.get("guards"), name),
                 )
             )
             loaded.extension_sources.append(document)
@@ -768,8 +775,98 @@ def _include_groups(every: Sequence[_Loaded]) -> groups.Index:
     return index
 
 
-#: The capabilities whose fields have Iki's shape (ADR 0314).
-_SHAPED_BY_IKI = frozenset({"service.result", "service.work_item", "draws.received", ENTERED_UNIT})
+#: The capabilities whose fields have Iki's shape (ADR 0314, ADR 0321).
+_SHAPED_BY_IKI = frozenset(
+    {"service.result", "service.work_item", "draws.received", "holds", ENTERED_UNIT}
+)
+
+
+def hold_fields() -> dict[str, Field]:
+    """The fields ``holds:`` makes (ADR 0321): whether a record is on hold, why, the lab role
+    it was held as, and for a hold extended from another record's, that record and its
+    revision. They change only as a hold is set or lifted."""
+    return {
+        "on_hold": Field(
+            name="on_hold",
+            type="bool",
+            label="On hold",
+            description=(
+                "Whether it's on hold: kept from what its type's hold stops until someone who "
+                "may lifts it."
+            ),
+            has_default=True,
+            default=False,
+            indexed=True,
+            computed=True,
+            made_by="holds",
+        ),
+        "hold_reason": Field(
+            name="hold_reason",
+            type="text",
+            label="Hold reason",
+            description="Why it's on hold, as whoever held it said.",
+            max_length=2000,
+            computed=True,
+            made_by="holds",
+        ),
+        "held_as": Field(
+            name="held_as",
+            type="string",
+            label="Held as",
+            description=(
+                "The lab role whoever held it held it as, which says who lifts the hold. Empty "
+                "for a hold extended from another record's by someone who holds none of its "
+                "type's roles, or several: the other record's hold says who lifts it."
+            ),
+            max_length=112,
+            indexed=True,
+            searchable=False,
+            computed=True,
+            made_by="holds",
+        ),
+        "held_because": Field(
+            name="held_because",
+            type="ref",
+            label="Held because",
+            description=(
+                "For a hold extended from another record's, such as an aliquot's from the "
+                "vial it was split from: that record, whose hold says why, as whom, and who "
+                "lifts this one."
+            ),
+            to=(naming.ENTITY,),
+            computed=True,
+            made_by="holds",
+        ),
+        "held_because_revision": Field(
+            name="held_because_revision",
+            type="int",
+            label="Held because, at revision",
+            description="The revision of `held_because` whose hold this one extends.",
+            min=1,
+            computed=True,
+            made_by="holds",
+        ),
+    }
+
+
+def _make_hold_fields(every: Sequence[_Loaded]) -> None:
+    """Gives each type that's the first of its lineage to declare ``holds:`` the fields a
+    hold has (ADR 0321), after its own: a subtype narrowing its parent's has its parent's.
+    ``every`` is the plugin being read and its dependencies. A declared field of the same
+    name is refused by the semantic checks."""
+    types = {n: t for loaded in every if loaded.plugin for n, t in loaded.plugin.types.items()}
+    for loaded in every:
+        plugin = loaded.plugin
+        if plugin is None:
+            continue
+        changed = {}
+        for name, t in plugin.types.items():
+            if t.holds is None or any(a.holds for a in effective.ancestors(types, t)):
+                continue
+            made = {n: f for n, f in hold_fields().items() if n not in t.fields}
+            changed[name] = dataclasses.replace(t, fields={**t.fields, **made})
+        if changed:
+            loaded.plugin = dataclasses.replace(plugin, types={**plugin.types, **changed})
 
 
 def _release_on_review(every: Sequence[_Loaded]) -> None:
@@ -1147,7 +1244,40 @@ def _entity_type(plugin: str, body: dict[str, Any], document: Document) -> Entit
             if isinstance(body_refines, dict)
         },
         review=review,
+        holds=HoldsSpec.read(body.get("holds"), plugin),
+        referred_by=_referred_by(body.get("referred_by"), plugin),
     )
+
+
+def _referred_by(data: Any, plugin: str) -> dict[str, ReferredBy]:  # noqa: ANN401 - YAML
+    """A type's or an extension's ``referred_by`` sets (ADR 0320), by name."""
+    if not isinstance(data, dict):
+        return {}
+    return {
+        n: ReferredBy.from_manifest(n, body, plugin=plugin)
+        for n, body in data.items()
+        if isinstance(body, dict)
+    }
+
+
+def _added_guards(data: Any, plugin: str) -> dict[str, dict[str, dict[str, Guard]]]:  # noqa: ANN401 - YAML
+    """The guards an extension adds to its type's states (ADR 0320): by state field, then
+    state, then name."""
+    if not isinstance(data, dict):
+        return {}
+    return {
+        f: {
+            st: {
+                n: Guard.from_manifest(n, g, added_by=plugin)
+                for n, g in guards.items()
+                if isinstance(g, dict)
+            }
+            for st, guards in states.items()
+            if isinstance(guards, dict)
+        }
+        for f, states in data.items()
+        if isinstance(states, dict)
+    }
 
 
 def _lab_list(plugin: str, body: dict[str, Any], document: Document) -> EntityType:
@@ -2171,6 +2301,9 @@ class _Semantics:
         self.work_item(entity_type, source, every)
         self.amount(entity_type, source, every)
         self.draws_received(entity_type, source, every)
+        if entity_type.holds is not None:
+            self.holds(entity_type, entity_type.holds, source)
+        self.held_amount(entity_type, source)
         self.stock_catalogue(entity_type, source)
         if entity_type.draws.target is not None:
             self.draw_target(entity_type.draws.target, source, names)
@@ -2178,6 +2311,170 @@ class _Semantics:
             self.storage(entity_type, source, every)
         if entity_type.is_lab_list:
             self.list_type(entity_type, source)
+        if entity_type.referred_by:
+            inherited_sets = {
+                n: a.qualified_name
+                for a in reversed(self.ancestors(entity_type))
+                for n in a.referred_by
+            }
+            self.referred_by(entity_type, entity_type.referred_by, source, inherited_sets)
+
+    # Sets of the records referring to a type's (ADR 0320) ----------------------------------
+
+    def referred_by(
+        self,
+        target: EntityType,
+        sets: Mapping[str, ReferredBy],
+        source: Document,
+        taken: Mapping[str, str],
+    ) -> None:
+        """Each set's type is one this plugin can name, its field a reference that can name
+        ``target``'s records, and its ``revision`` an int field; ``taken``: the names the
+        type already has sets by, and whose they are. Its ``where`` is type-checked with
+        the guards (:mod:`iki_spec.rules`)."""
+        for name, wanted in sets.items():
+            at: Path = ("referred_by", name)
+            if name in taken:
+                self.add(
+                    "referred-by-name-taken",
+                    f"`{name}` is already a `referred_by` set of `{target.qualified_name}` "
+                    f"({taken[name]}), and guards read each set by its name.",
+                    source,
+                    at,
+                    key=True,
+                    hint="Give this set another name.",
+                )
+                continue
+            referrer = self.reference(wanted.type, source, (*at, "type"))
+            if referrer is None:
+                continue
+            fields = self.effective_of(referrer).current_fields
+            f = fields.get(wanted.field)
+            refs = f.items if f is not None and f.type == "list" and f.items is not None else f
+            if f is None or refs is None or refs.type != "ref":
+                kind = "no field" if f is None else f"a {f.type} field"
+                self.add(
+                    "referred-by-not-a-reference",
+                    f"`{wanted.field}` is {kind} of `{referrer.qualified_name}`"
+                    + ("" if f is None else ", not a reference")
+                    + f": a `referred_by` set is the records whose reference names a "
+                    f"`{target.label}`.",
+                    source,
+                    (*at, "field"),
+                    hint=self._reference_hint(referrer, target),
+                )
+                continue
+            if not any(
+                effective.is_a(self.types, target.qualified_name, t)
+                or effective.is_a(self.types, t, target.qualified_name)
+                for t in refs.to
+            ):
+                shown = ", ".join(f"`{t}`" for t in refs.to)
+                self.add(
+                    "referred-by-not-a-reference",
+                    f"`{referrer.qualified_name}`'s `{wanted.field}` refers to {shown}, never "
+                    f"to a `{target.qualified_name}`.",
+                    source,
+                    (*at, "field"),
+                    hint=self._reference_hint(referrer, target),
+                )
+                continue
+            if wanted.revision is not None:
+                number = fields.get(wanted.revision)
+                if number is None or number.type != "int":
+                    self.add(
+                        "referred-by-revision",
+                        f"`{wanted.revision}` isn't an int field of `{referrer.qualified_name}`: "
+                        f"`revision` names the field holding the revision of the "
+                        f"`{target.label}` it refers to.",
+                        source,
+                        (*at, "revision"),
+                        hint="Name an int field the referring record keeps the revision in, "
+                        "or leave `revision` out.",
+                    )
+
+    def _reference_hint(self, referrer: EntityType, target: EntityType) -> str | None:
+        found = [
+            n
+            for n, f in self.effective_of(referrer).current_fields.items()
+            if (f.items if f.type == "list" and f.items is not None else f).type == "ref"
+            and any(
+                effective.is_a(self.types, target.qualified_name, t)
+                for t in (f.items if f.type == "list" and f.items is not None else f).to
+            )
+        ]
+        if not found:
+            return None
+        return "Its references that can name one: " + ", ".join(f"`{n}`" for n in found) + "."
+
+    def added_guards(self, extension: Extension, target: EntityType, source: Document) -> None:
+        """The guards an extension adds (ADR 0320) are on states its type's own fields have,
+        and named unlike the guards already on them."""
+        fields = self.effective_of(target).current_fields
+        for name, states in extension.guards.items():
+            at: Path = ("guards", name)
+            f = fields.get(name)
+            if f is None or f.type != "state" or f.procedure:
+                why = (
+                    "has no field"
+                    if f is None
+                    else "has its review's field, whose states its procedure's flows give"
+                    if f.procedure
+                    else f"has a {f.type} field, not a state field,"
+                )
+                self.add(
+                    "extension-guard-field",
+                    f"`{target.qualified_name}` {why} `{name}`: an extension adds guards to "
+                    "its type's own state fields' states.",
+                    source,
+                    at,
+                    key=True,
+                    hint="Its state fields: "
+                    + ", ".join(
+                        f"`{n}`" for n, x in fields.items() if x.type == "state" and not x.procedure
+                    )
+                    + "."
+                    if any(x.type == "state" and not x.procedure for x in fields.values())
+                    else None,
+                )
+                continue
+            taken: dict[tuple[str, str], str] = {
+                (st, g): f"`{target.qualified_name}`"
+                for st, state in f.states.items()
+                for g in state.guards
+            }
+            for other in self.others.values():
+                assert other.plugin is not None  # noqa: S101 - an invariant, not a check
+                for e in other.plugin.extensions:
+                    if e.adds_to == extension.adds_to:
+                        for st, guards in e.guards.get(name, {}).items():
+                            taken.update(
+                                {(st, g): f"the {other.plugin.name} plugin" for g in guards}
+                            )
+            for state_name, guards in states.items():
+                state = f.states.get(state_name)
+                if state is None or state.removed:
+                    self.add(
+                        "extension-guard-state",
+                        f"`{target.qualified_name}`'s {f.label} has no state `{state_name}`.",
+                        source,
+                        (*at, state_name),
+                        key=True,
+                        hint=schemas._did_you_mean(state_name, list(f.live_states)),
+                    )
+                    continue
+                for guard_name in guards:
+                    whose = taken.get((state_name, guard_name))
+                    if whose is not None:
+                        self.add(
+                            "extension-guard-name-taken",
+                            f"`{guard_name}` is already a guard on {f.label}'s {state.label} "
+                            f"state, from {whose}.",
+                            source,
+                            (*at, state_name, guard_name),
+                            key=True,
+                            hint="Give this guard another name.",
+                        )
 
     # Review procedures (ADR 0301) -----------------------------------------------------------
 
@@ -3012,6 +3309,125 @@ class _Semantics:
                 at,
                 key=True,
             )
+
+    # Holds (ADR 0321) ------------------------------------------------------------------------
+
+    def holds(self, entity_type: EntityType, spec: HoldsSpec, source: Document) -> None:
+        """Its ``holds:``: roles it can use, a lifter for a hold set as each role, what it
+        stops something its records can do, narrower than its parent's, and none of the
+        fields it makes declared."""
+        raw = (self.loaded.raw.get(id(source)) or {}).get("holds") or {}
+        for index, role in enumerate(spec.set_by):
+            self.lab_role(role, source, ("holds", "set_by", index))
+        given = raw.get("lifted_by")
+        if isinstance(given, dict):
+            for key in given:
+                qualified = key if "." in key else f"{entity_type.plugin}.{key}"
+                at: Path = ("holds", "lifted_by", key)
+                if qualified not in spec.set_by:
+                    self.add(
+                        "holds-lifted-by-not-set-by",
+                        f"`{key}` isn't one of the roles that set a hold, so no hold is set as it.",
+                        source,
+                        at,
+                        key=True,
+                        hint="Key `lifted_by` by the roles in `set_by`.",
+                    )
+                for index, lifter in enumerate(spec.lifted_by.get(qualified, ())):
+                    self.lab_role(lifter, source, (*at, index))
+            for role in spec.set_by:
+                if role not in spec.lifted_by:
+                    self.add(
+                        "holds-unlifted",
+                        f"No one lifts a hold set as `{role}`.",
+                        source,
+                        ("holds", "lifted_by"),
+                        hint=f"Say who lifts one, as `{role.rpartition('.')[2]}: [roles]`.",
+                    )
+        else:
+            for index, lifter in enumerate(next(iter(spec.lifted_by.values()), ())):
+                self.lab_role(lifter, source, ("holds", "lifted_by", index))
+        for index, block in enumerate(spec.blocks):
+            if block == "book" and not self.bookable(entity_type):
+                self.add(
+                    "holds-blocks-book-not-bookable",
+                    f"No type books `{entity_type.name}`: none keeps its records' times apart "
+                    "per a reference to it.",
+                    source,
+                    ("holds", "blocks", index),
+                    hint="A booking type has a `no_overlap` rule `per` its reference to this "
+                    "type, as a booking's is per instrument. Declare it here or in a "
+                    "dependency, or leave `book` out.",
+                )
+        for name in HOLD_FIELDS:
+            self.made_field_declared(entity_type, source, name, ("holds",))
+        parent = next((a.holds for a in self.ancestors(entity_type) if a.holds), None)
+        if parent is not None:
+            self.holds_narrowed(spec, parent, source)
+
+    def held_amount(self, entity_type: EntityType, source: Document) -> None:
+        """A concrete type whose holds stop drawing, transferring or splitting has an amount
+        to take (ADR 0321): its own or an ancestor's. An abstract type's subtypes may each
+        have their own."""
+        declared = self.effective_of(entity_type)
+        spec = declared.holds
+        if spec is None or entity_type.abstract or declared.amount is not None:
+            return
+        taken = [b for b in spec.blocks if b in HOLD_AMOUNT_BLOCKS]
+        if not taken:
+            return
+        own = entity_type.holds is not None
+        self.add(
+            "holds-blocks-without-an-amount",
+            f"`{entity_type.name}` has no amount, so its holds have nothing to stop: "
+            + ", ".join(f"`{b}`" for b in taken)
+            + ".",
+            source,
+            ("holds", "blocks") if own else ("name",),
+            hint="Give it an `amount`, or hold it without those blocks.",
+        )
+
+    def holds_narrowed(self, spec: HoldsSpec, parent: HoldsSpec, source: Document) -> None:
+        """A subtype's holds are set and lifted by its parent's roles or fewer, and stop what
+        its parent's do or more (ADR 0321)."""
+        wider = [
+            *(f"`{r}` sets a hold" for r in spec.set_by if r not in parent.set_by),
+            *(
+                f"`{lifter}` lifts a hold set as `{r}`"
+                for r in spec.set_by
+                if r in parent.set_by
+                for lifter in spec.lifted_by.get(r, ())
+                if lifter not in parent.lifters(r)
+            ),
+            *(f"a hold doesn't stop `{b}`" for b in parent.blocks if b not in spec.blocks),
+        ]
+        if wider:
+            self.add(
+                "holds-widened",
+                "A subtype's holds may only narrow its parent's, but here "
+                + "; ".join(wider)
+                + ", which the parent's don't allow.",
+                source,
+                ("holds",),
+                key=True,
+                hint="Set and lift holds with some of the parent's roles, and keep every "
+                "block of its.",
+            )
+
+    def bookable(self, entity_type: EntityType) -> bool:
+        """Whether another type books its records: keeps their times apart with a
+        ``no_overlap`` rule per a reference to it, or to an ancestor of it (ADR 0127)."""
+        lineage = set(self.effective_of(entity_type).lineage) - {naming.ENTITY}
+        for t in self.types.values():
+            for rule in t.rules.values():
+                if not rule.no_overlap:
+                    continue
+                every = self.all_fields(t)
+                for name in rule.per:
+                    f = every.get(name, (None, None))[0]
+                    if f is not None and f.type == "ref" and lineage & set(f.to):
+                        return True
+        return False
 
     def draw_target(self, target: DrawTarget, source: Document, fields: dict[str, Field]) -> None:
         """A target opts in using an assigned container and amount, both fixed at creation.
@@ -5006,6 +5422,8 @@ class _Semantics:
             if extension.adds_to in targets:
                 continue  # reported as a duplicate extension
             targets.add(extension.adds_to)
+            if not extension.fields:
+                continue  # Guards and sets alone need no table.
             record, entry = split_entry(extension.fields)
             add(
                 extension.table,
@@ -5098,6 +5516,20 @@ class _Semantics:
             )
             return
         seen[extension.adds_to] = source
+        if extension.referred_by:
+            sets = {
+                n: a.qualified_name
+                for a in [*reversed(self.ancestors(target)), target]
+                for n in a.referred_by
+            }
+            for other in self.others.values():
+                assert other.plugin is not None  # noqa: S101 - an invariant, not a check
+                for e in other.plugin.extensions:
+                    if e.adds_to in sets.values() or e.adds_to == extension.adds_to:
+                        sets.update(dict.fromkeys(e.referred_by, f"the {other.plugin.name} plugin"))
+            self.referred_by(target, extension.referred_by, source, sets)
+        if extension.guards:
+            self.added_guards(extension, target, source)
         taken = {
             name: f"`{owner.qualified_name}`"
             for name, (_, owner) in self.all_fields(target).items()

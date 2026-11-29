@@ -1241,6 +1241,11 @@ class Freezer(Entity):
     name = models.CharField(max_length=200)
     asset_tag = models.CharField(max_length=64, null=True, db_index=True)
     temperature_c = models.BigIntegerField(null=True)
+    on_hold = models.BooleanField(null=True, db_default=False, db_index=True)
+    hold_reason = models.TextField(null=True)
+    held_as = models.CharField(max_length=112, null=True, db_index=True)
+    held_because = models.ForeignKey(Entity, models.PROTECT, related_name='+', null=True)
+    held_because_revision = models.BigIntegerField(null=True)
 
     class Meta:
         db_table = 'acme__protein_freezer'
@@ -1269,12 +1274,41 @@ class Freezer(Entity):
                 condition=Q(temperature_c__lte=25),
                 name='acme__protein_freezer__temperature_c__max',
             ),
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('hold_reason'), 1),
+                name='acme__protein_freezer__hold_reason__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=LessThanOrEqual(Length('hold_reason'), 2000),
+                name='acme__protein_freezer__hold_reason__max_length',
+            ),
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('held_as'), 1),
+                name='acme__protein_freezer__held_as__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=~Q(held_as__regex='[\\r\\n]'),
+                name='acme__protein_freezer__held_as__one_line',
+            ),
+            models.CheckConstraint(
+                condition=Q(held_because_revision__gte=1),
+                name='acme__protein_freezer__held_because_revision__min',
+            ),
         ]
         indexes = [
             GinIndex(
                 fields=['asset_tag'],
                 opclasses=['gin_trgm_ops'],
                 name='asset_tag_trgm_ad1080392746384',
+            ),
+            GinIndex(
+                SearchVector(Left('hold_reason', 100000), config='simple'),
+                name='hold_reaso_fts_caf29893f178c22',
+            ),
+            GinIndex(
+                fields=['held_as'],
+                opclasses=['gin_trgm_ops'],
+                name='held_as_trgm_37b1c32b95597a1f3',
             ),
         ]
 
@@ -1291,6 +1325,11 @@ class Freezer_History(models.Model):
     name = models.TextField(null=True)
     asset_tag = models.TextField(null=True)
     temperature_c = models.BigIntegerField(null=True)
+    on_hold = models.BooleanField(null=True)
+    hold_reason = models.TextField(null=True)
+    held_as = models.TextField(null=True)
+    held_because = models.UUIDField(db_column='held_because_id', null=True)
+    held_because_revision = models.BigIntegerField(null=True)
 
     class Meta:
         db_table = 'acme__protein_freezer__history'

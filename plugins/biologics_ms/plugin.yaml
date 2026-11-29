@@ -1,7 +1,7 @@
 apiVersion: iki/v1
 kind: Plugin
 name: iki/biologics_ms
-version: 0.6.0
+version: 0.7.0
 title: Biologics mass spectrometry
 description: Check deconvoluted mass and peptide maps against registered antibodies, ADCs and their lots.
 license: Apache-2.0
@@ -11,8 +11,6 @@ dependencies:
   iki/antibody:
     types: { Antibody: ">=2" }
   iki/protein:
-    types: { Protein: ">=1" }
+    types: { Protein: ">=1", BiologicLot: ">=1", ProteinLot: ">=1" }
   iki/conjugate:
-    types: { Conjugate: ">=3" }
-  iki/lots:
-    types: { BiologicLot: ">=1", ProteinLot: ">=1", ConjugateLot: ">=1" }
+    types: { Conjugate: ">=3", ConjugateLot: ">=1" }

@@ -9,9 +9,7 @@
     "iki/lab_roles.qa": "Sample and result QA",
     "iki/lab_roles.reviewer": "Reviewer",
     "iki/lots.qa": "Lot QA",
-    "iki/lots.stock_keeper": "Stock keeper",
-    "iki/lots.verification_analyst": "Verification analyst",
-    "iki/lots.verification_reviewer": "Verification reviewer"
+    "iki/lots.stock_keeper": "Stock keeper"
   },
   "types": [
     {
@@ -66,21 +64,27 @@
                       "description": null,
                       "check": "state.from == \"recorded\"",
                       "when": null,
-                      "message": "A record moves to Accepted only from Recorded."
+                      "message": "A record moves to Accepted only from Recorded.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "active_request",
                       "description": null,
                       "check": "record.request.standing == \"open\" && record.request.status == \"in_progress\"",
                       "when": null,
-                      "message": "Return the deliverable while the request is open and in progress at the service."
+                      "message": "Return the deliverable while the request is open and in progress at the service.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "still_requested",
                       "description": null,
                       "check": "record.material == null || size(covered_subjects) > 0",
                       "when": null,
-                      "message": "The material must still be on the request, or be an aliquot of it or a record that received its draw."
+                      "message": "The material must still be on the request, or be an aliquot of it or a record that received its draw.",
+                      "standing": false,
+                      "added_by": null
                     }
                   ],
                   "signatures": []
@@ -138,28 +142,36 @@
                       "description": null,
                       "check": "state.from == \"recorded\"",
                       "when": null,
-                      "message": "A record moves to Signed off only from Recorded."
+                      "message": "A record moves to Signed off only from Recorded.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "independent",
                       "description": null,
                       "check": "history.review[0].by != actor.person && edits.review.recorded.all(e, e.by != actor.person)",
                       "when": null,
-                      "message": "It must be signed by someone other than whoever created the record and whoever changed it since it was Recorded."
+                      "message": "It must be signed by someone other than whoever created the record and whoever changed it since it was Recorded.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "active_request",
                       "description": null,
                       "check": "record.request.standing == \"open\" && record.request.status == \"in_progress\"",
                       "when": null,
-                      "message": "Return the deliverable while the request is open and in progress at the service."
+                      "message": "Return the deliverable while the request is open and in progress at the service.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "still_requested",
                       "description": null,
                       "check": "record.material == null || size(covered_subjects) > 0",
                       "when": null,
-                      "message": "The material must still be on the request, or be an aliquot of it or a record that received its draw."
+                      "message": "The material must still be on the request, or be an aliquot of it or a record that received its draw.",
+                      "standing": false,
+                      "added_by": null
                     }
                   ],
                   "signatures": [
@@ -214,7 +226,9 @@
                       "description": null,
                       "check": "state.from in [\"submitted\", \"reviewed\"]",
                       "when": null,
-                      "message": "A record moves to Recorded only from Submitted or Independently reviewed."
+                      "message": "A record moves to Recorded only from Submitted or Independently reviewed.",
+                      "standing": false,
+                      "added_by": null
                     }
                   ],
                   "signatures": []
@@ -234,28 +248,36 @@
                       "description": null,
                       "check": "state.from == \"recorded\"",
                       "when": null,
-                      "message": "A record moves to Submitted only from Recorded."
+                      "message": "A record moves to Submitted only from Recorded.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "maker",
                       "description": null,
                       "check": "history.review[0].by == actor.person || edits.review.recorded.exists(e, e.by == actor.person)",
                       "when": null,
-                      "message": "Only whoever created this record, or edited it since it was Recorded, can sign it."
+                      "message": "Only whoever created this record, or edited it since it was Recorded, can sign it.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "active_request",
                       "description": null,
                       "check": "record.request.standing == \"open\" && record.request.status == \"in_progress\"",
                       "when": null,
-                      "message": "Return the deliverable while the request is open and in progress at the service."
+                      "message": "Return the deliverable while the request is open and in progress at the service.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "still_requested",
                       "description": null,
                       "check": "record.material == null || size(covered_subjects) > 0",
                       "when": null,
-                      "message": "The material must still be on the request, or be an aliquot of it or a record that received its draw."
+                      "message": "The material must still be on the request, or be an aliquot of it or a record that received its draw.",
+                      "standing": false,
+                      "added_by": null
                     }
                   ],
                   "signatures": [
@@ -284,28 +306,36 @@
                       "description": null,
                       "check": "state.from == \"submitted\"",
                       "when": null,
-                      "message": "A record moves to Independently reviewed only from Submitted."
+                      "message": "A record moves to Independently reviewed only from Submitted.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "independent",
                       "description": null,
                       "check": "history.review[0].by != actor.person && edits.review.recorded.all(e, e.by != actor.person) && (last.review.submitted == null || last.review.submitted.by != actor.person)",
                       "when": null,
-                      "message": "It must be signed by someone other than whoever created the record, whoever changed it since it was Recorded and whoever signed it Submitted."
+                      "message": "It must be signed by someone other than whoever created the record, whoever changed it since it was Recorded and whoever signed it Submitted.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "active_request",
                       "description": null,
                       "check": "record.request.standing == \"open\" && record.request.status == \"in_progress\"",
                       "when": null,
-                      "message": "Return the deliverable while the request is open and in progress at the service."
+                      "message": "Return the deliverable while the request is open and in progress at the service.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "still_requested",
                       "description": null,
                       "check": "record.material == null || size(covered_subjects) > 0",
                       "when": null,
-                      "message": "The material must still be on the request, or be an aliquot of it or a record that received its draw."
+                      "message": "The material must still be on the request, or be an aliquot of it or a record that received its draw.",
+                      "standing": false,
+                      "added_by": null
                     }
                   ],
                   "signatures": [
@@ -334,28 +364,36 @@
                       "description": null,
                       "check": "state.from == \"reviewed\"",
                       "when": null,
-                      "message": "A record moves to QA released only from Independently reviewed."
+                      "message": "A record moves to QA released only from Independently reviewed.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "independent",
                       "description": null,
                       "check": "history.review[0].by != actor.person && edits.review.recorded.all(e, e.by != actor.person) && (last.review.submitted == null || last.review.submitted.by != actor.person) && (last.review.reviewed == null || last.review.reviewed.by != actor.person)",
                       "when": null,
-                      "message": "It must be signed by someone other than whoever created the record, whoever changed it since it was Recorded and whoever signed it Submitted and Independently reviewed."
+                      "message": "It must be signed by someone other than whoever created the record, whoever changed it since it was Recorded and whoever signed it Submitted and Independently reviewed.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "active_request",
                       "description": null,
                       "check": "record.request.standing == \"open\" && record.request.status == \"in_progress\"",
                       "when": null,
-                      "message": "Return the deliverable while the request is open and in progress at the service."
+                      "message": "Return the deliverable while the request is open and in progress at the service.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "still_requested",
                       "description": null,
                       "check": "record.material == null || size(covered_subjects) > 0",
                       "when": null,
-                      "message": "The material must still be on the request, or be an aliquot of it or a record that received its draw."
+                      "message": "The material must still be on the request, or be an aliquot of it or a record that received its draw.",
+                      "standing": false,
+                      "added_by": null
                     }
                   ],
                   "signatures": [
@@ -702,7 +740,9 @@
                   "description": null,
                   "check": "state.from == \"pending\" && size(draws) == 1",
                   "when": null,
-                  "message": "Record the draw from the assigned source before receiving this sample."
+                  "message": "Record the draw from the assigned source before receiving this sample.",
+                  "standing": false,
+                  "added_by": null
                 }
               ],
               "signatures": []
@@ -722,7 +762,9 @@
                   "description": null,
                   "check": "state.from == \"received\"",
                   "when": null,
-                  "message": "Receive the sample before testing it."
+                  "message": "Receive the sample before testing it.",
+                  "standing": false,
+                  "added_by": null
                 }
               ],
               "signatures": []
@@ -742,7 +784,9 @@
                   "description": null,
                   "check": "state.from in [\"in_testing\", \"retesting\"] && record.measurements != null && size(record.measurements) > 0",
                   "when": null,
-                  "message": "Record at least one measurement in testing before submitting for review."
+                  "message": "Record at least one measurement in testing before submitting for review.",
+                  "standing": false,
+                  "added_by": null
                 }
               ],
               "signatures": [
@@ -771,14 +815,18 @@
                   "description": null,
                   "check": "state.from == \"in_review\"",
                   "when": null,
-                  "message": "Review the signed submission."
+                  "message": "Review the signed submission.",
+                  "standing": false,
+                  "added_by": null
                 },
                 {
                   "name": "independent",
                   "description": null,
                   "check": "last.status.in_review.by != actor.person && (last.status.retesting == null ?\n edits.status.pending + edits.status.received + edits.status.in_testing :\n edits.status.retesting).all(e, e.by != actor.person || !e.fields.exists(f, f in [\"measurements\", \"notes\"]))",
                   "when": null,
-                  "message": "Someone other than the submitter and measurement editors must review this testing cycle."
+                  "message": "Someone other than the submitter and measurement editors must review this testing cycle.",
+                  "standing": false,
+                  "added_by": null
                 }
               ],
               "signatures": [
@@ -807,7 +855,9 @@
                   "description": null,
                   "check": "state.from in [\"in_review\", \"reviewed\"]",
                   "when": null,
-                  "message": "Return a submitted or reviewed sample to testing."
+                  "message": "Return a submitted or reviewed sample to testing.",
+                  "standing": false,
+                  "added_by": null
                 }
               ],
               "signatures": [
@@ -899,7 +949,9 @@
                   "description": null,
                   "check": "state.from == \"pending\" && size(draws) == 1",
                   "when": null,
-                  "message": "Record the draw from the assigned source before receiving this sample."
+                  "message": "Record the draw from the assigned source before receiving this sample.",
+                  "standing": false,
+                  "added_by": null
                 }
               ],
               "signatures": []
@@ -919,7 +971,9 @@
                   "description": null,
                   "check": "state.from == \"received\"",
                   "when": null,
-                  "message": "Receive the sample before testing it."
+                  "message": "Receive the sample before testing it.",
+                  "standing": false,
+                  "added_by": null
                 }
               ],
               "signatures": []
@@ -939,7 +993,9 @@
                   "description": null,
                   "check": "state.from in [\"received\", \"in_testing\", \"retesting\"]",
                   "when": null,
-                  "message": "Receive the sample before completing it."
+                  "message": "Receive the sample before completing it.",
+                  "standing": false,
+                  "added_by": null
                 }
               ],
               "signatures": []
@@ -959,7 +1015,9 @@
                   "description": null,
                   "check": "state.from == \"done\"",
                   "when": null,
-                  "message": "Return a completed sample to testing."
+                  "message": "Return a completed sample to testing.",
+                  "standing": false,
+                  "added_by": null
                 }
               ],
               "signatures": []
@@ -1088,9 +1146,11 @@
                 {
                   "name": "reopened",
                   "description": "A released lot goes back to quarantine only to correct it, saying why.",
-                  "check": "state.from in [\"released\", \"on_hold\", \"available\", \"retest_due\"]",
+                  "check": "state.from in [\"released\", \"available\", \"retest_due\"]",
                   "when": null,
-                  "message": "A lot goes back to quarantine from Released, Available, Due for retest or On hold."
+                  "message": "A lot goes back to quarantine from Released, Available or Due for retest.",
+                  "standing": false,
+                  "added_by": null
                 }
               ],
               "signatures": []
@@ -1106,60 +1166,85 @@
               "reason": null,
               "guards": [
                 {
-                  "name": "from_quarantine",
-                  "description": "A lot is released from quarantine, once a hold is lifted, or once it's been retested.",
-                  "check": "state.from in [\"quarantined\", \"on_hold\", \"retest_due\"]",
+                  "name": "not_on_hold",
+                  "description": "A held lot is looked into first, and its hold lifted, before it's put to use.",
+                  "check": "record.on_hold != true",
                   "when": null,
-                  "message": "A lot is released from Quarantined, On hold or Due for retest."
+                  "message": "Lift its hold, saying why, before releasing it.",
+                  "standing": false,
+                  "added_by": null
+                },
+                {
+                  "name": "from_quarantine",
+                  "description": "A lot is released from quarantine, or once it's been retested.",
+                  "check": "state.from in [\"quarantined\", \"retest_due\"]",
+                  "when": null,
+                  "message": "A lot is released from Quarantined or Due for retest.",
+                  "standing": false,
+                  "added_by": null
                 },
                 {
                   "name": "has_a_certificate",
                   "description": "QA releases a lot on its certificate of analysis.",
                   "check": "size(record.certificates) > 0",
                   "when": null,
-                  "message": "Attach its certificate of analysis before releasing it."
+                  "message": "Attach its certificate of analysis before releasing it.",
+                  "standing": false,
+                  "added_by": null
                 },
                 {
                   "name": "says_where_it_came_from",
                   "description": "QA releases a lot knowing whether it was made or bought.",
                   "check": "record.source != null",
                   "when": null,
-                  "message": "Say whether it was made or bought before releasing it."
+                  "message": "Say whether it was made or bought before releasing it.",
+                  "standing": false,
+                  "added_by": null
                 },
                 {
                   "name": "names_its_maker",
                   "description": "A lot made in the lab names who made it, so QA can see it isn't releasing its own work.",
                   "check": "record.source != \"made\" || record.made_by != null",
                   "when": null,
-                  "message": "Say who made it before releasing it."
+                  "message": "Say who made it before releasing it.",
+                  "standing": false,
+                  "added_by": null
                 },
                 {
                   "name": "not_its_maker",
                   "description": "Whoever made a lot doesn't release it; a second person checks it.",
                   "check": "record.made_by == null || record.made_by != actor.person",
                   "when": null,
-                  "message": "You made this lot, so someone else in QA releases it."
+                  "message": "You made this lot, so someone else in QA releases it.",
+                  "standing": false,
+                  "added_by": null
                 },
                 {
                   "name": "not_who_recorded_it",
                   "description": "Whoever recorded a lot made in the lab doesn't release it either: Iki knows who that was, whoever it says made it.",
                   "check": "record.source != \"made\" || history.disposition[0].by != actor.person",
                   "when": null,
-                  "message": "You recorded this lot, so someone else in QA releases it."
+                  "message": "You recorded this lot, so someone else in QA releases it.",
+                  "standing": false,
+                  "added_by": null
                 },
                 {
                   "name": "not_who_edited_it",
                   "description": null,
                   "check": "edits.disposition.quarantined.all(e, e.by != actor.person) && edits.disposition.retest_due.all(e, e.by != actor.person)",
                   "when": "record.source == \"made\"",
-                  "message": "You edited this lot's record, so someone else in QA releases it."
+                  "message": "You edited this lot's record, so someone else in QA releases it.",
+                  "standing": false,
+                  "added_by": null
                 },
                 {
                   "name": "a_person",
                   "description": null,
                   "check": "actor.agent == null",
                   "when": null,
-                  "message": "Release it yourself, in Iki, not through an app or agent."
+                  "message": "Release it yourself, in Iki, not through an app or agent.",
+                  "standing": false,
+                  "added_by": null
                 }
               ],
               "signatures": [
@@ -1184,18 +1269,31 @@
               "reason": "optional",
               "guards": [
                 {
-                  "name": "not_held_by_qa",
-                  "description": "A stock keeper makes a lot available once it's received, or again after a hold put on it while it was available. A hold on a released or retested lot is lifted by QA.",
-                  "check": "state.from == \"quarantined\" || (state.from == \"on_hold\" && last.disposition.on_hold.from == \"available\")",
+                  "name": "not_on_hold",
+                  "description": "A held lot is looked into first, and its hold lifted, before it's put to use.",
+                  "check": "record.on_hold != true",
                   "when": null,
-                  "message": "A lot is made available from Quarantined, or from On hold when it was available before. QA lifts its own holds."
+                  "message": "Lift its hold, saying why, before making it available.",
+                  "standing": false,
+                  "added_by": null
+                },
+                {
+                  "name": "from_quarantine",
+                  "description": "A stock keeper makes a lot available once it's received.",
+                  "check": "state.from == \"quarantined\"",
+                  "when": null,
+                  "message": "A lot is made available from Quarantined.",
+                  "standing": false,
+                  "added_by": null
                 },
                 {
                   "name": "needs_no_qa_release",
                   "description": "A lot that needs Lot QA's signed release, as its stock item or its record says, or as Lot QA required, is only ever released by QA.",
                   "check": "record.release_requirement == \"not_required\" || (record.release_requirement == \"as_recorded\" && record.requires_qa_release != true)",
                   "when": null,
-                  "message": "This lot needs Lot QA's signed release, so a stock keeper can't make it available. Lot QA releases it once it's tested."
+                  "message": "This lot needs Lot QA's signed release, so a stock keeper can't make it available. Lot QA releases it once it's tested.",
+                  "standing": false,
+                  "added_by": null
                 }
               ],
               "signatures": []
@@ -1215,34 +1313,18 @@
                   "description": null,
                   "check": "record.retest_on != null && record.retest_on <= today",
                   "when": null,
-                  "message": "Its retest date hasn't come."
+                  "message": "Its retest date hasn't come.",
+                  "standing": false,
+                  "added_by": null
                 },
                 {
                   "name": "in_use",
                   "description": null,
                   "check": "state.from == \"released\" || state.from == \"available\"",
                   "when": null,
-                  "message": "A released or available lot comes due for retest."
-                }
-              ],
-              "signatures": []
-            },
-            {
-              "name": "on_hold",
-              "label": "On hold",
-              "description": "Kept from use while something is looked into, such as a deviation or a result out of its specification.",
-              "set_by": ["iki/lots.qa", "iki/lots.stock_keeper"],
-              "locks": false,
-              "on_edit": null,
-              "holds_amount": true,
-              "reason": "required",
-              "guards": [
-                {
-                  "name": "not_rejected",
-                  "description": null,
-                  "check": "state.from != \"rejected\" && state.from != \"expired\"",
-                  "when": null,
-                  "message": "A rejected or expired lot isn't put on hold."
+                  "message": "A released or available lot comes due for retest.",
+                  "standing": false,
+                  "added_by": null
                 }
               ],
               "signatures": []
@@ -1283,7 +1365,9 @@
                   "description": "A lot expires once its expiry or retest date has come.",
                   "check": "(record.expires_on != null && record.expires_on <= today) || (record.retest_on != null && record.retest_on <= today)",
                   "when": null,
-                  "message": "Its expiry and retest dates haven't come, so it hasn't expired."
+                  "message": "Its expiry and retest dates haven't come, so it hasn't expired.",
+                  "standing": false,
+                  "added_by": null
                 }
               ],
               "signatures": []
@@ -1306,11 +1390,6 @@
               "conditional": false
             },
             {
-              "from": "on_hold",
-              "to": "quarantined",
-              "conditional": false
-            },
-            {
               "from": "quarantined",
               "to": "released",
               "conditional": true
@@ -1321,17 +1400,7 @@
               "conditional": true
             },
             {
-              "from": "on_hold",
-              "to": "released",
-              "conditional": true
-            },
-            {
               "from": "quarantined",
-              "to": "available",
-              "conditional": true
-            },
-            {
-              "from": "on_hold",
               "to": "available",
               "conditional": true
             },
@@ -1347,26 +1416,6 @@
             },
             {
               "from": "quarantined",
-              "to": "on_hold",
-              "conditional": false
-            },
-            {
-              "from": "released",
-              "to": "on_hold",
-              "conditional": false
-            },
-            {
-              "from": "available",
-              "to": "on_hold",
-              "conditional": false
-            },
-            {
-              "from": "retest_due",
-              "to": "on_hold",
-              "conditional": false
-            },
-            {
-              "from": "quarantined",
               "to": "rejected",
               "conditional": false
             },
@@ -1382,11 +1431,6 @@
             },
             {
               "from": "retest_due",
-              "to": "rejected",
-              "conditional": false
-            },
-            {
-              "from": "on_hold",
               "to": "rejected",
               "conditional": false
             },
@@ -1412,11 +1456,6 @@
             },
             {
               "from": "retest_due",
-              "to": "expired",
-              "conditional": true
-            },
-            {
-              "from": "on_hold",
               "to": "expired",
               "conditional": true
             },
@@ -1482,21 +1521,27 @@
                       "description": null,
                       "check": "state.from == \"recorded\"",
                       "when": null,
-                      "message": "A record moves to Signed off only from Recorded."
+                      "message": "A record moves to Signed off only from Recorded.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "independent",
                       "description": null,
                       "check": "history.review[0].by != actor.person && edits.review.recorded.all(e, e.by != actor.person)",
                       "when": null,
-                      "message": "It must be signed by someone other than whoever created the record and whoever changed it since it was Recorded."
+                      "message": "It must be signed by someone other than whoever created the record and whoever changed it since it was Recorded.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "recorded_fit",
                       "description": null,
                       "check": "record.fit_status != null && record.fit_version != null",
                       "when": null,
-                      "message": "Sign a recorded fit, with its method."
+                      "message": "Sign a recorded fit, with its method.",
+                      "standing": false,
+                      "added_by": null
                     }
                   ],
                   "signatures": [
@@ -1551,7 +1596,9 @@
                       "description": null,
                       "check": "state.from in [\"submitted\", \"reviewed\"]",
                       "when": null,
-                      "message": "A record moves to Recorded only from Submitted or Independently reviewed."
+                      "message": "A record moves to Recorded only from Submitted or Independently reviewed.",
+                      "standing": false,
+                      "added_by": null
                     }
                   ],
                   "signatures": []
@@ -1571,21 +1618,27 @@
                       "description": null,
                       "check": "state.from == \"recorded\"",
                       "when": null,
-                      "message": "A record moves to Submitted only from Recorded."
+                      "message": "A record moves to Submitted only from Recorded.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "maker",
                       "description": null,
                       "check": "history.review[0].by == actor.person || edits.review.recorded.exists(e, e.by == actor.person)",
                       "when": null,
-                      "message": "Only whoever created this record, or edited it since it was Recorded, can sign it."
+                      "message": "Only whoever created this record, or edited it since it was Recorded, can sign it.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "recorded_fit",
                       "description": null,
                       "check": "record.fit_status != null && record.fit_version != null",
                       "when": null,
-                      "message": "Sign a recorded fit, with its method."
+                      "message": "Sign a recorded fit, with its method.",
+                      "standing": false,
+                      "added_by": null
                     }
                   ],
                   "signatures": [
@@ -1614,21 +1667,27 @@
                       "description": null,
                       "check": "state.from == \"submitted\"",
                       "when": null,
-                      "message": "A record moves to Independently reviewed only from Submitted."
+                      "message": "A record moves to Independently reviewed only from Submitted.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "independent",
                       "description": null,
                       "check": "history.review[0].by != actor.person && edits.review.recorded.all(e, e.by != actor.person) && (last.review.submitted == null || last.review.submitted.by != actor.person)",
                       "when": null,
-                      "message": "It must be signed by someone other than whoever created the record, whoever changed it since it was Recorded and whoever signed it Submitted."
+                      "message": "It must be signed by someone other than whoever created the record, whoever changed it since it was Recorded and whoever signed it Submitted.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "recorded_fit",
                       "description": null,
                       "check": "record.fit_status != null && record.fit_version != null",
                       "when": null,
-                      "message": "Sign a recorded fit, with its method."
+                      "message": "Sign a recorded fit, with its method.",
+                      "standing": false,
+                      "added_by": null
                     }
                   ],
                   "signatures": [
@@ -1657,21 +1716,27 @@
                       "description": null,
                       "check": "state.from == \"reviewed\"",
                       "when": null,
-                      "message": "A record moves to QA released only from Independently reviewed."
+                      "message": "A record moves to QA released only from Independently reviewed.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "independent",
                       "description": null,
                       "check": "history.review[0].by != actor.person && edits.review.recorded.all(e, e.by != actor.person) && (last.review.submitted == null || last.review.submitted.by != actor.person) && (last.review.reviewed == null || last.review.reviewed.by != actor.person)",
                       "when": null,
-                      "message": "It must be signed by someone other than whoever created the record, whoever changed it since it was Recorded and whoever signed it Submitted and Independently reviewed."
+                      "message": "It must be signed by someone other than whoever created the record, whoever changed it since it was Recorded and whoever signed it Submitted and Independently reviewed.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "recorded_fit",
                       "description": null,
                       "check": "record.fit_status != null && record.fit_version != null",
                       "when": null,
-                      "message": "Sign a recorded fit, with its method."
+                      "message": "Sign a recorded fit, with its method.",
+                      "standing": false,
+                      "added_by": null
                     }
                   ],
                   "signatures": [
@@ -1770,21 +1835,27 @@
                       "description": null,
                       "check": "state.from == \"recorded\"",
                       "when": null,
-                      "message": "A record moves to Signed off only from Recorded."
+                      "message": "A record moves to Signed off only from Recorded.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "independent",
                       "description": null,
                       "check": "history.review[0].by != actor.person && edits.review.recorded.all(e, e.by != actor.person)",
                       "when": null,
-                      "message": "It must be signed by someone other than whoever created the record and whoever changed it since it was Recorded."
+                      "message": "It must be signed by someone other than whoever created the record and whoever changed it since it was Recorded.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "reconciled",
                       "description": null,
                       "check": "record.pull_revision != null && record.report != null",
                       "when": null,
-                      "message": "Sign a measurement from a completed pull after attaching its report."
+                      "message": "Sign a measurement from a completed pull after attaching its report.",
+                      "standing": false,
+                      "added_by": null
                     }
                   ],
                   "signatures": [
@@ -1839,7 +1910,9 @@
                       "description": null,
                       "check": "state.from in [\"submitted\", \"reviewed\"]",
                       "when": null,
-                      "message": "A record moves to Recorded only from Submitted or Independently reviewed."
+                      "message": "A record moves to Recorded only from Submitted or Independently reviewed.",
+                      "standing": false,
+                      "added_by": null
                     }
                   ],
                   "signatures": []
@@ -1859,21 +1932,27 @@
                       "description": null,
                       "check": "state.from == \"recorded\"",
                       "when": null,
-                      "message": "A record moves to Submitted only from Recorded."
+                      "message": "A record moves to Submitted only from Recorded.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "maker",
                       "description": null,
                       "check": "history.review[0].by == actor.person || edits.review.recorded.exists(e, e.by == actor.person)",
                       "when": null,
-                      "message": "Only whoever created this record, or edited it since it was Recorded, can sign it."
+                      "message": "Only whoever created this record, or edited it since it was Recorded, can sign it.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "reconciled",
                       "description": null,
                       "check": "record.pull_revision != null && record.report != null",
                       "when": null,
-                      "message": "Sign a measurement from a completed pull after attaching its report."
+                      "message": "Sign a measurement from a completed pull after attaching its report.",
+                      "standing": false,
+                      "added_by": null
                     }
                   ],
                   "signatures": [
@@ -1902,21 +1981,27 @@
                       "description": null,
                       "check": "state.from == \"submitted\"",
                       "when": null,
-                      "message": "A record moves to Independently reviewed only from Submitted."
+                      "message": "A record moves to Independently reviewed only from Submitted.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "independent",
                       "description": null,
                       "check": "history.review[0].by != actor.person && edits.review.recorded.all(e, e.by != actor.person) && (last.review.submitted == null || last.review.submitted.by != actor.person)",
                       "when": null,
-                      "message": "It must be signed by someone other than whoever created the record, whoever changed it since it was Recorded and whoever signed it Submitted."
+                      "message": "It must be signed by someone other than whoever created the record, whoever changed it since it was Recorded and whoever signed it Submitted.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "reconciled",
                       "description": null,
                       "check": "record.pull_revision != null && record.report != null",
                       "when": null,
-                      "message": "Sign a measurement from a completed pull after attaching its report."
+                      "message": "Sign a measurement from a completed pull after attaching its report.",
+                      "standing": false,
+                      "added_by": null
                     }
                   ],
                   "signatures": [
@@ -1945,21 +2030,27 @@
                       "description": null,
                       "check": "state.from == \"reviewed\"",
                       "when": null,
-                      "message": "A record moves to QA released only from Independently reviewed."
+                      "message": "A record moves to QA released only from Independently reviewed.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "independent",
                       "description": null,
                       "check": "history.review[0].by != actor.person && edits.review.recorded.all(e, e.by != actor.person) && (last.review.submitted == null || last.review.submitted.by != actor.person) && (last.review.reviewed == null || last.review.reviewed.by != actor.person)",
                       "when": null,
-                      "message": "It must be signed by someone other than whoever created the record, whoever changed it since it was Recorded and whoever signed it Submitted and Independently reviewed."
+                      "message": "It must be signed by someone other than whoever created the record, whoever changed it since it was Recorded and whoever signed it Submitted and Independently reviewed.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "reconciled",
                       "description": null,
                       "check": "record.pull_revision != null && record.report != null",
                       "when": null,
-                      "message": "Sign a measurement from a completed pull after attaching its report."
+                      "message": "Sign a measurement from a completed pull after attaching its report.",
+                      "standing": false,
+                      "added_by": null
                     }
                   ],
                   "signatures": [
@@ -2034,7 +2125,9 @@
                   "description": null,
                   "check": "state.from == \"submitted\" || state.from == \"reviewed\"",
                   "when": null,
-                  "message": "Only a submission awaiting review or release can be returned for correction."
+                  "message": "Only a submission awaiting review or release can be returned for correction.",
+                  "standing": false,
+                  "added_by": null
                 }
               ],
               "signatures": []
@@ -2054,42 +2147,54 @@
                   "description": null,
                   "check": "state.from == \"recorded\" && record.review_flow == \"author_signed\"",
                   "when": null,
-                  "message": "Capture the evidence with the author sign-off flow before signing this record."
+                  "message": "Capture the evidence with the author sign-off flow before signing this record.",
+                  "standing": false,
+                  "added_by": null
                 },
                 {
                   "name": "never_submitted",
                   "description": "A record submitted for Regulated QC finishes that review (ADR 0240).",
                   "check": "last.review.submitted == null",
                   "when": null,
-                  "message": "It was submitted for Regulated QC review, so it finishes that review. Submit it again."
+                  "message": "It was submitted for Regulated QC review, so it finishes that review. Submit it again.",
+                  "standing": false,
+                  "added_by": null
                 },
                 {
                   "name": "author",
                   "description": "The authorship signature is the signer's own record, not a colleague's.",
                   "check": "history.review[0].by == actor.person || edits.review.recorded.exists(e, e.by == actor.person)",
                   "when": null,
-                  "message": "Only the person who created or edited this record signs it as its author."
+                  "message": "Only the person who created or edited this record signs it as its author.",
+                  "standing": false,
+                  "added_by": null
                 },
                 {
                   "name": "closed",
                   "description": null,
                   "check": "size(edits.review.recorded) > 0 && \"capture_id\" in edits.review.recorded[size(edits.review.recorded) - 1].fields",
                   "when": null,
-                  "message": "The experiment changed since its evidence was captured. Capture it again before signing."
+                  "message": "The experiment changed since its evidence was captured. Capture it again before signing.",
+                  "standing": false,
+                  "added_by": null
                 },
                 {
                   "name": "cited_exactly",
                   "description": "A notebook entry or protocol isn't needed, but one that's cited names its revision.",
                   "check": "((record.eln_id == null && record.eln_url == null) || record.eln_revision != null) && (record.protocol_id == null || record.protocol_revision != null)",
                   "when": null,
-                  "message": "Give the revision of the notebook entry or protocol this record cites."
+                  "message": "Give the revision of the notebook entry or protocol this record cites.",
+                  "standing": false,
+                  "added_by": null
                 },
                 {
                   "name": "evidence",
                   "description": null,
                   "check": "size(record.result_pins) > 0 || size(record.observations) > 0 || size(record.attachments) > 0",
                   "when": null,
-                  "message": "Capture a result, record a dated observation or attach evidence before signing."
+                  "message": "Capture a result, record a dated observation or attach evidence before signing.",
+                  "standing": false,
+                  "added_by": null
                 }
               ],
               "signatures": [
@@ -2118,49 +2223,63 @@
                   "description": null,
                   "check": "state.from == \"recorded\" && record.review_flow == \"research\"",
                   "when": null,
-                  "message": "Capture the evidence with the research review flow before witnessing this record."
+                  "message": "Capture the evidence with the research review flow before witnessing this record.",
+                  "standing": false,
+                  "added_by": null
                 },
                 {
                   "name": "never_submitted",
                   "description": "A record submitted for Regulated QC finishes that review (ADR 0240).",
                   "check": "last.review.submitted == null",
                   "when": null,
-                  "message": "It was submitted for Regulated QC review, so it finishes that review. Submit it again."
+                  "message": "It was submitted for Regulated QC review, so it finishes that review. Submit it again.",
+                  "standing": false,
+                  "added_by": null
                 },
                 {
                   "name": "closed",
                   "description": null,
                   "check": "size(edits.review.recorded) > 0 && \"capture_id\" in edits.review.recorded[size(edits.review.recorded) - 1].fields",
                   "when": null,
-                  "message": "The experiment changed since its evidence was captured. Capture it again before signing."
+                  "message": "The experiment changed since its evidence was captured. Capture it again before signing.",
+                  "standing": false,
+                  "added_by": null
                 },
                 {
                   "name": "notebook",
                   "description": null,
                   "check": "(record.eln_id != null || record.eln_url != null) && record.eln_revision != null",
                   "when": null,
-                  "message": "Record the ELN entry URL or ID and its exact revision."
+                  "message": "Record the ELN entry URL or ID and its exact revision.",
+                  "standing": false,
+                  "added_by": null
                 },
                 {
                   "name": "protocol",
                   "description": null,
                   "check": "record.protocol_id != null && record.protocol_revision != null",
                   "when": null,
-                  "message": "Identify the protocol followed and its revision."
+                  "message": "Identify the protocol followed and its revision.",
+                  "standing": false,
+                  "added_by": null
                 },
                 {
                   "name": "evidence",
                   "description": null,
                   "check": "size(record.result_pins) > 0 || size(record.observations) > 0 || size(record.attachments) > 0",
                   "when": null,
-                  "message": "Capture a result, record a dated observation or attach evidence before signing."
+                  "message": "Capture a result, record a dated observation or attach evidence before signing.",
+                  "standing": false,
+                  "added_by": null
                 },
                 {
                   "name": "independent",
                   "description": null,
                   "check": "history.review[0].by != actor.person && edits.review.recorded.all(e, e.by != actor.person)",
                   "when": null,
-                  "message": "The creator or a person who edited this record cannot witness it."
+                  "message": "The creator or a person who edited this record cannot witness it.",
+                  "standing": false,
+                  "added_by": null
                 }
               ],
               "signatures": [
@@ -2189,35 +2308,45 @@
                   "description": null,
                   "check": "state.from == \"recorded\" && record.review_flow == \"regulated_qc\"",
                   "when": null,
-                  "message": "Capture the evidence with the regulated QC flow before submitting this experiment."
+                  "message": "Capture the evidence with the regulated QC flow before submitting this experiment.",
+                  "standing": false,
+                  "added_by": null
                 },
                 {
                   "name": "closed",
                   "description": null,
                   "check": "size(edits.review.recorded) > 0 && \"capture_id\" in edits.review.recorded[size(edits.review.recorded) - 1].fields",
                   "when": null,
-                  "message": "The experiment changed since its evidence was captured. Capture it again before signing."
+                  "message": "The experiment changed since its evidence was captured. Capture it again before signing.",
+                  "standing": false,
+                  "added_by": null
                 },
                 {
                   "name": "notebook",
                   "description": null,
                   "check": "(record.eln_id != null || record.eln_url != null) && record.eln_revision != null",
                   "when": null,
-                  "message": "Record the ELN entry URL or ID and its exact revision."
+                  "message": "Record the ELN entry URL or ID and its exact revision.",
+                  "standing": false,
+                  "added_by": null
                 },
                 {
                   "name": "protocol",
                   "description": null,
                   "check": "record.protocol_id != null && record.protocol_revision != null",
                   "when": null,
-                  "message": "Identify the protocol followed and its revision."
+                  "message": "Identify the protocol followed and its revision.",
+                  "standing": false,
+                  "added_by": null
                 },
                 {
                   "name": "evidence",
                   "description": null,
                   "check": "size(record.result_pins) > 0 || size(record.observations) > 0 || size(record.attachments) > 0",
                   "when": null,
-                  "message": "Capture a result, record a dated observation or attach evidence before signing."
+                  "message": "Capture a result, record a dated observation or attach evidence before signing.",
+                  "standing": false,
+                  "added_by": null
                 }
               ],
               "signatures": [
@@ -2246,14 +2375,18 @@
                   "description": null,
                   "check": "state.from == \"submitted\"",
                   "when": null,
-                  "message": "Review the experiment after the author signs the submission."
+                  "message": "Review the experiment after the author signs the submission.",
+                  "standing": false,
+                  "added_by": null
                 },
                 {
                   "name": "independent",
                   "description": null,
                   "check": "history.review[0].by != actor.person && last.review.submitted.by != actor.person && edits.review.recorded.all(e, e.by != actor.person)",
                   "when": null,
-                  "message": "Someone independent of the creator, submitter and current cycle's editors must review this experiment."
+                  "message": "Someone independent of the creator, submitter and current cycle's editors must review this experiment.",
+                  "standing": false,
+                  "added_by": null
                 }
               ],
               "signatures": [
@@ -2282,14 +2415,18 @@
                   "description": null,
                   "check": "state.from == \"reviewed\" && last.review.reviewed.from == \"submitted\"",
                   "when": null,
-                  "message": "QA can release the experiment after independent review of the signed submission."
+                  "message": "QA can release the experiment after independent review of the signed submission.",
+                  "standing": false,
+                  "added_by": null
                 },
                 {
                   "name": "independent",
                   "description": null,
                   "check": "history.review[0].by != actor.person && last.review.submitted.by != actor.person && last.review.reviewed.by != actor.person && edits.review.recorded.all(e, e.by != actor.person)",
                   "when": null,
-                  "message": "QA release requires a person independent of the creator, submitter, reviewer and current cycle's editors."
+                  "message": "QA release requires a person independent of the creator, submitter, reviewer and current cycle's editors.",
+                  "standing": false,
+                  "added_by": null
                 }
               ],
               "signatures": [
@@ -2397,14 +2534,18 @@
                       "description": null,
                       "check": "state.from == \"recorded\"",
                       "when": null,
-                      "message": "A record moves to Signed off only from Recorded."
+                      "message": "A record moves to Signed off only from Recorded.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "independent",
                       "description": null,
                       "check": "history.review[0].by != actor.person && edits.review.recorded.all(e, e.by != actor.person)",
                       "when": null,
-                      "message": "It must be signed by someone other than whoever created the record and whoever changed it since it was Recorded."
+                      "message": "It must be signed by someone other than whoever created the record and whoever changed it since it was Recorded.",
+                      "standing": false,
+                      "added_by": null
                     }
                   ],
                   "signatures": [
@@ -2459,7 +2600,9 @@
                       "description": null,
                       "check": "state.from in [\"submitted\", \"reviewed\"]",
                       "when": null,
-                      "message": "A record moves to Recorded only from Submitted or Independently reviewed."
+                      "message": "A record moves to Recorded only from Submitted or Independently reviewed.",
+                      "standing": false,
+                      "added_by": null
                     }
                   ],
                   "signatures": []
@@ -2479,14 +2622,18 @@
                       "description": null,
                       "check": "state.from == \"recorded\"",
                       "when": null,
-                      "message": "A record moves to Submitted only from Recorded."
+                      "message": "A record moves to Submitted only from Recorded.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "maker",
                       "description": null,
                       "check": "history.review[0].by == actor.person || edits.review.recorded.exists(e, e.by == actor.person)",
                       "when": null,
-                      "message": "Only whoever created this record, or edited it since it was Recorded, can sign it."
+                      "message": "Only whoever created this record, or edited it since it was Recorded, can sign it.",
+                      "standing": false,
+                      "added_by": null
                     }
                   ],
                   "signatures": [
@@ -2515,14 +2662,18 @@
                       "description": null,
                       "check": "state.from == \"submitted\"",
                       "when": null,
-                      "message": "A record moves to Independently reviewed only from Submitted."
+                      "message": "A record moves to Independently reviewed only from Submitted.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "independent",
                       "description": null,
                       "check": "history.review[0].by != actor.person && edits.review.recorded.all(e, e.by != actor.person) && (last.review.submitted == null || last.review.submitted.by != actor.person)",
                       "when": null,
-                      "message": "It must be signed by someone other than whoever created the record, whoever changed it since it was Recorded and whoever signed it Submitted."
+                      "message": "It must be signed by someone other than whoever created the record, whoever changed it since it was Recorded and whoever signed it Submitted.",
+                      "standing": false,
+                      "added_by": null
                     }
                   ],
                   "signatures": [
@@ -2551,14 +2702,18 @@
                       "description": null,
                       "check": "state.from == \"reviewed\"",
                       "when": null,
-                      "message": "A record moves to QA released only from Independently reviewed."
+                      "message": "A record moves to QA released only from Independently reviewed.",
+                      "standing": false,
+                      "added_by": null
                     },
                     {
                       "name": "independent",
                       "description": null,
                       "check": "history.review[0].by != actor.person && edits.review.recorded.all(e, e.by != actor.person) && (last.review.submitted == null || last.review.submitted.by != actor.person) && (last.review.reviewed == null || last.review.reviewed.by != actor.person)",
                       "when": null,
-                      "message": "It must be signed by someone other than whoever created the record, whoever changed it since it was Recorded and whoever signed it Submitted and Independently reviewed."
+                      "message": "It must be signed by someone other than whoever created the record, whoever changed it since it was Recorded and whoever signed it Submitted and Independently reviewed.",
+                      "standing": false,
+                      "added_by": null
                     }
                   ],
                   "signatures": [

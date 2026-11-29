@@ -6,6 +6,8 @@ schema_version: 1
 description: A freezer, holding racks and boxes on its shelves (ADR 0180).
 hrid: { prefix: FRZ }
 storage: { holds: [Rack, Box], barcode: asset_tag }
+# QA holds a freezer whose alarm is being looked into, and only QA lifts it (ADR 0321).
+holds: { set_by: [qa], lifted_by: [qa], blocks: [] }
 fields:
   name: { type: string, required: true, max_length: 200 }
   asset_tag: { type: string, unique: true, indexed: true, max_length: 64 }

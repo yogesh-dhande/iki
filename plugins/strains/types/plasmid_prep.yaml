@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=https://ikisci.org/schemas/manifest/v1
+#
+# A plasmid prep is iki/plasmid's, and the strain it was grown in is this plugin's: where
+# the lab registers its strains, a prep names the one it came from (ADR 0317), as the
+# strains plugin depends on plasmids, not they on it.
+apiVersion: iki/v1
+kind: EntityTypeExtension
+adds_to: iki/plasmid.PlasmidPrep
+fields:
+  host_strain:
+    type: ref
+    to: BaseStrain
+    label: Host strain
+    description: The registered strain it was grown in, such as E. coli DH5α.

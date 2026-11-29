@@ -20,7 +20,9 @@ why and by whom. Then:
   the same.
 
 :func:`commit_alike` writes the same values to many records at once, a few queries for
-them all: what a registry entry's change clears on the records holding it.
+them all: what a registry entry's change clears on the records holding it. And
+:func:`curate_each` writes many registry entries' own values at once, each its own: a lab
+list's new order, which moving its last option to the top changes for every option.
 
 Nothing else writes values, revisions or history: an architecture test
 (``tests/test_write_pipeline.py``) holds every other module to it, but a bundle's restore
@@ -49,6 +51,7 @@ from iki_server.entities import (
     requests,
     rules,
     selectors,
+    standing,
 )
 from iki_server.entities.models import Entity, ProjectLink, Revision, RevisionKind
 from iki_server.entities.values import (
@@ -80,6 +83,7 @@ __all__ = [
     "Plan",
     "commit",
     "commit_alike",
+    "curate_each",
     "evaluate",
     "is_quiet",
     "lock_entry",
@@ -250,6 +254,7 @@ def evaluate(plan: Plan, *, core: bool = True, checks: Checks | None = None) -> 
         )
         if errors:
             raise Invalid(errors)
+    _booked(plan)
     entity = plan.entity
     found = checking.broken(
         type_name, [checking.Saving(plan.current, changing, id=entity.pk, hrid=entity.hrid)]
@@ -279,11 +284,23 @@ def _evaluate_new(plan: Plan, *, core: bool, checks: Checks | None) -> Checked:
         errors = rules.check(plan.user, plan.form.entity_type, plan.project, plan.values.get)
         if errors:
             raise Invalid(errors)
+    _booked(plan)
     found = checking.broken(plan.type_name, [checking.Saving(plan.values.get)])[0]
     if plan.project is not None:
         own = {n: v for n, v in plan.values.items() if not plan.form.part_of(n).entry}
         found += checking.apart(plan.project.pk, plan.form, own)
     return Checked(holding=_held(plan, found, unworked), found=found, changed=None)
+
+
+def _booked(plan: Plan) -> None:
+    """A record that books another, as a ``no_overlap`` rule keeps its times apart per a
+    reference to it, can't book one whose hold stops it (ADR 0321)."""
+    if plan.entity is not None and getattr(plan.entity, "registry_id", None) is not None:
+        return
+    from iki_server.entities import holding
+
+    if errors := holding.booking_refusals(plan):
+        raise Invalid(errors)
 
 
 def _held(
@@ -346,6 +363,8 @@ def _commit(plan: Plan, checked: Checked | None) -> Committed:
             )
         if record:
             _tell(plan, revision, was)
+            # The standing guards of the records it refers to, and its own (ADR 0320).
+            standing.noticed(entity, revision, was)
     if checked is not None and record:
         _keep(plan, checked, revision)
     return Committed(revision)
@@ -413,6 +432,10 @@ def _tell(plan: Plan, revision: Revision, was: Mapping[str, Any]) -> None:
         )
         values = {n: (was.get(n), v) for n, v in plan.values.items()}
         happened.append(selectors.Happened("changed", entity, values))
+    elif plan.kind in (RevisionKind.HELD, RevisionKind.HOLD_LIFTED):
+        # Its hold's fields changed (ADR 0321), as a trigger or notification on them reads.
+        values = {n: (was.get(n), v) for n, v in plan.values.items()}
+        happened.append(selectors.Happened("changed", entity, values))
     for what in happened:
         declared.happened(what, revision, plan.user)
         triggers.noticed(what, revision)
@@ -456,6 +479,17 @@ def commit_alike(
         return []
     form = shape(records[0].type)
     ids = [r.pk for r in records]
+    # What the records referring to others through the sets they're in (ADR 0320) referred
+    # to, before.
+    watched = standing.watched_fields(records[0].type) & set(values)
+    was = (
+        {
+            k: {n: v for n, v in row.items() if n in watched}
+            for k, row in services.current_values_of(list(records)).items()
+        }
+        if watched
+        else {}
+    )
     touched = _write_each(form, ids, values)
     revisions = Revision.objects.bulk_create(
         [
@@ -499,7 +533,121 @@ def commit_alike(
             calculations.through_changed(
                 group, frozenset(names), user, why=f"{', '.join(names)} cleared by a recheck"
             )
+    if watched:
+        standing.noticed_alike(records[0].type, records, was)
     return revisions
+
+
+def curate_each(
+    form: Shape,
+    entries: Sequence[Entity],
+    values: Mapping[Any, Mapping[str, Any]],
+    *,
+    user: User,
+    reason: str,
+) -> list[Revision]:
+    """A curator's change to many registry entries of one type at once, each its own
+    values of the same fields of the entries' own table, a few queries for them all,
+    however many there are: a lab list's new order (ADR 0270), each option that moved its
+    new place. ``entries`` are the type's entry rows, locked; ``values`` each one's, by its
+    ID. Each gets its revision, by ``user`` for ``reason``, and its table's history row, as
+    :func:`commit` would give it; the records holding each are checked as its own change
+    would check them (ADR 0281), and the calculations reading what changed are worked out
+    again (ADR 0310). Like :func:`commit_alike`'s, they tell no webhook one by one: the
+    operation's audit event says what it did."""
+    from iki_server.entities import services
+    from iki_server.runs import calculations
+
+    if not entries:
+        return []
+    names = sorted(values[entries[0].pk])
+    part = form.part_of(names[0])
+    fields = [part.fields[n] for n in names]
+    # Columns of the entries' own table: what a list's order, label or description is.
+    assert part.entry and not part.extension  # noqa: S101
+    assert not any(stored_in_list_table(f) for f in fields)  # noqa: S101
+    assert all(sorted(values[e.pk]) == names for e in entries)  # noqa: S101
+    assert all(form.part_of(n) is part for n in names)  # noqa: S101
+    # What the entries referring to others through the sets they're in (ADR 0320) referred
+    # to, before.
+    watched = standing.watched_fields(entries[0].type) & set(names)
+    was = (
+        {
+            k: {n: v for n, v in row.items() if n in watched}
+            for k, row in services.current_values_of(list(entries)).items()
+        }
+        if watched
+        else {}
+    )
+    for entry in entries:
+        for f in fields:
+            set_value(entry, f, values[entry.pk][f.name])
+    columns = [f"{f.name}_id" if f.type in FOREIGN_KEYS else f.name for f in fields]
+    model = form.entry_model
+    assert model is not None  # noqa: S101 - they're entries
+    model._default_manager.bulk_update(entries, columns, batch_size=_BATCH)
+    ids = [e.pk for e in entries]
+    via, client, agent = current_via(), current_oauth_client(), current_agent()
+    revisions = Revision.objects.bulk_create(
+        [
+            Revision(
+                entity_id=e.pk,
+                number=e.revision + 1,
+                kind=RevisionKind.CURATED,
+                changed_fields=names,
+                user=user,
+                via=via,
+                client=client,
+                agent=agent,
+                reason=reason.strip(),
+            )
+            for e in entries
+        ],
+        batch_size=_BATCH,
+    )
+    Entity.objects.filter(pk__in=ids).update(revision=F("revision") + 1, updated_at=Now())
+    for entry in entries:
+        entry.revision += 1
+    now = services.current_values_of(list(entries))
+    part.history._default_manager.bulk_create(
+        [
+            part.history(
+                entity_id=e.pk,
+                revision=e.revision,
+                **{
+                    n: None if f.removed else to_history(f, now[e.pk].get(n))
+                    for n, f in part.fields.items()
+                },
+            )
+            for e in entries
+        ],
+        batch_size=_BATCH,
+    )
+    changed = frozenset(names)
+    # The standing guards of the records holding them, and of those they refer to (ADR
+    # 0320), checked again once for them all.
+    standing.changed(
+        Entity.objects.filter(
+            entry_id__in=ids, registry_id__isnull=True, purged_at__isnull=True
+        ).values_list("pk", flat=True)
+    )
+    for entry in entries:
+        breaches.check_holders(
+            entry,
+            changed,
+            user=user,
+            reason=reason.strip(),
+            entry_revision=entry.revision,
+            standing_checked=True,
+        )
+    calculations.entries_changed(list(entries), changed, user)
+    if watched:
+        standing.noticed_alike(entries[0].type, entries, was)
+    return revisions
+
+
+#: Rows a bulk write sends in one statement.
+_BATCH = 1000
 
 
 # --- Writing ----------------------------------------------------------------------------------
@@ -693,6 +841,8 @@ _EVENTS = {
     RevisionKind.RESTORED: "entity.restored",
     RevisionKind.MOVED: "entity.updated",
     RevisionKind.STATE_CHANGED: "entity.state_changed",
+    RevisionKind.HELD: "entity.put_on_hold",
+    RevisionKind.HOLD_LIFTED: "entity.hold_lifted",
 }
 
 #: Inside :func:`quietly`: changes too many to tell of one by one.

@@ -8,7 +8,7 @@ description: A comparison of reported LC-MS observations with a pinned antibody 
 fields:
   antibody: { type: ref, to: iki/antibody.Antibody, required: true, immutable: true }
   adc: { type: ref, to: iki/conjugate.Conjugate, immutable: true }
-  lot: { type: ref, to: iki/lots.BiologicLot, immutable: true }
+  lot: { type: ref, to: iki/protein.BiologicLot, immutable: true }
   report: { type: file, max_size: 50MiB, computed: true, immutable: true }
   report_sha256: { type: string, max_length: 64, computed: true, immutable: true }
   analysis: { type: enum, values: [mass, peptide_map], computed: true, immutable: true }

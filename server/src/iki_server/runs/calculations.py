@@ -267,6 +267,36 @@ def entry_changed(entry: Entity, revision: Revision, user: User | None) -> None:
     through_changed([entry, *(r for r in records if r not in mine)], names, None, why=why)
 
 
+def entries_changed(entries: Sequence[Entity], names: Collection[str], user: User) -> None:
+    """:func:`entry_changed` for many entries of one type at once, a curator's change to
+    the same facts of each (``names``), a few queries for them all: every record of them,
+    and every record reading them through a reference, as each entry's change would."""
+    if _later(lambda: entries_changed(entries, names, user)):
+        return
+    names = set(names)
+    if not entries or not names:
+        return
+    records = list(
+        Entity.objects.select_related("owner_project")
+        .filter(
+            entry_id__in=[e.pk for e in entries], archived_at__isnull=True, purged_at__isnull=True
+        )
+        .order_by("pk")
+    )
+    hrids = {e.pk: e.hrid for e in entries}
+    by_entry: dict[tuple[Any, str], list[Entity]] = {}
+    for record in records:
+        by_entry.setdefault((record.entry_id, record.type), []).append(record)
+    for (entry_id, type_name), holding in by_entry.items():
+        for calc in of_type(type_name):
+            read = calc.own & names
+            if read:
+                why = f"{hrids[entry_id]} changed {', '.join(sorted(read))}"
+                _work_out(user, holding, calc, why)
+    why = f"{len(entries)} of {entries[0].type} changed {', '.join(sorted(names))}"
+    through_changed([*entries, *records], names, user, why=why)
+
+
 def through_changed(
     parents: Sequence[Entity], names: Collection[str], user: User | None, *, why: str
 ) -> None:

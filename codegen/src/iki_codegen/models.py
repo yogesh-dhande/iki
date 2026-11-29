@@ -112,7 +112,9 @@ def render_models(plugin: Plugin, types: Mapping[str, EntityType]) -> str:
             out.extend(_subtype_entry(entity_type, plugin, every))
         out.extend(_added_cells(entity_type, plugin, every))
     for extension in sorted(plugin.extensions, key=lambda e: e.adds_to):
-        out.extend(_extension(extension, every))
+        # One that adds only guards and the sets they read (ADR 0320) has no table.
+        if extension.fields:
+            out.extend(_extension(extension, every))
     return "".join(out).rstrip() + "\n"
 
 
