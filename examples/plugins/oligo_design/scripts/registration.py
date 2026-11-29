@@ -7,7 +7,6 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 import chemistry
-import helm
 import iki_action as iki
 
 MONOMER = "iki/oligo.Monomer"
@@ -123,7 +122,7 @@ def _monomer_key(key: tuple[str, str]) -> str:
 
 def computed(helm_text: str, resolve: Resolver) -> tuple[dict[str, Any], list[chemistry.Monomer]]:
     """What's computed from an oligonucleotide's HELM: its values, and its monomers."""
-    read = helm.read(helm_text)
+    read = chemistry.read(helm_text)
     chemistry.check_joined(read)
     keys = chemistry.unique_keys(read)
     monomers = resolve(keys)
@@ -133,16 +132,16 @@ def computed(helm_text: str, resolve: Resolver) -> tuple[dict[str, Any], list[ch
     values: dict[str, Any] = {
         "bases": chemistry.bases(built),
         "length": len(units),
-        "molecular_formula": chemistry.formula(built.mol),
-        "molecular_weight": round(chemistry.average_weight(built.mol), 2),
-        "monoisotopic_mass": round(chemistry.monoisotopic_mass(built.mol), 4),
+        "molecular_formula": chemistry.formula(built.molecule),
+        "molecular_weight": round(chemistry.average_weight(built.molecule), 2),
+        "monoisotopic_mass": round(chemistry.monoisotopic_mass(built.molecule), 4),
         "extinction_note": e.note,
         "modifications": chemistry.modifications(built),
         "positions": chemistry.positions(built),
     }
     if e.value is not None:
         values["extinction_260"] = e.value
-    sodium = chemistry.sodium_salt_weight(built.mol)
+    sodium = chemistry.sodium_salt_weight(built.molecule)
     if sodium is not None:
         values["molecular_weight_sodium"] = round(sodium, 2)
     return values, [monomers[k] for k in keys]
@@ -172,6 +171,6 @@ def register(run: Mapping[str, Any]) -> dict[str, Any]:
         oligo = oligo_create(params["helm"].strip(), resolve, extra)
     except chemistry.MissingError as missing:
         raise Refused(resolve.explain(missing)) from None
-    except helm.HelmError as why:
+    except chemistry.HelmError as why:
         raise Refused(str(why)) from None
     return {"creates": [*resolve.creates(), oligo]}

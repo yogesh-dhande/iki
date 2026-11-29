@@ -11,6 +11,7 @@ the same.
 
 import hashlib
 import importlib
+import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -110,7 +111,7 @@ def test_the_library_has_one_structure_for_each_symbol() -> None:
     no two of a polymer type are one structure (the registry's structure key is unique)."""
     library = chemistry.library()
     keys = [chemistry.structure_key(m) for m in library.values()]
-    assert len(set(keys)) == len(keys) == 28
+    assert len(set(keys)) == len(keys) == 29
     for m in library.values():
         caps = chemistry.structure(m.smiles).caps
         wanted = {"sugar": {1, 2, 3}, "base": {1}, "linker": {1, 2}}.get(m.role, {1})
@@ -675,6 +676,101 @@ def test_a_5_prime_modification_adds_the_atoms_biosearch_publishes(
     added.subtract(_counts(_strand(_T10)))
     added["O"] += 1
     assert chemistry.hill(+added) == published, BIOSEARCH_MODIFICATION.format(slug)
+
+
+GLEN_PRODUCT = "https://www.glenresearch.com/{}.html"
+BIOSEARCH_LIPOPHILIC = (
+    "https://www.biosearchtech.com/nucleic-acid-chemistry-reagents-and-instruments/"
+    "modified-oligo-synthesis-reagents/cell-delivery-and-uptake/lipophilic-modifiers/"
+    "5'-cholesterol-teg-ce-phosphoramidite/p/NACD1-008"
+)
+#: What a 5′ amidite loses in synthesis, its diisopropylamino and cyanoethyl groups, as
+#: atoms: N(CH(CH3)2)2 and CH2CH2CN. Oxidation then adds an oxygen.
+AMIDITE_LEAVES = Counter({"C": 9, "H": 18, "N": 2})
+
+
+def _atoms(formula: str) -> Counter[str]:
+    return Counter({e: int(n or 1) for e, n in re.findall(r"([A-Z][a-z]?)(\d*)", formula)})
+
+
+def _from_amidite(formula: str) -> Counter[str]:
+    """What a 5′ amidite of this formula adds through its phosphate."""
+    counts = _atoms(formula)
+    counts.subtract(AMIDITE_LEAVES)
+    counts["O"] += 1
+    return +counts
+
+
+@pytest.mark.wasm
+def test_cholesterol_teg_adds_what_its_amidite_leaves_on_a_5_prime_end() -> None:
+    """5′ cholesterol-TEG is Glen Research's 10-1976 (LGC Biosearch's LK2189), the amidite
+    C46H82N3O7P (GLEN_PRODUCT 10-1976, BIOSEARCH_LIPOPHILIC). Coupled, oxidised and
+    deprotected, it adds that less C9H18N2, plus O: C37H64NO8P, 681.89 g/mol.
+
+    Glen's F.W. (682.89), Biosearch's unit weight (682.90) and IDT's /5Chol-TEG/ (682.9,
+    IDT_PRODUCT 3337) are a hydrogen more, which is no closed-shell molecule: C37H65NO8P
+    would have an odd count of hydrogens, nitrogens and phosphorus. Every other amidite on
+    Biosearch's page is weighed as its formula less C9H18N2 plus O (checked here), so the
+    plugin keeps 681.89. HELM joins the monomer's R1 to its phosphate's R1, each losing its
+    leaving group, H and OH (HELM 2.04, 5.1.4), as `_with_5_prime` writes it."""
+    added = _counts(_with_5_prime("cholTEG"))
+    added.subtract(_counts(_strand(_T10)))
+    assert chemistry.hill(+added) == chemistry.hill(_from_amidite("C46H82N3O7P")) == "C37H64NO8P"
+    weight = _weight(_with_5_prime("cholTEG")) - _weight(_strand(_T10))
+    assert weight == pytest.approx(681.89, abs=_tolerance("0.01"))
+    assert weight == pytest.approx(682.90 - 1.008, abs=_tolerance("0.01"))
+    # Biosearch's other 5′ amidites on that page: (formula, unit weight).
+    for formula, unit in [
+        ("C38H67N2O3P", 492.68),  # LK2163, 5′-tocopherol
+        ("C43H76N3O4P", 591.81),  # LK2170, 5′-cholesterol (on aminohexanol)
+        ("C46H83N2O4P", 620.89),  # LK2194
+        ("C31H62N3O3P", 417.57),  # LK2199
+    ]:
+        weight = sum(chemistry.AVERAGE[e] * n for e, n in _from_amidite(formula).items())
+        assert weight == pytest.approx(unit, abs=_tolerance("0.01")), formula
+
+
+@pytest.mark.wasm
+@pytest.mark.parametrize(
+    ("published", "source"),
+    [("755.97", GLEN_PRODUCT.format("20-2975")), ("756", IDT_PRODUCT.format(2555))],
+)
+def test_cholesterol_teg_on_a_3_prime_end_adds_its_cpgs_weight(published: str, source: str) -> None:
+    """3′ cholesterol-TEG is made on a CPG (Glen Research's 20-2975, IDT's /3CholTEG/): its
+    TEG on a glycerol whose 1-hydroxyl joins the strand's 3′ phosphate, so it's 3cholTEG,
+    not the 5′ amidite's cholTEG, and adds C40H70NO10P."""
+    three = "RNA1{" + "P.".join(_T10) + "P}|CHEM1{[3cholTEG]}$RNA1,CHEM1,30:R2-1:R1$$$V2.0"
+    added = _counts(three)
+    added.subtract(_counts(_strand(_T10)))
+    assert chemistry.hill(+added) == "C40H70NO10P"
+    weight = _weight(three) - _weight(_strand(_T10))
+    assert weight == pytest.approx(float(published), abs=_tolerance(published)), source
+
+
+@pytest.mark.parametrize("symbol", ["cholTEG", "3cholTEG"])
+def test_cholesterol_teg_has_cholesterols_stereochemistry(symbol: str) -> None:
+    """The Ionis library's cholesterol-TEG monomers have no stereochemistry; the plugin's
+    have cholesterol's. Cut from its carbamate, the sterol is cholesterol, by its standard
+    InChIKey (PubChem CID 5997)."""
+    from rdkit import Chem
+
+    mol = Chem.MolFromSmiles(LIBRARY[("CHEM", symbol)].smiles)
+    carbamate = Chem.MolFromSmarts("[CX3](=O)(N)-[OX2]-[C;R]")
+    ((carbon, _, _, oxygen, _),) = mol.GetSubstructMatches(carbamate)
+    cut = Chem.RWMol(mol)
+    cut.RemoveBond(carbon, oxygen)
+    sterols = [
+        f
+        for f in Chem.GetMolFrags(cut.GetMol(), asMols=True, sanitizeFrags=False)
+        if f.GetNumAtoms() == 28
+    ]
+    assert len(sterols) == 1
+    sterol = Chem.RWMol(sterols[0])
+    for atom in sterol.GetAtoms():
+        atom.SetNoImplicit(False)
+        atom.SetNumExplicitHs(0)
+    Chem.SanitizeMol(sterol)
+    assert Chem.MolToInchiKey(sterol) == "HVYWMOMLDIMFJA-DPAQBDIFSA-N"  # type: ignore[no-untyped-call]
 
 
 @pytest.mark.wasm

@@ -452,12 +452,13 @@ apiVersion: iki/v1
 kind: ActionTest
 name: the_whole_library
 description: >-
-  The library's 28 monomers, each with its structure key and weight unjoined: ribose
+  The library's 29 monomers, each with its structure key and weight unjoined: ribose
   (C5H10O5, 150.13 g/mol) among them.
 action: register_monomer_library
 expect:
   output:
     creates:
+      - { type: iki/oligo.Monomer }
       - { type: iki/oligo.Monomer }
       - { type: iki/oligo.Monomer }
       - { type: iki/oligo.Monomer }

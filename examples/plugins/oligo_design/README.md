@@ -16,8 +16,8 @@ iki plugin validate examples/plugins/oligo_design --with plugins/oligo
 iki plugin test examples/plugins/oligo_design --with plugins/oligo
 ```
 
-The two cases in `tests/design.yaml` check the HELM and calculated properties of
-a published gapmer and a fluorescent probe. The local action runner requires
+The three cases in `tests/design.yaml` check the HELM and calculated properties
+of a published gapmer, a fluorescent probe and a strand with 3′ cholesterol-TEG. The local action runner requires
 the packages in `requirements.txt`. Iki’s locked development environment includes
 them.
 
@@ -42,7 +42,11 @@ them.
    members can run **Design an oligonucleotide from its bases**.
 
 The worker runs the plugin from its own directory. Its local registration code,
-HELM reader, chemistry routines, dictionary and hashed Python requirements come
-from [Iki Oligo 0.2.0](https://github.com/yogesh-dhande/iki/tree/84bbabd1678f3ad44516c49bd96955ba4edde9a4/plugins/oligo).
-When updating the dependency, review those files together and run the fixtures.
+chemistry routines, atomic weights, dictionary and hashed Python requirements come
+from [Iki Oligo 0.8.0](https://github.com/yogesh-dhande/iki/tree/main/plugins/oligo).
+HELM is read as Iki reads it, by iki-wasm through the plugin runtime: the
+environment declares `iki_runtime: { helm: true }`, so its build installs the
+runtime and the deployment's iki-wasm module, and the requirements pin
+wasmtime. When updating the dependency, review those files together and run
+the fixtures.
 The [dictionary sources and MIT notice](data/README.md) accompany the copy.

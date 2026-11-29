@@ -35,7 +35,8 @@ FIVE_PRIME = {
 THREE_PRIME = {
     "BHQ-1": "BHQ1",
     "BHQ-2": "BHQ2",
-    "cholesterol-TEG": "cholTEG",
+    # From a 3′ CPG: on a glycerol, not the 5′ amidite's cholTEG (see data/README.md).
+    "cholesterol-TEG": "3cholTEG",
     "GalNAc-L96": "3GN3C12hp",
     "C3-spacer": "SpC3",
 }

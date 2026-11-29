@@ -7,7 +7,7 @@ description: >-
   Registers every monomer of the library the plugin ships: natural DNA and RNA,
   2′-MOE, LNA, ENA, (S)-cEt, 2′-OMe and 2′-F sugars, phosphate and
   phosphorothioate (undefined, Rp and Sp), 5-methylcytosine, and 6-FAM, Cy3, Cy5,
-  BHQ-1, BHQ-2, biotin-TEG, amino C6, cholesterol-TEG, triantennary GalNAc and a C3
+  BHQ-1, BHQ-2, biotin-TEG, amino C6, cholesterol-TEG (5′ and 3′), triantennary GalNAc and a C3
   spacer, from the Pistoia Alliance's HELM monomer sets. One registered already is
   found again; one registered with another structure fails the run, saying which.
 effects:

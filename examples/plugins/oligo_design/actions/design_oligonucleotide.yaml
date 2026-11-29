@@ -76,8 +76,9 @@ params:
     values: [BHQ-1, BHQ-2, cholesterol-TEG, GalNAc-L96, C3-spacer]
     label: 3′ group
     description: >-
-      A group on its 3′ end, through a phosphate: BHQ-1, BHQ-2, cholesterol-TEG,
-      triantennary GalNAc (as L96) or a C3 spacer.
+      A group on its 3′ end, through a phosphate: BHQ-1, BHQ-2, cholesterol-TEG
+      (on the glycerol of a 3′ cholesteryl-TEG CPG), triantennary GalNAc (as L96)
+      or a C3 spacer.
   name: { type: string, max_length: 255, label: Name }
   description: { type: text, max_length: 10000, label: Description }
   purpose:
