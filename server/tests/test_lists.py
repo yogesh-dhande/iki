@@ -191,7 +191,7 @@ def test_an_option_is_found_exactly_by_its_label_or_code_behind_its_partial_matc
     archived = admin.post(
         f"{OPTIONS}/imac/archive",
         {"reason": "Column retired"},
-        headers=read_at(admin, "imac"),
+        headers={"If-Match": f'"{added.json()["revision"]}"'},
         **scope(world),
     )
     assert archived.status_code == 200, archived.content

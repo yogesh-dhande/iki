@@ -239,18 +239,30 @@ def test_a_colleagues_change_comes_into_an_open_edit_and_nothing_is_lost(
 def test_a_long_list_is_read_a_page_at_a_time_and_an_option_moved_to_a_position(
     open_as: Any, world: World
 ) -> None:
-    """A core's resin catalogue of 150: its page shows a hundred at a time and finds one by
-    its code; its registrar moves one to the top by keyboard; a prep's dropdown shows the
-    first fifty and says there are more, then asks the API for what's typed."""
+    """A core's resin catalogue of 150: its page reads and shows a hundred at a time, finds
+    one by its code with the API, and shows the one a record's link names above its first
+    page; its registrar moves one to the top by keyboard, the whole order read only then; a
+    prep's dropdown shows the first fifty and says there are more, then asks the API for
+    what's typed."""
     curator = registrar(world)
     registry = Registry.default()
     for n in range(1, 148):
         lists.add(curator, registry, METHOD, {"code": f"resin_{n}", "label": f"Resin {n:03d}"})
     page = open_as("auditor", LIST_PAGE)
     page.set_viewport_size({"width": 1440, "height": 900})
+    asked: list[str] = []
+    page.on(
+        "request",
+        lambda request: (
+            asked.append(request.url) if f"/api/v1/lists/{METHOD}/options?" in request.url else None
+        ),
+    )
+    page.reload()
     pages = page.get_by_role("navigation", name="Pages of options")
     expect(pages.get_by_role("status")).to_have_text("1–100 of 150")
     expect(options_table(page).get_by_role("rowheader")).to_have_count(100)
+    # Its first page alone: nothing reads the list whole.
+    assert len(asked) == 1 and "limit=100" in asked[0] and "cursor" not in asked[0], asked
     checked(page)
     fits_a_phone(page)
     pages.get_by_role("button", name="Next 50").click()
@@ -258,11 +270,31 @@ def test_a_long_list_is_read_a_page_at_a_time_and_an_option_moved_to_a_position(
     assert labels(page)[-1] == "Resin 147"
     finder = page.get_by_role("searchbox", name="Find an option, by its label or code")
     finder.fill("resin_14")
-    assert labels(page) == ["Resin 014", *(f"Resin {n}" for n in range(140, 148))]
+    expect(options_table(page).get_by_role("rowheader").locator("a")).to_have_text(
+        ["Resin 014", *(f"Resin {n}" for n in range(140, 148))]
+    )
+    assert "q=resin_14" in asked[-1], asked
     finder.fill("")
+    expect(pages.get_by_role("status")).to_have_text("1–100 of 150")
+    assert not any("archived=true" in url for url in asked), asked
 
-    # Moved to the top by keyboard, from the order's last page.
+    # A record's link to one past the first page: shown above it, read by its code.
+    page.goto(f"{LIST_PAGE}?registry={registry.pk}#option-resin_140")
+    linked = page.get_by_role("table", name="The option a record’s link names")
+    expect(linked.get_by_role("row", name=re.compile("Resin 140"))).to_have_attribute(
+        "aria-current", "true"
+    )
+    expect(pages.get_by_role("status")).to_have_text("1–100 of 150")
+    checked(page)
+    page.goto(LIST_PAGE)
+    expect(pages.get_by_role("status")).to_have_text("1–100 of 150")
+    asked.clear()
+
+    # Moved to the top by keyboard, from the order's last page: the whole order, every
+    # option, read now, as Reorder opens.
     page.get_by_role("button", name="Reorder").click()
+    expect(page.get_by_role("navigation", name="Pages of the order")).to_be_visible()
+    assert sum("archived=true" in url for url in asked) == 2, asked
     page.get_by_role("navigation", name="Pages of the order").get_by_role(
         "button", name="Next 50"
     ).click()
@@ -462,6 +494,41 @@ def test_a_sheets_method_cell_is_a_dropdown_and_takes_a_pasted_code(
     expect(dialog).to_be_hidden()
     assert str(values_of(made)["method"]) == str(option("protein_a").entry.pk)
     assert [str(i) for i in values_of(made)["polishing"]] == [str(option("dialysis").entry.pk)]
+
+
+def test_a_sheets_cell_opens_on_its_own_option_behind_fifty_that_partly_match(
+    open_as: Any, world: World
+) -> None:
+    """A core's sixty Ni-NTA columns, each with "Ni-NTA affinity" in its label, come before
+    the plain one in the list: the cell of a prep that names the plain one shows it first,
+    chosen, though a search for its label gives fifty others."""
+    curator = registrar(world)
+    registry = Registry.default()
+    for n in range(1, 61):
+        lists.add(
+            curator, registry, METHOD, {"code": f"ni_nta_{n}", "label": f"Ni-NTA affinity, {n} mL"}
+        )
+    imac = lists.add(curator, registry, METHOD, {"code": "imac", "label": "Ni-NTA affinity"})
+    made = prep(world, "Anti-HER2 prep 14", method=str(imac.entry.pk))
+    page = open_as("editor", f"/projects/kinase-atlas/entities/?type={PREP}")
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.get_by_role("button", name="Edit as sheet").click()
+    page.get_by_role("grid", name="Editing preps as a sheet").wait_for()
+    method = sheet_cell(page, 0, "Method")
+    expect(method).to_have_text("Ni-NTA affinity")
+    method.click()
+    page.keyboard.press("Alt+ArrowDown")
+    box = page.get_by_role("combobox", name=f"Method, {made.hrid}")
+    options = page.get_by_role("listbox", name="Purification methods")
+    own = options.get_by_role("option").first
+    expect(own).to_have_text("Ni-NTA affinity imac")
+    expect(own).to_have_attribute("aria-selected", "true")
+    expect(box).to_have_attribute("aria-activedescendant", own.get_attribute("id") or "")
+    # Enter keeps it, as it was. Checked once its list closes: it scrolls, and the input
+    # keeps focus (aria-activedescendant), as the combo box pattern has it.
+    page.keyboard.press("Enter")
+    expect(method).to_have_text("Ni-NTA affinity")
+    checked(page)
 
 
 def test_a_projects_records_move_off_a_superseded_option(open_as: Any, world: World) -> None:

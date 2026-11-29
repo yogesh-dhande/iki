@@ -228,3 +228,20 @@ The list's page is the one screen that still reads a list whole: an order names 
 option and the revision each was read at, refused if any changed meanwhile, and the
 page pages, finds and counts across the whole list. It's read by the list's curators,
 not by every form.
+
+## Amendment of 2026-11-29: a list's page reads a page at a time
+
+The list's page read the whole list before it showed one option, for everyone who opened
+it, though only a curator reordering needs the whole order. Now it reads a hundred
+options at a time with the API's cursor, and finds one with `q`, as every other
+collection is read (ADR 0291); it counts from the list's `options` and `retired`, and a
+search's matches once its last page is in. The other lists' options its facts name are
+read for the rows it shows. The whole order is read only when a curator opens Reorder.
+An option a record's link names (`#option-sec`) is read by its code and shown above the
+first page, unless it's on it. Supersede finds its replacement as people type once the
+list is longer than a dropdown's first answer.
+
+A sheet's cell opened on its option, past the first fifty, looks it up exactly: by the
+ID its record holds, or by its label or code with `exact`, which matches either in any
+case. A search for its label gives the first options with it in theirs, and in a long
+list those may all come before it.
