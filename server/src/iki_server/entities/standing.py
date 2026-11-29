@@ -441,7 +441,7 @@ def _lapsed(
         state=state,
         guard=guard.name,
     )
-    _tell(record, field, state, guard, since[-1] if because is not None else None)
+    _tell(record, field, state, guard)
 
 
 def _held(record: Entity, lapse: GuardLapse, *, left: bool) -> None:
@@ -467,9 +467,11 @@ def _tell(
     field: str,
     state: str,
     guard: Any,  # noqa: ANN401 - a spec Guard
-    because: Mapping[str, str] | None,
 ) -> None:
-    """Whoever may set the record's state in its project hears its guard lapsed."""
+    """Whoever may set the record's state in its project hears its guard lapsed: of the
+    record itself, never of the record whose change lapsed it, which may be in a project
+    they can't open. A notification is one text for everyone told, and its email leaves
+    Iki; the record's page names what its reader may open (:func:`lapses_of`)."""
     from iki_server.entities import holds
     from iki_server.entities.states import state_fields_of
     from iki_server.notifications import services as notifications
@@ -481,14 +483,12 @@ def _tell(
     people = list(holds.reviewers(record.owner_project, target.set_by))
     if not people:
         return
-    why = f"Since {because['hrid']} was {because['change']}, " if because else ""
     condition = guard.description or guard.message
     notifications.notify(
         people,
         LAPSED,
         title=f"{record.hrid} is {target.label}, but a condition on it no longer holds",
-        body=f"{why}{'this' if why else 'This'} no longer holds: {condition} Its page says "
-        "what to do.",
+        body=f"This no longer holds: {condition} Its page says what changed and what to do.",
         path=f"/entities/{record.pk}",
         project=record.owner_project,
         about=[record],

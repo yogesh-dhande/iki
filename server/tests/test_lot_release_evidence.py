@@ -31,6 +31,7 @@ from iki_server.entities import registry, services, standing, states
 from iki_server.entities.models import Entity, GuardLapse
 from iki_server.files.models import File
 from iki_server.notifications.models import Notification
+from iki_server.notifications.tasks import message
 from iki_server.org.models import LabRoleGrant, Project, ProjectMembership, ProjectRole
 from iki_server.org.services import Refused
 from iki_server.runs import catalog, queue, results
@@ -449,6 +450,16 @@ def exercise() -> None:
     assert lapses(world, "admin", lot) == []
     hidden = lab.made(lab.test(development, theirs, 0, 92.4), "ReleaseOOSInvestigation")
     secret = [theirs.hrid, hidden.hrid, str(theirs.pk), str(hidden.pk)]
+
+    # Lot QA is told of the lot, never of the record that lapsed it: a notification is one
+    # text for everyone told, and its email leaves Iki.
+    told = Notification.objects.filter(
+        recipient=world.users["admin"], kind="records.guard_lapsed", entity=lot
+    ).latest("pk")
+    mail = message(told)
+    texts = [told.title, told.body, mail.subject, mail.body]
+    texts += [str(content) for content, _ in mail.alternatives]
+    assert [text for text in secret if any(text in t for t in texts)] == [], texts
 
     # QA sees the lot flagged, and counts the records it can't open, never what they are.
     qa_view = Api(world.browser("admin")).get(f"/entities/{lot.pk}")
