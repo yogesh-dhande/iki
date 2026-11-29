@@ -183,7 +183,8 @@ def launch(
     writes its creates as it does a worker's (ADR 0056), with everything a run's give its
     entities. Call in a transaction, with what it may do checked."""
     from iki_server import __version__
-    from iki_server.runs import services
+    from iki_server.runs import input_files, services
+    from iki_server.runs.included import Manifest
 
     now = timezone.now()
     run = ActionRun.objects.create(
@@ -216,6 +217,9 @@ def launch(
     RunOutput.objects.create(
         run=run, job=job, document={"apiVersion": "iki/v1", "kind": "RunOutput"}
     )
+    # It has no inputs: what it reads is its file params, such as the workbook, which each
+    # list it among the runs that read them (ADR 0177).
+    input_files.record_given(run, Manifest(inputs={}, param_files=input_files.of_params(run)))
     audit.record(
         "run.launched",
         actor=user,
