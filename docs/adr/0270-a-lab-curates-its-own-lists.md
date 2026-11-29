@@ -1,6 +1,7 @@
 # 0270. A lab curates its own lists
 
 - Status: Accepted
+- Refined by [0322](0322-a-signed-record-says-what-was-relabelled-since.md): a signed or locked record marks an option relabelled since, with the label its signer read
 - Amended by [0292](0292-a-registry-role-is-one-grant-scoped-to-the-registry-or-a-list.md) for how list curators are stored and granted
 - Amended 2026-11-27: every kind of lot names its purity method from one list
 - Date: 2026-11-26

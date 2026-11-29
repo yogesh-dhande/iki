@@ -407,6 +407,27 @@ describe("an option, as records read it", () => {
     expect(screen.queryByText("OPTION-000003")).not.toBeInTheDocument();
   });
 
+  it("says the label its signer read, when it's been relabelled since", async () => {
+    onLab();
+    onPrep(
+      prep(
+        { method: SEC.id },
+        {
+          [SEC.id]: {
+            ...ref(SEC),
+            title: "SEC (Superdex 200 Increase)",
+            relabelled: { was: "Size exclusion", since: "2026-11-24T09:14:02Z", by: "signed" },
+          },
+        },
+      ),
+    );
+    await renderApp("/entities/PRP-000001/");
+    const link = await screen.findByRole("link", { name: "SEC (Superdex 200 Increase)" });
+    expect(link.parentElement).toHaveTextContent(
+      "SEC (Superdex 200 Increase) (relabelled since it was signed: was “Size exclusion”)",
+    );
+  });
+
   it("reads as its label in the grid, and in a sheet's cell", () => {
     const method = nthField(PREP, "method");
     const polishing = nthField(PREP, "polishing");

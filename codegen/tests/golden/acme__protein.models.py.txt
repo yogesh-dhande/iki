@@ -1150,6 +1150,12 @@ class Lot(Entity):
     label = models.CharField(max_length=200)
     protein = models.ForeignKey('Protein_Entry', models.PROTECT, related_name='+', null=True)
     yield_mg = models.FloatField(null=True)
+    purification = models.ForeignKey(
+        'PurificationMethod_Entry',
+        models.PROTECT,
+        related_name='+',
+        null=True,
+    )
     report = models.ForeignKey(File, models.PROTECT, related_name='+', null=True)
     made_by = models.ForeignKey(User, models.PROTECT, related_name='+', null=True)
     status = StateField(
@@ -1197,6 +1203,7 @@ class Lot_History(models.Model):
     label = models.TextField(null=True)
     protein = models.UUIDField(db_column='protein_id', null=True)
     yield_mg = models.FloatField(null=True)
+    purification = models.UUIDField(db_column='purification_id', null=True)
     report = models.UUIDField(db_column='report_id', null=True)
     made_by = models.UUIDField(db_column='made_by_id', null=True)
     inputs = models.JSONField(null=True)
@@ -2666,6 +2673,12 @@ class Sample(Entity):
     lot = models.ForeignKey('Lot', models.PROTECT, related_name='+', null=True)
     material = models.ForeignKey(Entity, models.PROTECT, related_name='+', null=True)
     purity = models.FloatField(null=True)
+    purification = models.ForeignKey(
+        'PurificationMethod_Entry',
+        models.PROTECT,
+        related_name='+',
+        null=True,
+    )
     concentration = QuantityField(unit='mg/mL', null=True)
     tags = ArrayField(models.CharField(max_length=40), null=True)
     notes = models.TextField(null=True)
@@ -2771,6 +2784,7 @@ class Sample_History(models.Model):
     lot = models.UUIDField(db_column='lot_id', null=True)
     material = models.UUIDField(db_column='material_id', null=True)
     purity = models.FloatField(null=True)
+    purification = models.UUIDField(db_column='purification_id', null=True)
     concentration = QuantityField(unit='mg/mL', null=True)
     tags = ArrayField(models.TextField(), null=True)
     additions = models.JSONField(null=True)

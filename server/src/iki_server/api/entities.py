@@ -995,6 +995,17 @@ class ReassignOut(Schema):
     why: str = Field(description="Why: deactivated, no longer in the project, or the role.")
 
 
+class RelabelledOut(Schema):
+    """A lab list's option relabelled since the record naming it was signed or locked
+    (ADR 0322). The signature binds the option itself, by its ID, so it still verifies."""
+
+    was: str = Field(description="Its label when the record was first signed for or locked.")
+    since: datetime = Field(description="When it was signed for or locked.")
+    by: Literal["signed", "locked"] = Field(
+        description="signed: a signature was first. locked: an unsigned step locked it."
+    )
+
+
 class RefOut(Schema):
     hrid: str
     title: str = Field(description="What it's called: its type's display title, or its HRID.")
@@ -1009,6 +1020,12 @@ class RefOut(Schema):
         None,
         description="For a lab list's option: whether it was superseded by another, which "
         "dropdowns offer instead. Other references haven't got it.",
+    )
+    relabelled: RelabelledOut | None = Field(
+        None,
+        description="For a lab list's option, on reading a record that stands signed or "
+        "locked, or one of its revisions that did: its label then, when it's been relabelled "
+        "since. Its title is what it's called now.",
     )
     purged: bool = Field(
         description="Its plugin's data was purged (ADR 0092): only its HRID and type are left."
@@ -2775,7 +2792,21 @@ def _amount(entity: Entity, amount: Any, values: dict[str, Any]) -> dict[str, An
 
 def _one(user: User, entity: Entity, response: HttpResponse) -> dict[str, Any]:
     response["ETag"] = _etag(entity)
-    return _out(user, [entity])[0]
+    out = _out(user, [entity])[0]
+    out["refs"] = _relabelled(entity, entity.revision, out["refs"], out["refs"])
+    return out
+
+
+def _relabelled(
+    entity: Entity, number: int, refs: dict[str, dict[str, Any]], named: Iterable[Any]
+) -> dict[str, dict[str, Any]]:
+    """``refs``, each lab list option among ``named`` that revision ``number`` names marked
+    if it's been relabelled since that revision was signed or locked (ADR 0322)."""
+    marked = lists.relabelled(entity, number, [UUID(str(i)) for i in named])
+    return {
+        key: {**ref, "relabelled": marked[UUID(key)]} if UUID(key) in marked else ref
+        for key, ref in refs.items()
+    }
 
 
 @router.get("/entities", response=Page[EntityOut], summary="Entities you can read")
@@ -3738,7 +3769,12 @@ def get_revision(
             }
             for name, (before, after) in changes.items()
         },
-        "refs": refs_in(refs, wanted["ref"], entity.owner_project_id),
+        "refs": _relabelled(
+            entity,
+            number,
+            refs_in(refs, wanted["ref"], entity.owner_project_id),
+            ids_in(fields, values)["ref"],
+        ),
         "files": {str(i): f for i, f in files.items()},
         "people": _people_out(me, wanted["person"], entity),
     }

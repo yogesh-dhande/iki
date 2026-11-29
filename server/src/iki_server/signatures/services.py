@@ -1191,6 +1191,87 @@ def standing(signatures: Sequence[Signature]) -> dict[Any, State]:
     return out
 
 
+@dataclass(frozen=True)
+class Attested:
+    """When a revision's content was first signed for, or locked unsigned (ADR 0322)."""
+
+    at: dt.datetime
+    #: ``signed`` when a signature was first, ``locked`` for an unsigned lock.
+    by: str
+    #: The signature's ID, or the locking revision's: both UUIDv7, ordered as they were
+    #: made, so what changed before it is found by ID whatever a transaction's clock says.
+    marker: UUID
+
+
+def attested(entity: Entity, number: int) -> Attested | None:
+    """When revision ``number`` of ``entity`` was first signed for, or locked, in its
+    content as it is then: the earliest signature or lock since a value other than a state
+    last changed. None unless the revision stands signed or locked: its state was set by
+    signing, a signature waits on it, or it's in a state that locks. A reversal or a
+    correction that unlocks it leaves nothing attested until it's signed or locked again."""
+    from iki_server.reviews import pins
+
+    fields = shape(entity.type).fields(removed=True)
+    states_of = {n for n, f in fields.items() if f.type == "state"}
+    rows = list(
+        Revision.objects.filter(entity=entity, number__lte=number)
+        .order_by("number")
+        .values("number", "kind", "changed_fields")
+    )
+    if not rows:
+        return None
+    # The content shown was set by the last revision that changed anything but a state:
+    # archiving and restoring change nothing it holds.
+    start = max(
+        (
+            r["number"]
+            for r in rows
+            if r["kind"] in (RevisionKind.CREATED, RevisionKind.MOVED)
+            or set(r["changed_fields"]) - states_of
+        ),
+        default=1,
+    )
+    review = pins.field_of(entity)
+    held = {
+        (n, s): st
+        for n, f in fields.items()
+        if f.type == "state"
+        for s, st in (review if review is not None and review.name == n else f).states.items()
+    }
+    locking = {k for k, st in held.items() if st.locks}
+    # Set by signing for it: a reversal's signatures set a state that needs none.
+    signed_for = {k for k, st in held.items() if st.signatures}
+    changes = list(
+        Revision.objects.filter(
+            entity=entity, number__gt=start, number__lte=number, kind=RevisionKind.STATE_CHANGED
+        )
+        .order_by("number")
+        .values("pk", "state_field", "state_to", "signatures", "created_at")
+    )
+    # Each state field's last change in that content, and whether it stands signed or locked.
+    last = {r["state_field"]: r for r in changes}
+    carried = {pk for r in changes for pk in r["signatures"]}
+    signatures = list(
+        Signature.objects.filter(entity=entity, revision__gte=start, revision__lte=number)
+        .exclude(pk__in=Withdrawal.objects.values("signature_id"))
+        .values("pk", "revision", "signed_at")
+    )
+    stands = any((f, r["state_to"]) in locking | signed_for for f, r in last.items()) or any(
+        # Signed at this revision, waiting for the others the state needs.
+        s["revision"] == number and s["pk"] not in carried and entity.revision == number
+        for s in signatures
+    )
+    if not stands:
+        return None
+    moments = [Attested(s["signed_at"], "signed", s["pk"]) for s in signatures]
+    moments += [
+        Attested(r["created_at"], "locked", r["pk"])
+        for r in changes
+        if not r["signatures"] and (r["state_field"], r["state_to"]) in locking
+    ]
+    return min(moments, key=lambda m: m.marker) if moments else None
+
+
 def _shown(moment: dt.datetime) -> str:
     return moment.astimezone(dt.UTC).strftime("%Y-%m-%d at %H:%M:%S UTC")
 

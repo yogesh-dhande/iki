@@ -65,16 +65,19 @@ function RefLink({ found, project }: { found: Ref; project: string | undefined }
 }
 
 /** A lab list's option (ADR 0270): its label, as it's called now, and what's become of it
- * if no dropdown offers it any more. It's nobody's record: it leads to its list, in the
- * registry of the project the record is in, where its history and curators are. */
+ * if no dropdown offers it any more. On a record that stands signed or locked, the label
+ * its signer read, if it's been relabelled since (ADR 0322). It's nobody's record: it
+ * leads to its list, in the registry of the project the record is in, where its history
+ * and curators are. */
 export function OptionRef({
   found,
   project,
 }: {
-  found: Pick<Ref, "type" | "code" | "title" | "archived" | "superseded">;
+  found: Pick<Ref, "type" | "code" | "title" | "archived" | "superseded" | "relabelled">;
   project: string | undefined;
 }) {
   const retired = found.superseded ? "superseded" : found.archived ? "archived" : null;
+  const relabelled = found.relabelled;
   return (
     <span>
       <Link
@@ -86,6 +89,13 @@ export function OptionRef({
         {found.title}
       </Link>
       {retired ? <span className="muted"> ({retired})</span> : null}
+      {relabelled ? (
+        <span className="muted">
+          {" "}
+          (relabelled since it was {relabelled.by === "signed" ? "signed" : "locked"}: was “
+          {relabelled.was}”)
+        </span>
+      ) : null}
     </span>
   );
 }

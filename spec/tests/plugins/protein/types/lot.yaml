@@ -11,6 +11,8 @@ fields:
   label: { type: string, required: true, max_length: 200 }
   protein: { type: ref, to: Protein }
   yield_mg: { type: float, min: 0 }
+  # How it was purified, from the lab's list (ADR 0270): signed as its option's ID.
+  purification: { type: ref, to: PurificationMethod }
   report: { type: file }
   # Who made it, and what went into it, each by whom (ADR 0122, ADR 0137): what a bundle
   # names by the IDs where it was made, and an import by the IDs where it arrives.
