@@ -9,9 +9,7 @@
     "iki/lab_roles.qa": "Sample and result QA",
     "iki/lab_roles.reviewer": "Reviewer",
     "iki/lots.qa": "Lot QA",
-    "iki/lots.stock_keeper": "Stock keeper",
-    "iki/plasmid.verification_analyst": "Verification analyst",
-    "iki/plasmid.verification_reviewer": "Verification reviewer"
+    "iki/lots.stock_keeper": "Stock keeper"
   },
   "types": [
     {

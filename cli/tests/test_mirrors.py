@@ -19,6 +19,8 @@ from iki_spec.lockfile import LockedPlugin
 
 ROOT = Path(__file__).parents[2]
 CANONICAL = naming.IKI_REPOSITORY
+#: The plugins a mirror holds: iki/dna, and what it depends on.
+DEPENDENCIES = ("dna", "oligo", "lots", "inventory")
 
 pytestmark = pytest.mark.skipif(not (ROOT / ".git").exists(), reason="needs Iki's repository")
 #: A build that succeeds bundles iki/dna pinned, and a pinned plugin's Wasm modules must be
@@ -41,10 +43,11 @@ def git(repo: Path, *args: str) -> str:
 
 def mirror(tmp_path: Path, name: str, *, change: str | None = None) -> tuple[str, str]:
     """A mirror holding Iki's plugins/dna (with ``change`` appended to its README, if
-    given) and plugins/oligo, which it depends on, and its commit."""
+    given) and the plugins it depends on, plugins/oligo and its lots' plugins/lots and
+    plugins/inventory, and its commit."""
     repo = tmp_path / name
     git(tmp_path, "init", "--quiet", "--initial-branch=main", str(repo))
-    for relative in git(ROOT, "ls-files", "plugins/dna", "plugins/oligo").splitlines():
+    for relative in git(ROOT, "ls-files", *(f"plugins/{n}" for n in DEPENDENCIES)).splitlines():
         target = repo / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / relative, target)
@@ -64,9 +67,14 @@ def deployment(tmp_path: Path, sha: str) -> Path:
         "apiVersion: iki/v1\nkind: PluginLock\nplugins:\n"
         f"  - name: iki/dna\n    git: {CANONICAL}\n    path: plugins/dna\n    sha: {sha}\n"
         "    state: active\n    settings: settings/dna.yaml\n"
-        # A primer is an oligonucleotide (ADR 0323), so the dna plugin needs it.
-        f"  - name: iki/oligo\n    git: {CANONICAL}\n    path: plugins/oligo\n    sha: {sha}\n"
-        "    state: active\n"
+        # A primer is an oligonucleotide (ADR 0323), so the dna plugin needs it, and an
+        # oligonucleotide's lots are its own (ADR 0317), so it needs lots and inventory.
+        + "".join(
+            f"  - name: iki/{n}\n    git: {CANONICAL}\n    path: plugins/{n}\n    sha: {sha}\n"
+            "    state: active\n"
+            for n in DEPENDENCIES
+            if n != "dna"
+        )
     )
     return directory
 
@@ -117,7 +125,7 @@ def test_ikis_plugin_comes_from_the_mirror_and_says_so(
     assert f"Fetched iki/dna at {sha[:12]} from {url} (a mirror of {CANONICAL})" in printed
     registry = tmp_path / "plugins" / "iki_installed_plugins"
     by_name = {p["name"]: p for p in json.loads((registry / "lock.json").read_text())["plugins"]}
-    assert sorted(by_name) == ["iki/dna", "iki/oligo"]
+    assert sorted(by_name) == [f"iki/{n}" for n in sorted(DEPENDENCIES)]
     entry = by_name["iki/dna"]
     # The lockfile still names Iki's repository; the build records the mirror.
     assert entry["git"] == CANONICAL
