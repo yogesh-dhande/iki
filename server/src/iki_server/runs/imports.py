@@ -652,7 +652,7 @@ def _stage_rows(
             results.invalid(check, create.pointer, error)
             errors.extend(check.errors)
             continue
-        except pins.ProcedureNotChosen as error:
+        except (pins.ProcedureNotChosen, pins.ProcedureUnfit) as error:
             # Refused whole, as any output whose record can't be made (ADR 0302).
             raise results.Rejected("conflict", str(error)) from None
         prepared.append((line, create, form, given))

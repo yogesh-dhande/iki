@@ -2201,25 +2201,41 @@ class _Semantics:
                     self.lab_role(given.role, source, ("slots", slot, "role"))
 
     def followers(self, entity_type: EntityType) -> list[EntityType]:
-        """The reviewed types whose records follow ``entity_type``'s procedure: those
-        ``pinned: {by: field}`` by a reference to it or a subtype."""
-        lineage = {entity_type.qualified_name}
-        out = []
-        for t in self.types.values():
-            review = t.review
-            if review is None or review.by is None:
-                continue
-            ref = self.all_fields(t).get(review.by)
-            if ref is None:
-                continue
-            targets = ref[0].to
-            if any(
-                target in lineage
-                or (target in self.types and entity_type in self.ancestors(self.types[target]))
-                for target in targets
-            ):
-                out.append(t)
+        """The reviewed types whose records follow ``entity_type``'s procedure, however far,
+        nearest first: those ``pinned: {by: field}`` by a reference that may name one of its
+        records, then those pinned by a reference to one of theirs."""
+        out: list[EntityType] = []
+        seen = {entity_type.qualified_name}
+        queue = [entity_type]
+        while queue:
+            current = queue.pop(0)
+            for t in self.types.values():
+                if t.qualified_name not in seen and self.follows(t, current):
+                    seen.add(t.qualified_name)
+                    out.append(t)
+                    queue.append(t)
         return out
+
+    def followed(self, entity_type: EntityType) -> list[EntityType]:
+        """The types the record ``entity_type``'s ``pinned: {by: field}`` names may be."""
+        review = entity_type.review
+        if review is None or review.by is None:
+            return []
+        ref = self.all_fields(entity_type).get(review.by)
+        if ref is None:
+            return []
+        return [self.types[t] for t in ref[0].to if t in self.types]
+
+    def follows(self, follower: EntityType, entity_type: EntityType) -> bool:
+        """Whether ``follower``'s ``by`` may name a record of ``entity_type``: it refers to
+        that type, an ancestor of it or a subtype."""
+        lineage = {t.qualified_name for t in [entity_type, *self.ancestors(entity_type)]}
+        name = entity_type.qualified_name
+        return any(
+            target.qualified_name in lineage
+            or name in {a.qualified_name for a in self.ancestors(target)}
+            for target in self.followed(follower)
+        )
 
     def people_kind(self, entity_type: EntityType) -> Callable[[str], bool | None]:
         """For a person path of its records (``investigator``, ``test.observed_by``):
@@ -2404,6 +2420,28 @@ class _Semantics:
                     hint=f"Give `{t.name}` `review: {{opens: true}}`, so a procedure is "
                     "pinned on it when it's created.",
                 )
+        # However far it follows, a record reaches one whose procedure was chosen.
+        seen = {entity_type.qualified_name}
+        queue = [entity_type]
+        while queue:
+            for followed in self.followed(queue.pop(0)):
+                owner = self.review_owner(followed)
+                if owner is None:
+                    continue
+                if owner.qualified_name == entity_type.qualified_name:
+                    self.add(
+                        "review-pinned-by",
+                        f"Following `{review.by}` comes back to `{entity_type.name}`, so no "
+                        "record along the way has a procedure chosen for it.",
+                        source,
+                        at,
+                        hint="End the chain at a type whose procedure a project chooses: one "
+                        "with `review: {opens: true}`, or a review that isn't `pinned`.",
+                    )
+                    return
+                if owner.qualified_name not in seen:
+                    seen.add(owner.qualified_name)
+                    queue.append(owner)
 
     def person_paths(
         self,

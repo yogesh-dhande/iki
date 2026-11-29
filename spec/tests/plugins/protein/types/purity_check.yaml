@@ -50,3 +50,33 @@ review:
   pinned: { by: case }
   needs:
     final: [signed_off, released]
+---
+apiVersion: iki/v1
+kind: EntityType
+name: CorrectiveAction
+label: Corrective action
+description: What a lot's release team does about a finding, reviewed as its case is.
+schema_version: 1
+hrid: { prefix: CAP }
+fields:
+  finding: { type: ref, to: CaseFinding, required: true, immutable: true }
+  action: { type: text, max_length: 2000 }
+review:
+  pinned: { by: finding }
+  needs:
+    final: [signed_off, released]
+---
+apiVersion: iki/v1
+kind: EntityType
+name: EffectivenessCheck
+label: Effectiveness check
+description: Whether a corrective action worked, reviewed as its case is.
+schema_version: 1
+hrid: { prefix: EFC }
+fields:
+  corrective_action: { type: ref, to: CorrectiveAction, required: true, immutable: true }
+  effective: { type: bool }
+review:
+  pinned: { by: corrective_action }
+  needs:
+    final: [signed_off, released]

@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 from api_client import problem
+from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
 from org_world import World
 from test_api_entities import api_as, create
@@ -22,8 +23,9 @@ from iki_server.audit.models import AuditEvent
 from iki_server.entities import registry, states
 from iki_server.entities.models import Entity
 from iki_server.org.services import Refused
-from iki_server.reviews import pins, sync
+from iki_server.reviews import choices, pins, sync
 from iki_server.reviews.models import Choice, Procedure
+from iki_spec import procedures
 
 pytestmark = pytest.mark.django_db
 
@@ -32,6 +34,8 @@ __all__ = ["world"]  # a fixture, from test_runs
 PURITY = "acme/protein.PurityCheck"
 CASE = "acme/protein.ReleaseCase"
 FINDING = "acme/protein.CaseFinding"
+ACTION = "acme/protein.CorrectiveAction"
+CHECK = "acme/protein.EffectivenessCheck"
 CORE = "iki/core.result_review@1"
 LAB = "acme/protein.two_person@1"
 BINDING = {"analyst": ANALYST, "reviewer": REVIEWER, "qa": QA}
@@ -246,3 +250,131 @@ def test_an_installed_procedure_version_never_changes(world: World) -> None:
     Procedure.objects.filter(pk=row.pk).update(digest="0" * 64)
     with pytest.raises(sync.Changed, match="declare the change as version 2"):
         sync.install_procedures()
+
+
+@pytest.fixture
+def shared_roles(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each slot is played by default by the fixture lab's role of its name, as by the
+    shared ``iki/lab_roles`` ones where they're installed (ADR 0304)."""
+    monkeypatch.setattr(procedures, "SHARED_ROLES", "acme/protein")
+
+
+def opened(world: World) -> dict[str, str]:
+    """A release case, a finding of it, a corrective action for the finding and a check
+    that the action worked, by type, each made by the editor."""
+    editor = api_as(world, "editor")
+    out: dict[str, str] = {}
+    for type_name, values in (
+        (CASE, {"lot_code": "L-24-117"}),
+        (FINDING, {"case": "", "finding": "Endotoxin above the alert limit in vial 12."}),
+        (ACTION, {"finding": "", "action": "Re-sanitise the filling line; retest vial 12."}),
+        (CHECK, {"corrective_action": "", "effective": True}),
+    ):
+        values = {k: v or out[list(out)[-1]] for k, v in values.items()}
+        answer = create(editor, world.project, values, type_name)
+        assert answer.status_code == 201, answer.content
+        out[type_name] = answer.json()["id"]
+    return out
+
+
+@pytest.mark.parametrize("follower", [ACTION, CHECK])
+def test_a_followers_signers_are_the_roles_its_project_bound_however_far_it_follows(
+    world: World, shared_roles: None, follower: str
+) -> None:
+    ready(world)
+    # Only QA signs off this project's release cases, not every reviewer.
+    chosen(
+        world,
+        "research",
+        type_name=CASE,
+        binding={"analyst": ANALYST, "reviewer": QA, "qa": QA},
+    )
+    roles(world, editor=(ANALYST,), admin=(REVIEWER,), viewer=(QA,))
+    ref = opened(world)[follower]
+    assert pin(ref) == (CORE, "research")
+    assert offered(world, "admin", ref)["signed_off"] is not None
+    with pytest.raises(PermissionDenied):
+        begin(world, "admin", ref, "signed_off", field="review")
+    signed(world, "viewer", ref, "signed_off", field="review")
+    assert states.values_of(Entity.objects.get(pk=ref))["review"] == "signed_off"
+    # Its flow is drawn with the roles that sign it here.
+    body = api_as(world, "viewer").get(
+        f"/entity-types/{follower}/flow", project=str(world.project.pk)
+    )
+    assert body.status_code == 200, body.content
+    research = next(
+        f
+        for f in body.json()["review"]["flows"]
+        if (f["procedure"], f["flow"]) == (CORE, "research")
+    )
+    assert research["chosen"] is True
+    signing = next(s for s in research["field"]["states"] if s["name"] == "signed_off")
+    assert signing["set_by"] == [QA]
+
+
+def test_followers_are_found_however_far_they_follow(world: World) -> None:
+    assert pins.followers(CASE) == [FINDING, ACTION, CHECK]
+    assert [t for t in pins.governing(CHECK) if t in (CHECK, ACTION, FINDING, CASE)] == [
+        CHECK,
+        ACTION,
+        FINDING,
+        CASE,
+    ]
+
+
+def test_a_procedure_chosen_for_a_record_that_others_follow_must_fit_what_they_need(
+    world: World,
+) -> None:
+    unfit = (
+        "iki/core.result_review@1 can't review Case finding: its flow `record_only` ends in "
+        "`recorded`, and Case finding's readers take only `signed_off` or `released` as "
+        "complete."
+    )
+    project = problem(choose(world, "record_only", type_name=CASE), 409, "refused")
+    assert project["detail"].startswith(unfit)
+    assert "can't review Effectiveness check" in project["detail"]
+    default = problem(
+        choose(world, "record_only", type_name=CASE, project=False, reason="Site default."),
+        409,
+        "refused",
+    )
+    assert default["detail"] == project["detail"]
+    assert not Choice.objects.filter(entity_type=CASE).exists()
+    # Only the flows that fit every record that follows the case are offered.
+    fitting = api_as(world, "viewer").get(f"/review-choices/{CASE}").json()["fitting"]
+    assert fitting == {CORE: ["research", "regulated_qc"], LAB: ["two_person"]}
+    assert choices.fitting(CASE) == fitting
+
+
+def test_a_choice_that_doesnt_fit_what_its_followers_need_pins_nothing(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """However it was stored, a choice that doesn't fit the records that follow opens no case
+    and pins no follower."""
+    Choice.objects.create(
+        project=world.project,
+        entity_type=CASE,
+        procedure_id=CORE,
+        flow="record_only",
+        binding=BINDING,
+        chosen_by=world.users["admin"],
+    )
+    editor = api_as(world, "editor")
+    refused = problem(
+        create(editor, world.project, {"lot_code": "L-24-118"}, CASE), 409, "procedure_unfit"
+    )
+    assert "can't review Case finding" in refused["detail"]
+    assert not Entity.objects.filter(type=CASE).exists()
+    # A case opened under it while its followers went unchecked pins none of its findings.
+    with monkeypatch.context() as unchecked:
+        unchecked.setattr(pins, "followers", lambda type_name: [])
+        case = create(editor, world.project, {"lot_code": "L-24-118"}, CASE)
+    assert case.status_code == 201, case.content
+    assert pin(case.json()["id"]) == (CORE, "record_only")
+    finding = create(
+        editor, world.project, {"case": case.json()["id"], "finding": "Clear."}, FINDING
+    )
+    assert problem(finding, 409, "procedure_unfit")["detail"].startswith(
+        "iki/core.result_review@1 can't review Case finding: its flow `record_only`"
+    )
+    assert not Entity.objects.filter(type=FINDING).exists()
