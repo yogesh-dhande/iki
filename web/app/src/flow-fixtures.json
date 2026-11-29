@@ -11,11 +11,7 @@
     "iki/lots.qa": "Lot QA",
     "iki/lots.stock_keeper": "Stock keeper",
     "iki/lots.verification_analyst": "Verification analyst",
-    "iki/lots.verification_reviewer": "Verification reviewer",
-    "iki/stability.analyst": "Stability analyst",
-    "iki/stability.coordinator": "Stability coordinator",
-    "iki/stability.qa": "Stability QA",
-    "iki/stability.reviewer": "Stability reviewer"
+    "iki/lots.verification_reviewer": "Verification reviewer"
   },
   "types": [
     {
@@ -1725,198 +1721,290 @@
     {
       "type": "iki/stability.Measurement",
       "label": "Stability measurement",
-      "fields": [
-        {
-          "name": "review",
-          "label": "Review",
-          "initial": "recorded",
-          "states": [
-            {
-              "name": "recorded",
-              "label": "Recorded",
-              "description": null,
-              "set_by": ["iki/stability.analyst", "iki/stability.reviewer", "iki/stability.qa"],
-              "locks": false,
-              "on_edit": null,
-              "holds_amount": false,
-              "reason": "required",
-              "guards": [
+      "fields": [],
+      "review": {
+        "field": "review",
+        "follows": "study",
+        "on_send": false,
+        "flows": [
+          {
+            "procedure": "iki/core.result_review@1",
+            "procedure_label": "Result review",
+            "flow": "research",
+            "label": "Research",
+            "summary": "The work is recorded, then one reviewer, who didn't make or edit it, signs it off. For discovery work, where one check is enough.",
+            "starter": "iki/stability.stability_study",
+            "suggested": true,
+            "chosen": false,
+            "default": false,
+            "pinned": false,
+            "field": {
+              "name": "review",
+              "label": "Review",
+              "initial": "recorded",
+              "states": [
                 {
-                  "name": "correction",
-                  "description": null,
-                  "check": "state.from == \"submitted\" || state.from == \"reviewed\"",
-                  "when": null,
-                  "message": "Only a submission awaiting independent review or QA release can be corrected."
+                  "name": "recorded",
+                  "label": "Recorded",
+                  "description": "The work is recorded and can be edited.",
+                  "set_by": [],
+                  "locks": false,
+                  "on_edit": null,
+                  "holds_amount": false,
+                  "reason": null,
+                  "guards": [],
+                  "signatures": []
+                },
+                {
+                  "name": "signed_off",
+                  "label": "Signed off",
+                  "description": "A reviewer who didn't make or edit it has signed it off.",
+                  "set_by": ["iki/lab_roles.reviewer"],
+                  "locks": true,
+                  "on_edit": null,
+                  "holds_amount": false,
+                  "reason": null,
+                  "guards": [
+                    {
+                      "name": "route",
+                      "description": null,
+                      "check": "state.from == \"recorded\"",
+                      "when": null,
+                      "message": "A record moves to Signed off only from Recorded."
+                    },
+                    {
+                      "name": "independent",
+                      "description": null,
+                      "check": "history.review[0].by != actor.person && edits.review.recorded.all(e, e.by != actor.person)",
+                      "when": null,
+                      "message": "It must be signed by someone other than whoever created the record and whoever changed it since it was Recorded."
+                    },
+                    {
+                      "name": "reconciled",
+                      "description": null,
+                      "check": "record.pull_revision != null && record.report != null",
+                      "when": null,
+                      "message": "Sign a measurement from a completed pull after attaching its report."
+                    }
+                  ],
+                  "signatures": [
+                    {
+                      "meaning": "review",
+                      "meaning_label": "Review",
+                      "verb": "Reviewed",
+                      "label": "Review",
+                      "statement": "I checked the stability measurement and its report.",
+                      "roles": ["iki/lab_roles.reviewer"]
+                    }
+                  ]
                 }
               ],
-              "signatures": []
-            },
-            {
-              "name": "signed",
-              "label": "Signed off",
-              "description": null,
-              "set_by": ["iki/stability.reviewer"],
-              "locks": true,
-              "on_edit": null,
-              "holds_amount": false,
-              "reason": null,
-              "guards": [
+              "transitions": [
                 {
-                  "name": "research",
-                  "description": null,
-                  "check": "state.from == \"recorded\" && record.review_flow == \"research\" && record.pull_revision != null && record.report != null",
-                  "when": null,
-                  "message": "Sign the recorded research measurement from a completed pull after attaching its report."
-                }
-              ],
-              "signatures": [
-                {
-                  "meaning": "review",
-                  "meaning_label": "Review",
-                  "verb": "Reviewed",
-                  "label": "Review",
-                  "statement": "I checked the stability measurement and its report.",
-                  "roles": ["iki/stability.reviewer"]
+                  "from": "recorded",
+                  "to": "signed_off",
+                  "conditional": true
                 }
               ]
-            },
-            {
-              "name": "submitted",
-              "label": "Submitted",
-              "description": null,
-              "set_by": ["iki/stability.analyst"],
-              "locks": true,
-              "on_edit": null,
-              "holds_amount": false,
-              "reason": null,
-              "guards": [
+            }
+          },
+          {
+            "procedure": "iki/core.result_review@1",
+            "procedure_label": "Result review",
+            "flow": "regulated_qc",
+            "label": "Regulated QC",
+            "summary": "Its maker signs the submission, an independent reviewer signs the review, and QA signs the release: three different people, each signing in again. For GxP and QC work.",
+            "starter": "iki/stability.stability_study",
+            "suggested": false,
+            "chosen": false,
+            "default": false,
+            "pinned": false,
+            "field": {
+              "name": "review",
+              "label": "Review",
+              "initial": "recorded",
+              "states": [
                 {
-                  "name": "qc",
-                  "description": null,
-                  "check": "state.from == \"recorded\" && record.review_flow == \"regulated_qc\" && record.pull_revision != null && record.report != null",
-                  "when": null,
-                  "message": "Submit the recorded QC measurement from a completed pull after attaching its report."
-                }
-              ],
-              "signatures": [
-                {
-                  "meaning": "authorship",
-                  "meaning_label": "Authorship",
-                  "verb": "Authored",
-                  "label": "Authorship",
-                  "statement": "I recorded the stability measurement as observed.",
-                  "roles": ["iki/stability.analyst"]
-                }
-              ]
-            },
-            {
-              "name": "reviewed",
-              "label": "Independently reviewed",
-              "description": null,
-              "set_by": ["iki/stability.reviewer"],
-              "locks": true,
-              "on_edit": null,
-              "holds_amount": false,
-              "reason": null,
-              "guards": [
+                  "name": "recorded",
+                  "label": "Recorded",
+                  "description": "The work is recorded and can be edited.",
+                  "set_by": ["iki/lab_roles.analyst", "iki/lab_roles.reviewer", "iki/lab_roles.qa"],
+                  "locks": false,
+                  "on_edit": null,
+                  "holds_amount": false,
+                  "reason": "required",
+                  "guards": [
+                    {
+                      "name": "route",
+                      "description": null,
+                      "check": "state.from in [\"submitted\", \"reviewed\"]",
+                      "when": null,
+                      "message": "A record moves to Recorded only from Submitted or Independently reviewed."
+                    }
+                  ],
+                  "signatures": []
+                },
                 {
                   "name": "submitted",
-                  "description": null,
-                  "check": "state.from == \"submitted\"",
-                  "when": null,
-                  "message": "Review the analyst's signed submission."
+                  "label": "Submitted",
+                  "description": "Its maker has signed it and submitted it for review.",
+                  "set_by": ["iki/lab_roles.analyst"],
+                  "locks": true,
+                  "on_edit": null,
+                  "holds_amount": false,
+                  "reason": null,
+                  "guards": [
+                    {
+                      "name": "route",
+                      "description": null,
+                      "check": "state.from == \"recorded\"",
+                      "when": null,
+                      "message": "A record moves to Submitted only from Recorded."
+                    },
+                    {
+                      "name": "maker",
+                      "description": null,
+                      "check": "history.review[0].by == actor.person || edits.review.recorded.exists(e, e.by == actor.person)",
+                      "when": null,
+                      "message": "Only whoever created this record, or edited it since it was Recorded, can sign it."
+                    },
+                    {
+                      "name": "reconciled",
+                      "description": null,
+                      "check": "record.pull_revision != null && record.report != null",
+                      "when": null,
+                      "message": "Sign a measurement from a completed pull after attaching its report."
+                    }
+                  ],
+                  "signatures": [
+                    {
+                      "meaning": "authorship",
+                      "meaning_label": "Authorship",
+                      "verb": "Authored",
+                      "label": "Authorship",
+                      "statement": "I recorded the stability measurement as observed.",
+                      "roles": ["iki/lab_roles.analyst"]
+                    }
+                  ]
                 },
-                {
-                  "name": "independent",
-                  "description": null,
-                  "check": "history.review[0].by != actor.person && last.review.submitted.by != actor.person && edits.review.recorded.all(e, e.by != actor.person)",
-                  "when": null,
-                  "message": "Someone independent of the creator, submitter and editors must review."
-                }
-              ],
-              "signatures": [
-                {
-                  "meaning": "review",
-                  "meaning_label": "Review",
-                  "verb": "Reviewed",
-                  "label": "Review",
-                  "statement": "I reviewed this record and found it in order.",
-                  "roles": ["iki/stability.reviewer"]
-                }
-              ]
-            },
-            {
-              "name": "released",
-              "label": "QA released",
-              "description": null,
-              "set_by": ["iki/stability.qa"],
-              "locks": true,
-              "on_edit": null,
-              "holds_amount": false,
-              "reason": null,
-              "guards": [
                 {
                   "name": "reviewed",
-                  "description": null,
-                  "check": "state.from == \"reviewed\" && last.review.reviewed.from == \"submitted\"",
-                  "when": null,
-                  "message": "QA releases an independently reviewed submission."
+                  "label": "Independently reviewed",
+                  "description": "A reviewer independent of its maker and submitter has signed the review.",
+                  "set_by": ["iki/lab_roles.reviewer"],
+                  "locks": true,
+                  "on_edit": null,
+                  "holds_amount": false,
+                  "reason": null,
+                  "guards": [
+                    {
+                      "name": "route",
+                      "description": null,
+                      "check": "state.from == \"submitted\"",
+                      "when": null,
+                      "message": "A record moves to Independently reviewed only from Submitted."
+                    },
+                    {
+                      "name": "independent",
+                      "description": null,
+                      "check": "history.review[0].by != actor.person && edits.review.recorded.all(e, e.by != actor.person) && (last.review.submitted == null || last.review.submitted.by != actor.person)",
+                      "when": null,
+                      "message": "It must be signed by someone other than whoever created the record, whoever changed it since it was Recorded and whoever signed it Submitted."
+                    },
+                    {
+                      "name": "reconciled",
+                      "description": null,
+                      "check": "record.pull_revision != null && record.report != null",
+                      "when": null,
+                      "message": "Sign a measurement from a completed pull after attaching its report."
+                    }
+                  ],
+                  "signatures": [
+                    {
+                      "meaning": "review",
+                      "meaning_label": "Review",
+                      "verb": "Reviewed",
+                      "label": "Review",
+                      "statement": "I reviewed this record and found it in order.",
+                      "roles": ["iki/lab_roles.reviewer"]
+                    }
+                  ]
                 },
                 {
-                  "name": "independent",
-                  "description": null,
-                  "check": "history.review[0].by != actor.person && last.review.submitted.by != actor.person && last.review.reviewed.by != actor.person && edits.review.recorded.all(e, e.by != actor.person)",
-                  "when": null,
-                  "message": "Release requires a signer independent of the analyst, reviewer and editors."
+                  "name": "released",
+                  "label": "QA released",
+                  "description": "QA, independent of everyone before, has released it.",
+                  "set_by": ["iki/lab_roles.qa"],
+                  "locks": true,
+                  "on_edit": null,
+                  "holds_amount": false,
+                  "reason": null,
+                  "guards": [
+                    {
+                      "name": "route",
+                      "description": null,
+                      "check": "state.from == \"reviewed\"",
+                      "when": null,
+                      "message": "A record moves to QA released only from Independently reviewed."
+                    },
+                    {
+                      "name": "independent",
+                      "description": null,
+                      "check": "history.review[0].by != actor.person && edits.review.recorded.all(e, e.by != actor.person) && (last.review.submitted == null || last.review.submitted.by != actor.person) && (last.review.reviewed == null || last.review.reviewed.by != actor.person)",
+                      "when": null,
+                      "message": "It must be signed by someone other than whoever created the record, whoever changed it since it was Recorded and whoever signed it Submitted and Independently reviewed."
+                    },
+                    {
+                      "name": "reconciled",
+                      "description": null,
+                      "check": "record.pull_revision != null && record.report != null",
+                      "when": null,
+                      "message": "Sign a measurement from a completed pull after attaching its report."
+                    }
+                  ],
+                  "signatures": [
+                    {
+                      "meaning": "approval",
+                      "meaning_label": "Approval",
+                      "verb": "Approved",
+                      "label": "QA release",
+                      "statement": "I approve this record.",
+                      "roles": ["iki/lab_roles.qa"]
+                    }
+                  ]
                 }
               ],
-              "signatures": [
+              "transitions": [
                 {
-                  "meaning": "approval",
-                  "meaning_label": "Approval",
-                  "verb": "Approved",
-                  "label": "QA release",
-                  "statement": "I approve this record.",
-                  "roles": ["iki/stability.qa"]
+                  "from": "submitted",
+                  "to": "recorded",
+                  "conditional": false
+                },
+                {
+                  "from": "reviewed",
+                  "to": "recorded",
+                  "conditional": false
+                },
+                {
+                  "from": "recorded",
+                  "to": "submitted",
+                  "conditional": true
+                },
+                {
+                  "from": "submitted",
+                  "to": "reviewed",
+                  "conditional": true
+                },
+                {
+                  "from": "reviewed",
+                  "to": "released",
+                  "conditional": true
                 }
               ]
             }
-          ],
-          "transitions": [
-            {
-              "from": "submitted",
-              "to": "recorded",
-              "conditional": false
-            },
-            {
-              "from": "reviewed",
-              "to": "recorded",
-              "conditional": false
-            },
-            {
-              "from": "recorded",
-              "to": "signed",
-              "conditional": true
-            },
-            {
-              "from": "recorded",
-              "to": "submitted",
-              "conditional": true
-            },
-            {
-              "from": "submitted",
-              "to": "reviewed",
-              "conditional": true
-            },
-            {
-              "from": "reviewed",
-              "to": "released",
-              "conditional": true
-            }
-          ]
-        }
-      ],
-      "review": null
+          }
+        ]
+      }
     },
     {
       "type": "iki/experiments.Experiment",

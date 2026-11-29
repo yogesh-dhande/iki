@@ -2,17 +2,35 @@ apiVersion: iki/v1
 kind: EntityType
 name: ReleaseCertificate
 label: Certificate record
-schema_version: 2
-abstract: true
+schema_version: 3
+hrid: { prefix: QCA }
 description: A lot's evaluated results and investigation decisions, assembled for review and signed issue.
+# Reviewed under the procedure its release case was pinned to (ADR 0305).
+review:
+  pinned: { by: case }
+  needs:
+    final: [signed_off, released]
+    states: [submitted, reviewed]
+    locks: signed
+  # Who recorded any of the case's tests doesn't sign its review or release.
+  independent_of: [people: [analysts]]
+  guards:
+    sealed:
+      on: [signed, final]
+      check: record.case.sealed == true
+      message: Sign the certificate assembled from a completed release case.
+  statements:
+    signed_off: I reviewed the pinned specification, test results and investigations, and approve the certificate they support.
+    submitted: I submit the complete record of lot testing and investigations for independent review.
+    reviewed: I independently reviewed the pinned specification and all results and exception resolutions.
+    released: I approve the certificate of analysis on the complete, independently reviewed lot release evidence.
 fields:
-  case: { type: ref, to: ReleaseCase, computed: true, immutable: true }
+  case: { type: ref, to: ReleaseCase, required: true, immutable: true }
   lot: { type: ref, to: iki/lots.Lot, computed: true, immutable: true }
   specification: { type: ref, to: SpecificationVersion, computed: true, immutable: true }
   specification_revision: { type: int, min: 1, computed: true, immutable: true }
   version: { type: string, max_length: 100, computed: true, immutable: true }
   testing_on: { type: date, computed: true, immutable: true }
-  review_flow: { type: enum, values: [research, regulated_qc], computed: true, immutable: true }
   report:
     type: json
     computed: true
@@ -56,9 +74,9 @@ rules:
   assembled:
     label: The certificate was assembled by the lot release procedure
     check: >-
-      record.case != null && record.lot != null && record.specification != null &&
+      record.lot != null && record.specification != null &&
       record.specification_revision != null && record.version != null &&
-      record.testing_on != null && record.review_flow != null && record.report != null &&
+      record.testing_on != null && record.report != null &&
       record.coa != null && record.coa_digest != null &&
       record.analysts != null && size(record.analysts) > 0
     message: Assemble the certificate from the completed release case.

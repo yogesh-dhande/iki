@@ -49,6 +49,11 @@ A service that hasn't chosen can't receive a request: sending it is refused, 409
 pinned at create by the service project's choice for assay results, as its other fits
 are, not by the request.
 
+A release case and a stability study open their work in the same way: each is pinned
+to its project's choice as it's created, and a case's investigations and certificate
+record, and a study's measurements, follow it. A certificate of analysis follows the
+certificate record it's issued from.
+
 A type merged into one keeps its own words for what is signed: `review.statements`
 gives a signed state's attestation, such as a deliverable's release "I release the
 independently reviewed deliverable to the requesting project." Others are the

@@ -37,7 +37,7 @@ fields:
       draft: { label: Draft }
       approved:
         label: Approved for publication
-        set_by: [qa]
+        set_by: [iki/lab_roles.qa]
         locks: true
         signatures:
           - meaning: approval

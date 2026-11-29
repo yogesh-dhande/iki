@@ -1,0 +1,16 @@
+apiVersion: iki/v1
+kind: Starter
+name: stability_study
+version: 1.0.0
+label: Stability study
+description: >-
+  Choose how measurements on new studies are reviewed, and who pulls, records, reviews and
+  releases them. Each study keeps the choice it was created with.
+governs: iki/stability.Study
+procedure: iki/core.result_review@1
+flows: [research, regulated_qc]
+suggested: research
+slots:
+  analyst: { minimum: editor }
+  reviewer: { minimum: viewer }
+  qa: { minimum: viewer }

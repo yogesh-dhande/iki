@@ -64,7 +64,7 @@ const STYLE = `
   .number { text-align: right; font-variant-numeric: tabular-nums; }
   .more { margin-top: .55rem; }
 `;
-const FINAL = /* @__PURE__ */ new Set(["signed", "released"]);
+const FINAL = /* @__PURE__ */ new Set(["signed_off", "released"]);
 const measurementNumber = new Intl.NumberFormat(void 0, { maximumSignificantDigits: 21 });
 const dateFormat = new Intl.DateTimeFormat(void 0, {
 	year: "numeric",

@@ -22,13 +22,14 @@ LIMIT = re.compile(r"-?(0|[1-9][0-9]{0,8})([.][0-9]{1,6})?")
 ROUNDING = ("limit_places", "unrounded")
 #: Enough digits to round any finite double to a limit's places without losing one.
 EXACT = Context(prec=400)
+#: The procedure a release case is reviewed under, which its project's Lot release testing
+#: starter chooses (ADR 0305): its investigations and certificate follow the case's.
+PROCEDURE = "iki/core.result_review@1"
+#: What differs between its two flows: the state a signed record ends in, and how the
+#: certificate of analysis names what it is.
 FLOWS: dict[str, dict[str, Any]] = {
     "research": {
-        "investigation": "ResearchOOSInvestigation",
-        "certificate": "ResearchCertificate",
-        "investigation_final": "signed_off",
-        "certificate_final": "signed_off",
-        "issued": "issued",
+        "final": "signed_off",
         "title": "Research certificate of analysis",
         # Said on the certificate, so it is never mistaken for a quality unit's release.
         "intended_use": (
@@ -36,15 +37,23 @@ FLOWS: dict[str, dict[str, Any]] = {
         ),
     },
     "regulated_qc": {
-        "investigation": "QCOOSInvestigation",
-        "certificate": "QCCertificate",
-        "investigation_final": "released",
-        "certificate_final": "released",
-        "issued": "released",
+        "final": "released",
         "title": "Certificate of analysis",
         "intended_use": None,
     },
 }
+
+
+def flow_of(record: dict[str, Any]) -> dict[str, Any]:
+    """The flow a release case, or a record that follows it, was pinned to."""
+    values = record["values"]
+    flow = FLOWS.get(values.get("review_flow"))
+    if flow is None or values.get("review_procedure") != PROCEDURE:
+        raise ValueError(
+            "The release case must be reviewed under core's Research or Regulated QC result "
+            "review, as the Lot release testing starter chooses."
+        )
+    return flow
 
 
 def output(
@@ -278,7 +287,7 @@ def lot_material(lot: dict[str, Any]) -> object:
 def concluded(case: dict[str, Any], investigations: list[dict[str, Any]]) -> None:
     """A case left without a certificate is tested again only once every out-of-specification
     result in it has a signed conclusion: a new cycle never sidesteps an open investigation."""
-    final_state = FLOWS[case["values"]["review_flow"]]["investigation_final"]
+    final_state = flow_of(case)["final"]
     results = {
         row["sequence"]
         for row in case["values"].get("attempts") or []
@@ -361,9 +370,6 @@ def open_release(run: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("No approved specification version was effective on the testing date.")
     criteria(version)
     cycle = next_cycle(run, lot, schedule, testing_on)
-    flow = run.get("settings", {}).get("review_flow", "research")
-    if flow not in FLOWS:
-        raise ValueError("Choose Research or Regulated QC in the release testing settings.")
     values = {
         "lot": lot["id"],
         "lot_revision": lot["revision"],
@@ -378,7 +384,6 @@ def open_release(run: dict[str, Any]) -> dict[str, Any]:
         "specification_revision": version["revision"],
         "version": version["values"]["version"],
         "testing_on": testing_on.isoformat(),
-        "review_flow": flow,
         "attempts": [],
         "sealed": False,
     }
@@ -407,6 +412,7 @@ def open_release(run: dict[str, Any]) -> dict[str, Any]:
 
 
 def check_case(case: dict[str, Any]) -> dict[str, Any]:
+    flow_of(case)
     if case["values"].get("superseded"):
         raise ValueError("A later release cycle follows this case. Record tests in that cycle.")
     if case["values"].get("sealed") is not False:
@@ -422,7 +428,7 @@ def check_case(case: dict[str, Any]) -> dict[str, Any]:
 
 def receipt(case: dict[str, Any], test: dict[str, Any], investigation: dict[str, Any]) -> None:
     values = investigation["values"]
-    final_state = FLOWS[case["values"]["review_flow"]]["investigation_final"]
+    final_state = flow_of(case)["final"]
     if values.get("case") != case["id"] or values.get("test") != test["id"]:
         raise ValueError("The investigation must belong to this case and the original test.")
     if values.get("review") != final_state:
@@ -530,10 +536,10 @@ def observation(
         raise ValueError("Leave the manual value empty when using a plate assay result.")
     values = assay["values"]
     flow = values.get("review_flow")
-    # Its last state in core's result review, which plate assays are reviewed under.
+    # Its last state in core's result review, which plate assays are reviewed under too.
     state = (
-        {"research": "signed_off", "regulated_qc": "released"}.get(flow)
-        if values.get("review_procedure") == "iki/core.result_review@1"
+        FLOWS[flow]["final"]
+        if values.get("review_procedure") == PROCEDURE and flow in FLOWS
         else None
     )
     if (
@@ -674,9 +680,12 @@ def record_test(run: dict[str, Any]) -> dict[str, Any]:
     creates = [create("ReleaseTest", values, *parents, key="measurement")]
     # The open investigation covers an investigational result outside the limits.
     if is_outside and not investigational:
-        investigated = FLOWS[case_values["review_flow"]]["investigation"]
         creates.append(
-            create(investigated, {"case": case["id"], "test": {"$create": "measurement"}}, *parents)
+            create(
+                "OOSInvestigation",
+                {"case": case["id"], "test": {"$create": "measurement"}},
+                *parents,
+            )
         )
     return output("case", case, {"attempts": [*attempts, attempt]}, *creates)
 
@@ -788,7 +797,7 @@ def statement(
     and final reportable result. Its issuing signature dates it. Failed attempts,
     investigations and analysts stay in the evidence."""
     values = case["values"]
-    flow = FLOWS[values["review_flow"]]
+    flow = flow_of(case)
     final: dict[str, dict[str, Any]] = {}
     for test in tests:
         if test["values"].get("purpose") != "investigational":
@@ -837,8 +846,8 @@ def statement(
             }
             for name in criteria(specification)
         ],
-        # The certificate of analysis's own issuing state, not its record's.
-        "issue": {"state": flow["issued"]},
+        # The state the certificate of analysis is issued in, as its record is signed.
+        "issue": {"state": flow["final"]},
     }
 
 
@@ -854,13 +863,13 @@ def issue_certificate(run: dict[str, Any]) -> dict[str, Any]:
     keeps the evidence, and names the certificate by its digest."""
     record = run["inputs"]["certificate"][0]
     values = record["values"]
-    flow = values.get("review_flow")
     coa = values.get("coa")
-    if flow not in FLOWS or values.get("review") != FLOWS[flow]["certificate_final"]:
+    if values.get("review") != flow_of(record)["final"]:
         raise ValueError("Finish signing the certificate record before issuing its certificate.")
     if not isinstance(coa, dict) or digest(coa) != values.get("coa_digest"):
         raise ValueError("The certificate record's certificate doesn't match its digest.")
-    issued = {"coa": coa, "digest": values["coa_digest"], "review_flow": flow}
+    # Iki pins it to its certificate record's flow, which it's issued under.
+    issued = {"certificate": record["id"], "coa": coa, "digest": values["coa_digest"]}
     return {
         "creates": [create("CertificateOfAnalysis", issued, record)],
     }
@@ -876,9 +885,9 @@ def prepare_certificate(run: dict[str, Any]) -> dict[str, Any]:
     review_attempts(case, specification, tests, investigations)
     sequence = {test["id"]: test["values"]["sequence"] for test in tests}
     ordered_investigations = sorted(investigations, key=lambda row: sequence[row["values"]["test"]])
-    flow = values["review_flow"]
+    flow = flow_of(case)
     issuer = str(run.get("settings", {}).get("certificate_issuer") or "").strip() or None
-    if flow == "regulated_qc" and issuer is None:
+    if values["review_flow"] == "regulated_qc" and issuer is None:
         raise ValueError(
             "Set the certificate issuer in the release testing settings: a regulated "
             "certificate states its manufacturer's name, address and telephone."
@@ -886,7 +895,7 @@ def prepare_certificate(run: dict[str, Any]) -> dict[str, Any]:
     report = {
         "format": "iki/coa-evidence/v2",
         "title": "Certificate evidence",
-        "issue": {"state": FLOWS[flow]["certificate_final"]},
+        "issue": {"state": flow["final"]},
         "testing_on": values["testing_on"],
         "case": pin_fields(case, ()),
         "lot": {
@@ -942,20 +951,18 @@ def prepare_certificate(run: dict[str, Any]) -> dict[str, Any]:
         "specification_revision": specification["revision"],
         "version": values["version"],
         "testing_on": values["testing_on"],
-        "review_flow": values["review_flow"],
         "analysts": sorted({test["values"]["observed_by"] for test in tests}),
         "report": report,
         "coa": statement(case, lot, specification, tests, issuer),
     }
     certificate["coa_digest"] = digest(certificate["coa"])
-    kind = FLOWS[values["review_flow"]]["certificate"]
     # The signed records above are permanently locked. A newly recorded test races this
     # seal on the case revision and either invalidates the preparation or is refused.
     return output(
         "case",
         case,
         {"sealed": True},
-        create(kind, certificate, case),
+        create("ReleaseCertificate", certificate, case),
     )
 
 

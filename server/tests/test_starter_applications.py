@@ -28,8 +28,8 @@ pytestmark = pytest.mark.django_db
 # Use the ordinary test installation's real roles to exercise the config service.
 ANALYST, REVIEWER, QA = (f"acme/protein.{r}" for r in ("analyst", "reviewer", "qa"))
 PLATE = "acme/plate_recipe."
-#: A recipe of the server's own, a type per flow, as the release, stability and experiment
-#: recipes still are: the shape these tests exercise, for types of a plugin of its own.
+#: A recipe of the server's own, a type per flow: the shape these tests exercise, for types
+#: of a plugin of its own. Prep verification and experiment review are still recipes.
 RECIPE = starters.Starter(
     id="dose-response",
     version="2.0.0",

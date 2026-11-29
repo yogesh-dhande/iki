@@ -29,7 +29,7 @@ const STYLE = `
   .number { text-align: right; font-variant-numeric: tabular-nums; }
   .more { margin-top: .55rem; }
 `;
-const FINAL = new Set(["signed", "released"]);
+const FINAL = new Set(["signed_off", "released"]);
 const measurementNumber = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 21 });
 const dateFormat = new Intl.DateTimeFormat(undefined, {
   year: "numeric",
