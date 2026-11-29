@@ -67,6 +67,17 @@ def test_log_lines_carry_the_active_trace_and_span(json_lines: JsonLines) -> Non
     assert line["span_id"] == format(ctx.span_id, "016x")
 
 
+def test_a_logger_used_before_logging_is_configured_again_follows_the_new_configuration() -> None:
+    from structlog.testing import capture_logs
+
+    early = structlog.get_logger("iki.test.early")
+    early.info("used once, so it keeps its processors from now on")
+    configure_logging("INFO", "json")
+    with capture_logs() as logs:
+        early.error("seen")
+    assert logs == [{"event": "seen", "log_level": "error"}]
+
+
 def test_unknown_format_is_rejected() -> None:
     with pytest.raises(ValueError, match="IKI_LOG_FORMAT"):
         build_logging_config("INFO", "xml")

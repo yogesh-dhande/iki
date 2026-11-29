@@ -99,11 +99,17 @@ def configure_logging(
     logging.config.dictConfig(build_logging_config(level, fmt, stream))
     # Python's warnings go to the log too (as py.warnings), so every line is JSON.
     logging.captureWarnings(True)
+    # The same list, refilled: a logger used before this is called again keeps the list it
+    # was built with (cache_logger_on_first_use), so a new list would leave it behind, still
+    # logging the old way and out of reach of structlog.testing.capture_logs, which refills
+    # this one in turn.
+    processors = structlog.get_config()["processors"]
+    processors[:] = [
+        *_shared_processors(),
+        structlog.stdlib.ProcessorFormatter.wrap_for_formatter,
+    ]
     structlog.configure(
-        processors=[
-            *_shared_processors(),
-            structlog.stdlib.ProcessorFormatter.wrap_for_formatter,
-        ],
+        processors=processors,
         logger_factory=structlog.stdlib.LoggerFactory(),
         wrapper_class=structlog.stdlib.BoundLogger,
         cache_logger_on_first_use=True,

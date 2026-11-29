@@ -17,7 +17,7 @@ import ast
 import json
 import re
 import sys
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 from importlib import resources
@@ -69,13 +69,17 @@ def _release(text: str) -> Release:
 
 
 @cache
-def anchors() -> tuple[Anchor, ...]:
-    """Every release's anchor, oldest first."""
+def _committed() -> tuple[Anchor, ...]:
     rows = _table()["anchors"]
     assert isinstance(rows, list)  # noqa: S101 - our own table
     return tuple(
         Anchor(_release(row["release"]), row["migration"], dict(row["after"])) for row in rows
     )
+
+
+def anchors() -> tuple[Anchor, ...]:
+    """Every release's anchor, oldest first."""
+    return _committed()
 
 
 @cache
@@ -118,11 +122,20 @@ def anchor_for(requirement: str | None) -> Anchor | None:
 
 def anchor_dependencies(version: str) -> list[tuple[str, str]]:
     """What a release's anchor migration depends on: each app's last migration in that
-    release, and the anchor before it."""
-    anchor = anchor_of(version)
+    release, and the anchor before it.
+
+    Always as ``migration_api.json`` has them, never as :func:`anchors` says at the time: a
+    migration module declares this once, when it's first imported, and keeps it for the
+    rest of the process, so what it declares can't depend on when that is."""
+    return _dependencies(_committed(), version)
+
+
+def _dependencies(among: Sequence[Anchor], version: str) -> list[tuple[str, str]]:
+    wanted = _release(version)
+    anchor = next((a for a in among if a.release == wanted), None)
     if anchor is None:
         raise LookupError(f"Iki has no anchor for {version}.")
-    before = [a for a in anchors() if a.release < anchor.release]
+    before = [a for a in among if a.release < anchor.release]
     return sorted(anchor.after.items()) + ([before[-1].key] if before else [])
 
 

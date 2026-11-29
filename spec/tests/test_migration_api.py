@@ -270,10 +270,21 @@ def test_the_anchor_of_the_oldest_release_iki_admits(two_releases: None) -> None
     assert migration_api.anchor_for(">0.1,<0.3").migration == "0001_iki_0_1"  # type: ignore[union-attr]
     assert migration_api.anchor_for("<0.3") is None
     assert migration_api.anchor_for(None).migration == "0002_iki_0_2"  # type: ignore[union-attr]
-    assert migration_api.anchor_dependencies("0.2") == [
+    assert migration_api._dependencies(migration_api.anchors(), "0.2") == [
         ("iki_entities", "0031_later"),
         ("iki_anchors", "0001_iki_0_1"),
     ]
+
+
+def test_an_anchor_migration_depends_on_what_the_table_says_whatever_anchors_says(
+    two_releases: None,
+) -> None:
+    """Django imports a migration once per process, so its dependencies mustn't follow an
+    ``anchors()`` that stands in for another release's while it happens to be imported."""
+    first = migration_api._committed()[0]
+    assert migration_api.anchor_dependencies("0.1") == sorted(first.after.items())
+    with pytest.raises(LookupError, match=r"no anchor for 0\.2"):
+        migration_api.anchor_dependencies("0.2")
 
 
 def test_the_table_is_complete_and_never_loses_a_row() -> None:
