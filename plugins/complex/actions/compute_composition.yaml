@@ -17,7 +17,10 @@ description: >-
   parts have of their own, such as a Fab's in a complex of the Fab and its
   antigen, for this project's record. The run also says its formula, masses
   and ε280 with its disulfides, its own and its parts': two hydrogens
-  off and a cystine's 125 L/(mol.cm) on for each.
+  off and a cystine's 125 L/(mol.cm) on for each. A conjugate's
+  attachments each lose the atoms its type says they lose as they're
+  joined; a complex with distributed loading, a polydisperse part or an
+  unknown loss has no one formula, and its composition basis says why.
 inputs:
   complex: { type: iki/core.Complex, schema_version: ">=1", include: [components.part] }
 effects:
@@ -32,6 +35,7 @@ effects:
           extinction_coefficient_reduced,
           part_disulfides,
           part_bonds_complete,
+          composition_note,
         ]
 keeps:
   complex:
@@ -54,6 +58,7 @@ keeps:
       - components.part.bond_map
       - components.part.part_disulfides
       - components.part.part_bonds_complete
+      - components.part.smiles
 runs_on: { tier: backend, environment: complex-tools }
 command: [python, ./scripts/composition.py]
 deterministic: true

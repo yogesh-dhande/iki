@@ -290,7 +290,7 @@ class Collection_members(models.Model):
 
 
 class Complex(Entity):
-    """Complex (iki/core.Complex), schema version 2. Molecules held together as one: an antibody's chains, hemoglobin's chains and hemes, a receptor bound to its ligand, or any other complex. It's its parts and how many copies of each, whatever their order, so one set of parts is one registry entry, whichever type of complex registered it."""
+    """Complex (iki/core.Complex), schema version 3. Molecules held together as one: an antibody's chains, hemoglobin's chains and hemes, a receptor bound to its ligand, or any other complex. It's its parts and how many copies of each, whatever their order, so one set of parts is one registry entry, whichever type of complex registered it."""
 
     IKI_TYPE = 'iki/core.Complex'
 
@@ -382,6 +382,7 @@ class Complex_Entry(Entity):
     molecular_formula = models.CharField(max_length=255, null=True)
     molecular_weight = QuantityField(unit='u', null=True, db_index=True)
     monoisotopic_mass = QuantityField(unit='u', null=True)
+    composition_note = models.CharField(max_length=1000, null=True)
     chain_count = models.BigIntegerField(null=True)
     extinction_coefficient_reduced = QuantityField(unit='L/(mol.cm)', null=True)
 
@@ -442,6 +443,14 @@ class Complex_Entry(Entity):
                 name='iki__core_complex__entry__monoisotopic_mass__min',
             ),
             models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('composition_note'), 1),
+                name='iki__core_complex__entry__composition_note__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=~Q(composition_note__regex='[\\r\\n]'),
+                name='iki__core_complex__entry__composition_note__one_line',
+            ),
+            models.CheckConstraint(
                 condition=Q(chain_count__gte=0),
                 name='iki__core_complex__entry__chain_count__min',
             ),
@@ -476,6 +485,7 @@ class Complex_Entry_History(models.Model):
     molecular_formula = models.TextField(null=True)
     molecular_weight = QuantityField(unit='u', null=True)
     monoisotopic_mass = QuantityField(unit='u', null=True)
+    composition_note = models.TextField(null=True)
     chain_count = models.BigIntegerField(null=True)
     extinction_coefficient_reduced = QuantityField(unit='L/(mol.cm)', null=True)
 
@@ -497,7 +507,7 @@ class Complex_Entry_components(models.Model):
     )
     position = models.PositiveIntegerField()
     part = models.ForeignKey(Entity, models.PROTECT, related_name='+')
-    copies = models.BigIntegerField(db_default=1)
+    copies = models.BigIntegerField(null=True, db_default=1)
     role = models.CharField(max_length=40, db_default='part')
 
     class Meta:

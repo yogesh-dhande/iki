@@ -115,6 +115,10 @@ RESIDUE_ALPHABETS: Mapping[str, str] = {
     "protein_sequence": "protein",
     "helm": "helm",
 }
+#: The roles a cell of a type's rows plays (ADR 0325), as ``<list>.<cell>``: the atoms each
+#: copy of a complex's part loses as it's joined, and a part standing for a distribution
+#: of chain lengths, such as a PEG's grade. Each a string cell.
+CELL_ROLES = ("atom_loss", "polydisperse")
 
 #: The policy of each key of an ``EntityType`` manifest: the contract of ``extends``. A
 #: block whose parts are each inherited on their own (``draws``, ``service``) has a policy
@@ -222,6 +226,11 @@ class Effective:
                 out["residues"] = {"field": name, "alphabet": alphabet}
         if (name := self.roles.get("formula")) is not None:
             out["formula"] = name
+        # A cell of its rows (ADR 0325): the list, and the cell in each of its rows.
+        for role in CELL_ROLES:
+            if (name := self.roles.get(role)) is not None:
+                rows, _, cell = name.partition(".")
+                out[role] = {"field": rows, "cell": cell}
         return out
 
     @property
@@ -287,8 +296,10 @@ def is_a(types: Mapping[str, EntityType], name: str, wanted: str) -> bool:
     return name in types and wanted in lineage(types, name)
 
 
-def narrowed(f: Field, r: Refinement) -> Field:
-    """Field ``f`` as a subtype's refinement ``r`` narrows it (ADR 0283)."""
+def narrowed(f: Field, r: Refinement, by: str = "") -> Field:
+    """Field ``f`` as a subtype's refinement ``r`` narrows it (ADR 0283): for a list of
+    rows, with the cells ``by``, the refining type, adds to them and to their identity, and
+    the inherited cells it narrows (ADR 0325)."""
     changes: dict[str, Any] = {}
     items = f.items
     if r.required:
@@ -313,6 +324,22 @@ def narrowed(f: Field, r: Refinement) -> Field:
     if r.roles and items is not None:
         # Its roles are every role its rows may have (ADR 0164).
         items = replace(items, roles=dict(r.roles), closed=True)
+    if items is not None and items.type == "row" and (r.fields or r.identity or r.cells):
+        cells = {
+            n: narrowed(c, r.cells[n], by) if n in r.cells else c for n, c in items.fields.items()
+        }
+        added = dict(items.added)
+        for n, c in r.fields.items():
+            if n not in cells:
+                cells[n] = c
+                added[n] = by
+        identity = items.identity
+        if r.fields or r.identity:
+            # Its parent's cells, named: an identity left out reads every cell its parent's
+            # rows have, not those this one adds, unless it says so.
+            base = items.identity or tuple(items.fields)
+            identity = base + tuple(n for n in r.identity if n not in base)
+        items = replace(items, fields=cells, added=added, identity=identity)
     if items is not f.items:
         changes["items"] = items
     return replace(f, **changes) if changes else f
@@ -328,7 +355,7 @@ def _narrowest(chain: Sequence[EntityType], name: str) -> tuple[Field, dict[str,
     for t in reversed(chain[:at]):
         r = t.refines.get(name)
         if r is not None:
-            f = narrowed(f, r)
+            f = narrowed(f, r, t.qualified_name)
             sources[f"refines.{name}"] = t.qualified_name
     return f, sources
 
@@ -459,10 +486,39 @@ def carried(
         roles.get("material"),
         (roles.get("residues") or {}).get("field"),
         roles.get("formula"),
+        *((roles.get(role) or {}).get("field") for role in CELL_ROLES),
     }
     return frozenset(
         {*reads, *(n for n in played if n and n != "id"), *(n.split(".")[0] for n in include)}
     )
+
+
+def identity_signature(declared: Effective) -> dict[str, Any] | None:
+    """What a type's records' identity reads, as JSON (ADR 0325): the type declaring it, and
+    each of its fields' kinds, a list of rows' with the cells its rows' identity reads, as
+    the type's records have them. Two equal signatures hash a record's values alike; None
+    for a type without an identity."""
+    if declared.identity_owner is None:
+        return None
+    fields: dict[str, Any] = {}
+    for name in declared.identity:
+        f = declared.fields.get(name)
+        if f is None:
+            continue
+        kind: dict[str, Any] = {"type": f.type, "format": f.format}
+        if f.topology or f.strands:
+            kind["read_by"] = [f.topology, f.strands]
+        if f.is_rows:
+            assert f.items is not None  # noqa: S101 - rows have items
+            kind["cells"] = {
+                n: [f.items.fields[n].type, f.items.fields[n].format]
+                for n in f.items.identity or tuple(f.items.fields)
+                if n in f.items.fields
+            }
+        elif f.items is not None:
+            kind["items"] = [f.items.type, f.items.format]
+        fields[name] = kind
+    return {"type": declared.identity_owner, "fields": fields}
 
 
 def resolve(types: Mapping[str, EntityType]) -> dict[str, Effective]:

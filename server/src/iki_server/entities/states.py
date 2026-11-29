@@ -727,7 +727,7 @@ def write(change: pipeline.Plan, checked: pipeline.Checked | None) -> Revision:
 def guarded_tables() -> list[tuple[str, str]]:
     """Every table holding values of records with state fields, with its column naming the
     record: (table, column)."""
-    from iki_server.entities.values import shape
+    from iki_server.entities.values import row_tables, shape
 
     out: dict[str, str] = {}
     for entity_type in registry.types().values():
@@ -738,7 +738,10 @@ def guarded_tables() -> list[tuple[str, str]]:
                 continue
             out[part.model._meta.db_table] = "entity_id"
             for f in part.fields.values():
-                if not f.removed and stored_in_list_table(f):
+                if not f.removed and f.is_rows:
+                    for held in row_tables(part, f):
+                        out[held.model._meta.db_table] = "entity_id"
+                elif not f.removed and stored_in_list_table(f):
                     out[part.list_model(f.name)._meta.db_table] = "entity_id"
     return sorted(out.items())
 

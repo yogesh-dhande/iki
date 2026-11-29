@@ -5,6 +5,7 @@
 - Refines: [0115](0115-registries-keep-identities-projects-keep-records.md),
   [0137](0137-a-list-can-hold-rows-of-typed-fields.md),
   [0138](0138-an-identity-reads-sequences-and-sets-of-parts-as-what-they-are.md)
+- Amended by [0326](0326-conjugates-and-duplexes-are-complexes.md): a part's copies may be empty, and a complex says its composition's basis
 
 ## Context
 

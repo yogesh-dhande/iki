@@ -151,9 +151,9 @@ kind: ActionTest
 name: patisiran_as_a_duplex
 description: >-
   Patisiran's two strands as a duplex: 19 base pairs with a two-nucleotide 3′ overhang
-  on each strand (its dTdTs), and C412H520N148O290P40, 13,424 Da, as the free acid, and
-  14,304 Da as patisiran sodium, a sodium for each of its 40 phosphates' protons (EMA's
-  EPAR for Onpattro, Table 1).
+  on each strand (its dTdTs), and 14,304 Da as patisiran sodium, a sodium for each of its
+  40 phosphates' protons (EMA's EPAR for Onpattro, Table 1). Its free acid's
+  formula and masses are any complex's, the complex plugin's.
 action: register_duplex
 inputs:
   sense:
@@ -181,8 +181,6 @@ expect:
           sense_overhang_3: 2
           antisense_overhang_5: 0
           antisense_overhang_3: 2
-          molecular_formula: C412H520N148O290P40
-          molecular_weight: 13424.39
           molecular_weight_sodium: 14303.67
 ---
 apiVersion: iki/v1
@@ -192,20 +190,22 @@ description: >-
   Patisiran registered as a duplex from its form, its antisense strand's row first: the
   calculation reads each strand from the duplex's own rows, by its role, and finds what
   Register a duplex does, 19 base pairs with a two-nucleotide 3′ overhang on each strand,
-  C412H520N148O290P40, 13,424 Da as the free acid and 14,304 Da as patisiran sodium.
+  and 14,304 Da as patisiran sodium.
 action: analyse_duplex
 inputs:
   duplex:
     - values:
-        strands: [{ role: antisense }, { role: sense }]
+        components: [{ role: antisense, copies: 1 }, { role: sense, copies: 1 }]
       included:
-        strands.strand:
-          - values:
+        components.part:
+          - type: iki/oligo.Oligonucleotide
+            values:
               bases: AUGGAAUACUCUUGGUUACTT
               molecular_formula: C202H252N72O147P20
               molecular_weight: 6660.07
               molecular_weight_sodium: 7099.71
-          - values:
+          - type: iki/oligo.Oligonucleotide
+            values:
               bases: GUAACCAAGAGUAUUCCAUTT
               molecular_formula: C210H268N76O143P20
               molecular_weight: 6764.32
@@ -221,8 +221,6 @@ expect:
             sense_overhang_3: 2
             antisense_overhang_5: 0
             antisense_overhang_3: 2
-            molecular_formula: C412H520N148O290P40
-            molecular_weight: 13424.39
             molecular_weight_sodium: 14303.67
 ---
 apiVersion: iki/v1
@@ -236,11 +234,13 @@ action: analyse_duplex
 inputs:
   duplex:
     - values:
-        strands: [{ role: sense }, { role: antisense }]
+        components: [{ role: sense, copies: 1 }, { role: antisense, copies: 1 }]
       included:
-        strands.strand:
-          - values: { bases: CGCGAATTCGCG }
-          - values: { bases: CGCGAATTCGCG }
+        components.part:
+          - type: iki/oligo.Oligonucleotide
+            values: { bases: CGCGAATTCGCG }
+          - type: iki/oligo.Oligonucleotide
+            values: { bases: CGCGAATTCGCG }
 expect:
   output:
     updates:

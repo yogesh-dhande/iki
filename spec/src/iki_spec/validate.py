@@ -167,6 +167,8 @@ MAX_FILE_SIZE = 5 * 1024**4
 # Columns and attributes every entity table or model already has.
 #: A row's table's own columns (ADR 0137), which its fields can't be named.
 ROW_COLUMNS = frozenset({"entity", "entity_id", "position", "pk", "id"})
+#: Cells kept as a foreign key: none a subtype adds to its rows is one (ADR 0325).
+FOREIGN_KEY_TYPES = frozenset({"ref", "file", "person"})
 
 RESERVED_FIELD_NAMES = frozenset(
     {
@@ -3811,6 +3813,9 @@ class _Semantics:
                     hint=f"Take `{role}` out of `roles`.",
                 )
                 continue
+            if role in effective.CELL_ROLES:
+                self.cell_role(entity_type, role, name, source, at)
+                continue
             found = every.get(name)
             if found is None or found[0].removed:
                 self.add(
@@ -3857,6 +3862,51 @@ class _Semantics:
                 source,
                 ("roles",) if isinstance(source.data, dict) and "roles" in source.data else (),
                 hint="Add `roles: { residues: <field> }`.",
+            )
+
+    def cell_role(
+        self, entity_type: EntityType, role: str, name: str, source: Document, at: Path
+    ) -> None:
+        """A role a cell of its rows plays (ADR 0325): ``<list>.<cell>``, a string cell of a
+        list of rows its records have, as its effective declaration has them, so a cell its
+        own refinement adds."""
+        rows, _, cell = name.partition(".")
+        fields = self.effective_of(entity_type).fields
+        f = fields.get(rows)
+        if f is None or f.removed or not f.is_rows:
+            self.add(
+                "role-field",
+                f"The {role} role is a cell of a list of rows, as `<list>.<cell>`, and `{rows}` "
+                + ("isn't one of its fields." if f is None or f.removed else "isn't one of them."),
+                source,
+                at,
+                hint=schemas._did_you_mean(rows, [n for n, x in fields.items() if x.is_rows]),
+            )
+            return
+        assert f.items is not None  # noqa: S101 - rows have items
+        found = f.items.fields.get(cell)
+        if found is None or found.removed:
+            self.add(
+                "unknown-field",
+                f"`{cell}` isn't a cell of `{rows}`'s rows.",
+                source,
+                at,
+                hint=schemas._did_you_mean(cell, list(f.items.fields)),
+            )
+        elif found.type != "string" or (
+            role == "atom_loss" and found.format != "atom_loss_formula"
+        ):
+            self.add(
+                "role-field",
+                f"`{name}` is {_a(found.type)} cell"
+                + (
+                    ": the atoms a part loses are a string with `format: atom_loss_formula`, "
+                    "such as H2O."
+                    if role == "atom_loss"
+                    else ": a polydisperse part's grade is a string, such as mPEG-NHS 40 kDa."
+                ),
+                source,
+                at,
             )
 
     def amount(
@@ -5469,6 +5519,123 @@ class _Semantics:
                 self.refines_to(name, above, r.to, source, at)
             if r.roles:
                 self.refines_roles(name, above, r.roles, lineage, source, at)
+            if r.fields or r.identity or r.cells:
+                self.refines_rows(name, above, r, lineage, source, at)
+
+    def refines_rows(
+        self,
+        name: str,
+        above: Field,
+        r: Refinement,
+        lineage: list[EntityType],
+        source: Document,
+        at: Path,
+    ) -> None:
+        """A refinement's ``fields``, ``identity`` and ``cells`` (ADR 0325): of an inherited
+        list of rows, cells its rows add, each a value its own table keeps; cells added to
+        their identity, of a list in the type's identity; and inherited cells, narrowed."""
+        row = above.items if above.is_rows else None
+        if row is None:
+            for part in ("fields", "identity", "cells"):
+                if getattr(r, part):
+                    self.add(
+                        "refines-not-rows",
+                        f"`{part}` refines the cells of a list of rows, and `{name}` isn't one.",
+                        source,
+                        (*at, part),
+                        key=True,
+                    )
+            return
+        cells = {**row.fields, **{n: c for n, c in r.fields.items() if n not in row.fields}}
+        for cell_name, cell in r.fields.items():
+            where: Path = (*at, "fields", cell_name)
+            if cell_name in row.fields:
+                self.add(
+                    "refines-cell-redeclared",
+                    f"`{name}`'s rows have `{cell_name}` already: a subtype adds cells its "
+                    "parent's rows don't have, and narrows those they do in `cells`.",
+                    source,
+                    where,
+                    key=True,
+                    hint=f"Move it to `cells: {{ {cell_name}: ... }}`, or choose another name.",
+                )
+                continue
+            if cell_name in ROW_COLUMNS:
+                self.add(
+                    "reserved-name",
+                    f"`{cell_name}` is reserved in a row: each row's table has it already.",
+                    source,
+                    where,
+                    key=True,
+                    hint="Choose a more specific name.",
+                )
+                continue
+            if cell.type in FOREIGN_KEY_TYPES:
+                self.add(
+                    "refines-cell-reference",
+                    f"`{cell_name}` is {_a(cell.type)} cell. A cell a subtype adds holds a "
+                    "value: what a row refers to is its parent's cells, which Iki's graph, "
+                    "searches and access read from one table for every subtype.",
+                    source,
+                    (*where, "type"),
+                    hint="Refer to it from a cell the declaring type gives its rows, narrowed "
+                    "with `cells` or a role's `to`.",
+                )
+                continue
+            self.field(cell, source, where, siblings=cells)
+        if r.identity:
+            owner = next((t for t in lineage if t.identity), None)
+            if owner is None or name not in owner.identity:
+                self.add(
+                    "refines-identity-not-identity",
+                    f"`{name}` isn't part of "
+                    + (
+                        "an identity: this type has none."
+                        if owner is None
+                        else f"`{owner.name}`'s identity, so its rows' identity has no cells."
+                    ),
+                    source,
+                    (*at, "identity"),
+                    key=True,
+                )
+            else:
+                base = row.identity or tuple(row.fields)
+                for index, cell_name in enumerate(r.identity):
+                    where = (*at, "identity", index)
+                    if cell_name not in cells:
+                        self.add(
+                            "unknown-row-field",
+                            f"The row has no field `{cell_name}`.",
+                            source,
+                            where,
+                            hint=f"Its fields are: {', '.join(cells)}.",
+                        )
+                    elif cell_name in base:
+                        self.add(
+                            "refines-identity-repeated",
+                            f"`{cell_name}` is in its parent's rows' identity already.",
+                            source,
+                            where,
+                            hint=f"Leave it out: they're told apart by {', '.join(base)} already.",
+                        )
+        for cell_name, narrowing in r.cells.items():
+            where = (*at, "cells", cell_name)
+            inherited = row.fields.get(cell_name)
+            if inherited is None or inherited.removed:
+                self.add(
+                    "refines-unknown-cell",
+                    f"`cells` narrows a cell its parent's rows have, and `{cell_name}` isn't "
+                    f"one of `{name}`'s"
+                    + (": declare it in `fields`." if cell_name in r.fields else "."),
+                    source,
+                    where,
+                    key=True,
+                    hint=schemas._did_you_mean(cell_name, list(row.fields)),
+                )
+                continue
+            self.narrowing(inherited, narrowing, source, where)
+            if narrowing.to:
+                self.refines_to(cell_name, inherited, narrowing.to, source, where)
 
     def narrowing(self, above: Field, r: Refinement, source: Document, at: Path) -> None:
         """A refinement's ``required``, ``values``, ``min``, ``max`` and ``default``: each one
@@ -5566,6 +5733,15 @@ class _Semantics:
                     (*at, "default"),
                     key=True,
                 )
+            elif r.default is None:
+                # `default: null`: its records given no value have none (ADR 0325).
+                if mine_field.required:
+                    self.add(
+                        "refines-default",
+                        f"`{name}` is required, so it can't default to no value.",
+                        source,
+                        (*at, "default"),
+                    )
             else:
                 for message in value_problems(mine_field, r.default):
                     self.add("invalid-default", f"The default {message}", source, (*at, "default"))

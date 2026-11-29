@@ -114,7 +114,7 @@ function massText(value, digits) {
 }
 function partsTable(components) {
 	const body = element("tbody");
-	for (const row of components) body.append(element("tr", {}, element("th", { scope: "row" }, row.name), element("td", {}, row.role ?? "—"), element("td", { class: "number" }, String(row.copies ?? 1))));
+	for (const row of components) body.append(element("tr", {}, element("th", { scope: "row" }, row.name), element("td", {}, row.role ?? "—"), element("td", { class: "number" }, row.copies === null ? "—" : String(row.copies ?? 1))));
 	return element("table", {}, element("caption", {}, "Parts"), element("thead", {}, element("tr", {}, element("th", { scope: "col" }, "Part"), element("th", { scope: "col" }, "Role"), element("th", {
 		scope: "col",
 		class: "number"
@@ -177,7 +177,7 @@ var ComplexComposition = class extends HTMLElement {
 		this.render();
 	}
 	empty(values) {
-		const out = [element("p", { role: "status" }, values.emptyMessage ?? "No composition supplied.")];
+		const out = [element("p", { role: "status" }, values.note ?? values.emptyMessage ?? "No composition supplied.")];
 		if (values.canCompute) {
 			const button = element("button", { type: "button" }, "Compute composition");
 			button.addEventListener("click", () => {
@@ -197,8 +197,9 @@ var ComplexComposition = class extends HTMLElement {
 		const bonds = values.bonds ?? [];
 		const disulfides = bonds.filter((b) => b.kind === "disulfide").length;
 		const chains = values.chainCount;
+		const counted = components.every((row) => row.copies !== null);
 		const copies = components.reduce((n, row) => n + (row.copies ?? 1), 0);
-		const summary = element("p", {}, `${String(components.length)} part${components.length === 1 ? "" : "s"}, ${String(copies)} cop${copies === 1 ? "y" : "ies"} in all` + (chains !== null && chains !== void 0 ? `, ${String(chains)} chain${chains === 1 ? "" : "s"}.` : "."));
+		const summary = element("p", {}, `${String(components.length)} part${components.length === 1 ? "" : "s"}` + (counted ? `, ${String(copies)} cop${copies === 1 ? "y" : "ies"} in all` : ", not all of them a number of copies") + (chains !== null && chains !== void 0 ? `, ${String(chains)} chain${chains === 1 ? "" : "s"}.` : "."));
 		const out = [
 			style,
 			element("h2", {}, "Composition"),
@@ -214,6 +215,7 @@ var ComplexComposition = class extends HTMLElement {
 				if (!(error instanceof RangeError)) throw error;
 				out.push(element("p", { role: "status" }, error.message));
 			}
+			if (values.note) out.push(element("p", {}, values.note));
 			const missing = uncounted(values);
 			if (missing) out.push(element("p", {
 				role: "note",
@@ -298,6 +300,7 @@ var CompositionTab = class extends ComplexComposition {
 				monoisotopic: values.monoisotopic_mass ?? null,
 				extinctionCoefficient: values.extinction_coefficient_reduced ?? null
 			} : null,
+			note: values.composition_note ?? null,
 			canCompute: this.#canCompute,
 			chainCount: values.chain_count,
 			bondMap: values.bond_map,

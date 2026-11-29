@@ -5,9 +5,11 @@ name: analyse_duplex
 label: Find a duplex's region and overhangs
 description: >-
   A duplex's region, overhangs and mismatches, from its strands' bases
-  antiparallel, and its formula and molecular weight, its strands' together.
+  antiparallel, and its weight as its strands' sodium salts. Its free-acid
+  formula and masses are any complex's, from the complex plugin's
+  compute_composition (ADR 0326).
 inputs:
-  duplex: { type: Duplex, schema_version: ">=1", include: [strands.strand] }
+  duplex: { type: Duplex, schema_version: ">=3", include: [components.part] }
 effects:
   updates:
     duplex:
@@ -19,19 +21,15 @@ effects:
         - antisense_overhang_5
         - antisense_overhang_3
         - pairing
-        - molecular_formula
-        - molecular_weight
         - molecular_weight_sodium
 software:
   - { name: RDKit, version: "2026.09.2", url: https://www.rdkit.org }
 keeps:
   duplex:
     reads:
-      - strands
-      - strands.strand.bases
-      - strands.strand.molecular_formula
-      - strands.strand.molecular_weight
-      - strands.strand.molecular_weight_sodium
+      - components
+      - components.part.bases
+      - components.part.molecular_weight_sodium
 runs_on: { tier: backend, environment: oligo-tools }
 command: [python, ./scripts/oligos.py, analyse]
 deterministic: true

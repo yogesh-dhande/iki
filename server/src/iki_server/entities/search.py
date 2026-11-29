@@ -94,7 +94,7 @@ from django.db.models.lookups import Exact, GreaterThanOrEqual, IRegex
 
 from iki_server.entities import access, registry
 from iki_server.entities.models import Entity, ProjectLink
-from iki_server.entities.values import FOREIGN_KEYS, Shape, shape, subtypes
+from iki_server.entities.values import FOREIGN_KEYS, Shape, row_tables, shape, subtypes
 from iki_spec import conditions, identity, motifs, naming, titles, units
 from iki_spec.model import Field, stored_in_list_table
 from iki_spec.selectors import now_of
@@ -673,6 +673,12 @@ class _Compiler:
         if extra:
             return self.fail(f"{at}/{extra[0]}", f"isn't one: give {_either(tuple(cells))}.")
         rows = col.items._default_manager.filter(entity=OuterRef("pk"))
+        # The cells a subtype adds are in its own table, a row of it at each row's position
+        # (ADR 0325): each is matched in the same row.
+        added: dict[str, Any] = {}
+        if self.form is not None and set(value) & set(col.field.items.added):
+            for held in row_tables(self.form.part_of(col.name), col.field)[1:]:
+                added.update(dict.fromkeys(held.columns, held.model))
         for key, given in value.items():
             cell = cells[key]
             path = f"{key}_id" if cell.type in FOREIGN_KEYS else key
@@ -684,10 +690,16 @@ class _Compiler:
                 return Q()
             if cell.type in ("float", "quantity"):
                 margin = abs(converted) * RELATIVE_TOLERANCE
-                rows = rows.filter(**{f"{path}__gte": converted - margin})
-                rows = rows.filter(**{f"{path}__lte": converted + margin})
+                matched = {f"{path}__gte": converted - margin, f"{path}__lte": converted + margin}
             else:
-                rows = rows.filter(**{path: converted})
+                matched = {path: converted}
+            if key in added:
+                same = added[key]._default_manager.filter(
+                    entity=OuterRef("entity"), position=OuterRef("position"), **matched
+                )
+                rows = rows.filter(Exists(same))
+            else:
+                rows = rows.filter(**matched)
         return Q(Exists(rows))
 
     def making(self, value: Any, at: str) -> Q:  # noqa: ANN401 - JSON

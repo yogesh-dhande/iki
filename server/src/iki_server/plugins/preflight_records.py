@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from collections import defaultdict
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
@@ -46,6 +46,9 @@ class Table:
     owner: str
     plugin: str
     extension: bool
+    #: A list of rows' cells that types below the declaring one add (ADR 0325), each in a
+    #: table of its own: the list → (that table, its cells).
+    added: Mapping[str, tuple[tuple[str, tuple[str, ...]], ...]] = field(default_factory=dict)
 
 
 def _types(plugins: Mapping[str, Plugin]) -> dict[str, EntityType]:
@@ -92,8 +95,37 @@ def layout(
         for ext in plugin.extensions
         if ext.adds_to in names
     )
+    types = _types(plugins)
+
+    def added(fields: Mapping[str, Field], entry: bool) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        for name, f in fields.items():
+            if not f.is_rows or f.items is None or not f.items.added:
+                continue
+            by: dict[str, list[str]] = defaultdict(list)
+            for cell, adder in f.items.added.items():
+                by[adder].append(cell)
+            out[name] = tuple(
+                (
+                    naming.list_table(
+                        naming.entry_table(types[t].table) if entry else types[t].table, name
+                    ),
+                    tuple(cells),
+                )
+                for t, cells in by.items()
+            )
+        return out
+
     return [
-        Table(naming.entry_table(table) if entry else table, fields, entry, owner, plugin_name, ext)
+        Table(
+            naming.entry_table(table) if entry else table,
+            fields,
+            entry,
+            owner,
+            plugin_name,
+            ext,
+            added(fields, entry),
+        )
         for table, owner, plugin_name, ext, split in parts
         for entry, fields in zip((False, True), split, strict=True)
         if fields
@@ -279,11 +311,36 @@ def _fill(
             for pk, *values in rows:
                 value = dict(zip(columns_by_name, values, strict=True)) if f.is_rows else values[0]
                 items[str(pk)].append(value)
+            for held, cells in table.added.get(name, ()):
+                # A subtype's cells (ADR 0325), none for a row without them, or for a table
+                # this build adds.
+                for found in (r for listed in items.values() for r in listed):
+                    found.update(dict.fromkeys(cells))
+                for pk, position, *values in _added(held, cells, owners.keys()):
+                    listed = items.get(str(pk), [])
+                    if position < len(listed):
+                        listed[position].update(zip(cells, values, strict=True))
             for pk, copies in owners.items():
                 ordered = convert(f, items.get(pk, []))
                 for r in copies:
                     r.values[name] = ordered
     return incomplete
+
+
+def _added(table: str, cells: Sequence[str], ids: Collection[str]) -> list[tuple[Any, ...]]:
+    """Each row's cells a subtype adds (ADR 0325), with its record and position: none if
+    the deployment hasn't the table yet."""
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT to_regclass(%s)", [table])
+        if cursor.fetchone()[0] is None:
+            return []
+        cursor.execute(
+            sql.SQL(
+                "SELECT entity_id, position, {} FROM {} WHERE entity_id = ANY(%s::uuid[])"
+            ).format(sql.SQL(", ").join(map(sql.Identifier, cells)), sql.Identifier(table)),
+            [list(ids)],
+        )
+        return list(cursor.fetchall())
 
 
 def _rows(

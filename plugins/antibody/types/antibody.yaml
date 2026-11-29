@@ -11,7 +11,7 @@ name: Antibody
 label: Antibody
 label_plural: Antibodies
 extends: iki/core.Complex
-schema_version: 5
+schema_version: 6
 description: >-
   An antibody by the proteins that are its chains: at most one kind of heavy
   chain and one of light chain, each with its copies. Two copies of each for a
@@ -44,6 +44,9 @@ refines:
         label: J chain
         max: 1
         to: { part: iki/protein.Protein }
+    # Each chain's copies are one number: an IgG's two of each (ADR 0326).
+    cells:
+      copies: { required: true }
 fields:
   format:
     type: enum

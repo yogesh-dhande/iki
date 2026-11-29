@@ -28,6 +28,15 @@ formula is theirs, each times its copies:
   gives as RDKit writes it ([13C], D for 2H). A charged formula is refused: a complex's
   parts are neutral here.
 
+A conjugate's attachment is joined with atoms lost, the cell its type's `atom_loss` role
+names (ADR 0325), such as an amide's water: each copy's are taken off, `none` takes
+nothing off, and an attachment whose loss isn't given leaves the complex without a
+formula, as does a part whose copies aren't one number (distributed loading), or one
+whose `polydisperse` cell gives a grade, such as a 40 kDa PEG's, of no one chain length.
+Then `composition_note` says why, and its formula and masses are cleared; otherwise it
+says what they're of. A compound that's several molecules, a salt or a solvate, is
+refused: a complex's parts are single neutral molecules.
+
 Its average mass is its formula's, with CIAAW's standard atomic weights, the table every
 Iki plugin weighs by (weights.py), as the protein plugin's molecular weights are, and a
 labelled atom's isotope's mass; and its monoisotopic mass from each element's most
@@ -358,6 +367,63 @@ NOT_COMPLETE = {
 }
 
 
+def _cell(complex_: dict[str, Any], row: dict[str, Any], role: str) -> tuple[bool, Any]:
+    """Whether the complex's type has a cell of its rows playing ``role`` (ADR 0325), and
+    its value in ``row``."""
+    found = (complex_.get("roles") or {}).get(role)
+    return (True, row.get(found["cell"])) if found else (False, None)
+
+
+#: What a complex's composition is of: its parts' as they are, each kind's way.
+COMPOSITION_FIELDS = (
+    "molecular_formula",
+    "molecular_weight",
+    "monoisotopic_mass",
+    "chain_count",
+    "extinction_coefficient_reduced",
+    "part_disulfides",
+    "part_bonds_complete",
+)
+
+
+def _not_one_species(complex_: dict[str, Any], parts: list[dict[str, Any]]) -> list[str]:
+    """Why the complex isn't one molecular species, so has no one formula or mass: a part
+    whose copies aren't one number, one standing for a distribution of chain lengths (a
+    polydisperse PEG's grade), or one joined with atoms lost that aren't known."""
+    why: list[str] = []
+    for row, part in zip(complex_["values"].get("components") or [], parts, strict=True):
+        name = _label(part)
+        if row.get("copies") is None:
+            why.append(f"{name}'s copies aren't one number, as for distributed loading")
+        has_grade, grade = _cell(complex_, row, "polydisperse")
+        if has_grade and grade:
+            why.append(f"{name} is a polydisperse grade ({grade}), of no one chain length")
+        has_loss, loss = _cell(complex_, row, "atom_loss")
+        if has_loss and not loss:
+            why.append(f"the atoms {name} loses as it's joined aren't given")
+    return why
+
+
+def _basis(parts: list[dict[str, Any]], *, joined: bool) -> str:
+    """What its formula and masses are of, by the kinds of parts it has."""
+    kinds = []
+    if any((_residues(p) or ("",))[0] == "protein" for p in parts):
+        kinds.append(
+            "its proteins' chains from their residues, each cysteine's thiol free, without "
+            "glycans or other modifications"
+        )
+    if any(_by_bases(p) for p in parts):
+        kinds.append("its DNA from its bases, each linear strand with a 5′ phosphate")
+    if any(_formula(p) and not _by_bases(p) for p in parts):
+        kinds.append(
+            "its other parts by their entries' formulas, an oligonucleotide's as its free acid"
+        )
+    text = "Its parts as they are, neutral: " + "; ".join(kinds or ["its parts' formulas"])
+    if joined:
+        text += "; each attachment less the atoms lost as it's joined"
+    return text + "."
+
+
 def composition(complex_: dict[str, Any]) -> dict[str, Any]:
     """A complex's update, and what its message says, with its level. Raises
     :class:`RefusedError`."""
@@ -365,6 +431,24 @@ def composition(complex_: dict[str, Any]) -> dict[str, Any]:
     parts = (complex_.get("included") or {}).get("components.part") or []
     if len(parts) != len(rows):
         raise RefusedError("Its parts weren't given to the run.")
+    why = _not_one_species(complex_, parts)
+    if why:
+        note = ("It has no one formula or mass: " + "; ".join(why) + ".")[:1000]
+        return {
+            "update": {
+                "entity": complex_["id"],
+                "values": {**dict.fromkeys(COMPOSITION_FIELDS), "composition_note": note},
+            },
+            "level": "info",
+            "said": [note],
+        }
+    for part in parts:
+        if "." in str(part["values"].get("smiles") or ""):
+            raise RefusedError(
+                f"{_label(part)} is several molecules (a salt or a solvate, by its SMILES): "
+                "a complex's parts are single neutral molecules, without counterions or "
+                "solvent."
+            )
     formula: Counter[str] = Counter()
     chains = 0
     absorbance: int | None = 0
@@ -377,10 +461,23 @@ def composition(complex_: dict[str, Any]) -> dict[str, Any]:
     # its bonds, not these, and they're counted as they are now, in this project.
     inner: list[tuple[str, int]] = []
     counted = True
+    joined = False
     for row, part in zip(rows, parts, strict=True):
         each, count, absorbs, weighed = _part(part)
         notes += weighed
-        copies = int(row.get("copies") or 1)
+        copies = int(row["copies"])
+        _, loss = _cell(complex_, row, "atom_loss")
+        if loss and loss != "none":
+            try:
+                lost = parse(str(loss))
+            except (ValueError, KeyError):
+                raise RefusedError(
+                    f"The atoms {_label(part)} loses, {loss}, have an element or isotope "
+                    "this doesn't weigh."
+                ) from None
+            each = each.copy()
+            each.subtract(lost)
+            joined = True
         for atom, n in each.items():
             formula[atom] += n * copies
         chains += count * copies
@@ -410,8 +507,14 @@ def composition(complex_: dict[str, Any]) -> dict[str, Any]:
             absorbance += absorbs * copies
     if unweighed or others:
         absorbance = None
+    if any(n < 0 for n in formula.values()) or not any(n > 0 for n in formula.values()):
+        raise RefusedError(
+            "The atoms its attachments lose are more than its parts have: check each "
+            "attachment's atoms lost."
+        )
     part_disulfides = sum(n for _, n in inner)
     values: dict[str, Any] = {
+        "composition_note": _basis(parts, joined=joined),
         "molecular_formula": hill(formula),
         "molecular_weight": round(mass(formula, AVERAGE), 2),
         "monoisotopic_mass": round(mass(formula, MONOISOTOPIC), 4),

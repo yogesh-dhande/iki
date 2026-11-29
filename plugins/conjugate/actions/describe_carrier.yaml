@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=https://ikisci.org/schemas/manifest/v1
+apiVersion: iki/v1
+kind: Action
+name: describe_carrier
+label: Describe a conjugate's carrier
+description: >-
+  A conjugate's class, from its carrier and attachments: an antibody–drug
+  conjugate, a PEGylated protein, another protein conjugate or an oligo
+  conjugate; and its carrier antibody's heavy and light chain copies, which
+  its lots' reduced-chain DAR weighs by. Its formula and masses are any
+  complex's, from the complex plugin's compute_composition.
+inputs:
+  conjugate: { type: Conjugate, schema_version: ">=3", include: [components.part] }
+effects:
+  updates:
+    conjugate:
+      fields: [conjugate_class, carrier_heavy_copies, carrier_light_copies]
+keeps:
+  conjugate:
+    reads:
+      - components
+      - components.part.components
+runs_on: { tier: backend, environment: conjugate-tools }
+command: [python, ./scripts/carrier.py]
+deterministic: true
+batchable: 100
+timeout: 5m

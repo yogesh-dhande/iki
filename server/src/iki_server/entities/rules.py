@@ -37,11 +37,13 @@ Errors = dict[str, list[str]]
 class Rule:
     #: The fields it reads. On an edit it sees their new values, or their current ones.
     fields: tuple[str, ...]
-    #: The person saving it, the values it reads, and the project it's in.
-    check: Callable[[User, Mapping[str, Any], Project], Errors]
+    #: The person saving it, the values it reads, the project it's in, and its type.
+    check: Callable[[User, Mapping[str, Any], Project, EntityType], Errors]
 
 
-def _collection(user: User, values: Mapping[str, Any], project: Project) -> Errors:
+def _collection(
+    user: User, values: Mapping[str, Any], project: Project, entity_type: EntityType
+) -> Errors:
     data = values.get("search")
     if data is None:
         return {}
@@ -80,7 +82,9 @@ TARGET_STATE = {
 }
 
 
-def _view(user: User, values: Mapping[str, Any], project: Project) -> Errors:
+def _view(
+    user: User, values: Mapping[str, Any], project: Project, entity_type: EntityType
+) -> Errors:
     targets: list[Any] = list(values.get("targets") or [])
     found = {e.pk: e for e in access.visible(user).filter(pk__in=targets)}
     # A target of a type with an identity is its registry entry (ADR 0115): the view pins
@@ -193,7 +197,9 @@ def _view_state(shown: list[Any], viewers: list[str], state: Mapping[str, Any]) 
     return problems
 
 
-def _app(user: User, values: Mapping[str, Any], project: Project) -> Errors:
+def _app(
+    user: User, values: Mapping[str, Any], project: Project, entity_type: EntityType
+) -> Errors:
     spec = values.get("spec")
     if not isinstance(spec, Mapping):
         return {}  # The field's schema says so.
@@ -208,7 +214,9 @@ PROTEIN = "protein_sequence"
 POLYMERS = {"dna_sequence": "DNA's", "rna_sequence": "RNA's"}
 
 
-def _complex(user: User, values: Mapping[str, Any], project: Project) -> Errors:
+def _complex(
+    user: User, values: Mapping[str, Any], project: Project, entity_type: EntityType
+) -> Errors:
     components: list[Mapping[str, Any]] = list(values.get("components") or [])
     bonds: list[Mapping[str, Any]] = list(values.get("bonds") or [])
     ids = {row["part"] for row in components if row.get("part") is not None}
@@ -216,17 +224,27 @@ def _complex(user: User, values: Mapping[str, Any], project: Project) -> Errors:
     found: dict[Any, Entity] = {e.pk: e for e in Entity.objects.filter(pk__in=ids)}
     errors: Errors = {}
     copies: dict[Any, int] = {}
-    for index, row in enumerate(components):
-        part = found.get(row.get("part"))
+    # A part is listed once with its copies, or once for each value of the other cells its
+    # type's rows' identity reads (ADR 0325): a self-complementary strand as both a
+    # duplex's sense and antisense strand, or one compound at two of a conjugate's sites.
+    item = registry.effective(entity_type.qualified_name).fields["components"].items
+    assert item is not None  # noqa: S101 - rows have items
+    others = [n for n in item.identity or item.fields if n not in ("part", "copies")]
+    seen: set[tuple[Any, ...]] = set()
+    for index, row_values in enumerate(components):
+        part = found.get(row_values.get("part"))
         if part is None:
             continue  # The reference's own check says so.
-        if part.pk in copies:
+        key = (part.pk, *(row_values.get(n) for n in others))
+        if key in seen:
             errors[f"components/{index}/part"] = [
-                f"lists {part.hrid} again: give each part once, with how many copies of it "
-                "there are."
+                f"lists {part.hrid} again"
+                + (f" with the same {', '.join(others)}" if others else "")
+                + ": give each part once, with how many copies of it there are."
             ]
             continue
-        copies[part.pk] = int(row.get("copies") or 1)
+        seen.add(key)
+        copies[part.pk] = copies.get(part.pk, 0) + int(row_values.get("copies") or 1)
         if part.registry_id is None:
             errors[f"components/{index}/part"] = [
                 f"{part.hrid} is a project's own record, not a registered molecule: a "
@@ -373,6 +391,6 @@ def check(
         if changed is not None and not set(rule.fields) & set(changed):
             continue
         given = {f: values(f) for f in rule.fields}
-        for name, messages in rule.check(user, given, project).items():
+        for name, messages in rule.check(user, given, project, entity_type).items():
             errors.setdefault(name, []).extend(messages)
     return errors
