@@ -5,7 +5,7 @@
  */
 
 import type { Schemas } from "@ikisci/sdk";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { renderApp } from "./entity-fixtures";
@@ -324,6 +324,44 @@ describe("Compute → Workers", () => {
       projects: [ASSAYS.id],
       labels: ["chromeleon", "lab-3"],
     });
+  });
+
+  it("puts Make token above the workers, which answer late, and holds its teams still under a press", async () => {
+    signedIn({ can: COMPUTE_ADMIN });
+    let release = (): void => undefined;
+    const held = new Promise<void>((done) => {
+      release = done;
+    });
+    answer("GET /api/v1/compute/workers", async () => {
+      await held;
+      return page([worker()]);
+    });
+    answer("GET /api/v1/compute/registration-tokens", () => page([]));
+    answer("GET /api/v1/compute/quota-scopes", async (r: { query: URLSearchParams }) => {
+      await held;
+      return page<Schemas["QuotaScopeOut"]>(
+        r.query.get("kind") === "team" ? [{ ...CHEM, team: null, team_id: null }] : [],
+      );
+    });
+    const { user } = await renderApp("/admin/compute/workers/");
+    const tokens = await screen.findByRole("region", { name: "Registration tokens" });
+    const workers = screen.getByRole("region", { name: "Workers" });
+    // The form comes first: what answers late is below it.
+    expect(tokens.compareDocumentPosition(workers) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.selectOptions(within(tokens).getByRole("combobox", { name: /Tier/ }), "self_hosted");
+    expect(within(tokens).getByText("Loading teams…")).toBeVisible();
+    // A finger on Make token as the teams answer: they wait for the press to end.
+    fireEvent.pointerDown(within(tokens).getByRole("button", { name: "Make token" }));
+    await act(async () => {
+      release();
+      await held;
+      await new Promise((done) => setTimeout(done, 50));
+    });
+    expect(within(workers).getByRole("rowheader", { name: /gpu-pool-7f9c/ })).toBeVisible();
+    expect(within(tokens).queryByRole("checkbox", { name: "Chemistry" })).not.toBeInTheDocument();
+    expect(within(tokens).getByText("Loading teams…")).toBeVisible();
+    fireEvent.pointerUp(window);
+    expect(await within(tokens).findByRole("checkbox", { name: "Chemistry" })).toBeVisible();
   });
 
   it("makes a Container token for a Slurm cluster, and says to register on its login node", async () => {
