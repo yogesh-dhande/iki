@@ -140,12 +140,13 @@ def option_rows(
     *,
     archived: bool = False,
     ids: Iterable[Any] | None = None,
+    hrids: Iterable[str] | None = None,
     q: str | None = None,
 ) -> QuerySet[Any]:
     """A list's options in a registry, as rows to sort by :data:`ORDER`: the active ones, or
-    with ``archived`` every one, archived and superseded ones too. ``ids``: only these;
-    ``q``: only those whose label or code has it in it, in any case. :func:`as_options`
-    reads them."""
+    with ``archived`` every one, archived and superseded ones too. ``ids`` and ``hrids``:
+    only these; ``q``: only those whose label or code has it in it, in any case.
+    :func:`as_options` reads them."""
     list_type(type_name)
     model = shape(type_name).entry_model
     assert model is not None  # noqa: S101 - lists' options are entries
@@ -154,6 +155,8 @@ def option_rows(
     )
     if ids is not None:
         found = found.filter(pk__in=list(ids))
+    if hrids is not None:
+        found = found.filter(hrid__in=list(hrids))
     if not archived:
         found = found.filter(archived_at__isnull=True, superseded_by__isnull=True)
     if q and (text := q.strip()):
@@ -958,12 +961,25 @@ def codes_of(ids: Iterable[Any]) -> dict[Any, str]:
     return {pk: code for pk, (code, _) in names_of(ids).items()}
 
 
-def counted(registry_id: Any) -> dict[str, int]:  # noqa: ANN401 - a UUID
-    """How many active options each list has in a registry."""
+@dataclass(frozen=True)
+class Counts:
+    """How many options each list has in a registry, by its type: those a dropdown offers,
+    and those archived or superseded."""
+
+    active: dict[str, int]
+    retired: dict[str, int]
+
+
+def counted(registry_id: Any) -> Counts:  # noqa: ANN401 - a UUID
+    """How many options each list has in a registry, active and retired."""
+    active = Q(archived_at__isnull=True, superseded_by__isnull=True)
     rows = (
         entries_in(registry_id)
-        .filter(Q(archived_at__isnull=True), Q(superseded_by__isnull=True))
+        .filter(purged_at__isnull=True)
         .values("type")
-        .annotate(n=Count("pk"))
+        .annotate(active=Count("pk", filter=active), retired=Count("pk", filter=~active))
     )
-    return {row["type"]: row["n"] for row in rows}
+    return Counts(
+        active={row["type"]: row["active"] for row in rows if row["active"]},
+        retired={row["type"]: row["retired"] for row in rows if row["retired"]},
+    )

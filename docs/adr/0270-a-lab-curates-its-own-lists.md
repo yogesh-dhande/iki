@@ -4,6 +4,7 @@
 - Refined by [0322](0322-a-signed-record-says-what-was-relabelled-since.md): a signed or locked record marks an option relabelled since, with the label its signer read
 - Amended by [0292](0292-a-registry-role-is-one-grant-scoped-to-the-registry-or-a-list.md) for how list curators are stored and granted
 - Amended 2026-11-27: every kind of lot names its purity method from one list
+- Amended 2026-11-29: pickers ask the API for what's typed, and no screen but the list's page reads a list whole ([below](#amendment-of-2026-11-29-a-picker-asks-for-what-is-typed))
 - Date: 2026-11-26
 - Amended by [0295](0295-a-lab-list-is-a-manifest-kind-of-its-own.md): a list is
   `kind: List`, not an entity type marked `list`
@@ -94,7 +95,7 @@ lab's science by their role, as they read no project's data by it
 **Forms offer the active options, in order; records keep theirs.** A
 dropdown offers the list's active options in its order, and lets you search
 it once it's long. A list may have 10,000 options, so a search shows its
-first fifty matches and says how many there are, and the list's page shows
+first fifty matches and says when there are more, and the list's page shows
 its options a hundred at a time, finds one by its label or code, and moves
 one to a position in the order by keyboard. An archived option, or a superseded one, isn't offered,
 and a new value can't name it; a record that names it already keeps it
@@ -200,3 +201,30 @@ lots whose purity is by RP-HPLC finds each kind. The list starts with the separa
 each kind had (SEC-HPLC, CE-SDS, RP-HPLC, SDS-PAGE densitometry, IP-RP-HPLC, AEX-HPLC,
 capillary electrophoresis, LC-MS) and the two the generic lots' examples named (GC-FID,
 quantitative NMR). How a lot was purified stays a list of its own.
+
+## Amendment of 2026-11-29: a picker asks for what is typed
+
+A picker read its list whole, a hundred options a request, and searched it in the
+browser: a form with a list of 10,000 options sent a hundred requests before it could
+be filled in, and every form, sheet and filter bar with that list did the same.
+
+Now no picker reads a list whole. A dropdown, a sheet's cell and a filter's value ask
+the API for the list's first fifty options. When those are all of them, as they are for
+most lists, they're narrowed in the browser as people type, with no more requests. A
+longer list is searched by the API as people type (`q`, by label or code), and the
+picker shows the first fifty matches and says when there are more. An option a record
+or a filter's address names is read by its ID or HRID (`id`, `hrid`, a hundred a
+request), whatever has become of it, so it reads by its label wherever it is in the
+list. The list's counts (`options`, and now `retired`) say how many it offers and how
+many it doesn't.
+
+A page stays at most a hundred items, as for every collection (ADR 0291). GitHub's
+REST API pages at 100 at most and its pickers search as people type. Slack's menus
+hold at most 100 options and load longer ones from the app as people type
+(`external_select`). A larger page for options alone would have cut the requests but
+still sent every option to every form.
+
+The list's page is the one screen that still reads a list whole: an order names every
+option and the revision each was read at, refused if any changed meanwhile, and the
+page pages, finds and counts across the whole list. It's read by the list's curators,
+not by every form.

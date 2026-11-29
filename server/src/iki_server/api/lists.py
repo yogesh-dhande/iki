@@ -24,7 +24,7 @@ from iki_server.api import preconditions
 from iki_server.api import registries as registries_api
 from iki_server.api.common import caller, require
 from iki_server.api.entities import _invalid
-from iki_server.api.pagination import PageParams, page_by, page_sorted
+from iki_server.api.pagination import MAX_LIMIT, PageParams, page_by, page_sorted
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, RegistryRef
@@ -97,13 +97,17 @@ class ListOut(Schema):
     description: str | None
     registry: RegistryRef
     options: int = Field(description="How many options a dropdown offers: the active ones.")
+    retired: int = Field(
+        description="How many are archived or superseded: no dropdown offers them, and the "
+        "records naming them keep them."
+    )
     detached: bool = Field(
         description="Its plugin is detached (ADR 0091): its options can be read, not changed."
     )
     can: ListCan
 
 
-def _list_out(user: User, found: Registry, entity_type: EntityType, counts: dict[str, int]) -> Any:  # noqa: ANN401
+def _list_out(user: User, found: Registry, entity_type: EntityType, counts: lists.Counts) -> Any:  # noqa: ANN401
     name = entity_type.qualified_name
     detached = services.frozen(shape(name)) is not None
     return {
@@ -113,7 +117,8 @@ def _list_out(user: User, found: Registry, entity_type: EntityType, counts: dict
         "label_plural": entity_type.label_plural,
         "description": entity_type.description,
         "registry": found,
-        "options": counts.get(name, 0),
+        "options": counts.active.get(name, 0),
+        "retired": counts.retired.get(name, 0),
         "detached": detached,
         "can": {"curate": not detached and permissions.can_curate_list(user, found, name)},
     }
@@ -186,6 +191,18 @@ class OptionFilters(Scope, PageParams):
     q: str | None = Field(
         None, max_length=200, description="Only options whose label or code has this in it."
     )
+    id: list[UUID] = Field(
+        default_factory=list,
+        max_length=MAX_LIMIT,
+        description="Only these options, by ID, as records' references hold them: repeat it "
+        "for several. Archived and superseded ones too, as records may still name them.",
+    )
+    hrid: list[str] = Field(
+        default_factory=list,
+        max_length=MAX_LIMIT,
+        description="Only these options, by HRID, as a filter's address names them: repeat it "
+        "for several. Archived and superseded ones too.",
+    )
 
 
 def _options_out(
@@ -235,7 +252,15 @@ def list_options(request: HttpRequest, name: str, filters: Query[OptionFilters])
     me = caller(request)
     entity_type = _list(name)
     found = _registry(me, filters)
-    rows = lists.option_rows(found.pk, name, archived=filters.archived, q=filters.q)
+    named = bool(filters.id or filters.hrid)
+    rows = lists.option_rows(
+        found.pk,
+        name,
+        archived=filters.archived or named,
+        q=filters.q,
+        ids=filters.id or None,
+        hrids=filters.hrid or None,
+    )
     paged = page_by(rows, filters, by=lists.ORDER)
     chosen = lists.as_options(name, paged["items"])
     return {**paged, "items": _options_out(me, found, entity_type, chosen)}

@@ -201,6 +201,34 @@ export function page<T>(items: T[]): { items: T[]; next_cursor: null } {
   return { items, next_cursor: null };
 }
 
+/**
+ * A lab list's options as the API pages them (ADR 0270): the active ones, or with
+ * `archived` every one; only those named by `id` or `hrid` (whatever became of them), or
+ * whose label or code has `q` in it; `limit` at a time from `cursor`, a position here.
+ */
+export function optionPage<
+  T extends { id: string; hrid: string; label: string; code: string; archived: boolean },
+>(
+  every: readonly (T & { superseded_by?: unknown })[],
+  query: URLSearchParams,
+): { items: T[]; next_cursor: string | null } {
+  const ids = query.getAll("id");
+  const hrids = query.getAll("hrid");
+  const named = ids.length > 0 || hrids.length > 0;
+  const q = (query.get("q") ?? "").trim().toLocaleLowerCase();
+  const found = every.filter(
+    (o) =>
+      (named || query.get("archived") === "true" || (!o.archived && !o.superseded_by)) &&
+      (!ids.length || ids.includes(o.id)) &&
+      (!hrids.length || hrids.includes(o.hrid)) &&
+      (!q || o.label.toLocaleLowerCase().includes(q) || o.code.toLocaleLowerCase().includes(q)),
+  );
+  const limit = Number(query.get("limit") ?? "50");
+  const from = Number(query.get("cursor") ?? "0");
+  const items = found.slice(from, from + limit);
+  return { items, next_cursor: from + limit < found.length ? String(from + limit) : null };
+}
+
 /** The calls every page makes. */
 export function signedIn(me: Partial<Schemas["MeOut"]> = {}): void {
   answer("GET /api/v1/me", { ...ME, ...me });

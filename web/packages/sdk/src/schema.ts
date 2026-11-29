@@ -12861,6 +12861,11 @@ export interface components {
             plugin: string;
             registry: components["schemas"]["RegistryRef"];
             /**
+             * Retired
+             * @description How many are archived or superseded: no dropdown offers them, and the records naming them keep them.
+             */
+            retired: number;
+            /**
              * Type
              * @description The list's type, such as iki/lots.PurityMethod.
              */
@@ -13892,6 +13897,16 @@ export interface components {
              * @description From the previous page's next_cursor.
              */
             cursor?: string | null;
+            /**
+             * Hrid
+             * @description Only these options, by HRID, as a filter's address names them: repeat it for several. Archived and superseded ones too.
+             */
+            hrid?: string[];
+            /**
+             * Id
+             * @description Only these options, by ID, as records' references hold them: repeat it for several. Archived and superseded ones too, as records may still name them.
+             */
+            id?: string[];
             /**
              * Limit
              * @description Items per page.
@@ -33693,6 +33708,10 @@ export interface operations {
                 archived?: boolean;
                 /** @description Only options whose label or code has this in it. */
                 q?: string | null;
+                /** @description Only these options, by ID, as records' references hold them: repeat it for several. Archived and superseded ones too, as records may still name them. */
+                id?: string[];
+                /** @description Only these options, by HRID, as a filter's address names them: repeat it for several. Archived and superseded ones too. */
+                hrid?: string[];
             };
             header?: never;
             path: {

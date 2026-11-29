@@ -241,7 +241,7 @@ def test_a_long_list_is_read_a_page_at_a_time_and_an_option_moved_to_a_position(
 ) -> None:
     """A core's resin catalogue of 150: its page shows a hundred at a time and finds one by
     its code; its registrar moves one to the top by keyboard; a prep's dropdown shows the
-    first fifty and says how many there are."""
+    first fifty and says there are more, then asks the API for what's typed."""
     curator = registrar(world)
     registry = Registry.default()
     for n in range(1, 148):
@@ -287,7 +287,7 @@ def test_a_long_list_is_read_a_page_at_a_time_and_an_option_moved_to_a_position(
     assert option("protein_a").position == 2
     assert latest_reason("resin_147") == "The core's most used resin first"
 
-    # A prep's dropdown of it: its first fifty, in its order, and how many there are.
+    # A prep's dropdown of it: its first fifty, in its order, and that there are more.
     page = open_as("editor", f"/projects/kinase-atlas/entities/new/?type={PREP}")
     page.set_viewport_size({"width": 1440, "height": 900})
     method = page.get_by_role("combobox", name=re.compile("^Method"))
@@ -295,7 +295,7 @@ def test_a_long_list_is_read_a_page_at_a_time_and_an_option_moved_to_a_position(
     found = page.get_by_role("listbox").get_by_role("option")
     expect(found).to_have_count(50)
     expect(found.first).to_contain_text("Resin 147")
-    expect(page.get_by_text("Showing 50 of 150. Type to narrow them.")).to_be_visible()
+    expect(page.get_by_text("Showing the first 50. Type to narrow them.")).to_be_visible()
     method.fill("Resin 14")
     expect(found).to_have_count(8)
     found.filter(has_text="Resin 145").click()

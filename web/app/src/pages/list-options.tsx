@@ -58,9 +58,10 @@ import {
   listOfItems,
   LONG_LIST,
   matching,
-  optionsQuery,
+  namedOptionsQuery,
   optionText,
   retiredOf,
+  wholeListQuery,
   type LabList,
   type ListOption,
 } from "../lab-lists";
@@ -157,16 +158,33 @@ export function ListOptions({ type, types }: { type: EntityType; types: EntityTy
 }
 
 /** The other lists' options a list's facts refer to (a method's category, say), by ID, as
- * references are given with a record: so its facts read as labels. */
-function useFactRefs(type: EntityType, types: EntityType[], scope: Scope): Record<string, Ref> {
-  const lists = [
-    ...new Set(
-      factFields(type)
-        .map((f) => listOfItems(f, types)?.name)
-        .filter((n): n is string => Boolean(n)),
+ * references are given with a record: so its facts read as labels. Only those its options
+ * name are read, whatever the other list's length. */
+function useFactRefs(
+  type: EntityType,
+  types: EntityType[],
+  scope: Scope,
+  options: readonly ListOption[],
+): Record<string, Ref> {
+  const named = new Map<string, Set<string>>();
+  for (const f of factFields(type)) {
+    const list = listOfItems(f, types)?.name;
+    if (!list) continue;
+    const ids = named.get(list) ?? new Set<string>();
+    for (const o of options) {
+      const value = o.values[f.name];
+      for (const v of Array.isArray(value) ? value : [value]) {
+        if (typeof v === "string" && v) ids.add(v);
+      }
+    }
+    named.set(list, ids);
+  }
+  const lists = [...named.keys()];
+  const found = useQueries({
+    queries: lists.map((name) =>
+      namedOptionsQuery(name, scope, "id", [...(named.get(name) ?? [])]),
     ),
-  ];
-  const found = useQueries({ queries: lists.map((name) => optionsQuery(name, scope, true)) });
+  });
   const refs: Record<string, Ref> = {};
   found.forEach((q, index) => {
     for (const o of q.data ?? []) {
@@ -202,8 +220,8 @@ function ListIn({
   registry: Registry | undefined;
 }) {
   const list = useQuery(labListQuery(type.name, scope));
-  const options = useQuery(optionsQuery(type.name, scope, true));
-  const refs = useFactRefs(type, types, scope);
+  const options = useQuery(wholeListQuery(type.name, scope));
+  const refs = useFactRefs(type, types, scope, options.data ?? NONE);
   const [showRetired, setShowRetired] = useState(false);
   const [doing, setDoing] = useState<Doing | null>(null);
   const [reordering, setReordering] = useState(false);
@@ -822,7 +840,7 @@ function OptionDialog({
   const adding = given === undefined;
   const fields = editable(type, adding);
   // The option as the page has it now, which a refetch brings up to date.
-  const options = useQuery(optionsQuery(type.name, scope, true));
+  const options = useQuery(wholeListQuery(type.name, scope));
   const live = given && (options.data?.find((o) => o.code === given.code) ?? given);
   const valuesOf = (o: ListOption | undefined): Record<string, unknown> =>
     o ? { ...o.values, code: o.code, label: o.label, description: o.description || null } : {};
@@ -1257,7 +1275,7 @@ function ReorderOptions({
     setReloading(true);
     try {
       const fresh = await client.query({
-        ...optionsQuery(list.type, scope, true),
+        ...wholeListQuery(list.type, scope),
         staleTime: 0,
       });
       dispatch({ kind: "start", order: fresh.map((o) => o.code) });
@@ -1314,7 +1332,7 @@ function ReorderOptions({
         }
         save.mutate(undefined, {
           onSuccess: (saved) => {
-            client.setQueryData(optionsQuery(list.type, scope, true).queryKey, saved);
+            client.setQueryData(wholeListQuery(list.type, scope).queryKey, saved);
             onDone();
             say(
               `Saved the order of ${inSentence(list.label_plural)}. Every project’s dropdowns follow it.`,

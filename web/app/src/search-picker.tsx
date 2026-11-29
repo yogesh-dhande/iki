@@ -6,9 +6,10 @@
  * use it say only where it finds and how each one reads, so a fix here reaches every
  * picker.
  *
- * It finds in one of two ways: with a server search for what's typed (`query`), or by
- * narrowing options it has already (`options`), of which it shows the first matches
- * (SHOWN_MATCHES) and says how many there are.
+ * It finds in one of two ways: with a server search for what's typed (`query`), whose
+ * answer may say more match than it holds, or by narrowing options it has already
+ * (`options`), of which it shows the first matches (SHOWN_MATCHES). Either way it says
+ * when there are more to narrow.
  */
 
 import { useQuery, type QueryKey, type UseQueryOptions } from "@tanstack/react-query";
@@ -40,9 +41,15 @@ export interface Pickable {
   id: string;
 }
 
-/** A server search: its answer for what's typed. */
+/** A server search's first matches, and whether more match than it gave. */
+export interface Matches<T> {
+  items: T[];
+  more: boolean;
+}
+
+/** A server search: its answer for what's typed, every match or the first of them. */
 export interface QueryFinder<T extends Pickable, Q, K extends QueryKey> {
-  query: (typed: string) => UseQueryOptions<Q, Error, T[], K>;
+  query: (typed: string) => UseQueryOptions<Q, Error, T[] | Matches<T>, K>;
 }
 
 /** Options the picker has already, in order, and which of them `typed` matches. */
@@ -130,16 +137,21 @@ function Searched<T extends Pickable, Q, K extends QueryKey>(
 ) {
   const { find, typed, value, emptyText } = props;
   const answer = useQuery(find.query(typed));
-  const items = useMemo(() => withChosen(answer.data ?? [], value), [answer.data, value]);
+  const data = answer.data;
+  const matched = data === undefined ? undefined : Array.isArray(data) ? data : data.items;
+  const more = data !== undefined && !Array.isArray(data) && data.more;
+  const items = useMemo(() => withChosen(matched ?? [], value), [matched, value]);
   const message =
-    answer.data === undefined
+    data === undefined
       ? answer.isError
         ? "Couldn’t search. Try again in a moment."
         : "Searching…"
-      : items.length === 0
-        ? emptyText(typed)
-        : "";
-  return <PickerBox {...props} found={{ items, message }} />;
+      : more
+        ? narrowText(matched?.length ?? 0)
+        : items.length === 0
+          ? emptyText(typed)
+          : "";
+  return <PickerBox {...props} found={{ items, message, more }} />;
 }
 
 /** Narrowed in the browser: the first matches, and the chosen one. */
@@ -151,11 +163,7 @@ function Narrowed<T extends Pickable, Q, K extends QueryKey>(
   const matched = useMemo(() => match(options, typed), [match, options, typed]);
   const items = useMemo(() => withChosen(matched.slice(0, SHOWN_MATCHES), value), [matched, value]);
   const more = matched.length > SHOWN_MATCHES;
-  const message = more
-    ? narrowText(SHOWN_MATCHES, matched.length)
-    : items.length === 0
-      ? emptyText(typed)
-      : "";
+  const message = more ? narrowText(SHOWN_MATCHES) : items.length === 0 ? emptyText(typed) : "";
   return <PickerBox {...props} found={{ items, message, more }} />;
 }
 

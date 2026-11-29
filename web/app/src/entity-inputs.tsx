@@ -11,7 +11,13 @@ import "@ikisci/science/quantity-input";
 import "@ikisci/science/sequence-input";
 import type { QuantityInputData } from "@ikisci/science/quantity-input";
 import type { SequenceInputData } from "@ikisci/science/sequence-input";
-import { useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import {
+  queryOptions,
+  useQueries,
+  useQuery,
+  useQueryClient,
+  type UseQueryResult,
+} from "@tanstack/react-query";
 import {
   createElement,
   useEffect,
@@ -49,11 +55,12 @@ import { FILES } from "./files";
 import { optionLabel } from "./filters";
 import { describeHelm, isProblem, useHelmReading } from "./helm";
 import {
-  isActive,
+  fetchOptionMatches,
+  LAB_LISTS,
   listOf,
   LONG_LIST,
   matching,
-  optionsQuery,
+  namedOptionsQuery,
   optionText,
   retiredOf,
   type ListOption,
@@ -62,7 +69,7 @@ import {
 import { useMedia } from "./media";
 import { nameableQuery } from "./people";
 import { registriesQuery } from "./registries";
-import { SearchPicker } from "./search-picker";
+import { SearchPicker, type Matches } from "./search-picker";
 import { progressLabel, upload, uploadError, type Progress } from "./uploads";
 import { Button } from "./ui";
 
@@ -627,100 +634,158 @@ function names(choice: Picked, picked: Picked): boolean {
   return choice.id === picked.id || (Boolean(picked.hrid) && choice.hrid === picked.hrid);
 }
 
+/** What a list offers a picker, before anything's typed. */
 interface Offered {
+  /** Its first options (SHOWN_MATCHES), in its order: every one, when `whole`. */
   choices: Choice[];
+  /** The first answer held every option: they're narrowed in the browser as people type. */
+  whole: boolean;
   loading: boolean;
   failed: boolean;
+  /** What the draft names, read by its HRID where that's all the draft has (a filter's
+   * address), when it isn't among `choices`. */
+  named: Choice | undefined;
+  /** A search of the API for what's typed, for a list longer than its first answer. */
+  search: (typed: string) => ReturnType<typeof choicesQuery>;
+}
+
+/** Where a list's options are read: a registry, by its name where there are several. */
+interface Place {
+  scope: ListScope;
+  group?: string | undefined;
+}
+
+/** The first matches for what's typed in each of `places`, as one answer: each place's
+ * by its name, where it has one, as each registry's options are its own. */
+function choicesQuery(name: string, places: readonly Place[], typed: string, every: boolean) {
+  return queryOptions({
+    queryKey: [...LAB_LISTS, "choices", name, places, every, typed.trim()],
+    queryFn: async ({ signal }): Promise<Matches<Choice>> => {
+      const found = await Promise.all(
+        places.map((p) => fetchOptionMatches(name, p.scope, typed, every, signal)),
+      );
+      return {
+        items: found.flatMap((f, index) => f.items.map((o) => choiceOf(o, places[index]?.group))),
+        more: found.some((f) => f.more),
+      };
+    },
+    staleTime: 30_000,
+  });
+}
+
+/** A list's options in `places` for a picker: its first ones, what the draft names, and
+ * how to find the rest. */
+function useOffered(
+  props: InputProps & { list: EntityType },
+  places: readonly Place[] | undefined,
+): Offered {
+  const { list } = props;
+  const every = props.everyOption ?? false;
+  const first = useQuery({
+    ...choicesQuery(list.name, places ?? [], "", every),
+    enabled: places !== undefined,
+  });
+  // A filter's address names its option by HRID alone; a record's draft says what it is.
+  const picked = props.draft as Picked | null;
+  const lookup =
+    picked && !picked.code && first.data && !first.data.items.some((c) => c.hrid === picked.hrid)
+      ? [picked.hrid]
+      : [];
+  const named = useQueries({
+    queries: (places ?? []).map((p) => namedOptionsQuery(list.name, p.scope, "hrid", lookup)),
+    combine: firstNamed,
+  });
+  return useMemo(
+    (): Offered => ({
+      choices: first.data?.items ?? [],
+      whole: first.data !== undefined && !first.data.more,
+      loading: places === undefined || first.isPending,
+      failed: first.isError,
+      named: named ? choiceOf(named) : undefined,
+      search: (typed) => choicesQuery(list.name, places ?? [], typed, every),
+    }),
+    [first.data, first.isPending, first.isError, named, list.name, places, every],
+  );
+}
+
+/** A search's answer, as a picker takes it. */
+function asFound(found: Matches<Choice>): Choice[] | Matches<Choice> {
+  return found;
+}
+
+/** The option the answers name, if one does. */
+function firstNamed(answers: UseQueryResult<ListOption[]>[]): ListOption | undefined {
+  return answers.flatMap((a) => a.data ?? [])[0];
 }
 
 /** A reference to a lab list's option in a project's registry, or a given registry. */
 function OptionsIn(props: InputProps & { list: EntityType; scope: ListScope }) {
-  const found = useQuery(optionsQuery(props.list.name, props.scope, props.everyOption ?? false));
-  const offered = useMemo(
-    () => ({
-      choices: (found.data ?? [])
-        .filter((o) => (props.everyOption ?? false) || isActive(o))
-        .map((o) => choiceOf(o)),
-      loading: found.isPending,
-      failed: found.isError,
-    }),
-    [found.data, found.isPending, found.isError, props.everyOption],
-  );
-  return <OptionChoice {...props} offered={offered} />;
+  const { scope } = props;
+  const places = useMemo(() => [{ scope }], [scope]);
+  return <OptionChoice {...props} offered={useOffered(props, places)} />;
 }
 
 /** Across projects, as the lists of every project filter: every registry's options the
  * reader sees, by registry when there are several, as each registry's are its own. */
 function OptionsAcross(props: InputProps & { list: EntityType }) {
   const registries = useQuery(registriesQuery());
-  const every = props.everyOption ?? false;
-  const found = useQueries({
-    queries: (registries.data ?? []).map((r) =>
-      optionsQuery(props.list.name, { registry: r.id }, every),
-    ),
-    combine: combineOptions,
-  });
-  const several = (registries.data?.length ?? 0) > 1;
-  const offered = useMemo(
-    () => ({
-      choices: found.data.flatMap((data, index) =>
-        (data ?? [])
-          .filter((o) => every || isActive(o))
-          .map((o) => choiceOf(o, several ? registries.data?.[index]?.name : undefined)),
-      ),
-      loading: registries.isPending || found.pending,
-      failed: registries.isError || found.failed,
-    }),
-    [found, every, several, registries.data, registries.isPending, registries.isError],
+  const places = useMemo(() => {
+    const seen = registries.data;
+    if (!seen) return undefined;
+    return seen.map((r) => ({
+      scope: { registry: r.id },
+      group: seen.length > 1 ? r.name : undefined,
+    }));
+  }, [registries.data]);
+  const offered = useOffered(props, places);
+  return (
+    <OptionChoice
+      {...props}
+      offered={registries.isError ? { ...offered, loading: false, failed: true } : offered}
+    />
   );
-  return <OptionChoice {...props} offered={offered} />;
-}
-
-/** The registries' answers, as one: the same object while none of them changes (as
- * useQueries keeps a `combine`'s result), so what's built from it isn't built again. */
-function combineOptions(answers: UseQueryResult<ListOption[]>[]) {
-  return {
-    data: answers.map((a) => a.data),
-    pending: answers.some((a) => a.isPending),
-    failed: answers.some((a) => a.isError),
-  };
 }
 
 /**
  * A lab list's options, as a dropdown: a select of the active ones in the list's order,
- * searched as people type once the list is long (LONG_LIST). What the record names
- * already stays offered, marked, though the list doesn't offer it any more: it keeps it
- * unless someone chooses another (ADR 0270).
+ * searched as people type once the list is long (LONG_LIST), by the API once it's longer
+ * than its first answer (SHOWN_MATCHES). What the record names already stays offered,
+ * marked, though the list doesn't offer it any more: it keeps it unless someone chooses
+ * another (ADR 0270).
  */
 function OptionChoice(props: InputProps & { list: EntityType; offered: Offered }) {
   const { list, draft, offered } = props;
   const picked = draft as Picked | null;
   const everyOption = props.everyOption ?? false;
-  const current = useMemo(
+  const listed = useMemo(
     () => (picked ? offered.choices.find((c) => names(c, picked)) : undefined),
     [picked, offered.choices],
   );
-  // What it names that isn't offered: an option retired since, or, before the options
-  // come, what the record says it is.
+  const read = picked && offered.named && names(offered.named, picked) ? offered.named : undefined;
+  // What it names that isn't offered: an option retired since, which a whole list that
+  // doesn't have it says; or, before the options come, or past a long list's first ones,
+  // what the record says it is.
   const held = useMemo(
     (): Choice | undefined =>
-      picked && !current
+      picked && !listed && !read
         ? {
             ...picked,
             label: picked.title,
             code: picked.code ?? "",
-            ...(picked.retired || offered.loading || offered.failed || everyOption
+            ...(picked.retired || !offered.whole || everyOption
               ? {}
               : { retired: "archived" as const }),
           }
         : undefined,
-    [picked, current, offered.loading, offered.failed, everyOption],
+    [picked, listed, read, offered.whole, everyOption],
   );
+  const own = listed ? undefined : (read ?? held);
   const choices = useMemo(
-    () => (held ? [held, ...offered.choices] : offered.choices),
-    [held, offered.choices],
+    () => (own ? [own, ...offered.choices] : offered.choices),
+    [own, offered.choices],
   );
-  const none = !offered.loading && !offered.failed && offered.choices.length === 0;
+  const chosen = listed ?? own ?? null;
+  const none = offered.whole && offered.choices.length === 0;
   const status = offered.loading
     ? "Loading its options…"
     : offered.failed
@@ -728,14 +793,19 @@ function OptionChoice(props: InputProps & { list: EntityType; offered: Offered }
       : none
         ? `There are no ${inSentence(list.label_plural)} to choose yet: the list’s curators add them on its page.`
         : undefined;
-  if (offered.choices.length > LONG_LIST) {
+  const ready = !offered.loading && !offered.failed;
+  if (ready && (!offered.whole || offered.choices.length > LONG_LIST)) {
     return (
-      <OptionSearch {...props} choices={choices} chosen={current ?? held ?? null} status={status} />
+      <OptionSearch
+        {...props}
+        choices={choices}
+        chosen={chosen}
+        status={status}
+        search={offered.whole ? undefined : offered.search}
+      />
     );
   }
-  return (
-    <OptionSelect {...props} choices={choices} chosen={current ?? held ?? null} status={status} />
-  );
+  return <OptionSelect {...props} choices={choices} chosen={chosen} status={status} />;
 }
 
 interface ChoiceProps extends InputProps {
@@ -824,20 +894,25 @@ function choiceOption(item: Choice) {
 
 /** A long list's options (ADR 0270): a combo box that narrows them as people type, by
  * label or code, in the list's order. As a reference's search (RecordRefInput), with its
- * keyboard, Escape and list placement, but every option is here already. It shows the
- * first matches (SHOWN_MATCHES), and how many there are, for a list of thousands. */
+ * keyboard, Escape and list placement: narrowed in the browser when every option came in
+ * the first answer, or else found by the API as typed, which gives the first matches
+ * (SHOWN_MATCHES) and says when there are more, for a list of thousands. */
 function OptionSearch({
   field,
   list,
   choices,
   chosen,
   status,
+  search,
   onChange,
   error,
   note,
   disabled,
   itemLabel,
-}: ChoiceProps) {
+}: ChoiceProps & {
+  /** The API's search, for a list longer than its first answer; else it's narrowed here. */
+  search: Offered["search"] | undefined;
+}) {
   const help = [
     helpText(field, note) ??
       `Type to find one of the ${inSentence(list.label_plural)}, by name or code.`,
@@ -857,7 +932,11 @@ function OptionSearch({
       onChange={(choice) => {
         onChange(chosenDraft(choice));
       }}
-      find={{ options: choices, match: matching }}
+      find={
+        search
+          ? { query: (typed: string) => ({ ...search(typed), select: asFound }) }
+          : { options: choices, match: matching }
+      }
       textOf={choiceText}
       render={choiceOption}
       emptyText={noOptionMatches}

@@ -9,8 +9,9 @@
  * options (`aria-activedescendant`), Enter and Tab choose the highlighted one and leave
  * the cell as they otherwise would, and Escape closes the list, then puts the cell back.
  * A list of options' cell (`multiple`) takes several, apart by semicolons: choosing one
- * replaces what's typed after the last. A list of thousands shows its first matches
- * (SHOWN_MATCHES), and the cell's own option, and says how many there are.
+ * replaces what's typed after the last. A list longer than its first answer
+ * (SHOWN_MATCHES) is searched by the API as people type: it shows the first matches, and
+ * the cell's own option, and says when there are more.
  */
 
 import { useQuery } from "@tanstack/react-query";
@@ -18,7 +19,13 @@ import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent }
 import { createPortal } from "react-dom";
 
 import type { EntityType } from "../entities";
-import { matching, narrowText, optionsQuery, SHOWN_MATCHES, type ListOption } from "../lab-lists";
+import {
+  matching,
+  narrowText,
+  optionMatchesQuery,
+  SHOWN_MATCHES,
+  type ListOption,
+} from "../lab-lists";
 import { SEPARATOR } from "../sheet";
 
 /** Where the cell's input leaves the sheet's active cell, once it's done. */
@@ -75,29 +82,58 @@ export function ListCell({
   const id = useId();
   const listId = `${id}-options`;
   const optionId = (index: number) => `${id}-option-${String(index)}`;
-  const options = useQuery(optionsQuery(list.name, { project: projectId }));
+  const scope = useMemo(() => ({ project: projectId }), [projectId]);
+  const first = useQuery(optionMatchesQuery(list.name, scope, "", false));
   const input = useRef<HTMLInputElement | null>(null);
   const [open, setOpen] = useState(true);
-  // Narrowed by what's typed once something is: opened on a value, every option shows.
+  // Narrowed by what's typed once something is: opened on a value, the first options show.
   const [narrowing, setNarrowing] = useState(typedFirst);
-  const every = options.data ?? NONE;
+  const firstOptions = first.data?.items ?? NONE;
+  // The first answer had them all: they're narrowed here, as people type.
+  const whole = first.data !== undefined && !first.data.more;
   const typed = lastPart(text);
+  // A longer list is searched by the API for what's typed, or for the cell's own option
+  // where the first answer hasn't it.
+  const asking =
+    first.data !== undefined &&
+    !whole &&
+    typed.trim() !== "" &&
+    (narrowing || !namedBy(firstOptions, typed));
+  const byText = useQuery({
+    ...optionMatchesQuery(list.name, scope, typed, false),
+    enabled: asking,
+  });
+  const searched = !whole && narrowing && typed.trim() !== "";
   const found = useMemo(
-    () => (narrowing ? matching(every, typed) : every),
-    [narrowing, every, typed],
+    () =>
+      searched
+        ? (byText.data?.items ?? NONE)
+        : narrowing
+          ? matching(firstOptions, typed)
+          : firstOptions,
+    [searched, byText.data, narrowing, firstOptions, typed],
   );
   // The cell's own option, which it opened on: shown, though it's past the first matches.
   const own = useMemo(
-    () => (narrowing ? undefined : namedBy(every, typed)),
-    [narrowing, every, typed],
+    () =>
+      narrowing
+        ? undefined
+        : (namedBy(firstOptions, typed) ?? namedBy(byText.data?.items ?? NONE, typed)),
+    [narrowing, firstOptions, byText.data, typed],
   );
   const shown = useMemo(() => {
-    const first = found.slice(0, SHOWN_MATCHES);
-    return own && !first.includes(own) ? [own, ...first.slice(0, SHOWN_MATCHES - 1)] : first;
+    const top = found.slice(0, SHOWN_MATCHES);
+    return own && !top.some((o) => o.id === own.id)
+      ? [own, ...top.slice(0, SHOWN_MATCHES - 1)]
+      : top;
   }, [found, own]);
   const [active, setActive] = useState(() => (own ? shown.indexOf(own) : -1));
   const highlighted = open && active >= 0 ? shown[active] : undefined;
-  const more = found.length > shown.length;
+  const more = searched
+    ? Boolean(byText.data?.more)
+    : narrowing
+      ? found.length > shown.length
+      : !whole && first.data !== undefined;
   const [place, setPlace] = useState<{
     top: number;
     bottom: number;
@@ -131,11 +167,11 @@ export function ListCell({
     };
   }, [open]);
 
-  // Once the options come, the cell's own one is highlighted.
-  const [seen, setSeen] = useState(options.data);
-  if (options.data !== seen) {
-    setSeen(options.data);
-    if (!narrowing && active < 0 && own) setActive(shown.indexOf(own));
+  // Once its options come, the cell's own one is highlighted.
+  const [seen, setSeen] = useState(own?.id);
+  if (own?.id !== seen) {
+    setSeen(own?.id);
+    if (!narrowing && active < 0 && own) setActive(shown.findIndex((o) => o.id === own.id));
   }
 
   // The highlighted option is in view, as the arrow keys move it through a list that
@@ -285,15 +321,17 @@ export function ListCell({
             }
             role="status"
           >
-            {options.isPending
+            {first.isPending
               ? "Loading its options…"
-              : options.isError
+              : first.isError || (searched && byText.isError)
                 ? "Couldn’t load its options. Type its code or label."
-                : more
-                  ? narrowText(shown.length, found.length)
-                  : shown.length
-                    ? ""
-                    : `No option matches “${typed.trim()}”.`}
+                : searched && byText.data === undefined
+                  ? "Searching…"
+                  : more
+                    ? narrowText(shown.length)
+                    : shown.length
+                      ? ""
+                      : `No option matches “${typed.trim()}”.`}
           </p>
         </div>,
         document.body,
