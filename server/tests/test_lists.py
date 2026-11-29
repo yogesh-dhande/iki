@@ -10,14 +10,16 @@ from typing import Any
 
 import pytest
 from api_client import Api, problem
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from org_world import World, build_world, post
 from test_oauth import bearer, signed_in_token
 from test_states import QA
 
 from iki_server.audit.models import AuditEvent
 from iki_server.entities import checking, constraints, entries, lists, registry, services
-from iki_server.entities.models import Entity, RuleHold
-from iki_server.entities.values import Invalid
+from iki_server.entities.models import Entity, Revision, RuleHold
+from iki_server.entities.values import Invalid, shape
 from iki_server.notifications.models import Notification
 from iki_server.org.models import (
     Project,
@@ -26,7 +28,7 @@ from iki_server.org.models import (
     Registry,
     RegistryRole,
 )
-from iki_spec.model import LIST_HRID_PREFIX, ListSpec, Rule
+from iki_spec.model import LIST_CODE, LIST_HRID_PREFIX, LIST_POSITION, ListSpec, Rule
 
 pytestmark = pytest.mark.django_db
 
@@ -625,6 +627,66 @@ def test_an_order_made_before_another_curators_change_is_refused(world: World) -
         {"code": "hplc", "expected_revision": None, "current_revision": added.json()["revision"]}
     ]
     assert AuditEvent.objects.filter(action="list.reordered").count() == 1
+
+
+def test_a_long_lists_last_option_moved_to_the_top_is_saved_at_once(world: World) -> None:
+    """A core's resin catalogue: its most used resin, last of 150, moved to the top moves
+    every option a place down, each with its revision, the reason and its history row, in
+    as few queries as moving the last of 15 does: a list may have 10,000 options."""
+    admin = registrar(world)
+    user, registry = world.users["auditor"], Registry.default()
+    path = f"/lists/{METHOD}/order"
+
+    def add(numbers: range) -> None:
+        for n in numbers:
+            lists.add(user, registry, METHOD, {"code": f"resin_{n}", "label": f"Resin {n:03d}"})
+
+    def read() -> dict[str, tuple[str, int]]:
+        """Each option's ID and revision, in the list's order: more than a page of them."""
+        found = lists.options(registry.pk, METHOD, archived=True)
+        return {o.code: (str(o.entry.pk), o.entry.revision) for o in found}
+
+    def last_to_top() -> tuple[int, list[str], dict[str, tuple[str, int]]]:
+        was = read()
+        codes = list(was)
+        moved = [codes[-1], *codes[:-1]]
+        revisions = {code: revision for code, (_, revision) in was.items()}
+        body = {"codes": moved, "expected_revisions": revisions, "reason": "Most used first"}
+        with CaptureQueriesContext(connection) as queries:
+            done = admin.put(path, body, **scope(world))
+        assert done.status_code == 200, done.content
+        assert [o["code"] for o in done.json()] == moved
+        return len(queries.captured_queries), moved, was
+
+    add(range(1, 13))
+    last_to_top()  # what a first save reads once
+    few, _, _ = last_to_top()
+    add(range(13, 148))
+    many, moved, was = last_to_top()
+    assert len(moved) == 150
+    assert many == few
+    now = read()
+    assert now == {code: (id_, revision + 1) for code, (id_, revision) in was.items()}
+    ids = [id_ for id_, _ in now.values()]
+    revisions = (
+        Revision.objects.filter(entity_id__in=ids)
+        .order_by("entity_id", "-number")
+        .distinct("entity_id")
+    )
+    assert sorted((str(r.entity_id), r.number) for r in revisions) == sorted(now.values())
+    assert {(r.kind, tuple(r.changed_fields), r.reason, r.user_id) for r in revisions} == {
+        ("curated", (LIST_POSITION,), "Most used first", user.pk)
+    }
+    history = shape(METHOD).part_of(LIST_POSITION).history._default_manager
+    kept = {
+        (str(entity), revision): (position, code)
+        for entity, revision, position, code in history.filter(entity_id__in=ids).values_list(
+            "entity_id", "revision", LIST_POSITION, LIST_CODE
+        )
+    }
+    assert [kept[now[code]] for code in moved] == [
+        (place, code) for place, code in enumerate(moved, start=1)
+    ]
 
 
 def test_archiving_restoring_and_superseding_name_the_option_revision_read(

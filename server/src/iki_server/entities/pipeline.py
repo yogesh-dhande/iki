@@ -20,7 +20,9 @@ why and by whom. Then:
   the same.
 
 :func:`commit_alike` writes the same values to many records at once, a few queries for
-them all: what a registry entry's change clears on the records holding it.
+them all: what a registry entry's change clears on the records holding it. And
+:func:`curate_each` writes many registry entries' own values at once, each its own: a lab
+list's new order, which moving its last option to the top changes for every option.
 
 Nothing else writes values, revisions or history: an architecture test
 (``tests/test_write_pipeline.py``) holds every other module to it, but a bundle's restore
@@ -80,6 +82,7 @@ __all__ = [
     "Plan",
     "commit",
     "commit_alike",
+    "curate_each",
     "evaluate",
     "is_quiet",
     "lock_entry",
@@ -517,6 +520,97 @@ def commit_alike(
                 group, frozenset(names), user, why=f"{', '.join(names)} cleared by a recheck"
             )
     return revisions
+
+
+def curate_each(
+    form: Shape,
+    entries: Sequence[Entity],
+    values: Mapping[Any, Mapping[str, Any]],
+    *,
+    user: User,
+    reason: str,
+) -> list[Revision]:
+    """A curator's change to many registry entries of one type at once, each its own
+    values of the same fields of the entries' own table, a few queries for them all,
+    however many there are: a lab list's new order (ADR 0270), each option that moved its
+    new place. ``entries`` are the type's entry rows, locked; ``values`` each one's, by its
+    ID. Each gets its revision, by ``user`` for ``reason``, and its table's history row, as
+    :func:`commit` would give it; the records holding each are checked as its own change
+    would check them (ADR 0281), and the calculations reading what changed are worked out
+    again (ADR 0310). Like :func:`commit_alike`'s, they tell no webhook one by one: the
+    operation's audit event says what it did."""
+    from iki_server.entities import services
+    from iki_server.runs import calculations
+
+    if not entries:
+        return []
+    names = sorted(values[entries[0].pk])
+    part = form.part_of(names[0])
+    fields = [part.fields[n] for n in names]
+    # Columns of the entries' own table: what a list's order, label or description is.
+    assert part.entry and not part.extension  # noqa: S101
+    assert not any(stored_in_list_table(f) for f in fields)  # noqa: S101
+    assert all(sorted(values[e.pk]) == names for e in entries)  # noqa: S101
+    assert all(form.part_of(n) is part for n in names)  # noqa: S101
+    for entry in entries:
+        for f in fields:
+            set_value(entry, f, values[entry.pk][f.name])
+    columns = [f"{f.name}_id" if f.type in FOREIGN_KEYS else f.name for f in fields]
+    model = form.entry_model
+    assert model is not None  # noqa: S101 - they're entries
+    model._default_manager.bulk_update(entries, columns, batch_size=_BATCH)
+    ids = [e.pk for e in entries]
+    via, client, agent = current_via(), current_oauth_client(), current_agent()
+    revisions = Revision.objects.bulk_create(
+        [
+            Revision(
+                entity_id=e.pk,
+                number=e.revision + 1,
+                kind=RevisionKind.CURATED,
+                changed_fields=names,
+                user=user,
+                via=via,
+                client=client,
+                agent=agent,
+                reason=reason.strip(),
+            )
+            for e in entries
+        ],
+        batch_size=_BATCH,
+    )
+    Entity.objects.filter(pk__in=ids).update(revision=F("revision") + 1, updated_at=Now())
+    for entry in entries:
+        entry.revision += 1
+    now = services.current_values_of(list(entries))
+    part.history._default_manager.bulk_create(
+        [
+            part.history(
+                entity_id=e.pk,
+                revision=e.revision,
+                **{
+                    n: None if f.removed else to_history(f, now[e.pk].get(n))
+                    for n, f in part.fields.items()
+                },
+            )
+            for e in entries
+        ],
+        batch_size=_BATCH,
+    )
+    changed = frozenset(names)
+    for entry in entries:
+        breaches.check_holders(
+            entry,
+            changed,
+            user=user,
+            reason=reason.strip(),
+            entry_revision=entry.revision,
+        )
+    calculations.entries_changed(list(entries), changed, user)
+    return revisions
+
+
+#: Rows a bulk write sends in one statement.
+_BATCH = 1000
 
 
 # --- Writing ----------------------------------------------------------------------------------
