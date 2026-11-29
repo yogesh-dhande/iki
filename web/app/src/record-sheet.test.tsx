@@ -616,10 +616,73 @@ describe("a sheet's lab list cells (ADR 0270)", () => {
       expect(within(options).getAllByRole("option")).toHaveLength(1);
     });
     const asked = calls("GET", `/api/v1/lists/${METHOD}/options`).map((c) => c.query);
-    expect(asked.every((q) => q.get("limit") === "50")).toBe(true);
+    // Its own, by its ID; the rest, the first 50 of what's typed.
+    expect(asked.filter((q) => q.has("id")).map((q) => q.getAll("id"))).toEqual([[own.id]]);
+    expect(asked.filter((q) => !q.has("id")).every((q) => q.get("limit") === "50")).toBe(true);
     expect(asked.at(-1)?.get("q")).toBe("Resin 4999");
     await user.keyboard("{Enter}");
     expect(method()).toHaveTextContent("Resin 4999");
+  });
+
+  /** A core's Ni-NTA columns, each with "Ni-NTA affinity" in its label, before the plain
+   * one, and more options after it: a search for the plain one's label gives 50 others. */
+  function nickelColumns() {
+    const columns = Array.from({ length: 60 }, (_, i) =>
+      option(i + 10, `ni_nta_${String(i + 1)}`, `Ni-NTA affinity, ${String(i + 1)} mL`),
+    );
+    const imac = option(70, "imac", "Ni-NTA affinity");
+    const resins = Array.from({ length: 40 }, (_, i) =>
+      option(i + 71, `resin_${String(i + 1)}`, `Resin ${String(i + 1)}`),
+    );
+    return { imac, every: [...columns, imac, ...resins] };
+  }
+
+  it("shows the cell's own option first, by the ID its record holds, behind 50 that partly match", async () => {
+    const { imac, every } = nickelColumns();
+    const { user, grid } = await openPreps(every, prep(imac));
+    const method = () => nth(within(grid).getAllByRole("gridcell"), 2);
+    await waitFor(() => {
+      expect(method()).toHaveTextContent("Ni-NTA affinity");
+    });
+    await user.click(method());
+    await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
+    const options = await screen.findByRole("listbox", { name: "Purification methods" });
+    await waitFor(() => {
+      expect(nth(within(options).getAllByRole("option"), 0)).toHaveTextContent(
+        /^Ni-NTA affinity imac$/,
+      );
+    });
+    expect(nth(within(options).getAllByRole("option"), 0)).toHaveAttribute("aria-selected", "true");
+    const asked = calls("GET", `/api/v1/lists/${METHOD}/options`).map((c) => c.query);
+    expect(asked.some((q) => q.getAll("id").includes(imac.id))).toBe(true);
+    // Never by a search for its label, which gives the 50 columns before it.
+    expect(asked.some((q) => q.has("q") || q.has("exact"))).toBe(false);
+  });
+
+  it("finds the option a cell's text names exactly, where the record holds none", async () => {
+    const { imac, every } = nickelColumns();
+    const resin = nth(every, 99);
+    const { user, grid } = await openPreps(every, prep(resin));
+    const method = () => nth(within(grid).getAllByRole("gridcell"), 2);
+    await waitFor(() => {
+      expect(method()).toHaveTextContent(resin.label);
+    });
+    // Typed over, not chosen (Escape closes its options first): the cell's text is all it
+    // has.
+    await user.click(method());
+    await user.keyboard("ni-nta affinity{Escape}{Enter}");
+    expect(method()).toHaveTextContent("ni-nta affinity");
+    await user.click(method());
+    await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
+    const options = await screen.findByRole("listbox", { name: "Purification methods" });
+    await waitFor(() => {
+      expect(nth(within(options).getAllByRole("option"), 0)).toHaveTextContent(
+        /^Ni-NTA affinity imac$/,
+      );
+    });
+    const asked = calls("GET", `/api/v1/lists/${METHOD}/options`).map((c) => c.query);
+    expect(asked.some((q) => q.get("exact") === "ni-nta affinity")).toBe(true);
+    expect(asked.some((q) => q.getAll("id").includes(imac.id))).toBe(false);
   });
 
   it("takes several options in a list's cell, apart by semicolons", async () => {

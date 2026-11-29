@@ -13898,6 +13898,11 @@ export interface components {
              */
             cursor?: string | null;
             /**
+             * Exact
+             * @description Only the option whose label or code is this, in any case: the one a sheet's cell names. A list names each option once by either.
+             */
+            exact?: string | null;
+            /**
              * Hrid
              * @description Only these options, by HRID, as a filter's address names them: repeat it for several. Archived and superseded ones too.
              */
@@ -35598,6 +35603,8 @@ export interface operations {
                 archived?: boolean;
                 /** @description Only options whose label or code has this in it. */
                 q?: string | null;
+                /** @description Only the option whose label or code is this, in any case: the one a sheet's cell names. A list names each option once by either. */
+                exact?: string | null;
                 /** @description Only these options, by ID, as records' references hold them: repeat it for several. Archived and superseded ones too, as records may still name them. */
                 id?: string[];
                 /** @description Only these options, by HRID, as a filter's address names them: repeat it for several. Archived and superseded ones too. */

@@ -16215,6 +16215,19 @@
             "description": "From the previous page's next_cursor.",
             "title": "Cursor"
           },
+          "exact": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only the option whose label or code is this, in any case: the one a sheet's cell names. A list names each option once by either.",
+            "title": "Exact"
+          },
           "hrid": {
             "description": "Only these options, by HRID, as a filter's address names them: repeat it for several. Archived and superseded ones too.",
             "items": {
@@ -61170,6 +61183,25 @@
               ],
               "description": "Only options whose label or code has this in it.",
               "title": "Q"
+            }
+          },
+          {
+            "description": "Only the option whose label or code is this, in any case: the one a sheet's cell names. A list names each option once by either.",
+            "in": "query",
+            "name": "exact",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the option whose label or code is this, in any case: the one a sheet's cell names. A list names each option once by either.",
+              "title": "Exact"
             }
           },
           {

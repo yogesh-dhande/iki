@@ -3693,6 +3693,8 @@ class OptionFilters(TypedDict):
     archived: NotRequired[bool]
     #: From the previous page's next_cursor.
     cursor: NotRequired[str | None]
+    #: Only the option whose label or code is this, in any case: the one a sheet's cell names. A list names each option once by either.
+    exact: NotRequired[str | None]
     #: Only these options, by HRID, as a filter's address names them: repeat it for several. Archived and superseded ones too.
     hrid: NotRequired[list[str]]
     #: Only these options, by ID, as records' references hold them: repeat it for several. Archived and superseded ones too, as records may still name them.

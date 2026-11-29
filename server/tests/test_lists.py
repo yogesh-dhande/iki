@@ -163,6 +163,43 @@ def test_a_lists_options_page_in_order_and_are_found_by_code_or_label(world: Wor
     assert [e["parameter"] for e in body["errors"]] == ["project"]
 
 
+def test_an_option_is_found_exactly_by_its_label_or_code_behind_its_partial_matches(
+    world: World,
+) -> None:
+    """A sheet's cell opened on an option asks for it exactly: a search for its label
+    gives the first of the options whose labels have it in them, in the list's order, and
+    in a long list those may all come before it."""
+    admin = registrar(world)
+    user, registry = world.users["auditor"], Registry.default()
+    for n in range(1, 61):
+        lists.add(
+            user, registry, METHOD, {"code": f"ni_nta_{n}", "label": f"Ni-NTA affinity, {n} mL"}
+        )
+    added = admin.post(OPTIONS, {"code": "imac", "label": "Ni-NTA affinity"}, **scope(world))
+    assert added.status_code == 201, added.content
+    editor = api_as(world, "editor")
+    at = {"project": str(world.project.pk)}
+    searched = editor.get(OPTIONS, **at, q="Ni-NTA affinity", limit=50).json()
+    assert len(searched["items"]) == 50 and searched["next_cursor"]
+    assert "imac" not in [o["code"] for o in searched["items"]]
+    for text in ("Ni-NTA affinity", "ni-nta AFFINITY ", "IMAC"):
+        found = editor.get(OPTIONS, **at, exact=text).json()
+        assert [o["code"] for o in found["items"]] == ["imac"], text
+        assert found["next_cursor"] is None
+    assert editor.get(OPTIONS, **at, exact="Ni-NTA").json()["items"] == []
+    # A dropdown's: what's archived isn't offered, unless asked for.
+    archived = admin.post(
+        f"{OPTIONS}/imac/archive",
+        {"reason": "Column retired"},
+        headers=read_at(admin, "imac"),
+        **scope(world),
+    )
+    assert archived.status_code == 200, archived.content
+    assert editor.get(OPTIONS, **at, exact="IMAC").json()["items"] == []
+    every = editor.get(OPTIONS, **at, exact="IMAC", archived=True).json()["items"]
+    assert [o["code"] for o in every] == ["imac"]
+
+
 def test_asking_for_no_ones_lists_names_the_parameter_to_give(world: World) -> None:
     refused = problem(api_as(world, "editor").get("/lists"), 422, "validation_failed")
     # `project` is a query parameter, named as one (ADR 0027), not a body field's pointer.

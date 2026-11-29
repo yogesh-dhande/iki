@@ -129,6 +129,29 @@ export async function fetchOptionMatches(
   return { items: found.items, more: Boolean(found.next_cursor) };
 }
 
+/**
+ * The active option whose label or code is `text`, in any case, found by the API wherever
+ * it is in the list: what a sheet's cell names when it's opened on text alone. A search
+ * for the text (optionMatchesQuery) gives the first options with it in their labels,
+ * which in a long list may all come before it. A list names each option once by its
+ * label or code, so there's one at most; null, for none.
+ */
+export function exactOptionQuery(name: string, scope: ListScope, text: string) {
+  const exact = text.trim();
+  return queryOptions({
+    queryKey: [...LAB_LISTS, "options", name, scopeKey(scope), "exact", exact.toLocaleLowerCase()],
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await iki.GET("/api/v1/lists/{name}/options", {
+          params: { path: { name }, query: { ...query(scope), exact, limit: 1 } },
+          signal,
+        }),
+      ).items[0] ?? null,
+    enabled: exact !== "",
+    staleTime: 30_000,
+  });
+}
+
 /** The most options one request names (the API's page). */
 const NAMED_PER_REQUEST = 100;
 

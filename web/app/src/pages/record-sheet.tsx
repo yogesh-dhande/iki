@@ -109,6 +109,13 @@ function retiredIn(column: SheetColumn, entity: Entity): string {
   return `${String(marks.length)} archived or superseded`;
 }
 
+/** The options a record's cell holds, by ID: a lab list's references. */
+function savedIds(column: SheetColumn, entity: Entity): string[] {
+  const value = column.field ? entity.values[column.field.name] : undefined;
+  const ids = Array.isArray(value) ? value : [value];
+  return ids.filter((id): id is string => typeof id === "string" && id !== "");
+}
+
 /** A row's height, as the stylesheet draws it (`.record-sheet-row`). */
 const ROW_HEIGHT = 34;
 /** Fetch more records when this many rows remain below the view. */
@@ -792,6 +799,7 @@ export function RecordSheet({
             projectId={project.id}
             multiple={column.field?.type === "list"}
             text={editing.text}
+            saved={!isChanged && row.entity ? savedIds(column, row.entity) : undefined}
             typedFirst={editing.typed ?? false}
             onText={(next) => {
               setEditing({ ...editing, text: next });
