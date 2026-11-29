@@ -1,9 +1,13 @@
 """An earlier allocation cannot take an HRID the reviewed plan keeps for a later member."""
 
+import threading
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 from api_client import Api
+from django.db import connection, transaction
+from django.db.utils import DataError
 from org_world import World
 from test_bundle_imports import applied, bundle_of, entities_of, protein, ran, upload, world
 
@@ -81,3 +85,146 @@ def test_the_next_run_number_belongs_to_the_run_keeping_it(world: World, tmp_pat
     imported = {r.imported["hrid"]: r.hrid for r in ActionRun.objects.exclude(imported={})}
     assert imported[later_hrid] == later_hrid
     assert imported[first_hrid] not in {first_hrid, later_hrid}
+
+
+@pytest.fixture
+def sequence() -> Iterator[str]:
+    """An HRID sequence of the test's own, so moving it on far moves no type's."""
+    name = "iki_hrid_zzcounter"
+    with connection.cursor() as cursor:
+        cursor.execute(f"CREATE SEQUENCE {name}")
+    yield name
+    with connection.cursor() as cursor:
+        cursor.execute(f"DROP SEQUENCE {name}")
+
+
+def _counter(sequence: str) -> list[int]:
+    """The sequence's counter lock's key, as pg_locks shows it: its two halves."""
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT hashtextextended(%s, %s)", [sequence, hrids.COUNTER])
+        (key,) = cursor.fetchone()
+    return [(key >> 32) & 0xFFFFFFFF, key & 0xFFFFFFFF]
+
+
+def _counter_locks(sequence: str, *, granted: bool, here: bool = False) -> int:
+    """How many sessions, other than this one or only this one, hold or wait for it."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory'"  # noqa: S608 - ours
+            " AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
+            " AND classid::bigint = %s AND objid::bigint = %s AND objsubid = 1"
+            f" AND granted = %s AND pid {'=' if here else '<>'} pg_backend_pid()",
+            [*_counter(sequence), granted],
+        )
+        (count,) = cursor.fetchone()
+    return int(count)
+
+
+def _waits_for(sequence: str, other: threading.Thread) -> bool:
+    """Whether another session comes to wait for the sequence's counter lock."""
+    for _ in range(3000):
+        if _counter_locks(sequence, granted=False):
+            return True
+        other.join(0.01)
+    return False
+
+
+def _holding(sequence: str, function: str, held: threading.Event, done: threading.Event) -> None:
+    """Holds the sequence's counter lock in a session of its own, until ``done``."""
+    try:
+        with connection.cursor() as cursor:
+            key: list[str | int] = [sequence, hrids.COUNTER]
+            cursor.execute(f"SELECT {function}(hashtextextended(%s, %s))", key)
+            held.set()
+            done.wait(30)
+            unlock = function.replace("_lock", "_unlock")
+            cursor.execute(f"SELECT {unlock}(hashtextextended(%s, %s))", key)
+    finally:
+        connection.close()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_nothing_draws_from_a_sequence_while_it_is_moved_on(sequence: str) -> None:
+    """Moving a sequence on is a draw, then a set past the bundle's number. A number drawn
+    between the two could be handed out again once the set moves the sequence back to it,
+    so a draw waits while the sequence is being moved on: here, while another session holds
+    the counter lock, as ``iki_hrid_advance`` does between its two steps."""
+    held, done = threading.Event(), threading.Event()
+    advancing = threading.Thread(target=_holding, args=(sequence, "pg_advisory_lock", held, done))
+    advancing.start()
+    assert held.wait(30)
+    drew: dict[str, int] = {}
+
+    def draw() -> None:
+        try:
+            with transaction.atomic():
+                drew["number"] = hrids.draw(sequence)
+        finally:
+            connection.close()
+
+    drawing = threading.Thread(target=draw)
+    drawing.start()
+    try:
+        assert _waits_for(sequence, drawing), "The draw didn't wait for the move on."
+        assert "number" not in drew
+    finally:
+        done.set()
+        advancing.join(30)
+        drawing.join(30)
+    assert drew == {"number": 1}
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_sequence_is_moved_on_only_between_draws(sequence: str) -> None:
+    """A draw holds the counter lock, shared, while it takes its number: moving the sequence
+    on waits for it, so the set can't pass back over a number it drew."""
+    held, done = threading.Event(), threading.Event()
+    drawer = threading.Thread(
+        target=_holding, args=(sequence, "pg_advisory_lock_shared", held, done)
+    )
+    drawer.start()
+    assert held.wait(30)
+    moved: list[bool] = []
+
+    def advance() -> None:
+        try:
+            with transaction.atomic(), connection.cursor() as cursor:
+                cursor.execute("SELECT iki_hrid_advance(%s, %s)", [sequence, 100])
+                moved.append(True)
+        finally:
+            connection.close()
+
+    advancing = threading.Thread(target=advance)
+    advancing.start()
+    try:
+        assert _waits_for(sequence, advancing), "Moving on didn't wait for the draw."
+        assert not moved
+    finally:
+        done.set()
+        drawer.join(30)
+        advancing.join(30)
+    assert moved
+    with transaction.atomic():
+        assert hrids.draw(sequence) == 101
+
+
+@pytest.mark.django_db(transaction=True)
+def test_the_counter_lock_is_let_go_however_a_draw_or_a_move_on_ends(sequence: str) -> None:
+    """The counter lock is the session's, not the transaction's, so that it's held only
+    while a number is taken: a draw or a move on that fails lets it go all the same, or
+    every later move on of that sequence would wait for this session to end."""
+    with connection.cursor() as cursor:
+        cursor.execute(f"ALTER SEQUENCE {sequence} MAXVALUE 2")
+    with transaction.atomic():
+        assert [hrids.draw(sequence), hrids.draw(sequence)] == [1, 2]
+    # Past its maximum, each fails drawing, while it holds the lock.
+    with pytest.raises(DataError, match="maximum value"), transaction.atomic():
+        hrids.draw(sequence)
+    assert _counter_locks(sequence, granted=True, here=True) == 0
+    with (
+        pytest.raises(DataError, match="maximum value"),
+        transaction.atomic(),
+        connection.cursor() as cursor,
+    ):
+        cursor.execute("SELECT iki_hrid_advance(%s, %s)", [sequence, 2])
+    assert _counter_locks(sequence, granted=True, here=True) == 0

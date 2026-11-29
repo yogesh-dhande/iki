@@ -1393,12 +1393,12 @@ def test_hrid_sequences_move_past_kept_hrids_as_the_app_role() -> None:
     call_command("grant_app_privileges", "--role", role, stdout=StringIO())
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute(f"SET LOCAL ROLE {role}")
-        cursor.execute("SELECT nextval(%s::regclass)", [HRID_SEQUENCE])
+        cursor.execute("SELECT iki_hrid_draw(%s)", [HRID_SEQUENCE])
         start = cursor.fetchone()[0]
         # However far off, at once: a bundle can't make it draw numbers one by one.
         hrids.settle(HRID_SEQUENCE, start + 10**12)
         hrids.settle(HRID_SEQUENCE, start + 10)  # behind it already: only draws one
-        cursor.execute("SELECT nextval(%s::regclass)", [HRID_SEQUENCE])
+        cursor.execute("SELECT iki_hrid_draw(%s)", [HRID_SEQUENCE])
         assert cursor.fetchone()[0] == start + 10**12 + 2
         # It moves HRID sequences and nothing else, and the app can't setval itself.
         with pytest.raises(ProgrammingError, match="not an HRID sequence"), transaction.atomic():

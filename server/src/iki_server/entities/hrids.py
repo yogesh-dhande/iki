@@ -15,6 +15,11 @@ lock, shared, until it ends; and before an import decides which HRIDs it keeps, 
 each sequence past the bundle's numbers and waits for every transaction that drew from it
 before then (:func:`settle`). A number up to there that no record has is then one nobody
 will record. Imports that keep numbers of the same sequence take turns (:func:`keeping`).
+
+Every number is drawn by ``iki_hrid_draw``, which holds the sequence's counter lock, shared,
+just while it draws; moving a sequence on (``iki_hrid_advance``) holds it exclusively, so
+nothing draws between its draw and its set, and a sequence never goes back past a number
+handed out.
 """
 
 import itertools
@@ -75,10 +80,13 @@ def format_hrid(prefix: str, digits: int, number: int) -> str:
 
 
 #: The seeds of a sequence's advisory locks (``hashtextextended(name, seed)``): the one
-#: each transaction that draws from it holds, shared, and the one an import holds while it
-#: keeps numbers of it.
+#: each transaction that draws from it holds, shared; the one an import holds while it
+#: keeps numbers of it; and its counter's, which a draw holds, shared, only while it takes a
+#: number, and moving the sequence on holds exclusively. The migrations that make
+#: ``iki_hrid_draw`` and ``iki_hrid_advance`` name ``COUNTER`` as a literal.
 DRAWING = 7_801
 KEEPING = 7_802
+COUNTER = 7_803
 #: How long :func:`settle` waits for the transactions that drew from a sequence to end.
 SETTLE_WITHIN = 300.0
 
@@ -105,7 +113,7 @@ def draw(name: str) -> int:
     """The sequence ``name``'s next number, for a record this transaction writes."""
     drawing(name)
     with connection.cursor() as cursor:
-        cursor.execute("SELECT nextval(%s::regclass)", [name])
+        cursor.execute("SELECT iki_hrid_draw(%s)", [name])
         (number,) = cursor.fetchone()
     return int(number)
 

@@ -1503,7 +1503,7 @@ def _insert(imported: RunImport, run: ActionRun) -> tuple[int, int, int]:
                     " SELECT entity_id, type, %(prefix)s || '-' ||"
                     "  CASE WHEN length(n) >= %(digits)s THEN n ELSE lpad(n, %(digits)s, '0') END,"
                     "  %(project)s, %(user)s, now(), 1, now()"
-                    " FROM (SELECT o.*, nextval(%(sequence)s::regclass)::text AS n FROM ("
+                    " FROM (SELECT o.*, iki_hrid_draw(%(sequence)s)::text AS n FROM ("
                     f"  SELECT s.entity_id, s.type {new} AND s.type = %(type)s"
                     "  ORDER BY s.line) o) q",
                     {
@@ -1772,7 +1772,7 @@ def _insert_entries(cursor: Any, table: str, type_name: str, params: dict[str, A
         " SELECT entry_id, type, %(prefix)s || '-' ||"
         "  CASE WHEN length(n) >= %(digits)s THEN n ELSE lpad(n, %(digits)s, '0') END,"
         "  %(registry)s, %(user)s, now(), identity_hash, 1, now()"
-        " FROM (SELECT o.*, nextval(%(sequence)s::regclass)::text AS n FROM ("
+        " FROM (SELECT o.*, iki_hrid_draw(%(sequence)s)::text AS n FROM ("
         f"  SELECT r.entry_id, s.type, s.identity_hash {making} AND s.type = %(type)s"
         "  ORDER BY s.line) o) q",
         {
