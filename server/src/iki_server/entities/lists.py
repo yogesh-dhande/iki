@@ -570,27 +570,19 @@ def reorder(
                 }
             )
         by_code = {getattr(r, LIST_CODE): r for r in rows}
-        revisions: list[Revision] = []
-        for position, code in enumerate(codes, start=1):
-            row = by_code[code]
-            if getattr(row, LIST_POSITION) == position:
-                continue
-            locked = Entity.objects.select_for_update().get(pk=row.pk)
-            if locked.purged_at is not None:
-                raise Refused(services.purged(locked))
-            plan = pipeline.Plan(
-                user=user,
-                form=form,
-                kind=RevisionKind.CURATED,
-                entity=locked,
-                rows=services.Rows(form, None, row),
-                values={LIST_POSITION: position},
-                reason=reason,
-            )
-            # Its place is its list's, which no record's rule reads.
-            revision = pipeline.commit(plan, None).revision
-            assert revision is not None  # noqa: S101 - it moves
-            revisions.append(revision)
+        # Every option that moves, in a few queries however many there are: moving the
+        # last of 10,000 to the top moves them all.
+        moving = {
+            by_code[code].pk: {LIST_POSITION: position}
+            for position, code in enumerate(codes, start=1)
+            if getattr(by_code[code], LIST_POSITION) != position
+        }
+        moved = [r for r in rows if r.pk in moving]
+        purged = next((r for r in moved if r.purged_at is not None), None)
+        if purged is not None:
+            raise Refused(services.purged(purged))
+        # Its place is its list's, which no record's rule reads.
+        revisions = pipeline.curate_each(form, moved, moving, user=user, reason=reason)
         if revisions:
             log.record(
                 "list.reordered",
