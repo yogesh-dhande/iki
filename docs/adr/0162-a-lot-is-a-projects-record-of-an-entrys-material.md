@@ -3,6 +3,7 @@
 - Status: Accepted
 - Amended by [0317](0317-each-kind-of-lot-is-its-materials-plugins.md): each kind of lot is its material plugin's, which depends on `iki/lots`
 - Amended 2026-11-27: a lot's supplier refers to the registry's suppliers ([0211](0211-lots-inventory-samples-and-requests.md#amendment-of-2026-11-27-one-vocabulary-for-the-same-thing))
+- Amended 2026-11-29: a lot is worked out again when its entry's facts change ([below](#amendment-of-2026-11-29-a-lot-follows-its-entry-as-it-changes))
 - Date: 2026-11-19
 - Refines: [0115](0115-registries-keep-identities-projects-keep-records.md),
   [0161](0161-a-complex-is-its-parts-and-their-copies.md),
@@ -202,6 +203,7 @@ material plugin can also be installed on its own.
   saved or run: a complex's bond map corrected later doesn't recompute its
   lots by itself, since a change to a registry entry fires no project's
   triggers. Its mass check reads the entry at every save of the lot.
+  (No longer so: see the amendment of 2026-11-29.)
 - A plasmid's sequence is a double-stranded circle (`iki/plasmid`'s rules),
   which its preps' A260 assumes.
 - `iki/lots` can't be installed without the plugins of the kinds it has types
@@ -213,3 +215,17 @@ A lot's `supplier` refers to an `iki/inventory.Supplier`, the registry's record 
 material comes from, rather than holding its name as text, and a generic lot's
 `purity_method` is an option of `iki/lots.PurityMethod`, as the other lots' are. See
 [ADR 0211's amendment](0211-lots-inventory-samples-and-requests.md#amendment-of-2026-11-27-one-vocabulary-for-the-same-thing).
+
+## Amendment of 2026-11-29: a lot follows its entry as it changes
+
+A lot's computed values no longer wait for the lot's next save. Its calculation is
+declared on the action that keeps it, with what it reads (ADR
+[0310](0310-a-calculation-is-declared-on-the-action-that-keeps-it.md)), and an entry's
+change reaches every record holding it through the pipeline (ADR
+[0281](0281-an-entrys-change-reaches-its-holders-through-the-pipeline.md)). So a
+registrar's curation of a complex's bonds or bond map, or of any fact a lot's
+calculation reads through its molecule, works out each lot of it again, in every
+project, as the registrar where they may run it there, and flags it with why where they
+may not. The molecule's own mass and extinction coefficients are its identity's, which
+no one curates: a correction to them is a superseded entry, and moving a record to the
+replacement works its lots out again too.
