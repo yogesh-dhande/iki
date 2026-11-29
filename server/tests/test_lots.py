@@ -3,6 +3,7 @@ measurements, all extending one abstract Lot with its disposition, which QA sets
 calculations, run as a worker runs them; and its lots kept in a database, with their
 amounts, rules and states, beside the plugins whose entities they're lots of."""
 
+import dataclasses
 import importlib.util
 import json
 import subprocess
@@ -16,6 +17,7 @@ from first_party_dependencies import FIRST_PARTY, PLUGINS, ROOT, build_order
 from test_plugin_migrations import database, iki, migrate, orm, sync
 
 from iki_spec import rules, schemas
+from iki_spec.model import Action, EntityType, Extension, Trigger
 from iki_spec.validate import load_plugin
 
 LOTS = PLUGINS / "lots"
@@ -44,46 +46,103 @@ SPECIFIED = {
 __all__ = ["database"]
 
 
-def _lots() -> Any:
-    # The worker runs it from its scripts directory, where it imports `weights` and the
-    # action helper beside it.
-    scripts = str(LOTS / "scripts")
-    spec = importlib.util.spec_from_file_location("lots_script", LOTS / "scripts" / "lots.py")
+#: Each kind of lot's plugin (ADR 0317), and the calculation script it runs, by kind.
+CALCULATIONS = {
+    "oligo": ("oligo", "oligo_lots.py"),
+    "plasmid": ("plasmid", "preps.py"),
+    "protein": ("protein", "protein_lots.py"),
+    "conjugate": ("conjugate", "conjugate_lots.py"),
+}
+#: The plugins whose kinds of lot extend iki/lots.Lot, and lots itself.
+LOT_PLUGINS = ("lots", "oligo", "protein", "conjugate", "polymer", "plasmid", "strains")
+KIND_PLUGINS = tuple(PLUGINS / name for name in LOT_PLUGINS)
+
+
+def calculation_script(kind: str) -> Path:
+    plugin, name = CALCULATIONS[kind]
+    return PLUGINS / plugin / "scripts" / name
+
+
+def _calculation(kind: str) -> Any:
+    # The worker runs it from its plugin's scripts directory, where it imports lot.py,
+    # the action helper and, for a protein, `weights` beside it. Those are each plugin's
+    # own copies, so none is kept for the next plugin's script.
+    path = calculation_script(kind)
+    scripts = path.parent
+    spec = importlib.util.spec_from_file_location(f"{kind}_lot_script", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
-    sys.path.insert(0, scripts)
+    sys.path.insert(0, str(scripts))
     try:
         spec.loader.exec_module(module)
     finally:
-        sys.path.remove(scripts)
+        sys.path.remove(str(scripts))
+        for shared in ("lot", "iki_action", "weights"):
+            sys.modules.pop(shared, None)
     return module
 
 
-lots = _lots()
+calculations = {kind: _calculation(kind) for kind in CALCULATIONS}
+conjugate_lots = calculations["conjugate"]
+
+
+@dataclasses.dataclass
+class Kinds:
+    """Every kind of lot's plugin read as one: their types, actions, triggers and the
+    fields they add to each other's types."""
+
+    types: dict[str, EntityType] = dataclasses.field(default_factory=dict)
+    actions: dict[str, Action] = dataclasses.field(default_factory=dict)
+    triggers: dict[str, Trigger] = dataclasses.field(default_factory=dict)
+    extensions: list[Extension] = dataclasses.field(default_factory=list)
+
+
+def _kinds() -> Kinds:
+    kinds = Kinds()
+    for directory in KIND_PLUGINS:
+        result = load_plugin(directory, dependencies=FIRST_PARTY[directory])
+        assert result.problems == [], directory.name
+        assert result.plugin is not None
+        kinds.types.update(result.plugin.types)
+        kinds.actions.update(result.plugin.actions)
+        kinds.triggers.update(result.plugin.triggers)
+        kinds.extensions.extend(result.plugin.extensions)
+    return kinds
+
+
+KINDS = _kinds()
+#: What every kind of lot extends: Lot, or a protein's or conjugate's BiologicLot.
+LOT_PARENTS = {"iki/lots.Lot", "iki/protein.BiologicLot"}
 
 
 def test_every_kind_of_lot_is_a_lot_with_its_own_amount() -> None:
-    result = load_plugin(LOTS, dependencies=FIRST_PARTY[LOTS])
-    assert result.problems == []
-    assert result.plugin is not None
-    types = result.plugin.types
+    types = KINDS.types
     lot = types["iki/lots.Lot"]
     assert lot.abstract and lot.amount is None
-    lot_parents = {"iki/lots.Lot", "iki/lots.BiologicLot"}
     concrete = {
         name.rsplit(".", 1)[1]: t
         for name, t in types.items()
-        if not t.abstract and t.extends in lot_parents
+        if not t.abstract and t.extends in LOT_PARENTS
     }
-    # One search finds every kind: each extends Lot, directly or through BiologicLot.
+    # Each kind is its material's plugin's own (ADR 0317), and one search finds them all:
+    # each extends Lot, directly or through BiologicLot.
+    assert {name: t.plugin for name, t in concrete.items()} == {
+        "GenericLot": "iki/lots",
+        "OligoLot": "iki/oligo",
+        "PlasmidPrep": "iki/plasmid",
+        "PolymerLot": "iki/polymer",
+        "ProteinLot": "iki/protein",
+        "ConjugateLot": "iki/conjugate",
+        "StrainIsolate": "iki/strains",
+    }
     parents = {name: t.extends for name, t in concrete.items()}
     assert parents == {
         "GenericLot": "iki/lots.Lot",
         "OligoLot": "iki/lots.Lot",
         "PlasmidPrep": "iki/lots.Lot",
         "PolymerLot": "iki/lots.Lot",
-        "ProteinLot": "iki/lots.BiologicLot",
-        "ConjugateLot": "iki/lots.BiologicLot",
+        "ProteinLot": "iki/protein.BiologicLot",
+        "ConjugateLot": "iki/protein.BiologicLot",
         "StrainIsolate": "iki/lots.Lot",
     }
     # Each kind's amount is in the unit it's made and used in: one lot type for any
@@ -122,8 +181,7 @@ def test_every_kind_of_lot_is_a_lot_with_its_own_amount() -> None:
     assert refs == {
         "GenericLot": ["iki/core.Entity"],
         "OligoLot": ["iki/oligo.Oligonucleotide"],
-        # A prep names the registered strain it was grown in, too.
-        "PlasmidPrep": ["iki/plasmid.Plasmid", "iki/strains.BaseStrain"],
+        "PlasmidPrep": ["iki/plasmid.Plasmid"],
         "PolymerLot": ["iki/polymer.Polymer"],
         # A protein, or a complex of them: an antibody, an Fc fusion, a multispecific.
         "ProteinLot": ["iki/protein.Protein", "iki/core.Complex"],
@@ -132,9 +190,14 @@ def test_every_kind_of_lot_is_a_lot_with_its_own_amount() -> None:
             "iki/strains.BaseStrain",
             "iki/strains.TransformedStrain",
             "iki/core.Entity",
-            "iki/lots.GlycerolStock",
+            "iki/strains.GlycerolStock",
         ],
     }
+    # A prep names the registered strain it was grown in, which the strains plugin adds to
+    # it: strains depends on plasmid, so plasmid can't name a strain itself.
+    (host,) = [e for e in KINDS.extensions if e.adds_to == "iki/plasmid.PlasmidPrep"]
+    assert host.plugin == "iki/strains"
+    assert host.fields["host_strain"].to == ("iki/strains.BaseStrain",)
     # QA's disposition: quarantined until released, which locks it and is signed for;
     # on hold, rejected and expired hold its amount, whichever kind it is.
     states = lot.fields["disposition"].states
@@ -182,30 +245,30 @@ PURITY_METHODS = [
 #: with: the methods its menu had before it was the lab's, so data maps by code.
 LISTED_METHODS = {
     # Protein and conjugate lots have their biologic lot's.
-    "iki/lots.BiologicLot": {
+    "iki/protein.BiologicLot": {
         "concentration_method": (
-            "ProteinConcentrationMethod",
+            "iki/protein.ProteinConcentrationMethod",
             ["a280", "bca", "bradford", "amino_acid_analysis"],
         ),
-        "purity_method": ("PurityMethod", PURITY_METHODS),
-        "aggregates_method": ("AggregatesMethod", ["sec", "sec_mals", "auc_sv"]),
+        "purity_method": ("iki/lots.PurityMethod", PURITY_METHODS),
+        "aggregates_method": ("iki/protein.AggregatesMethod", ["sec", "sec_mals", "auc_sv"]),
     },
-    "iki/lots.PlasmidPrep": {
+    "iki/plasmid.PlasmidPrep": {
         "method": (
-            "PlasmidPrepMethod",
+            "iki/plasmid.PlasmidPrepMethod",
             ["silica_column", "anion_exchange", "endotoxin_free", "cesium_chloride"],
         ),
-        "concentration_method": ("DNAConcentrationMethod", ["a260", "fluorescence"]),
+        "concentration_method": ("iki/plasmid.DNAConcentrationMethod", ["a260", "fluorescence"]),
         "verified_by": (
-            "PlasmidVerificationMethod",
+            "iki/plasmid.PlasmidVerificationMethod",
             ["whole_plasmid", "sanger", "restriction_digest"],
         ),
     },
-    "iki/lots.PolymerLot": {
-        "mn_method": ("MolarMassMethod", None),
-        "mw_method": ("MolarMassMethod", None),
+    "iki/polymer.PolymerLot": {
+        "mn_method": ("iki/polymer.MolarMassMethod", None),
+        "mw_method": ("iki/polymer.MolarMassMethod", None),
         "calibration_standard": (
-            "SECCalibrationStandard",
+            "iki/polymer.SECCalibrationStandard",
             [
                 "polystyrene",
                 "poly_methyl_methacrylate",
@@ -216,15 +279,15 @@ LISTED_METHODS = {
             ],
         ),
     },
-    "iki/lots.OligoLot": {
+    "iki/oligo.OligoLot": {
         "purification": (
-            "OligoPurification",
+            "iki/oligo.OligoPurification",
             ["desalted", "cartridge", "rp_hplc", "ie_hplc", "page"],
         ),
-        "counterion": ("OligoCounterion", ["sodium", "ammonium", "triethylammonium"]),
-        "purity_method": ("PurityMethod", PURITY_METHODS),
+        "counterion": ("iki/oligo.OligoCounterion", ["sodium", "ammonium", "triethylammonium"]),
+        "purity_method": ("iki/lots.PurityMethod", PURITY_METHODS),
     },
-    "iki/lots.GenericLot": {"purity_method": ("PurityMethod", PURITY_METHODS)},
+    "iki/lots.GenericLot": {"purity_method": ("iki/lots.PurityMethod", PURITY_METHODS)},
 }
 
 
@@ -235,15 +298,14 @@ def test_a_lots_methods_are_the_labs_own_lists(
     """A method is an option of a list the lab curates (ADR 0270), so a lab's own is one
     more option, not Other with a name typed beside it; the list starts with the methods
     the plugin's menu had, by the same codes."""
-    plugin = load_plugin(LOTS, dependencies=FIRST_PARTY[LOTS]).plugin
-    assert plugin is not None
+    plugin = KINDS
     spec = plugin.types[type_name]
     assert not any(name.endswith("_other") for name in spec.fields)
     assert not any(name.endswith("_other_is_named") for name in spec.rules)
     for name, (listed, codes) in fields.items():
         f = spec.fields[name]
-        assert (f.type, f.to) == ("ref", (f"iki/lots.{listed}",)), name
-        options = plugin.types[f"iki/lots.{listed}"]
+        assert (f.type, f.to) == ("ref", (listed,)), name
+        options = plugin.types[listed]
         assert options.is_lab_list and options.list_spec is not None
         if codes is not None:
             assert [o["code"] for o in options.list_spec.options] == codes, name
@@ -252,13 +314,12 @@ def test_a_lots_methods_are_the_labs_own_lists(
 def test_iki_works_out_a_concentration_only_for_a_method_it_implements() -> None:
     """A concentration method's option says which of Iki's calculations it is: A280 and
     A260 are, as a lab's own A280 method can be; the assays are entered as measured."""
-    plugin = load_plugin(LOTS, dependencies=FIRST_PARTY[LOTS]).plugin
-    assert plugin is not None
+    plugin = KINDS
     for listed, calculation in (
-        ("ProteinConcentrationMethod", "a280"),
-        ("DNAConcentrationMethod", "a260"),
+        ("iki/protein.ProteinConcentrationMethod", "a280"),
+        ("iki/plasmid.DNAConcentrationMethod", "a260"),
     ):
-        options = plugin.types[f"iki/lots.{listed}"]
+        options = plugin.types[listed]
         assert options.fields["calculation"].values == (calculation,)
         assert options.list_spec is not None
         assert {o["code"]: o.get("calculation") for o in options.list_spec.options} == {
@@ -286,15 +347,14 @@ def test_iki_works_out_a_concentration_only_for_a_method_it_implements() -> None
 def test_a_polymer_lots_mn_and_mw_are_each_by_a_method_that_gives_it() -> None:
     """One list of molar mass methods for both averages: each says which it gives, so an
     osmometry counts molecules for Mn and a light scattering weighs them for Mw."""
-    plugin = load_plugin(LOTS, dependencies=FIRST_PARTY[LOTS]).plugin
-    assert plugin is not None
-    methods = plugin.types["iki/lots.MolarMassMethod"]
+    plugin = KINDS
+    methods = plugin.types["iki/polymer.MolarMassMethod"]
     assert methods.list_spec is not None
     gives = {o["code"]: o["averages"] for o in methods.list_spec.options}
     assert gives["membrane_osmometry"] == ["mn"]
     assert gives["static_light_scattering"] == gives["sedimentation_equilibrium"] == ["mw"]
     assert gives["sec_mals"] == ["mn", "mw"]
-    spec = plugin.types["iki/lots.PolymerLot"]
+    spec = plugin.types["iki/polymer.PolymerLot"]
     variables = rules.rule_variables(
         rules.record_schema(
             spec.label,
@@ -328,9 +388,8 @@ def test_a_polymer_lots_mn_and_mw_are_each_by_a_method_that_gives_it() -> None:
 def test_an_oligo_lots_mass_is_checked_against_its_named_specification() -> None:
     """Iki assumes no tolerance: a measured mass needs the one the lab's approved identity
     specification gives, and the lot names that specification."""
-    plugin = load_plugin(LOTS, dependencies=FIRST_PARTY[LOTS]).plugin
-    assert plugin is not None
-    spec = plugin.types["iki/lots.OligoLot"]
+    plugin = KINDS
+    spec = plugin.types["iki/oligo.OligoLot"]
     tolerance = spec.fields["mass_tolerance"]
     assert tolerance.default is None and not tolerance.required
     variables = rules.rule_variables(rules.record_schema(spec.label, spec.fields, None))
@@ -361,12 +420,11 @@ def test_what_a_calculation_or_rule_reads_of_a_method_is_fixed() -> None:
     mass method's averages, which a polymer lot's rules check, are fixed once an option is
     added (ADR 0143, ADR 0270): a curator can't change what records already made were
     worked out by; a wrong one is superseded, and its lots moved to the replacement."""
-    plugin = load_plugin(LOTS, dependencies=FIRST_PARTY[LOTS]).plugin
-    assert plugin is not None
+    plugin = KINDS
     read = {
-        "iki/lots.DNAConcentrationMethod": "calculation",
-        "iki/lots.ProteinConcentrationMethod": "calculation",
-        "iki/lots.MolarMassMethod": "averages",
+        "iki/plasmid.DNAConcentrationMethod": "calculation",
+        "iki/protein.ProteinConcentrationMethod": "calculation",
+        "iki/polymer.MolarMassMethod": "averages",
     }
     assert {t: plugin.types[t].fields[f].immutable for t, f in read.items()} == dict.fromkeys(
         read, True
@@ -374,23 +432,22 @@ def test_what_a_calculation_or_rule_reads_of_a_method_is_fixed() -> None:
 
 
 def test_each_kind_of_lot_works_out_its_values_when_its_recorded_and_measured() -> None:
-    result = load_plugin(LOTS, dependencies=FIRST_PARTY[LOTS])
-    assert result.plugin is not None
+    lots = {n for n, t in KINDS.types.items() if n == "iki/lots.Lot" or t.extends in LOT_PARENTS}
     # Each kind of lot's values are a calculation's (ADR 0310), which needs no trigger.
-    assert not result.plugin.triggers
+    assert not [t for t in KINDS.triggers.values() if t.type in lots]
     kept = sorted(
         (a.inputs[a.keeps.input].type.rsplit(".", 1)[1], a.keeps.input)
-        for a in result.plugin.actions.values()
-        if a.keeps is not None
+        for a in KINDS.actions.values()
+        if a.keeps is not None and a.inputs[a.keeps.input].type in lots
     )
     kinds = ["ConjugateLot", "OligoLot", "PlasmidPrep", "ProteinLot"]
     assert kept == [(k, "lot") for k in kinds]
     # A polymer lot's dispersity needs no action: its type works it out (ADR 0297).
-    dispersity = result.plugin.types["iki/lots.PolymerLot"].fields["dispersity"]
+    dispersity = KINDS.types["iki/polymer.PolymerLot"].fields["dispersity"]
     assert dispersity.cel is not None
     assert dispersity.cel_reads == ("mn", "mw")
     # What each reads of what it includes is what it's worked out again from.
-    actions = result.plugin.actions
+    actions = KINDS.actions
     assert actions["compute_oligo_lot"].inputs["lot"].include == ("oligonucleotide",)
     # A concentration is worked out by the calculation its method's option names.
     assert actions["compute_protein_lot"].inputs["lot"].include == (
@@ -414,7 +471,7 @@ def script(tmp_path: Path, kind: str, *entities: dict[str, Any]) -> dict[str, An
     (tmp_path / "input.json").write_text(json.dumps(run_input))
     out = tmp_path / "out.json"
     done = subprocess.run(  # noqa: S603 - our own script
-        [sys.executable, str(LOTS / "scripts" / "lots.py"), kind],
+        [sys.executable, str(calculation_script(kind))],
         env={"IKI_INPUT": str(tmp_path / "input.json"), "IKI_OUTPUT": str(out)},
         capture_output=True,
         text=True,
@@ -467,9 +524,8 @@ CERTIFIED = [
 def test_a_polymer_lots_dispersity_is_its_mw_over_its_mn_to_three_places() -> None:
     """Đ = Mw/Mn (IUPAC, doi:10.1351/PAC-REC-08-05-02), which its type works out at every
     save (ADR 0297), as each certificate states it."""
-    plugin = load_plugin(LOTS, dependencies=FIRST_PARTY[LOTS]).plugin
-    assert plugin is not None
-    spec = plugin.types["iki/lots.PolymerLot"]
+    plugin = KINDS
+    spec = plugin.types["iki/polymer.PolymerLot"]
     fields = {n: f for t in (plugin.types["iki/lots.Lot"], spec) for n, f in t.fields.items()}
     dispersity = fields["dispersity"]
     assert dispersity.cel_reads == ("mn", "mw")
@@ -510,7 +566,7 @@ def test_an_intact_dar_is_the_mean_load_by_area(
     rows: list[tuple[int, float]], expected: float
 ) -> None:
     distribution = [{"chain": "intact", "drug_load": k, "area": a} for k, a in rows]
-    dar, unconjugated, _ = lots.dar(distribution)
+    dar, unconjugated, _ = conjugate_lots.dar(distribution)
     assert dar == pytest.approx(expected, abs=5e-4)
     assert unconjugated == pytest.approx(100 * rows[0][1] / sum(a for _, a in rows))
 
@@ -523,7 +579,7 @@ def test_an_iggs_reduced_dar_is_twice_each_chains_mean() -> None:
         ("heavy", k, a) for k, a in ((0, 19.9), (1, 36.1), (2, 25.4), (3, 18.6))
     ]
     distribution = [{"chain": c, "drug_load": k, "area": a} for c, k, a in rows]
-    dar, unconjugated, how = lots.dar(distribution, (2, 2))
+    dar, unconjugated, how = conjugate_lots.dar(distribution, (2, 2))
     assert dar == pytest.approx(3.988)
     assert unconjugated is None
     assert how == "2 × 0.5670 light + 2 × 1.4270 heavy"
@@ -538,18 +594,20 @@ def test_a_reduced_dar_counts_the_chains_its_conjugate_has() -> None:
         {"chain": "heavy", "drug_load": 1, "area": 100},
     ]
     fab = (1, 1)
-    assert lots.dar(rows, fab)[0] == pytest.approx(1.0)
-    assert lots.dar(rows, (2, 2))[0] == pytest.approx(2.0)
-    dar, _, why = lots.dar(rows, None)
+    assert conjugate_lots.dar(rows, fab)[0] == pytest.approx(1.0)
+    assert conjugate_lots.dar(rows, (2, 2))[0] == pytest.approx(2.0)
+    dar, _, why = conjugate_lots.dar(rows, None)
     assert dar is None
     assert "doesn't say how many light and heavy chains" in why
-    assert lots.chains({"carrier_heavy_copies": 1, "carrier_light_copies": 1}) == fab
-    assert lots.chains({"carrier_heavy_copies": 1, "carrier_light_copies": 0}) is None
-    assert lots.chains({}) is None
+    assert conjugate_lots.chains({"carrier_heavy_copies": 1, "carrier_light_copies": 1}) == fab
+    assert conjugate_lots.chains({"carrier_heavy_copies": 1, "carrier_light_copies": 0}) is None
+    assert conjugate_lots.chains({}) is None
 
 
 def compute(kind: str, *entities: dict[str, Any]) -> dict[str, Any]:
-    result: dict[str, Any] = lots.compute(kind, {"inputs": {"lot": list(entities)}})
+    module = calculations[kind]
+    run = {"inputs": {"lot": list(entities)}}
+    result: dict[str, Any] = module.compute(getattr(module, kind), run)
     return result
 
 
@@ -568,8 +626,8 @@ def test_run_logs_keep_a_whole_numbers_zeros(capsys: pytest.CaptureFixture[str])
     out = capsys.readouterr().out
     assert "LOT-1: 10 OD260 at ε260 182,800 L/(mol·cm) is 54.7 nmol" in out
     assert "at ε260 1,500 L/(mol·cm)" in out
-    assert lots._shown(100, 0) == "100"
-    assert lots._shown(2.50) == "2.5"
+    assert calculations["oligo"].shown(100, 0) == "100"
+    assert calculations["oligo"].shown(2.50) == "2.5"
 
 
 def test_a_mass_is_compared_with_its_tolerance_as_its_specification_gives_it(
@@ -627,9 +685,8 @@ def test_the_lots_rule_and_its_run_agree_on_a_mass_at_its_tolerance(
 ) -> None:
     """The rule that holds a lot (iki-wasm's CEL, at every save) and the run's log say the
     same of every measured mass: within it, or outside it."""
-    plugin = load_plugin(LOTS, dependencies=FIRST_PARTY[LOTS]).plugin
-    assert plugin is not None
-    spec = plugin.types["iki/lots.OligoLot"]
+    plugin = KINDS
+    spec = plugin.types["iki/oligo.OligoLot"]
     check = spec.rules["mass_within_tolerance"].check
     assert check is not None
     masses = {
@@ -808,10 +865,8 @@ def test_a_dar_follows_its_distribution_unless_its_measured_another_way() -> Non
 def test_a_distribution_is_of_what_its_method_separates(
     method: str | None, chains: list[str], ok: bool
 ) -> None:
-    directory = PLUGINS / "lots"
-    loaded = load_plugin(directory, dependencies=list(FIRST_PARTY[directory])).plugin
-    assert loaded is not None
-    spec = loaded.types["iki/lots.ConjugateLot"]
+    loaded = KINDS
+    spec = loaded.types["iki/conjugate.ConjugateLot"]
     check = spec.rules["distribution_by_its_method"].check
     assert check is not None
     variables = rules.rule_variables(rules.record_schema(spec.label, spec.fields, None))
@@ -874,7 +929,7 @@ def test_lots_of_any_entity_keep_their_amounts_rules_and_disposition(
     release signed for, on a certificate, by someone other than its maker; and one search
     finding every kind."""
     out = tmp_path / "build"
-    built = iki("plugin", "build", *build_order(LOTS, COMPLEX), "--output", out, cwd=ROOT)
+    built = iki("plugin", "build", *build_order(*KIND_PLUGINS, COMPLEX), "--output", out, cwd=ROOT)
     assert built.returncode == 0, built.stdout + built.stderr
     migrate(out, database)
     sync(out, database)
@@ -894,7 +949,7 @@ def test_lots_of_any_entity_keep_their_amounts_rules_and_disposition(
 
         # The option of the lab's list (ADR 0270) a record names, by its code.
         def option(listed, code):
-            found = lists.find(project.registry_id, "iki/lots." + listed, code)
+            found = lists.find(project.registry_id, listed, code)
             return str(found.entry.pk)
 
         alice = User.objects.create_user("alice@example.com")
@@ -922,11 +977,11 @@ def test_lots_of_any_entity_keep_their_amounts_rules_and_disposition(
             by_run=True,
         ).entity
         made = services.create(
-            alice, "iki/lots.OligoLot", project,
+            alice, "iki/oligo.OligoLot", project,
             {{"oligonucleotide": str(oligo.pk), "lot_number": "TEG-2611", "source": "made",
               "made_by": str(alice.pk), "synthesis_scale": 1,
-              "purification": option("OligoPurification", "ie_hplc"),
-              "counterion": option("OligoCounterion", "sodium"), "concentration": 100,
+              "purification": option("iki/oligo.OligoPurification", "ie_hplc"),
+              "counterion": option("iki/oligo.OligoCounterion", "sodium"), "concentration": 100,
               "mass_basis": "average",
               "measured_mass": 7182.2, **SPECIFIED}},
             amount={{"value": 500, "unit": "nmol"}},
@@ -950,10 +1005,10 @@ def test_lots_of_any_entity_keep_their_amounts_rules_and_disposition(
         mixed_values = {{"oligonucleotide": str(oligo.pk), "mass_basis": "average",
                          "measured_mass": 7164.3, **SPECIFIED}}
         refused_unheld = errors(lambda: services.create(
-            alice, "iki/lots.OligoLot", project, mixed_values,
+            alice, "iki/oligo.OligoLot", project, mixed_values,
         ))
         mixed = services.create(
-            alice, "iki/lots.OligoLot", project, mixed_values,
+            alice, "iki/oligo.OligoLot", project, mixed_values,
             amount={{"value": 200, "unit": "nmol"}},
             hold_reason="Its ESI-MS, as its supplier's certificate gives it",
         ).entity
@@ -1006,7 +1061,7 @@ def test_lots_of_any_entity_keep_their_amounts_rules_and_disposition(
             {{"sequence": str(sequence.entry_id), "name": "pUC19"}},
         ).entity
         prep = services.create(
-            alice, "iki/lots.PlasmidPrep", project,
+            alice, "iki/plasmid.PlasmidPrep", project,
             {{"plasmid": str(puc.pk), "scale": "maxiprep", "a260": 0.42,
               "dilution_factor": 20, "concentration": 420}},
             amount={{"value": 840, "unit": "ug"}},
@@ -1014,7 +1069,7 @@ def test_lots_of_any_entity_keep_their_amounts_rules_and_disposition(
         # 2 ug at 420 ng/uL: 4.76 uL, drawn by mass.
         amounts.draw(alice, prep, amounts.Given(Decimal("2"), "ug"), purpose="qa_sampling")
         of_a_sequence = errors(lambda: services.create(
-            alice, "iki/lots.PlasmidPrep", project, {{"plasmid": str(sequence.pk)}},
+            alice, "iki/plasmid.PlasmidPrep", project, {{"plasmid": str(sequence.pk)}},
         ))
         # A protein lot of a complex: hemoglobin A's two alpha and two beta chains.
         alpha, beta = (
@@ -1031,7 +1086,7 @@ def test_lots_of_any_entity_keep_their_amounts_rules_and_disposition(
             ]}},
         ).entity
         of_a_complex = services.create(
-            alice, "iki/lots.ProteinLot", project, {{"protein": str(hemoglobin.pk)}},
+            alice, "iki/protein.ProteinLot", project, {{"protein": str(hemoglobin.pk)}},
             amount={{"value": 10, "unit": "mg"}},
         ).entity
         # Synthetic conjugate for testing the link. Its component is aspirin (PubChem 2244).
@@ -1070,10 +1125,10 @@ def test_lots_of_any_entity_keep_their_amounts_rules_and_disposition(
             lambda: register_conjugate([one], carrier={{**carrier, "site": "site A"}})
         )
         conjugate_lot = services.create(
-            alice, "iki/lots.ConjugateLot", project, {{"conjugate": str(conjugate.entry_id)}},
+            alice, "iki/conjugate.ConjugateLot", project, {{"conjugate": str(conjugate.entry_id)}},
         ).entity
         of_carrier = errors(lambda: services.create(
-            alice, "iki/lots.ConjugateLot", project, {{"conjugate": str(oligo.entry_id)}},
+            alice, "iki/conjugate.ConjugateLot", project, {{"conjugate": str(oligo.entry_id)}},
         ))
         # Styrene (NIST Chemistry WebBook 100-42-5) and the certified means of SRM 1478:
         # https://tsapps.nist.gov/srmext/certificates/1478.pdf
@@ -1087,24 +1142,24 @@ def test_lots_of_any_entity_keep_their_amounts_rules_and_disposition(
               "sequence_distribution": "homopolymer", "monomers": [str(styrene.entry_id)]}},
         ).entity
         srm = services.create(
-            alice, "iki/lots.PolymerLot", project,
+            alice, "iki/polymer.PolymerLot", project,
             {{"polymer": str(polystyrene.entry_id), "catalogue_number": "SRM 1478",
-              "mn": 35800, "mn_method": option("MolarMassMethod", "membrane_osmometry"),
+              "mn": 35800, "mn_method": option("iki/polymer.MolarMassMethod", "membrane_osmometry"),
               "mw": 37400,
-              "mw_method": option("MolarMassMethod", "sedimentation_equilibrium")}},
+              "mw_method": option("iki/polymer.MolarMassMethod", "sedimentation_equilibrium")}},
         ).entity
         # Osmometry counts molecules: it gives no weight average.
         mw_by_osmometry = errors(lambda: services.create(
-            alice, "iki/lots.PolymerLot", project,
+            alice, "iki/polymer.PolymerLot", project,
             {{"polymer": str(polystyrene.entry_id), "mw": 37400,
-              "mw_method": option("MolarMassMethod", "membrane_osmometry")}},
+              "mw_method": option("iki/polymer.MolarMassMethod", "membrane_osmometry")}},
         ))
         wrong_polymer_weights = errors(lambda: services.create(
-            alice, "iki/lots.PolymerLot", project,
+            alice, "iki/polymer.PolymerLot", project,
             {{"polymer": str(polystyrene.entry_id), "mn": 38560, "mw": 29184}},
         ))
         of_monomer = errors(lambda: services.create(
-            alice, "iki/lots.PolymerLot", project, {{"polymer": str(styrene.entry_id)}},
+            alice, "iki/polymer.PolymerLot", project, {{"polymer": str(styrene.entry_id)}},
         ))
         generic = services.create(
             alice, "iki/lots.GenericLot", project, {{"of": str(oligo.pk), "unit": "mg"}},
@@ -1160,7 +1215,7 @@ def test_lots_of_any_entity_keep_their_amounts_rules_and_disposition(
     assert result["of_a_sequence"] == {
         "plasmid": ["must refer to a iki/plasmid.Plasmid, not a iki/dna.DNASequence."]
     }
-    assert result["of_a_complex"] == "iki/lots.ProteinLot"
+    assert result["of_a_complex"] == "iki/protein.ProteinLot"
     assert result["of_conjugate"] is True
     first, reordered, moved, another_ratio = result["conjugate_identities"]
     assert first == reordered
@@ -1199,13 +1254,13 @@ def test_lots_of_any_entity_keep_their_amounts_rules_and_disposition(
         ]
     }
     assert result["lots"] == [
-        "iki/lots.ConjugateLot",
+        "iki/conjugate.ConjugateLot",
         "iki/lots.GenericLot",
-        "iki/lots.OligoLot",
-        "iki/lots.OligoLot",
-        "iki/lots.PlasmidPrep",
-        "iki/lots.PolymerLot",
-        "iki/lots.ProteinLot",
+        "iki/oligo.OligoLot",
+        "iki/oligo.OligoLot",
+        "iki/plasmid.PlasmidPrep",
+        "iki/polymer.PolymerLot",
+        "iki/protein.ProteinLot",
     ]
     assert result["hrids"] == ["CJLOT", "GLOT", "OLOT", "OLOT", "PLOT", "PREP", "PYLOT"]
 
@@ -1291,7 +1346,7 @@ def test_a_lot_is_released_as_it_is_by_someone_else_and_stays_what_it_is(
     and a transfer can't change what a lot is: a released one takes only released
     material, and any lot only its own molecule's, as an aliquot is its source's."""
     out = tmp_path / "build"
-    built = iki("plugin", "build", *build_order(LOTS, COMPLEX), "--output", out, cwd=ROOT)
+    built = iki("plugin", "build", *build_order(*KIND_PLUGINS, COMPLEX), "--output", out, cwd=ROOT)
     assert built.returncode == 0, built.stdout + built.stderr
     migrate(out, database)
     sync(out, database)
@@ -1322,7 +1377,7 @@ def test_a_lot_is_released_as_it_is_by_someone_else_and_stays_what_it_is(
         coa = File.objects.create(
             blob=blob, name="CoA.pdf", media_type="application/pdf", project=project
         )
-        disposition = states.state_fields("iki/lots.OligoLot")["disposition"]
+        disposition = states.state_fields("iki/oligo.OligoLot")["disposition"]
         released = disposition.states["released"]
 
         def errors(do):
@@ -1362,7 +1417,7 @@ def test_a_lot_is_released_as_it_is_by_someone_else_and_stays_what_it_is(
 
         def oligo_lot(who, of=inotersen, hold_reason="", **values):
             return services.create(
-                who, "iki/lots.OligoLot", project,
+                who, "iki/oligo.OligoLot", project,
                 {{"oligonucleotide": str(of.pk), "mass_basis": "average",
                   "certificates": [str(coa.pk)], "concentration": 100, **SPECIFIED,
                   **values}},
@@ -1383,7 +1438,7 @@ def test_a_lot_is_released_as_it_is_by_someone_else_and_stays_what_it_is(
         def again(action):
             # The records a calculation's runs launched since it was last asked work out.
             new = ActionRun.objects.filter(
-                action=f"iki/lots.{{action}}", via="calculation"
+                action=action, via="calculation"
             ).exclude(pk__in=seen)
             found = sorted(set(new.values_list("inputs__entity_id", flat=True)))
             seen.update(new.values_list("pk", flat=True))
@@ -1395,14 +1450,14 @@ def test_a_lot_is_released_as_it_is_by_someone_else_and_stays_what_it_is(
                                {{"helm": "RNA1{{[dR](A)P.[dR](G)}}$$$$V2.0"}}).entity
         waiting = oligo_lot(alice, of=late)
         unrelated = oligo_lot(alice, of=m13)
-        made = again("compute_oligo_lot")
+        made = again("iki/oligo.compute_oligo_lot")
         assert waiting.pk in made and unrelated.pk in made
         late.refresh_from_db()
         services.update(alice, late, {{"molecular_weight": 1234.5}}, by_run=True,
                         expected_revision=late.revision)
-        assert again("compute_oligo_lot") == [waiting.pk]
+        assert again("iki/oligo.compute_oligo_lot") == [waiting.pk]
         [pending] = Recalculation.objects.filter(
-            action="iki/lots.compute_oligo_lot", entity=waiting
+            action="iki/oligo.compute_oligo_lot", entity=waiting
         )
         assert pending.run is not None and pending.run.requested_by == alice
 
@@ -1416,7 +1471,7 @@ def test_a_lot_is_released_as_it_is_by_someone_else_and_stays_what_it_is(
         registry = Registry.objects.get(pk=project.registry_id)
         RegistryRole.objects.create(registry=registry, user=admin,
                                     role=RegistryRole.Role.REGISTRAR)
-        methods = "iki/lots.ProteinConcentrationMethod"
+        methods = "iki/protein.ProteinConcentrationMethod"
         ours = lists.add(admin, registry, methods,
                          {{"code": "a280_vpl", "label": "A280, variable path length",
                            "calculation": "a280"}})
@@ -1427,19 +1482,19 @@ def test_a_lot_is_released_as_it_is_by_someone_else_and_stays_what_it_is(
         ).entity
         by_method = {{
             name: services.create(
-                alice, "iki/lots.ProteinLot", project,
+                alice, "iki/protein.ProteinLot", project,
                 {{"protein": str(insulin.pk), "a280": 0.52, "path_length": 0.1,
                   **({{"concentration_method": str(method.entry.pk)}} if method else {{}})}},
                 amount={{"value": 5, "unit": "mg"}},
             ).entity
             for name, method in (("ours", ours), ("bca", bca), ("unnamed", None))
         }}
-        assert again("compute_protein_lot") == sorted(e.pk for e in by_method.values())
+        assert again("iki/protein.compute_protein_lot") == sorted(e.pk for e in by_method.values())
         # Its label is the option's own, which no calculation reads.
         ours.entry.refresh_from_db()
         lists.change(admin, ours.entry, {{"label": "A280, SoloVPE"}},
                      reason="Name the instrument", expected_revision=ours.entry.revision)
-        assert again("compute_protein_lot") == []
+        assert again("iki/protein.compute_protein_lot") == []
         # Its calculation can't be changed, only superseded.
         ours.entry.refresh_from_db()
         assert errors(lambda: lists.change(
@@ -1452,10 +1507,10 @@ def test_a_lot_is_released_as_it_is_by_someone_else_and_stays_what_it_is(
                           expected_revision=ours.entry.revision,
                           reason="The instrument reports the concentration: enter it as measured")
         # Superseding moves nothing: the lot names the old option until it's moved.
-        assert again("compute_protein_lot") == []
+        assert again("iki/protein.compute_protein_lot") == []
         moved = lists.repoint(alice, project, ours.entry, reason="To the option as reported")
         assert [e.pk for e in moved] == [by_method["ours"].pk]
-        assert again("compute_protein_lot") == [by_method["ours"].pk]
+        assert again("iki/protein.compute_protein_lot") == [by_method["ours"].pk]
 
         # A record moved to its superseded entry's replacement is the replacement's: its
         # lots read the replacement's facts, so each is worked out again, though its
@@ -1472,18 +1527,18 @@ def test_a_lot_is_released_as_it_is_by_someone_else_and_stays_what_it_is(
             {{"name": "insulin A chain", "sequence": "GIVEQCCTSICSLYQLENYCN"}},
         ).entity
         lot = services.create(
-            alice, "iki/lots.ProteinLot", project,
+            alice, "iki/protein.ProteinLot", project,
             {{"protein": str(mistyped.pk), "a280": 0.52, "path_length": 0.1}},
             amount={{"value": 5, "unit": "mg"}},
         ).entity
-        assert again("compute_protein_lot") == [lot.pk]
+        assert again("iki/protein.compute_protein_lot") == [lot.pk]
         wrong_entry = Entity.objects.get(pk=mistyped.entry_id)
         entries.supersede(admin, wrong_entry, Entity.objects.get(pk=right.entry_id),
                           expected_revision=wrong_entry.revision, reason="A21 is asparagine")
         mistyped = Entity.objects.get(pk=mistyped.pk)
         entries.move(alice, mistyped, expected_revision=mistyped.revision,
                      reason="To the right sequence")
-        assert again("compute_protein_lot") == [lot.pk]
+        assert again("iki/protein.compute_protein_lot") == [lot.pk]
 
         # Who may release it: QA who neither made it nor recorded it, knowing where it
         # came from. Made by left empty isn't someone else.
@@ -1760,7 +1815,9 @@ def test_a_stock_keeper_makes_research_material_available_without_qa(
     QA's hold; and QA marks a lot past its retest date Due for retest, not expired, and
     releases it again on its retest."""
     out = tmp_path / "build"
-    built = iki("plugin", "build", *build_order(LOTS), "--output", out, cwd=ROOT)
+    built = iki(
+        "plugin", "build", *build_order(LOTS, PLUGINS / "small_molecule"), "--output", out, cwd=ROOT
+    )
     assert built.returncode == 0, built.stdout + built.stderr
     migrate(out, database)
     sync(out, database)

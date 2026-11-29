@@ -4,7 +4,7 @@ kind: EntityType
 name: PolymerLot
 label: Polymer lot
 label_plural: Polymer lots
-extends: Lot
+extends: iki/lots.Lot
 schema_version: 4
 description: >-
   A lot of a synthetic polymer: one synthesis's chains, whose lengths vary, so it has

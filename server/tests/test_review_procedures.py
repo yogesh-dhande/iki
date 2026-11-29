@@ -52,15 +52,23 @@ CORE = "iki/core.result_review@1"
 
 @pytest.mark.parametrize("recipe", PROCEDURES, ids=lambda r: r.id)
 def test_each_recipe_is_its_plugins_own(recipe: starters.Starter) -> None:
-    """Its roles, setting, types and states are declared by the plugin that offers it, and
-    each flow asks for exactly the roles that sign its route."""
+    """Its setting, types and states are declared by the plugin that offers it, its roles
+    by that plugin or one it depends on, as lot QA releases a prep's verification (ADR
+    0317), and each flow asks for exactly the roles that sign its route."""
     directory = PLUGINS / recipe.plugin.removeprefix("iki/")
     loaded = load_plugin(directory, dependencies=list(FIRST_PARTY[directory]))
     assert loaded.problems == [] and loaded.plugin is not None
     plugin = loaded.plugin
     assert plugin.recipes == {recipe.id: recipe.version}
     assert set(plugin.settings[recipe.setting].values or ()) == set(recipe.flows)
-    assert recipe.roles.keys() <= {r.qualified_name for r in plugin.roles.values()}
+    declared = {
+        r.qualified_name
+        for d in (directory, *FIRST_PARTY[directory])
+        if (other := load_plugin(d, dependencies=list(FIRST_PARTY[d])).plugin) is not None
+        and (d == directory or other.name in plugin.dependencies)
+        for r in other.roles.values()
+    }
+    assert recipe.roles.keys() <= declared
     assert recipe.pinned_by is not None and recipe.pinned_by in plugin.types
     for flow, type_name in recipe.flows.items():
         spec = plugin.types[type_name]
@@ -99,6 +107,8 @@ def test_the_installed_procedures_follow_each_projects_choice(
         PLUGINS / "proteomics",
         PLUGINS / "sequencing_analysis",
         PLUGINS / "biologics_ms",
+        PLUGINS / "plasmid",
+        PLUGINS / "small_molecule",
     )
     built = iki("plugin", "build", *plugins, "--output", build, cwd=ROOT)
     assert built.returncode == 0, built.stdout + built.stderr
@@ -163,20 +173,22 @@ def exercise_procedures() -> None:
     ProjectMembership.objects.create(project=elsewhere, user=editor, role=ProjectRole.EDITOR)
     assert pin(elsewhere, QC + "ReleaseCase") == (CORE, "regulated_qc")
     assert pin(elsewhere, "iki/stability.Study") is None
-    assert setting("iki/lots", "verification_flow", elsewhere) == "research"
+    assert setting("iki/plasmid", "verification_flow", elsewhere) == "research"
 
     # This project's Admin chooses Research for all three. Each asks for its reviewer and
     # no analyst. Release testing's QA approves its specifications, in either flow.
     adopt(QC + "lot_release_testing", "research", {"reviewer": ["runner"], "qa": ["admin"]})
     adopt("iki/stability.stability_study", "research", {"reviewer": ["runner"]})
-    choose(starters.PREP_VERIFICATION, "research", {"iki/lots.verification_reviewer": ["runner"]})
+    choose(
+        starters.PREP_VERIFICATION, "research", {"iki/plasmid.verification_reviewer": ["runner"]}
+    )
     granted = set(
         LabRoleGrant.objects.filter(membership__project=project).values_list("role", flat=True)
     )
-    assert granted == {LAB + "reviewer", LAB + "qa", "iki/lots.verification_reviewer"}
+    assert granted == {LAB + "reviewer", LAB + "qa", "iki/plasmid.verification_reviewer"}
     assert pin(project, QC + "ReleaseCase") == (CORE, "research")
     assert pin(project, "iki/stability.Study") == (CORE, "research")
-    assert setting("iki/lots", "verification_flow") == "research"
+    assert setting("iki/plasmid", "verification_flow") == "research"
 
     # Omics results follow their plugin's own starter (ADR 0303): core's result review.
     # Proteomics records its search results without sign-off: no one is named, nothing

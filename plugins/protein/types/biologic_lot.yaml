@@ -8,7 +8,7 @@ kind: EntityType
 name: BiologicLot
 label: Biologic lot
 label_plural: Biologic lots
-extends: Lot
+extends: iki/lots.Lot
 abstract: true
 schema_version: 4
 description: >-
@@ -111,7 +111,7 @@ fields:
       names, such as size-exclusion chromatography's main peak.
   purity_method:
     type: ref
-    to: PurityMethod
+    to: iki/lots.PurityMethod
     label: Purity by
     description: How its purity was measured, from the lab's list, such as SEC-HPLC or CE-SDS.
   aggregates:

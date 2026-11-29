@@ -87,7 +87,9 @@ def test_schedule_uses_the_physical_isolate_as_the_material(schedule_input: dict
     schedule = runpy.run_path(str(PLUGIN / "scripts" / "stability.py"))["schedule"]
     study = schedule_input["inputs"]["study"][0]
     lot = study["included"]["lot"][0]
-    lot.update(type="iki/lots.StrainIsolate", roles={"material": "id"}, values={"strain": "design"})
+    lot.update(
+        type="iki/strains.StrainIsolate", roles={"material": "id"}, values={"strain": "design"}
+    )
     for material in ("design", "other-isolate"):
         study["values"]["material"] = material
         with pytest.raises(ValueError, match="material does not match"):
@@ -121,7 +123,14 @@ def test_a_tube_can_supply_repeated_pulls_only_under_one_storage_condition(
 
 def test_study_draw_and_both_review_paths(tmp_path: Path, database: str) -> None:
     build = tmp_path / "build"
-    built = iki("plugin", "build", *build_order(PLUGIN), "--output", build, cwd=ROOT)
+    built = iki(
+        "plugin",
+        "build",
+        *build_order(PLUGIN, PLUGINS / "small_molecule"),
+        "--output",
+        build,
+        cwd=ROOT,
+    )
     assert built.returncode == 0, built.stdout + built.stderr
     migrate(build, database)
     sync(build, database)

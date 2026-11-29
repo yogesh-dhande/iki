@@ -4,7 +4,7 @@ kind: EntityType
 name: ConjugateLot
 label: Conjugate lot
 label_plural: Conjugate lots
-extends: BiologicLot
+extends: iki/protein.BiologicLot
 schema_version: 5
 description: >-
   Physical material of a registered conjugate, with its measured concentration.

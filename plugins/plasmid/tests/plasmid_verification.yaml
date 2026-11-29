@@ -15,7 +15,7 @@ settings: { verification_flow: regulated_qc }
 expect:
   output:
     creates:
-      - type: iki/lots.PlasmidVerification
+      - type: iki/plasmid.PlasmidVerification
         values:
           prep: 00000000-0000-7000-8003-000000000001
           plasmid: 00000000-0000-7000-8003-000000000002
@@ -45,7 +45,7 @@ files: { aligned: tests/data/verification.fasta }
 expect:
   output:
     creates:
-      - type: iki/lots.PlasmidVerification
+      - type: iki/plasmid.PlasmidVerification
         values:
           alignment: 00000000-0000-7000-8003-000000000003
           alignment_revision: 1

@@ -149,14 +149,14 @@ describe("starting a run", () => {
 
   it("shows the alignment verdict and requires a reason to override it", async () => {
     onProject();
-    const prep = entity({ hrid: "PREP-000001", type: "iki/lots.PlasmidPrep" });
+    const prep = entity({ hrid: "PREP-000001", type: "iki/plasmid.PlasmidPrep" });
     const alignment = entity({
       id: SECOND_ID,
       hrid: "ALN-000001",
       type: "iki/core.Alignment",
       values: { name: "Synthetic alignment", verdict: "differs" },
     });
-    const actionName = "iki/lots.record_plasmid_verification";
+    const actionName = "iki/plasmid.record_plasmid_verification";
     const param = {
       default: null,
       min: null,

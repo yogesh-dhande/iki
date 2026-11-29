@@ -9,6 +9,8 @@ class Migration(iki.Migration):
     initial = True
 
     dependencies = [
+        ('iki__inventory', '0001_initial'),
+        ('iki__lots', '0001_initial'),
         ('iki__plasmid', '0001_initial'),
         ('iki_anchors', '0001_iki_0_1'),
     ]
@@ -43,6 +45,69 @@ class Migration(iki.Migration):
         ),
         iki.AppendOnly(
             model_name='BaseStrain_History',
+        ),
+        iki.CreateModel(
+            name='Ext_iki_plasmid_PlasmidPrep_History',
+            fields=[
+                ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
+                ('entity_id', iki.UUIDField()),
+                ('revision', iki.PositiveIntegerField()),
+                ('host_strain', iki.UUIDField(db_column='host_strain_id', null=True)),
+            ],
+            table='iki__strains__iki__plasmid_plasmidprep__history',
+        ),
+        iki.AppendOnly(
+            model_name='Ext_iki_plasmid_PlasmidPrep_History',
+        ),
+        iki.CreateModel(
+            name='GlycerolStock',
+            fields=[
+                ('tube_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__inventory.tube')),
+            ],
+            table='iki__strains_glycerolstock',
+            bases=('iki__inventory.tube',),
+        ),
+        iki.CreateModel(
+            name='GlycerolStock_History',
+            fields=[
+                ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
+                ('entity_id', iki.UUIDField()),
+                ('revision', iki.PositiveIntegerField()),
+                ('isolate', iki.UUIDField(db_column='isolate_id', null=True)),
+            ],
+            table='iki__strains_glycerolstock__history',
+        ),
+        iki.AppendOnly(
+            model_name='GlycerolStock_History',
+        ),
+        iki.CreateModel(
+            name='StrainIsolate',
+            fields=[
+                ('lot_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__lots.lot')),
+                ('isolate_label', iki.CharField(db_index=True, max_length=100)),
+                ('parent_stock', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__strains.glycerolstock')),
+                ('strain', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
+                ('transformation', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
+            ],
+            table='iki__strains_strainisolate',
+            bases=('iki__lots.lot',),
+        ),
+        iki.CreateModel(
+            name='StrainIsolate_History',
+            fields=[
+                ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
+                ('entity_id', iki.UUIDField()),
+                ('revision', iki.PositiveIntegerField()),
+                ('strain', iki.UUIDField(db_column='strain_id', null=True)),
+                ('isolate_label', iki.TextField(null=True)),
+                ('transformation', iki.UUIDField(db_column='transformation_id', null=True)),
+                ('parent_stock', iki.UUIDField(db_column='parent_stock_id', null=True)),
+                ('verification_evidence', iki.ArrayField(base_field=iki.UUIDField(), null=True)),
+            ],
+            table='iki__strains_strainisolate__history',
+        ),
+        iki.AppendOnly(
+            model_name='StrainIsolate_History',
         ),
         iki.CreateModel(
             name='TransformedStrain_Entry',
@@ -107,6 +172,28 @@ class Migration(iki.Migration):
             ],
             table='iki__strains_basestrain__entry',
             bases=(iki.ENTITY,),
+        ),
+        iki.CreateModel(
+            name='Ext_iki_plasmid_PlasmidPrep',
+            fields=[
+                ('entity', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, primary_key=True, related_name='iki_strains_Ext', serialize=False, to='iki__plasmid.plasmidprep')),
+                ('host_strain', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__strains.basestrain_entry')),
+            ],
+            table='iki__strains__iki__plasmid_plasmidprep',
+        ),
+        iki.CreateModel(
+            name='StrainIsolate_verification_evidence',
+            fields=[
+                ('pk', iki.CompositePrimaryKey('entity', 'position')),
+                ('entity', iki.ForeignKey(db_column='entity_id', on_delete=iki.CASCADE, related_name='+', to='iki__strains.strainisolate')),
+                ('position', iki.PositiveIntegerField()),
+            ],
+            table='iki__strains_strainisolate__verification_evidence',
+        ),
+        iki.AddField(
+            model_name='glycerolstock',
+            name='isolate',
+            field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__strains.strainisolate'),
         ),
         iki.CreateModel(
             name='TransformedStrain',
@@ -187,9 +274,30 @@ class Migration(iki.Migration):
             constraint=iki.CheckConstraint(condition=iki.Q(('genotype__regex', '^(?:^[^\\s][^\\t\\r\\n]*$)$')), name='iki__strains_basestrain__entry__genotype__pattern'),
         ),
         iki.AddField(
+            model_name='strainisolate_verification_evidence',
+            name='item',
+            field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.FILE),
+        ),
+        iki.AddIndex(
+            model_name='strainisolate',
+            index=iki.GinIndex(fields=['isolate_label'], name='isolate_la_trgm_8a66f14ba3d596', opclasses=['gin_trgm_ops']),
+        ),
+        iki.AddConstraint(
+            model_name='strainisolate',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('isolate_label'), 1), name='iki__strains_strainisolate__isolate_label__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='strainisolate',
+            constraint=iki.CheckConstraint(condition=iki.Q(('isolate_label__regex', '[\\r\\n]'), negated=True), name='iki__strains_strainisolate__isolate_label__one_line'),
+        ),
+        iki.AddField(
             model_name='transformedstrain_entry_plasmids',
             name='item',
             field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__plasmid.plasmid_entry'),
+        ),
+        iki.AddConstraint(
+            model_name='strainisolate_verification_evidence',
+            constraint=iki.CheckConstraint(condition=iki.Q(('position__lt', 20)), name='iki__strains_strainisolate__verification_evidence____938941535b'),
         ),
         iki.AddConstraint(
             model_name='transformedstrain_entry_plasmids',

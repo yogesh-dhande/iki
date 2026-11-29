@@ -25,7 +25,7 @@ const STYLE = `
     button:focus-visible, summary:focus-visible { outline-color: var(--focus, #5cc8be); }
   }
 `;
-const RECORD = "iki/lots.record_plasmid_verification";
+const RECORD = "iki/plasmid.record_plasmid_verification";
 const SIGNED = new Set(["signed_off", "reviewed", "released"]);
 const LABELS = {
   research: "Research",

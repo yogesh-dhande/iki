@@ -685,7 +685,7 @@ class CalculationOut(TypedDict):
     #: The action's input that takes the record.
     input: str
     label: str
-    #: Its action's qualified name, such as `iki/lots.compute_protein_lot`.
+    #: Its action's qualified name, such as `iki/protein.compute_protein_lot`.
     name: str
     plugin: str
     #: What it reads: the record's own fields, and `reference.field` of what the references it includes name. A change to any of them works it out again.
@@ -4905,7 +4905,7 @@ class ProjectCalculationOut(TypedDict):
     #: The action's input that takes the record.
     input: str
     label: str
-    #: Its action's qualified name, such as `iki/lots.compute_protein_lot`.
+    #: Its action's qualified name, such as `iki/protein.compute_protein_lot`.
     name: str
     plugin: str
     #: What it reads: the record's own fields, and `reference.field` of what the references it includes name. A change to any of them works it out again.

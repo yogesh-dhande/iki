@@ -71,9 +71,9 @@ def test_strain_stock_is_required_in_the_seeded_project(monkeypatch: pytest.Monk
     atlas = Project.objects.create(team=team, name="Atlas")
     previous = Project.objects.create(team=team, name="Previous run")
     monkeypatch.setenv("IKI_SEED_PROJECT", str(atlas.pk))
-    kind = "iki/lots.GlycerolStock"
+    kind = "iki/strains.GlycerolStock"
     Entity.objects.create(type=kind, owner_project=previous, hrid="GST-001")
-    Entity.objects.create(type="iki/lots.StrainIsolate", owner_project=atlas, hrid="ISO-001")
+    Entity.objects.create(type="iki/strains.StrainIsolate", owner_project=atlas, hrid="ISO-001")
     message = f"{atlas.name}: expected at least 1 {kind}, found 0"
     assert message in missing()
 

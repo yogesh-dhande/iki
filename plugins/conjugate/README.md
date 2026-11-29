@@ -79,7 +79,7 @@ and leave `peg_grade` empty. [Neulasta label, section 11](https://www.accessdata
 
 ## Record a lot and its drug loading
 
-Create an `iki/lots.ConjugateLot` and select the conjugate in **Lot of**.
+Create an `iki/conjugate.ConjugateLot` and select the conjugate in **Lot of**.
 For brentuximab vedotin, the carrier is the cAC10 antibody and the attached
 part is the linker–payload. The label gives approximately four drugs per
 antibody across the product. Leave the registered copy count empty for this
@@ -89,7 +89,32 @@ On the lot, select the DAR method and enter the measured distribution. For
 example, Agilent found peak areas of 8.11%, 38.83%, 36.88%, 12.78% and 3.40%
 for intact loads of 0, 2, 4, 6 and 8, respectively. With `hic` selected,
 `compute_conjugate_lot` returns an area-weighted DAR of **3.29** and an
-unconjugated area share of **8.11%** for that sample. The lots plugin also
-supports reduced-chain measurements and a directly measured UV/Vis DAR.
+unconjugated area share of **8.11%** for that sample. Its lot
+also supports reduced-chain measurements and a directly measured UV/Vis DAR.
 [Agilent 5994-3522EN, equation 1 and table 1](https://www.agilent.com/cs/library/applications/an-adc-dar-1260-ii-prime-bio-lc-5994-3522en-agilent.pdf) ·
 [Lots plugin](../lots/README.md)
+
+An `iki/conjugate.ConjugateLot` (`CJLOT-000001`) extends `iki/protein.BiologicLot`, so
+its concentration by A280 is worked out as a protein lot's, with its own measured ε280.
+`compute_conjugate_lot` works out:
+
+- **A conjugate's DAR**: each drug load weighted by its species' share of the
+  area, of the intact conjugate (by HIC or intact LC-MS); or, of its reduced
+  chains, each chain's mean times the number of copies in its conjugate's
+  registered antibody carrier. An IgG has two of each chain and a Fab has one.
+  The reduced DAR remains empty until both counts are available. Shares are taken of
+  their sum. Its unconjugated share is DAR 0's share of the intact species'
+  peak area: the molar share only if each species responds alike at the
+  detection wavelength (a payload that absorbs there makes it an estimate). Brentuximab vedotin by HIC (Agilent
+  5994-3522EN, Table 1) is 3.29 (Agilent: 3.3), with 8.11% unconjugated;
+  disitamab vedotin (Thermo Fisher AN002598) is 3.91; Adcetris's reduced
+  chains (Agilent 5991-6559EN), an IgG1's, give 3.99 (Agilent: 4.0). Its rules
+  keep a distribution to one kind, intact or chains, and a reduced one to both
+  chains. A distribution names how it was measured, its **Distribution by**:
+  HIC and intact LC-MS give intact species, and reduced LC-MS and RP-HPLC give
+  chains. Its DAR follows the distribution when its **DAR by** is the
+  distribution's method, or not given. A DAR measured another way, such as by
+  UV/Vis or by intact LC-MS beside a HIC distribution, is kept as entered, and
+  the distribution's DAR is kept beside it, so the two can be compared.
+
+Its action keeps its lots (ADR 0310): Iki works it out as a lot is recorded, and again when anything it reads changes. A value a reading gives is kept beside the field it fills, which follows it unless it was set since, by a pool or by hand. [What every lot has](../lots/README.md#what-every-lot-has)

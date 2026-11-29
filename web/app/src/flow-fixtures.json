@@ -10,8 +10,8 @@
     "iki/lab_roles.reviewer": "Reviewer",
     "iki/lots.qa": "Lot QA",
     "iki/lots.stock_keeper": "Stock keeper",
-    "iki/lots.verification_analyst": "Verification analyst",
-    "iki/lots.verification_reviewer": "Verification reviewer"
+    "iki/plasmid.verification_analyst": "Verification analyst",
+    "iki/plasmid.verification_reviewer": "Verification reviewer"
   },
   "types": [
     {

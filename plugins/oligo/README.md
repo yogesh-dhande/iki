@@ -189,6 +189,42 @@ values (2′-OMe, 2′-F, LNA, 2′-MOE, 5-methyl-dC, phosphorothioate, 6-FAM, B
 BHQ-2, Cy3, Cy5, biotin-TEG, amino C6, C3 spacer), and inotersen's formula and
 weight against its FDA label.
 
+## Synthesis lots
+
+An `iki/oligo.OligoLot` (`OLOT-000001`) is a synthesis lot of an oligonucleotide,
+kept in nmol: its synthesis scale, purification and counterion from the lab's lists
+(`iki/oligo.OligoPurification`, `iki/oligo.OligoCounterion`), its purity, and its yield and
+mass. It extends `iki/lots.Lot`, so its disposition, certificates and QA release are a
+lot's. `compute_oligo_lot` works out:
+
+- **An oligonucleotide lot's mass.** ESI-MS gives the neutral mass,
+  deconvoluted from the charge states. It's compared with the
+  oligonucleotide's monoisotopic mass (for a peak resolved to its isotopes)
+  or its average mass (for an unresolved one), as the free acid, which the
+  oligo plugin computes from its HELM. Iki assumes no tolerance: a measured
+  mass needs the one the lab's approved identity specification gives, and the
+  lot names that specification in Tolerance from (`mass_specification`), such
+  as `SOP-AN-031 rev 4`. The rule `mass_within_tolerance` holds a lot whose
+  difference is outside it until QA reviews it; a held lot can't be released. It
+  reads the measured mass and the oligonucleotide's at every save, not the
+  difference the action writes, so an edit out of its tolerance is held as
+  it's saved, before its calculation runs; `mass_is_checked` holds a measured mass
+  the oligonucleotide has no mass to compare with. The masses are compared in
+  whole nanodaltons, exactly as their decimals differ, by the rule and the
+  run's log alike: 5555.03254 against 5554.98250 is 0.05004 Da, outside a
+  tolerance of ±0.05001. Inotersen's average mass is 7183.08 g/mol;
+  Prakash et al. (2014, Nucleic Acids Res 42:8796, Table 1) found 7182.2,
+  0.88 Da light, within it. Volanesorsen's 7164.3 on a lot of inotersen is
+  18.78 Da light, and held.
+- **An oligonucleotide lot's yield in nmol**: OD260 × 10⁶ / ε260, an OD260
+  unit being an absorbance of 1 over 1 cm in 1 mL. The ε260 is the lot's own,
+  such as its supplier's, else its oligonucleotide's, which the oligo plugin
+  works out by nearest neighbours only for natural DNA and RNA (ADR 0146): an
+  MOE gapmer's needs its supplier's. M13 forward's ε260 is 182,800
+  L/(mol·cm), so 1 OD260 is 5.47 nmol, as Eurogentec's worked example gives.
+
+Its action keeps its lots (ADR 0310): Iki works it out as a lot is recorded, and again when anything it reads changes. A value a reading gives is kept beside the field it fills, which follows it unless it was set since, by a pool or by hand. [What every lot has](../lots/README.md#what-every-lot-has)
+
 ## The monomer library
 
 `data/monomers.json` is built by `data/build_monomers.py` from the Pistoia

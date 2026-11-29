@@ -349,6 +349,47 @@ theoretical models, as each file says: check them against experiment.
 Structure prediction (ESMFold) and embeddings come with shared volumes, for
 their weights.
 
+## Lots of proteins and complexes
+
+An `iki/protein.ProteinLot` (`PLOT-000001`) is a lot of a protein or a complex, kept in mg
+by mg/mL. It extends `iki/protein.BiologicLot`, the abstract parent a conjugate's lot
+extends too, with its A280, path length, dilution, ε280, concentration and its method
+(`iki/protein.ProteinConcentrationMethod`), purity, aggregates and their methods
+(`iki/protein.AggregatesMethod`), endotoxin and formulation; that extends `iki/lots.Lot`,
+so its disposition, certificates and QA release are a lot's. `compute_protein_lot` works
+out:
+
+- **A protein lot's or conjugate's concentration**: A280 × dilution /
+  (ε × path length), with ε in mL/(mg·cm), the absorbance of 1 mg/mL over
+  1 cm. It's the lot's measured ε280 if it has one, which a conjugate's must
+  (its payload absorbs too); else what it's a lot of: its molar ε280 (Pace et al.,
+  1995, Protein Sci 4:2411: 5500 for each Trp, 1490 for each Tyr, 125 for
+  each cystine) over its molecular weight. A protein's are its sequence's,
+  with its cysteines as cystines or reduced as the lot says; as cystines,
+  each of its cystines takes two hydrogens (2.016 g/mol) off. A complex's, such
+  as an antibody's, an Fc fusion's or a multispecific's, are kept with each
+  thiol free (ADR 0161); as cystines, each disulfide its bonds place takes two
+  hydrogens off and adds 125 L/(mol·cm), as its Composition tab shows, and so
+  does each its parts have of their own (a Fab's, in a complex of the Fab and
+  its antigen), which its composition counts for the project. When some may
+  not be counted (its bonds are said to be incomplete, as an IgG2's are, or its
+  parts' weren't counted yet), the run warns. Left empty, a lot's cysteines
+  are taken as cystines, as a secreted protein's are. The lot keeps what its
+  ε280 rested on, in ε280 basis (`a280_basis`: measured, cystines or reduced),
+  and whether it's an estimate (`a280_estimate`): its cysteines weren't
+  stated where they'd make a difference, or its complex's disulfides may not
+  all be counted. The run says what to confirm, and the concentration still
+  follows the reading, so it's clear what it rests on. Hen lysozyme's sequence (UniProt P00698, 19–147) gives 37,970 L/(mol·cm) and
+  14,313.18 g/mol, less 8.06 for its four cystines: 37,970 / 14,305.12 = 2.6543
+  mL/(mg·cm), within 0.6% of the 2.64 measured at 281.5 nm (Aune & Tanford,
+  1969, Biochemistry 8:4579). Trastuzumab (KEGG D03257), two heavy and two light
+  chains, is 145,197.41 g/mol and 213,380 L/(mol·cm) free; with its 16
+  disulfides, 215,380 / 145,165.16 = 1.4837. Only while its concentration
+  method is A280; BCA, Bradford and amino acid analysis are entered as
+  measured.
+
+Its action keeps its lots (ADR 0310): Iki works it out as a lot is recorded, and again when anything it reads changes. A value a reading gives is kept beside the field it fills, which follows it unless it was set since, by a pool or by hand. [What every lot has](../lots/README.md#what-every-lot-has)
+
 ## Developing it
 
 From the repository root:

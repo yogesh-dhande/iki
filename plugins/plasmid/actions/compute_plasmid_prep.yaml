@@ -21,8 +21,8 @@ keeps:
       - dilution_factor
       - concentration_method
       - concentration_method.calculation
-runs_on: { tier: backend, environment: lot-tools }
-command: [python, ./scripts/lots.py, plasmid]
+runs_on: { tier: backend, environment: plasmid-tools }
+command: [python, ./scripts/preps.py]
 deterministic: true
 batchable: 100
 timeout: 5m

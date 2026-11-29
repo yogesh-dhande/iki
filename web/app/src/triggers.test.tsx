@@ -510,8 +510,8 @@ describe("a trigger on a request's arrival", () => {
 
 /** A lot's concentration, worked out from its absorbance and its protein's coefficient. */
 const LOT_CONCENTRATION: Schemas["ProjectCalculationOut"] = {
-  name: "iki/lots.compute_protein_lot",
-  plugin: "iki/lots",
+  name: "iki/protein.compute_protein_lot",
+  plugin: "iki/protein",
   label: "Compute a protein lot's concentration",
   description: null,
   type: "iki/protein.Protein",
@@ -544,7 +544,7 @@ describe("a project's calculations", () => {
     const [row] = within(rows).getAllByRole("listitem");
     expect(row).toHaveTextContent(
       "Works out each protein’s concentration from its a280, its path length and its protein’s " +
-        "extinction coefficient reduced, from the iki/lots plugin.",
+        "extinction coefficient reduced, from the iki/protein plugin.",
     );
     expect(row).toHaveTextContent(
       "On, as in every project · 2 records wait to be worked out again",

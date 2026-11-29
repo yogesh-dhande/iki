@@ -345,7 +345,7 @@ function RunForm({
     ),
     ...Object.fromEntries(action.params.map((p) => [`params/${p.name}`, initialDraft(p, params)])),
   }));
-  const reviewsPrep = action.name === "iki/lots.record_plasmid_verification";
+  const reviewsPrep = action.name === "iki/plasmid.record_plasmid_verification";
   const alignment = drafts["inputs/alignment"];
   const selectedAlignment =
     reviewsPrep && alignment && typeof alignment === "object" && "id" in alignment

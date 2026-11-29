@@ -7606,7 +7606,7 @@ export interface components {
             label: string;
             /**
              * Name
-             * @description Its action's qualified name, such as `iki/lots.compute_protein_lot`.
+             * @description Its action's qualified name, such as `iki/protein.compute_protein_lot`.
              */
             name: string;
             /** Plugin */
@@ -15981,7 +15981,7 @@ export interface components {
             label: string;
             /**
              * Name
-             * @description Its action's qualified name, such as `iki/lots.compute_protein_lot`.
+             * @description Its action's qualified name, such as `iki/protein.compute_protein_lot`.
              */
             name: string;
             /** Plugin */

@@ -99,7 +99,7 @@ fields:
       recorded:
         label: Recorded
         description: The evidence is available for assessment and reviewer assignment.
-        set_by: [verification_analyst, verification_reviewer, qa]
+        set_by: [verification_analyst, verification_reviewer, iki/lots.qa]
         reason: required
         guards:
           correction:
@@ -167,7 +167,7 @@ fields:
       released:
         label: Released
         description: QA signed the release of this reviewed verification outcome.
-        set_by: [qa]
+        set_by: [iki/lots.qa]
         locks: true
         signatures:
           - meaning: approval
