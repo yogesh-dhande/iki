@@ -245,11 +245,13 @@ dev-ci: override IKI_DEV_FIXTURES := 1
 dev-ci: ## Run the dev end-to-end and restore checks with the CI fixture plugins
 dev-product-ci: override IKI_DEV_FIXTURES := 0
 dev-product-ci: ## Run the same end-to-end and restore checks with only product plugins
+#: Where a failed run keeps the cluster's logs and events (deploy/dev/collect-logs.sh): its own
+#: directory under build/dev/ci-logs unless given, printed at the end of the run's output.
+DEV_CI_LOGS ?=
 dev-ci dev-product-ci:
-	deploy/dev/up.sh
-	tilt ci --timeout $(DEV_CI_TIMEOUT)
-	deploy/dev/e2e.sh
-	deploy/dev/restore-test.sh
+	deploy/dev/up.sh && tilt ci --timeout $(DEV_CI_TIMEOUT) && deploy/dev/e2e.sh && \
+	  deploy/dev/restore-test.sh || { rc=$$?; \
+	  deploy/dev/collect-logs.sh "$(or $(DEV_CI_LOGS),build/dev/ci-logs/$@-$$(date -u +%Y%m%dT%H%M%SZ))"; exit $$rc; }
 
 .PHONY: dev-sso
 dev-sso: ## Set up sign-in on the dev cluster through the wizard (bob becomes admin)
