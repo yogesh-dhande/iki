@@ -7,6 +7,9 @@ schema_version: 1
 hrid: { prefix: BTC }
 # Plugins' rules (ADR 0127) and guards (ADR 0128), on a type of their own so other
 # tests' samples aren't held to them.
+# QA holds a batch under investigation, and only QA lifts it; it isn't released while it's
+# held (ADR 0321).
+holds: { set_by: [qa], lifted_by: [qa], blocks: [] }
 fields:
   name: { type: string, required: true, max_length: 100 }
   protein: { type: ref, to: Protein }
@@ -61,6 +64,10 @@ fields:
         label: Released
         set_by: [qa]
         guards:
+          not_on_hold:
+            description: A held batch is looked into first, and its hold lifted, before it's released.
+            check: record.on_hold != true
+            message: Lift its hold, saying why, before releasing it.
           not_quarantined:
             check: record.custody != "quarantined"
             message: It's quarantined, so it isn't released.

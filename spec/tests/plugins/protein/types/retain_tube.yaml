@@ -10,3 +10,9 @@ storage:
   barcode: barcode
   label: "{{ barcode }}"
   confirm: [draw, move]
+# Withdrawn from use (ADR 0321): an analyst or QA puts a retain on hold, saying why. QA's
+# hold, such as one after a deviation, is lifted by QA alone; an analyst's by either.
+holds:
+  set_by: [analyst, qa]
+  lifted_by: { qa: [qa], analyst: [analyst, qa] }
+  blocks: [draw, transfer, split]
