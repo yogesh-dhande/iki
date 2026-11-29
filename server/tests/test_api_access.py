@@ -225,6 +225,53 @@ def sample_state(w: World) -> tuple[Any, ...]:
     )
 
 
+def _freezer(w: World, *, held: bool = False) -> Any:
+    """A freezer of the project; held, by a QA member, while its alarm is looked into."""
+    import uuid
+
+    from iki_server.accounts.models import User
+    from iki_server.entities import holding
+    from iki_server.entities import services as entities
+    from iki_server.entities.models import Entity
+    from iki_server.org import permissions
+    from iki_server.org.models import LabRoleGrant, ProjectMembership, ProjectRole
+
+    found = entities.create(
+        w.users["editor"], "acme/protein.Freezer", w.project, {"name": "-80 °C freezer F-07"}
+    ).entity
+    found = Entity.objects.get(pk=found.pk)
+    if held:
+        qa = User.objects.create_user(f"qa-{uuid.uuid4().hex[:8]}@example.com", "Quinn QA")
+        member = ProjectMembership.objects.create(
+            project=w.project, user=qa, role=ProjectRole.EDITOR
+        )
+        LabRoleGrant.objects.create(membership=member, role="acme/protein.qa")
+        permissions.forget(qa)
+        holding.hold(qa, found, "Alarmed at -62 °C overnight", expected_revision=found.revision)
+        found.refresh_from_db()
+    return found
+
+
+def freezer_hold(w: World) -> tuple[Any, ...]:
+    """A freezer put on hold (ADR 0321), which needs the QA role nobody here has."""
+    found = _freezer(w)
+    return (
+        f"/entities/{found.pk}/hold",
+        {"reason": "Alarmed at -62 °C overnight"},
+        {"If-Match": f'"{found.revision}"'},
+    )
+
+
+def freezer_lift(w: World) -> tuple[Any, ...]:
+    """A held freezer's hold lifted, which needs the QA role nobody here has."""
+    found = _freezer(w, held=True)
+    return (
+        f"/entities/{found.pk}/hold/lift",
+        {"reason": "Compressor replaced; holding -80 °C for 48 h"},
+        {"If-Match": f'"{found.revision}"'},
+    )
+
+
 def batch_hold(w: World) -> tuple[Any, ...]:
     """A batch's hold reviewed (ADR 0127), which needs the QA role nobody has."""
     from iki_server.entities import services as entities
@@ -1457,6 +1504,10 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     ),
     # Only those with one of a state's lab roles set it: nobody here has one.
     ("POST", "/entities/{ref}/states/{field}", sample_state, readers(403)),
+    # Holds (ADR 0321): set and lifted only by a lab role the type names, which nobody
+    # here has.
+    ("POST", "/entities/{ref}/hold", freezer_hold, readers(403)),
+    ("POST", "/entities/{ref}/hold/lift", freezer_lift, readers(403)),
     # Amounts (ADR 0139): read by readers, changed by editors.
     ("GET", "/entities/{ref}/amount", sample_amount("/amount"), readers(200)),
     ("GET", "/entities/{ref}/amount/movements", sample_amount("/amount/movements"), readers(200)),

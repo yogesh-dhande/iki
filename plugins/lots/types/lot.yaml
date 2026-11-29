@@ -14,7 +14,7 @@ label_plural: Lots
 abstract: true
 # Its records are samples (ADR 0177): a project's Files finds files by them.
 sample: true
-schema_version: 5
+schema_version: 6
 description: >-
   A lot of a registered entity: what was made or bought of it at one time, which a
   label and a certificate of analysis name. The entity is the molecule, the same for
@@ -134,8 +134,9 @@ fields:
     description: >-
       Whether it may be used: quarantined until QA releases it, as GMP keeps material
       until it's tested and released (21 CFR 211.84), or, where the lab's procedure has
-      no QA release, until a stock keeper makes it available. While it's on hold,
-      rejected or expired, none of it can be drawn, transferred or split off.
+      no QA release, until a stock keeper makes it available. While it's rejected or
+      expired, none of it can be drawn, transferred or split off. A hold is apart from
+      it: a released lot put on hold is still released.
     states:
       quarantined:
         label: Quarantined
@@ -147,8 +148,8 @@ fields:
         guards:
           reopened:
             description: A released lot goes back to quarantine only to correct it, saying why.
-            check: state.from in ["released", "on_hold", "available", "retest_due"]
-            message: A lot goes back to quarantine from Released, Available, Due for retest or On hold.
+            check: state.from in ["released", "available", "retest_due"]
+            message: A lot goes back to quarantine from Released, Available or Due for retest.
       released:
         label: Released
         description: QA released it for use. Its values can't change while it's released.
@@ -161,12 +162,14 @@ fields:
               I release this lot for use: its records and certificate of analysis meet
               its specification.
         guards:
+          not_on_hold:
+            description: A held lot is looked into first, and its hold lifted, before it's put to use.
+            check: record.on_hold != true
+            message: Lift its hold, saying why, before releasing it.
           from_quarantine:
-            description: >-
-              A lot is released from quarantine, once a hold is lifted, or once it's been
-              retested.
-            check: state.from in ["quarantined", "on_hold", "retest_due"]
-            message: A lot is released from Quarantined, On hold or Due for retest.
+            description: A lot is released from quarantine, or once it's been retested.
+            check: state.from in ["quarantined", "retest_due"]
+            message: A lot is released from Quarantined or Due for retest.
           has_a_certificate:
             description: QA releases a lot on its certificate of analysis.
             check: size(record.certificates) > 0
@@ -209,17 +212,14 @@ fields:
         set_by: [stock_keeper]
         reason: optional
         guards:
-          not_held_by_qa:
-            description: >-
-              A stock keeper makes a lot available once it's received, or again after a
-              hold put on it while it was available. A hold on a released or retested lot
-              is lifted by QA.
-            check: >-
-              state.from == "quarantined" ||
-              (state.from == "on_hold" && last.disposition.on_hold.from == "available")
-            message: >-
-              A lot is made available from Quarantined, or from On hold when it was
-              available before. QA lifts its own holds.
+          not_on_hold:
+            description: A held lot is looked into first, and its hold lifted, before it's put to use.
+            check: record.on_hold != true
+            message: Lift its hold, saying why, before making it available.
+          from_quarantine:
+            description: A stock keeper makes a lot available once it's received.
+            check: state.from == "quarantined"
+            message: A lot is made available from Quarantined.
           needs_no_qa_release:
             description: >-
               A lot that needs Lot QA's signed release, as its stock item or its record
@@ -244,18 +244,6 @@ fields:
           in_use:
             check: state.from == "released" || state.from == "available"
             message: A released or available lot comes due for retest.
-      on_hold:
-        label: On hold
-        description: >-
-          Kept from use while something is looked into, such as a deviation or a
-          result out of its specification.
-        set_by: [qa, stock_keeper]
-        reason: required
-        holds_amount: true
-        guards:
-          not_rejected:
-            check: state.from != "rejected" && state.from != "expired"
-            message: A rejected or expired lot isn't put on hold.
       rejected:
         label: Rejected
         description: It doesn't meet its specification. It's kept, with its records, but not used.
@@ -283,6 +271,15 @@ fields:
               (record.expires_on != null && record.expires_on <= today) ||
               (record.retest_on != null && record.retest_on <= today)
             message: Its expiry and retest dates haven't come, so it hasn't expired.
+# Kept from use while something is looked into, such as a deviation or a result out of its
+# specification (ADR 0321), whatever its disposition. Lot QA's hold is lifted by Lot QA; a
+# stock keeper's, such as one for a damaged shipment, by either.
+holds:
+  set_by: [stock_keeper, qa]
+  lifted_by:
+    qa: [qa]
+    stock_keeper: [stock_keeper, qa]
+  blocks: [draw, transfer, split]
 draws:
   purposes:
     qa_sampling: { drawn_by: [qa] }
@@ -334,16 +331,30 @@ notifications:
       title: "{{ hrid }} is available"
       body: "Lot {{ lot_number or hrid }} is available for use under the lab's procedure, not QA released."
   held:
-    label: On hold or rejected
+    label: Put on hold
     description: >-
       Whoever made a lot, whoever's responsible for it, and the project's stock keepers
-      hear when it's put on hold or rejected. It's required: material that can't be used
-      needs following up.
+      hear when it's put on hold. It's required: material that can't be used needs
+      following up.
     on: changed
-    field: disposition
-    to: [on_hold, rejected]
+    field: on_hold
+    to: true
     notify: { fields: [made_by, responsible], roles: [stock_keeper], watchers: true }
     required: true
     message:
-      title: "{{ hrid }} is {{ disposition }}"
+      title: "{{ hrid }} is on hold"
+      body: "Lot {{ lot_number or hrid }} can't be used until its hold is lifted: {{ hold_reason }}"
+  rejected:
+    label: Rejected
+    description: >-
+      Whoever made a lot, whoever's responsible for it, and the project's stock keepers
+      hear when QA rejects it. It's required: material that can't be used needs following
+      up.
+    on: changed
+    field: disposition
+    to: rejected
+    notify: { fields: [made_by, responsible], roles: [stock_keeper], watchers: true }
+    required: true
+    message:
+      title: "{{ hrid }} was rejected"
       body: "Lot {{ lot_number or hrid }} can't be used. Its history says why."

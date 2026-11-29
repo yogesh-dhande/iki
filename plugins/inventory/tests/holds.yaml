@@ -1,70 +1,93 @@
 apiVersion: iki/v1
 kind: ActionTest
 name: withdraw_derived_stock
+description: >-
+  QA holds a 2 mL vial of mAb-17 after its 2–8 °C fridge alarmed at 14 °C for 3 h. Its two
+  aliquots are held because the vial is; the one a coordinator held for a smudged label
+  keeps that hold.
 action: hold_withdrawn
 inputs:
-  source: [{ hrid: TUB-000123, values: { on_hold: true, hold_reason: "Label mismatch" } }]
+  source:
+    - hrid: TUB-000123
+      values:
+        name: mAb-17 2 mg/mL
+        on_hold: true
+        hold_reason: "Fridge FR-04 (2–8 °C) alarmed at 14 °C for 3 h; DEV-2026-041 open."
+        held_as: iki/lab_roles.qa
   tubes:
-    - { values: { on_hold: false } }
-    - { values: { on_hold: true, hold_reason: "Damaged label" } }
+    - { derived_from: true, values: { name: mAb-17 aliquot 1, on_hold: false } }
+    - { derived_from: true, values: { name: mAb-17 aliquot 2, on_hold: false } }
+    - derived_from: true
+      values:
+        name: mAb-17 aliquot 3
+        on_hold: true
+        hold_reason: Label smudged; barcode unreadable.
+        held_as: iki/lab_roles.coordinator
 expect:
   output:
-    updates:
-      source:
-        - entity: 00000000-0000-7000-8003-000000000001
-          require_unchanged: true
-          values: { hold_reason: "Label mismatch" }
+    holds:
       tubes:
-        - entity: 00000000-0000-7000-8003-000000000002
-          require_unchanged: true
-          values: { on_hold: true, hold_reason: "Withdrawn stock TUB-000123: Label mismatch" }
+        - { entity: 00000000-0000-7000-8003-000000000002, require_unchanged: true }
+        - { entity: 00000000-0000-7000-8003-000000000003, require_unchanged: true }
 ---
 apiVersion: iki/v1
 kind: ActionTest
 name: replay_after_derived_tube_was_held
+description: A retried run finds the aliquot held already, and leaves its hold as it is.
 action: hold_withdrawn
 inputs:
-  source: [{ values: { on_hold: true, hold_reason: "Label mismatch" } }]
-  tubes: [{ values: { on_hold: true, hold_reason: "Existing hold" } }]
-expect: { output: { updates: {} } }
+  source:
+    - values:
+        on_hold: true
+        hold_reason: "Fridge FR-04 (2–8 °C) alarmed at 14 °C for 3 h; DEV-2026-041 open."
+        held_as: iki/lab_roles.qa
+  tubes:
+    - derived_from: true
+      values:
+        on_hold: true
+        hold_reason: >-
+          Held because TUB-000123 is on hold (Sample and result QA: Fridge FR-04 (2–8 °C)
+          alarmed at 14 °C for 3 h; DEV-2026-041 open.)
+expect: { output: { holds: { tubes: [] } } }
 ---
 apiVersion: iki/v1
 kind: ActionTest
-name: source_hold_cleared
+name: source_hold_lifted
+description: QA lifted the vial's hold before the run read it, so nothing derived from it is held.
 action: hold_withdrawn
 inputs:
   source: [{ values: { on_hold: false } }]
-  tubes: [{ values: { on_hold: false } }]
-expect: { output: { updates: {} } }
+  tubes: [{ derived_from: true, values: { on_hold: false } }]
+expect: { output: { holds: { tubes: [] } } }
 ---
 apiVersion: iki/v1
 kind: ActionTest
 name: no_derived_stock
 action: hold_withdrawn
 inputs:
-  source: [{ values: { on_hold: true, hold_reason: "Withdrawn" } }]
-expect: { output: { updates: {} } }
+  source:
+    - values:
+        on_hold: true
+        hold_reason: Cap cracked on receipt.
+        held_as: iki/lab_roles.coordinator
+expect: { output: { holds: { tubes: [] } } }
 ---
 apiVersion: iki/v1
 kind: ActionTest
-name: withdraw_selected_stock_with_a_reason
+name: refuses_a_container_not_made_from_the_source
 description: >-
-  An analyst holds the one aliquot taken before the source was mislabelled, with the
-  investigation's reason, and leaves the source's own reason unchanged.
+  A tube of another mAb-17 lot, selected by mistake beside the vial's aliquot, wasn't split
+  or transferred from the vial, so the run holds neither.
 action: hold_withdrawn
-params: { reason: "Pending relabelling check" }
 inputs:
-  source: [{ hrid: TUB-000123, values: { on_hold: true, hold_reason: "Label mismatch" } }]
-  tubes: [{ values: { on_hold: false } }]
+  source:
+    - hrid: TUB-000123
+      values:
+        on_hold: true
+        hold_reason: "Fridge FR-04 (2–8 °C) alarmed at 14 °C for 3 h; DEV-2026-041 open."
+        held_as: iki/lab_roles.qa
+  tubes:
+    - { derived_from: true, values: { name: mAb-17 aliquot 1, on_hold: false } }
+    - { hrid: TUB-000207, values: { name: mAb-17 lot 4502, on_hold: false } }
 expect:
-  output:
-    updates:
-      source:
-        - entity: 00000000-0000-7000-8003-000000000001
-          require_unchanged: true
-          values: { hold_reason: "Label mismatch" }
-      tubes:
-        - entity: 00000000-0000-7000-8003-000000000002
-          require_unchanged: true
-          values:
-            { on_hold: true, hold_reason: "Withdrawn stock TUB-000123: Pending relabelling check" }
+  error: TUB-000207 was not split or transferred from TUB-000123

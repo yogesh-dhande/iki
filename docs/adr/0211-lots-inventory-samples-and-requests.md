@@ -4,6 +4,7 @@
 - Amended 2026-11-27: suppliers are an inventory registry type; a request and its work items share one priority scale; a work item's instrument is an equipment booking
 - Lab roles refined by [0304](0304-lab-roles-are-shared-and-a-procedures-slots-are-bound-at-setup.md): a procedure's slots bind to the shared roles
 - Date: 2026-11-24
+- Holds amended by [0321](0321-a-hold-says-who-sets-it-who-lifts-it-and-what-it-stops.md): a container's hold is lifted by whom its type's `holds:` says, not by any Editor who gives a reason, and is set only as a hold
 - Service fields: production, sequencing and analytical fields and checks are each
   service's own request and result types, under [ADR 0235](0235-a-services-own-request-types-carry-its-fields.md).
 - Connector distribution: the connector described below now ships as the [`acme/lims_connector` author example](../../examples/plugins/lims_connector/README.md) under [ADR 0218](0218-first-party-plugins-and-author-examples.md).

@@ -54,12 +54,17 @@ def test_racks_freezers_and_boxes_take_the_labs_layout(tmp_path: Path, database:
         from iki_server.accounts.models import User
         from iki_server.amounts import services as amounts
         from iki_server.entities import services
-        from iki_server.org.models import ProjectMembership, ProjectRole
+        from iki_server.entities import holding
+        from iki_server.org.models import LabRoleGrant, ProjectMembership, ProjectRole
         from iki_server.storage import services as storage
         from iki_server.storage.models import Place
 
         user = User.objects.create_user("editor@example.com")
-        ProjectMembership.objects.create(project=project, user=user, role=ProjectRole.EDITOR)
+        member = ProjectMembership.objects.create(
+            project=project, user=user, role=ProjectRole.EDITOR
+        )
+        # The lab's compound store coordinator (ADR 0321): she holds vials and lifts holds.
+        LabRoleGrant.objects.create(membership=member, role="iki/lab_roles.coordinator")
 
         def make(type_name, values, **kwargs):
             return services.create(user, type_name, project, values, **kwargs).entity
@@ -129,15 +134,15 @@ def test_racks_freezers_and_boxes_take_the_labs_layout(tmp_path: Path, database:
             amounts.draw(user, vial, amounts.Given(Decimal(5), "uL"))
 
         vial.refresh_from_db()
-        services.update(user, vial, {"on_hold": True, "hold_reason": "Label smudged"},
-                        expected_revision=vial.revision)
+        holding.hold(user, vial, "Label smudged", expected_revision=vial.revision)
         with pytest.raises(amounts.Wrong, match="on hold"):
             amounts.draw(user, vial, weighed)
         vial.refresh_from_db()
+        # It's lifted only as a hold, with a reason; not by an edit.
         with pytest.raises(services.Invalid):
-            services.update(user, vial, {"on_hold": False}, expected_revision=vial.revision)
-        services.update(user, vial, {"on_hold": False}, reason="Relabelled and checked",
-                        expected_revision=vial.revision)
+            services.update(user, vial, {"on_hold": False}, reason="Relabelled",
+                            expected_revision=vial.revision)
+        holding.lift(user, vial, "Relabelled and checked", expected_revision=vial.revision)
         amounts.draw(user, vial, weighed)
         result["vial_after_hold"] = float(amounts.amounts_of([vial])[vial.pk].value)
 
@@ -154,8 +159,7 @@ def test_racks_freezers_and_boxes_take_the_labs_layout(tmp_path: Path, database:
         catalog.compute().bindings[env] = binding
         trigger = triggers.enable(admin, project, "iki/inventory.hold_derived_tubes")
         vial.refresh_from_db()
-        services.update(user, vial, {"on_hold": True, "hold_reason": "Wrong weight"},
-                        expected_revision=vial.revision)
+        holding.hold(user, vial, "Wrong weight", expected_revision=vial.revision)
         vial.refresh_from_db()
         firing = TriggerFiring.objects.get(trigger=trigger, entity=vial, revision=vial.revision)
         triggers.fire(str(firing.pk))

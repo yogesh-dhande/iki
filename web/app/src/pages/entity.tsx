@@ -55,6 +55,7 @@ import { AppPanel, AppSpec } from "./app";
 import { COLLECTION_FIELDS, CollectionMembers, isCollection } from "./collections";
 import { DetachedNote } from "./detached-note";
 import { SavedViewPanel } from "./view";
+import { EntityHold } from "./entity-hold";
 import { EntityHolds } from "./entity-holds";
 import { EntitySignatures, signaturesQuery } from "./entity-signatures";
 import { EntityRequest, ResultNote } from "./entity-request";
@@ -1028,6 +1029,7 @@ export function EntityOverview() {
           {entity.needs_recalculation?.length ? (
             <Recalculating flags={entity.needs_recalculation} />
           ) : null}
+          {!entity.archived ? <EntityHold entity={entity} /> : null}
           {!entity.archived ? <EntityHolds entity={entity} /> : null}
           {type?.result ? <ResultNote entity={entity} type={type} /> : null}
           {type && sides ? <EntityRequest entity={entity} type={type} /> : null}

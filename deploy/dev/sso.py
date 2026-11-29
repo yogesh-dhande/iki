@@ -5035,13 +5035,23 @@ def equipment_calibration(
             "suspect_since": performed.isoformat(),
         },
     )
-    for field, state in (("service", "out_of_service"), ("calibration", "failed")):
-        change(
-            instrument,
-            f"/states/{field}",
-            {"state": state, "reason": "Synthetic calibration failure"},
-            method="POST",
-        )
+    # Out of service is a hold (ADR 0321): the engineer holds it, so an engineer or
+    # Equipment QA lifts it, and no one books it meanwhile.
+    change(
+        instrument,
+        "/hold",
+        {
+            "reason": "Calibration check out of tolerance; held until it's requalified.",
+            "role": "iki/lab_roles.engineer",
+        },
+        method="POST",
+    )
+    change(
+        instrument,
+        "/states/calibration",
+        {"state": "failed", "reason": "Synthetic calibration failure"},
+        method="POST",
+    )
     traced = launch(
         alice,
         project,
@@ -5894,6 +5904,28 @@ def lots(alice: requests.Session, project: dict[str, Any]) -> None:
         f"iki/lots.compute_oligo_lot found {lot['hrid']}'s ESI-MS mass 0.88 Da from "
         f"inotersen's 7183.08, and 50 uL at 100 uM drew 5 nmol ({run['hrid']})"
     )
+    # Lot QA holds it while an out-of-specification purity result is investigated (ADR
+    # 0321): it stays quarantined, and nothing more is drawn until Lot QA lifts the hold.
+    etag = api_call(alice, "GET", f"/entities/{lot['id']}").headers["ETag"]
+    reason = "IE-HPLC purity 86.4% against a ≥ 90% specification; OOS-2026-118 open."
+    held = api_call(
+        alice,
+        "POST",
+        f"/entities/{lot['id']}/hold",
+        {"reason": reason, "role": "iki/lots.qa"},
+        {"If-Match": etag},
+    )
+    if held.status_code != 200 or held.json()["hold"]["held_as"] != "iki/lots.qa":
+        fail(f"holding {lot['hrid']} answered HTTP {held.status_code}: {held.text[:300]}")
+    refused = api_call(
+        alice,
+        "POST",
+        f"/entities/{lot['id']}/amount/draw",
+        {"amount": {"value": 10, "unit": "uL"}, "purpose": "qa_sampling", "reason": "Retest"},
+    )
+    if refused.status_code == 200 or "OOS-2026-118" not in refused.text:
+        fail(f"{lot['hrid']} on hold answered a draw with HTTP {refused.status_code}")
+    ok(f"Lot QA held {lot['hrid']} for OOS-2026-118, and its draws are refused until it's lifted")
     made = api_call(
         alice,
         "POST",

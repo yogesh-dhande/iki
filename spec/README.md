@@ -286,7 +286,7 @@ inherited each on its own (ADR 0294), so each part has one:
 | `nearest`    | has its nearest ancestor's, unless it declares its own, which replaces it | `display.title`, `display.viewers`, `exports`, `storage`, `due`, `service.result`, `service.work_item`, `draws.target`, `draws.received`, `stock_catalogue` |
 | `once`       | has the one its lineage declares, and can't declare another               | `identity`, `amount`, `review`                                                                                                                              |
 | `accumulate` | has every ancestor's and its own, none named as an ancestor's is          | `fields`, `includes`, `rules`, `notifications`, `draws.guards`, `roles`, `sample`                                                                           |
-| `narrow`     | has its parent's, and may only narrow it                                  | `refines`, `draws.purposes`                                                                                                                                 |
+| `narrow`     | has its parent's, and may only narrow it                                  | `refines`, `draws.purposes`, `holds`                                                                                                                        |
 | `merge`      | has its nearest ancestor's, with what it adds                             | `service.request` (its service fields)                                                                                                                      |
 
 `iki plugin build` writes each type's **effective declaration**, every field
@@ -1363,7 +1363,7 @@ with a reason. Each change is a movement of the record's ledger, with who
 made it, how, when and why; two people drawing at once take turns. It isn't
 one of the record's values, so it isn't in its revisions, and a state that
 locks the record doesn't stop it being drawn. A state that `holds_amount`
-does. What's moved into a record can't change what it is: a record a state
+does, and so does a hold that blocks it ([Holds](#holds)). What's moved into a record can't change what it is: a record a state
 locks takes only material in that same state, and a record whose amount is
 of one entity (`material`) takes only that entity's.
 
@@ -1550,6 +1550,71 @@ ID and position only when they can read it. The low-stock list
 threshold, including items without lots. An item's `threshold` is null
 when it has none. The periodic stock check notifies
 the declared project lab roles once per low-stock episode.
+
+### Holds
+
+A type whose records are kept from use while something is looked into, such as a
+vial after a temperature excursion, a lot with a result out of its specification or an
+instrument failing its system suitability, says so with `holds:`
+([ADR 0321](../docs/adr/0321-a-hold-says-who-sets-it-who-lifts-it-and-what-it-stops.md)).
+It names the lab roles that put a record on hold, who lifts each hold, and what a held
+record can't take part in:
+
+```yaml
+holds:
+  set_by: [iki/lab_roles.analyst, iki/lab_roles.coordinator, iki/lab_roles.qa]
+  lifted_by: # by the role a hold was set as; a list lifts any hold
+    iki/lab_roles.qa: [iki/lab_roles.qa]
+    iki/lab_roles.analyst: [iki/lab_roles.coordinator, iki/lab_roles.qa]
+    iki/lab_roles.coordinator: [iki/lab_roles.coordinator, iki/lab_roles.qa]
+  blocks: [draw, transfer, split]
+```
+
+- Roles are lab roles ([Lab roles](#lab-roles)): a role without a plugin's name is the
+  declaring plugin's own, as `qa` in `iki/lots` is Lot QA, `iki/lots.qa`. A plugin that
+  names `iki/lab_roles` roles depends on it.
+- Whoever puts a record on hold holds one of `set_by`'s roles in its project, says why,
+  and, holding more than one, says which they hold it as. That role is kept as
+  `held_as` and decides who lifts it: `lifted_by` maps each of `set_by`'s roles to the
+  roles that lift a hold set as it (`holds-lifted-by-not-set-by` for another key,
+  `holds-unlifted` for one left out), or is one list for every hold. Lifting a hold
+  needs a reason too, and changes nothing else.
+- `blocks` names what a held record can't take part in: `draw`, `transfer` and `split`
+  for a type with an amount, its own or an ancestor's
+  (`holds-blocks-without-an-amount`, checked on each concrete type), and `book` for a
+  bookable type. Nothing is transferred into a held record either, and a record whose
+  amount `follows` a held one, as a tube of a held lot does, is refused with it.
+- A type is bookable when another type keeps its records' times apart with a
+  `no_overlap` rule `per` a reference to it, as `iki/equipment.Booking` does per
+  instrument (`holds-blocks-book-not-bookable` otherwise). Iki refuses a booking of a
+  held record as it's made, and an edit that changes its record or its times.
+- `holds:` makes five computed fields (ADR 0314), on the first type of its lineage
+  that declares it: `on_hold` (yes or no, indexed), `hold_reason` (text), `held_as`
+  (the qualified role), and `held_because` and `held_because_revision`, the record and
+  revision a derived hold extends, each with `made_by: holds`. A type that declares one is refused
+  (`made-field-declared`). They change only as a hold is set or lifted: an edit or an
+  import that sets them is refused, and so is an action that updates them
+  (`updates-hold`), so one search,
+  `on_hold eq true`, finds every held record. A trigger or notification selects a hold
+  as any change: `on: changed`, `field: on_hold`, `to: true`.
+- A hold isn't a state: a held record keeps its states and can be edited, reviewed and
+  set to them, so a released lot put on hold is still released, and can be rejected
+  while it's held.
+- A subtype has its parent's `holds:` and may only narrow it (`narrow`): set holds with
+  fewer of its roles, let fewer roles lift each, and block more. It can't widen them
+  (`holds-widened`).
+- `POST /api/v1/entities/{ref}/hold` (`reason`, and `role` when the person holds several
+  of `set_by`) and `/entities/{ref}/hold/lift` (`reason`) take `If-Match`, and each
+  writes a revision of its own, `held` or `hold_lifted`, with the reason. A record on
+  hold already answers 409 `already_on_hold`, one that isn't 409 `not_on_hold`, and a
+  hold that needs its role named 422 `hold_role_required`. A record's `hold` says why
+  it's held, who held it, as which role and when, and which roles lift it; `can.hold`
+  says whether the reader may hold it, as which roles, or lift it. The audit log and the
+  webhook events `entity.put_on_hold` and `entity.hold_lifted` say so. MCP has
+  `hold_entity` and `lift_entity_hold`; the Python SDK `entities.hold` and
+  `entities.lift_hold`.
+- A rule's hold ([Rules](#rules)) is another thing: a record a rule holds for review,
+  in its `holds`, and the webhook event `entity.held`.
 
 ### Lab lists
 
@@ -2079,9 +2144,9 @@ admits, so a migration made with a newer Iki still runs on the older
 releases the plugin works with. It refuses a migration that needs a model
 of Iki's the anchor's release hasn't got, naming the release that adds it.
 
-| Release | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| ------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.1     | `0001_iki_0_1`         | iki__core `0008_complex_composition_note`, iki_accounts `0005_placeholders`, iki_amounts `0005_amount_revision`, iki_audit `0006_via_calculation`, iki_bundles `0007_export_scanned_blobs`, iki_core `0001_rate_limit`, iki_entities `0031_one_uniqueness`, iki_files `0011_file_scan_results`, iki_graph `0004_used_edges`, iki_notifications `0002_notifications_about_records`, iki_oauth `0005_delegations`, iki_org `0008_registry_roles`, iki_plugins `0007_preflight_baseline`, iki_reviews `0001_review_procedures`, iki_runs `0058_trigger_firing_source`, iki_scim `0001_initial`, iki_searches `0002_searches_of_every_project`, iki_setup `0006_separate_starter_configuration`, iki_signatures `0005_signing_terms`, iki_spreadsheets `0005_import_headers`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
+| Release | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0.1     | `0001_iki_0_1`         | iki__core `0008_complex_composition_note`, iki_accounts `0005_placeholders`, iki_amounts `0005_amount_revision`, iki_audit `0006_via_calculation`, iki_bundles `0007_export_scanned_blobs`, iki_core `0001_rate_limit`, iki_entities `0032_holds`, iki_files `0011_file_scan_results`, iki_graph `0004_used_edges`, iki_notifications `0002_notifications_about_records`, iki_oauth `0005_delegations`, iki_org `0008_registry_roles`, iki_plugins `0007_preflight_baseline`, iki_reviews `0001_review_procedures`, iki_runs `0058_trigger_firing_source`, iki_scim `0001_initial`, iki_searches `0002_searches_of_every_project`, iki_setup `0006_separate_starter_configuration`, iki_signatures `0005_signing_terms`, iki_spreadsheets `0005_import_headers`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
 
 A patch release adds nothing plugins depend on, so its migrations come
 after its minor release's anchor.
@@ -2204,6 +2269,7 @@ params:
 effects: # what a run may write; anything else is refused
   creates: [{ type: iki/protein.ProteinStructure, cardinality: many, derived_from: [protein] }]
   updates: {} # by input, as its output's are: { protein: { fields: [molecular_weight] } }
+  # holds: { tubes: { from: source } } # holds an input's entities as the source is held (ADR 0321)
 runs_on: { tier: vm, environment: alphafold-gpu, lifecycle: ephemeral, resources: { memory: 96Gi } }
 command: [python, /app/run.py] # a list of arguments, no shell; ./path is a file in the plugin
 deterministic: true # the same inputs give the same results, so runs can be reused
@@ -2242,6 +2308,10 @@ on it. The validator checks that:
   removed or `immutable`; updates reach inherited fields and fields this
   plugin adds to the type
 - every `derived_from` and `updates` names an input
+- an input `derived_from` another names an input of one entity, not itself, that isn't
+  made from another (`derived-from-input`), and `effects.holds` holds only an input
+  made from its `from`, of a type with `holds:` (`holds-from-not-derived`,
+  `holds-not-holdable`)
 - an input's `schema_version` (`>=2`, `>=2,<4`, spaces allowed) admits its type's
   `schema_version`, as a dependency's `types:` constraint does (`input-schema-unsatisfied`)
 - an input's `include` names references of its type, its own or a parent's,
@@ -2256,6 +2326,34 @@ on it. The validator checks that:
   the deployment's secrets from, or limit, a machine its team looks after
 - only the self-hosted, container and vm tiers ask for GPUs
 - files the command names with `./` are in the plugin, and aren't symbolic links
+
+An input made from another's entity says so with `derived_from`: `{ input, edges,
+depth }`, the input of one entity it was made from, the lineage edges that count
+(`aliquot`, `transfer`, `used`, `run`, `reference` or `file`; all of them when left out)
+and how many steps on, at most 10, the default. Iki checks each entity given there
+when the run is launched, walking the project's lineage as the person launching it reads
+it, and refuses one that wasn't made from it, naming it. Each such entity's
+`derived_from` in the run's input is then the source's ID. An action that extends a
+hold to what was made from a held record declares it, as Inventory's
+`hold_withdrawn` does:
+
+```yaml
+inputs:
+  source: { type: Container, label: Withdrawn container }
+  tubes:
+    type: Container
+    cardinality: many
+    derived_from: { input: source, edges: [aliquot, transfer] }
+effects:
+  holds:
+    tubes: { from: source } # each lifted as the source's hold is
+```
+
+Its output's `holds` lists only the entities to hold. Each hold is the run's person's,
+and its agent's where one asked for it, held as the one `set_by` role they hold in the
+project or none, never as the source's; Iki writes its reason, "Held because TUB-000123
+is on hold (QA: its reason)", with the launcher's reason after it; and it's lifted as the
+source's hold is at the revision the run read, so a QA hold's are lifted by QA.
 
 A run's input carries references as IDs. An input can `include` some of its
 type's references, or lists of them, and the run reads the entities they name
@@ -3865,6 +3963,17 @@ operator gives the reason at launch. Iki puts it on the revision even when
 the action omits `reason` from the update. An explicit `reason` must match
 the operator’s launch text.
 
+`holds` are keyed by input name, one the action's `effects.holds` names, and list the
+entities given there to put on hold, each optionally with `require_unchanged`:
+`{"holds": {"tubes": [{"entity": "…", "require_unchanged": true}]}}`. Iki writes each
+hold's reason, "Held because TUB-000123 is on hold (QA: its reason)", with the operator's
+launch reason after it, and names the source and its revision (`held_because`). Each is
+the run's, by the person who launched it or turned its trigger on, and its agent where
+one asked, held as the one `set_by` role that person holds or none, and lifted as the
+source's hold is. It's held only while the source is still on hold at the revision the
+run read; otherwise the output is rejected. One already on hold keeps its own hold. A run
+never lifts a hold. With the action helper, set `out.extra["holds"]`.
+
 `creates` may make only the declared types. A create names its type as the
 action's manifest does: bare (`ProteinStructure`) for one of the action's own
 plugin, or qualified (`iki/protein.ProteinStructure`) for another plugin's. An
@@ -4136,6 +4245,10 @@ expect:
   their `hrid` and `type` (a subtype of the input's). An input that takes
   one entity can take several for a batchable action: they're packed as
   the server packs runs.
+- An entity of an input `derived_from` another takes `derived_from: true`
+  when it was made from that input's entity, as Iki would have checked at
+  launch; its input then says so (`not-derived` for an input that isn't).
+  Leave it out to test what a run does with one Iki didn't say so of.
 - For an input that includes references, an entity's `included` gives the
   entities each names, in the same form:
   `included: { chains: [{ values: { sequence: EVQ… } }] }`. Each gets
@@ -4220,6 +4333,7 @@ Every problem has a stable `code`, shown in brackets and in `--format json`:
 | `notification-recipients`, `notification-message`, `notification-shadows-parent`; `notification-repeats-ready` (warning) | Notifications |
 | `service-field-inherited`, `service-field-refers`, `service-field-unique`, `service-field-immutable`, `service-field-required`, `request-sends-not-a-reference`, `request-sends-service-field`, `request-with-identity`, `request-redeclared`, `result-with-identity`, `result-is-a-request`, `result-request-not-a-request`, `work-item-request-not-a-request`, `result-released-by-review`, `result-released-missing`, `made-field-declared`, `draws-received-twice`, `draws-received-in-registry`, `result-released-without-states`, `result-released-initial`, `result-release-on-edit`, `result-release-lock` | Requests between projects |
 | `amount-unit`, `amount-unit-field`, `amount-concentration`, `amount-aliquots`, `amount-twice`, `amount-on-identity`, `holds-without-amount` | Amounts |
+| `holds-lifted-by-not-set-by`, `holds-unlifted`, `holds-blocks-without-an-amount`, `holds-blocks-book-not-bookable`, `holds-widened`, `derived-from-input`, `holds-not-holdable`, `holds-from-not-derived`, `updates-hold` | Holds |
 | `role-field`, `role-rebound`, `residues-unbound`, `reads-unknown-field` | Roles and what a run reads |
 | `refines-unknown-field`, `refines-own-field`, `refines-wider`, `refines-computed`, `refines-not-enum`, `refines-not-a-number`, `refines-not-whole`, `refines-default`, `refines-default-outside`, `refines-not-a-reference`, `refines-not-rows`, `refines-drops-role` | Narrowing an inherited field |
 | `unknown-group`, `duplicate-group`, `group-name-taken`, `include-collision`, `include-cycle`, `include-unknown-field`, `include-row-flag`, `group-rules-in-row`, `group-not-a-row`, `group-unpinned`, `group-version` | Field groups |
@@ -4248,7 +4362,7 @@ Every problem has a stable `code`, shown in brackets and in `--format json`:
 | `duplicate-environment`, `environment-needs-image`, `environment-needs-packages`, `unused-packages`, `unused-image` and `unused-environment` (warnings) | Environments |
 | `requirements-unpinned`, `requirements-include`, `conda-not-explicit`, `conda-unpinned`, `conda-lock-name`, `runtime-not-installed`, `helm-needs-wasmtime` | Pinned packages |
 | `volumes-wrong-tier`, `overlapping-mounts`, `volume-needs-setup`, `setup-calls-api`, `setup-fills-nothing` (warning) | Volumes and setup |
-| `not-a-test`, `duplicate-test`, `unknown-action`, `unknown-param`, `missing-param`, `unknown-input`, `missing-input`, `input-count`, `wrong-type`, `unknown-field`, `unknown-file`, `missing-file`, `unknown-setting`, `not-a-request` | Action tests |
+| `not-a-test`, `duplicate-test`, `unknown-action`, `unknown-param`, `missing-param`, `unknown-input`, `missing-input`, `input-count`, `wrong-type`, `unknown-field`, `unknown-file`, `missing-file`, `unknown-setting`, `not-a-request`, `not-derived` | Action tests |
 | `duplicate-template`, `duplicate-binding`, `unknown-kind`, `wrong-provisioner`, `gpu-wrong-tier`, `limit-needs-persistent`, `fallback-without-spot`, `root-disk-too-small`, `volume-strategy-unsupported`, `fast-restore-wrong-strategy`, `volume-option-kubernetes-only`, `snapshot-class-wrong-strategy`, `mixed-currencies`; `unpriced-template` (warning) | Compute templates |
 | `unknown-environment`, `unknown-template`, `template-wrong-tier`, `template-too-small`, `action-does-not-fit`, `volume-strategy-missing`, `volume-strategy-access`; `lifecycle-unbound`, `unbound-environment` and `unused-template` (warnings) | Bindings |
 | `unknown-api`, `unknown-usage`; `unpriced-api` (warning) | Prices of outside APIs |

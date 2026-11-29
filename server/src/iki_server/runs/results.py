@@ -20,18 +20,20 @@ The launcher's access is checked again: a run doesn't outlive the role that star
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 
 from iki_server.amounts import services as amounts
 from iki_server.api.problems import Problem
-from iki_server.entities import access, assignments, holds, registry, unique
+from iki_server.entities import access, assignments, holding, holds, registry, unique
 from iki_server.entities import services as entities
 from iki_server.entities.identity import hash_of, identity_of
 from iki_server.entities.models import Entity, UniqueValue
@@ -172,6 +174,8 @@ class Checked:
     creates: list[_Create]
     #: Creates in a file (ADR 0056): a bulk import writes them, with these.
     creates_file: UUID | None
+    #: The holds it sets (ADR 0321).
+    holds: list[_Hold] = field(default_factory=list)
 
 
 def commit(run: ActionRun, document: Mapping[str, Any]) -> None:
@@ -204,6 +208,7 @@ def write(
     ):
         verified = _current_calculation_inputs(check)
         effects = _write_updates(check, done.updates)
+        effects += _write_holds(check, done.holds)
         made = _write_creates(check, done.creates, effects)
         if check.errors:
             raise InvalidOutput(check.errors)  # rolls back what was written
@@ -239,6 +244,7 @@ def checked(run: ActionRun, document: Mapping[str, Any]) -> Checked:
     ]:
         check.error(problem.pointer, problem.detail)
     updates = _updates(check, document.get("updates") or {})
+    held = _holds(check, document.get("holds") or {})
     creates = _creates(
         check, [outputs.qualified(check.action, c) for c in document.get("creates") or []]
     )
@@ -249,7 +255,7 @@ def checked(run: ActionRun, document: Mapping[str, Any]) -> Checked:
     for message in document.get("messages") or []:
         if message["level"] == "error" and "entity" in message:
             raise Failed(message["text"])
-    return Checked(check, updates, creates, creates_file)
+    return Checked(check, updates, creates, creates_file, held)
 
 
 def _creates_file(check: Check, given: object) -> UUID | None:
@@ -358,6 +364,137 @@ def _updates(check: Check, given: Mapping[str, Any]) -> list[_Update]:
             revision = check.inputs[name][entity] if item.get("require_unchanged") else None
             out.append(_Update(_pointer(*at), entity, item["values"], revision))
     return out
+
+
+@dataclass(frozen=True)
+class _Hold:
+    pointer: str
+    entity: UUID
+    expected_revision: int | None
+    #: The input whose entity's hold it extends.
+    source: str
+
+
+def _holds(check: Check, given: Mapping[str, Any]) -> list[_Hold]:
+    """The holds a run sets (ADR 0321), each on an entity of an input the action says it
+    holds, once."""
+    declared = {h.input: h.source for h in check.action.holds}
+    out: list[_Hold] = []
+    for name, items in given.items():
+        if name not in declared:
+            allowed = ", ".join(sorted(declared)) or "none"
+            check.error(
+                _pointer("holds", name),
+                f"The action doesn't declare that it holds `{name}` (it holds: {allowed}).",
+            )
+            continue
+        seen: set[UUID] = set()
+        for index, item in enumerate(items):
+            at = ("holds", name, index)
+            entity = UUID(item["entity"])
+            if entity not in check.inputs.get(name, {}):
+                check.error(_pointer(*at, "entity"), f"It wasn't given as `{name}`.")
+                continue
+            if entity in seen:
+                check.error(_pointer(*at, "entity"), "Each entity can be held once.")
+                continue
+            seen.add(entity)
+            revision = check.inputs[name][entity] if item.get("require_unchanged") else None
+            out.append(_Hold(_pointer(*at), entity, revision, declared[name]))
+    return out
+
+
+def _write_holds(check: Check, held: list[_Hold]) -> list[RunEffect]:
+    """Each hold a run sets (ADR 0321), extending the hold on the entity it was made from,
+    once that's still on hold as the run read it: by the run's person, and its agent where
+    one asked for it, saying why the source is held, with the launcher's own reason after
+    it. One already on hold keeps its own."""
+    if not held:
+        return []
+    with _as_run(check.run):
+        return _set_holds(check, held)
+
+
+@contextlib.contextmanager
+def _as_run(run: ActionRun) -> Iterator[None]:
+    """Changes made inside are the run's: by its person, through its client and agent, as
+    the record's history says of what an agent did for its person (ADR 0072)."""
+    from iki_server.audit import log as audit
+
+    agent = run.agent
+    info = (
+        audit.AgentInfo(
+            client_id=agent.client_id,
+            client_name=agent.client_name,
+            grant=agent.grant,
+            session=agent.session,
+            software=agent.software,
+            model=agent.model,
+        )
+        if agent is not None
+        else None
+    )
+    context = audit.Context(via="run", oauth_client=run.client, agent=info)
+    if info is not None and agent is not None:
+        context.stored[info.key()] = agent
+    with audit.using(context):
+        yield
+
+
+def _set_holds(check: Check, held: list[_Hold]) -> list[RunEffect]:
+    effects = []
+    user = check.run.requested_by
+    sources: dict[str, Entity] = {}
+    for hold in held:
+        source = sources.get(hold.source)
+        if source is None:
+            ((source_id, read),) = check.inputs[hold.source].items()
+            source = Entity.objects.select_for_update().get(pk=source_id)
+            if source.revision != read:
+                raise Rejected(
+                    "conflict",
+                    f"{source.hrid} changed after this run read revision {read}, so the holds "
+                    f"it extends from it weren't set. It is at revision {source.revision} now.",
+                )
+            if not holding.is_held(source):
+                raise Rejected("conflict", f"{source.hrid} isn't on hold any more.")
+            sources[hold.source] = source
+        entity = Entity.objects.select_for_update().get(pk=hold.entity)
+        if holding.is_held(entity):
+            continue
+        try:
+            revision = holding.hold(
+                user,
+                entity,
+                check.run.change_reason,
+                expected_revision=(
+                    entity.revision if hold.expected_revision is None else hold.expected_revision
+                ),
+                like=source,
+                via="run",
+            )
+        except entities.Stale as error:
+            raise Rejected(
+                "conflict",
+                f"{entity.hrid} changed after this run read revision {hold.expected_revision}. "
+                f"It is at revision {error.current} now.",
+            ) from None
+        except PermissionDenied as denied:
+            raise Rejected("not_allowed", str(denied)) from None
+        except Invalid as error:
+            invalid(check, hold.pointer, error)
+            continue
+        except Refused as error:
+            raise Rejected("conflict", f"{entity.hrid}: {error}") from None
+        effects.append(
+            RunEffect(
+                run=check.run,
+                entity_id=entity.pk,
+                kind=EffectKind.UPDATED,
+                revision=revision.number,
+            )
+        )
+    return effects
 
 
 def _messages(check: Check, given: list[Mapping[str, Any]]) -> None:

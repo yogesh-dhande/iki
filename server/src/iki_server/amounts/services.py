@@ -50,7 +50,7 @@ from iki_server.amounts.models import (
 from iki_server.audit import log
 from iki_server.audit.log import current_agent, current_oauth_client, current_via
 from iki_server.core.ids import uuid7
-from iki_server.entities import access, registry, states
+from iki_server.entities import access, holding, registry, states
 from iki_server.entities.models import Entity
 from iki_server.entities.values import Invalid
 from iki_server.org.services import Refused
@@ -144,16 +144,25 @@ def amounts_of(entities: Sequence[Entity]) -> dict[Any, Amount]:
     return {a.entity_id: a for a in Amount.objects.filter(entity_id__in=[e.pk for e in entities])}
 
 
-def held(entity: Entity, values: Mapping[str, Any] | None = None) -> str | None:
-    """The state field holding ``entity``'s amount, if one does: a state with
-    ``holds_amount``, such as quarantine."""
+def held(
+    entity: Entity, values: Mapping[str, Any] | None = None, *, operation: str | None = None
+) -> str | None:
+    """The field holding ``entity``'s amount, if one does: ``on_hold``, while its hold stops
+    ``operation`` (any of draw, transfer and split, when None; ADR 0321), or a state field
+    whose state has ``holds_amount``, such as a lot's disposition while it's rejected."""
     fields = states.state_fields_of(entity)
-    if not fields:
+    if not fields and holding.spec_of(entity.type) is None:
         return None
     if values is None:
         from iki_server.entities import services
 
         values = services.current_values_of([entity])[entity.pk]
+    if (
+        holding.blocks(entity, operation, values) is not None
+        if operation is not None
+        else holding.holds_amount(entity, values)
+    ):
+        return "on_hold"
     for name, f in fields.items():
         state = f.states.get(values.get(name) or "")
         if state is not None and state.holds_amount:
@@ -183,6 +192,30 @@ def unit_of(entity: Entity, values: Mapping[str, Any] | None = None) -> str:
     if not isinstance(unit, str) or not unit:
         raise Wrong({wanted.unit_field or "amount": ["Choose the unit its amount is kept in."]})
     return unit
+
+
+def held_why(
+    entity: Entity, values: Mapping[str, Any], *, operation: str = "draw", through: str = ""
+) -> str | None:
+    """Why none of ``entity``'s amount can be taken by ``operation``, if something holds
+    it: its hold, with its reason, or the state holding it. ``through``: the field of the
+    record asked about that names it, such as ``contents``."""
+    name = held(entity, values, operation=operation)
+    if name is None:
+        return None
+    if name == "on_hold":
+        why = holding.blocks(entity, operation, values)
+        assert why is not None  # noqa: S101 - it's held
+        return f"Its {through}: {why}" if through else why
+    f = states.state_fields_of(entity)[name]
+    if not through:
+        return (
+            f"{entity.hrid} is held by its {f.label.lower()}: none of it can be taken until "
+            "that changes."
+        )
+    current = f.states.get(values.get(name) or "")
+    said = current.label if current is not None else f.label
+    return f"Its {through}, {entity.hrid}, is {said}: none of it can be taken until that changes."
 
 
 def in_unit(entity: Entity, given: Given, values: Mapping[str, Any] | None = None) -> Decimal:
@@ -514,6 +547,9 @@ def transfer(
         raise Wrong({"to": [f"{target.hrid} is a {target.type}, which has no amount."]})
     with transaction.atomic():
         _lock_records([source, target])
+        # Nothing goes into a record whose hold stops transfers, as nothing leaves one.
+        if (target_held := holding.blocks(target, "transfer")) is not None:
+            raise Wrong({"to": [target_held]})
         _ensure(target, unit_of(target))
         locked = dict(zip((source.pk, target.pk), _locked([source, target]), strict=True))
         direct_fill = _what_it_takes(source, target)
@@ -844,22 +880,17 @@ def _taking(
 ) -> Decimal:
     """The withdrawal in the record's unit after checking holds, draw guards and balance."""
     if values is None and (
-        eligibility.draw_guards(entity.type) or eligibility.follows(entity.type)
+        eligibility.draw_guards(entity.type)
+        or eligibility.follows(entity.type)
+        or holding.spec_of(entity.type) is not None
+        or states.state_fields_of(entity)
     ):
         from iki_server.entities import services
 
         values = services.current_values_of([entity])[entity.pk]
-    name = held(entity, values)
-    if name is not None:
-        f = states.state_fields_of(entity)[name]
-        raise Wrong(
-            {
-                "amount": [
-                    f"{entity.hrid} is held by its {f.label.lower()}: none of it can be taken "
-                    "until that changes."
-                ]
-            }
-        )
+    why = held_why(entity, values, operation=operation) if values is not None else None
+    if why is not None:
+        raise Wrong({"amount": [why]})
     refused = eligibility.refusals(entity, [purpose], values, operation=operation)
     if purpose in refused:
         raise Wrong({"amount": [refused[purpose]]})

@@ -4,14 +4,14 @@ kind: EntityType
 name: Instrument
 label: Instrument
 label_plural: Instruments
-schema_version: 1
+schema_version: 2
 description: An instrument the lab books time on, such as a plate reader.
 hrid: { prefix: INS }
 fields:
   name: { type: string, required: true, max_length: 200, indexed: true }
   location: { type: string, max_length: 200, description: "Where it is, such as a room." }
-  # Two state fields (ADR 0125): whether it can be used, and whether it's calibrated. Each is
-  # set on its own; a retired instrument's record is locked. A new instrument is due for
+  # Two state fields (ADR 0125): whether it's still used, and whether it's calibrated. Each
+  # is set on its own; a retired instrument's record is locked. A new instrument is due for
   # calibration until an Engineer or QA says it's outside the calibration program.
   service:
     type: state
@@ -19,11 +19,6 @@ fields:
     initial: in_service
     states:
       in_service: { label: In service, set_by: [iki/lab_roles.engineer] }
-      out_of_service:
-        label: Out of service
-        description: Broken, or being repaired. Anyone who finds it so says why.
-        set_by: [iki/lab_roles.engineer, iki/lab_roles.analyst]
-        reason: required
       retired:
         label: Retired
         description: No longer used. Its record is kept as it was.
@@ -53,5 +48,15 @@ fields:
           It's still booked and serviced; say why it needs no calibration.
         set_by: [iki/lab_roles.engineer, iki/lab_roles.qa]
         reason: required
+# Out of service (ADR 0321): broken, being repaired, or failing its system suitability,
+# held by whoever finds it so, saying why, and booked by no one until it's lifted. Equipment
+# QA's hold is lifted by Equipment QA; an analyst's or an engineer's by an engineer or QA.
+holds:
+  set_by: [iki/lab_roles.analyst, iki/lab_roles.engineer, qa]
+  lifted_by:
+    qa: [qa]
+    iki/lab_roles.analyst: [iki/lab_roles.engineer, qa]
+    iki/lab_roles.engineer: [iki/lab_roles.engineer, qa]
+  blocks: [book]
 display:
   title: "{{ name }}"

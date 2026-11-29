@@ -1088,9 +1088,9 @@
                 {
                   "name": "reopened",
                   "description": "A released lot goes back to quarantine only to correct it, saying why.",
-                  "check": "state.from in [\"released\", \"on_hold\", \"available\", \"retest_due\"]",
+                  "check": "state.from in [\"released\", \"available\", \"retest_due\"]",
                   "when": null,
-                  "message": "A lot goes back to quarantine from Released, Available, Due for retest or On hold."
+                  "message": "A lot goes back to quarantine from Released, Available or Due for retest."
                 }
               ],
               "signatures": []
@@ -1106,11 +1106,18 @@
               "reason": null,
               "guards": [
                 {
-                  "name": "from_quarantine",
-                  "description": "A lot is released from quarantine, once a hold is lifted, or once it's been retested.",
-                  "check": "state.from in [\"quarantined\", \"on_hold\", \"retest_due\"]",
+                  "name": "not_on_hold",
+                  "description": "A held lot is looked into first, and its hold lifted, before it's put to use.",
+                  "check": "record.on_hold != true",
                   "when": null,
-                  "message": "A lot is released from Quarantined, On hold or Due for retest."
+                  "message": "Lift its hold, saying why, before releasing it."
+                },
+                {
+                  "name": "from_quarantine",
+                  "description": "A lot is released from quarantine, or once it's been retested.",
+                  "check": "state.from in [\"quarantined\", \"retest_due\"]",
+                  "when": null,
+                  "message": "A lot is released from Quarantined or Due for retest."
                 },
                 {
                   "name": "has_a_certificate",
@@ -1184,11 +1191,18 @@
               "reason": "optional",
               "guards": [
                 {
-                  "name": "not_held_by_qa",
-                  "description": "A stock keeper makes a lot available once it's received, or again after a hold put on it while it was available. A hold on a released or retested lot is lifted by QA.",
-                  "check": "state.from == \"quarantined\" || (state.from == \"on_hold\" && last.disposition.on_hold.from == \"available\")",
+                  "name": "not_on_hold",
+                  "description": "A held lot is looked into first, and its hold lifted, before it's put to use.",
+                  "check": "record.on_hold != true",
                   "when": null,
-                  "message": "A lot is made available from Quarantined, or from On hold when it was available before. QA lifts its own holds."
+                  "message": "Lift its hold, saying why, before making it available."
+                },
+                {
+                  "name": "from_quarantine",
+                  "description": "A stock keeper makes a lot available once it's received.",
+                  "check": "state.from == \"quarantined\"",
+                  "when": null,
+                  "message": "A lot is made available from Quarantined."
                 },
                 {
                   "name": "needs_no_qa_release",
@@ -1223,26 +1237,6 @@
                   "check": "state.from == \"released\" || state.from == \"available\"",
                   "when": null,
                   "message": "A released or available lot comes due for retest."
-                }
-              ],
-              "signatures": []
-            },
-            {
-              "name": "on_hold",
-              "label": "On hold",
-              "description": "Kept from use while something is looked into, such as a deviation or a result out of its specification.",
-              "set_by": ["iki/lots.qa", "iki/lots.stock_keeper"],
-              "locks": false,
-              "on_edit": null,
-              "holds_amount": true,
-              "reason": "required",
-              "guards": [
-                {
-                  "name": "not_rejected",
-                  "description": null,
-                  "check": "state.from != \"rejected\" && state.from != \"expired\"",
-                  "when": null,
-                  "message": "A rejected or expired lot isn't put on hold."
                 }
               ],
               "signatures": []
@@ -1306,11 +1300,6 @@
               "conditional": false
             },
             {
-              "from": "on_hold",
-              "to": "quarantined",
-              "conditional": false
-            },
-            {
               "from": "quarantined",
               "to": "released",
               "conditional": true
@@ -1321,17 +1310,7 @@
               "conditional": true
             },
             {
-              "from": "on_hold",
-              "to": "released",
-              "conditional": true
-            },
-            {
               "from": "quarantined",
-              "to": "available",
-              "conditional": true
-            },
-            {
-              "from": "on_hold",
               "to": "available",
               "conditional": true
             },
@@ -1347,26 +1326,6 @@
             },
             {
               "from": "quarantined",
-              "to": "on_hold",
-              "conditional": false
-            },
-            {
-              "from": "released",
-              "to": "on_hold",
-              "conditional": false
-            },
-            {
-              "from": "available",
-              "to": "on_hold",
-              "conditional": false
-            },
-            {
-              "from": "retest_due",
-              "to": "on_hold",
-              "conditional": false
-            },
-            {
-              "from": "quarantined",
               "to": "rejected",
               "conditional": false
             },
@@ -1382,11 +1341,6 @@
             },
             {
               "from": "retest_due",
-              "to": "rejected",
-              "conditional": false
-            },
-            {
-              "from": "on_hold",
               "to": "rejected",
               "conditional": false
             },
@@ -1412,11 +1366,6 @@
             },
             {
               "from": "retest_due",
-              "to": "expired",
-              "conditional": true
-            },
-            {
-              "from": "on_hold",
               "to": "expired",
               "conditional": true
             },

@@ -250,6 +250,7 @@ def evaluate(plan: Plan, *, core: bool = True, checks: Checks | None = None) -> 
         )
         if errors:
             raise Invalid(errors)
+    _booked(plan)
     entity = plan.entity
     found = checking.broken(
         type_name, [checking.Saving(plan.current, changing, id=entity.pk, hrid=entity.hrid)]
@@ -279,11 +280,23 @@ def _evaluate_new(plan: Plan, *, core: bool, checks: Checks | None) -> Checked:
         errors = rules.check(plan.user, plan.form.entity_type, plan.project, plan.values.get)
         if errors:
             raise Invalid(errors)
+    _booked(plan)
     found = checking.broken(plan.type_name, [checking.Saving(plan.values.get)])[0]
     if plan.project is not None:
         own = {n: v for n, v in plan.values.items() if not plan.form.part_of(n).entry}
         found += checking.apart(plan.project.pk, plan.form, own)
     return Checked(holding=_held(plan, found, unworked), found=found, changed=None)
+
+
+def _booked(plan: Plan) -> None:
+    """A record that books another, as a ``no_overlap`` rule keeps its times apart per a
+    reference to it, can't book one whose hold stops it (ADR 0321)."""
+    if plan.entity is not None and getattr(plan.entity, "registry_id", None) is not None:
+        return
+    from iki_server.entities import holding
+
+    if errors := holding.booking_refusals(plan):
+        raise Invalid(errors)
 
 
 def _held(
@@ -411,6 +424,10 @@ def _tell(plan: Plan, revision: Revision, was: Mapping[str, Any]) -> None:
             plan.user,
             group=plan.group,
         )
+        values = {n: (was.get(n), v) for n, v in plan.values.items()}
+        happened.append(selectors.Happened("changed", entity, values))
+    elif plan.kind in (RevisionKind.HELD, RevisionKind.HOLD_LIFTED):
+        # Its hold's fields changed (ADR 0321), as a trigger or notification on them reads.
         values = {n: (was.get(n), v) for n, v in plan.values.items()}
         happened.append(selectors.Happened("changed", entity, values))
     for what in happened:
@@ -693,6 +710,8 @@ _EVENTS = {
     RevisionKind.RESTORED: "entity.restored",
     RevisionKind.MOVED: "entity.updated",
     RevisionKind.STATE_CHANGED: "entity.state_changed",
+    RevisionKind.HELD: "entity.put_on_hold",
+    RevisionKind.HOLD_LIFTED: "entity.hold_lifted",
 }
 
 #: Inside :func:`quietly`: changes too many to tell of one by one.

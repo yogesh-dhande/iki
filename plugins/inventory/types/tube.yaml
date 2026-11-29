@@ -5,7 +5,7 @@ name: Tube
 label: Tube
 label_plural: Tubes
 extends: Container
-schema_version: 2
+schema_version: 3
 description: >-
   A barcoded tube of liquid from one record, measured by volume. A draw needs its
   code scanned first. Its contents determine the draw restrictions that apply at

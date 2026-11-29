@@ -59,6 +59,7 @@ __all__ = [
     "Reader",
     "Step",
     "condition",
+    "derived",
     "graph",
     "reach",
     "reader",
@@ -421,6 +422,32 @@ def related(
             [at_most + 1],
         )
         return [row[0] for row in cursor.fetchall()]
+
+
+def derived(
+    user: Any,  # noqa: ANN401 - User
+    project: uuid.UUID,
+    q: Query,
+    candidates: Iterable[uuid.UUID],
+) -> set[uuid.UUID]:
+    """Those of ``candidates`` that ``q`` reaches downstream of its root, walking only
+    ``project``'s records, as ``user`` reads them (ADR 0321): what a run's input says was
+    made from another's, such as the aliquots split from a tube, checked. Raises
+    ``TooSlow`` past search's time limit."""
+    from iki_server.entities import search
+
+    wanted = sorted({uuid.UUID(str(c)) for c in candidates})
+    if not wanted or project not in reader(user).projects:
+        return set()
+    mine = Reader((project,))
+    down = Query(q.root, "downstream", q.depth, q.kinds)
+    among = ", ".join(_uuid(c) for c in wanted)
+    with search.time_limit(), connection.cursor() as cursor:
+        cursor.execute(
+            f"{walk(down, mine)} SELECT DISTINCT w.node FROM walk w "
+            f"WHERE w.open AND w.depth > 0 AND w.node IN ({among})"
+        )
+        return {row[0] for row in cursor.fetchall()}
 
 
 # --- Cursors -------------------------------------------------------------------------------------

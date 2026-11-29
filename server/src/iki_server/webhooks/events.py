@@ -120,6 +120,19 @@ _register(
         org=True,
     ),
     EventType(
+        "entity.put_on_hold",
+        "Someone puts a record on hold (ADR 0321), or a run extends a hold to what was made "
+        "from a held record: the revision, with its reason.",
+        project=True,
+        org=True,
+    ),
+    EventType(
+        "entity.hold_lifted",
+        "Someone lifts a record's hold (ADR 0321): the revision, with its reason.",
+        project=True,
+        org=True,
+    ),
+    EventType(
         "entity.held",
         "A save, a run's results or a deploy's check breaks a rule that holds records for "
         "review, such as a result outside its specification (ADR 0127): `hold`, with the "

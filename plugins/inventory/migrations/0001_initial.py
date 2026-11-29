@@ -36,10 +36,13 @@ class Migration(iki.Migration):
                 ('entity', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to=iki.ENTITY)),
                 ('name', iki.CharField(max_length=40, null=True)),
                 ('barcode', iki.CharField(db_index=True, max_length=64, null=True)),
+                ('prepared_on', iki.DateField(null=True)),
                 ('on_hold', iki.BooleanField(db_default=False, db_index=True, null=True)),
                 ('hold_reason', iki.TextField(null=True)),
-                ('prepared_on', iki.DateField(null=True)),
+                ('held_as', iki.CharField(db_index=True, max_length=112, null=True)),
+                ('held_because_revision', iki.BigIntegerField(null=True)),
                 ('contents', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
+                ('held_because', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
             ],
             table='iki__inventory_container',
             bases=(iki.ENTITY,),
@@ -53,9 +56,12 @@ class Migration(iki.Migration):
                 ('name', iki.TextField(null=True)),
                 ('barcode', iki.TextField(null=True)),
                 ('contents', iki.UUIDField(db_column='contents_id', null=True)),
+                ('prepared_on', iki.DateField(null=True)),
                 ('on_hold', iki.BooleanField(null=True)),
                 ('hold_reason', iki.TextField(null=True)),
-                ('prepared_on', iki.DateField(null=True)),
+                ('held_as', iki.TextField(null=True)),
+                ('held_because', iki.UUIDField(db_column='held_because_id', null=True)),
+                ('held_because_revision', iki.BigIntegerField(null=True)),
             ],
             table='iki__inventory_container__history',
         ),
@@ -291,6 +297,10 @@ class Migration(iki.Migration):
             model_name='container',
             index=iki.GinIndex(iki.SearchVector(iki.Left('hold_reason', 100000), config='simple'), name='hold_reaso_fts_d54d786904adadc'),
         ),
+        iki.AddIndex(
+            model_name='container',
+            index=iki.GinIndex(fields=['held_as'], name='held_as_trgm_4d03678ac55d75887', opclasses=['gin_trgm_ops']),
+        ),
         iki.AddConstraint(
             model_name='container',
             constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__inventory_container__name__not_empty'),
@@ -310,5 +320,21 @@ class Migration(iki.Migration):
         iki.AddConstraint(
             model_name='container',
             constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('hold_reason'), 1), name='iki__inventory_container__hold_reason__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='container',
+            constraint=iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('hold_reason'), 2000), name='iki__inventory_container__hold_reason__max_length'),
+        ),
+        iki.AddConstraint(
+            model_name='container',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('held_as'), 1), name='iki__inventory_container__held_as__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='container',
+            constraint=iki.CheckConstraint(condition=iki.Q(('held_as__regex', '[\\r\\n]'), negated=True), name='iki__inventory_container__held_as__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='container',
+            constraint=iki.CheckConstraint(condition=iki.Q(('held_because_revision__gte', 1)), name='iki__inventory_container__held_because_revision__min'),
         ),
     ]

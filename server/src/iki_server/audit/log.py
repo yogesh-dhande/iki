@@ -173,6 +173,8 @@ ACTIONS: dict[str, str] = {
     "entity.assigned": "Assigned a record to someone, or took them off it",
     "entity.migrated": "Migrated a record’s values",
     "entity.state_changed": "Set a record's state",
+    "entity.put_on_hold": "Put a record on hold",
+    "entity.hold_lifted": "Lifted a record's hold",
     "request.submitted": "Sent a request to another project's service",
     "request.received": "A request came from another project",
     "request.result_released": "Released a request's result back to the project that asked",

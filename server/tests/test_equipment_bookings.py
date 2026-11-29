@@ -2,7 +2,7 @@
 
 A core's coordinator books its sequencer for the analyst who'll run a request: the
 booking is on the analyst's home, among the coordinator's bookings made for others, and
-on the request's lineage, and both hear when the instrument goes out of service. A
+on the request's lineage, and both hear when the instrument is put on hold. A
 booking names only a record its project may use, and shows it only to those who can read
 it, as Google Calendar and Outlook put a room booked for someone on their calendar and
 show a delegate the meetings they arranged."""
@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 from api_client import Api
+from django.core.exceptions import PermissionDenied
 from first_party_dependencies import PLUGINS, ROOT, build_order
 from org_world import World, build_world
 from service_reviews import serve
@@ -22,7 +23,7 @@ from test_plugin_migrations import database, django, iki, migrate, sync
 from test_states import roles
 
 from iki_server.audit.models import AuditEvent
-from iki_server.entities import requests, services, states
+from iki_server.entities import holding, requests, services
 from iki_server.entities.models import Entity
 from iki_server.entities.values import Invalid
 from iki_server.notifications.models import Notification
@@ -128,6 +129,7 @@ def exercise() -> None:
     _lineage(world, request, for_analyst)
     called_off, rerun = _cancelled_frees_its_slot(world, book)
     _out_of_service(world, sequencer, for_analyst, hers, {theirs, named_self, rerun}, called_off)
+    _unbookable_while_held(world, core, start)
 
 
 def _homes(
@@ -274,15 +276,13 @@ def _out_of_service(
     theirs: set[Entity],
     called_off: Entity,
 ) -> None:
-    """Whom a booking is for, and whoever booked it, hear of it: each once. A cancelled
-    booking tells no one."""
-    states.set_state(
+    """Out of service is a hold (ADR 0321). Whom a booking is for, and whoever booked it,
+    hear of it: each once. A cancelled booking tells no one."""
+    holding.hold(
         world.users[ENGINEER],
         sequencer,
-        "service",
-        "out_of_service",
+        "Fluidics fault on the flow cell clamp",
         expected_revision=sequencer.revision,
-        reason="Fluidics fault on the flow cell clamp",
     )
     kind = BOOKING + ".instrument_down"
     users = world.users
@@ -307,3 +307,62 @@ def _out_of_service(
         inbox = Notification.objects.filter(recipient=users[person], kind=kind)
         assert inbox.exists(), person
     assert not Notification.objects.filter(recipient=users[ENGINEER], kind=kind).exists()
+
+
+def _unbookable_while_held(world: World, core: Project, start: datetime) -> None:
+    """An analyst holds an HPLC that fails its system suitability: it can't be booked, nor
+    a booking moved onto it, until an engineer lifts the hold; the analyst can't lift it."""
+    users = world.users
+    hplc = _make(world, ENGINEER, EQUIPMENT + "Instrument", core, name="HPLC-03 Agilent 1260")
+    when = {
+        "starts_at": (start + timedelta(days=2)).isoformat(),
+        "ends_at": (start + timedelta(days=2, hours=4)).isoformat(),
+    }
+    booked = _make(
+        world, ANALYST, BOOKING, core, purpose="Assay sequence", instrument=str(hplc.pk), **when
+    )
+    reason = (
+        "System suitability failed: USP tailing 2.4 for the main peak against ≤ 2.0, "
+        "resolution 1.6 against ≥ 2.0."
+    )
+    holding.hold(users[ANALYST], hplc, reason, expected_revision=hplc.revision)
+    hplc.refresh_from_db()
+    held = services.current_values_of([hplc])[hplc.pk]
+    assert (held["on_hold"], held["held_as"], held["service"]) == (
+        True,
+        "iki/lab_roles.analyst",
+        "in_service",
+    )
+    later = {
+        "starts_at": (start + timedelta(days=3)).isoformat(),
+        "ends_at": (start + timedelta(days=3, hours=4)).isoformat(),
+    }
+    with pytest.raises(Invalid) as refused:
+        _make(
+            world,
+            ANALYST,
+            BOOKING,
+            core,
+            purpose="Impurities run",
+            instrument=str(hplc.pk),
+            **later,
+        )
+    assert "USP tailing 2.4" in json.dumps(refused.value.errors)
+    with pytest.raises(Invalid):
+        services.update(users[ANALYST], booked, later, expected_revision=booked.revision)
+    # Cancelling it frees the time, whatever the instrument's hold.
+    services.update(users[ANALYST], booked, {"cancelled": True}, expected_revision=booked.revision)
+    with pytest.raises(PermissionDenied):
+        holding.lift(
+            users[ANALYST], hplc, "Column re-equilibrated", expected_revision=hplc.revision
+        )
+    holding.lift(
+        users[ENGINEER],
+        hplc,
+        "Replaced the guard column; system suitability passed, tailing 1.2, resolution 2.8.",
+        expected_revision=hplc.revision,
+    )
+    rebooked = _make(
+        world, ANALYST, BOOKING, core, purpose="Impurities run", instrument=str(hplc.pk), **later
+    )
+    assert rebooked.type == BOOKING
