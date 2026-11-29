@@ -14,7 +14,6 @@ import iki_action as iki
 
 PLUGIN = "iki/qc_release"
 MAX_ATTEMPTS = 250
-SUCCESSOR_POLICIES = {"future", "same_day", "backdated"}
 #: A limit as a specification states it: a plain decimal, to its last significant place.
 #: The criterion's pattern says the same.
 LIMIT = re.compile(r"-?(0|[1-9][0-9]{0,8})([.][0-9]{1,6})?")
@@ -210,52 +209,6 @@ def scheduled_versions(schedule: dict[str, Any]) -> list[tuple[date, dict[str, A
     return dated
 
 
-def successor(run: dict[str, Any], schedule: dict[str, Any], day: date, previous: date) -> None:
-    """A successor starts after its predecessor and every pinned testing date, and today or
-    earlier only as the deployment's policy allows."""
-    policy = run.get("settings", {}).get("successor_effective_dates", "future")
-    if policy not in SUCCESSOR_POLICIES:
-        raise ValueError("Choose future, same_day or backdated for successor effective dates.")
-    reason = str(run["params"].get("backdated_because") or "").strip()
-    today = datetime.now(UTC).date()
-    if day <= previous:
-        raise ValueError("A successor version must start after its predecessor.")
-    tested = schedule["values"].get("tested_through")
-    if tested is not None and day <= calendar_date(tested):
-        raise ValueError(
-            f"A release case has already pinned the version in force on {tested}. "
-            "A successor must start after that testing date."
-        )
-    if policy == "future" and day <= today:
-        raise ValueError("A successor version must start on a future date after its predecessor.")
-    if policy == "same_day" and day < today:
-        raise ValueError("A successor version must start today or later, after its predecessor.")
-    if day < today and not reason:
-        raise ValueError(
-            "Say why this version took effect in the past, such as importing an approved history."
-        )
-    if day >= today and reason:
-        raise ValueError(
-            "Leave the backdating reason empty for a version that starts today or later."
-        )
-
-
-def publish_version(run: dict[str, Any]) -> dict[str, Any]:
-    schedule = run["inputs"]["schedule"][0]
-    version = run["inputs"]["version"][0]
-    dated = scheduled_versions(schedule)
-    day = approved(version, schedule)
-    criteria(version)
-    ids = [row["id"] for _, row in dated]
-    if version["id"] in ids:
-        return output("schedule", schedule, {"versions": ids})
-    if dated:
-        successor(run, schedule, day, dated[-1][0])
-    elif str(run["params"].get("backdated_because") or "").strip():
-        raise ValueError("A schedule's first version needs no backdating reason.")
-    return output("schedule", schedule, {"versions": [*ids, version["id"]]})
-
-
 def pinned_material(holder: dict[str, Any], expected: object) -> dict[str, Any]:
     """The material `holder` names, as the run pinned it. A material in a registry is
     pinned as its record in the project, under its entry's id."""
@@ -296,11 +249,11 @@ def concluded(case: dict[str, Any], investigations: list[dict[str, Any]]) -> Non
     covered = set()
     for investigation in investigations:
         values = investigation["values"]
-        test = next(iter(included(investigation, "test")), None)
+        test = next(iter(included(investigation, "original")), None)
         if (
-            values.get("case") != case["id"]
+            values.get("found_in") != case["id"]
             or test is None
-            or test["id"] != values.get("test")
+            or test["id"] != values.get("original")
             or test["values"].get("case") != case["id"]
         ):
             raise ValueError("Each investigation must be of a result in the previous case.")
@@ -429,7 +382,7 @@ def check_case(case: dict[str, Any]) -> dict[str, Any]:
 def receipt(case: dict[str, Any], test: dict[str, Any], investigation: dict[str, Any]) -> None:
     values = investigation["values"]
     final_state = flow_of(case)["final"]
-    if values.get("case") != case["id"] or values.get("test") != test["id"]:
+    if values.get("found_in") != case["id"] or values.get("original") != test["id"]:
         raise ValueError("The investigation must belong to this case and the original test.")
     if values.get("review") != final_state:
         raise ValueError("Finish signing the investigation before relying on its decision.")
@@ -500,11 +453,11 @@ def under_plan(
             "out-of-specification result."
         )
     values = investigation["values"]
-    investigated = next(iter(included(investigation, "test")), None)
+    investigated = next(iter(included(investigation, "original")), None)
     if (
-        values.get("case") != case["id"]
+        values.get("found_in") != case["id"]
         or investigated is None
-        or investigated["id"] != values.get("test")
+        or investigated["id"] != values.get("original")
         or investigated["values"].get("case") != case["id"]
         or investigated["values"].get("sequence") != previous["sequence"]
     ):
@@ -682,8 +635,12 @@ def record_test(run: dict[str, Any]) -> dict[str, Any]:
     if is_outside and not investigational:
         creates.append(
             create(
-                "OOSInvestigation",
-                {"case": case["id"], "test": {"$create": "measurement"}},
+                "ReleaseOOSInvestigation",
+                {
+                    "found_in": case["id"],
+                    "original": {"$create": "measurement"},
+                    "observed_by": operator,
+                },
                 *parents,
             )
         )
@@ -716,7 +673,7 @@ def review_attempts(
         raise ValueError(
             "Include every attempt recorded for this case before preparing a certificate."
         )
-    exceptions = {row["values"].get("test"): row for row in investigations}
+    exceptions = {row["values"].get("original"): row for row in investigations}
     if len(exceptions) != len(investigations):
         raise ValueError("Include exactly one investigation for each out-of-specification attempt.")
     previous: dict[str, dict[str, Any]] = {}
@@ -739,7 +696,7 @@ def review_attempts(
                 prior is None
                 or values.get("repeat_of") is not None
                 or held is None
-                or held["values"].get("test") != prior["id"]
+                or held["values"].get("original") != prior["id"]
             ):
                 raise ValueError(
                     "Include the investigation every investigational test was run under."
@@ -884,7 +841,9 @@ def prepare_certificate(run: dict[str, Any]) -> dict[str, Any]:
     investigations = run["inputs"].get("investigations") or []
     review_attempts(case, specification, tests, investigations)
     sequence = {test["id"]: test["values"]["sequence"] for test in tests}
-    ordered_investigations = sorted(investigations, key=lambda row: sequence[row["values"]["test"]])
+    ordered_investigations = sorted(
+        investigations, key=lambda row: sequence[row["values"]["original"]]
+    )
     flow = flow_of(case)
     issuer = str(run.get("settings", {}).get("certificate_issuer") or "").strip() or None
     if values["review_flow"] == "regulated_qc" and issuer is None:
@@ -893,7 +852,7 @@ def prepare_certificate(run: dict[str, Any]) -> dict[str, Any]:
             "certificate states its manufacturer's name, address and telephone."
         )
     report = {
-        "format": "iki/coa-evidence/v2",
+        "format": "iki/coa-evidence/v3",
         "title": "Certificate evidence",
         "issue": {"state": flow["final"]},
         "testing_on": values["testing_on"],
@@ -940,7 +899,7 @@ def prepare_certificate(run: dict[str, Any]) -> dict[str, Any]:
             for test in tests
         ],
         "investigations": [
-            pin_fields(investigation, ("test", "resolution", "plan", "findings", "evidence"))
+            pin_fields(investigation, ("original", "resolution", "plan", "findings", "evidence"))
             for investigation in ordered_investigations
         ],
     }
@@ -967,7 +926,6 @@ def prepare_certificate(run: dict[str, Any]) -> dict[str, Any]:
 
 
 ACTIONS = {
-    "publish_version": publish_version,
     "open_release": open_release,
     "record_test": record_test,
     "prepare_certificate": prepare_certificate,

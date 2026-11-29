@@ -7,7 +7,7 @@ description: >-
   test the lot again against the same specification, name its latest case and say why.
 inputs:
   lot: { type: iki/lots.Lot }
-  schedule: { type: SpecificationSchedule, include: [versions, material] }
+  schedule: { type: iki/qc.SpecificationSchedule, include: [versions, material] }
   previous:
     type: ReleaseCase
     optional: true
@@ -15,11 +15,11 @@ inputs:
       The lot's latest case against this specification, when this is a retest or testing
       after rework. It keeps its attempts and decisions and takes no more tests.
   investigations:
-    type: OOSInvestigation
+    type: ReleaseOOSInvestigation
     cardinality: many
     max: 250
     optional: true
-    include: [test]
+    include: [original]
     description: >-
       If the previous case has no certificate, the signed investigation of each of its
       out-of-specification results. A lot isn't tested again around an open investigation.

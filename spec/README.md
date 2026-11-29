@@ -60,7 +60,7 @@ dependencies:
       DNASequence: ">=2,<4" # schema versions this plugin works with
   iki/qc:
     groups:
-      TestResult: 1 # the field group version its tables have (exactly one)
+      TestResult: 2 # the field group version its tables have (exactly one)
 settings:
   uniprot_mirror: { type: string, format: uri, default: "https://rest.uniprot.org" }
 ```
@@ -330,10 +330,11 @@ group's names, and its rules:
 apiVersion: iki/v1
 kind: FieldGroup
 name: TestResult
-schema_version: 1
+schema_version: 2
 includes: [AcceptanceCriterion] # test, method, kind, unit and their limits
 fields:
   value: { type: float, label: Observed value }
+  reported: { type: string, label: Reportable value }
   result: { type: enum, label: Conforms, values: [conforms, does_not_conform] }
   outcome: { type: enum, values: [pass, oos] }
 rules:
@@ -342,6 +343,8 @@ rules:
       check: 'record.kind == "conforms" ? record.value == null : record.result == null',
       message: …,
     }
+  outcome_agrees: # an OOS exactly when the reportable value is outside the limits
+    { fields: [outcome], check: …, message: … }
 ```
 
 ```yaml
@@ -377,7 +380,7 @@ fields:
 - A group's change changes every including type: raise its `schema_version`,
   and each including type's (`iki plugin upgrade-test` checks both). Another
   plugin pins the version its tables have, exactly, under `dependencies`
-  (`groups: { TestResult: 1 }`); an include without one is refused
+  (`groups: { TestResult: 2 }`); an include without one is refused
   (`group-unpinned`), and one of another version (`group-version`) names the
   version to release it for.
 
@@ -1014,7 +1017,12 @@ review:
 - `pinned` is `create` (the project's choice, or the deployment's default)
   or `{by: field}`: the procedure of the record a required, immutable
   reference names. `review: {opens: true}` is a type with no review of its
-  own that pins one for the records that follow it.
+  own that pins one for the records that follow it. An abstract type's
+  reference may name any record (`iki/core.Entity`), as `iki/qc`'s
+  `OOSInvestigation`'s `found_in` does: each concrete subtype narrows it with
+  `refines: { found_in: { to: [...] } }` to types with a review to follow, and
+  is checked for it (`review-pinned-by`;
+  [ADR 0319](../docs/adr/0319-stability-is-tested-against-its-shelf-life-specification.md)).
 - The server stamps both when a record is created
   ([ADR 0302](../docs/adr/0302-a-project-chooses-each-types-review-procedure-and-the-server-pins-it.md)),
   from its project's choice for the type or its nearest ancestor with one,

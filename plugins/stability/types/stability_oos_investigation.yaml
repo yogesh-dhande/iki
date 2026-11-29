@@ -1,0 +1,23 @@
+apiVersion: iki/v1
+kind: EntityType
+name: StabilityOOSInvestigation
+label: Stability OOS investigation
+schema_version: 1
+extends: iki/qc.OOSInvestigation
+hrid: { prefix: STO }
+description: >-
+  The investigation of a stability measurement outside its shelf-life criterion, its
+  conclusion and the signed decision on it (21 CFR 211.192; FDA OOS guidance).
+# Reviewed as iki/qc's investigation declares, under the procedure its study was pinned to
+# (ADRs 0305, 0319): its signatures are the ones the study's measurements have.
+refines:
+  found_in: { to: [Study] }
+  original: { to: [Measurement] }
+rules:
+  original_result:
+    label: Investigate the original result
+    check: >-
+      record.original != null && record.original.outcome == "oos" &&
+      record.original.study == record.found_in.id
+    message: Record an out-of-specification measurement of the study to open its investigation.
+display: { title: "OOS investigation · {{ hrid }}" }

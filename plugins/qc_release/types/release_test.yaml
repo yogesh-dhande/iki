@@ -2,7 +2,7 @@ apiVersion: iki/v1
 kind: EntityType
 name: ReleaseTest
 label: Release test
-schema_version: 5
+schema_version: 6
 hrid: { prefix: QRT }
 description: An immutable observed result and its evaluation against a pinned lot release criterion.
 includes:
@@ -29,7 +29,7 @@ fields:
       an open investigation's plan, which informs it and replaces nothing.
   investigation:
     type: ref
-    to: OOSInvestigation
+    to: ReleaseOOSInvestigation
     computed: true
     immutable: true
     description: The open investigation an investigational test was run for.

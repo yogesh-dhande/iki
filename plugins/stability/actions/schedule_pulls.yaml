@@ -2,11 +2,24 @@ apiVersion: iki/v1
 kind: Action
 name: schedule_pulls
 label: Schedule stability pulls
-description: Generate the pulls its protocol plans, at each condition, time point and replicate.
+description: >-
+  Generate the pulls its protocol plans, at each condition, time point and replicate, and
+  pin the shelf-life specification in force on the study's start date.
 inputs:
   study: { type: Study, schema_version: ">=1", include: [lot, assignments.tube] }
+  specification:
+    type: iki/qc.SpecificationSchedule
+    include: [versions]
+    optional: true
+    description: >-
+      The material's shelf-life specification schedule, whose version in force on the
+      study's start date each measurement is evaluated against. A Regulated QC study needs
+      one; a research study may go without, and its measurements then have no outcome.
 effects:
-  updates: { study: { fields: [scheduled] } }
-  creates: [{ type: Pull, cardinality: many, derived_from: [study] }]
+  updates:
+    study:
+      fields: [scheduled, specification_schedule, specification, specification_revision, criteria]
+    specification: { fields: [versions, tested_through] }
+  creates: [{ type: Pull, cardinality: many, derived_from: [study, specification] }]
 runs_on: { tier: backend, environment: stability-tools }
 command: [python, ./scripts/stability.py, schedule]

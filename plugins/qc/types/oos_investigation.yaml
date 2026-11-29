@@ -1,0 +1,88 @@
+# yaml-language-server: $schema=https://ikisci.org/schemas/manifest/v1
+#
+# Every plugin's out-of-specification investigation is one of these (ADR 0319): a release
+# case's, a stability study's. Each extends it, saying where it's found and what result it
+# investigates, and each is reviewed as this declares, under the procedure the testing it
+# was found in was pinned to.
+apiVersion: iki/v1
+kind: EntityType
+name: OOSInvestigation
+label: Out-of-specification investigation
+abstract: true
+schema_version: 1
+description: >-
+  The investigation of a result outside its acceptance criterion, its conclusion and the
+  signed decision on it (FDA OOS guidance; 21 CFR 211.192).
+review:
+  pinned: { by: found_in }
+  needs:
+    final: [signed_off, released]
+    states: [submitted, reviewed]
+    locks: signed
+  # Whoever observed the result or investigates it doesn't sign its review or release.
+  independent_of: [people: [observed_by, investigator]]
+  guards:
+    resolved:
+      on: [signed, final]
+      check: >-
+        record.resolution != null && record.findings != null && size(record.findings) > 0 &&
+        (record.resolution != "invalidated" || record.evidence != null)
+      message: Record findings and a conclusion. Invalidation requires supporting evidence.
+  statements:
+    signed_off: I reviewed the original result and sign this investigation's conclusion.
+    submitted: I submit the original result, the investigation's findings and its conclusion.
+    reviewed: I independently reviewed the original result, the evidence and the findings.
+    released: I approve the signed disposition of this original out-of-specification result.
+fields:
+  found_in:
+    type: ref
+    to: iki/core.Entity
+    label: Found in
+    required: true
+    immutable: true
+    description: The testing that found it, whose review procedure it follows.
+  original:
+    type: ref
+    to: iki/core.Entity
+    label: Original result
+    computed: true
+    immutable: true
+    description: The out-of-specification result it investigates, as first recorded.
+  observed_by:
+    type: person
+    label: Observed by
+    computed: true
+    immutable: true
+    description: Who recorded the original result.
+  investigator:
+    type: person
+    label: Investigator
+    role: iki/lab_roles.analyst
+    assignment: { field: review, states: [recorded] }
+    description: The analyst who investigates, as the lab's procedure assigns it.
+  resolution:
+    type: enum
+    values: [confirmed, invalidated, inconclusive]
+    description: >-
+      Confirm the original result, document the assignable cause that invalidates it, or
+      record that the investigation found no cause either way. An inconclusive one leaves
+      the original result standing (FDA OOS guidance, §V).
+  plan:
+    type: text
+    label: Testing plan
+    max_length: 4000
+    description: >-
+      The testing the investigation will do under the lab's approved procedure, such as a
+      retest of the same preparation and how many. Iki records investigational tests only
+      once a plan is written, and pins the revision each was run under (FDA OOS guidance,
+      §IV.B).
+  findings:
+    type: text
+    max_length: 12000
+    description: The investigation, its conclusion and the reason for that conclusion.
+  evidence:
+    type: file
+    description: The investigation report or other evidence for the assignable cause.
+    media_types: [application/pdf, text/plain, text/csv, image/png, image/jpeg]
+    max_size: 50MiB
+display: { title: "OOS investigation · {{ hrid }}" }

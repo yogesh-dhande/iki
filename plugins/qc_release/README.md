@@ -33,8 +33,9 @@ Set `certificate_issuer` to the manufacturer's name, address and telephone, as e
 certificate states them (ICH Q7 §11.43). A regulated certificate can't be prepared without
 it.
 
-Register the material, with its name, and a physical lot with its lot number. Create a
-**Specification schedule** for the material in each **context** the lab specifies it for.
+Register the material, with its name, and a physical lot with its lot number.
+Specifications are `iki/qc`'s, shared with stability studies' shelf-life specifications
+([iki/qc](../qc/README.md)). Create a **Specification schedule** for the material in each **context** the lab specifies it for.
 The default is `Release`; others might be `Shelf life`, a market or a product grade (ICH
 Q6A §2.2). Each context has its own versions and effective dates, and a project has one
 schedule per material and context. Where the material is released as a grade, such as
@@ -61,9 +62,9 @@ List two identification tests as two tests, as monographs do (`Identification A`
 QA signs **Approved for publication** on the version. Run **Publish an
 approved specification version** on the schedule and that signed version. The first version
 can establish a historical baseline. Publication appends versions and retains all earlier
-ones. A successor starts after its predecessor and after the latest testing date any release
-case has pinned from the schedule, so publishing never changes which version a case was
-tested under. The deployment's `successor_effective_dates` setting says how soon:
+ones. A successor starts after its predecessor and after the latest date any release case
+or stability study has pinned from the schedule, so publishing never changes which version
+a case was tested under. `iki/qc`'s `successor_effective_dates` setting says how soon:
 
 | Policy             | A successor may start                                                                                                                                       |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -97,7 +98,9 @@ tested under. The deployment's `successor_effective_dates` setting says how soon
    names it. Signed endpoints qualify as evidence when the procedure, its revision and
    the fit method all agree.
    Regulated release requires a QA-released plate-assay result.
-3. Open the investigation created with an out-of-specification observation. Set its
+3. Open the **Release OOS investigation** created with an out-of-specification
+   observation, `iki/qc`'s investigation found in the case, of the original test, with
+   whoever recorded the result as its observer. Set its
    **Investigator**, which assigns it to that person. The investigator must hold the
    Analyst role. Neither the investigator nor whoever observed the result can sign it off,
    review or release it, nor can its submitter.
@@ -164,7 +167,7 @@ re-release after a retest, stays with Lot QA in `iki/lots`.
 
 ## Public teaching example
 
-The [specification fixture](tests/data/sodium-chloride-specification.json) uses two criteria
+The [specification fixture](../qc/tests/data/sodium-chloride-specification.json) uses two criteria
 from the historical USP Sodium Chloride Stage 6 Harmonization, official December 1, 2015.
 The assay limits are 99.0–100.5% NaCl on the dried basis using the monograph's potentiometric
 titration. Loss on drying has an upper limit of 0.5% by USP &lt;731&gt;. The material is

@@ -256,6 +256,9 @@ TITLE_TYPES = frozenset(
     {"string", "text", "int", "float", "enum", "date", "datetime", "quantity", "bool"}
 )
 
+#: The type every record is, which a reference to any record names.
+CORE_ENTITY = "iki/core.Entity"
+
 
 @dataclass
 class Result:
@@ -2316,14 +2319,16 @@ class _Semantics:
         return out
 
     def followed(self, entity_type: EntityType) -> list[EntityType]:
-        """The types the record ``entity_type``'s ``pinned: {by: field}`` names may be."""
-        review = entity_type.review
+        """The types the record ``entity_type``'s ``pinned: {by: field}`` names may be, as its
+        own reference narrows them: each subtype of an abstract reviewed type follows the
+        records its narrowed reference names (ADR 0319)."""
+        review = self.review_spec(entity_type)
         if review is None or review.by is None:
             return []
-        ref = self.all_fields(entity_type).get(review.by)
+        ref = self.effective_of(entity_type).fields.get(review.by)
         if ref is None:
             return []
-        return [self.types[t] for t in ref[0].to if t in self.types]
+        return [self.types[t] for t in ref.to if t in self.types]
 
     def follows(self, follower: EntityType, entity_type: EntityType) -> bool:
         """Whether ``follower``'s ``by`` may name a record of ``entity_type``: it refers to
@@ -2378,6 +2383,7 @@ class _Semantics:
         pinned from (ADR 0302), and its own guards and exclusions."""
         review = entity_type.review
         if review is None:
+            self.review_follows_narrowed(entity_type, source)
             return
         parents = self.ancestors(entity_type)
         parent = parents[0] if parents else None
@@ -2495,19 +2501,30 @@ class _Semantics:
                 source,
                 at,
             )
+        if entity_type.abstract:
+            # Each concrete subtype narrows what it follows, and is checked for it.
+            return
+        narrowed = self.effective_of(entity_type).fields.get(review.by or "") or f
+        self.review_targets(entity_type, narrowed, source, at)
+
+    def review_targets(self, entity_type: EntityType, f: Field, source: Document, at: Path) -> None:
+        """Each type ``f`` may name has a review for ``entity_type``'s records to follow."""
         for target in f.to:
             t = self.types.get(target)
-            if t is None:
+            if t is None and target != CORE_ENTITY:
                 continue
-            if self.review_owner(t) is None:
+            if t is None or self.review_owner(t) is None:
+                name = t.name if t is not None else target
                 self.add(
                     "review-pinned-by",
-                    f"`{t.qualified_name}` has no review procedure for `{entity_type.name}` to "
-                    "follow.",
+                    f"`{target}` has no review procedure for `{entity_type.name}` to follow.",
                     source,
                     at,
-                    hint=f"Give `{t.name}` `review: {{opens: true}}`, so a procedure is "
-                    "pinned on it when it's created.",
+                    hint=f"Give `{name}` `review: {{opens: true}}`, so a procedure is pinned "
+                    "on it when it's created."
+                    if t is not None
+                    else f"Narrow `{f.name}` to the types whose procedure it follows, with "
+                    f"`refines: {{{f.name}: {{to: [...]}}}}`.",
                 )
         # However far it follows, a record reaches one whose procedure was chosen.
         seen = {entity_type.qualified_name}
@@ -2520,7 +2537,7 @@ class _Semantics:
                 if owner.qualified_name == entity_type.qualified_name:
                     self.add(
                         "review-pinned-by",
-                        f"Following `{review.by}` comes back to `{entity_type.name}`, so no "
+                        f"Following `{f.name}` comes back to `{entity_type.name}`, so no "
                         "record along the way has a procedure chosen for it.",
                         source,
                         at,
@@ -2531,6 +2548,23 @@ class _Semantics:
                 if owner.qualified_name not in seen:
                     seen.add(owner.qualified_name)
                     queue.append(owner)
+
+    def review_follows_narrowed(self, entity_type: EntityType, source: Document) -> None:
+        """A concrete subtype of an abstract type reviewed ``pinned: {by}``: the records its
+        narrowed reference names have a review to follow (ADR 0319)."""
+        owner = self.review_owner(entity_type)
+        if entity_type.abstract or owner is None or not owner.abstract:
+            return
+        review = owner.review
+        if review is None or review.by is None:
+            return
+        f = self.effective_of(entity_type).fields.get(review.by)
+        if f is None or f.type != "ref":
+            return
+        refined = review.by in entity_type.refines
+        self.review_targets(
+            entity_type, f, source, ("refines", review.by, "to") if refined else ("extends",)
+        )
 
     def person_paths(
         self,

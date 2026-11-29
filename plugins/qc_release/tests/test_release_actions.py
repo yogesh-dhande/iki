@@ -79,8 +79,9 @@ def start_oos(qc_actions: ModuleType) -> tuple[dict[str, Any], dict[str, Any]]:
     test, investigation = output["creates"]
     assert test["values"]["value"] == 89
     assert test["values"]["outcome"] == "oos"
-    assert investigation["type"] == "iki/qc_release.OOSInvestigation"
-    assert investigation["values"]["test"] == {"$create": test["key"]}
+    assert investigation["type"] == "iki/qc_release.ReleaseOOSInvestigation"
+    assert investigation["values"]["original"] == {"$create": test["key"]}
+    assert investigation["values"]["observed_by"] == "analyst1"
     (update,) = output["updates"]["case"]
     assert update["require_unchanged"]
     run["inputs"]["case"][0]["values"].update(update["values"])
@@ -94,8 +95,9 @@ def investigation_for(original: dict[str, Any], review: str, resolution: str) ->
     return record(
         "inv1",
         6,
-        case=original["values"]["case"],
-        test=original["id"],
+        found_in=original["values"]["case"],
+        original=original["id"],
+        observed_by=original["values"]["observed_by"],
         review=review,
         resolution=resolution,
         findings="Synthetic proof of an instrument fault established an assignable cause.",
@@ -389,7 +391,7 @@ def test_a_lot_is_tested_again_in_a_new_cycle_that_keeps_the_last(qc_actions: Mo
     with pytest.raises(ValueError, match="signed investigation of every"):
         qc_actions.open_release(retest)
     investigation = investigation_for(original, "submitted", "confirmed")
-    investigation["included"] = {"test": [original]}
+    investigation["included"] = {"original": [original]}
     retest["inputs"]["investigations"] = [investigation]
     with pytest.raises(ValueError, match="Finish signing every investigation"):
         qc_actions.open_release(retest)
@@ -424,7 +426,7 @@ def test_an_investigation_tests_under_its_plan_and_replaces_nothing(
     run, original = start_oos(qc_actions)
     investigation = investigation_for(original, "recorded", "invalidated")
     investigation["values"].pop("resolution")
-    investigation["included"] = {"test": [original]}
+    investigation["included"] = {"original": [original]}
     trial = deepcopy(run)
     trial["inputs"].pop("repeat_of")
     trial["inputs"]["investigation"] = [investigation]
@@ -549,7 +551,7 @@ def test_an_identification_conforms_to_its_requirement_or_is_out_of_specificatio
     failed = attempt(result="does_not_conform", observation="Synthetic: no yellow flame.")
     original, investigation = failed["creates"]
     assert original["values"]["outcome"] == "oos"
-    assert investigation["type"] == "iki/qc_release.OOSInvestigation"
+    assert investigation["type"] == "iki/qc_release.ReleaseOOSInvestigation"
 
     # A numeric result keeps its kind, and a certificate pins both kinds of result.
     run["params"] = run["params"] | {"value": 100}
@@ -701,80 +703,8 @@ def schedule_with(qc_actions: ModuleType, first: date, **schedule: Any) -> dict[
     return found
 
 
-def publish(
-    qc_actions: ModuleType,
-    schedule: dict[str, Any],
-    starts: date,
-    policy: str | None,
-    reason: str | None = None,
-) -> dict[str, Any]:
-    version = deepcopy(schedule["included"]["versions"][0])
-    version.update(id="v2", values={**version["values"], "version": "2"})
-    version["values"]["effective_from"] = starts.isoformat()
-    run: dict[str, Any] = {
-        "inputs": {"schedule": [schedule], "version": [version]},
-        "params": {"backdated_because": reason} if reason else {},
-        "settings": {"successor_effective_dates": policy} if policy else {},
-    }
-    result: dict[str, Any] = qc_actions.publish_version(run)
-    return result
-
-
 TODAY = datetime.now(UTC).date()
 LONG_AGO = TODAY - timedelta(days=400)
-
-
-@pytest.mark.parametrize(
-    ("policy", "starts", "reason", "refused"),
-    [
-        # The incumbent policy: a successor starts after today.
-        (None, TODAY + timedelta(days=1), None, None),
-        (None, TODAY, None, "future date"),
-        ("future", TODAY, None, "future date"),
-        ("same_day", TODAY, None, None),
-        ("same_day", TODAY - timedelta(days=1), None, "today or later"),
-        ("backdated", TODAY - timedelta(days=30), None, "Say why"),
-        ("backdated", TODAY - timedelta(days=30), "Importing the approved paper history", None),
-        ("backdated", TODAY, "Importing", "Leave the backdating reason empty"),
-        ("future", TODAY + timedelta(days=1), "Importing", "Leave the backdating reason empty"),
-        ("backdated", LONG_AGO, "Importing", "after its predecessor"),
-        ("weekly", TODAY + timedelta(days=1), None, "Choose future, same_day or backdated"),
-    ],
-)
-def test_a_successor_starts_when_the_sites_policy_allows(
-    qc_actions: ModuleType,
-    policy: str | None,
-    starts: date,
-    reason: str | None,
-    refused: str | None,
-) -> None:
-    schedule = schedule_with(qc_actions, LONG_AGO)
-    if refused:
-        with pytest.raises(ValueError, match=refused):
-            publish(qc_actions, schedule, starts, policy, reason)
-        return
-    (update,) = publish(qc_actions, schedule, starts, policy, reason)["updates"]["schedule"]
-    assert update == {
-        "entity": "sched1",
-        "values": {"versions": ["v1", "v2"]},
-        "require_unchanged": True,
-    }
-
-
-@pytest.mark.parametrize("policy", ["same_day", "backdated"])
-def test_no_policy_moves_a_testing_date_a_case_has_pinned(
-    qc_actions: ModuleType, policy: str
-) -> None:
-    """A case tested today, or ten days ago, already pinned the version in force then."""
-    for tested in (TODAY, TODAY - timedelta(days=10)):
-        schedule = schedule_with(qc_actions, LONG_AGO, tested_through=tested.isoformat())
-        reason = "Importing" if tested < TODAY else None
-        with pytest.raises(ValueError, match="already pinned the version in force"):
-            publish(qc_actions, schedule, tested, policy, reason)
-        if policy == "backdated":
-            later = tested + timedelta(days=1)
-            reason = "Importing" if later < TODAY else None
-            assert publish(qc_actions, schedule, later, policy, reason)["updates"]
 
 
 def test_opening_a_case_records_the_latest_testing_date(qc_actions: ModuleType) -> None:

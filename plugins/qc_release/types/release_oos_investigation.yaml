@@ -1,0 +1,24 @@
+apiVersion: iki/v1
+kind: EntityType
+name: ReleaseOOSInvestigation
+label: Release OOS investigation
+schema_version: 1
+extends: iki/qc.OOSInvestigation
+hrid: { prefix: QOI }
+description: >-
+  The investigation of a release test outside its criterion, its conclusion and the signed
+  decision on it, which the lot's certificate relies on.
+# Reviewed as iki/qc's investigation declares, under the procedure its release case was
+# pinned to (ADRs 0305, 0319): a case's investigations and certificate are signed the
+# same way.
+refines:
+  found_in: { to: [ReleaseCase] }
+  original: { to: [ReleaseTest] }
+rules:
+  original_attempt:
+    label: Investigate the original observation
+    check: >-
+      record.original != null && record.original.outcome == "oos" &&
+      record.original.case == record.found_in.id
+    message: Record an out-of-specification test to open its investigation.
+display: { title: "OOS investigation · {{ hrid }}" }

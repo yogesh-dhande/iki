@@ -10,6 +10,7 @@ class Migration(iki.Migration):
 
     dependencies = [
         ('iki__inventory', '0001_initial'),
+        ('iki__qc', '0001_initial'),
         ('iki_anchors', '0001_iki_0_1'),
     ]
 
@@ -87,6 +88,26 @@ class Migration(iki.Migration):
             model_name='Pull_History',
         ),
         iki.CreateModel(
+            name='StabilityOOSInvestigation',
+            fields=[
+                ('oosinvestigation_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__qc.oosinvestigation')),
+            ],
+            table='iki__stability_stabilityoosinvestigation',
+            bases=('iki__qc.oosinvestigation',),
+        ),
+        iki.CreateModel(
+            name='StabilityOOSInvestigation_History',
+            fields=[
+                ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
+                ('entity_id', iki.UUIDField()),
+                ('revision', iki.PositiveIntegerField()),
+            ],
+            table='iki__stability_stabilityoosinvestigation__history',
+        ),
+        iki.AppendOnly(
+            model_name='StabilityOOSInvestigation_History',
+        ),
+        iki.CreateModel(
             name='Study',
             fields=[
                 ('entity', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to=iki.ENTITY)),
@@ -96,11 +117,14 @@ class Migration(iki.Migration):
                 ('starts_on', iki.DateField()),
                 ('design_justification', iki.TextField(null=True)),
                 ('scheduled', iki.BooleanField(null=True)),
+                ('specification_revision', iki.BigIntegerField(null=True)),
                 ('review_procedure', iki.CharField(db_index=True, max_length=160, null=True)),
                 ('review_flow', iki.CharField(db_index=True, max_length=50, null=True)),
                 ('lot', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
                 ('material', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
                 ('owner', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.USER)),
+                ('specification', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__qc.specificationversion')),
+                ('specification_schedule', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__qc.specificationschedule')),
                 ('supersedes', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__stability.study')),
             ],
             table='iki__stability_study',
@@ -127,6 +151,10 @@ class Migration(iki.Migration):
                 ('design_justification', iki.TextField(null=True)),
                 ('tests', iki.JSONField(null=True)),
                 ('scheduled', iki.BooleanField(null=True)),
+                ('specification_schedule', iki.UUIDField(db_column='specification_schedule_id', null=True)),
+                ('specification', iki.UUIDField(db_column='specification_id', null=True)),
+                ('specification_revision', iki.BigIntegerField(null=True)),
+                ('criteria', iki.JSONField(null=True)),
                 ('review_procedure', iki.TextField(null=True)),
                 ('review_flow', iki.TextField(null=True)),
             ],
@@ -247,6 +275,42 @@ class Migration(iki.Migration):
             ],
         ),
         iki.CreateModel(
+            name='Study_criteria',
+            fields=[
+                ('pk', iki.CompositePrimaryKey('entity', 'position')),
+                ('entity', iki.ForeignKey(db_column='entity_id', on_delete=iki.CASCADE, related_name='+', to='iki__stability.study')),
+                ('position', iki.PositiveIntegerField()),
+                ('test', iki.CharField(max_length=120)),
+                ('method', iki.CharField(max_length=200)),
+                ('kind', iki.TextField()),
+                ('unit', iki.CharField(max_length=50, null=True)),
+                ('lower', iki.CharField(max_length=17, null=True)),
+                ('upper', iki.CharField(max_length=17, null=True)),
+                ('rounding', iki.TextField(null=True)),
+                ('acceptance', iki.CharField(max_length=500, null=True)),
+            ],
+            table='iki__stability_study__criteria',
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('test'), 1), name='iki__stability_study__criteria__test__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('test__regex', '[\\r\\n]'), negated=True), name='iki__stability_study__criteria__test__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('method'), 1), name='iki__stability_study__criteria__method__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('method__regex', '[\\r\\n]'), negated=True), name='iki__stability_study__criteria__method__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('kind__in', ['numeric', 'conforms'])), name='iki__stability_study__criteria__kind__values'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('unit'), 1), name='iki__stability_study__criteria__unit__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('unit__regex', '[\\r\\n]'), negated=True), name='iki__stability_study__criteria__unit__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('lower'), 1), name='iki__stability_study__criteria__lower__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('lower__regex', '[\\r\\n]'), negated=True), name='iki__stability_study__criteria__lower__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('lower__regex', '^(?:^-?(0|[1-9][0-9]{0,8})([.][0-9]{1,6})?$)$')), name='iki__stability_study__criteria__lower__pattern'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('upper'), 1), name='iki__stability_study__criteria__upper__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('upper__regex', '[\\r\\n]'), negated=True), name='iki__stability_study__criteria__upper__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('upper__regex', '^(?:^-?(0|[1-9][0-9]{0,8})([.][0-9]{1,6})?$)$')), name='iki__stability_study__criteria__upper__pattern'),
+                iki.CheckConstraint(condition=iki.Q(('rounding__in', ['limit_places', 'unrounded'])), name='iki__stability_study__criteria__rounding__values'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('acceptance'), 1), name='iki__stability_study__criteria__acceptance__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('acceptance__regex', '[\\r\\n]'), negated=True), name='iki__stability_study__criteria__acceptance__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('position__lt', 30)), name='iki__stability_study__criteria__position__max_items'),
+            ],
+        ),
+        iki.CreateModel(
             name='Study_test_plan',
             fields=[
                 ('pk', iki.CompositePrimaryKey('entity', 'position')),
@@ -359,6 +423,10 @@ class Migration(iki.Migration):
         iki.AddConstraint(
             model_name='study',
             constraint=iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('design_justification'), 4000), name='iki__stability_study__design_justification__max_length'),
+        ),
+        iki.AddConstraint(
+            model_name='study',
+            constraint=iki.CheckConstraint(condition=iki.Q(('specification_revision__gte', 1)), name='iki__stability_study__specification_revision__min'),
         ),
         iki.AddConstraint(
             model_name='study',

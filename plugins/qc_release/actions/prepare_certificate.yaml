@@ -11,7 +11,7 @@ inputs:
     max: 250
     description: Select every attempt recorded for the case, including invalidated attempts.
   investigations:
-    type: OOSInvestigation
+    type: ReleaseOOSInvestigation
     cardinality: many
     max: 250
     optional: true

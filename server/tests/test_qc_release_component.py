@@ -29,7 +29,7 @@ SODIUM_CHLORIDE: dict[str, Any] = {
     "rounding": "limit_places",
 }
 REPORT: dict[str, Any] = {
-    "format": "iki/coa-evidence/v2",
+    "format": "iki/coa-evidence/v3",
     "title": "Certificate evidence",
     "issue": {"state": "released"},
     "testing_on": "2026-11-22",
@@ -93,9 +93,9 @@ REPORT: dict[str, Any] = {
     "investigations": [
         {
             "id": "investigation",
-            "hrid": "OOS-000001",
+            "hrid": "QOI-000001",
             "revision": 5,
-            "test": "test-failed",
+            "original": "test-failed",
             "resolution": "invalidated",
             "plan": "Retest the original preparation once on a second titrator.",
             "findings": "The recorded dilution factor came from a different sample.",
@@ -170,10 +170,10 @@ def test_certificate_preserves_the_original_result_and_investigation(
         expect(failed.get_by_text("98.84 %", exact=True)).to_be_visible()
         expect(failed.get_by_text("98.8 %", exact=True)).to_be_visible()
         expect(page.get_by_text("Out of specification")).to_have_count(2)
-        expect(page.get_by_text("OOS-000001 · revision 5", exact=True)).to_be_visible()
+        expect(page.get_by_text("QOI-000001 · revision 5", exact=True)).to_be_visible()
         expect(page.get_by_text("99.1 %").first).to_be_visible()
         retest = page.get_by_role("listitem").filter(has_text="QRT-000003")
-        expect(retest.get_by_text("OOS-000001 · revision 5 · plan revision 2")).to_be_visible()
+        expect(retest.get_by_text("QOI-000001 · revision 5 · plan revision 2")).to_be_visible()
         expect(page.get_by_text(REPORT["investigations"][0]["plan"])).to_be_visible()
         expect(page.get_by_text(REPORT["investigations"][0]["findings"])).to_be_visible()
         identity = page.get_by_role("listitem").filter(has_text="Identification A (sodium)")
@@ -285,7 +285,7 @@ def test_a_certificate_states_its_final_results_apart_from_its_evidence(
         (
             "test-investigations",
             {
-                "hrid": "OOS-000001",
+                "hrid": "QOI-000001",
                 "title": "OOS investigation",
                 "values": {"resolution": "invalidated"},
             },
@@ -296,7 +296,7 @@ def test_a_certificate_states_its_final_results_apart_from_its_evidence(
         (
             "test-investigations",
             {
-                "hrid": "OOS-000002",
+                "hrid": "QOI-000002",
                 "title": "OOS investigation",
                 "values": {"resolution": "inconclusive"},
             },

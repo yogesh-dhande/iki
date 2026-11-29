@@ -1,6 +1,7 @@
 # 0302. A project chooses each type's review procedure, and the server pins it
 
 - Status: Accepted
+- Refined by [0319](0319-stability-is-tested-against-its-shelf-life-specification.md): an abstract type's `pinned: {by}` can name a reference its subtypes narrow
 - Date: 2026-11-27
 - Reverses: [0236](0236-a-lab-chooses-each-samples-testing-procedure.md) (the creator
   chooses a sample's procedure by its type),

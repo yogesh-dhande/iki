@@ -2,9 +2,26 @@
 apiVersion: iki/v1
 kind: Plugin
 name: iki/qc
-version: 0.1.0
+version: 0.2.0
 title: Quality control testing
-description: The shape of a test, its acceptance criterion and its result, which release testing and stability studies share.
+description: >-
+  The shape of a test, its acceptance criterion and its result, the effective-dated
+  specifications release testing and stability studies are tested against, and the
+  investigation of a result outside them.
 license: Apache-2.0
 iki: ">=0.1"
 homepage: https://ikisci.org/plugins/qc
+dependencies:
+  iki/lab_roles: {}
+settings:
+  successor_effective_dates:
+    type: enum
+    label: When a successor specification can take effect
+    values: [future, same_day, backdated]
+    default: future
+    description: >-
+      future: a successor version starts after today (UTC). same_day: it can start today.
+      backdated: it can start on an earlier date, as when importing a history of approved
+      versions, and its publication states why. Under every policy a successor starts after
+      its predecessor and after every date a release case or stability study has already
+      pinned.

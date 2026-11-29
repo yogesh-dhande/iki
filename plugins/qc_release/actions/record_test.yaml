@@ -13,9 +13,9 @@ inputs:
     optional: true
     description: The most recent out-of-specification attempt for this test, if this test repeats it after a signed invalidation.
   investigation:
-    type: OOSInvestigation
+    type: ReleaseOOSInvestigation
     optional: true
-    include: [test]
+    include: [original]
     description: >-
       The signed invalidation of the attempt being repeated, or, for an investigational
       test, the open investigation whose plan it's run under.
@@ -56,7 +56,7 @@ params:
 effects:
   creates:
     - { type: ReleaseTest, derived_from: [case, assay, repeat_of, investigation] }
-    - { type: OOSInvestigation, derived_from: [case, assay, repeat_of, investigation] }
+    - { type: ReleaseOOSInvestigation, derived_from: [case, assay, repeat_of, investigation] }
   updates: { case: { fields: [attempts] } }
 runs_on: { tier: backend, environment: qc-tools }
 command: [python, ./scripts/qc_release.py, record_test]

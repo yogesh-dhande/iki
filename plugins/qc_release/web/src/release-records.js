@@ -36,7 +36,7 @@ function node(tag, ...contents) {
 
 function summary(item) {
   const v = item.values;
-  // A release test: its test and method (an investigation's test is a reference to one).
+  // A release test: its test and method.
   if (v.test && v.method) {
     const out = v.outcome === "pass" ? "Pass" : "Out of specification";
     // A conforming result says whether it met its requirement; a number, the value its
