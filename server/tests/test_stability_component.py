@@ -92,7 +92,7 @@ def reading(number: int, *, condition: int = 0, **changes: Any) -> dict[str, Any
             "method": "Example method 1",
             "unit": "%",
             "value": 99.7,
-            "review": "signed",
+            "review": "signed_off",
             **changes,
         },
     }

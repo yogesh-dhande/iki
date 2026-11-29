@@ -17,9 +17,7 @@ inputs:
     optional: true
     description: Include the signed investigation for each out-of-specification attempt.
 effects:
-  creates:
-    - { type: ResearchCertificate, derived_from: [case] }
-    - { type: QCCertificate, derived_from: [case] }
+  creates: [{ type: ReleaseCertificate, derived_from: [case] }]
   updates: { case: { fields: [sealed] } }
 runs_on: { tier: backend, environment: qc-tools }
 command: [python, ./scripts/qc_release.py, prepare_certificate]

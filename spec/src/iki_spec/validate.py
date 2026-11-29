@@ -4698,7 +4698,7 @@ class _Semantics:
                 )
             seen.add(export.export)
             if isinstance(export, ReportExport):
-                self.report_export(export, source, path, fields)
+                self.report_export(entity_type, export, source, path, fields)
                 continue
             if isinstance(export, PluginExport):
                 writer_manifest.check_export(self, entity_type, export, source, path, fields)
@@ -4722,7 +4722,12 @@ class _Semantics:
                     )
 
     def report_export(
-        self, export: ReportExport, source: Document, path: Path, fields: dict[str, Field]
+        self,
+        entity_type: EntityType,
+        export: ReportExport,
+        source: Document,
+        path: Path,
+        fields: dict[str, Field],
     ) -> None:
         report, review = fields.get(export.report), fields.get(export.review)
         if report is None or report.type != "json":
@@ -4739,6 +4744,22 @@ class _Semantics:
                 source,
                 (*path, "review"),
             )
+            return
+        spec = self.review_spec(entity_type) if review.procedure else None
+        if spec is not None:
+            # A pinned procedure's states are signed as it says. A derived review's flows
+            # each end in a signed state that locks (ADR 0301), so it issues there.
+            for index, name in enumerate(export.issued):
+                if not spec.derived or not spec.needs.locks or name not in spec.needs.final:
+                    self.add(
+                        "export-state",
+                        f"`{name}` must be a final state of a derived `{export.review}`, "
+                        "which every flow it can be reviewed under signs and locks.",
+                        source,
+                        (*path, "issued", index),
+                        hint="Declare `review: {derived: true}`, `needs: locks`, and the "
+                        "state in `needs: final`.",
+                    )
             return
         for index, name in enumerate(export.issued):
             state = review.states.get(name)

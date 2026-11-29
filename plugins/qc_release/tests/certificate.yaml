@@ -17,6 +17,7 @@ inputs:
         specification_revision: 1
         version: USP-2015-example
         testing_on: 2024-12-31
+        review_procedure: iki/core.result_review@1
         review_flow: regulated_qc
         sealed: false
         attempts:
@@ -76,7 +77,7 @@ inputs:
         repeat_of: 00000000-0000-7000-8003-000000000005
         observed_by: 00000000-0000-7000-8005-000000000001
   investigations:
-    - type: iki/qc_release.QCOOSInvestigation
+    - type: iki/qc_release.OOSInvestigation
       values:
         case: 00000000-0000-7000-8003-000000000001
         test: 00000000-0000-7000-8003-000000000005
@@ -91,7 +92,7 @@ expect:
         - require_unchanged: true
           values: { sealed: true }
     creates:
-      - type: iki/qc_release.QCCertificate
+      - type: iki/qc_release.ReleaseCertificate
         values:
           case: 00000000-0000-7000-8003-000000000001
           lot: 00000000-0000-7000-8003-000000000002
@@ -99,7 +100,6 @@ expect:
           specification_revision: 1
           version: USP-2015-example
           testing_on: 2024-12-31
-          review_flow: regulated_qc
           coa:
             format: iki/coa/v3
             title: Certificate of analysis
@@ -144,6 +144,7 @@ inputs:
         specification_revision: 1
         version: synthetic-specification
         testing_on: 2024-12-31
+        review_procedure: iki/core.result_review@1
         review_flow: research
         sealed: false
         attempts:
@@ -186,11 +187,12 @@ description: >-
   states. It holds the stated results and the record's digest, and none of the evidence.
 inputs:
   certificate:
-    - type: iki/qc_release.ResearchCertificate
+    - type: iki/qc_release.ReleaseCertificate
       values:
+        review_procedure: iki/core.result_review@1
         review_flow: research
         review: signed_off
-        coa_digest: aa5be239efa5491114cca438f8ed94c0726c8e2df053815b91e9b7cdd6f23bf9
+        coa_digest: c13fd7af4c1d40fe20333b45f970e2d625dde9d6c44c1934681dba8f6f337b3e
         coa:
           format: iki/coa/v3
           title: Research certificate of analysis
@@ -212,7 +214,7 @@ inputs:
               rounding: limit_places
               reported: "99.8"
               result: pass
-          issue: { state: issued }
+          issue: { state: signed_off }
         report:
           format: iki/coa-evidence/v2
           tests: [{ sequence: 1, value: 98.9, outcome: oos }]
@@ -221,8 +223,8 @@ expect:
     creates:
       - type: iki/qc_release.CertificateOfAnalysis
         values:
-          digest: aa5be239efa5491114cca438f8ed94c0726c8e2df053815b91e9b7cdd6f23bf9
-          review_flow: research
+          certificate: 00000000-0000-7000-8003-000000000001
+          digest: c13fd7af4c1d40fe20333b45f970e2d625dde9d6c44c1934681dba8f6f337b3e
           coa: { title: Research certificate of analysis, results: [{ reported: "99.8" }] }
 ---
 apiVersion: iki/v1
@@ -232,8 +234,9 @@ action: issue_certificate
 description: A certificate record awaiting its sign-off can't issue its certificate.
 inputs:
   certificate:
-    - type: iki/qc_release.ResearchCertificate
+    - type: iki/qc_release.ReleaseCertificate
       values:
+        review_procedure: iki/core.result_review@1
         review_flow: research
         review: recorded
         coa_digest: 7bc553a1c0b4d8eccc933a59c534f8912df3181138af5aed38ff337a003a92cb

@@ -2,7 +2,7 @@
 apiVersion: iki/v1
 kind: Plugin
 name: iki/lab_roles
-version: 0.1.0
+version: 0.1.1
 title: Lab roles
 description: Shared project qualifications for receiving material, testing it, reviewing results and servicing equipment.
 license: Apache-2.0
@@ -10,7 +10,7 @@ iki: ">=0.1"
 roles:
   coordinator:
     label: Coordinator
-    description: Receives material and coordinates requests between projects.
+    description: Receives material, coordinates requests between projects and makes scheduled stability pulls.
   engineer:
     label: Engineer
     description: Services and calibrates instruments and records when they are retired.

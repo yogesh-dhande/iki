@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 PLUGIN = Path(__file__).resolve().parents[1]
-#: The procedure plate assays are reviewed under (ADR 0305).
+#: The procedure release cases and plate assays are reviewed under (ADR 0305).
 CORE = "iki/core.result_review@1"
 
 
@@ -60,6 +60,7 @@ def inputs() -> dict[str, Any]:
         specification_revision=specification["revision"],
         version="v1",
         testing_on="2021-04-02",
+        review_procedure=CORE,
         review_flow="regulated_qc",
         attempts=[],
         sealed=False,
@@ -78,7 +79,7 @@ def start_oos(qc_actions: ModuleType) -> tuple[dict[str, Any], dict[str, Any]]:
     test, investigation = output["creates"]
     assert test["values"]["value"] == 89
     assert test["values"]["outcome"] == "oos"
-    assert investigation["type"] == "iki/qc_release.QCOOSInvestigation"
+    assert investigation["type"] == "iki/qc_release.OOSInvestigation"
     assert investigation["values"]["test"] == {"$create": test["key"]}
     (update,) = output["updates"]["case"]
     assert update["require_unchanged"]
@@ -153,7 +154,7 @@ def test_certificate_preserves_original_and_ordered_retest(qc_actions: ModuleTyp
 
     result = qc_actions.prepare_certificate(prepare)
     (certificate,) = result["creates"]
-    assert certificate["type"] == "iki/qc_release.QCCertificate"
+    assert certificate["type"] == "iki/qc_release.ReleaseCertificate"
     assert certificate["values"]["analysts"] == ["analyst1"]
     report = certificate["values"]["report"]
     assert report["specification"]["revision"] == 2
@@ -344,7 +345,6 @@ def opening(qc_actions: ModuleType, **more: Any) -> dict[str, Any]:
     lot["roles"] = {"material": "of"}
     return {
         "run": {"requested_by": "analyst1"},
-        "settings": {"review_flow": "regulated_qc"},
         "inputs": {"lot": [lot], "schedule": [schedule]} | more.pop("inputs", {}),
         "params": {"testing_on": "2021-04-02"} | more,
     }
@@ -549,7 +549,7 @@ def test_an_identification_conforms_to_its_requirement_or_is_out_of_specificatio
     failed = attempt(result="does_not_conform", observation="Synthetic: no yellow flame.")
     original, investigation = failed["creates"]
     assert original["values"]["outcome"] == "oos"
-    assert investigation["type"] == "iki/qc_release.QCOOSInvestigation"
+    assert investigation["type"] == "iki/qc_release.OOSInvestigation"
 
     # A numeric result keeps its kind, and a certificate pins both kinds of result.
     run["params"] = run["params"] | {"value": 100}
@@ -609,12 +609,28 @@ def test_a_research_certificate_says_what_it_is_for(qc_actions: ModuleType) -> N
     # No issuer is needed for one reviewer's research sign-off.
     prepared = qc_actions.prepare_certificate({"inputs": {"case": [case], "tests": [test]}})
     (certificate,) = prepared["creates"]
-    assert certificate["type"] == "iki/qc_release.ResearchCertificate"
+    assert certificate["type"] == "iki/qc_release.ReleaseCertificate"
     coa = certificate["values"]["coa"]
     assert coa["title"] == "Research certificate of analysis"
     assert "not released by a quality unit" in coa["intended_use"]
     assert "issuer" not in coa
-    assert coa["issue"] == {"state": "issued"}
+    assert coa["issue"] == {"state": "signed_off"}
+
+
+def test_a_case_is_tested_under_the_flow_its_starter_chose(qc_actions: ModuleType) -> None:
+    """Iki pins the case as it's opened, so opening one writes no flow of its own. A case
+    pinned to a flow the Lot release testing starter doesn't offer takes no tests: its
+    investigations would have no signed conclusion."""
+    (case,) = qc_actions.open_release(opening(qc_actions))["creates"]
+    assert not {"review_procedure", "review_flow"} & case["values"].keys()
+    for pin in (
+        {"review_flow": "accepted"},
+        {"review_procedure": "acme/lab.release_review@1"},
+    ):
+        run = inputs()
+        run["inputs"]["case"][0]["values"] |= pin
+        with pytest.raises(ValueError, match="Research or Regulated QC"):
+            qc_actions.record_test(run)
 
 
 def test_a_certificate_of_analysis_is_issued_from_its_signed_record_alone(
@@ -640,7 +656,9 @@ def test_a_certificate_of_analysis_is_issued_from_its_signed_record_alone(
         }
     )
     values = prepared["creates"][0]["values"]
-    certificate = record("cert1", 4, **values)
+    assert not {"review_procedure", "review_flow"} & values.keys()
+    # Iki pins it to its case's flow as it's created.
+    certificate = record("cert1", 4, **values, review_procedure=CORE, review_flow="regulated_qc")
 
     with pytest.raises(ValueError, match="Finish signing the certificate record"):
         qc_actions.issue_certificate({"inputs": {"certificate": [certificate]}})
@@ -653,10 +671,11 @@ def test_a_certificate_of_analysis_is_issued_from_its_signed_record_alone(
     (issued,) = qc_actions.issue_certificate({"inputs": {"certificate": [certificate]}})["creates"]
     assert issued["type"] == "iki/qc_release.CertificateOfAnalysis"
     assert issued["derived_from"] == ["cert1"]
+    # Iki pins it to its record's flow, through the reference to it.
     assert issued["values"] == {
+        "certificate": "cert1",
         "coa": values["coa"],
         "digest": values["coa_digest"],
-        "review_flow": "regulated_qc",
     }
     shared = json.dumps(issued["values"])
     evidence = ["test1", "TEST1", "test2", "inv1", "INV1", "analyst1", '": 89', "Synthetic proof"]
@@ -770,7 +789,6 @@ def test_opening_a_case_records_the_latest_testing_date(qc_actions: ModuleType) 
         run = {
             "inputs": {"lot": [lot], "schedule": [schedule]},
             "params": {"testing_on": tested.isoformat()},
-            "settings": {"review_flow": "research"},
         }
         (update,) = qc_actions.open_release(run)["updates"]["schedule"]
         assert update["values"] == {"versions": ["v1"], "tested_through": latest.isoformat()}

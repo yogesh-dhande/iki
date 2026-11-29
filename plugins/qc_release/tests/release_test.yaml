@@ -18,6 +18,7 @@ inputs:
     - values:
         lot: 00000000-0000-7000-8003-000000000099
         specification_revision: 1
+        review_procedure: iki/core.result_review@1
         review_flow: research
         sealed: false
       included:
@@ -73,6 +74,7 @@ inputs:
     - values:
         lot: 00000000-0000-7000-8003-000000000099
         specification_revision: 1
+        review_procedure: iki/core.result_review@1
         review_flow: regulated_qc
         sealed: false
       included:
@@ -93,7 +95,7 @@ expect:
     creates:
       - type: iki/qc_release.ReleaseTest
         values: { value: 98.9, reported: "98.9", outcome: oos, sequence: 1 }
-      - type: iki/qc_release.QCOOSInvestigation
+      - type: iki/qc_release.OOSInvestigation
         values: { case: 00000000-0000-7000-8003-000000000001, test: { $create: measurement } }
     updates:
       case:
@@ -111,6 +113,7 @@ inputs:
     - values:
         lot: 00000000-0000-7000-8003-000000000099
         specification_revision: 1
+        review_procedure: iki/core.result_review@1
         review_flow: research
         sealed: false
       included:
@@ -153,6 +156,7 @@ inputs:
     - values:
         lot: 00000000-0000-7000-8003-000000000099
         specification_revision: 1
+        review_procedure: iki/core.result_review@1
         review_flow: regulated_qc
         sealed: false
       included:

@@ -2275,7 +2275,14 @@ def proteomics(alice: requests.Session, project: dict[str, Any]) -> None:
 def qc_release(alice: requests.Session, project: dict[str, Any]) -> None:
     """Release a teaching lot against a public USP excerpt and a signed OOS decision."""
     prefix = "iki/qc_release."
-    give_lab_roles(alice, project, prefix + "analyst", prefix + "reviewer", prefix + "qa")
+    # Alice tests the lot and, as QA, approves its specification. Research's sign-off is
+    # someone's who didn't record or investigate it (ADR 0301): bob reviews.
+    give_lab_roles(alice, project, "iki/lab_roles.analyst", "iki/lab_roles.qa")
+    bob = sign_in_as("bob")
+    assign_reviewer(alice, bob, project, "iki/lab_roles.reviewer")
+    # The project applies the Lot release testing starter's Research flow before it opens
+    # a case: the case is pinned to it, and its investigations and certificate follow.
+    choose_review(alice, project, prefix + "ReleaseCase")
     # PubChem CID 5234 identifies sodium chloride. All local lot and test data below are synthetic.
     material = created(
         alice,
@@ -2304,8 +2311,11 @@ def qc_release(alice: requests.Session, project: dict[str, Any]) -> None:
         [made] = [e["entity"] for e in run["effects"] if e["type"] == prefix + kind]
         return record(alice, made)
 
-    def sign(entity: dict[str, Any], field: str, state: str, reason: str = "") -> None:
-        result = signing(alice, entity, state, "alice", field=field, reason=reason)
+    def sign(
+        entity: dict[str, Any], field: str, state: str, reason: str = "", *, by: str = "alice"
+    ) -> None:
+        session = bob if by == "bob" else alice
+        result = signing(session, entity, state, by, field=field, reason=reason)
         if result["status"] != "signed" or not result["set"]:
             fail(f"signing {entity['hrid']} gave {result}")
 
@@ -2355,7 +2365,7 @@ def qc_release(alice: requests.Session, project: dict[str, Any]) -> None:
 
     first = test(assay, 98.7)
     original = effect(first, "ReleaseTest")
-    investigation = effect(first, "ResearchOOSInvestigation")
+    investigation = effect(first, "OOSInvestigation")
     evidence = upload(
         alice,
         project,
@@ -2379,7 +2389,13 @@ def qc_release(alice: requests.Session, project: dict[str, Any]) -> None:
     )
     if amended.status_code != 200:
         fail(f"recording an OOS disposition answered HTTP {amended.status_code}: {amended.text}")
-    sign(investigation, "review", "signed_off", "Signed synthetic investigation conclusion.")
+    sign(
+        investigation,
+        "review",
+        "signed_off",
+        "Signed synthetic investigation conclusion.",
+        by="bob",
+    )
     repeat = effect(
         test(assay, 99.9, repeat_of=original["id"], investigation=investigation["id"]),
         "ReleaseTest",
@@ -2396,7 +2412,7 @@ def qc_release(alice: requests.Session, project: dict[str, Any]) -> None:
                 "investigations": [investigation["id"]],
             },
         ),
-        "ResearchCertificate",
+        "ReleaseCertificate",
     )
     report = certificate["values"]["report"]
     if (
@@ -2416,7 +2432,7 @@ def qc_release(alice: requests.Session, project: dict[str, Any]) -> None:
         or "research" not in coa.get("intended_use", "")
     ):
         fail(f"{certificate['hrid']} states the wrong results: {coa}")
-    sign(certificate, "review", "signed_off")
+    sign(certificate, "review", "signed_off", by="bob")
     proofs = api_call(alice, "GET", f"/entities/{certificate['id']}/signatures?verify=true").json()
     if len(proofs["signatures"]) != 1 or not proofs["signatures"][0]["verification"]["valid"]:
         fail(f"{certificate['hrid']} has no verifiable reviewer signature")
@@ -2428,7 +2444,7 @@ def qc_release(alice: requests.Session, project: dict[str, Any]) -> None:
     )
     if issued["values"]["digest"] != certificate["values"]["coa_digest"]:
         fail(f"{issued['hrid']} isn't the certificate {certificate['hrid']} names")
-    sign(issued, "review", "issued")
+    sign(issued, "review", "signed_off", by="bob")
     url = f"/entities/{issued['id']}/export?format=signed-report-json"
     receipt = api_call(alice, "GET", url)
     shared = receipt.text
@@ -5065,7 +5081,13 @@ def equipment_calibration(
 def stability_study(alice: requests.Session, project: dict[str, Any]) -> None:
     """Generate a study pull, draw its stored material and sign a trended measurement."""
     prefix = "iki/stability."
-    give_lab_roles(alice, project, prefix + "coordinator", prefix + "reviewer", "iki/lots.qa")
+    give_lab_roles(alice, project, "iki/lab_roles.coordinator", "iki/lots.qa")
+    # Research's sign-off is someone's who didn't record the measurement: bob reviews.
+    bob = sign_in_as("bob")
+    assign_reviewer(alice, bob, project, "iki/lab_roles.reviewer")
+    # The project applies the Stability study starter's Research flow before it creates a
+    # study: the study is pinned to it, and its measurements follow.
+    choose_review(alice, project, prefix + "Study")
     token = secrets.token_hex(4)
     # PubChem CID 2244 identifies aspirin. Its lot, report and test results here are synthetic.
     material = created(
@@ -5212,7 +5234,7 @@ def stability_study(alice: requests.Session, project: dict[str, Any]) -> None:
     if response.status_code != 200:
         fail(f"looking up the measurement returned HTTP {response.status_code}: {response.text}")
     [measurement] = response.json()["items"]
-    witness = signing(alice, measurement, "signed", "alice", field="review")
+    witness = signing(bob, measurement, "signed_off", "bob", field="review")
     [point] = visible("measurement_trend")
     if witness["status"] != "signed" or point["values"]["value"] != 1.25:
         fail(f"the signed stability measurement was not trended: {point}")

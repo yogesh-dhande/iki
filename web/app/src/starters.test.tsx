@@ -227,14 +227,6 @@ describe("who can do what", () => {
   });
 
   it("draws only a flow's own route through a type that has one per flow", () => {
-    const field = flowOf("iki/stability.Measurement").fields[0];
-    const research = routeOf(field, ["recorded", "signed"]);
-    expect(research?.states.map((s) => s.name)).toEqual(["recorded", "signed"]);
-    expect(research?.transitions.map((t) => `${t.from}>${t.to}`)).toEqual(["recorded>signed"]);
-    const qc = routeOf(field, ["recorded", "submitted", "reviewed", "released"]);
-    expect(qc?.states.map((s) => s.name)).not.toContain("signed");
-    expect(routeOf(field, null)).toBe(field);
-
     // An experiment has a route for each of three flows (ADR 0247).
     const experiment = flowOf("iki/experiments.Experiment").fields[0];
     const signed = routeOf(experiment, ["recorded", "signed"]);
@@ -242,6 +234,7 @@ describe("who can do what", () => {
     expect(signed?.transitions.map((t) => `${t.from}>${t.to}`)).toEqual(["recorded>signed"]);
     const regulated = routeOf(experiment, ["recorded", "submitted", "reviewed", "released"]);
     expect(regulated?.states.map((s) => s.name)).not.toContain("witnessed");
+    expect(routeOf(experiment, null)).toBe(experiment);
     // No state's correction leads off the route.
     const kept = new Set(regulated?.states.map((s) => s.name));
     expect(regulated?.states.every((s) => !s.on_edit || kept.has(s.on_edit))).toBe(true);

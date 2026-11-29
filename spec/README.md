@@ -66,7 +66,7 @@ settings:
 ```
 
 `starters` names the project setup recipes Iki's own plugins ship, each at an
-exact version, such as `starters: { lot-release-testing: "1.0.0" }` (ADR 0198).
+exact version, such as `starters: { plasmid-prep-verification: "1.0.0" }` (ADR 0198).
 The recipes are Iki's, so a lab plugin's `starters` does nothing, and the
 validator warns of it (`unknown-starter`). To let a project choose how one of
 its types is reviewed, any plugin declares a `kind: Starter` in `starters/`

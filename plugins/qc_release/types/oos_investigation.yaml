@@ -2,12 +2,40 @@ apiVersion: iki/v1
 kind: EntityType
 name: OOSInvestigation
 label: Out-of-specification investigation
-schema_version: 2
-abstract: true
+schema_version: 3
+hrid: { prefix: OOS }
 description: A signed explanation and decision about an original out-of-specification observation.
+# Reviewed under the procedure its release case was pinned to (ADR 0305): a case's
+# investigations and certificate are signed the same way.
+review:
+  pinned: { by: case }
+  needs:
+    final: [signed_off, released]
+    states: [submitted, reviewed]
+    locks: signed
+  # Whoever observed the result or investigates it doesn't sign its review or release.
+  independent_of: [people: [test.observed_by, investigator]]
+  guards:
+    resolved:
+      on: [signed, final]
+      check: >-
+        record.resolution != null && record.findings != null && size(record.findings) > 0 &&
+        (record.resolution != "invalidated" || record.evidence != null)
+      message: Record findings and a conclusion. Invalidation requires supporting evidence.
+  statements:
+    signed_off: I reviewed the original observation and sign this investigation's conclusion.
+    submitted: I submit the original observation, investigation findings and conclusion.
+    reviewed: I independently reviewed the original observation, evidence and findings.
+    released: I approve the signed disposition of this original out-of-specification observation.
 fields:
-  case: { type: ref, to: ReleaseCase, computed: true, immutable: true }
+  case: { type: ref, to: ReleaseCase, required: true, immutable: true }
   test: { type: ref, to: ReleaseTest, computed: true, immutable: true }
+  investigator:
+    type: person
+    label: Investigator
+    role: iki/lab_roles.analyst
+    assignment: { field: review, states: [recorded] }
+    description: The QC analyst who investigates, as the lab's procedure assigns it.
   resolution:
     type: enum
     values: [confirmed, invalidated, inconclusive]
@@ -37,7 +65,6 @@ rules:
   original_attempt:
     label: Investigate the original observation
     check: >-
-      record.case != null && record.test != null && record.test.outcome == "oos" &&
-      record.test.case == record.case.id
+      record.test != null && record.test.outcome == "oos" && record.test.case == record.case.id
     message: Record an out-of-specification test to open its investigation.
 display: { title: "OOS investigation · {{ hrid }}" }

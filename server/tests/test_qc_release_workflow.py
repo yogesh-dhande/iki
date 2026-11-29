@@ -49,7 +49,7 @@ def test_the_installed_qc_plugin_issues_a_signed_coa(tmp_path: Path, database: s
     build = tmp_path / "build"
     built = iki("plugin", "build", *build_order(PLUGIN), "--output", build, cwd=ROOT)
     assert built.returncode == 0, built.stdout + built.stderr
-    settings = {"review_flow": "regulated_qc", "certificate_issuer": ISSUER}
+    settings = {"certificate_issuer": ISSUER}
     (build / "iki_plugin_iki__qc_release" / "settings.json").write_text(
         json.dumps(settings), encoding="utf-8"
     )
@@ -73,14 +73,17 @@ def exercise_qc() -> None:
     project, editor = world.project, world.users["editor"]
     plate, lab = "iki/plate_assays.", "iki/lab_roles."
     for person, roles in {
-        "editor": (PREFIX + "analyst", PREFIX + "reviewer", PREFIX + "qa", lab + "analyst"),
-        "runner": (PREFIX + "analyst", PREFIX + "reviewer", lab + "reviewer"),
-        "admin": (PREFIX + "qa", lab + "qa"),
+        "editor": ("analyst", "reviewer", "qa"),
+        "runner": ("analyst", "reviewer"),
+        "admin": ("qa",),
     }.items():
         membership = project.memberships.get(user=world.users[person])
         LabRoleGrant.objects.bulk_create(
-            [LabRoleGrant(membership=membership, role=role) for role in roles]
+            [LabRoleGrant(membership=membership, role=lab + role) for role in roles]
         )
+    # The project tests its lots under Regulated QC (ADR 0305): each release case is pinned
+    # to it as it's opened, and its investigations and certificate follow the case.
+    serve(world.users["admin"], project, "regulated_qc", PREFIX + "ReleaseCase")
     environment = PREFIX + "qc-tools"
     catalog.compute().bindings[environment] = Binding(
         environment=environment, templates=(("backend-small", 0),)
@@ -272,7 +275,8 @@ def exercise_qc() -> None:
     with pytest.raises(results.Rejected, match="changed after this run"):
         commit(pending, run_output(actions.record_test(stale)))
     original = made(first, "ReleaseTest")
-    investigation = made(first, "QCOOSInvestigation")
+    investigation = made(first, "OOSInvestigation")
+    assert investigation.hrid.startswith("OOS-")
     assert services.current_values_of([investigation])[investigation.pk]["test"] == original.pk
     with pytest.raises(Invalid) as corrected:
         services.update(editor, original, {"value": 100.0}, expected_revision=original.revision)
@@ -320,7 +324,7 @@ def exercise_qc() -> None:
     )
     sign("editor", investigation, "submitted")
     for person in ("editor", "runner"):  # The submitter, and the assigned investigator.
-        with pytest.raises(Refused, match="independent reviewer"):
+        with pytest.raises(Refused, match="someone other than"):
             begin(world, person, str(investigation.pk), "reviewed", field="review")
     recorder_api, reviewer_api = Api(world.browser("editor")), Api(world.browser("runner"))
     investigation_path = f"/entities/{investigation.pk}"
@@ -373,7 +377,7 @@ def exercise_qc() -> None:
             "prepare_certificate",
             {**evidence, "tests": [moisture.pk, repeat.pk, retest.pk, original.pk]},
         ),
-        "QCCertificate",
+        "ReleaseCertificate",
     )
     report = services.current_values_of([certificate])[certificate.pk]["report"]
     assert [test["value"] for test in report["tests"]] == [98.7, 98.6, 99.8, 0.54]
@@ -406,7 +410,7 @@ def exercise_qc() -> None:
     with pytest.raises(ValueError, match="Finish signing the certificate record"):
         execute("issue_certificate", {"certificate": [certificate.pk]})
     sign("editor", certificate, "submitted")
-    with pytest.raises(Refused, match="reviewer must be independent"):
+    with pytest.raises(Refused, match="someone other than"):
         begin(world, "editor", str(certificate.pk), "reviewed", field="review")
     sign("runner", certificate, "reviewed")
     qa_api = Api(world.browser("admin"))
@@ -450,7 +454,7 @@ def exercise_qc() -> None:
     assert held[issued.pk]["digest"] == held[certificate.pk]["coa_digest"]
     assert Lineage.objects.filter(entity=issued, parent=certificate).exists()
     with pytest.raises(Refused):
-        begin(world, "runner", str(issued.pk), "issued", field="review")
+        begin(world, "runner", str(issued.pk), "signed_off", field="review")
     export = f"/entities/{issued.pk}/export"
     problem(reader.get(export, format="signed-report-json"), 404, "report_not_issued")
     sign("admin", issued, "released", reason="Released to the customer")
@@ -469,7 +473,9 @@ def exercise_qc() -> None:
     assert signed_proof["signature"] in printable.content.decode()
 
     # Nothing of the evidence is anywhere in either file: not the failed attempt, its
-    # investigation, the analysts or any of the record's or tests' identities.
+    # investigation, the analysts or any of the tests' identities. The certificate names
+    # its record by ID alone, the reference its review follows (ADR 0305): not its HRID,
+    # its case or anything the record holds.
     analyst, reviewer = world.users["editor"], world.users["runner"]
     internal = [
         str(original.pk),
@@ -479,7 +485,6 @@ def exercise_qc() -> None:
         str(moisture.pk),
         str(investigation.pk),
         investigation.hrid,
-        str(certificate.pk),
         certificate.hrid,
         str(case.pk),
         case.hrid,
@@ -496,6 +501,7 @@ def exercise_qc() -> None:
     ]
     for shared in (downloaded.content.decode(), printable.content.decode()):
         assert [text for text in internal if text in shared] == []
+    assert held[issued.pk]["certificate"] == certificate.pk
 
     # The recipient verifies exactly the certificate they hold, and an edit fails.
     def verified(received: dict[str, Any]) -> bool:

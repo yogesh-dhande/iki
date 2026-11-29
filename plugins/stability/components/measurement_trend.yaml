@@ -33,5 +33,5 @@ slots:
       where:
         all:
           - { field: study, op: eq, value: "{{ entity }}" }
-          - { field: review, op: in, value: [signed, released] }
+          - { field: review, op: in, value: [signed_off, released] }
       sort: elapsed_days

@@ -1,0 +1,16 @@
+apiVersion: iki/v1
+kind: Starter
+name: lot_release_testing
+version: 1.0.0
+label: Lot release testing
+description: >-
+  Choose how new release cases' investigations and certificates of analysis are signed, and
+  who records, reviews and releases them. Each case keeps the choice it was opened with.
+governs: iki/qc_release.ReleaseCase
+procedure: iki/core.result_review@1
+flows: [research, regulated_qc]
+suggested: research
+slots:
+  analyst: { minimum: editor }
+  reviewer: { minimum: viewer }
+  qa: { minimum: viewer }

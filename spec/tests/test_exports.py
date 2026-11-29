@@ -231,3 +231,41 @@ def test_a_signed_report_names_a_json_field_and_a_locking_signed_state(tmp_path:
     ):
         report.write_text(manifest.replace(old, bad), encoding="utf-8")
         assert codes(load_plugin(root)) == [code]
+
+
+#: A certificate re-issued from a reviewed record, its review the procedure's (ADR 0301).
+ISSUED = """\
+apiVersion: iki/v1
+kind: EntityType
+name: Issued
+label: Issued certificate
+schema_version: 1
+hrid: { prefix: ISS }
+review:
+  derived: true
+  pinned: create
+  needs: { final: [signed_off, released], locks: final }
+fields:
+  report: { type: json, required: true }
+exports: [{ export: signed_report, report: report, review: review, issued: [signed_off, released] }]
+"""
+
+
+def test_a_reviewed_signed_report_is_issued_in_its_derived_reviews_final_states(
+    tmp_path: Path,
+) -> None:
+    """Its review field's states are a procedure's, so it's issued where every flow it can
+    be reviewed under ends signed and locked: a derived review's final states."""
+    root = tmp_path / "acme"
+    (root / "types").mkdir(parents=True)
+    (root / "plugin.yaml").write_text(PLUGIN)
+    issued = root / "types" / "issued.yaml"
+    issued.write_text(ISSUED)
+    assert codes(load_plugin(root)) == []
+    for old, bad in (
+        ("issued: [signed_off, released]", "issued: [signed_off, reviewed]"),
+        ("  derived: true\n", ""),
+        ("locks: final", "states: [reviewed]"),
+    ):
+        issued.write_text(ISSUED.replace(old, bad))
+        assert "export-state" in codes(load_plugin(root)), bad

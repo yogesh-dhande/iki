@@ -78,7 +78,6 @@ kind: ActionTest
 name: pin_the_version_effective_on_the_test_date
 action: open_release
 description: The test date lies between two project applicability dates. The first version uses a published USP range. The second version represents a synthetic future revision.
-settings: { review_flow: regulated_qc }
 params: { testing_on: 2024-12-31 }
 inputs:
   lot:
@@ -132,7 +131,6 @@ expect:
           specification_revision: 1
           version: USP-2015-example
           testing_on: 2024-12-31
-          review_flow: regulated_qc
           sealed: false
           material: 00000000-0000-7000-8003-000000000005
           context: Release

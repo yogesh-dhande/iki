@@ -8,23 +8,31 @@ method, in their recorded reporting units.
 
 ## Configure the workflow
 
-Install the plugin with Lots and Inventory. A project's Admin chooses Research
-or Regulated QC in **Project settings → Starters → Stability study**, and
-assigns the roles below there. Research needs a coordinator and a reviewer;
-Regulated QC also needs an analyst and QA, three different signers. A project
-that hasn't chosen uses the deployment's `review_flow` setting (`research` by
-default). Scheduling pins the flow on the study for the life of its
-measurements, so a later choice applies to studies scheduled after it
-([ADR 0240](../../docs/adr/0240-a-project-chooses-its-release-stability-and-verification-review.md)).
+Install the plugin with Lots, Inventory and Lab roles. Measurements are reviewed
+under core's result review (`iki/core.result_review@1`). A project's Admin applies
+the **Stability study** starter (`iki/stability.stability_study`) in **Project
+settings → Starters** to choose Research (suggested) or Regulated QC, and grants
+the shared lab roles to its members there. Research needs a reviewer; Regulated
+QC also needs an analyst and QA, three different signers. An Org Admin can
+instead set the deployment's default in Admin → Review procedures, with a
+reason, for every project that hasn't chosen. Until one of them chooses, a study
+can't be created: it's refused with 409 `procedure_not_chosen`. A study is
+pinned to the choice as it's created, and its measurements follow it, so a later
+choice applies to studies created after it
+([ADR 0305](../../docs/adr/0305-a-type-is-a-kind-of-work-not-a-review-procedure.md)).
 
-- A **Stability coordinator** receives the pull assignments, makes each draw and
-  reconciles late or missed pulls.
-- A **Stability analyst** records the measurements and submits QC results.
-- A **Stability reviewer** signs off a Research result or independently reviews a
-  QC result.
-- **Stability QA** releases the reviewed QC result. QA, the reviewer and the
-  submitting analyst are separate people. A record's creator and editors
-  cannot independently review or release it in the same cycle.
+- A **Coordinator** is named on the study and its pulls, makes each draw and
+  reconciles late or missed pulls. Give the shared Coordinator role to whoever
+  does it.
+- An **Analyst** records the measurements and submits Regulated QC results.
+- A **Reviewer** signs off a Research result or independently reviews a
+  Regulated QC result. Neither may have recorded or edited it.
+- **Sample and result QA** releases the reviewed Regulated QC result. QA, the
+  reviewer and the submitting analyst are separate people. A record's creator
+  and editors cannot independently review or release it in the same cycle.
+
+A measurement is signed only once its pull is reconciled and its test report is
+attached.
 
 The amount service checks the assigned tube's lot. A coordinator sampling
 quarantined material also needs the lot plugin's QA role to use **QA sampling**.
