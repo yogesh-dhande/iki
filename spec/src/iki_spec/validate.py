@@ -61,6 +61,8 @@ from iki_spec.model import (
     LIST_LABEL,
     LIST_LABEL_PATTERN,
     LIST_POSITION,
+    MATERIAL_DRAWS,
+    REQUEST_FIELD,
     Action,
     Amount,
     AnyExport,
@@ -360,6 +362,7 @@ def load_plugin(
             continue
         others[other.plugin.name] = other
     index = _include_groups([loaded, *others.values()])
+    _release_on_review([loaded, *others.values()])
     _Semantics(
         loaded, others, core=core, historical=historical, hrids=hrids, group_index=index
     ).run(require_setting_policy=require_setting_policy and not historical)
@@ -753,6 +756,45 @@ def _include_groups(every: Sequence[_Loaded]) -> groups.Index:
     return index
 
 
+#: The capabilities whose fields have Iki's shape (ADR 0314).
+_SHAPED_BY_IKI = frozenset({"service.result", "service.work_item", "draws.received"})
+
+
+def _release_on_review(every: Sequence[_Loaded]) -> None:
+    """Gives each reviewed result type the state field and states it goes back in: its
+    review's, once final (ADR 0314). ``every`` is the plugin being read and its
+    dependencies, whose types its results extend: core's have no review."""
+    types = {n: t for loaded in every if loaded.plugin for n, t in loaded.plugin.types.items()}
+
+    def review_of(t: EntityType | None, seen: frozenset[str] = frozenset()) -> ReviewSpec | None:
+        while t is not None and t.qualified_name not in seen:
+            if t.review is not None:
+                return None if t.review.opens else t.review
+            seen = seen | {t.qualified_name}
+            t = types.get(t.extends) if t.extends else None
+        return None
+
+    for loaded in every:
+        plugin = loaded.plugin
+        if plugin is None:
+            continue
+        changed = {}
+        for name, t in plugin.types.items():
+            result = t.service.result
+            if result is None or result.released_field:
+                continue
+            review = review_of(t)
+            if review is not None:
+                released = dataclasses.replace(
+                    result, released_field=review.field, released_states=review.needs.final
+                )
+                changed[name] = dataclasses.replace(
+                    t, service=dataclasses.replace(t.service, result=released)
+                )
+        if changed:
+            loaded.plugin = dataclasses.replace(plugin, types={**plugin.types, **changed})
+
+
 def _manifests(
     root: FilePath, directory: str, checker: _Checker, *, invalid_types: set[str] | None = None
 ) -> list[Document]:
@@ -1041,9 +1083,17 @@ def _entity_type(plugin: str, body: dict[str, Any], document: Document) -> Entit
     identity = tuple(body.get("identity", ()))
     title = (body.get("display") or {}).get("title")
     review = ReviewSpec.read(body.get("review"))
+    # The fields its capabilities make (ADR 0314): its request first, as what it's for, and
+    # its ledger and review last. A declared field of the same name is refused by the
+    # semantic checks.
+    first, last = _made_fields(body, plugin)
     if review is not None:
-        # A declared field of the same name is refused by the semantic checks.
-        fields = {**fields, **{n: f for n, f in _review_fields(review).items() if n not in fields}}
+        last = {**last, **_review_fields(review)}
+    fields = {
+        **{n: f for n, f in first.items() if n not in fields},
+        **fields,
+        **{n: f for n, f in last.items() if n not in fields},
+    }
     return EntityType(
         plugin=plugin,
         name=name,
@@ -1124,6 +1174,43 @@ def _lab_list(plugin: str, body: dict[str, Any], document: Document) -> EntityTy
     )
 
 
+def _made_fields(body: dict[str, Any], plugin: str) -> tuple[dict[str, Field], dict[str, Field]]:
+    """The fields a type's service and draws make (ADR 0314), the ones it leads with and the
+    ones it ends with: a result's or a work item's reference to its request, and the
+    ledger of draws a record receives."""
+    first: dict[str, Field] = {}
+    last: dict[str, Field] = {}
+    given = body.get("service")
+    service: dict[str, Any] = given if isinstance(given, dict) else {}
+    for part, words in (("result", "a result of"), ("work_item", "work for")):
+        spec = service.get(part)
+        if isinstance(spec, dict) and isinstance(spec.get("request"), str):
+            first[REQUEST_FIELD] = Field(
+                name=REQUEST_FIELD,
+                type="ref",
+                label="Request",
+                description=f"The request this is {words}.",
+                to=(qualify(spec["request"], plugin),),
+                required=True,
+                immutable=True,
+                made_by=f"service.{part}",
+            )
+    draws = body.get("draws")
+    if isinstance(draws, dict) and draws.get("received") is True:
+        last[MATERIAL_DRAWS] = Field(
+            name=MATERIAL_DRAWS,
+            type="json",
+            label="Material drawn",
+            description=(
+                "Each draw of material into this record: the record drawn from and its "
+                "revision, how much, by whom and when."
+            ),
+            computed=True,
+            made_by="draws.received",
+        )
+    return first, last
+
+
 def _review_fields(review: ReviewSpec) -> dict[str, Field]:
     """The fields Iki adds to a reviewed type (ADRs 0301, 0302): the state field its pinned
     procedure drives, which names only the states the type needs, and the procedure and
@@ -1139,6 +1226,7 @@ def _review_fields(review: ReviewSpec) -> dict[str, Field]:
             states={s: State(name=s, label=s.replace("_", " ").capitalize()) for s in named},
             initial=review.needs.open,
             procedure=True,
+            made_by="review",
         )
     out["review_procedure"] = Field(
         name="review_procedure",
@@ -1150,6 +1238,7 @@ def _review_fields(review: ReviewSpec) -> dict[str, Field]:
         indexed=True,
         searchable=False,
         max_length=160,
+        made_by="review",
     )
     out["review_flow"] = Field(
         name="review_flow",
@@ -1161,6 +1250,7 @@ def _review_fields(review: ReviewSpec) -> dict[str, Field]:
         indexed=True,
         searchable=False,
         max_length=50,
+        made_by="review",
     )
     return out
 
@@ -1175,7 +1265,7 @@ def _draws(data: Any, plugin: str) -> Draws:  # noqa: ANN401 - YAML
             for n, policy in (data.get("purposes") or {}).items()
         },
         target=_draw_target(data.get("target"), plugin),
-        received=data.get("received"),
+        received=MATERIAL_DRAWS if data.get("received") is True else None,
     )
 
 
@@ -1202,14 +1292,16 @@ def _service(data: Any, plugin: str) -> Service:  # noqa: ANN401 - YAML
     return Service(
         request=_request(data.get("request"), plugin),
         result=ResultSpec(
-            of=result["of"],
+            request=qualify(result["request"], plugin),
             material=result.get("material"),
-            released_field=result["released"]["field"],
-            released_states=tuple(result["released"]["states"]),
+            released_field=(result.get("released") or {}).get("field", ""),
+            released_states=tuple((result.get("released") or {}).get("states") or ()),
         )
         if isinstance(result, dict)
         else None,
-        work_item=WorkItemSpec(**data["work_item"]) if "work_item" in data else None,
+        work_item=WorkItemSpec(request=qualify(data["work_item"]["request"], plugin))
+        if isinstance(data.get("work_item"), dict)
+        else None,
     )
 
 
@@ -2013,7 +2105,10 @@ class _Semantics:
         for ancestor in reversed(self.ancestors(entity_type)):
             for name in ancestor.fields:
                 inherited.setdefault(name, ancestor)
-        for name in entity_type.fields:
+        for name, f in entity_type.fields.items():
+            # A capability declared again says so itself, as its field is made again.
+            if name in inherited and f.made_by in _SHAPED_BY_IKI:
+                continue
             if name in inherited:
                 self.add(
                     "field-shadows-parent",
@@ -2027,8 +2122,9 @@ class _Semantics:
         every = self.all_fields(entity_type)
         names = {n: f for n, (f, _) in every.items()}
         for name, f in entity_type.fields.items():
-            if f.group is None:
-                # A group's own fields were checked in the group's file.
+            # A group's own fields were checked in the group's file, and the shape of one a
+            # service or draws make is Iki's, its request type checked with the capability.
+            if f.group is None and f.made_by not in _SHAPED_BY_IKI:
                 self.field(f, source, ("fields", name), siblings=names)
         self.identity(entity_type, source, every)
         self.refines(entity_type, source)
@@ -2279,19 +2375,9 @@ class _Semantics:
             )
             return
         body = self.loaded.raw.get(id(source)) or {}
-        declared = body.get("fields") or {}
         added = [*([] if review.opens else [review.field]), "review_procedure", "review_flow"]
         for name in added:
-            if name in declared:
-                self.add(
-                    "review-field-declared",
-                    f"`{name}` is a field Iki adds to a reviewed type, so the type doesn't "
-                    "declare it.",
-                    source,
-                    ("fields", name),
-                    key=True,
-                    hint="Remove it: Iki adds it, and the server sets it when a record is created.",
-                )
+            self.made_field_declared(entity_type, source, name, ("review",))
         raw = body.get("review") or {}
         if review.opens:
             extra = [
@@ -2808,38 +2894,30 @@ class _Semantics:
     def draws_received(
         self, entity_type: EntityType, source: Document, every: dict[str, tuple[Field, EntityType]]
     ) -> None:
-        """One ledger field is inherited through the type's lineage. Every receipt must
-        be a new value on a project's record that starts empty."""
-        lineage = [entity_type, *self.ancestors(entity_type)]
-        declarations = [t.draws.received for t in lineage if t.draws.received is not None]
-        if not declarations:
+        """A record that receives draws has the ledger Iki makes for it (ADR 0314), once in
+        its lineage, on a project's record that starts empty."""
+        if not entity_type.draws.received:
             return
-        name = declarations[0]
-        field = every[name][0] if name in every else None
-        if len(set(declarations)) != 1:
+        at: Path = ("draws", "received")
+        self.made_field_declared(entity_type, source, MATERIAL_DRAWS, ("draws", "received"))
+        ancestors = self.ancestors(entity_type)
+        if any(t.draws.received for t in ancestors):
             self.add(
-                "draws-received-field",
-                "A subtype keeps its parent's material draw field.",
+                "draws-received-twice",
+                "A subtype keeps its parent's ledger of draws.",
                 source,
-                ("draws", "received"),
+                at,
+                key=True,
+                hint="Remove `received` here.",
             )
-        elif (
-            field is None
-            or field.type != "json"
-            or not field.set_by_runs
-            or field.removed
-            or field.immutable
-            or field.required
-            or field.has_default
-            or field.registry is not None
-            or any(name in t.identity for t in lineage)
-        ):
+        elif self.registered(entity_type):
             self.add(
-                "draws-received-field",
-                f"`{name}` must be an optional computed JSON field on the project's record "
-                "that starts empty and can receive later draws.",
+                "draws-received-in-registry",
+                f"`{entity_type.name}` has an identity, so its records are registered once; "
+                "draws go into a project's own records.",
                 source,
-                ("draws", "received") if entity_type.draws.received else ("name",),
+                at,
+                key=True,
             )
 
     def draw_target(self, target: DrawTarget, source: Document, fields: dict[str, Field]) -> None:
@@ -3044,6 +3122,13 @@ class _Semantics:
             )
 
     # Requests between projects (ADR 0132) -------------------------------------------------------
+
+    def reviewed(self, entity_type: EntityType) -> bool:
+        """Whether its records, or its ancestor's, are reviewed under a procedure."""
+        return any(
+            t.review is not None and not t.review.opens
+            for t in [entity_type, *self.ancestors(entity_type)]
+        )
 
     def request_of(self, entity_type: EntityType) -> EntityType | None:
         """The type, of ``entity_type`` and its ancestors, that makes its records requests."""
@@ -3342,56 +3427,49 @@ class _Semantics:
             return
         spec = entity_type.service.work_item
         if spec is not None:
-            self._request_reference(entity_type, source, every, "work_item", spec.of)
+            self._request_reference(entity_type, source, "work_item", spec.request)
 
     def _request_reference(
-        self,
-        entity_type: EntityType,
-        source: Document,
-        every: dict[str, tuple[Field, EntityType]],
-        section: str,
-        name: str,
+        self, entity_type: EntityType, source: Document, section: str, request: str
     ) -> None:
-        """A service record names one request with an immutable, required reference."""
+        """A service record names a request type, which its ``request`` reference, made for
+        it, refers to (ADR 0314)."""
         kind = section.replace("_", " ")
         code = section.replace("_", "-")
-        found = every.get(name)
-        if found is None or found[0].removed:
-            present = [n for n, (f, _) in every.items() if not f.removed]
+        at: Path = ("service", section, "request")
+        target = self.reference(request, source, at)
+        if target is not None and self.request_of(target) is None:
             self.add(
-                "unknown-field",
-                f"`{name}` isn't a field of `{entity_type.name}`.",
+                f"{code}-request-not-a-request",
+                f"`{request}` isn't a request type, one with `service.request`, so it has no "
+                f"{kind}s.",
                 source,
-                ("service", section, "of"),
-                hint=schemas._did_you_mean(name, present),
+                at,
             )
-            return
-        f = found[0]
-        targets = [self.types.get(t) for t in f.to] if f.type == "ref" else []
-        if any(t is None for t in targets):
-            return  # reported with the field
-        if not targets or any(t is None or self.request_of(t) is None for t in targets):
+        self.made_field_declared(entity_type, source, REQUEST_FIELD, ("service", section))
+
+    def made_field_declared(
+        self, entity_type: EntityType, source: Document, name: str, made_by: Path
+    ) -> None:
+        """A field a capability makes isn't one the type declares (ADR 0314)."""
+        body = self.loaded.raw.get(id(source)) or {}
+        if name in (body.get("fields") or {}):
+            capability = ".".join(str(p) for p in made_by)
             self.add(
-                f"{code}-of-not-a-request",
-                f"`{name}` must refer to a request type, one with `request:`, as the "
-                f"request this is a {kind} of.",
+                "made-field-declared",
+                f"`{name}` is a field Iki adds to a type with `{capability}`, so "
+                f"`{entity_type.name}` doesn't declare it.",
                 source,
-                ("service", section, "of"),
-            )
-        elif not (f.required and f.immutable):
-            self.add(
-                f"{code}-of-changes",
-                f"`{name}` must be `required` and `immutable`: a {kind} is of one request, "
-                "for good.",
-                source,
-                ("service", section, "of"),
+                ("fields", name),
+                key=True,
+                hint="Remove it: Iki adds it.",
             )
 
     def result(
         self, entity_type: EntityType, source: Document, every: dict[str, tuple[Field, EntityType]]
     ) -> None:
-        """A result type names its reference to its request, and the states it's released
-        to the asking project in."""
+        """A result type names its request type, and is released to the asking project when
+        its review is final, or, without a review, in the states it names (ADR 0314)."""
         spec = entity_type.service.result
         assert spec is not None  # noqa: S101 - only called with one
         if self.registered(entity_type):
@@ -3404,7 +3482,7 @@ class _Semantics:
                 key=True,
             )
             return
-        self._request_reference(entity_type, source, every, "result", spec.of)
+        self._request_reference(entity_type, source, "result", spec.request)
         if spec.material is not None:
             material = every.get(spec.material)
             if material is None or not (
@@ -3419,6 +3497,32 @@ class _Semantics:
                     source,
                     ("service", "result", "material"),
                 )
+        given = "released" in (
+            ((self.loaded.raw.get(id(source)) or {}).get("service") or {}).get("result") or {}
+        )
+        if self.reviewed(entity_type):
+            if given:
+                self.add(
+                    "result-released-by-review",
+                    f"`{entity_type.name}` is reviewed, so it goes back to the asking project "
+                    "when its review is final.",
+                    source,
+                    ("service", "result", "released"),
+                    key=True,
+                    hint="Remove `released`: the review's `needs.final` states release it.",
+                )
+            return
+        if not given:
+            self.add(
+                "result-released-missing",
+                f"`{entity_type.name}` has no review, so `released` says the state field, and "
+                "its states, in which a result goes back to the asking project.",
+                source,
+                ("service", "result"),
+                key=True,
+                hint="Give it a `review:`, or `released: { field, states }`.",
+            )
+            return
         found = every.get(spec.released_field)
         state = found[0] if found is not None else None
         if state is None or state.type != "state" or state.removed:

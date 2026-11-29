@@ -1175,8 +1175,10 @@ choose which request types it takes, and from which projects in its
 registry.
 
 A type with `service.result` is a request's results: the service makes and owns
-them, and setting `released.field` to one of `released.states` sends one
-back to the asking project, for good. Until then that project can't see it.
+them, and each goes back to the asking project, for good, once its review is
+final (its `review.needs.final` states). Until then that project can't see it.
+Iki adds the result's `request`, a required, immutable reference to the request
+type it names (ADR 0314).
 
 ```yaml
 # types/analysis_request.yaml
@@ -1202,20 +1204,12 @@ fields:
 
 # types/analysis_result.yaml
 service:
-  result:
-    of: request
-    material: sample
-    released: { field: review, states: [released] }
+  result: { request: AnalysisRequest, material: sample } # Iki adds `request`
+review:
+  needs: { final: [signed_off, released], locks: final } # it goes back once final
 fields:
-  request: { type: ref, to: AnalysisRequest, required: true, immutable: true }
   sample: { type: ref, to: Sample, immutable: true }
   purity: { type: float, min: 0, max: 100 }
-  review:
-    type: state
-    initial: draft
-    states:
-      draft: { label: Draft, set_by: [analyst] }
-      released: { label: Released, set_by: [qa], locks: true }
 ```
 
 - A service field is one of the type's own fields (`unknown-field`,
@@ -1271,20 +1265,27 @@ fields:
   project_rank: { type: int, computed: true }
 ```
 
-- A result's `of` is a required, immutable reference to a request type
-  (`result-of-not-a-request`, `result-of-changes`). `released.field` is
-  one of its state fields (`result-released-without-states`), and its
-  states are that field's (`unknown-state`), not its initial one
-  (`result-released-initial`). The states that release a result can neither
-  declare nor be the destination of an `on_edit` return (`result-release-on-edit`).
-  When the release field has a separate state signed for with meaning
-  `review`, a signed release must lock the record (`result-release-lock`).
-  It releases the revision that completed review. The requester receives the
-  result with those reviewed values.
+- A result's `request` names a request type, or a subtype of one
+  (`result-request-not-a-request`); a type that declares its own `request`
+  field is refused (`made-field-declared`), as with any field Iki adds. A
+  reviewed result goes back when its review is final, so it doesn't say
+  `released` (`result-released-by-review`). It releases the revision that
+  completed review, and the requester receives the result with those
+  reviewed values.
+- A result without a review names the state field and states it goes back in,
+  `released: { field, states }`, and is refused without them
+  (`result-released-missing`). `released.field` is one of its state fields
+  (`result-released-without-states`), and its states are that field's
+  (`unknown-state`), not its initial one (`result-released-initial`). The
+  states that release a result can neither declare nor be the destination of
+  an `on_edit` return (`result-release-on-edit`). When the release field has a
+  separate state signed for with meaning `review`, a signed release must lock
+  the record (`result-release-lock`).
 
-Declare `service: { work_item: { of: request } }` for work the service keeps in its own
-project. The named field is a required, immutable reference to a request sent
-to that project. Other projects cannot link or reference the work item.
+Declare `service: { work_item: { request: Request } }` for work the service keeps in its
+own project. Iki adds its `request`, a required, immutable reference to a request sent
+to that project (`work-item-request-not-a-request`). Other projects cannot link or
+reference the work item.
 A work item cannot also declare or inherit a request, result, or registry identity.
 
 ### Amounts
@@ -1373,9 +1374,10 @@ fields:
   with `unit` naming an enum or string field that holds its UCUM unit, so one type plans
   some draws by volume and others by mass (ADR 0243). The draw is any amount that
   converts to it, such as a volume at the container's concentration.
-- A destination type can declare `draws: { received: material_draws }` with
-  `material_draws: { type: json, computed: true }` among its fields.
-  Each draw with this destination as `used_in` appends the movement ID,
+- A destination type declares `draws: { received: true }`, and Iki adds
+  `material_draws`, a computed JSON field (ADR 0314), once in its lineage
+  (`draws-received-twice`) and never on a registered type
+  (`draws-received-in-registry`). Each draw with this destination as `used_in` appends the movement ID,
   the drawn record ID and revision, the positive quantity in the ledger's
   unit, the person and the time. A tube's upstream lot ID and revision are
   included when the person can reference that lot in the receiving project.
@@ -4038,7 +4040,7 @@ Every problem has a stable `code`, shown in brackets and in `--format json`:
 | `rule-kind`, `rule-field`, `rule-while`, `rule-within-registry`, `rule-shadows-parent`, `rule-name-taken`, `invalid-expression`, `expressions-unchecked`; `same-condition-rule-and-guard` (warning)                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Rules and guards                |
 | `assignment-not-people`, `assignment-without-states`, `due-not-a-date`, `due-in-registry`, `person-in-registry`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | People in records               |
 | `notification-when`, `notification-field`, `notification-values`, `notification-recipients`, `notification-where`, `notification-message`, `notification-shadows-parent`, `notification-in-registry`; `notification-repeats-ready` (warning)                                                                                                                                                                                                                                                                                                                                                                                                                                      | Notifications                   |
-| `service-field-inherited`, `service-field-refers`, `service-field-unique`, `service-field-immutable`, `service-field-required`, `request-sends-not-a-reference`, `request-sends-service-field`, `request-with-identity`, `request-redeclared`, `result-with-identity`, `result-is-a-request`, `result-of-not-a-request`, `result-of-changes`, `result-released-without-states`, `result-released-initial`, `result-release-on-edit`, `result-release-lock`                                                                                                                                                                                                                        | Requests between projects       |
+| `service-field-inherited`, `service-field-refers`, `service-field-unique`, `service-field-immutable`, `service-field-required`, `request-sends-not-a-reference`, `request-sends-service-field`, `request-with-identity`, `request-redeclared`, `result-with-identity`, `result-is-a-request`, `result-request-not-a-request`, `work-item-request-not-a-request`, `result-released-by-review`, `result-released-missing`, `made-field-declared`, `draws-received-twice`, `draws-received-in-registry`, `result-released-without-states`, `result-released-initial`, `result-release-on-edit`, `result-release-lock`                                                                | Requests between projects       |
 | `amount-unit`, `amount-concentration`, `amount-aliquots`, `amount-twice`, `amount-on-identity`, `holds-without-amount`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Amounts                         |
 | `role-field`, `role-rebound`, `residues-unbound`, `reads-unknown-field`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Roles and what a run reads      |
 | `refines-unknown-field`, `refines-own-field`, `refines-wider`, `refines-computed`, `refines-not-enum`, `refines-not-a-number`, `refines-not-whole`, `refines-default`, `refines-default-outside`, `refines-not-a-reference`, `refines-not-rows`, `refines-drops-role`                                                                                                                                                                                                                                                                                                                                                                                                             | Narrowing an inherited field    |

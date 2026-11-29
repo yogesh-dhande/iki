@@ -180,8 +180,9 @@ def run(
 
 
 #: A field's attributes that change only how it's shown or found, not what it holds (ADR 0095),
-#: and the field group it came from (ADR 0313), which changes nothing its records hold.
-_SHOWN = frozenset({"label", "description", "display_unit", "link", "indexed", "group"})
+#: and the field group or capability it came from (ADRs 0313, 0314), which change nothing its
+#: records hold.
+_SHOWN = frozenset({"label", "description", "display_unit", "link", "indexed", "group", "made_by"})
 
 
 def _unversioned(earlier: Plugin, current: Plugin) -> list[str]:

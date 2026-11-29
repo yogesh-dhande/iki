@@ -115,7 +115,7 @@ def exercise_retesting() -> None:
     with ThreadPoolExecutor(max_workers=2) as pool:
         (moved,) = [receipt for receipt in pool.map(take, range(2)) if receipt is not None]
     assert Amount.objects.get(entity=tube).value == 95
-    [receipt] = analyst.get(path).json()["values"]["receipt"]
+    [receipt] = analyst.get(path).json()["values"]["material_draws"]
     assert receipt["movement"] == str(moved.pk) and receipt["record"] == str(tube.pk)
     assert receipt["amount"] == "5" and receipt["unit"] == "uL" and receipt["by"] == str(editor.pk)
     assert receipt["at"] == moved.created_at.isoformat()
@@ -133,7 +133,7 @@ def exercise_retesting() -> None:
         role="iki/lots.qa", membership=world.project.memberships.get(user=qa)
     )
     movement = amounts.draw(qa, lot, mass, used_in=direct, purpose=DrawPurpose.QA_SAMPLING)
-    [weight] = services.current_values_of([direct])[direct.pk]["receipt"]
+    [weight] = services.current_values_of([direct])[direct.pk]["material_draws"]
     assert (weight["movement"], weight["record"], weight["amount"], weight["unit"]) == (
         str(movement.pk),
         str(lot.pk),

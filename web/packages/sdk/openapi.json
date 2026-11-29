@@ -8107,6 +8107,18 @@
             "description": "Where a value leads in another system: an https URL with `{value}` in it, for the value, URL-encoded.",
             "title": "Link"
           },
+          "made_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The capability Iki made it for (ADR 0314): `review`, `service.result`, `service.work_item` or `draws.received`. Null for a field the type or a group declares.",
+            "title": "Made By"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -19001,6 +19013,18 @@
             ],
             "description": "Where a value leads in another system: an https URL with `{value}` in it, for the value, URL-encoded.",
             "title": "Link"
+          },
+          "made_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The capability Iki made it for (ADR 0314): `review`, `service.result`, `service.work_item` or `draws.received`. Null for a field the type or a group declares.",
+            "title": "Made By"
           },
           "max": {
             "anyOf": [

@@ -1867,6 +1867,8 @@ class FieldOut(TypedDict):
     label: str
     #: Where a value leads in another system: an https URL with `{value}` in it, for the value, URL-encoded.
     link: str | None
+    #: The capability Iki made it for (ADR 0314): `review`, `service.result`, `service.work_item` or `draws.received`. Null for a field the type or a group declares.
+    made_by: NotRequired[str | None]
     name: str
     #: The plugin that defines the field.
     plugin: str
@@ -4272,6 +4274,8 @@ class ParamOut(TypedDict):
     label: str
     #: Where a value leads in another system: an https URL with `{value}` in it, for the value, URL-encoded.
     link: str | None
+    #: The capability Iki made it for (ADR 0314): `review`, `service.result`, `service.work_item` or `draws.received`. Null for a field the type or a group declares.
+    made_by: NotRequired[str | None]
     max: float | None
     max_length: int | None
     min: float | None

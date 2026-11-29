@@ -1579,15 +1579,15 @@ def test_a_deprecated_key_is_warned_of_with_what_to_use(
 
 
 def test_a_lab_plugin_is_told_a_key_is_provisional(tmp_path: Path) -> None:
-    typed = TYPE + "fields:\n  request: { type: ref, to: Assay, required: true, immutable: true }\n"
-    result = make(tmp_path, typed + "service: { work_item: { of: request } }\n")
+    typed = TYPE
+    result = make(tmp_path, typed + "service: { work_item: { request: Assay } }\n")
     assert "provisional-key" in codes(result, provisional=True)
     warning = next(p for p in result.problems if p.code == "provisional-key")
     assert warning.severity is Severity.WARNING
     assert warning.message.startswith("`service.work_item` is provisional: a minor release of Iki")
     # Iki's own plugins are released with Iki, and move with the key.
     own = PLUGIN.replace("acme/lab", "iki/requests")
-    result = make(tmp_path, typed + "service: { work_item: { of: request } }\n", own)
+    result = make(tmp_path, typed + "service: { work_item: { request: Assay } }\n", own)
     assert "provisional-key" not in codes(result, provisional=True)
 
 
@@ -2821,10 +2821,9 @@ schema_version: 1
 hrid: { prefix: RES }
 service:
   result:
-    of: request
+    request: AssayRequest
     released: { field: review, states: [released] }
 fields:
-  request: { type: ref, to: AssayRequest, required: true, immutable: true }
   value: { type: float }
   review:
     type: state
@@ -2852,6 +2851,87 @@ def requests(request: str = REQUEST, result: str = RESULT) -> dict[str, str]:
         "types/result.yaml": result,
         "types/sample.yaml": SAMPLE_TYPE,
     }
+
+
+REVIEWED_RESULT = """\
+apiVersion: iki/v1
+kind: EntityType
+name: AssayResult
+schema_version: 1
+hrid: { prefix: RES }
+service:
+  result: { request: AssayRequest, material: sample }
+review:
+  needs: { final: [signed_off, released], locks: final }
+fields:
+  sample: { type: ref, to: Sample, immutable: true }
+  value: { type: float }
+"""
+
+
+def test_a_result_has_the_request_reference_iki_makes(tmp_path: Path) -> None:
+    result = make(tmp_path, requests(result=REVIEWED_RESULT), ROLES)
+    assert problems(result) == []
+    assert result.plugin is not None
+    t = result.plugin.types["acme/lab.AssayResult"]
+    request = t.fields["request"]
+    assert next(iter(t.fields)) == "request"
+    assert (request.type, request.to, request.required, request.immutable) == (
+        "ref",
+        ("acme/lab.AssayRequest",),
+        True,
+        True,
+    )
+    assert request.made_by == "service.result"
+    assert t.fields["review_flow"].made_by == "review"
+    assert t.fields["value"].made_by is None
+    # A reviewed result goes back once its review is final.
+    spec = t.service.result
+    assert spec is not None
+    assert (spec.of, spec.released_field, spec.released_states) == (
+        "request",
+        "review",
+        ("signed_off", "released"),
+    )
+    assert plugin_from_dict(json.loads(json.dumps(plugin_to_dict(result.plugin)))) == result.plugin
+
+
+def test_a_reviewed_result_doesnt_say_when_its_released(tmp_path: Path) -> None:
+    given = REVIEWED_RESULT.replace(
+        "material: sample }", "material: sample, released: { field: review, states: [released] } }"
+    )
+    assert only(make(tmp_path, requests(result=given), ROLES), "result-released-by-review")
+    unreviewed = RESULT.replace("    released: { field: review, states: [released] }\n", "")
+    assert only(make(tmp_path, requests(result=unreviewed), ROLES), "result-released-missing")
+
+
+def test_a_subtype_of_a_result_answers_its_own_request_type(tmp_path: Path) -> None:
+    own_request = """\
+apiVersion: iki/v1
+kind: EntityType
+name: PurityRequest
+schema_version: 1
+extends: AssayRequest
+hrid: { prefix: PRQ }
+"""
+    own = """\
+---
+apiVersion: iki/v1
+kind: EntityType
+name: PurityResult
+schema_version: 1
+extends: AssayResult
+hrid: { prefix: PRS }
+refines:
+  request: { to: PurityRequest }
+"""
+    files = requests(result=REVIEWED_RESULT + own) | {"types/purity.yaml": own_request}
+    result = make(tmp_path, files, ROLES)
+    assert problems(result) == [], problems(result)
+    assert result.plugin is not None
+    purity = result.plugin.types["acme/lab.PurityResult"]
+    assert "request" not in purity.fields  # its parent's, narrowed
+    assert purity.refines["request"].to == ("acme/lab.PurityRequest",)
 
 
 def test_signed_release_after_review_requires_a_lock(tmp_path: Path) -> None:
@@ -2922,9 +3002,7 @@ name: WorkItem
 schema_version: 1
 hrid: { prefix: WRK }
 service:
-  work_item: { of: request }
-fields:
-  request: { type: ref, to: AssayRequest, required: true, immutable: true }
+  work_item: { request: AssayRequest }
 """
 
 
@@ -2942,16 +3020,19 @@ def test_work_items_round_trip_without_a_release_policy(tmp_path: Path) -> None:
     ("body", "code"),
     [
         (
-            WORK_ITEM.replace(REQUEST_REF, "to: Sample, required: true, immutable: true"),
-            "work-item-of-not-a-request",
+            WORK_ITEM.replace("request: AssayRequest", "request: Sample"),
+            "work-item-request-not-a-request",
         ),
-        (WORK_ITEM.replace(REQUEST_REF, "to: AssayRequest"), "work-item-of-changes"),
+        (
+            WORK_ITEM.replace(
+                "request: AssayRequest }",
+                "request: AssayRequest }\nfields:\n  request: { type: string }",
+            ),
+            "made-field-declared",
+        ),
         (
             WORK_ITEM.replace(
                 "service:\n  work_item:", "extends: AssayResult\nservice:\n  work_item:"
-            ).replace(
-                f"fields:\n  request: {{ type: ref, {REQUEST_REF} }}\n",
-                "",
             ),
             "work-item-conflict",
         ),
@@ -3171,9 +3252,9 @@ notifications:
         ),
         (
             REQUEST,
-            RESULT.replace(REQUEST_REF, "to: Sample, required: true, immutable: true"),
-            "result-of-not-a-request",
-            "must refer to a request type",
+            RESULT.replace("request: AssayRequest", "request: Sample"),
+            "result-request-not-a-request",
+            "isn't a request type",
         ),
         (
             REQUEST.replace(
@@ -3193,9 +3274,9 @@ notifications:
         ),
         (
             REQUEST,
-            RESULT.replace(REQUEST_REF, "to: AssayRequest"),
-            "result-of-changes",
-            "a result is of one request, for good",
+            RESULT.replace("fields:\n", "fields:\n  request: { type: ref, to: AssayRequest }\n"),
+            "made-field-declared",
+            "Iki adds to a type with `service.result`",
         ),
     ],
 )
@@ -3348,7 +3429,7 @@ def test_request_blocks_must_be_well_formed(tmp_path: Path, request_: str) -> No
     [
         RESULT.replace("  released: { field: review, states: [released] }\n", ""),
         RESULT.replace("states: [released] }", "states: [] }"),
-        RESULT.replace("  of: request\n", ""),
+        RESULT.replace("    request: AssayRequest\n", ""),
     ],
 )
 def test_result_blocks_must_be_well_formed(tmp_path: Path, result_: str) -> None:
@@ -3381,15 +3462,8 @@ fields:
 """
 
 
-def test_a_draw_destination_declares_one_computed_receipt_field(tmp_path: Path) -> None:
-    parent = (
-        TYPE.replace("hrid: { prefix: ASY }", "abstract: true")
-        + """
-draws: { received: material_draws }
-fields:
-  material_draws: { type: json, computed: true }
-"""
-    )
+def test_a_draw_destination_has_the_ledger_iki_makes_for_it(tmp_path: Path) -> None:
+    parent = TYPE.replace("hrid: { prefix: ASY }", "abstract: true") + "draws: { received: true }\n"
     child = """
 ---
 apiVersion: iki/v1
@@ -3402,23 +3476,18 @@ hrid: { prefix: EXPT }
     result = make(tmp_path, parent + child)
     assert result.problems == []
     assert result.plugin is not None
+    ledger = result.plugin.types["acme/lab.Assay"].fields["material_draws"]
+    assert (ledger.type, ledger.computed, ledger.made_by) == ("json", True, "draws.received")
+    assert not (ledger.required or ledger.immutable)
     restored = plugin_from_dict(json.loads(json.dumps(plugin_to_dict(result.plugin))))
     assert restored.types["acme/lab.Assay"].draws.received == "material_draws"
-    assert restored.types["acme/lab.Experiment"].extends == "acme/lab.Assay"
-    assert codes(make(tmp_path, parent + child + "draws: { received: other }\n")) == [
-        "draws-received-field"
+    assert restored == result.plugin
+    assert codes(make(tmp_path, parent + child + "draws: { received: true }\n")) == [
+        "draws-received-twice"
     ]
-    for declaration in (
-        "type: text, computed: true",
-        "type: json",
-        "type: json, computed: true, immutable: true",
-    ):
-        assert "draws-received-field" in codes(
-            make(tmp_path, parent.replace("type: json, computed: true", declaration))
-        )
-    assert "draws-received-field" in codes(
-        make(tmp_path, parent.replace("received: material_draws", "received: missing"))
-    )
+    declared = parent + "fields:\n  material_draws: { type: json, computed: true }\n"
+    assert codes(make(tmp_path, declared)) == ["made-field-declared"]
+    assert "schema" in codes(make(tmp_path, parent.replace("received: true", "received: ledger")))
 
 
 def test_stock_catalogue_checks_and_roundtrips_its_project_fields(tmp_path: Path) -> None:
