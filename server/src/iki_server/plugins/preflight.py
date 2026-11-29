@@ -85,7 +85,8 @@ class _Shape:
     # Rules that compare different records have the scope of their declaring table.
     rule_tables: dict[str, str]
     retired: dict[str, Field]
-    amount_unit: str | None
+    #: The units its records' ledgers can be kept in (ADR 0315).
+    amount_units: tuple[str, ...] | None
 
     @cached_property
     def fields(self) -> dict[str, Field]:
@@ -129,13 +130,14 @@ class _Schema:
                 retired.update(
                     {n: f for n, f in item.fields.items() if f.removed and f.type == "state"}
                 )
-            amount = preflight_records.effective(name, self.plugins).amount
+            found = preflight_records.effective(name, self.plugins)
+            amount = found.amount
             self._shapes[name] = _Shape(
                 layout(name, self.plugins, chain=chain),
                 rules,
                 scopes,
                 retired,
-                amount.unit if amount is not None else None,
+                amount.units(found.fields) if amount is not None else None,
             )
         return self._shapes[name]
 
@@ -165,7 +167,7 @@ def _check_type(name: str, old: _Schema, new: _Schema, recheck: set[str]) -> Typ
     scope = Scope([name], before.tables)
     total = scope.population()
     findings = field_checks(scope, before.fields, proposed)
-    findings.extend(amount_findings(before.amount_unit, after.amount_unit, name))
+    findings.extend(amount_findings(before.amount_units, after.amount_units, name))
     # Reference targets may be changing in another type in this promotion.
     old_rules = {k: v for k, v in before.rules.items() if k not in recheck}
     rules = preflight_rules.checked_cel_rules(before.fields, proposed, old_rules, after.rules)
@@ -250,7 +252,7 @@ def compare(
             or (
                 before.tables == after.tables
                 and before.rules == after.rules
-                and before.amount_unit == after.amount_unit
+                and before.amount_units == after.amount_units
             )
         ):
             continue

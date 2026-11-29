@@ -2,13 +2,22 @@ apiVersion: iki/v1
 kind: EntityType
 name: StockLot
 label: Received stock lot
-schema_version: 2
-abstract: true
+schema_version: 3
 extends: iki/lots.Lot
+hrid: { prefix: RSL }
 storage: {}
 description: Material from one delivery line, transfer or opening count, received together into storage.
+# Its stock, in its catalogue item's unit (ADR 0190, 0315): mg, mL or whole items.
+amount: { unit: { field: unit }, label: Stock, material: item }
 fields:
   item: { type: ref, to: StockItem, required: true, immutable: true, indexed: true }
+  unit:
+    type: enum
+    values: [mg, mL, "1"]
+    label: Kept in
+    required: true
+    immutable: true
+    description: Its catalogue item's stock unit, which its stock is counted in.
   order_line:
     type: ref
     to: ReorderLine
@@ -64,6 +73,10 @@ rules:
     check: (record.order_line != null) == (record.received_as == "order")
     message: A lot received against a reorder line names it, and only such a lot does.
     fields: [order_line]
+  catalogue_unit:
+    check: record.item.stock_unit == record.unit
+    message: A lot's stock is counted in its catalogue item's unit.
+    fields: [unit]
   ordered_item:
     when: record.order_line != null
     check: record.item.id == record.order_line.item

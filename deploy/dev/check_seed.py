@@ -50,7 +50,7 @@ def check_seed(atlas: Project) -> None:
     require("iki/samples.ReviewedSample", signature="reviewed")
     require("iki/stability.Measurement", signature="signed")
     require("iki/plate_assays.AssayResult", 2, signature="signed_off")
-    require("iki/reagents.CountStockLot", 2)
+    require("iki/reagents.StockLot", 2)
     require("iki/qc_release.ResearchCertificate", signature="signed_off")
     require("iki/qc_release.CertificateOfAnalysis", signature="issued")
     require("iki/sequencing.FASTQSummary", signature="signed_off")

@@ -60,7 +60,7 @@ def schedule_input() -> dict[str, Any]:
     ("type_name", "material_field"),
     [
         ("iki/lots.GenericLot", "of"),
-        ("iki/reagents.VolumeStockLot", "item"),
+        ("iki/reagents.StockLot", "item"),
         ("acme/lab.MyProteinLot", "protein"),
     ],
 )
@@ -163,7 +163,7 @@ def exercise_stability() -> None:
         smiles="CC(=O)OC1=CC=CC=C1C(=O)O",
         inchikey="BSYNRYMUTXBXSQ-UHFFFAOYSA-N",
     )
-    lot = make("iki/lots.GenericLot", lot_number="Synthetic lot", of=str(compound.pk))
+    lot = make("iki/lots.GenericLot", lot_number="Synthetic lot", of=str(compound.pk), unit="mg")
     container = make("iki/inventory.Box", name="Stability box", rows=1, columns=3)
     tube = make("iki/inventory.Tube", barcode="STUDY-001", contents=str(lot.pk))
     wrong_tube = make("iki/inventory.Tube", barcode="STUDY-002", contents=str(lot.pk))

@@ -2292,7 +2292,12 @@ def qc_release(alice: requests.Session, project: dict[str, Any]) -> None:
         alice,
         project,
         "iki/lots.GenericLot",
-        {"of": material["id"], "lot_number": "Synthetic NaCl release example", "source": "bought"},
+        {
+            "of": material["id"],
+            "unit": "mg",
+            "lot_number": "Synthetic NaCl release example",
+            "source": "bought",
+        },
     )
 
     def effect(run: dict[str, Any], kind: str) -> dict[str, Any]:
@@ -4624,6 +4629,7 @@ def linked_experiment(
             "iki/lots.GenericLot",
             {
                 "of": sample,
+                "unit": "mg",
                 "lot_number": lot_number,
                 "source": "bought",
                 "certificates": [certificate],
@@ -4753,7 +4759,7 @@ def reagent_stock(alice: requests.Session, project: dict[str, Any]) -> None:
         location = ensure("StockLocation", "name", {"name": f"Synthetic tube storage {line}"})
         location_ids.append(location["id"])
         number = f"SYNTH-430790-LOT-{line}"
-        lots = matching_records(alice, project, prefix + "CountStockLot", "lot_number", number)
+        lots = matching_records(alice, project, prefix + "StockLot", "lot_number", number)
         if not lots:
             if certificate is None:
                 certificate = upload(
@@ -4778,7 +4784,7 @@ def reagent_stock(alice: requests.Session, project: dict[str, Any]) -> None:
                     "certificate": certificate,
                 },
             )
-            lots = matching_records(alice, project, prefix + "CountStockLot", "lot_number", number)
+            lots = matching_records(alice, project, prefix + "StockLot", "lot_number", number)
         [lot] = lots
         lot_ids.append(lot["id"])
         ordered = record(alice, order["id"])["values"]
@@ -5063,7 +5069,7 @@ def stability_study(alice: requests.Session, project: dict[str, Any]) -> None:
         alice,
         project,
         "iki/lots.GenericLot",
-        {"lot_number": f"Stability demo {token}", "of": entry_of(material)},
+        {"lot_number": f"Stability demo {token}", "of": entry_of(material), "unit": "mg"},
     )
     box = created(
         alice, project, INVENTORY + "Box", {"name": "Stability study", "rows": 1, "columns": 1}

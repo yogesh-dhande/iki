@@ -57,9 +57,10 @@ expect:
     updates:
       order: [{ values: { received_packs: 1 }, require_unchanged: true }]
     creates:
-      - type: iki/reagents.CountStockLot
+      - type: iki/reagents.StockLot
         values:
           {
+            unit: "1",
             packs: 1,
             source: bought,
             supplier: Corning,
@@ -129,9 +130,10 @@ params:
 expect:
   output:
     creates:
-      - type: iki/reagents.CountStockLot
+      - type: iki/reagents.StockLot
         values:
           {
+            unit: "1",
             received_as: opening_balance,
             packs: 1,
             source: bought,
@@ -229,5 +231,5 @@ params:
 expect:
   output:
     creates:
-      - type: iki/reagents.VolumeStockLot
-        values: { requires_qa_release: true, lot_number: SYNTH-HRP-24-11, packs: 2 }
+      - type: iki/reagents.StockLot
+        values: { unit: mL, requires_qa_release: true, lot_number: SYNTH-HRP-24-11, packs: 2 }

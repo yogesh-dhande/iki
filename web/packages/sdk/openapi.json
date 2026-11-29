@@ -37071,15 +37071,28 @@
             "title": "Material"
           },
           "unit": {
-            "description": "The UCUM unit it's kept in, such as uL, mg or {vial}.",
-            "title": "Unit",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The UCUM unit it's kept in, such as uL, mg or {vial}: a count is always whole. None when each record keeps its own, in `unit_field` (ADR 0315).",
+            "title": "Unit"
           },
-          "whole_units": {
-            "default": false,
-            "description": "Whether quantities must be whole numbers in this ledger unit.",
-            "title": "Whole Units",
-            "type": "boolean"
+          "unit_field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The enum field holding each record's unit, if not the type's one.",
+            "title": "Unit Field"
           }
         },
         "required": [

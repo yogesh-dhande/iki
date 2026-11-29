@@ -208,7 +208,7 @@ def test_an_inherited_amount_unit_change_needs_a_migration_for_records_with_ledg
     assert new == "mL"
     with_ledger = sample(world, "filled", {"value": 1500, "unit": "uL"})
     sample(world, "empty")
-    findings = amount_findings("uL", new, SAMPLE)
+    findings = amount_findings(("uL",), (new,), SAMPLE)
     assert len(findings) == 1
     assert (
         findings[0].count == 1
@@ -218,8 +218,8 @@ def test_an_inherited_amount_unit_change_needs_a_migration_for_records_with_ledg
     assert "0.001" in findings[0].message and "data migration" in findings[0].message
     stored = Balance.objects.get(pk=with_ledger["id"])
     assert stored.value == 1500 and stored.unit == "uL"
-    assert amount_findings("uL", "uL", SAMPLE) == []
-    assert amount_findings("uL", None, SAMPLE)[0].blocking
+    assert amount_findings(("uL",), ("uL",), SAMPLE) == []
+    assert amount_findings(("uL",), None, SAMPLE)[0].blocking
 
 
 @pytest.mark.django_db
@@ -243,11 +243,11 @@ def test_ledger_units_have_exact_counts_and_bounded_examples(
     )
     Entity.objects.filter(pk=entities[504].pk).update(purged_at=timezone.now())
     with django_assert_num_queries(1):
-        findings = amount_findings("uL", "mL", SAMPLE)
+        findings = amount_findings(("uL",), ("mL",), SAMPLE)
     assert [f.count for f in findings] == [5, 504]  # nL and uL, excluding purged records
     assert findings[0].examples == [e.hrid for e in entities[505:510]]
     assert findings[1].examples == [e.hrid for e in entities[:5]]
     assert all(f.blocking for f in findings)
-    assert sum(f.count for f in amount_findings("uL", None, SAMPLE)) == 510
-    empty = amount_findings("uL", "mL", "acme/protein.Protein")
+    assert sum(f.count for f in amount_findings(("uL",), None, SAMPLE)) == 510
+    empty = amount_findings(("uL",), ("mL",), "acme/protein.Protein")
     assert [(f.count, f.blocking, f.examples) for f in empty] == [(0, False, [])]

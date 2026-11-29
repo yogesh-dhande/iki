@@ -255,7 +255,8 @@ class SheetRow(BaseModel):
     amount: str | None = Field(
         default=None,
         max_length=100,
-        description="A new record's starting amount, such as `500` (its type's unit) or `0.5 mL`.",
+        description="A new record's starting amount, such as `500` (in its ledger's unit) or "
+        "`0.5 mL`.",
     )
 
 

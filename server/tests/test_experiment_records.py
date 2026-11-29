@@ -180,7 +180,7 @@ def concurrent_draws(world: World, sample: Entity) -> None:
                 operator,
                 "iki/lots.GenericLot",
                 world.project,
-                {"of": str(sample.pk), "source": "bought"},
+                {"of": str(sample.pk), "unit": "mg", "source": "bought"},
                 amount={"value": 1, "unit": "mg"},
             ).entity.pk
         )
@@ -343,7 +343,12 @@ def exercise(flow: str) -> None:
             editor,
             "iki/lots.GenericLot",
             world.project,
-            {"of": str(result.pk), "source": "bought", "certificates": [str(attachment.pk)]},
+            {
+                "of": str(result.pk),
+                "unit": "mg",
+                "source": "bought",
+                "certificates": [str(attachment.pk)],
+            },
             amount={"value": 2, "unit": "mg"},
         ).entity.pk
     )

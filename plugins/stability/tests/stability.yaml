@@ -27,7 +27,7 @@ inputs:
       included:
         lot:
           - type: iki/lots.GenericLot
-            values: { of: 00000000-0000-7000-8003-000000000011 }
+            values: { unit: mg, of: 00000000-0000-7000-8003-000000000011 }
         assignments.tube:
           # The harness allocates the study and the included lot the first two IDs.
           - values: { contents: 00000000-0000-7000-8003-000000000002 }
@@ -145,7 +145,7 @@ inputs:
       included:
         lot:
           - type: iki/lots.GenericLot
-            values: { of: 00000000-0000-7000-8003-000000000011 }
+            values: { unit: mg, of: 00000000-0000-7000-8003-000000000011 }
         assignments.tube:
           - values: { contents: 00000000-0000-7000-8003-000000000002 }
           - values: { contents: 00000000-0000-7000-8003-000000000002 }
@@ -208,7 +208,7 @@ inputs:
       included:
         lot:
           - type: iki/lots.GenericLot
-            values: { of: 00000000-0000-7000-8003-000000000011 }
+            values: { unit: mg, of: 00000000-0000-7000-8003-000000000011 }
         assignments.tube:
           - values: { contents: 00000000-0000-7000-8003-000000000002 }
           - values: { contents: 00000000-0000-7000-8003-000000000002 }

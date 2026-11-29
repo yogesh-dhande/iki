@@ -1,6 +1,6 @@
 # 0242. A lot is made available without a QA release where the lab has none
 
-- Status: Accepted
+- Status: Accepted (separate generic lots by mass, volume and count reversed by [0315](0315-a-records-ledger-unit-can-be-its-own.md): one GenericLot, each lot in its own unit)
 - Date: 2026-11-26
 - Refines: [0162](0162-a-lot-is-a-projects-record-of-an-entrys-material.md),
   [0139](0139-a-records-amount-is-a-ledger-of-what-moved.md)

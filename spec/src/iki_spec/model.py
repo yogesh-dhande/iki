@@ -1319,9 +1319,14 @@ class ResultSpec:
 class Amount:
     """How much of each of a type's records there is (ADR 0139): kept in ``unit``, never
     below zero, changed only by drawing, transferring, splitting into aliquots or
-    adjusting it, each a movement of its ledger."""
+    adjusting it, each a movement of its ledger. A type whose records each fix their own
+    unit names the field that holds it in ``unit_field`` instead (ADR 0315)."""
 
-    unit: str  # UCUM: a volume, a mass, an amount of substance, or a count such as {vial}
+    #: UCUM: a volume, a mass, an amount of substance, or a count such as {vial}. A count
+    #: is always whole.
+    unit: str | None = None
+    #: A required, immutable enum field of the type whose value is each record's unit.
+    unit_field: str | None = None
     label: str = "Amount"
     description: str | None = None
     display_unit: str | None = None
@@ -1340,8 +1345,14 @@ class Amount:
     #: References whose records' eligibility a draw from it also meets, such as a tube's
     #: lot (ADR 0180): their holds and draw guards. The first that's set is the draw's source.
     follows: tuple[str, ...] = ()
-    #: Discrete stock, such as individual tubes. Applies in the ledger unit after conversion.
-    whole_units: bool = False
+
+    def units(self, fields: Mapping[str, Field]) -> tuple[str, ...]:
+        """The units a record's ledger can be kept in: the type's one, or each value of
+        its unit field among ``fields`` (the type's effective fields)."""
+        if self.unit is not None:
+            return (self.unit,)
+        f = fields.get(self.unit_field or "")
+        return f.values if f is not None and f.type == "enum" else ()
 
 
 #: The most a container's grid has (ADR 0180): a 1536-well plate's 32 rows and 48 columns.

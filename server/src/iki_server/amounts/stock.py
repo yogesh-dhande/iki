@@ -62,10 +62,17 @@ def check_item(type_name: str, project: Project, values: Mapping[str, Any]) -> d
         return {}
     unit = services.current_values_of([item])[item.pk][cfg.unit]
     spec = amounts.spec(type_name)
-    if spec is None or unit != spec.unit:
+    if spec is None:
+        return {field: [f"A {type_name} has no amount to keep the item's stock in."]}
+    mine = spec.unit if spec.unit is not None else values.get(spec.unit_field or "")
+    if unit != mine:
+        # A lot keeps its stock in its item's unit (ADR 0190, 0315).
         return {
-            field: [
-                f"The catalogue item is counted in {unit}. Choose a lot type with that ledger unit."
+            (spec.unit_field or field): [
+                f"The catalogue item is counted in {unit}, so each of its lots is too."
+                if spec.unit_field
+                else f"The catalogue item is counted in {unit}. Choose a lot type with that "
+                "ledger unit."
             ]
         }
     return {}
@@ -182,7 +189,7 @@ def _balances(cfg: StockCatalogue, records: list[Entity]) -> list[_Balance]:
     for lot in records:
         fields = values[lot.pk]
         amount = amounts_by_id.get(lot.pk)
-        unit = amount.unit if amount else amounts.spec(lot.type).unit  # type: ignore[union-attr]
+        unit = amount.unit if amount else amounts.unit_of(lot, fields)
         value = amount.value if amount else ZERO
         place = places.get(lot.pk)
         stored = value if place and place.container_id and not place.custodian_id else ZERO

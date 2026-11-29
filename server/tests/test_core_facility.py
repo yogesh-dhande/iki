@@ -219,6 +219,7 @@ def exercise_sample_delivery(flow: str) -> None:
             "iki/lots.GenericLot",
             asking,
             of=str(stock.pk),
+            unit="mg",
             amount={"value": 10, "unit": "mg"},
         )
         LabRoleGrant.objects.create(membership=membership, role="iki/lots.qa")

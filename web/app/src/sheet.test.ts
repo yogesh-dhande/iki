@@ -66,7 +66,6 @@ const SAMPLE: Schemas["EntityTypeOut"] = {
     aliquots_of: null,
     description: null,
     material: null,
-    whole_units: false,
   },
   fields: [
     field({ name: "label", label: "Label", type: "string", required: true, unique: true }),
@@ -144,6 +143,13 @@ describe("a sheet's columns", () => {
     expect(column("status").readOnly).toMatch(/a state/);
     expect(column("mass").readOnly).toMatch(/computed/);
     expect(column(LOCATION).newOnly).toBe(true);
+  });
+
+  it("head the amount without a unit when each record keeps its own", () => {
+    if (!SAMPLE.amount) throw new Error("A sample has an amount.");
+    const amount = { ...SAMPLE.amount, unit: null, unit_field: "unit" };
+    const heading = sheetColumns({ ...SAMPLE, amount }).find((c) => c.key === AMOUNT);
+    expect(heading?.label).toBe("Volume");
   });
 
   it("say a field worked out by an expression is, not that an action sets it", () => {

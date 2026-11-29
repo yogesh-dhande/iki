@@ -1379,9 +1379,25 @@ fields:
   it, and kept exactly, as a decimal; each movement keeps what was asked
   for as it was given, to 40 places either side of its point. `display_unit`
   measures the same thing (`amount-unit`).
-- `whole_units: true` requires an integer quantity in the ledger unit after
-  conversion. A lot of individual consumables uses this for its initial stock,
-  draws, transfers, splits and adjustments.
+- A count (`"1"`, `{vial}`) is always whole: its initial stock, draws,
+  transfers, splits and adjustments are whole numbers once converted to it.
+  The mole isn't a count, though UCUM makes it a plain number too.
+- Each record can fix its own unit instead, when one type is kept by mass,
+  by volume or as whole items, as a generic lot is
+  ([ADR 0315](../docs/adr/0315-a-records-ledger-unit-can-be-its-own.md)):
+  `unit: { field: unit }` names a required, immutable enum field of the
+  type, each of whose values is a unit as above (`amount-unit-field`,
+  `amount-unit`). A record's movements and balance are all in the unit it
+  was made with. Such a type has no `display_unit`. Its `concentration`
+  converts for each mass or volume among the values; a count is drawn in
+  its own unit.
+
+  ```yaml
+  amount: { unit: { field: unit }, concentration: concentration, material: of }
+  fields:
+    unit: { type: enum, values: [mg, mL, "1"], required: true, immutable: true }
+  ```
+
 - `concentration` names a quantity field of the type whose unit, times a
   volume, is a mass or an amount of substance (mg/mL, mmol/L), or the
   other way about (`amount-concentration`). Then an amount in a volume
@@ -1504,7 +1520,10 @@ threshold has a nonnegative minimum. An item whose threshold is empty isn't
 reordered by its level: it's never low, and nobody is notified. Each lot and order refers to
 an active catalogue item owned by the same project with a required,
 immutable reference. Every concrete lot type's amount uses that reference
-as its `material` and matches the item's unit. An open order contributes
+as its `material` and is kept in the item's unit: a lot type kept in one
+unit has one of the item's values, and one whose lots each keep their own
+(ADR 0315) has some of them, with each lot made in its own item's unit.
+An open order contributes
 its ordered packs less the packs already received. A missing received
 count means zero.
 
@@ -4119,7 +4138,7 @@ Every problem has a stable `code`, shown in brackets and in `--format json`:
 | `event-field`, `event-values`, `event-where`, `event-in-registry`, `event-not-a-request`, `event-no-identity` | Selecting events |
 | `notification-recipients`, `notification-message`, `notification-shadows-parent`; `notification-repeats-ready` (warning) | Notifications |
 | `service-field-inherited`, `service-field-refers`, `service-field-unique`, `service-field-immutable`, `service-field-required`, `request-sends-not-a-reference`, `request-sends-service-field`, `request-with-identity`, `request-redeclared`, `result-with-identity`, `result-is-a-request`, `result-request-not-a-request`, `work-item-request-not-a-request`, `result-released-by-review`, `result-released-missing`, `made-field-declared`, `draws-received-twice`, `draws-received-in-registry`, `result-released-without-states`, `result-released-initial`, `result-release-on-edit`, `result-release-lock` | Requests between projects |
-| `amount-unit`, `amount-concentration`, `amount-aliquots`, `amount-twice`, `amount-on-identity`, `holds-without-amount` | Amounts |
+| `amount-unit`, `amount-unit-field`, `amount-concentration`, `amount-aliquots`, `amount-twice`, `amount-on-identity`, `holds-without-amount` | Amounts |
 | `role-field`, `role-rebound`, `residues-unbound`, `reads-unknown-field` | Roles and what a run reads |
 | `refines-unknown-field`, `refines-own-field`, `refines-wider`, `refines-computed`, `refines-not-enum`, `refines-not-a-number`, `refines-not-whole`, `refines-default`, `refines-default-outside`, `refines-not-a-reference`, `refines-not-rows`, `refines-drops-role` | Narrowing an inherited field |
 | `unknown-group`, `duplicate-group`, `group-name-taken`, `include-collision`, `include-cycle`, `include-unknown-field`, `include-row-flag`, `group-rules-in-row`, `group-not-a-row`, `group-unpinned`, `group-version` | Field groups |

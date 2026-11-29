@@ -748,7 +748,7 @@
       "x-iki-provisional": true
     },
     "amount": {
-      "description": "How much of each record there is (ADR 0139): kept in `unit`, never below zero, and changed only by drawing, transferring, splitting into aliquots or adjusting it, each kept in its ledger. Inheritance: `once`. Inherited, and declared once in a lineage: a subtype has its ancestor's, and can't declare another.",
+      "description": "How much of each record there is (ADR 0139): kept in `unit`, the type's or each record's own, never below zero, and changed only by drawing, transferring, splitting into aliquots or adjusting it, each kept in its ledger. Inheritance: `once`. Inherited, and declared once in a lineage: a subtype has its ancestor's, and can't declare another.",
       "type": "object",
       "required": ["unit"],
       "additionalProperties": false,
@@ -765,18 +765,28 @@
           "maxLength": 2000
         },
         "unit": {
-          "description": "The UCUM unit it's kept in: a volume, a mass, an amount of substance, or a count such as `{vial}`.",
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 50
-        },
-        "whole_units": {
-          "type": "boolean",
-          "default": false,
-          "description": "Require whole quantities in the ledger unit for indivisible stock such as individual consumables. Applies after unit conversion."
+          "description": "The UCUM unit it's kept in: a volume, a mass, an amount of substance, or a count such as `{vial}`, which is always whole. Or `{ field: name }`: a required, immutable enum field of the type whose value is each record's unit (ADR 0315).",
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 50
+            },
+            {
+              "type": "object",
+              "required": ["field"],
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "description": "The enum field holding each record's unit, such as `unit` with values `[mg, mL, \"1\"]`.",
+                  "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
+                }
+              }
+            }
+          ]
         },
         "display_unit": {
-          "description": "The unit people see it in, if not `unit`.",
+          "description": "The unit people see it in, if not `unit`. Only with one `unit` for the type.",
           "type": "string",
           "minLength": 1,
           "maxLength": 50

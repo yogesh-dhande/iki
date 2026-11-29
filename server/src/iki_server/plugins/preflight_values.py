@@ -20,27 +20,37 @@ from iki_spec.units import UnitError
 from iki_spec.validate import value_problems
 
 
-def amount_findings(old_unit: str | None, new_unit: str | None, qualified: str) -> list[Finding]:
-    """Count live balances by stored unit. A declaration change does not migrate them (ADR 0139)."""
+def amount_findings(
+    old_units: tuple[str, ...] | None, new_units: tuple[str, ...] | None, qualified: str
+) -> list[Finding]:
+    """Count live balances by stored unit: those in a unit the type no longer keeps its
+    ledgers in. A declaration change does not migrate them (ADR 0139). A type whose records
+    each keep their own unit (ADR 0315) has several."""
     from iki_server.plugins.preflight_sql import Scope, summary
 
-    if old_unit == new_unit:
+    if old_units == new_units:
         return []
     scope = Scope([qualified], [])
     balances = sql.SQL(
         "SELECT records.id, records.hrid, records.entry_id, a.unit"
         " FROM ({}) AS records JOIN iki_amount a ON a.entity_id = records.id"
-        " WHERE a.unit IS DISTINCT FROM {}"
-    ).format(scope.select(scope.keys), sql.Literal(new_unit))
+        " WHERE NOT (a.unit = ANY({}))"
+    ).format(scope.select(scope.keys), sql.Literal(list(new_units or ())))
 
     findings = []
     for unit, (count, examples) in sorted(summary(balances, group="unit").items()):
-        if new_unit is None:
+        if new_units is None:
             message = (
                 "The proposed type removes the amount declaration. "
                 f"These ledgers still hold balances in {unit}."
             )
+        elif len(new_units) > 1:
+            message = (
+                f"These ledgers stay in {unit}, which isn't one of the units the type keeps "
+                f"ledgers in ({', '.join(new_units)}). Changing them requires a data migration."
+            )
         else:
+            (new_unit,) = new_units
             message = (
                 f"These ledgers stay in {unit}. Changing existing balances to {new_unit} "
                 "requires a data migration."
@@ -52,9 +62,9 @@ def amount_findings(old_unit: str | None, new_unit: str | None, qualified: str) 
             else:
                 message += f" 1 {unit} equals {factor!r} {new_unit}."
         findings.append(Finding("unit", "amount", message, True, count, examples))
-    if not findings and new_unit is not None:
-        previous = f" (formerly {old_unit})" if old_unit else ""
-        message = f"New balances are recorded in {new_unit}{previous}."
+    if not findings and new_units:
+        previous = f" (formerly {', '.join(old_units)})" if old_units else ""
+        message = f"New balances are recorded in {', '.join(new_units)}{previous}."
         findings.append(Finding("unit", "amount", message, False, 0, []))
     return findings
 

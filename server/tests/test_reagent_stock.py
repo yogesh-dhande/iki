@@ -218,12 +218,17 @@ def exercise() -> None:
     with pytest.raises(services.Invalid):
         services.create(
             editor,
-            PREFIX + "CountStockLot",
+            PREFIX + "StockLot",
             world.project,
-            {"item": str(item.pk), "order_line": str(order.pk), "lot_number": "Missing receipt"},
+            {
+                "item": str(item.pk),
+                "unit": "1",
+                "order_line": str(order.pk),
+                "lot_number": "Missing receipt",
+            },
             amount={"value": 500, "unit": "1"},
         )
-    assert not Entity.objects.filter(type=PREFIX + "CountStockLot").exists()
+    assert not Entity.objects.filter(type=PREFIX + "StockLot").exists()
     summary(0, 0, 0, 3)
     today = timezone.localdate()
 
@@ -253,7 +258,7 @@ def exercise() -> None:
         )
 
     race(receive("1", 1, east, "A1"), receive("1", 1, east, "A1"))
-    stock_lots = Entity.objects.filter(type=PREFIX + "CountStockLot")
+    stock_lots = Entity.objects.filter(type=PREFIX + "StockLot")
     first = stock_lots.get()
     place = Place.objects.get(entity=first)
     assert (place.container_id, place.row, place.column) == (east.pk, 1, 1)
@@ -296,7 +301,7 @@ def exercise() -> None:
         f"/entities/{first.pk}/amount/draw", {"amount": {"value": "0.5", "unit": "1"}}
     )
     assert fraction.status_code == 422, fraction.content
-    assert "requires whole units" in fraction.json()["errors"][0]["detail"]
+    assert "counted in whole numbers" in fraction.json()["errors"][0]["detail"]
     assert Amount.objects.get(entity=first).value == 500
     amounts.draw(editor, first, amounts.Given(Decimal(400), "1"))
     summary(100, 100, 100, 2)
@@ -416,7 +421,7 @@ def exercise() -> None:
 
     commit(unordered(film, "opening_balance", "Synthetic count 2026-11"))
     counted = (
-        Entity.objects.filter(type=PREFIX + "CountStockLot")
+        Entity.objects.filter(type=PREFIX + "StockLot")
         .exclude(pk__in=[first.pk, second.pk, expired.pk])
         .get()
     )
@@ -447,9 +452,9 @@ def exercise() -> None:
     with pytest.raises(services.Invalid):
         services.create(
             editor,
-            PREFIX + "CountStockLot",
+            PREFIX + "StockLot",
             world.project,
-            {"item": str(film.pk), "lot_number": "No receipt"},
+            {"item": str(film.pk), "unit": "1", "lot_number": "No receipt"},
             amount={"value": 100, "unit": "1"},
         )
 

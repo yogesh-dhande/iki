@@ -63,13 +63,22 @@ def test_lab_stock_lot_inherits_its_material_declaration() -> None:
     reagents = PLUGINS / "reagents"
     loaded = load_plugin(reagents, dependencies=FIRST_PARTY[reagents])
     assert loaded.plugin is not None, loaded.problems
-    stock = loaded.plugin.types["iki/reagents.VolumeStockLot"]
+    stock = loaded.plugin.types["iki/reagents.StockLot"]
     subtype = replace(
-        stock, plugin="acme/lab", name="LabStock", extends=stock.qualified_name, amount=None
+        stock,
+        plugin="acme/lab",
+        name="LabStock",
+        extends=stock.qualified_name,
+        amount=None,
+        fields={},
     )
     types = {**loaded.plugin.types, subtype.qualified_name: subtype}
-    amount = resolve_one(types, subtype.qualified_name).amount
+    found = resolve_one(types, subtype.qualified_name)
+    amount = found.amount
     assert amount is not None and amount.material == "item"
+    # Each lot keeps its stock in its own item's unit, the subtype's too (ADR 0315).
+    assert amount.unit_field == "unit"
+    assert amount.units(found.fields) == ("mg", "mL", "1")
 
 
 def test_they_migrate_forwards_and_back_and_store_entities(tmp_path: Path, database: str) -> None:

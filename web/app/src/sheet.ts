@@ -105,8 +105,10 @@ export function sheetColumns(type: EntityType): SheetColumn[] {
   ];
   if (placeable(type)) columns.push({ key: LOCATION, label: "Location", newOnly: true });
   if (type.amount) {
+    // A type whose records each keep their own unit says it in each row (ADR 0315).
     const unit = type.amount.display_unit ?? type.amount.unit;
-    columns.push({ key: AMOUNT, label: `${type.amount.label} (${unit})`, newOnly: true });
+    const label = unit ? `${type.amount.label} (${unit})` : type.amount.label;
+    columns.push({ key: AMOUNT, label, newOnly: true });
   }
   for (const f of shown) {
     if (editable.includes(f)) continue;
