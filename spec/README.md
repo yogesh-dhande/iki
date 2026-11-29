@@ -2635,8 +2635,9 @@ for its machine, and its SHA-256 is part of the build too; the requirements pin
 wasmtime, which runs it (`helm-needs-wasmtime`). An image installs it from PyPI at its
 Iki's version (`pip install iki-plugin-runtime==0.4.0`), and so does the Python that
 `iki plugin test` runs a plugin's commands with; an image that reads HELM puts iki-wasm's
-module, from its Iki's iki-spec, at that place under its Python's prefix or names it in
-`$IKI_RUNTIME_WASM`.
+module of its Iki's release (attached to each GitHub release as `iki_wasm.wasm`, with its
+SHA-256 and a Sigstore bundle, and carried by iki-spec) at that place under its Python's
+prefix or names it in `$IKI_RUNTIME_WASM`.
 
 An environment with a container or VM tier can set `customer_image_required: true` in
 place of `image`. The deployment supplies the digest for those tiers in an

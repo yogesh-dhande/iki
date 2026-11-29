@@ -58,10 +58,24 @@ def summarize(run):
 iki.main(summarize, refuse=(ValueError, *text.UNREADABLE))
 ```
 
-An image that reads HELM puts iki-wasm's module, `iki_wasm.wasm` from its Iki's
-iki-spec, at `share/iki-runtime/iki_wasm.wasm` under its Python's prefix, or names it in
-`$IKI_RUNTIME_WASM`, and can compile it there with
-`python -m iki_runtime.helm precompile <module>`.
+An image that reads HELM installs `iki-plugin-runtime[helm]` and puts iki-wasm's module
+of the same release at `share/iki-runtime/iki_wasm.wasm` under its Python's prefix, or
+names it in `$IKI_RUNTIME_WASM`, and can compile it there with
+`python -m iki_runtime.helm precompile <module>`. Each GitHub release attaches the module,
+`iki_wasm.wasm`, with its SHA-256 (`iki_wasm.wasm.sha256`, the digest the release's
+server checks it against) and a Sigstore bundle:
+
+```sh
+release=https://github.com/yogesh-dhande/iki/releases/download/v0.4.0
+curl -fsSLO "$release/iki_wasm.wasm" -O "$release/iki_wasm.wasm.sha256" \
+  -O "$release/iki_wasm.wasm.sigstore.json"
+sha256sum --check iki_wasm.wasm.sha256
+cosign verify-blob iki_wasm.wasm --bundle iki_wasm.wasm.sigstore.json \
+  --certificate-identity https://github.com/yogesh-dhande/iki/.github/workflows/release.yml@refs/tags/v0.4.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+Its iki-spec carries the same file.
 
 Each release publishes the same file it ships, built from Iki's repository
 (`runtime/`) by a pinned build backend, so its SHA-256 is the same wherever you get it.
