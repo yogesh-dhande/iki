@@ -761,6 +761,7 @@
         "effects",
         "environment",
         "error",
+        "files",
         "finished_at",
         "hrid",
         "id",
@@ -1301,6 +1302,19 @@
                 "type": "string",
                 "maxLength": 63
               }
+            },
+            "additionalProperties": false
+          }
+        },
+        "files": {
+          "description": "The files it read and made, of those the bundle carries, and how (ADR 0177): one of its file params (`param`), held by an input at the revision it read (`input`), or uploaded by its worker (`made`).",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["file", "role"],
+            "properties": {
+              "file": { "$ref": "#/$defs/uuid" },
+              "role": { "enum": ["param", "input", "made"] }
             },
             "additionalProperties": false
           }

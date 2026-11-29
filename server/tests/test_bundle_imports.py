@@ -1167,6 +1167,68 @@ def test_runs_come_with_what_they_made_and_read(world: World, tmp_path: Path) ->
     assert run_services._next_hrid() > "RUN-009001"
 
 
+def test_a_runs_files_come_with_it_and_still_list_it(world: World, tmp_path: Path) -> None:
+    """The files a run read and made go with it, each with how, so Files traces each to
+    the run on the deployment it's imported into (ADR 0177). A param file nothing holds
+    goes too; one only another project's record held stays there."""
+    from iki_server.runs.models import RunFile
+
+    confidential = Project.objects.create(team=world.team, name="Confidential Assays")
+
+    def stored(name: str, body: bytes, project: Project) -> File:
+        sha = hashlib.sha256(body).hexdigest()
+        key = storage.blob_key(sha)
+        storage.client().put_object(Bucket=storage.bucket(), Key=key, Body=body)
+        blob = clean_blob(sha256=sha, size=len(body), storage_uri=storage.uri(key))
+        return File.objects.create(blob=blob, name=name, media_type="text/csv", project=project)
+
+    used: dict[str, str] = {}
+
+    def elsewhere() -> list[Any]:
+        read = protein(world, "MKREADIN", name="read")
+        made = protein(world, "MKMADEBY", name="made")
+        run = ran(world, made, read)
+        plate = stored("plate-07-layout.csv", b"well,compound\nA1,DMSO\n", world.project)
+        results = stored("plate-07-ic50.csv", b"compound,ic50_nM\nimatinib,38\n", world.project)
+        hidden = stored("donor-ids.csv", b"donor\nD-17\n", confidential)
+        RunFile.objects.bulk_create(
+            [
+                RunFile(run=run, file=plate, role="param"),
+                RunFile(run=run, file=results, role="made"),
+                RunFile(run=run, file=hidden, role="input"),
+            ]
+        )
+        used.update(run=run.hrid, plate=str(plate.pk), results=str(results.pk))
+        used.update(hidden=str(hidden.pk))
+        return [made]
+
+    path = bundle_of(world, tmp_path, elsewhere)
+    from iki_server.bundles import reading
+
+    bundle = reading.read(path, {}, limit=1024**3)
+    (line,) = bundle.lines("runs.ndjson")
+    assert line["files"] == sorted(
+        [{"file": used["plate"], "role": "param"}, {"file": used["results"], "role": "made"}],
+        key=lambda f: f["file"],
+    )
+    carried = {f["id"] for f in bundle.lines("files.ndjson")}
+    assert carried == {used["plate"], used["results"]}
+    api = Api(world.browser("admin"))
+    made = upload(api, world.project, path)
+    done = applied(api, made)
+    assert done["state"] == "applied", done
+    runs = api.get(f"/files/{used['plate']}/runs").json()["items"]
+    assert [(r["hrid"], r["roles"]) for r in runs] == [(used["run"], ["param"])]
+    runs = api.get(f"/files/{used['results']}/runs").json()["items"]
+    assert [(r["hrid"], r["roles"]) for r in runs] == [(used["run"], ["made"])]
+    listed = api.get("/files", project=str(world.project.pk), run=used["run"], sort="name")
+    assert [f["name"] for f in listed.json()["items"]] == [
+        "plate-07-ic50.csv",
+        "plate-07-layout.csv",
+    ]
+    assert not File.objects.filter(pk=used["hidden"]).exists()
+
+
 @pytest.mark.parametrize("location", ["previous_output", "imported_trigger"])
 def test_export_checks_the_dependencies_of_immutable_run_data(
     world: World, tmp_path: Path, location: str
