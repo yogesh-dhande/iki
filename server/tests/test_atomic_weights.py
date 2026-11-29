@@ -17,8 +17,9 @@ COPIES = sorted(
         *ROOT.glob("examples/plugins/*/scripts/weights.py"),
     ]
 )
-#: The plugins that weigh a molecule's average mass, which must each have the table.
-WEIGHERS = {"biologics_ms", "complex", "conjugate", "lots", "oligo", "protein", "small_molecule"}
+#: The plugins that weigh a molecule's average mass, which must each have the table. A
+#: conjugate is weighed by the complex plugin, as any complex is (ADR 0326).
+WEIGHERS = {"biologics_ms", "complex", "lots", "oligo", "protein", "small_molecule"}
 
 
 def table() -> ModuleType:
@@ -59,8 +60,9 @@ def test_an_element_without_a_standard_atomic_weight_has_none() -> None:
 
 
 def test_trastuzumab_weighs_the_same_in_every_plugin() -> None:
-    """KEGG D03257's formula, by the table: what the complex, conjugate and biologics MS
-    plugins all give it now, where they gave 145,529.81, 145,532.15 and 145,531.86:
+    """KEGG D03257's formula, by the table: what the complex and biologics MS plugins
+    give it now, as the complex plugin gives a conjugate of it, where they and the
+    conjugate plugin gave 145,529.81, 145,532.15 and 145,531.86:
     6470 × 12.011 + 10012 × 1.008 + 1726 × 14.007 + 2013 × 15.999 + 42 × 32.06."""
     formula = {"C": 6470, "H": 10012, "N": 1726, "O": 2013, "S": 42}
     assert table().average_mass(formula) == pytest.approx(145531.855, abs=1e-6)

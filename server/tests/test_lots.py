@@ -1048,15 +1048,16 @@ def test_lots_of_any_entity_keep_their_amounts_rules_and_disposition(
             alice, "iki/small_molecule.Compound", project,
             {{"inchikey": "BSYNRYMUTXBXSQ-UHFFFAOYSA-N", "smiles": "CC(=O)Oc1ccccc1C(=O)O"}},
         ).entity
-        def register_conjugate(rows, kind="oligo_conjugate"):
+        # A complex of its carrier and attachments (ADR 0326).
+        carrier = {{"role": "carrier", "part": str(oligo.entry_id), "copies": 1,
+                   "loss_formula": "none"}}
+        def register_conjugate(rows, carrier=carrier):
             return services.create(
-                alice, "iki/conjugate.Conjugate", project,
-                {{"carrier": [{{"kind": kind, "molecule": str(oligo.entry_id)}}],
-                  "attachments": rows}},
+                alice, "iki/conjugate.Conjugate", project, {{"components": [carrier, *rows]}},
             ).entity
 
-        one = {{"part": str(aspirin.entry_id), "site": "site A", "copies": 1,
-               "loss_formula": "H2O"}}
+        one = {{"role": "attachment", "part": str(aspirin.entry_id), "site": "site A",
+               "copies": 1, "loss_formula": "H2O"}}
         two = {{**one, "site": "site B"}}
         conjugate = register_conjugate([one, two])
         reordered = register_conjugate([two, one])
@@ -1066,11 +1067,17 @@ def test_lots_of_any_entity_keep_their_amounts_rules_and_disposition(
         assert register_conjugate([{{**one, "loss_formula": "D2O"}}]).pk == heavy.pk
         assert heavy.pk != conjugate.pk
         # The registry keeps the text as first submitted.
-        [attachment] = services.current_values_of([heavy])[heavy.pk]["attachments"]
+        [_, attachment] = services.current_values_of([heavy])[heavy.pk]["components"]
         assert attachment["loss_formula"] == "[2H]2O"
         moved = register_conjugate([one, {{**two, "site": "site C"}}])
         another_ratio = register_conjugate([one, {{**two, "copies": 2}}])
-        mismatched_kind = errors(lambda: register_conjugate([one], kind="antibody_drug"))
+        # An attachment is a compound, and the carrier is at no site.
+        mismatched_kind = errors(
+            lambda: register_conjugate([{{**one, "part": str(oligo.entry_id)}}])
+        )
+        carrier_at_a_site = errors(
+            lambda: register_conjugate([one], carrier={{**carrier, "site": "site A"}})
+        )
         conjugate_lot = services.create(
             alice, "iki/lots.ConjugateLot", project, {{"conjugate": str(conjugate.entry_id)}},
         ).entity
@@ -1132,6 +1139,7 @@ def test_lots_of_any_entity_keep_their_amounts_rules_and_disposition(
             "conjugate_identities": [str(c.entry_id) for c in
                                     (conjugate, reordered, moved, another_ratio)],
             "mismatched_kind": mismatched_kind,
+            "carrier_at_a_site": carrier_at_a_site,
             "of_carrier": of_carrier,
             "of_polymer": services.current_values_of([srm])[srm.pk]["polymer"]
                           == polystyrene.entry_id,
@@ -1167,9 +1175,15 @@ def test_lots_of_any_entity_keep_their_amounts_rules_and_disposition(
     assert first == reordered
     assert len({first, moved, another_ratio}) == 3
     assert result["mismatched_kind"] == {
-        "carrier/0/molecule": [
-            "must refer to a iki/antibody.Antibody in a antibody_drug row, "
+        "components/1/part": [
+            "must refer to a iki/small_molecule.Compound in a attachment row, "
             "not a iki/oligo.Oligonucleotide."
+        ]
+    }
+    assert result["carrier_at_a_site"] == {
+        "components": [
+            "Give each attachment its site, and the carrier one copy, with no site or PEG "
+            "grade and its atoms lost as none."
         ]
     }
     assert result["of_carrier"] == {

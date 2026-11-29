@@ -4073,29 +4073,42 @@ def conjugates(alice: requests.Session, project: dict[str, Any]) -> None:
         "iki/conjugate.Conjugate",
         {
             "name": "5′-adenylated DNA (PDB 8V1W, chain C)",
-            "carrier": [{"kind": "oligo_conjugate", "molecule": entry_of(record(alice, carrier))}],
-            "attachments": [
+            # A complex of its carrier and its attachment (ADR 0326).
+            "components": [
                 {
+                    "role": "carrier",
+                    "part": entry_of(record(alice, carrier)),
+                    "copies": 1,
+                    "loss_formula": "none",
+                },
+                {
+                    "role": "attachment",
                     "part": entry_of(record(alice, amp)),
                     "site": "5′ phosphate",
                     "copies": 1,
                     "loss_formula": "H2O",
-                }
+                },
             ],
         },
     )
-    run = launch(
-        alice, project, "iki/conjugate.compute_composition", {"conjugate": conjugate["id"]}
-    )
-    values = record(alice, conjugate["id"])["values"]
+    # Its class and composition are kept (ADR 0310): describe_carrier and the complex
+    # plugin's compute_composition work them out as it's registered.
     # Free-acid DNA C68H87N28O43P7 + AMP C10H14N5O7P less H2O at the diphosphate.
     expected = {
+        "conjugate_class": "oligo_conjugate",
         "molecular_formula": "C78H99N33O49P8",
         "molecular_weight": 2530.62,
         "monoisotopic_mass": 2529.417,
     }
+    deadline = time.monotonic() + 180
+    values: dict[str, Any] = {}
+    while time.monotonic() < deadline:
+        values = record(alice, conjugate["id"])["values"]
+        if values.get("molecular_formula") and values.get("conjugate_class"):
+            break
+        time.sleep(2)
     if any(values.get(k) != v for k, v in expected.items()):
-        fail(f"{run['hrid']} computed {values} for the adenylated strand, expected {expected}")
+        fail(f"{conjugate['hrid']} was computed as {values}, not {expected}")
     lot = created(
         alice,
         project,

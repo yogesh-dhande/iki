@@ -113,7 +113,37 @@ def _test_dependencies(directory: Path, explicit: Sequence[Path]) -> Sequence[Pa
     metadata = documents[0].data if documents else None
     if not isinstance(metadata, dict) or metadata.get("name") != f"iki/{target.name}":
         return explicit
-    return tuple(path for path in build_order(plugins, directory, *explicit) if path != directory)
+    given = (*explicit, *_fixture_type_plugins(target))
+    return tuple(path for path in build_order(plugins, directory, *given) if path != directory)
+
+
+def _fixture_type_plugins(target: Path) -> list[Path]:
+    """The sibling first-party plugins whose types the tests' records have, besides the
+    plugin's own: a plugin that depends on this one, as the conjugate plugin depends on
+    the complex plugin, whose composition takes a conjugate as any complex."""
+    found: set[str] = set()
+
+    def walk(node: object) -> None:
+        if isinstance(node, dict):
+            kind = node.get("type")
+            if isinstance(kind, str) and kind.startswith("iki/") and "." in kind:
+                found.add(kind.removeprefix("iki/").split(".", 1)[0])
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    for file in action_tests.fixture_files(target):
+        documents, _ = read_documents(file, file.name)
+        for document in documents:
+            if isinstance(document.data, dict) and document.data.get("kind") == "ActionTest":
+                walk(document.data.get("inputs"))
+    return [
+        target.parent / name
+        for name in sorted(found - {target.name, "core"})
+        if (target.parent / name / "plugin.yaml").is_file()
+    ]
 
 
 def run_test(args: argparse.Namespace, out: TextIO | None = None) -> int:
@@ -141,7 +171,7 @@ def run_test(args: argparse.Namespace, out: TextIO | None = None) -> int:
         return 1
     plugin = result.plugin
     assert plugin is not None  # noqa: S101 - _load returns loaded plugins
-    dependencies_loaded = _fixture_plugins(dependencies, err)
+    dependencies_loaded = _fixture_plugins(directory, dependencies, err)
     if dependencies_loaded is None:
         return 1
     types = {name: t for dep in dependencies_loaded for name, t in dep.types.items()}
@@ -234,13 +264,18 @@ def _action_tests(
     return not failed
 
 
-def _fixture_plugins(dependencies: Sequence[Path], err: TextIO) -> list[Plugin] | None:
-    """The core plugin and the dependencies visible to the local action."""
+def _fixture_plugins(
+    directory: Path, dependencies: Sequence[Path], err: TextIO
+) -> list[Plugin] | None:
+    """The core plugin and the other plugins whose types the tests' records may have: the
+    action's dependencies, and any plugin given with `--with` that depends on the one
+    tested, as a conjugate's plugin depends on the complex plugin whose action takes a
+    conjugate as a complex."""
     from iki_cli.plugin import _load
 
     found = [core_plugin()]
     for dependency in dependencies:
-        others = [d for d in dependencies if d != dependency]
+        others = [d for d in (directory, *dependencies) if d != dependency]
         result = _load(dependency, others, err)
         if result is None:
             return None

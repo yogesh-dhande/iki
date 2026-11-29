@@ -5,6 +5,7 @@
 - Refines: [0162](0162-a-lot-is-a-projects-record-of-an-entrys-material.md)
 - Amended: 2026-11-26 — a lot's distribution names its method, and a DAR measured
   another way is kept beside the distribution's (see Amendment)
+- Amended by [0326](0326-conjugates-and-duplexes-are-complexes.md): a conjugate is a complex; its carrier and attachments are its components, its class is worked out from them, and its composition is the complex plugin's
 
 ## Context
 

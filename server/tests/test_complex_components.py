@@ -326,3 +326,94 @@ def test_its_empty_state_passes_wcag_22_aa(
     page.evaluate(AXE.read_text())
     assert page.evaluate(RUN_AXE, WCAG_22_AA) == []
     page.context.close()
+
+
+CARRIER, AMP = (f"00000000-0000-7000-8000-00000000001{n}" for n in (1, 2))
+#: PDB 8V1W, chain C: 5′-phospho-d(GTCGGAC) with AMP on its 5′ phosphate, a conjugate
+#: whose composition is any complex's (ADR 0326), as the complex plugin's test computes it.
+ADENYLATED_BASIS = (
+    "Its parts as they are, neutral: its other parts by their entries' formulas, an "
+    "oligonucleotide's as its free acid; each attachment less the atoms lost as it's joined."
+)
+ADENYLATED = {
+    "hrid": "CJG-000001",
+    "type": "iki/conjugate.Conjugate",
+    "values": {
+        "components": [
+            {"part": CARRIER, "role": "carrier", "copies": 1, "loss_formula": "none"},
+            {
+                "part": AMP,
+                "role": "attachment",
+                "copies": 1,
+                "site": "5′ phosphate",
+                "loss_formula": "H2O",
+            },
+        ],
+        "molecular_formula": "C78H99N33O49P8",
+        "molecular_weight": 2530.62,
+        "monoisotopic_mass": 2529.417,
+        "chain_count": 1,
+        "part_disulfides": 0,
+        "part_bonds_complete": True,
+        "composition_note": ADENYLATED_BASIS,
+    },
+    "refs": {
+        CARRIER: {"hrid": "OLI-000001", "title": "5′-phospho-d(GTCGGAC)"},
+        AMP: {"hrid": "CPD-000001", "title": "adenosine 5′-monophosphate"},
+    },
+}
+
+
+def test_a_conjugate_has_a_complexs_composition_and_says_its_basis(
+    browser: Browser, frame_server: str
+) -> None:
+    page = open_frame(browser, frame_server, "composition.js", ADENYLATED)
+    parts = page.get_by_role("table", name="Parts")
+    parts.wait_for(timeout=30_000)
+    assert [cells(r) for r in parts.get_by_role("row").all()[1:]] == [
+        ["OLI-000001 · 5′-phospho-d(GTCGGAC)", "carrier", "1"],
+        ["CPD-000001 · adenosine 5′-monophosphate", "attachment", "1"],
+    ]
+    assert page.get_by_text("2,530.62 u", exact=True).is_visible()
+    assert page.get_by_text(ADENYLATED_BASIS).is_visible()
+    page.context.close()
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_a_conjugate_of_distributed_loading_says_why_it_has_no_formula(
+    browser: Browser, frame_server: str, scheme: str
+) -> None:
+    # Brentuximab vedotin's loads are a distribution, each lot's: no one formula.
+    note = (
+        "It has no one formula or mass: vedotin's copies aren't one number, as for "
+        "distributed loading; the atoms vedotin loses as it's joined aren't given."
+    )
+    entity = {
+        "hrid": "CJG-000002",
+        "type": "iki/conjugate.Conjugate",
+        "values": {
+            "components": [
+                {"part": CARRIER, "role": "carrier", "copies": 1, "loss_formula": "none"},
+                {"part": AMP, "role": "attachment", "copies": None, "site": "interchain"},
+            ],
+            "composition_note": note,
+        },
+        "refs": {CARRIER: {"hrid": "ABY-000002", "title": "brentuximab"}},
+    }
+    page = open_frame(
+        browser, frame_server, "composition.js", entity, color_scheme=scheme, bypass_csp=True
+    )
+    status = page.get_by_role("status")
+    status.wait_for(timeout=30_000)
+    assert status.text_content() == note
+    assert page.get_by_text("2 parts, not all of them a number of copies.").is_visible()
+    rows = page.get_by_role("table", name="Parts").get_by_role("row").all()[1:]
+    # An attachment the viewer can't read is named as one, never by its ID.
+    assert [cells(r) for r in rows] == [
+        ["ABY-000002 · brentuximab", "carrier", "1"],
+        ["a part you can't read", "attachment", "—"],
+    ]
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.evaluate(AXE.read_text())
+    assert page.evaluate(RUN_AXE, WCAG_22_AA) == []
+    page.context.close()

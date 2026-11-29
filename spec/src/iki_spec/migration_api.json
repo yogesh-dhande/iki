@@ -5,7 +5,7 @@
       "release": "0.1",
       "migration": "0001_iki_0_1",
       "after": {
-        "iki__core": "0007_complex_bond_sources",
+        "iki__core": "0008_complex_composition_note",
         "iki_accounts": "0005_placeholders",
         "iki_amounts": "0005_amount_revision",
         "iki_audit": "0006_via_calculation",
@@ -49,6 +49,7 @@
     "AppendOnly": "0.1",
     "ConvertUnit": "0.1",
     "RecordRename": "0.1",
+    "RecomputeIdentities": "0.1",
     "RenameEntityType": "0.1",
     "SyncStates": "0.1",
     "RetireStateField": "0.1",

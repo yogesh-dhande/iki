@@ -837,12 +837,25 @@ def test_an_oligonucleotide_is_its_canonical_helm(tmp_path: Path, database: str)
         )
         sequences = found("iki/core.Sequence", None)
 
-        def duplex(rows):
-            return services.create(alice, "iki/oligo.Duplex", project, {"strands": rows}).entity
+        # A duplex is a complex of its strands (ADR 0326), told apart by their roles.
+        def duplex(*rows):
+            components = [{"role": r, "part": p, "copies": 1} for r, p in rows]
+            values = {"components": components}
+            return services.create(alice, "iki/oligo.Duplex", project, values).entity
         s, a = str(plain.entity.entry_id), str(other_bases.entity.entry_id)
-        one = duplex([{"role": "sense", "strand": s}, {"role": "antisense", "strand": a}])
-        two = duplex([{"role": "antisense", "strand": a}, {"role": "sense", "strand": s}])
-        swapped = duplex([{"role": "sense", "strand": a}, {"role": "antisense", "strand": s}])
+        one = duplex(("sense", s), ("antisense", a))
+        two = duplex(("antisense", a), ("sense", s))
+        swapped = duplex(("sense", a), ("antisense", s))
+        # A self-complementary strand is both its rows, a part in two of them.
+        itself = duplex(("sense", s), ("antisense", s))
+        # "Complexes containing this strand" finds the duplexes it's in, by any role.
+        containing = found(
+            "iki/core.Complex", {"field": "components", "op": "has", "value": {"part": s}}
+        )
+        as_sense = found(
+            "iki/core.Complex",
+            {"field": "components", "op": "has", "value": {"part": s, "role": "sense"}},
+        )
 
         result = {
             "entries": [str(x.entity.entry_id) for x in (first, again, plain)],
@@ -853,6 +866,11 @@ def test_an_oligonucleotide_is_its_canonical_helm(tmp_path: Path, database: str)
             "expected_sequences": sorted(str(x.entity.pk) for x in (first, plain, other_bases)),
             "bad": bad,
             "duplexes": [str(d.entry_id) for d in (one, two, swapped)],
+            "itself": str(itself.entry_id) not in {str(d.entry_id) for d in (one, swapped)},
+            "containing": containing,
+            "expected_containing": sorted({str(d.pk) for d in (one, two, swapped, itself)}),
+            "as_sense": as_sense,
+            "expected_as_sense": sorted({str(d.pk) for d in (one, two, itself)}),
         }
         """,
     )
@@ -865,3 +883,6 @@ def test_an_oligonucleotide_is_its_canonical_helm(tmp_path: Path, database: str)
     assert "isn't HELM" in result["bad"]["helm"][0]
     one, two, swapped = result["duplexes"]
     assert one == two != swapped
+    assert result["itself"] is True
+    assert result["containing"] == result["expected_containing"]
+    assert result["as_sense"] == result["expected_as_sense"]

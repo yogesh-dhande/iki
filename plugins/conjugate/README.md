@@ -1,33 +1,45 @@
 # Conjugates
 
 `iki/conjugate.Conjugate` registers a molecule by its carrier and attachments.
-Use its registry entry for all lots of the same design. Each physical lot
-retains its own measurements, including any drug-to-antibody ratio (DAR).
+It's a complex (`iki/core.Complex`, ADR 0326): its carrier and each attachment
+are rows of its **Components**, so a search for the complexes a molecule is in
+finds the conjugates it carries or is attached to. Use its registry entry for
+all lots of the same design. Each physical lot retains its own measurements,
+including any drug-to-antibody ratio (DAR).
 
 ## Register a conjugate
 
-1. Select the registered carrier. For an antibody–drug conjugate (ADC), use
-   the antibody. For a PEGylated protein, use the protein. For an oligo
-   conjugate, use the unmodified carrier strand or duplex, preserving its
-   other modifications and terminal groups.
-2. Add each attachment as a row. Choose the registered compound, name its
-   site on the carrier (including the chain or strand when relevant), and
-   enter the number of copies per carrier if fixed. A prelinked payload is
-   one compound including its linker. Use `unlocalized` when the site has
-   not been resolved. Leave copies empty for variable or unknown loading.
+1. Add the carrier as the row in the **Carrier** role, with one copy. For an
+   antibody–drug conjugate (ADC), use the antibody. For a PEGylated protein,
+   use the protein. For an oligo conjugate, use the unmodified carrier strand
+   or duplex, preserving its other modifications and terminal groups. Leave
+   its site and PEG grade empty, and its atoms lost `none`: an attachment's
+   loss counts both reactants'.
+2. Add each attachment as a row in the **Attachment** role. Choose the
+   registered compound, name its site on the carrier (including the chain or
+   strand when relevant), and enter the number of copies per carrier if fixed.
+   A prelinked payload is one compound including its linker. Use
+   `unlocalized` when the site has not been resolved. Leave copies empty for
+   variable or unknown loading.
 3. Record the net atoms lost from the two registered free parts for **one**
    attachment. For instance, `H2O` accounts for one water. Enter `none` for
    a known zero loss or leave the field empty when the balance is unknown.
-4. Open **Composition** to inspect the sites, parts and masses. The backend
-   action `compute_composition` adds the carrier formula and each attachment's
-   formula less its stated loss, multiplied by that row's copies. The neutral
-   formula determines the average and monoisotopic masses. The composition
-   note explains the basis or which details are needed.
+4. Its class is worked out from its parts, by `describe_carrier`: an antibody
+   with a payload is an antibody–drug conjugate; a protein or antibody with a
+   polydisperse PEG, a PEGylated protein; another protein with attachments, a
+   protein conjugate; a strand or duplex with attachments, an oligo
+   conjugate. It also gives the carrier antibody's heavy and light chain
+   copies, which a lot's reduced-chain DAR weighs by.
+5. Its formula and masses are any complex's: the complex plugin's
+   `compute_composition` adds the carrier's formula and each attachment's
+   less its stated loss, times that row's copies. The neutral formula gives
+   the average and monoisotopic masses. Its **Composition basis** says what
+   they're of, or what's needed for them.
 
-For a protein or antibody the calculation starts from reduced chains and
-excludes glycans and other post-translational modifications. An oligo or duplex
-contributes its registered free-acid formula. Use the reported basis when
-comparing a calculation with a measured mass.
+For a protein or antibody the calculation starts from its chains with each
+cysteine's thiol free, and excludes glycans and other post-translational
+modifications. An oligo or duplex contributes its registered free-acid formula.
+Use the stated basis when comparing a calculation with a measured mass.
 
 ### Worked example
 
@@ -35,7 +47,7 @@ Chain C of PDB 8V1W is a seven-base DNA strand, `GTCGGAC`, with one adenosine
 monophosphate (AMP) on its 5′ phosphate. The coordinates record the bond
 between the phosphate of the first G and O3P of the AMP. The dev seed registers
 the 5′-phosphorylated carrier by HELM and AMP by its published structure, then
-creates a conjugate with one attachment and a demonstration lot referencing it.
+creates a conjugate of the strand and one attachment, and a demonstration lot referencing it.
 [PDB 8V1W](https://www.rcsb.org/structure/8V1W) ·
 [AMP in the PDB Chemical Component Dictionary](https://www.rcsb.org/ligand/AMP)
 

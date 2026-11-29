@@ -75,13 +75,20 @@ from iki_server.entities import (
     targets,
     unique,
 )
-from iki_server.entities.values import shape
+from iki_server.entities.values import row_tables, shape
 from iki_server.graph import edges
 from iki_server.plugins import baseline
 from iki_server.plugins.models import PluginState
 from iki_server.reviews import sync as reviews
 from iki_spec import naming
-from iki_spec.model import EntityType, Extension, Field, split_entry, stored_in_list_table
+from iki_spec.model import (
+    EntityType,
+    Extension,
+    Field,
+    in_entry,
+    split_entry,
+    stored_in_list_table,
+)
 
 VIEWS_SCHEMA = "iki_views"
 
@@ -352,6 +359,26 @@ def _tables() -> Iterable[tuple[str, type[models.Model], dict[str, Field], str]]
             )
 
 
+def _added_cell_tables() -> Iterable[tuple[type[models.Model], str, dict[str, Field]]]:
+    """(model, the list's name, its cells) for each table of cells a type adds to the rows
+    it inherits (ADR 0325)."""
+    for t in registry.types().values():
+        if t.qualified_name == naming.ENTITY or not any(r.fields for r in t.refines.values()):
+            continue
+        declared = registry.effective(t.qualified_name)
+        for name, r in sorted(t.refines.items()):
+            if not r.fields or name not in declared.fields:
+                continue
+            declarer = registry.types()[declared.declared_by(name)]
+            owner = (
+                naming.entry_model(t.name)
+                if in_entry(declarer.fields[name], declarer.identity)
+                else t.name
+            )
+            model = apps.get_model(naming.app_label(t.plugin), naming.list_model(owner, name))
+            yield model, f"{declarer.qualified_name}.{name}", dict(r.fields)
+
+
 # --- Comments ----------------------------------------------------------------------------------
 
 
@@ -422,6 +449,19 @@ def _comments() -> list[sql.Composable]:
                     )
             else:
                 out.append(_comment_on_column(table, _column(model, f.name), text))
+    for model, listed, cells in _added_cell_tables():
+        table = model._meta.db_table
+        out.append(
+            _comment_on_table(
+                table,
+                f"Cells {model.IKI_LIST_OF[0].removesuffix('_Entry')} adds to the rows of "  # type: ignore[attr-defined]
+                f"{listed}, a row for each of theirs, at its position (ADR 0325).",
+            )
+        )
+        out.extend(
+            _comment_on_column(table, _column(model, n), field_comment(cell))
+            for n, cell in cells.items()
+        )
     return out
 
 
@@ -503,17 +543,37 @@ def _view(t: EntityType) -> tuple[str, sql.Composable, list[sql.Composable]]:
             if f.removed:
                 continue
             if f.is_rows:
-                # Each row an object of its fields (ADR 0137); its table has a column each.
+                # Each row an object of its fields (ADR 0137); its table has a column each,
+                # and each table of cells a subtype adds, at the row's position (ADR 0325).
                 assert f.items is not None  # noqa: S101 - lists have items
-                items = _list_model(plugin, model, f)
+                tables = row_tables(part, f)
                 pairs = sql.SQL(", ").join(
-                    sql.SQL("{}, l.{}").format(sql.Literal(n), sql.Identifier(_column(items, n)))
-                    for n in f.items.fields
+                    sql.SQL("{}, {}.{}").format(
+                        sql.Literal(n),
+                        sql.Identifier("l" if at == 0 else f"a{at}"),
+                        sql.Identifier(_column(held.model, n)),
+                    )
+                    for at, held in enumerate(tables)
+                    for n in held.columns
+                )
+                added = sql.SQL("").join(
+                    sql.SQL(
+                        " LEFT JOIN {} {a} ON {a}.entity_id = l.entity_id AND "
+                        "{a}.position = l.position"
+                    ).format(sql.Identifier(held.model._meta.db_table), a=sql.Identifier(f"a{at}"))
+                    for at, held in enumerate(tables)
+                    if at
                 )
                 column = sql.SQL(
                     "COALESCE((SELECT jsonb_agg(jsonb_build_object({}) ORDER BY l.position) "
-                    "FROM {} l WHERE l.entity_id = {}), '[]'::jsonb) AS {}"
-                ).format(pairs, sql.Identifier(items._meta.db_table), on, sql.Identifier(f.name))
+                    "FROM {} l{} WHERE l.entity_id = {}), '[]'::jsonb) AS {}"
+                ).format(
+                    pairs,
+                    sql.Identifier(tables[0].model._meta.db_table),
+                    added,
+                    on,
+                    sql.Identifier(f.name),
+                )
                 label = f.name
             elif stored_in_list_table(f):
                 items = _list_model(plugin, model, f)
@@ -547,6 +607,7 @@ def _analyst_grants(role: str) -> list[sql.Composable]:
             for f in fields.values()
             if stored_in_list_table(f) and not f.removed
         ]
+    tables += [model._meta.db_table for model, _, _ in _added_cell_tables()]
     return [
         sql.SQL("GRANT USAGE ON SCHEMA {}, public TO {}").format(sql.Identifier(VIEWS_SCHEMA), who),
         sql.SQL("GRANT SELECT ON ALL TABLES IN SCHEMA {} TO {}").format(

@@ -90,7 +90,7 @@ def check_seed(atlas: Project) -> None:
         "iki/antibody.assemble",
         "iki/antibody.find_liabilities",
         "iki/antibody.number_chains",
-        "iki/conjugate.compute_composition",
+        "iki/conjugate.describe_carrier",
         "iki/dna.align_reads",
         "iki/dna.compute_composition",
         "iki/dna.consensus",

@@ -595,20 +595,13 @@ def duplex_values(sense: Mapping[str, Any], antisense: Mapping[str, Any]) -> dic
     ):
         if k in found:
             values[k] = found[k]
-    if s.get("molecular_weight") is not None and a.get("molecular_weight") is not None:
-        values["molecular_weight"] = round(
-            _number(s["molecular_weight"]) + _number(a["molecular_weight"]), 2
-        )
+    # Its free-acid formula and masses are any complex's (ADR 0326): the complex plugin's.
     if (
         s.get("molecular_weight_sodium") is not None
         and a.get("molecular_weight_sodium") is not None
     ):
         values["molecular_weight_sodium"] = round(
             _number(s["molecular_weight_sodium"]) + _number(a["molecular_weight_sodium"]), 2
-        )
-    if s.get("molecular_formula") and a.get("molecular_formula"):
-        values["molecular_formula"] = chemistry.add_formulas(
-            s["molecular_formula"], a["molecular_formula"]
         )
     return values
 
@@ -630,9 +623,9 @@ def duplex(run: Mapping[str, Any]) -> dict[str, Any]:
             {
                 "type": DUPLEX,
                 "values": {
-                    "strands": [
-                        {"role": "sense", "strand": sense["id"]},
-                        {"role": "antisense", "strand": antisense["id"]},
+                    "components": [
+                        {"role": "sense", "part": iki.ref(sense), "copies": 1},
+                        {"role": "antisense", "part": iki.ref(antisense), "copies": 1},
                     ],
                     **{k: params.get(k) for k in ("name", "description") if params.get(k)},
                     **values,
@@ -647,8 +640,8 @@ def analyse(run: Mapping[str, Any]) -> dict[str, Any]:
     (entity,) = run["inputs"]["duplex"]
     # Its strands as the duplex includes them, one for each of its rows, in order (ADR
     # 0161): a self-complementary duplex's one strand is in both, once for each role.
-    rows = [row for row in entity["values"].get("strands") or [] if row.get("strand")]
-    given = (entity.get("included") or {}).get("strands.strand") or []
+    rows = [row for row in entity["values"].get("components") or [] if row.get("part")]
+    given = (entity.get("included") or {}).get("components.part") or []
     strands = (
         {row["role"]: strand for row, strand in zip(rows, given, strict=True)}
         if len(given) == len(rows)

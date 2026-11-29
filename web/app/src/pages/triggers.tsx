@@ -96,7 +96,7 @@ function fieldWords(
     ? types?.find((t) => t.name === type?.fields.find((f) => f.name === ref)?.to[0])
     : type;
   const field = owner?.fields.find((f) => f.name === inner);
-  const words = inSentence(field?.label ?? (inner ?? name).replaceAll("_", " "));
+  const words = inSentence(field?.label ?? inner.replaceAll("_", " "));
   if (!ref) return { words, field };
   const via = type?.fields.find((f) => f.name === ref);
   return { words: `${inSentence(via?.label ?? ref.replaceAll("_", " "))}’s ${words}`, field };
