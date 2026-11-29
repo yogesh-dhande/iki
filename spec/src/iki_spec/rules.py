@@ -30,6 +30,7 @@ from iki_spec.model import (
     Field,
     FieldGroup,
     Guard,
+    ReferredBy,
     Rule,
     in_entry,
     lab_role_name,
@@ -57,6 +58,7 @@ __all__ = [
     "guard_variables",
     "read",
     "record_schema",
+    "referrers_schema",
     "rule_variables",
     "state_origins",
     "type_check",
@@ -68,6 +70,8 @@ CONDITION = "condition"
 MESSAGE = "message"
 VALUE = "value"
 
+#: A ``referred_by`` set a guard reads (ADR 0320).
+_REFERRERS = re.compile(r"\breferrers\s*\.\s*([a-z_][a-z0-9_]*)")
 #: A lab list option's code, read through one of the record's references.
 _LIST_CODE = re.compile(r"\brecord\s*\.\s*([a-z][a-z0-9_]*)\s*\.\s*code\b")
 #: CEL's string literals, which read nothing: raw, triple-quoted, and quoted.
@@ -228,16 +232,85 @@ def _agent() -> dict[str, Any]:
     }
 
 
+#: The parts of a guard's variables about the change, not the record: a standing guard
+#: (ADR 0320) is checked again when no one is changing it, so it reads none of them.
+CHANGE_VARIABLES = ("actor", "state", "signatures")
+
+
+def referrers_schema(
+    sets: Mapping[str, tuple[str, Mapping[str, Field], Sequence[str]]],
+    value_names: Sequence[str] = (),
+) -> dict[str, Any]:
+    """What a guard reads as ``referrers`` (ADR 0320): each ``referred_by`` set, by name, a
+    list of the records referring to this one, given as (the referring type's label, its
+    fields, the types its records can be). Each member has its ID, HRID, type, revision,
+    whether it's archived and whether its review is in a final state, its values (its
+    references as IDs) and its states, and, where its set names the field keeping it, the
+    revision of this record it refers to and the value fields of this record changed since
+    (``changed_since``, of ``value_names``; null where it keeps no revision)."""
+
+    def member(label: str, fields: Mapping[str, Field], types: Sequence[str]) -> dict[str, Any]:
+        live = {n: f for n, f in fields.items() if not f.removed}
+        return {
+            "type": "object",
+            "label": f"A {label} referring to it",
+            "fields": {
+                "id": dict(_STRING),
+                "hrid": dict(_STRING),
+                "type": (
+                    {"type": "string", "label": "Its type", "values": list(types)}
+                    if types
+                    else dict(_STRING)
+                ),
+                "revision": {"type": "int"},
+                "archived": {"type": "bool"},
+                "final": {"type": "bool"},
+                "values": {
+                    "type": "object",
+                    "label": f"A {label}'s values",
+                    "fields": {
+                        n: field_schema(f, None) for n, f in live.items() if f.type != "state"
+                    },
+                },
+                "states": {
+                    "type": "object",
+                    "label": f"A {label}'s states",
+                    "fields": {
+                        n: field_schema(f, None) for n, f in live.items() if f.type == "state"
+                    },
+                },
+                "referred_revision": {"type": "int"},
+                "changed_since": {
+                    "type": "list",
+                    "items": (
+                        {"type": "string", "label": "A value field", "values": list(value_names)}
+                        if value_names
+                        else dict(_STRING)
+                    ),
+                },
+            },
+        }
+
+    return {
+        "type": "object",
+        "label": "The records referring to it",
+        "fields": {name: {"type": "list", "items": member(*given)} for name, given in sets.items()},
+    }
+
+
 def guard_variables(
     record: dict[str, Any],
     states: Mapping[str, Field],
     roles: Iterable[str],
     field: Field | None = None,
+    referrers: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """What a guard's expressions read, besides a rule's: who's acting and their lab roles
     in the record's project (``roles``: every name they could be written as), the change
     (of ``field``, whose states it's from and to), each state field's changes, and the
-    record's open holds, and the signatures given for the change so far (ADR 0126)."""
+    record's open holds, and the signatures given for the change so far (ADR 0126), and
+    the records referring to it, by its type's ``referred_by`` sets (``referrers``, from
+    :func:`referrers_schema`; ADR 0320)."""
     live = {name: f for name, f in states.items() if not f.removed}
     named = list(field.states) if field is not None else None
 
@@ -343,6 +416,7 @@ def guard_variables(
                 "fields": {"on": dict(_TIMESTAMP)},
             },
         },
+        "referrers": dict(referrers) if referrers is not None else referrers_schema({}),
         "signatures": {
             "type": "list",
             "items": {
@@ -584,6 +658,58 @@ class _Rules:
     def roles(self) -> list[str]:
         return role_names(self.s.roles, self.plugin.name)
 
+    # The records referring to a type's (ADR 0320).
+
+    def referred_sets(self, entity_type: EntityType) -> dict[str, ReferredBy]:
+        """Every ``referred_by`` set its guards can read: its lineage's and installed
+        extensions'."""
+        out = dict(effective.resolve_one(self.s.types, entity_type.qualified_name).referred_by)
+        for extension in self.extensions_of(entity_type):
+            for name, wanted in extension.referred_by.items():
+                out.setdefault(name, wanted)
+        return out
+
+    def referring(self, wanted: ReferredBy) -> tuple[EntityType, dict[str, Field]] | None:
+        """A set's referring type and its records' fields, or None if it can't be found."""
+        referrer = self.s.types.get(wanted.type)
+        if referrer is None:
+            return None
+        return referrer, self.fields_of(referrer)
+
+    def referrers(self, entity_type: EntityType) -> dict[str, Any]:
+        """The ``referrers`` its guards read, as :func:`referrers_schema` gives it."""
+        sets: dict[str, tuple[str, Mapping[str, Field], Sequence[str]]] = {}
+        for name, wanted in self.referred_sets(entity_type).items():
+            found = self.referring(wanted)
+            if found is None:
+                continue
+            referrer, fields = found
+            types = sorted(
+                t.qualified_name
+                for t in self.s.types.values()
+                if not t.abstract
+                and effective.is_a(self.s.types, t.qualified_name, referrer.qualified_name)
+            )
+            sets[name] = (referrer.label, fields, types)
+        own = self.fields_of(entity_type)
+        return referrers_schema(sets, sorted(n for n, f in own.items() if f.type != "state"))
+
+    def referred_where(self, sets: Mapping[str, ReferredBy], source: Document) -> None:
+        """Type-checks each set's ``where`` against its referring records."""
+        for name, wanted in sets.items():
+            if wanted.where is None:
+                continue
+            found = self.referring(wanted)
+            if found is None:
+                continue
+            referrer, fields = found
+            variables = rule_variables(record_schema(referrer.label, fields, None))
+            self.expressions(
+                variables,
+                [(name, wanted.where, CONDITION, ("referred_by", name, "where"))],
+                source,
+            )
+
     # Running.
 
     def run(self) -> tuple[dict[str, EntityType], tuple[Extension, ...]]:
@@ -662,12 +788,16 @@ class _Rules:
             identity=entity_type.identity,
         )
         changed = dict(entity_type.fields)
+        self.referred_where(entity_type.referred_by, source)
+        referrers = self.referrers(entity_type)
         for name, f in entity_type.fields.items():
             if f.type == "state" and any(st.guards for st in f.states.values()):
                 states = {n: x for n, x in fields.items() if x.type == "state"}
-                variables = guard_variables(self.record(entity_type), states, self.roles(), f)
+                variables = guard_variables(
+                    self.record(entity_type), states, self.roles(), f, referrers
+                )
                 fixed = guard_variables(
-                    self.record(entity_type, fixed=True), states, self.roles(), f
+                    self.record(entity_type, fixed=True), states, self.roles(), f, referrers
                 )
                 checked_states = {}
                 for state_name, state in f.states.items():
@@ -687,8 +817,12 @@ class _Rules:
             # (ADR 0301); its procedure's flows are compiled and checked where it's paired.
             f = fields[review.field]
             states = {n: x for n, x in fields.items() if x.type == "state"}
-            variables = guard_variables(self.record(entity_type), states, self.roles(), f)
-            fixed = guard_variables(self.record(entity_type, fixed=True), states, self.roles(), f)
+            variables = guard_variables(
+                self.record(entity_type), states, self.roles(), f, referrers
+            )
+            fixed = guard_variables(
+                self.record(entity_type, fixed=True), states, self.roles(), f, referrers
+            )
             review_guards = {n: g.guard for n, g in review.guards.items()}
             if review.independent_of:
                 # The people it adds to every independent state, with their conditions.
@@ -784,7 +918,49 @@ class _Rules:
             else extension.rules
         )
         computed = self.computed(target, fields, own, source)
-        return replace(extension, rules=rules, fields={**extension.fields, **computed})
+        self.referred_where(extension.referred_by, source)
+        return replace(
+            extension,
+            rules=rules,
+            fields={**extension.fields, **computed},
+            guards=self.added_guards(extension, target, fields, source),
+        )
+
+    def added_guards(
+        self,
+        extension: Extension,
+        target: EntityType,
+        fields: Mapping[str, Field],
+        source: Document,
+    ) -> dict[str, dict[str, dict[str, Guard]]]:
+        """The guards an extension adds to its type's states (ADR 0320), checked as the
+        type's own are: against its records, with its lab roles named as the type's plugin
+        names them, which is how the server evaluates them beside its own."""
+        if not extension.guards:
+            return extension.guards
+        states = {n: x for n, x in fields.items() if x.type == "state"}
+        roles = role_names(self.s.roles, target.plugin)
+        referrers = self.referrers(target)
+        out: dict[str, dict[str, dict[str, Guard]]] = {}
+        for name, by_state in extension.guards.items():
+            f = states.get(name)
+            if f is None:
+                out[name] = by_state  # The extension's own check says what's wrong.
+                continue
+            variables = guard_variables(self.record(target), states, roles, f, referrers)
+            fixed = guard_variables(self.record(target, fixed=True), states, roles, f, referrers)
+            out[name] = {
+                state: self.guards(
+                    guards,
+                    variables,
+                    fields,
+                    source,
+                    ("guards", name, state),
+                    fixed=(target, fixed),
+                )
+                for state, guards in by_state.items()
+            }
+        return out
 
     # Computed fields (ADR 0297).
 
@@ -1388,19 +1564,91 @@ class _Rules:
         fixed: tuple[EntityType, Mapping[str, Any]] | None = None,
     ) -> dict[str, Guard]:
         asked: list[tuple[str, str, str, Path]] = []
+        declared = set((variables.get("referrers") or {}).get("fields") or ())
         for name, guard in guards.items():
             at: Path = (*path, name)
+            if self.undeclared_referrers(guard, declared, source, at):
+                continue
             asked.append((name, guard.check, CONDITION, (*at, "check")))
             self.list_codes(guard.check, fields, source, (*at, "check"))
             if guard.when is not None:
                 asked.append((name, guard.when, CONDITION, (*at, "when")))
                 self.list_codes(guard.when, fields, source, (*at, "when"))
             asked.append((name, guard.message, MESSAGE, (*at, "message")))
-        found = self.expressions(variables, asked, source, fixed=fixed)
-        return {
-            name: replace(guard, reads=tuple(r for r in found.get(name, ()) if r in fields))
-            for name, guard in guards.items()
-        }
+        read: dict[Any, dict[str, set[str]]] = {}
+        found = self.expressions(variables, asked, source, fixed=fixed, read=read)
+        out = {}
+        for name, guard in guards.items():
+            sets = tuple(sorted(read.get(name, {}).get("referrers", ())))
+            if guard.standing and name in read:
+                self.standing(guard, read[name], source, (*path, name))
+            out[name] = replace(
+                guard, reads=tuple(r for r in found.get(name, ()) if r in fields), referrers=sets
+            )
+        return out
+
+    def undeclared_referrers(
+        self, guard: Guard, declared: set[str], source: Document, at: Path
+    ) -> bool:
+        """Refuses a guard reading a ``referrers`` set its type doesn't declare (ADR 0320):
+        whether it did."""
+        found = False
+        for part, expression in (
+            ("check", guard.check),
+            ("when", guard.when),
+            ("message", guard.message),
+        ):
+            if not expression:
+                continue
+            bare = _CEL_STRING.sub('""', expression) if part != "message" else expression
+            for name in dict.fromkeys(m[1] for m in _REFERRERS.finditer(bare)):
+                if name in declared:
+                    continue
+                found = True
+                self.add(
+                    "referrers-undeclared",
+                    f"It reads `referrers.{name}`, which isn't one of its type's `referred_by` "
+                    "sets"
+                    + (
+                        ": it has " + ", ".join(f"`{n}`" for n in sorted(declared)) + "."
+                        if declared
+                        else ": it has none."
+                    ),
+                    source,
+                    (*at, part),
+                    hint="Declare the set under `referred_by`, on the type or in an extension "
+                    "of it, or read one it has.",
+                )
+        return found
+
+    def standing(
+        self, guard: Guard, read: Mapping[str, set[str]], source: Document, at: Path
+    ) -> None:
+        """A standing guard (ADR 0320) is checked again when a record referring to its
+        record changes, as no one changes the record: so it reads a ``referrers`` set, and
+        nothing of who's acting, the change or its signatures."""
+        if not read.get("referrers"):
+            self.add(
+                "standing-without-referrers",
+                "A standing guard is checked again when a record in one of the `referred_by` "
+                "sets it reads is created or revised; this one reads none, so it never would "
+                "be.",
+                source,
+                (*at, "standing"),
+                hint="Read a `referrers` set in its check, or leave `standing` off.",
+            )
+        changes = [v for v in CHANGE_VARIABLES if v in read]
+        if changes:
+            shown = ", ".join(f"`{v}`" for v in changes)
+            self.add(
+                "standing-reads-change",
+                f"It reads {shown}: a standing guard is checked again when no one is changing "
+                "the record, so it reads the record and the records referring to it, not "
+                "who's acting, the change or its signatures.",
+                source,
+                (*at, "check"),
+                hint="Put what it reads of the change in a guard of its own, without `standing`.",
+            )
 
     # Expressions.
 
@@ -1437,11 +1685,13 @@ class _Rules:
         source: Document,
         *,
         fixed: tuple[EntityType, Mapping[str, Any]] | None = None,
+        read: dict[Any, dict[str, set[str]]] | None = None,
     ) -> dict[Any, tuple[str, ...]]:
         """Type-checks each (key, source, kind, path), reporting those that don't; returns
         the record's fields each key's expressions read, and each (key, "check")'s own.
         ``fixed``: the type, and its variables without the facts of the lab lists it refers
-        to that their curators can change. A condition that reads one is refused."""
+        to that their curators can change. A condition that reads one is refused. ``read``:
+        filled in with each key's variables its valid expressions read, and what of each."""
         if not asked:
             return {}
         try:
@@ -1479,6 +1729,10 @@ class _Rules:
                 continue
             reads = result.of("record")
             out.setdefault(key, set()).update(reads)
+            if read is not None:
+                into = read.setdefault(key, {})
+                for variable, selected in (result.reads or {}).items():
+                    into.setdefault(variable, set()).update(selected)
             if path and path[-1] == "check":
                 out.setdefault((key, "check"), set()).update(reads)
         return {k: tuple(sorted(v)) for k, v in out.items()}

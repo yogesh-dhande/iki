@@ -49,6 +49,7 @@ from iki_server.entities import (
     requests,
     rules,
     selectors,
+    standing,
 )
 from iki_server.entities.models import Entity, ProjectLink, Revision, RevisionKind
 from iki_server.entities.values import (
@@ -359,6 +360,8 @@ def _commit(plan: Plan, checked: Checked | None) -> Committed:
             )
         if record:
             _tell(plan, revision, was)
+            # The standing guards of the records it refers to, and its own (ADR 0320).
+            standing.noticed(entity, revision, was)
     if checked is not None and record:
         _keep(plan, checked, revision)
     return Committed(revision)
@@ -473,6 +476,17 @@ def commit_alike(
         return []
     form = shape(records[0].type)
     ids = [r.pk for r in records]
+    # What the records referring to others through the sets they're in (ADR 0320) referred
+    # to, before.
+    watched = standing.watched_fields(records[0].type) & set(values)
+    was = (
+        {
+            k: {n: v for n, v in row.items() if n in watched}
+            for k, row in services.current_values_of(list(records)).items()
+        }
+        if watched
+        else {}
+    )
     touched = _write_each(form, ids, values)
     revisions = Revision.objects.bulk_create(
         [
@@ -516,6 +530,8 @@ def commit_alike(
             calculations.through_changed(
                 group, frozenset(names), user, why=f"{', '.join(names)} cleared by a recheck"
             )
+    if watched:
+        standing.noticed_alike(records[0].type, records, was)
     return revisions
 
 

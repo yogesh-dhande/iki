@@ -683,6 +683,9 @@ def test_a_certificate_of_analysis_is_issued_from_its_signed_record_alone(
         "certificate": "cert1",
         "coa": values["coa"],
         "digest": values["coa_digest"],
+        # The lot it states, at the revision it states (ADR 0320).
+        "lot": "lot1",
+        "lot_revision": 8,
     }
     shared = json.dumps(issued["values"])
     evidence = ["test1", "TEST1", "test2", "inv1", "INV1", "analyst1", '": 89', "Synthetic proof"]

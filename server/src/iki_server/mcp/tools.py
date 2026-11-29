@@ -826,7 +826,10 @@ def build() -> MCPServer:
         and its reason, as "held because TUB-000123 is on hold (QA: ...)"), and `can.hold`
         whether the person may put it on
         hold or lift it (hold_entity, lift_entity_hold); `holds` are rules' holds, which a
-        person reviews in Iki."""
+        person reviews in Iki. `lapses` lists the states it's in whose standing guards
+        no longer hold, since a record referring to it changed (such as an investigation
+        opened on a released lot): each says why and what to do, and `since` which records'
+        changes found it; tell whoever's working on it."""
         found = await call(
             "GET",
             path("/entities/{ref}", ref=ref),

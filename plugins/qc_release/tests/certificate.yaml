@@ -192,6 +192,8 @@ inputs:
         review_procedure: iki/core.result_review@1
         review_flow: research
         review: signed_off
+        case: 00000000-0000-7000-8003-000000000011
+        lot: 00000000-0000-7000-8003-000000000012
         coa_digest: c13fd7af4c1d40fe20333b45f970e2d625dde9d6c44c1934681dba8f6f337b3e
         coa:
           format: iki/coa/v3
@@ -224,6 +226,9 @@ expect:
       - type: iki/qc_release.CertificateOfAnalysis
         values:
           certificate: 00000000-0000-7000-8003-000000000001
+          # The lot it's issued for, and the revision of it its certificate states (ADR 0320).
+          lot: 00000000-0000-7000-8003-000000000012
+          lot_revision: 1
           digest: c13fd7af4c1d40fe20333b45f970e2d625dde9d6c44c1934681dba8f6f337b3e
           coa: { title: Research certificate of analysis, results: [{ reported: "99.8" }] }
 ---

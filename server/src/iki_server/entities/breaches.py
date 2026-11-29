@@ -220,9 +220,18 @@ def check_holders(
       held, by ``user`` for ``reason``, and one breaking any other is reported. A rule it
       keeps again is cleared.
 
-    A few queries for a page of them, a type at a time."""
+    A few queries for a page of them, a type at a time. Their standing guards, and those of
+    the records they refer to, are checked again, as the values they read changed (ADR
+    0320)."""
     if not changed:
         return
+    from iki_server.entities import standing
+
+    standing.changed(
+        Entity.objects.filter(entry_id=entry.pk, registry_id__isnull=True, purged_at__isnull=True)
+        .exclude(pk__in=besides)
+        .values_list("pk", flat=True)
+    )
     read = _read_by_holders(entry.type, changed)
     cleared_by = rechecked(entry.type, changed)
     if not read and not cleared_by:

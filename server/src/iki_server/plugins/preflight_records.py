@@ -93,7 +93,7 @@ def layout(
         (ext.table, ext.adds_to, ext.plugin, True, split_entry(ext.current_fields))
         for plugin in plugins.values()
         for ext in plugin.extensions
-        if ext.adds_to in names
+        if ext.adds_to in names and ext.fields
     )
     types = _types(plugins)
 

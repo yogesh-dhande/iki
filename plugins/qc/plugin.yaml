@@ -2,7 +2,7 @@
 apiVersion: iki/v1
 kind: Plugin
 name: iki/qc
-version: 0.2.0
+version: 0.3.0
 title: Quality control testing
 description: >-
   The shape of a test, its acceptance criterion and its result, the effective-dated

@@ -919,6 +919,7 @@ inputs:
       included:
         study:
           - values:
+              lot: 00000000-0000-7000-8003-000000000021
               review_procedure: iki/core.result_review@1
               review_flow: regulated_qc
               scheduled: true
@@ -990,6 +991,7 @@ expect:
       - type: iki/stability.StabilityOOSInvestigation
         values:
           found_in: 00000000-0000-7000-8003-000000000002
+          lot: 00000000-0000-7000-8003-000000000021
           original:
             $create: measurement
           observed_by: 00000000-0000-7000-8005-000000000001
@@ -1027,6 +1029,7 @@ inputs:
       included:
         study:
           - values:
+              lot: 00000000-0000-7000-8003-000000000021
               review_procedure: iki/core.result_review@1
               review_flow: regulated_qc
               scheduled: true
@@ -1100,6 +1103,7 @@ expect:
       - type: iki/stability.StabilityOOSInvestigation
         values:
           found_in: 00000000-0000-7000-8003-000000000002
+          lot: 00000000-0000-7000-8003-000000000021
           original:
             $create: measurement
 ---

@@ -5034,6 +5034,14 @@
             "title": "Id",
             "type": "string"
           },
+          "lapses": {
+            "description": "States it's in whose standing guards no longer hold since it was set to them (ADR 0320), oldest first: such as a released lot with an investigation opened on it since.",
+            "items": {
+              "$ref": "#/components/schemas/LapseOut"
+            },
+            "title": "Lapses",
+            "type": "array"
+          },
           "locked": {
             "description": "A state locks it (ADR 0125). Archiving, restoring and moving need every lock lifted first. A reasoned value edit may return it for review (see `can.correct`).",
             "title": "Locked",
@@ -6316,6 +6324,14 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "lapses": {
+            "description": "States it's in whose standing guards no longer hold since it was set to them (ADR 0320), oldest first: such as a released lot with an investigation opened on it since.",
+            "items": {
+              "$ref": "#/components/schemas/LapseOut"
+            },
+            "title": "Lapses",
+            "type": "array"
           },
           "locked": {
             "description": "A state locks it (ADR 0125). Archiving, restoring and moving need every lock lifted first. A reasoned value edit may return it for review (see `can.correct`).",
@@ -10386,6 +10402,18 @@
       "GuardOut": {
         "description": "A condition on setting a state field to a state (ADR 0128), in CEL.",
         "properties": {
+          "added_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plugin whose extension of the type added it (ADR 0320); null for the type's own.",
+            "title": "Added By"
+          },
           "check": {
             "description": "True when the change may be made.",
             "title": "Check",
@@ -10410,6 +10438,12 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "standing": {
+            "default": false,
+            "description": "It holds for as long as a record's in the state, not only as it's set (ADR 0320): when a record referring to it changes so it doesn't, the record is flagged (`lapses`).",
+            "title": "Standing",
+            "type": "boolean"
           },
           "when": {
             "anyOf": [
@@ -13666,6 +13700,119 @@
         "title": "LabelsOut",
         "type": "object"
       },
+      "LapseOut": {
+        "description": "A state the record is in whose standing guard no longer holds (ADR 0320): a record\nreferring to it was made or revised since it was set, such as an out-of-specification\ninvestigation opened on a released lot. It clears once the guard holds again, or the\nrecord leaves the state.",
+        "properties": {
+          "added_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plugin whose extension of the type added the guard; null for its own.",
+            "title": "Added By"
+          },
+          "field": {
+            "description": "The state field.",
+            "title": "Field",
+            "type": "string"
+          },
+          "found_at": {
+            "format": "date-time",
+            "title": "Found At",
+            "type": "string"
+          },
+          "guard": {
+            "description": "The standing guard that doesn't hold.",
+            "title": "Guard",
+            "type": "string"
+          },
+          "label": {
+            "description": "What the guard says, as its description puts it.",
+            "title": "Label",
+            "type": "string"
+          },
+          "message": {
+            "description": "Why it doesn't hold, and what to do. It names only the records you can open, and counts those it read that you can't.",
+            "title": "Message",
+            "type": "string"
+          },
+          "since": {
+            "description": "The records you can open whose changes found it, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/LapseSinceOut"
+            },
+            "title": "Since",
+            "type": "array"
+          },
+          "state": {
+            "description": "The state it's in.",
+            "title": "State",
+            "type": "string"
+          },
+          "state_label": {
+            "title": "State Label",
+            "type": "string"
+          },
+          "unseen": {
+            "description": "How many records it read, or whose changes found it, you can't open.",
+            "title": "Unseen",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "state",
+          "state_label",
+          "guard",
+          "added_by",
+          "label",
+          "message",
+          "since",
+          "unseen",
+          "found_at",
+          "updated_at"
+        ],
+        "title": "LapseOut",
+        "type": "object"
+      },
+      "LapseSinceOut": {
+        "description": "A record whose change found a standing guard no longer holds.",
+        "properties": {
+          "change": {
+            "enum": [
+              "created",
+              "revised"
+            ],
+            "title": "Change",
+            "type": "string"
+          },
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "hrid",
+          "change"
+        ],
+        "title": "LapseSinceOut",
+        "type": "object"
+      },
       "LastDelivery": {
         "properties": {
           "created_at": {
@@ -14666,6 +14813,14 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "lapses": {
+            "description": "States it's in whose standing guards no longer hold since it was set to them (ADR 0320), oldest first: such as a released lot with an investigation opened on it since.",
+            "items": {
+              "$ref": "#/components/schemas/LapseOut"
+            },
+            "title": "Lapses",
+            "type": "array"
           },
           "locked": {
             "description": "A state locks it (ADR 0125). Archiving, restoring and moving need every lock lifted first. A reasoned value edit may return it for review (see `can.correct`).",

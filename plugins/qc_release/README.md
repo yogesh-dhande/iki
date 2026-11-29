@@ -148,6 +148,31 @@ a case was tested under. `iki/qc`'s `successor_effective_dates` setting says how
    certificate record names the certificate by its SHA-256 inside Iki only. Lot QA signs
    the lot's disposition through its existing workflow.
 
+## When QA may release the lot
+
+This plugin adds guards to the lot's **Released** disposition (ADR 0320). The lots plugin
+doesn't depend on it. Lot QA can't release a lot under release testing:
+
+- while an out-of-specification investigation of it is open, a stability study's
+  included, until it's concluded and its decision signed. A lot isn't made **Available**
+  then either;
+- until each current release cycle has a certificate of analysis;
+- until those certificates are final: signed off under Research, released by QA under
+  Regulated QC;
+- on a certificate issued before the lot's number, or its made, retest or expiry date,
+  changed. Test it again in a new cycle, and release it on that certificate.
+
+The refusal names the cases, certificates or investigations to finish. Records in
+projects Lot QA can't open are counted, never named: ask the project that has them.
+
+What the lot was released on stands while it's released. If an investigation of it is
+opened, a corrected certificate of analysis is issued for it, or its number or dates
+change, the lot is flagged on its page, in the API and in MCP, and Lot QA is told. The
+flag says what to do, and clears once the condition holds again or Lot QA changes the
+lot's disposition. Opening a new cycle on a released lot doesn't flag it: its release
+stands until the cycle concludes. A lot bought and released on its supplier's certificate
+has no release case, and none of this applies to it.
+
 ## Test a lot again
 
 Each case is one **cycle** of a lot's testing against one specification context. To test

@@ -9,7 +9,7 @@ kind: EntityType
 name: OOSInvestigation
 label: Out-of-specification investigation
 abstract: true
-schema_version: 1
+schema_version: 2
 description: >-
   The investigation of a result outside its acceptance criterion, its conclusion and the
   signed decision on it (FDA OOS guidance; 21 CFR 211.192).
@@ -41,6 +41,16 @@ fields:
     required: true
     immutable: true
     description: The testing that found it, whose review procedure it follows.
+  lot:
+    type: ref
+    to: iki/core.Entity
+    label: Lot
+    computed: true
+    immutable: true
+    indexed: true
+    description: >-
+      The lot whose result it investigates, which isn't released while it's open (ADR
+      0320): each subtype narrows it to the lots its testing is of.
   original:
     type: ref
     to: iki/core.Entity

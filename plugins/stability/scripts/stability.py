@@ -475,6 +475,8 @@ def measure(run: dict[str, Any]) -> dict[str, Any]:
                 "type": f"{PLUGIN}.StabilityOOSInvestigation",
                 "values": {
                     "found_in": values["study"],
+                    # The study's lot, which isn't released while it's open (ADR 0320).
+                    "lot": study["lot"],
                     "original": {"$create": "measurement"},
                     "observed_by": observer,
                 },

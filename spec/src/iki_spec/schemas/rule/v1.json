@@ -46,7 +46,9 @@
           "type": "object",
           "minProperties": 1,
           "maxProperties": 10,
-          "propertyNames": { "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName" },
+          "propertyNames": {
+            "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
+          },
           "additionalProperties": {
             "description": "The integer field holding the revision of this reference's record that the check reads.",
             "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
@@ -175,6 +177,79 @@
         },
         "message": {
           "$ref": "#/$defs/message"
+        }
+      }
+    },
+    "stateGuard": {
+      "description": "One guard on setting a state: a `check` the change must pass, and the `message` a person sees when it doesn't. A `standing` guard holds for as long as the record is in the state (ADR 0320).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["check", "message"],
+      "properties": {
+        "description": {
+          "$ref": "https://ikisci.org/schemas/field/v1#/$defs/description"
+        },
+        "check": {
+          "description": "CEL that must be true for the operation to proceed. One that can't be worked out refuses the change.",
+          "$ref": "#/$defs/expression"
+        },
+        "when": {
+          "description": "CEL: the guard applies only when it's true.",
+          "$ref": "#/$defs/expression"
+        },
+        "message": {
+          "$ref": "#/$defs/message"
+        },
+        "standing": {
+          "description": "It holds for as long as the record is in the state, not only when it's set (ADR 0320): when a record in a `referred_by` set it reads is created or revised, Iki checks it again, and flags the record while it doesn't hold, telling the state's setters. It reads the record, its `referred_by` sets, `now` and `today`, not who's acting, the change or its signatures.",
+          "type": "boolean"
+        }
+      }
+    },
+    "stateGuards": {
+      "description": "Named conditions on setting a state. Each must pass or the change is refused with its message.",
+      "type": "object",
+      "maxProperties": 20,
+      "propertyNames": {
+        "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/stateGuard"
+      }
+    },
+    "referredBy": {
+      "description": "Named sets of the records that refer to this type's records (ADR 0320), which its guards read as `referrers.<name>`. The server works each out, across every project, before the guards run.",
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 20,
+      "propertyNames": {
+        "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
+      },
+      "additionalProperties": {
+        "description": "One set: the records of `type`, its subtypes' included, whose reference `field` names the record, and that `where` finds.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "field"],
+        "properties": {
+          "type": {
+            "description": "The referring type, as `plugin.Type`, or a type of this plugin by its name. Its subtypes' records are in the set too.",
+            "$ref": "https://ikisci.org/schemas/field/v1#/$defs/typeRef"
+          },
+          "field": {
+            "description": "Its reference field, or list of references, naming the record.",
+            "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
+          },
+          "where": {
+            "description": "CEL over the referring record, as `record` (its own values, its references as IDs), `now` and `today`: only those it's true of are in the set.",
+            "$ref": "#/$defs/expression"
+          },
+          "revision": {
+            "description": "Its int field holding the revision of the record it refers to, where it keeps one: each member's `referred_revision` is it, and `current` says whether the record's values are still as they were at that revision.",
+            "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
+          },
+          "description": {
+            "$ref": "https://ikisci.org/schemas/field/v1#/$defs/description"
+          }
         }
       }
     },

@@ -87,6 +87,7 @@ from iki_spec.model import (
     Plugin,
     PluginExport,
     ProteinExport,
+    ReferredBy,
     Refinement,
     ReportExport,
     RequestSpec,
@@ -561,6 +562,8 @@ def _read(root: FilePath) -> _Loaded:
                     description=body.get("description"),
                     file=document.file,
                     rules=_rules(body, added, name, extension=True),
+                    referred_by=_referred_by(body.get("referred_by"), name),
+                    guards=_added_guards(body.get("guards"), name),
                 )
             )
             loaded.extension_sources.append(document)
@@ -1242,7 +1245,39 @@ def _entity_type(plugin: str, body: dict[str, Any], document: Document) -> Entit
         },
         review=review,
         holds=HoldsSpec.read(body.get("holds"), plugin),
+        referred_by=_referred_by(body.get("referred_by"), plugin),
     )
+
+
+def _referred_by(data: Any, plugin: str) -> dict[str, ReferredBy]:  # noqa: ANN401 - YAML
+    """A type's or an extension's ``referred_by`` sets (ADR 0320), by name."""
+    if not isinstance(data, dict):
+        return {}
+    return {
+        n: ReferredBy.from_manifest(n, body, plugin=plugin)
+        for n, body in data.items()
+        if isinstance(body, dict)
+    }
+
+
+def _added_guards(data: Any, plugin: str) -> dict[str, dict[str, dict[str, Guard]]]:  # noqa: ANN401 - YAML
+    """The guards an extension adds to its type's states (ADR 0320): by state field, then
+    state, then name."""
+    if not isinstance(data, dict):
+        return {}
+    return {
+        f: {
+            st: {
+                n: Guard.from_manifest(n, g, added_by=plugin)
+                for n, g in guards.items()
+                if isinstance(g, dict)
+            }
+            for st, guards in states.items()
+            if isinstance(guards, dict)
+        }
+        for f, states in data.items()
+        if isinstance(states, dict)
+    }
 
 
 def _lab_list(plugin: str, body: dict[str, Any], document: Document) -> EntityType:
@@ -2276,6 +2311,170 @@ class _Semantics:
             self.storage(entity_type, source, every)
         if entity_type.is_lab_list:
             self.list_type(entity_type, source)
+        if entity_type.referred_by:
+            inherited_sets = {
+                n: a.qualified_name
+                for a in reversed(self.ancestors(entity_type))
+                for n in a.referred_by
+            }
+            self.referred_by(entity_type, entity_type.referred_by, source, inherited_sets)
+
+    # Sets of the records referring to a type's (ADR 0320) ----------------------------------
+
+    def referred_by(
+        self,
+        target: EntityType,
+        sets: Mapping[str, ReferredBy],
+        source: Document,
+        taken: Mapping[str, str],
+    ) -> None:
+        """Each set's type is one this plugin can name, its field a reference that can name
+        ``target``'s records, and its ``revision`` an int field; ``taken``: the names the
+        type already has sets by, and whose they are. Its ``where`` is type-checked with
+        the guards (:mod:`iki_spec.rules`)."""
+        for name, wanted in sets.items():
+            at: Path = ("referred_by", name)
+            if name in taken:
+                self.add(
+                    "referred-by-name-taken",
+                    f"`{name}` is already a `referred_by` set of `{target.qualified_name}` "
+                    f"({taken[name]}), and guards read each set by its name.",
+                    source,
+                    at,
+                    key=True,
+                    hint="Give this set another name.",
+                )
+                continue
+            referrer = self.reference(wanted.type, source, (*at, "type"))
+            if referrer is None:
+                continue
+            fields = self.effective_of(referrer).current_fields
+            f = fields.get(wanted.field)
+            refs = f.items if f is not None and f.type == "list" and f.items is not None else f
+            if f is None or refs is None or refs.type != "ref":
+                kind = "no field" if f is None else f"a {f.type} field"
+                self.add(
+                    "referred-by-not-a-reference",
+                    f"`{wanted.field}` is {kind} of `{referrer.qualified_name}`"
+                    + ("" if f is None else ", not a reference")
+                    + f": a `referred_by` set is the records whose reference names a "
+                    f"`{target.label}`.",
+                    source,
+                    (*at, "field"),
+                    hint=self._reference_hint(referrer, target),
+                )
+                continue
+            if not any(
+                effective.is_a(self.types, target.qualified_name, t)
+                or effective.is_a(self.types, t, target.qualified_name)
+                for t in refs.to
+            ):
+                shown = ", ".join(f"`{t}`" for t in refs.to)
+                self.add(
+                    "referred-by-not-a-reference",
+                    f"`{referrer.qualified_name}`'s `{wanted.field}` refers to {shown}, never "
+                    f"to a `{target.qualified_name}`.",
+                    source,
+                    (*at, "field"),
+                    hint=self._reference_hint(referrer, target),
+                )
+                continue
+            if wanted.revision is not None:
+                number = fields.get(wanted.revision)
+                if number is None or number.type != "int":
+                    self.add(
+                        "referred-by-revision",
+                        f"`{wanted.revision}` isn't an int field of `{referrer.qualified_name}`: "
+                        f"`revision` names the field holding the revision of the "
+                        f"`{target.label}` it refers to.",
+                        source,
+                        (*at, "revision"),
+                        hint="Name an int field the referring record keeps the revision in, "
+                        "or leave `revision` out.",
+                    )
+
+    def _reference_hint(self, referrer: EntityType, target: EntityType) -> str | None:
+        found = [
+            n
+            for n, f in self.effective_of(referrer).current_fields.items()
+            if (f.items if f.type == "list" and f.items is not None else f).type == "ref"
+            and any(
+                effective.is_a(self.types, target.qualified_name, t)
+                for t in (f.items if f.type == "list" and f.items is not None else f).to
+            )
+        ]
+        if not found:
+            return None
+        return "Its references that can name one: " + ", ".join(f"`{n}`" for n in found) + "."
+
+    def added_guards(self, extension: Extension, target: EntityType, source: Document) -> None:
+        """The guards an extension adds (ADR 0320) are on states its type's own fields have,
+        and named unlike the guards already on them."""
+        fields = self.effective_of(target).current_fields
+        for name, states in extension.guards.items():
+            at: Path = ("guards", name)
+            f = fields.get(name)
+            if f is None or f.type != "state" or f.procedure:
+                why = (
+                    "has no field"
+                    if f is None
+                    else "has its review's field, whose states its procedure's flows give"
+                    if f.procedure
+                    else f"has a {f.type} field, not a state field,"
+                )
+                self.add(
+                    "extension-guard-field",
+                    f"`{target.qualified_name}` {why} `{name}`: an extension adds guards to "
+                    "its type's own state fields' states.",
+                    source,
+                    at,
+                    key=True,
+                    hint="Its state fields: "
+                    + ", ".join(
+                        f"`{n}`" for n, x in fields.items() if x.type == "state" and not x.procedure
+                    )
+                    + "."
+                    if any(x.type == "state" and not x.procedure for x in fields.values())
+                    else None,
+                )
+                continue
+            taken: dict[tuple[str, str], str] = {
+                (st, g): f"`{target.qualified_name}`"
+                for st, state in f.states.items()
+                for g in state.guards
+            }
+            for other in self.others.values():
+                assert other.plugin is not None  # noqa: S101 - an invariant, not a check
+                for e in other.plugin.extensions:
+                    if e.adds_to == extension.adds_to:
+                        for st, guards in e.guards.get(name, {}).items():
+                            taken.update(
+                                {(st, g): f"the {other.plugin.name} plugin" for g in guards}
+                            )
+            for state_name, guards in states.items():
+                state = f.states.get(state_name)
+                if state is None or state.removed:
+                    self.add(
+                        "extension-guard-state",
+                        f"`{target.qualified_name}`'s {f.label} has no state `{state_name}`.",
+                        source,
+                        (*at, state_name),
+                        key=True,
+                        hint=schemas._did_you_mean(state_name, list(f.live_states)),
+                    )
+                    continue
+                for guard_name in guards:
+                    whose = taken.get((state_name, guard_name))
+                    if whose is not None:
+                        self.add(
+                            "extension-guard-name-taken",
+                            f"`{guard_name}` is already a guard on {f.label}'s {state.label} "
+                            f"state, from {whose}.",
+                            source,
+                            (*at, state_name, guard_name),
+                            key=True,
+                            hint="Give this guard another name.",
+                        )
 
     # Review procedures (ADR 0301) -----------------------------------------------------------
 
@@ -5223,6 +5422,8 @@ class _Semantics:
             if extension.adds_to in targets:
                 continue  # reported as a duplicate extension
             targets.add(extension.adds_to)
+            if not extension.fields:
+                continue  # Guards and sets alone need no table.
             record, entry = split_entry(extension.fields)
             add(
                 extension.table,
@@ -5315,6 +5516,20 @@ class _Semantics:
             )
             return
         seen[extension.adds_to] = source
+        if extension.referred_by:
+            sets = {
+                n: a.qualified_name
+                for a in [*reversed(self.ancestors(target)), target]
+                for n in a.referred_by
+            }
+            for other in self.others.values():
+                assert other.plugin is not None  # noqa: S101 - an invariant, not a check
+                for e in other.plugin.extensions:
+                    if e.adds_to in sets.values() or e.adds_to == extension.adds_to:
+                        sets.update(dict.fromkeys(e.referred_by, f"the {other.plugin.name} plugin"))
+            self.referred_by(target, extension.referred_by, source, sets)
+        if extension.guards:
+            self.added_guards(extension, target, source)
         taken = {
             name: f"`{owner.qualified_name}`"
             for name, (_, owner) in self.all_fields(target).items()

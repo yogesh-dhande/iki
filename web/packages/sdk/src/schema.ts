@@ -8724,6 +8724,11 @@ export interface components {
              */
             id: string;
             /**
+             * Lapses
+             * @description States it's in whose standing guards no longer hold since it was set to them (ADR 0320), oldest first: such as a released lot with an investigation opened on it since.
+             */
+            lapses?: components["schemas"]["LapseOut"][];
+            /**
              * Locked
              * @description A state locks it (ADR 0125). Archiving, restoring and moving need every lock lifted first. A reasoned value edit may return it for review (see `can.correct`).
              */
@@ -9329,6 +9334,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Lapses
+             * @description States it's in whose standing guards no longer hold since it was set to them (ADR 0320), oldest first: such as a released lot with an investigation opened on it since.
+             */
+            lapses?: components["schemas"]["LapseOut"][];
             /**
              * Locked
              * @description A state locks it (ADR 0125). Archiving, restoring and moving need every lock lifted first. A reasoned value edit may return it for review (see `can.correct`).
@@ -11122,6 +11132,11 @@ export interface components {
          */
         GuardOut: {
             /**
+             * Added By
+             * @description The plugin whose extension of the type added it (ADR 0320); null for the type's own.
+             */
+            added_by?: string | null;
+            /**
              * Check
              * @description True when the change may be made.
              */
@@ -11135,6 +11150,12 @@ export interface components {
             message: string;
             /** Name */
             name: string;
+            /**
+             * Standing
+             * @description It holds for as long as a record's in the state, not only as it's set (ADR 0320): when a record referring to it changes so it doesn't, the record is flagged (`lapses`).
+             * @default false
+             */
+            standing: boolean;
             /**
              * When
              * @description It applies only while this is true.
@@ -12710,6 +12731,85 @@ export interface components {
             /** Zpl */
             zpl: string | null;
         };
+        /**
+         * LapseOut
+         * @description A state the record is in whose standing guard no longer holds (ADR 0320): a record
+         *     referring to it was made or revised since it was set, such as an out-of-specification
+         *     investigation opened on a released lot. It clears once the guard holds again, or the
+         *     record leaves the state.
+         */
+        LapseOut: {
+            /**
+             * Added By
+             * @description The plugin whose extension of the type added the guard; null for its own.
+             */
+            added_by: string | null;
+            /**
+             * Field
+             * @description The state field.
+             */
+            field: string;
+            /**
+             * Found At
+             * Format: date-time
+             */
+            found_at: string;
+            /**
+             * Guard
+             * @description The standing guard that doesn't hold.
+             */
+            guard: string;
+            /**
+             * Label
+             * @description What the guard says, as its description puts it.
+             */
+            label: string;
+            /**
+             * Message
+             * @description Why it doesn't hold, and what to do. It names only the records you can open, and counts those it read that you can't.
+             */
+            message: string;
+            /**
+             * Since
+             * @description The records you can open whose changes found it, oldest first.
+             */
+            since: components["schemas"]["LapseSinceOut"][];
+            /**
+             * State
+             * @description The state it's in.
+             */
+            state: string;
+            /** State Label */
+            state_label: string;
+            /**
+             * Unseen
+             * @description How many records it read, or whose changes found it, you can't open.
+             */
+            unseen: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * LapseSinceOut
+         * @description A record whose change found a standing guard no longer holds.
+         */
+        LapseSinceOut: {
+            /**
+             * Change
+             * @enum {string}
+             */
+            change: "created" | "revised";
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
         /** LastDelivery */
         LastDelivery: {
             /**
@@ -13186,6 +13286,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Lapses
+             * @description States it's in whose standing guards no longer hold since it was set to them (ADR 0320), oldest first: such as a released lot with an investigation opened on it since.
+             */
+            lapses?: components["schemas"]["LapseOut"][];
             /**
              * Locked
              * @description A state locks it (ADR 0125). Archiving, restoring and moving need every lock lifted first. A reasoned value edit may return it for review (see `can.correct`).

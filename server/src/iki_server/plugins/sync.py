@@ -71,6 +71,7 @@ from iki_server.entities import (
     narrowings,
     registry,
     requests,
+    standing,
     states,
     targets,
     unique,
@@ -173,6 +174,8 @@ def sync(analyst_role: str | None = None) -> Report:
         report.plugins = _states()
         report.lists = lists.seed()
         report.checked = breaches.recheck()
+        # Every record in a state with standing guards (ADR 0320), after the migrations.
+        standing.deployed()
         if analyst_role:
             for statement in _analyst_grants(analyst_role):
                 cursor.execute(statement)
@@ -342,6 +345,8 @@ def _tables() -> Iterable[tuple[str, type[models.Model], dict[str, Field], str]]
                 "it adds to its parent's (ADR 0165).",
             )
     for e in registry.extensions():
+        if not e.fields:
+            continue  # Guards and the sets they read (ADR 0320) have no table.
         record, entry = split_entry(e.fields)
         described = f"Fields the {e.plugin} plugin adds to {e.adds_to}."
         if record or not entry:
