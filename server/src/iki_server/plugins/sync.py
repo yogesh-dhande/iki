@@ -52,6 +52,7 @@ idempotent, and works from the manifests the build installed
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
@@ -133,18 +134,34 @@ class Report:
     analyst: str | None = None
 
 
+def _start_past_records(cursor: Any, prefix: str, name: str) -> None:  # noqa: ANN401 - a cursor
+    """A new sequence starts past the HRIDs with its prefix records have already, which an
+    import kept from where they were made (ADR 0096) while no type here numbered so."""
+    cursor.execute(
+        "SELECT substring(hrid from %s) FROM iki_entity WHERE starts_with(hrid, %s)",
+        [f"^{re.escape(prefix)}-([0-9]{{1,18}})$", f"{prefix}-"],
+    )
+    numbers = [int(n) for (n,) in cursor.fetchall() if n is not None]
+    if numbers:
+        cursor.execute("SELECT setval(%s::regclass, %s)", [name, max(numbers)])
+
+
 def sync(analyst_role: str | None = None) -> Report:
     """Runs every step, in one transaction (the caller's)."""
     holds.lock_rule_deploy(shared=False)
     report = Report()
     with connection.cursor() as cursor:
-        for prefix in sorted(_prefixes()):
+        prefixes = sorted(_prefixes())
+        here = hrids.existing(hrids.sequence_name(p) for p in prefixes)
+        for prefix in prefixes:
             name = hrids.sequence_name(prefix)
             cursor.execute(
                 sql.SQL("CREATE SEQUENCE IF NOT EXISTS {} AS bigint MINVALUE 1 NO CYCLE").format(
                     sql.Identifier(name)
                 )
             )
+            if name not in here:
+                _start_past_records(cursor, prefix, name)
             cursor.execute(
                 sql.SQL("COMMENT ON SEQUENCE {} IS {}").format(
                     sql.Identifier(name),

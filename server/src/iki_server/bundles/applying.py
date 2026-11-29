@@ -1,8 +1,10 @@
 """Applying an import's plan: everything at once, or nothing (ADR 0096).
 
 An Org Admin who is the project's Admin confirms the plan with a reason. A task then reads
-the bundle again, and in one transaction, holding its types' identity locks, plans it
-again against what's here now. If anything changed so that it can't be applied, it stops
+the bundle again, moves each HRID sequence past the bundle's numbers and waits for whoever
+drew from it before then (``hrids.settle``), so an HRID it keeps is one nobody here will be
+given. Then, in one transaction, holding its types' identity locks, it plans it again
+against what's here now. If anything changed so that it can't be applied, it stops
 and shows the new plan. Otherwise it writes:
 
 - a placeholder for each person nobody here is, who can't sign in;
@@ -38,7 +40,7 @@ from typing import Any
 import structlog
 from botocore.exceptions import BotoCoreError, ClientError
 from django.conf import settings
-from django.db import DatabaseError, IntegrityError, connection, transaction
+from django.db import DatabaseError, IntegrityError, transaction
 from django.db.models import F
 from django.utils import timezone
 from jsonschema import Draft202012Validator
@@ -85,7 +87,6 @@ from iki_server.org.services import Refused
 from iki_server.runs import makings
 from iki_server.runs import services as run_services
 from iki_server.runs.models import (
-    HRID_PREFIX,
     ActionRun,
     ApiCall,
     EntityMaking,
@@ -273,7 +274,19 @@ def _failed(made: BundleImport, message: str) -> str:
 def _apply(made: BundleImport, bundle: reading.Bundle, tmp: Path) -> str:
     writer = _Writer(made, bundle, tmp)
     prepared = writer.prepare_files()
+    numbers = _numbers(bundle)
+    try:
+        for sequence, number in sorted(numbers.items()):
+            hrids.settle(sequence, number)
+    except hrids.StillDrawingError as error:
+        raise reading.BundleError(
+            "Iki was still numbering records or runs being made here, so nothing was "
+            "imported. Apply it again."
+        ) from error
     with transaction.atomic(), quietly():
+        # Before the replan decides which HRIDs it keeps: another import keeping numbers of
+        # the same sequences waits until this one's records are written.
+        hrids.keeping(numbers)
         # Project registry changes take the project row lock. Use its current registry
         # through the entire replan and write, even if it moved during the download.
         locked = (
@@ -363,8 +376,6 @@ class _Writer:
     people: dict[str, User] = field(default_factory=dict)
     agents: dict[str, Agent] = field(default_factory=dict)
     counts: Counter[str] = field(default_factory=Counter)
-    #: The highest number kept from the source, by HRID sequence.
-    kept: dict[str, int] = field(default_factory=dict)
     #: Each registry entry's ID here, by its ID in the bundle, where they differ.
     renamed: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
 
@@ -378,7 +389,6 @@ class _Writer:
                 bundle_import=self.made, action__in=[EntityPlan.NEW, EntityPlan.UPDATE]
             )
         }
-        self._reserve_hrids(planned)
         # What the records it updates referred to, for the standing guards of the records
         # they refer to (ADR 0320).
         was = standing.before(r.entity_id for r in planned.values() if r.action != EntityPlan.NEW)
@@ -423,26 +433,6 @@ class _Writer:
             "breaking": self.counts["breaking"],
             "held": self.counts["held"],
         }
-
-    def _reserve_hrids(self, planned: dict[str, ImportEntity]) -> None:
-        """Move each sequence past all the numbers the plan keeps before allocating any."""
-        highest: dict[str, int] = {}
-
-        def note(prefix: str | None, hrid: str) -> None:
-            head, _, digits = hrid.rpartition("-")
-            if head == prefix and digits.isdigit():
-                highest[head] = max(highest.get(head, 0), int(digits))
-
-        types = registry.types()
-        for row in planned.values():
-            # A record of an existing entry already has its entry's local number.
-            if row.action == EntityPlan.NEW and (row.registers or row.entry_id is None):
-                note(types[row.type].numbering_prefix, row.hrid_here)
-        for run in self.made.plan["members"]["runs"].values():
-            if run["action"] == "keep_hrid":
-                note(HRID_PREFIX, run["label"])
-        for prefix, number in sorted(highest.items()):
-            self._keep(prefix, f"{prefix}-{number}")
 
     # Who --------------------------------------------------------------------------------
 
@@ -621,9 +611,7 @@ class _Writer:
                 entry, _ = entity_services._new_entry(
                     by, form, project, values, reason, False, pk=row.entry_id, hrid=row.hrid_here
                 )
-                if row.hrid_here:
-                    self._keep(form.entity_type.numbering_prefix, entry.hrid)
-                else:
+                if not row.hrid_here:
                     row.hrid_here = entry.hrid
                     row.save(update_fields=["hrid_here"])
                 self.counts["registered"] += 1
@@ -732,11 +720,8 @@ class _Writer:
         instance.updated_at = revisions[-1]["created_at"]
         self._set_values(form, instance, values)
         instance.save()
-        if row.entry_id is not None:
-            pass  # Its HRID is its entry's, kept as that was.
-        elif row.hrid_here:
-            self._keep(form.entity_type.numbering_prefix, instance.hrid)
-        else:
+        # A record of an entry has its entry's HRID, kept as that was.
+        if row.entry_id is None and not row.hrid_here:
             row.hrid_here = instance.hrid
             row.save(update_fields=["hrid_here"])
         self._extensions_and_lists(form, instance.pk, values, fresh=True)
@@ -1105,8 +1090,6 @@ class _Writer:
         hrid = line["hrid"]
         if action == "renumber":
             hrid = run_services._next_hrid()
-        else:
-            self._keep(HRID_PREFIX, hrid)
         inclusions = line.get("included") or []
         ids = (
             [i["entity"] for i in line["inputs"]]
@@ -1308,18 +1291,6 @@ class _Writer:
         )
         self.counts["runs"] += 1
 
-    def _keep(self, prefix: str | None, hrid: str) -> None:
-        """Notes that an HRID kept from the source took its number here."""
-        head, _, number = hrid.rpartition("-")
-        if prefix is None or head != prefix or not number.isdigit():
-            return
-        name = hrids.sequence_name(prefix)
-        if int(number) > self.kept.get(name, 0):
-            # At once, not when the import ends: a record renumbered later in this import
-            # takes the sequence's next number, which mustn't be one kept before it.
-            self.kept[name] = int(number)
-            _advance(name, int(number))
-
     def _requester(self, line: dict[str, Any]) -> User:
         user = self._user(line["requested_by"])
         if user is None:
@@ -1419,8 +1390,20 @@ def _placeholder(person: ImportPerson, source: str) -> User:
     return user
 
 
-def _advance(sequence: str, number: int) -> None:
-    """Moves the HRID sequence past ``number``, which an HRID kept from the source took, so
-    it never hands that number out. Only forward: see migration 0004."""
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT iki_hrid_advance(%s, %s)", [sequence, number])
+#: The highest number a sequence holds.
+_LAST = 2**63 - 1
+
+
+def _numbers(bundle: reading.Bundle) -> dict[str, int]:
+    """The highest number of each HRID sequence here among the HRIDs the bundle's entries,
+    entities and runs had where they were made: every HRID the import may keep, whatever
+    type it's of here, as another type here may hand out HRIDs like it."""
+    highest: dict[str, int] = {}
+    for name in ("entries.ndjson", "entities.ndjson", "runs.ndjson"):
+        for line in bundle.lines(name):
+            head, _, digits = str(line.get("hrid") or "").rpartition("-")
+            if head and digits.isdigit() and int(digits) <= _LAST:
+                sequence = hrids.sequence_name(head)
+                highest[sequence] = max(highest.get(sequence, 0), int(digits))
+    here = hrids.existing(highest)
+    return {sequence: n for sequence, n in highest.items() if sequence in here}

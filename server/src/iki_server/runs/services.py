@@ -25,7 +25,7 @@ from typing import Any
 from uuid import UUID
 
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied
-from django.db import connection, transaction
+from django.db import transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 
@@ -1122,10 +1122,7 @@ def _next_hrid(prefix: str = HRID_PREFIX, sequence: str = HRID_SEQUENCE) -> str:
     # A run a check launches and rolls back (ADR 0228) spends no number.
     if (made := hrids.provisional_hrid(prefix)) is not None:
         return made
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT nextval(%s::regclass)", [sequence])
-        (number,) = cursor.fetchone()
-    return hrids.format_hrid(prefix, 6, number)
+    return hrids.format_hrid(prefix, 6, hrids.draw(sequence))
 
 
 def plugin_sha(plugin: str) -> str:

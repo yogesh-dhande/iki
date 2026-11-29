@@ -24,7 +24,7 @@ from typing import Any
 from uuid import UUID
 
 from django.core.exceptions import PermissionDenied
-from django.db import connection, transaction
+from django.db import transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 
@@ -1124,10 +1124,7 @@ def _context(run: WorkflowRun) -> audit.Context:
 
 
 def _next_hrid() -> str:
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT nextval(%s::regclass)", [WORKFLOW_HRID_SEQUENCE])
-        (number,) = cursor.fetchone()
-    return hrids.format_hrid(WORKFLOW_HRID_PREFIX, 6, number)
+    return hrids.format_hrid(WORKFLOW_HRID_PREFIX, 6, hrids.draw(WORKFLOW_HRID_SEQUENCE))
 
 
 def inputs_of(runs: Sequence[WorkflowRun]) -> list[WorkflowInput]:

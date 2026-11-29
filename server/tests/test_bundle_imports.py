@@ -1006,6 +1006,7 @@ def ran(
     *,
     hrid: str = "RUN-009001",
     parked: dict[str, Any] | None = None,
+    advance: bool = True,
 ) -> Any:
     """A finished run that read ``read`` and made ``made``, as a worker leaves it. One that
     ``parked`` first (ADR 0130) has a parked attempt, with that output, before the one that
@@ -1014,10 +1015,11 @@ def ran(
     Its HRID is written as given, so the run sequence is moved past it, as every writer of a
     run's HRID leaves it here: a run renumbered later must not be handed the same number.
     Sequences outlive each test's rollback, so without that the next number drawn depends on
-    which tests this database ran before."""
+    which tests this database ran before. Not with ``advance=False``: for one whose HRID was
+    drawn from the sequence, or that a test makes elsewhere just past where it is here."""
     from django.utils import timezone
 
-    from iki_server.bundles.applying import _advance
+    from iki_server.entities import hrids
     from iki_server.runs.models import (
         HRID_SEQUENCE,
         ActionRun,
@@ -1050,7 +1052,8 @@ def ran(
         timeout=600,
         max_attempts=1 if parked is None else 2,
     )
-    _advance(HRID_SEQUENCE, int(hrid.rpartition("-")[2]))
+    if advance:
+        hrids.settle(HRID_SEQUENCE, int(hrid.rpartition("-")[2]))
     if parked is not None:
         waited = Job.objects.create(
             run=run,
@@ -1381,7 +1384,7 @@ def test_hrid_sequences_move_past_kept_hrids_as_the_app_role() -> None:
     from django.core.management import call_command
     from django.db import connection
 
-    from iki_server.bundles import applying
+    from iki_server.entities import hrids
     from iki_server.runs.models import HRID_SEQUENCE
 
     role = "iki_test_bundle_app"
@@ -1393,8 +1396,8 @@ def test_hrid_sequences_move_past_kept_hrids_as_the_app_role() -> None:
         cursor.execute("SELECT nextval(%s::regclass)", [HRID_SEQUENCE])
         start = cursor.fetchone()[0]
         # However far off, at once: a bundle can't make it draw numbers one by one.
-        applying._advance(HRID_SEQUENCE, start + 10**12)
-        applying._advance(HRID_SEQUENCE, start + 10)  # behind it already: only draws one
+        hrids.settle(HRID_SEQUENCE, start + 10**12)
+        hrids.settle(HRID_SEQUENCE, start + 10)  # behind it already: only draws one
         cursor.execute("SELECT nextval(%s::regclass)", [HRID_SEQUENCE])
         assert cursor.fetchone()[0] == start + 10**12 + 2
         # It moves HRID sequences and nothing else, and the app can't setval itself.
@@ -1405,19 +1408,249 @@ def test_hrid_sequences_move_past_kept_hrids_as_the_app_role() -> None:
         cursor.execute("RESET ROLE")
 
 
-def test_a_number_kept_from_the_source_is_never_handed_out_later_in_the_same_import(
-    world: World, tmp_path: Path
-) -> None:
-    """An HRID kept as it was there moves its sequence on at once, so a record renumbered
-    later in the same import can't be given that number too."""
-    from iki_server.bundles.applying import _Writer
-    from iki_server.runs import services as run_services
-    from iki_server.runs.models import HRID_PREFIX
+def _number(hrid: str) -> int:
+    return int(hrid.rpartition("-")[2])
 
-    ahead = int(run_services._next_hrid().rpartition("-")[2]) + 40
-    writer = _Writer(made=cast(Any, None), bundle=cast(Any, None), tmp=tmp_path)
-    writer._keep(HRID_PREFIX, f"{HRID_PREFIX}-{ahead:06d}")
-    assert int(run_services._next_hrid().rpartition("-")[2]) > ahead
+
+def _frontier_bundle(world: World, tmp_path: Path) -> tuple[Path, str, str]:
+    """A bundle of two runs: one whose HRID a run here has, so it's renumbered, and one
+    whose HRID is the next this deployment's run sequence would hand out, which it keeps.
+    Returns the bundle, the taken HRID and the kept one."""
+    from iki_server.runs import services as run_services
+
+    with transaction.atomic():
+        taken = run_services._next_hrid()
+    kept = f"RUN-{_number(taken) + 1:06d}"
+
+    def elsewhere() -> list[Any]:
+        first, second = protein(world, "MKFRONTA"), protein(world, "MKFRONTB")
+        ran(world, first, first, hrid=taken, advance=False)
+        ran(world, second, second, hrid=kept, advance=False)
+        return [first, second]
+
+    path = bundle_of(world, tmp_path, elsewhere)
+    mine = protein(world, "MKTAKENHERE")
+    ran(world, mine, mine, hrid=taken, advance=False)  # as it was launched here
+    return path, taken, kept
+
+
+def test_a_run_launched_while_an_import_is_applied_is_never_given_a_number_it_keeps(
+    world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The import moves the run sequence past the bundle's numbers before it decides what it
+    keeps, so neither a run launched here meanwhile nor one it renumbers is given an HRID
+    it keeps, and nobody's launch or import fails on a duplicate."""
+    from iki_server.bundles import applying
+    from iki_server.runs import services as run_services
+    from iki_server.runs.models import ActionRun
+
+    path, taken, kept = _frontier_bundle(world, tmp_path)
+    api = Api(world.browser("admin"))
+    made = upload(api, world.project, path)
+    assert made["plan"]["counts"]["runs_renumbered"] == 1, made["plan"]
+    launched: list[str] = []
+    people = applying._Writer._people
+
+    def launching(writer: Any) -> None:
+        people(writer)
+        # A lab's run, launched while the import is being written.
+        mine = protein(world, "MKLAUNCHED")
+        launched.append(ran(world, mine, mine, hrid=run_services._next_hrid()).hrid)
+
+    monkeypatch.setattr(applying._Writer, "_people", launching)
+    done = applied(api, made)
+    assert done["state"] == "applied", done
+    hrids_here = set(
+        ActionRun.objects.filter(imported__import=made["id"]).values_list("hrid", flat=True)
+    )
+    assert kept in hrids_here and taken not in hrids_here
+    (renumbered,) = hrids_here - {kept}
+    assert _number(renumbered) > _number(kept)
+    (theirs,) = launched
+    assert _number(theirs) > _number(kept)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_an_import_waits_for_a_run_being_launched_before_it_decides_what_it_keeps(
+    world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run here that drew the number a bundle's run has, and hasn't been recorded yet:
+    the import waits for it, then finds the number taken, and asks for the plan to be
+    reviewed again rather than fail on a duplicate. Applied again, it renumbers its run."""
+    import threading
+
+    from django.db import connection
+
+    from iki_server.entities import hrids
+    from iki_server.runs import services as run_services
+    from iki_server.runs.models import ActionRun
+
+    path, _, kept = _frontier_bundle(world, tmp_path)
+    api = Api(world.browser("admin"))
+    made = upload(api, world.project, path)
+    assert made["plan"]["counts"]["runs"] == 2, made["plan"]
+    mine = protein(world, "MKINFLIGHT")
+    drew, may_record = threading.Event(), threading.Event()
+    theirs: dict[str, str] = {}
+
+    def lab() -> None:
+        try:
+            with transaction.atomic():
+                theirs["hrid"] = run_services._next_hrid()
+                drew.set()
+                may_record.wait(30)
+                ran(world, mine, mine, hrid=theirs["hrid"], advance=False)
+        finally:
+            connection.close()
+
+    launching = threading.Thread(target=lab)
+    launching.start()
+    assert drew.wait(30)
+    assert theirs["hrid"] == kept
+    waited: list[float] = []
+
+    def pause(seconds: float) -> None:
+        # The import is waiting for the launch: let it be recorded.
+        waited.append(seconds)
+        may_record.set()
+        launching.join(30)
+
+    monkeypatch.setattr(hrids, "_pause", pause)
+    first = applied(api, made)
+    assert waited, "The import didn't wait for the run being launched."
+    assert first["state"] == "planned", first
+    assert f"How the import handles run {kept} and its HRID changed." in first["error"]
+    assert ActionRun.objects.get(hrid=kept).imported == {}
+    again = applied(api, first)
+    assert again["state"] == "applied", again
+    (run,) = ActionRun.objects.filter(imported__import=made["id"], imported__hrid=kept)
+    assert _number(run.hrid) > _number(kept)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_two_imports_keeping_the_same_number_take_turns(
+    world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two projects import runs that had the same HRID where they were made, at once: the
+    second waits for the first's records, then finds the number taken and asks for its plan
+    to be reviewed again, rather than fail on a duplicate."""
+    import threading
+
+    from django.db import connection
+
+    from iki_server.bundles import applying
+    from iki_server.org.models import Registry
+    from iki_server.runs import services as run_services
+    from iki_server.runs.models import ActionRun
+
+    with transaction.atomic():
+        kept = f"RUN-{_number(run_services._next_hrid()) + 1:06d}"
+
+    def a_run(sequence: str) -> Callable[[], list[Any]]:
+        def elsewhere() -> list[Any]:
+            made = protein(world, sequence)
+            ran(world, made, made, hrid=kept, advance=False)
+            return [made]
+
+        return elsewhere
+
+    # In another registry, so their records' identities don't make them take turns.
+    partner = Registry.objects.create(name="Partner registry", all_teams=False)
+    partner.teams.add(world.team)
+    other = Project.objects.create(team=world.team, name="Screens 4", registry=partner)
+    ProjectMembership.objects.create(
+        project=other, user=world.users["admin"], role=ProjectRole.ADMIN
+    )
+    api = Api(world.browser("admin"))
+    ours = upload(api, world.project, bundle_of(world, tmp_path, a_run("MKOURS")))
+    theirs = upload(api, other, bundle_of(world, tmp_path, a_run("MKTHEIRS")))
+    assert ours["plan"]["counts"]["runs"] == theirs["plan"]["counts"]["runs"] == 1
+    outcome: dict[str, Any] = {}
+    people = applying._Writer._people
+
+    def second() -> None:
+        try:
+            outcome["second"] = applied(api, theirs)
+        finally:
+            connection.close()
+
+    following = threading.Thread(target=second)
+
+    def first_writing(writer: Any) -> None:
+        people(writer)
+        if writer.made.pk == uuid.UUID(ours["id"]):
+            # The other import is applied while this one writes, and waits for it.
+            following.start()
+            with connection.cursor() as cursor:
+                for _ in range(3000):
+                    cursor.execute(
+                        "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory'"
+                        " AND database = (SELECT oid FROM pg_database"
+                        "  WHERE datname = current_database())"
+                        " AND NOT granted AND pid <> pg_backend_pid()"
+                    )
+                    if cursor.fetchone()[0]:
+                        break
+                    following.join(0.01)
+                else:
+                    raise AssertionError("The second import didn't wait for the first.")
+
+    monkeypatch.setattr(applying._Writer, "_people", first_writing)
+    assert applied(api, ours)["state"] == "applied"
+    following.join(60)
+    done = outcome["second"]
+    assert done["state"] == "planned", done
+    assert f"How the import handles run {kept} and its HRID changed." in done["error"]
+    (run,) = ActionRun.objects.filter(hrid=kept)
+    assert run.imported["import"] == ours["id"]
+
+
+def test_an_import_moves_on_every_sequence_whose_numbers_its_hrids_have() -> None:
+    """Whatever the type they're of here: an HRID is kept as it was there, so it's another
+    type's number when that type here numbers with its prefix."""
+    from iki_server.bundles import applying
+    from iki_server.entities import hrids
+
+    protein_prefix = registry.types()["acme/protein.Protein"].numbering_prefix
+    assert protein_prefix is not None
+
+    class Lines:
+        def lines(self, name: str) -> list[dict[str, Any]]:
+            return {
+                "entries.ndjson": [{"hrid": f"{protein_prefix}-000012"}],
+                "entities.ndjson": [
+                    {"hrid": f"{protein_prefix}-000007"},
+                    {"hrid": "NOSUCHPREFIX-000001"},
+                    {"hrid": f"{protein_prefix}-{2**63}"},  # past any sequence's numbers
+                ],
+                "runs.ndjson": [{"hrid": "RUN-000003"}, {"hrid": "RUN-000002"}],
+            }[name]
+
+    assert applying._numbers(cast(Any, Lines())) == {
+        hrids.sequence_name(protein_prefix): 12,
+        "iki_hrid_run": 3,
+    }
+
+
+def test_a_sequence_made_after_an_import_kept_hrids_like_its_starts_past_them(
+    world: World,
+) -> None:
+    """An import keeps an HRID with a prefix no type here numbers with (ADR 0096). A type
+    deployed later that does starts its sequence past it, rather than hand it out again."""
+    from django.db import connection
+
+    from iki_server.entities import hrids
+    from iki_server.plugins import sync
+
+    prefix = registry.types()["acme/protein.Protein"].numbering_prefix
+    assert prefix is not None
+    made = protein(world, "MKKEPTEARLIER")
+    far = f"{prefix}-{_number(made.hrid) + 500:06d}"
+    Entity.objects.filter(pk__in=[made.pk, made.entry_id]).update(hrid=far)
+    with connection.cursor() as cursor:
+        cursor.execute(f"DROP SEQUENCE {hrids.sequence_name(prefix)}")
+    sync.sync()
+    assert _number(protein(world, "MKMADELATER").hrid) > _number(far)
 
 
 def test_a_bundles_computed_values_are_worked_out_again_by_this_deployments_expressions(
