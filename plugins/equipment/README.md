@@ -19,12 +19,12 @@ the request it runs. Leave **Booked for** empty to book the time for yourself.
 - **Your bookings** on each person's home lists the time booked for them,
   whoever booked it. **Bookings you made for others** lists the time they booked
   for other people, with whom each is for.
-- When an instrument goes out of service, the person a booking is for and the
+- When an instrument is put on hold, the person a booking is for and the
   person who booked it are both told, until the booking ends.
 - A cancelled booking is kept but frees its time, so another booking can take
   it. Calendars leave cancelled bookings out until **Show cancelled** is on, and
   then show them struck through and labelled Cancelled. A cancelled booking
-  tells no one when its instrument goes out of service.
+  tells no one when its instrument is put on hold.
 - A booking can name only records its project may use, such as a request sent
   to the core. Its calendar names that record only to people who can read it. The
   record's **Lineage** lists the bookings that name it, as far as the reader can
@@ -78,13 +78,24 @@ serviced, and its schedule says no calibration is due.
 
 Each instrument's service history is specific to its project. The same lab
 roles govern both the existing Instrument states and the signed appointment's
-performance requirements. The booking service checks the Instrument's
-mechanical service state, so the engineer sets it out of service at discovery
-if there is a known calibration failure.
+performance requirements.
+
+## Take an instrument out of service
+
+An instrument that's broken, being repaired or failing its system suitability is put
+on hold, with why: "Pump pressure ripple 4 %; system suitability failed, tailing 2.3
+against ≤ 2.0." An analyst, an Engineer or Equipment QA (`iki/equipment.qa`) puts it on
+hold from its page, and no one can book it until the hold is lifted: a new booking is
+refused, naming the reason, and so is moving a booking onto it. Equipment QA's hold is
+lifted only by Equipment QA; an analyst's or an Engineer's by an Engineer or Equipment
+QA, who says why, such as "Pump seals replaced; system suitability passed." A hold
+isn't a service state: **Retired** stays one, and a held instrument keeps its
+calibration state.
+[Holds](../../docs/adr/0321-a-hold-says-who-sets-it-who-lifts-it-and-what-it-stops.md)
 
 ## Investigate a failed calibration
 
-1. At discovery, flag the Instrument out of service. Preserve the as-found
+1. At discovery, put the Instrument on hold. Preserve the as-found
    observation as an out-of-tolerance service record. In **Review measurements
    from**, enter the earliest plausible onset, using the most recent
    documented known-good check when the onset is uncertain. Explain the window

@@ -46,6 +46,7 @@ __all__ = ["database"]
 
 PROCEDURES = (starters.PREP_VERIFICATION,)
 QC = "iki/qc_release."
+SPECIFICATIONS = "iki/qc."
 LAB = "iki/lab_roles."
 CORE = "iki/core.result_review@1"
 
@@ -126,7 +127,9 @@ def test_the_installed_procedures_follow_each_projects_choice(
 
 def exercise_procedures() -> None:
     sys.path.insert(0, str(PLUGINS / "qc_release" / "scripts"))
+    sys.path.insert(0, str(PLUGINS / "qc" / "scripts"))
     actions = importlib.import_module("qc_release")
+    specifications = importlib.import_module("qc")
     world = build_world()
     ready(world)
     project, editor, admin = world.project, world.users["editor"], world.users["admin"]
@@ -219,10 +222,10 @@ def exercise_procedures() -> None:
             by=admin,
         )
 
-    environment = QC + "qc-tools"
-    catalog.compute().bindings[environment] = Binding(
-        environment=environment, templates=(("backend-small", 0),)
-    )
+    for environment in (QC + "qc-tools", SPECIFICATIONS + "qc-tools"):
+        catalog.compute().bindings[environment] = Binding(
+            environment=environment, templates=(("backend-small", 0),)
+        )
 
     def make(kind: str, **values: Any) -> Entity:
         return Entity.objects.get(pk=services.create(editor, kind, project, values).entity.pk)
@@ -234,12 +237,16 @@ def exercise_procedures() -> None:
         assert states.values_of(entity)[field] == state
 
     def execute(name: str, entities: Mapping[str, Sequence[UUID]], **params: Any) -> ActionRun:
-        action = catalog.action(QC + name)
+        # Publishing a specification is iki/qc's; the rest is release testing's.
+        prefix, script = (
+            (SPECIFICATIONS, specifications) if name == "publish_version" else (QC, actions)
+        )
+        action = catalog.action(prefix + name)
         assert action is not None
         run = runs.launch(editor, action, project, entities, params, reuse_results=False)
         job = Job.objects.get(run=run)
         job.lease_token, job.lease_expires_at = uuid4(), timezone.now() + queue.LEASE_TTL
-        output = run_output(actions.ACTIONS[name](queue.payload(job, run)))
+        output = run_output(script.ACTIONS[name](queue.payload(job, run)))
         with transaction.atomic():
             results.commit(ActionRun.objects.select_for_update().get(pk=run.pk), output)
         return run
@@ -261,11 +268,13 @@ def exercise_procedures() -> None:
         inchikey="FAPWRFPIFSIZLT-UHFFFAOYSA-M",
     )
     assert material.entry_id is not None
-    schedule = make(QC + "SpecificationSchedule", material=str(material.entry_id))
+    schedule = make(SPECIFICATIONS + "SpecificationSchedule", material=str(material.entry_id))
     specification = json.loads(
-        (PLUGINS / "qc_release/tests/data/sodium-chloride-specification.json").read_text()
+        (PLUGINS / "qc/tests/data/sodium-chloride-specification.json").read_text()
     )
-    version = make(QC + "SpecificationVersion", schedule=str(schedule.pk), **specification)
+    version = make(
+        SPECIFICATIONS + "SpecificationVersion", schedule=str(schedule.pk), **specification
+    )
     sign("admin", version, "approved", field="approval")
     execute("publish_version", {"schedule": [schedule.pk], "version": [version.pk]})
     today = dt.datetime.now(dt.UTC).date().isoformat()
@@ -284,7 +293,13 @@ def exercise_procedures() -> None:
         return execute("record_test", {"case": [case.pk], **more}, **params, value=value)
 
     first = observe(assay, 98.7)
-    original, investigation = made(first, "ReleaseTest"), made(first, "OOSInvestigation")
+    original, investigation = made(first, "ReleaseTest"), made(first, "ReleaseOOSInvestigation")
+    # iki/qc's investigation follows the case its subtype narrows `found_in` to (ADR 0319):
+    # it's stamped with the case's procedure and flow, and observed by who recorded the test.
+    stamped = services.current_values_of([investigation])[investigation.pk]
+    assert (stamped["review_procedure"], stamped["review_flow"]) == (CORE, "research")
+    assert str(stamped["observed_by"]) == str(editor.pk)
+    assert investigation.hrid.startswith("QOI-")
     evidence = b"Synthetic evidence: the titrant was standardized against the wrong lot."
     attachment = File.objects.create(
         blob=clean_blob(sha256="d" * 64, size=len(evidence), storage_uri="s3://iki/procedures"),

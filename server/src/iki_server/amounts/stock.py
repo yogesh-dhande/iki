@@ -196,8 +196,14 @@ def _balances(cfg: StockCatalogue, records: list[Entity]) -> list[_Balance]:
         raw_expiry = fields[cfg.lots.expiry]
         expiry = date.fromisoformat(str(raw_expiry)) if raw_expiry else None
         expired = expiry is not None and expiry <= today
-        hold = amounts.held(lot, fields)
-        reason = f"Stock is held by its {hold} state." if hold else None
+        hold = amounts.held(lot, fields, operation="draw")
+        reason = (
+            "The lot is on hold."
+            if hold == "on_hold"
+            else f"Stock is held by its {hold} state."
+            if hold
+            else None
+        )
         if lot.archived_at is not None:
             reason = "The lot is archived."
         if reason is None:

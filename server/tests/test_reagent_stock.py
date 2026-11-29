@@ -29,7 +29,7 @@ from test_signatures import ready, signed
 from iki_server.amounts import services as amounts
 from iki_server.amounts import stock_alerts
 from iki_server.amounts.models import Amount, Movement
-from iki_server.entities import services, states
+from iki_server.entities import holding, services, states
 from iki_server.entities.models import Entity, Revision
 from iki_server.files.models import File
 from iki_server.notifications.models import Notification
@@ -677,7 +677,13 @@ def critical() -> None:
     assert change(keeper, second, "disposition", "available") == "available"
     # And Lot QA can require it of a lot recorded without it.
     assert change(qa, consumable, "release_requirement", "required", "Sterility") == "required"
-    assert change(keeper, consumable, "disposition", "on_hold", "Check") == "on_hold"
+    # A stock keeper's hold (ADR 0321) leaves its disposition as it is.
+    consumable.refresh_from_db()
+    holding.hold(
+        keeper, consumable, "Sterility check pending", expected_revision=consumable.revision
+    )
+    consumable.refresh_from_db()
+    assert states.values_of(consumable)["disposition"] == "available"
     assert change(keeper, consumable, "disposition", "available").startswith("refused")
     history = Revision.objects.filter(entity=second, state_field="release_requirement")
     assert [(r.state_from, r.state_to, r.reason) for r in history] == [

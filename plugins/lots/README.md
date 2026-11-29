@@ -82,15 +82,14 @@ Mn, not Mw.
   or, for material the lab uses without a QA release, a stock keeper
   (`iki/lots.stock_keeper`):
 
-  | State          | Locks it | Holds its amount | Signed                        | Set                                                                                                                                                                                                                                                                                                                         |
-  | -------------- | -------- | ---------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | Quarantined    |          |                  |                               | Where every lot starts, as GMP keeps material until it's tested and released (21 CFR 211.84). It can be drawn from, to be tested. Set again from Released or On hold, with a reason, to correct it.                                                                                                                         |
-  | Released       | ✓        |                  | QA release (approval)         | From Quarantined, On hold or Due for retest, on a certificate of analysis, saying whether it was made or bought, and for one made in the lab who made it; by someone in QA other than who made it or recorded it, signing in again (21 CFR Part 11), in Iki itself rather than through an agent. Not while a rule holds it. |
-  | Available      |          |                  |                               | Set by a stock keeper, from Quarantined, or from On hold when it was Available before. In use under the lab's own procedure, with no QA release or certificate, as for research material and consumables. It isn't Released: its values stay editable, and a released lot takes none of it.                                 |
-  | Due for retest |          |                  |                               | Set by QA once its retest date has come, from Released or Available. Only QA sampling, until QA releases it again on its retest or it expires.                                                                                                                                                                              |
-  | On hold        |          | ✓                |                               | By QA or a stock keeper, with a reason, such as a deviation under investigation. A stock keeper lifts only a hold on an available lot.                                                                                                                                                                                      |
-  | Rejected       | ✓        | ✓                | QA rejection (responsibility) | With a reason. Kept, with its records, but not used.                                                                                                                                                                                                                                                                        |
-  | Expired        | ✓        | ✓                |                               | By QA or a stock keeper, once its expiry date has come, or its retest date where the lab expires it then rather than marking it Due for retest.                                                                                                                                                                             |
+  | State          | Locks it | Holds its amount | Signed                        | Set                                                                                                                                                                                                                                                                                                                |
+  | -------------- | -------- | ---------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+  | Quarantined    |          |                  |                               | Where every lot starts, as GMP keeps material until it's tested and released (21 CFR 211.84). It can be drawn from, to be tested. Set again from Released, Available or Due for retest, with a reason, to correct it.                                                                                              |
+  | Released       | ✓        |                  | QA release (approval)         | From Quarantined or Due for retest, on a certificate of analysis, saying whether it was made or bought, and for one made in the lab who made it; by someone in QA other than who made it or recorded it, signing in again (21 CFR Part 11), in Iki itself rather than through an agent. Not while a rule holds it. |
+  | Available      |          |                  |                               | Set by a stock keeper, from Quarantined. In use under the lab's own procedure, with no QA release or certificate, as for research material and consumables. It isn't Released: its values stay editable, and a released lot takes none of it.                                                                      |
+  | Due for retest |          |                  |                               | Set by QA once its retest date has come, from Released or Available. Only QA sampling, until QA releases it again on its retest or it expires.                                                                                                                                                                     |
+  | Rejected       | ✓        | ✓                | QA rejection (responsibility) | With a reason. Kept, with its records, but not used.                                                                                                                                                                                                                                                               |
+  | Expired        | ✓        | ✓                |                               | By QA or a stock keeper, once its expiry date has come, or its retest date where the lab expires it then rather than marking it Due for retest.                                                                                                                                                                    |
 
   For a lot made in the lab, the QA signer must also be independent of
   anyone who edited its record since it last entered Quarantined or Due for
@@ -99,6 +98,16 @@ Mn, not Mw.
   when it's put on hold or rejected, which they can't turn off. The states
   are the abstract type's, and hold the amount of every kind, each in its
   own unit (ADR 0162).
+
+- **Its hold**, apart from its disposition (ADR 0321). A stock keeper or Lot QA puts a
+  lot on hold while something is looked into, saying why, such as "OOS-2026-017: assay
+  91.2 % against 95.0–105.0 %; investigation open." Nothing is drawn, transferred or
+  split from a held lot, or from a tube of it, until the hold is lifted, and the
+  refusal gives the reason. The lot keeps its disposition: a released lot under
+  investigation is still released, and QA can reject it while it's held. Lot QA's
+  hold is lifted only by Lot QA; a stock keeper's, such as one for a shipment that
+  arrived warm, by a stock keeper or Lot QA, each saying why. Its page shows who held
+  it, as which role and when.
 
   Which route a project's lots take is who holds which role there (ADR 0242).
   A GMP or GxP project leaves Stock keeper unassigned. Then only Lot QA's

@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://ikisci.org/schemas/manifest/v1
+apiVersion: iki/v1
+kind: Component
+name: study_investigations
+label: Investigations
+description: >-
+  The study's out-of-specification investigations, open ones first, each with the result
+  it investigates and its conclusion.
+module: ./components/study-investigations.js
+element: stability-study-investigations
+entities:
+  type: StabilityOOSInvestigation
+  fields: [original, observed_by, investigator, resolution, review]
+  limit: 250
+slots:
+  - slot: entity.tab
+    type: Study
+    search:
+      where: { field: found_in, op: eq, value: "{{ entity }}" }
+      sort: created_at

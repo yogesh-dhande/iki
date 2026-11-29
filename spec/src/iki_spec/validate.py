@@ -57,6 +57,8 @@ from iki_spec.model import (
     GRID_POSITIONS,
     GRID_ROWS,
     GUARD_GROUPS,
+    HOLD_AMOUNT_BLOCKS,
+    HOLD_FIELDS,
     LIST_CODE,
     LIST_FIELDS,
     LIST_LABEL,
@@ -79,6 +81,7 @@ from iki_spec.model import (
     FileFormat,
     Grid,
     Guard,
+    HoldsSpec,
     LabRole,
     ListSpec,
     Plugin,
@@ -260,6 +263,9 @@ TITLE_TYPES = frozenset(
     {"string", "text", "int", "float", "enum", "date", "datetime", "quantity", "bool"}
 )
 
+#: The type every record is, which a reference to any record names.
+CORE_ENTITY = "iki/core.Entity"
+
 
 @dataclass
 class Result:
@@ -369,6 +375,7 @@ def load_plugin(
         others[other.plugin.name] = other
     index = _include_groups([loaded, *others.values()])
     _release_on_review([loaded, *others.values()])
+    _make_hold_fields([loaded, *others.values()])
     _Semantics(
         loaded, others, core=core, historical=historical, hrids=hrids, group_index=index
     ).run(require_setting_policy=require_setting_policy and not historical)
@@ -765,8 +772,98 @@ def _include_groups(every: Sequence[_Loaded]) -> groups.Index:
     return index
 
 
-#: The capabilities whose fields have Iki's shape (ADR 0314).
-_SHAPED_BY_IKI = frozenset({"service.result", "service.work_item", "draws.received", ENTERED_UNIT})
+#: The capabilities whose fields have Iki's shape (ADR 0314, ADR 0321).
+_SHAPED_BY_IKI = frozenset(
+    {"service.result", "service.work_item", "draws.received", "holds", ENTERED_UNIT}
+)
+
+
+def hold_fields() -> dict[str, Field]:
+    """The fields ``holds:`` makes (ADR 0321): whether a record is on hold, why, the lab role
+    it was held as, and for a hold extended from another record's, that record and its
+    revision. They change only as a hold is set or lifted."""
+    return {
+        "on_hold": Field(
+            name="on_hold",
+            type="bool",
+            label="On hold",
+            description=(
+                "Whether it's on hold: kept from what its type's hold stops until someone who "
+                "may lifts it."
+            ),
+            has_default=True,
+            default=False,
+            indexed=True,
+            computed=True,
+            made_by="holds",
+        ),
+        "hold_reason": Field(
+            name="hold_reason",
+            type="text",
+            label="Hold reason",
+            description="Why it's on hold, as whoever held it said.",
+            max_length=2000,
+            computed=True,
+            made_by="holds",
+        ),
+        "held_as": Field(
+            name="held_as",
+            type="string",
+            label="Held as",
+            description=(
+                "The lab role whoever held it held it as, which says who lifts the hold. Empty "
+                "for a hold extended from another record's by someone who holds none of its "
+                "type's roles, or several: the other record's hold says who lifts it."
+            ),
+            max_length=112,
+            indexed=True,
+            searchable=False,
+            computed=True,
+            made_by="holds",
+        ),
+        "held_because": Field(
+            name="held_because",
+            type="ref",
+            label="Held because",
+            description=(
+                "For a hold extended from another record's, such as an aliquot's from the "
+                "vial it was split from: that record, whose hold says why, as whom, and who "
+                "lifts this one."
+            ),
+            to=(naming.ENTITY,),
+            computed=True,
+            made_by="holds",
+        ),
+        "held_because_revision": Field(
+            name="held_because_revision",
+            type="int",
+            label="Held because, at revision",
+            description="The revision of `held_because` whose hold this one extends.",
+            min=1,
+            computed=True,
+            made_by="holds",
+        ),
+    }
+
+
+def _make_hold_fields(every: Sequence[_Loaded]) -> None:
+    """Gives each type that's the first of its lineage to declare ``holds:`` the fields a
+    hold has (ADR 0321), after its own: a subtype narrowing its parent's has its parent's.
+    ``every`` is the plugin being read and its dependencies. A declared field of the same
+    name is refused by the semantic checks."""
+    types = {n: t for loaded in every if loaded.plugin for n, t in loaded.plugin.types.items()}
+    for loaded in every:
+        plugin = loaded.plugin
+        if plugin is None:
+            continue
+        changed = {}
+        for name, t in plugin.types.items():
+            if t.holds is None or any(a.holds for a in effective.ancestors(types, t)):
+                continue
+            made = {n: f for n, f in hold_fields().items() if n not in t.fields}
+            changed[name] = dataclasses.replace(t, fields={**t.fields, **made})
+        if changed:
+            loaded.plugin = dataclasses.replace(plugin, types={**plugin.types, **changed})
 
 
 def _release_on_review(every: Sequence[_Loaded]) -> None:
@@ -1144,6 +1241,7 @@ def _entity_type(plugin: str, body: dict[str, Any], document: Document) -> Entit
             if isinstance(body_refines, dict)
         },
         review=review,
+        holds=HoldsSpec.read(body.get("holds"), plugin),
     )
 
 
@@ -2168,6 +2266,9 @@ class _Semantics:
         self.work_item(entity_type, source, every)
         self.amount(entity_type, source, every)
         self.draws_received(entity_type, source, every)
+        if entity_type.holds is not None:
+            self.holds(entity_type, entity_type.holds, source)
+        self.held_amount(entity_type, source)
         self.stock_catalogue(entity_type, source)
         if entity_type.draws.target is not None:
             self.draw_target(entity_type.draws.target, source, names)
@@ -2328,14 +2429,16 @@ class _Semantics:
         return out
 
     def followed(self, entity_type: EntityType) -> list[EntityType]:
-        """The types the record ``entity_type``'s ``pinned: {by: field}`` names may be."""
-        review = entity_type.review
+        """The types the record ``entity_type``'s ``pinned: {by: field}`` names may be, as its
+        own reference narrows them: each subtype of an abstract reviewed type follows the
+        records its narrowed reference names (ADR 0319)."""
+        review = self.review_spec(entity_type)
         if review is None or review.by is None:
             return []
-        ref = self.all_fields(entity_type).get(review.by)
+        ref = self.effective_of(entity_type).fields.get(review.by)
         if ref is None:
             return []
-        return [self.types[t] for t in ref[0].to if t in self.types]
+        return [self.types[t] for t in ref.to if t in self.types]
 
     def follows(self, follower: EntityType, entity_type: EntityType) -> bool:
         """Whether ``follower``'s ``by`` may name a record of ``entity_type``: it refers to
@@ -2390,6 +2493,7 @@ class _Semantics:
         pinned from (ADR 0302), and its own guards and exclusions."""
         review = entity_type.review
         if review is None:
+            self.review_follows_narrowed(entity_type, source)
             return
         parents = self.ancestors(entity_type)
         parent = parents[0] if parents else None
@@ -2507,19 +2611,30 @@ class _Semantics:
                 source,
                 at,
             )
+        if entity_type.abstract:
+            # Each concrete subtype narrows what it follows, and is checked for it.
+            return
+        narrowed = self.effective_of(entity_type).fields.get(review.by or "") or f
+        self.review_targets(entity_type, narrowed, source, at)
+
+    def review_targets(self, entity_type: EntityType, f: Field, source: Document, at: Path) -> None:
+        """Each type ``f`` may name has a review for ``entity_type``'s records to follow."""
         for target in f.to:
             t = self.types.get(target)
-            if t is None:
+            if t is None and target != CORE_ENTITY:
                 continue
-            if self.review_owner(t) is None:
+            if t is None or self.review_owner(t) is None:
+                name = t.name if t is not None else target
                 self.add(
                     "review-pinned-by",
-                    f"`{t.qualified_name}` has no review procedure for `{entity_type.name}` to "
-                    "follow.",
+                    f"`{target}` has no review procedure for `{entity_type.name}` to follow.",
                     source,
                     at,
-                    hint=f"Give `{t.name}` `review: {{opens: true}}`, so a procedure is "
-                    "pinned on it when it's created.",
+                    hint=f"Give `{name}` `review: {{opens: true}}`, so a procedure is pinned "
+                    "on it when it's created."
+                    if t is not None
+                    else f"Narrow `{f.name}` to the types whose procedure it follows, with "
+                    f"`refines: {{{f.name}: {{to: [...]}}}}`.",
                 )
         # However far it follows, a record reaches one whose procedure was chosen.
         seen = {entity_type.qualified_name}
@@ -2532,7 +2647,7 @@ class _Semantics:
                 if owner.qualified_name == entity_type.qualified_name:
                     self.add(
                         "review-pinned-by",
-                        f"Following `{review.by}` comes back to `{entity_type.name}`, so no "
+                        f"Following `{f.name}` comes back to `{entity_type.name}`, so no "
                         "record along the way has a procedure chosen for it.",
                         source,
                         at,
@@ -2543,6 +2658,23 @@ class _Semantics:
                 if owner.qualified_name not in seen:
                     seen.add(owner.qualified_name)
                     queue.append(owner)
+
+    def review_follows_narrowed(self, entity_type: EntityType, source: Document) -> None:
+        """A concrete subtype of an abstract type reviewed ``pinned: {by}``: the records its
+        narrowed reference names have a review to follow (ADR 0319)."""
+        owner = self.review_owner(entity_type)
+        if entity_type.abstract or owner is None or not owner.abstract:
+            return
+        review = owner.review
+        if review is None or review.by is None:
+            return
+        f = self.effective_of(entity_type).fields.get(review.by)
+        if f is None or f.type != "ref":
+            return
+        refined = review.by in entity_type.refines
+        self.review_targets(
+            entity_type, f, source, ("refines", review.by, "to") if refined else ("extends",)
+        )
 
     def person_paths(
         self,
@@ -2978,6 +3110,125 @@ class _Semantics:
                 at,
                 key=True,
             )
+
+    # Holds (ADR 0321) ------------------------------------------------------------------------
+
+    def holds(self, entity_type: EntityType, spec: HoldsSpec, source: Document) -> None:
+        """Its ``holds:``: roles it can use, a lifter for a hold set as each role, what it
+        stops something its records can do, narrower than its parent's, and none of the
+        fields it makes declared."""
+        raw = (self.loaded.raw.get(id(source)) or {}).get("holds") or {}
+        for index, role in enumerate(spec.set_by):
+            self.lab_role(role, source, ("holds", "set_by", index))
+        given = raw.get("lifted_by")
+        if isinstance(given, dict):
+            for key in given:
+                qualified = key if "." in key else f"{entity_type.plugin}.{key}"
+                at: Path = ("holds", "lifted_by", key)
+                if qualified not in spec.set_by:
+                    self.add(
+                        "holds-lifted-by-not-set-by",
+                        f"`{key}` isn't one of the roles that set a hold, so no hold is set as it.",
+                        source,
+                        at,
+                        key=True,
+                        hint="Key `lifted_by` by the roles in `set_by`.",
+                    )
+                for index, lifter in enumerate(spec.lifted_by.get(qualified, ())):
+                    self.lab_role(lifter, source, (*at, index))
+            for role in spec.set_by:
+                if role not in spec.lifted_by:
+                    self.add(
+                        "holds-unlifted",
+                        f"No one lifts a hold set as `{role}`.",
+                        source,
+                        ("holds", "lifted_by"),
+                        hint=f"Say who lifts one, as `{role.rpartition('.')[2]}: [roles]`.",
+                    )
+        else:
+            for index, lifter in enumerate(next(iter(spec.lifted_by.values()), ())):
+                self.lab_role(lifter, source, ("holds", "lifted_by", index))
+        for index, block in enumerate(spec.blocks):
+            if block == "book" and not self.bookable(entity_type):
+                self.add(
+                    "holds-blocks-book-not-bookable",
+                    f"No type books `{entity_type.name}`: none keeps its records' times apart "
+                    "per a reference to it.",
+                    source,
+                    ("holds", "blocks", index),
+                    hint="A booking type has a `no_overlap` rule `per` its reference to this "
+                    "type, as a booking's is per instrument. Declare it here or in a "
+                    "dependency, or leave `book` out.",
+                )
+        for name in HOLD_FIELDS:
+            self.made_field_declared(entity_type, source, name, ("holds",))
+        parent = next((a.holds for a in self.ancestors(entity_type) if a.holds), None)
+        if parent is not None:
+            self.holds_narrowed(spec, parent, source)
+
+    def held_amount(self, entity_type: EntityType, source: Document) -> None:
+        """A concrete type whose holds stop drawing, transferring or splitting has an amount
+        to take (ADR 0321): its own or an ancestor's. An abstract type's subtypes may each
+        have their own."""
+        declared = self.effective_of(entity_type)
+        spec = declared.holds
+        if spec is None or entity_type.abstract or declared.amount is not None:
+            return
+        taken = [b for b in spec.blocks if b in HOLD_AMOUNT_BLOCKS]
+        if not taken:
+            return
+        own = entity_type.holds is not None
+        self.add(
+            "holds-blocks-without-an-amount",
+            f"`{entity_type.name}` has no amount, so its holds have nothing to stop: "
+            + ", ".join(f"`{b}`" for b in taken)
+            + ".",
+            source,
+            ("holds", "blocks") if own else ("name",),
+            hint="Give it an `amount`, or hold it without those blocks.",
+        )
+
+    def holds_narrowed(self, spec: HoldsSpec, parent: HoldsSpec, source: Document) -> None:
+        """A subtype's holds are set and lifted by its parent's roles or fewer, and stop what
+        its parent's do or more (ADR 0321)."""
+        wider = [
+            *(f"`{r}` sets a hold" for r in spec.set_by if r not in parent.set_by),
+            *(
+                f"`{lifter}` lifts a hold set as `{r}`"
+                for r in spec.set_by
+                if r in parent.set_by
+                for lifter in spec.lifted_by.get(r, ())
+                if lifter not in parent.lifters(r)
+            ),
+            *(f"a hold doesn't stop `{b}`" for b in parent.blocks if b not in spec.blocks),
+        ]
+        if wider:
+            self.add(
+                "holds-widened",
+                "A subtype's holds may only narrow its parent's, but here "
+                + "; ".join(wider)
+                + ", which the parent's don't allow.",
+                source,
+                ("holds",),
+                key=True,
+                hint="Set and lift holds with some of the parent's roles, and keep every "
+                "block of its.",
+            )
+
+    def bookable(self, entity_type: EntityType) -> bool:
+        """Whether another type books its records: keeps their times apart with a
+        ``no_overlap`` rule per a reference to it, or to an ancestor of it (ADR 0127)."""
+        lineage = set(self.effective_of(entity_type).lineage) - {naming.ENTITY}
+        for t in self.types.values():
+            for rule in t.rules.values():
+                if not rule.no_overlap:
+                    continue
+                every = self.all_fields(t)
+                for name in rule.per:
+                    f = every.get(name, (None, None))[0]
+                    if f is not None and f.type == "ref" and lineage & set(f.to):
+                        return True
+        return False
 
     def draw_target(self, target: DrawTarget, source: Document, fields: dict[str, Field]) -> None:
         """A target opts in using an assigned container and amount, both fixed at creation.

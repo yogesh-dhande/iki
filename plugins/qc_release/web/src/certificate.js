@@ -78,7 +78,7 @@ function material(stated) {
 }
 
 function result(test, tests, investigations) {
-  const exit = investigations.find((investigation) => investigation.test === test.id);
+  const exit = investigations.find((investigation) => investigation.original === test.id);
   const original = tests.find((attempt) => attempt.id === test.repeat_of);
   const under = investigations.find((investigation) => investigation.id === test.investigation);
   const title = node("p", test.test);

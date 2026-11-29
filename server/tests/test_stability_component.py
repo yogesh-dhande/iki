@@ -18,8 +18,10 @@ from test_browser import (  # noqa: F401 - fixtures
 
 SCHEDULE = "stability-pull-schedule"
 TREND = "stability-measurement-trend"
+INVESTIGATIONS = "stability-study-investigations"
 SCHEDULE_MODULE = "pull-schedule.js"
 TREND_MODULE = "measurement-trend.js"
+INVESTIGATIONS_MODULE = "study-investigations.js"
 ACTION = "iki/stability.schedule_pulls"
 
 # Synthetic pull dates and readings. Their condition labels follow ICH Q1A(R2), §2.2.7.1.
@@ -33,7 +35,11 @@ STUDY = {"values": {"conditions": CONDITIONS}}
 
 @pytest.fixture(scope="module")
 def frame_server() -> Iterator[str]:
-    elements = {SCHEDULE_MODULE: SCHEDULE, TREND_MODULE: TREND}
+    elements = {
+        SCHEDULE_MODULE: SCHEDULE,
+        TREND_MODULE: TREND,
+        INVESTIGATIONS_MODULE: INVESTIGATIONS,
+    }
     with serving(PLUGINS / "stability" / "components", elements) as origin:
         yield origin
 
@@ -235,5 +241,157 @@ def test_stability_trend_keeps_only_signed_results_in_the_same_test_series(
     expect(page.get_by_role("img")).to_have_count(0)
     expect(page.get_by_role("status")).to_have_text(
         "No signed or QA-released results are visible for this condition."
+    )
+    page.context.close()
+
+
+#: An illustrative mAb drug substance's shelf-life criteria, as its study pinned them: purity
+#: by SEC not less than 95.0%, and an appearance requirement (ICH Q6B §4.1).
+PURITY: dict[str, Any] = {
+    "test": "Purity (SEC)",
+    "method": "SEC-HPLC, ATM-0031 rev 4",
+    "unit": "%",
+    "lower": "95.0",
+    "rounding": "limit_places",
+}
+APPEARANCE: dict[str, Any] = {
+    "test": "Appearance",
+    "method": "Visual inspection, ATM-0007 rev 2",
+    "kind": "conforms",
+    "unit": None,
+    "value": None,
+    "acceptance": "Clear to slightly opalescent, colourless to slightly yellow liquid",
+}
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_stability_trend_shows_each_result_against_its_shelf_life_criterion(
+    browser: Browser, frame_server: str, scheme: str
+) -> None:
+    page = open_frame(
+        browser,
+        frame_server,
+        TREND_MODULE,
+        STUDY,
+        viewport={"width": 390, "height": 844},
+        color_scheme=scheme,
+        locale="en-US",
+        bypass_csp=True,
+    )
+    listen(page, TREND)
+    give(
+        page,
+        TREND,
+        [
+            reading(
+                0,
+                **PURITY,
+                time_point="T0",
+                elapsed_days=0,
+                value=98.62,
+                reported="98.6",
+                outcome="pass",
+            ),
+            reading(3, **PURITY, value=96.41, reported="96.4", outcome="pass"),
+            # 94.96% is reported as 95.0 and meets NLT 95.0%; 94.62% is 94.6, out of it.
+            reading(6, **PURITY, value=94.96, reported="95.0", outcome="pass"),
+            reading(9, **PURITY, value=94.62, reported="94.6", outcome="oos"),
+            reading(6, **APPEARANCE, result="does_not_conform", outcome="oos"),
+        ],
+    )
+    chart = page.get_by_role(
+        "img", name="Purity (SEC) in % by scheduled time point, against NLT 95.0 %"
+    )
+    expect(chart).to_be_visible()
+    expect(page.get_by_text("Shelf-life criterion: NLT 95.0 %")).to_be_visible()
+    expect(page.get_by_text("A hollow diamond is out of specification.")).to_be_visible()
+    table = page.get_by_role("table", name="Purity (SEC)")
+    expect(table.get_by_role("columnheader")).to_have_text(
+        ["Time point", "Pulled", "Value (%)", "Reportable", "Outcome", "Result"]
+    )
+    failed = table.get_by_role("row").filter(has_text="M9")
+    expect(failed.get_by_role("cell")).to_have_text(
+        ["Mar 8, 2020", "94.62", "94.6", "Out of specification", "STM-000009"]
+    )
+    passed = table.get_by_role("row").filter(has_text="M6")
+    expect(passed.get_by_role("cell")).to_have_text(
+        ["Mar 8, 2020", "94.96", "95.0", "Meets criterion", "STM-000006"]
+    )
+    expect(page.get_by_text("1 result is out of specification.", exact=False)).to_be_visible()
+    accessible(page)
+    series = page.get_by_role("combobox", name="Test series")
+    series.select_option(label=f"Appearance · {APPEARANCE['method']} · conforms · 25 °C / 60% RH")
+    expect(page.get_by_role("img")).to_have_count(0)
+    expect(page.get_by_text(f"Shelf-life criterion: {APPEARANCE['acceptance']}")).to_be_visible()
+    expect(page.get_by_role("columnheader")).to_have_text(
+        ["Time point", "Pulled", "Conforms", "Outcome", "Result"]
+    )
+    expect(page.get_by_role("cell", name="Out of specification")).to_be_visible()
+    accessible(page)
+    page.context.close()
+
+
+def investigation(number: int, measurement: int, **values: Any) -> dict[str, Any]:
+    original = f"measurement-{measurement}"
+    return {
+        "hrid": f"STO-{number:06}",
+        "values": {
+            "original": original,
+            "observed_by": "alice",
+            "investigator": None,
+            "resolution": None,
+            "review": "recorded",
+            **values,
+        },
+        "refs": {
+            original: {"hrid": f"STM-{measurement:06}", "title": f"Purity (SEC) · M{measurement}"}
+        },
+        "people": {"alice": {"name": "Alice Ng"}, "bob": {"name": "Bob Osei"}},
+    }
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_study_investigations_list_open_ones_first_with_their_conclusions(
+    browser: Browser, frame_server: str, scheme: str
+) -> None:
+    page = open_frame(
+        browser,
+        frame_server,
+        INVESTIGATIONS_MODULE,
+        STUDY,
+        viewport={"width": 390, "height": 844},
+        color_scheme=scheme,
+        locale="en-US",
+        bypass_csp=True,
+    )
+    listen(page, INVESTIGATIONS)
+    give(
+        page,
+        INVESTIGATIONS,
+        [
+            investigation(1, 3, investigator="bob", resolution="invalidated", review="signed_off"),
+            investigation(2, 9, investigator="bob", resolution="confirmed", review="submitted"),
+            investigation(3, 12),
+        ],
+        more=True,
+    )
+    rows = page.get_by_role("listitem")
+    expect(rows).to_have_count(3)
+    expect(rows.nth(0)).to_contain_text("Purity (SEC) · M9 · Open")
+    expect(rows.nth(0)).to_contain_text(
+        "STO-000002 · Submitted for review · Proposed: confirmed, the result stands · "
+        "Observed by Alice Ng, investigated by Bob Osei"
+    )
+    expect(rows.nth(1)).to_contain_text("STO-000003 · Being investigated · No conclusion yet")
+    expect(rows.nth(2)).to_contain_text("Purity (SEC) · M3 · Invalidated by an assignable cause")
+    expect(rows.nth(2)).to_contain_text("STO-000001 · Signed off")
+    page.get_by_role("button", name="Open STO-000002").press("Enter")
+    assert page.evaluate("window.opened") == ["STO-000002"]
+    page.get_by_role("button", name="Show more investigations").click()
+    assert page.evaluate("window.pages") == 1
+    accessible(page)
+    give(page, INVESTIGATIONS, [])
+    expect(page.get_by_role("status")).to_have_text(
+        "No result of this study has been out of specification."
     )
     page.context.close()

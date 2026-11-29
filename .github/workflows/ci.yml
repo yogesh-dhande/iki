@@ -150,10 +150,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
-    # A guard against hangs, with room for the suite to grow. And, for the browsers, room
-    # for a slow Ubuntu mirror before their packages are cached: that install alone has
-    # taken 17 minutes.
-    timeout-minutes: ${{ matrix.kind == 'browser' && 45 || 30 }}
+    # A guard against hangs, with room for the suite to grow: a plain shard's pytest has
+    # taken 25 minutes on a slow runner. And, for the browsers, room for a slow Ubuntu
+    # mirror before their packages are cached: that install alone has taken 17 minutes.
+    timeout-minutes: 45
     permissions:
       contents: read
     strategy:
@@ -392,6 +392,11 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: worker
+      # The parsers' build also builds the plugin runtime wheel the server image carries.
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
       - name: Build the parsers
         run: pnpm --filter @ikisci/app build:wasm
       - name: ESLint
@@ -778,7 +783,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    # dev-ci builds every first-party worker environment, RDKit's among them, and has
+    # taken 40 minutes on a slow runner.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:

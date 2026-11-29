@@ -102,6 +102,7 @@ mod tests {
             api_version: RunOutputApiVersion::IkiV1,
             kind: RunOutputKind::RunOutput,
             updates: None,
+            holds: None,
             creates: None,
             creates_file: None,
             park: None,

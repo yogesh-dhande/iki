@@ -52,6 +52,7 @@ __all__ = [
     "Constraint",
     "clash",
     "constraints_of",
+    "counts",
     "install",
     "taken",
     "wanted",
@@ -186,7 +187,7 @@ def taken(
             continue
         if any(values.get(n) is None for n in c.compared):
             continue
-        if any(not _counts(c.fields[n], values.get(n), allowed) for n, allowed in rule.only_while):
+        if any(not counts(c.fields[n], values.get(n), allowed) for n, allowed in rule.only_while):
             continue
         scope = (
             Entity.objects.filter(registry_id=registry_id)
@@ -258,7 +259,9 @@ def _typed(f: Field, allowed: Iterable[str]) -> list[Any]:
     return list(allowed)
 
 
-def _counts(f: Field, value: Any, allowed: Iterable[str]) -> bool:  # noqa: ANN401 - a model value
+def counts(f: Field, value: Any, allowed: Iterable[str]) -> bool:  # noqa: ANN401 - a model value
+    """Whether a record whose field ``f`` holds ``value`` counts for a rule ``while`` it's
+    one of ``allowed``."""
     if value is None:
         return False
     text = ("true" if value else "false") if f.type == "bool" else str(value)

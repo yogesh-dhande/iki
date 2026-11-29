@@ -77,10 +77,10 @@ inputs:
         repeat_of: 00000000-0000-7000-8003-000000000005
         observed_by: 00000000-0000-7000-8005-000000000001
   investigations:
-    - type: iki/qc_release.OOSInvestigation
+    - type: iki/qc_release.ReleaseOOSInvestigation
       values:
-        case: 00000000-0000-7000-8003-000000000001
-        test: 00000000-0000-7000-8003-000000000005
+        found_in: 00000000-0000-7000-8003-000000000001
+        original: 00000000-0000-7000-8003-000000000005
         review: released
         resolution: invalidated
         findings: Synthetic laboratory error verified in the original bench record.
@@ -109,7 +109,7 @@ expect:
             results: [{ lower: "99.0", upper: "100.5", reported: "99.8", rounding: limit_places }]
             issue: { state: released }
           report:
-            format: iki/coa-evidence/v2
+            format: iki/coa-evidence/v3
             title: Certificate evidence
             testing_on: 2024-12-31
             lot: { lot_number: SYNTHETIC-NACL-01, revision: 1 }
@@ -216,7 +216,7 @@ inputs:
               result: pass
           issue: { state: signed_off }
         report:
-          format: iki/coa-evidence/v2
+          format: iki/coa-evidence/v3
           tests: [{ sequence: 1, value: 98.9, outcome: oos }]
 expect:
   output:

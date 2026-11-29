@@ -39,6 +39,7 @@ from iki_spec.model import (
     Draws,
     EntityType,
     Field,
+    HoldsSpec,
     Refinement,
     RequestSpec,
     Rule,
@@ -51,6 +52,7 @@ from iki_spec.model import (
     _draws,
     _export,
     _field,
+    _holds,
     _notification,
     _rule,
     _service,
@@ -166,6 +168,9 @@ POLICIES: Mapping[str, Policy] = {
     "amount": Policy.ONCE,
     # Reviewed once in a lineage (ADR 0301): the fields it adds are its subtypes' fields.
     "review": Policy.ONCE,
+    # A subtype's holds are its parent's or narrower (ADR 0321): set by fewer roles, lifted
+    # by fewer, stopping more. The fields it makes are its ancestor's.
+    "holds": Policy.NARROW,
 }
 #: The blocks whose parts each have a policy of their own (ADR 0294).
 GROUPED = ("draws", "service")
@@ -203,6 +208,9 @@ class Effective:
     #: narrows it, and the target and received field, its own or its nearest ancestor's.
     draws: Draws = field(default_factory=Draws)
     storage: Storage | None = None
+    #: Who holds its records, who lifts a hold and what it stops (ADR 0321): the nearest
+    #: type's that declares it, which narrows its ancestors'.
+    holds: HoldsSpec | None = None
     #: The field playing each role (ADR 0284), its own or an ancestor's.
     roles: dict[str, str] = field(default_factory=dict)
     #: Every field group its records' fields come from (ADR 0313), by qualified name, with the
@@ -443,6 +451,7 @@ def resolve_one(types: Mapping[str, EntityType], name: str) -> Effective:
             received=_nearest(chain, "draws.received", sources),
         ),
         storage=_nearest(chain, "storage", sources),
+        holds=_nearest(chain, "holds", sources),
         roles=accumulated("roles", lambda t: t.roles),
         includes=accumulated("includes", lambda t: t.includes),
         sources=sources,
@@ -462,6 +471,7 @@ _AT: Mapping[str, Any] = {
     "draws.target": lambda t: t.draws.target,
     "draws.received": lambda t: t.draws.received,
     "storage": lambda t: t.storage,
+    "holds": lambda t: t.holds,
 }
 
 
@@ -552,6 +562,7 @@ def effective_to_dict(e: Effective) -> dict[str, Any]:
         "stock_catalogue",
         "draws",
         "storage",
+        "holds",
         "roles",
         "includes",
         "sources",
@@ -589,6 +600,7 @@ def effective_from_dict(name: str, data: Mapping[str, Any]) -> Effective:
         stock_catalogue=_stock_catalogue(catalogue) if catalogue else None,
         draws=_draws(data.get("draws") or {}),
         storage=_storage(data.get("storage")),
+        holds=_holds(data["holds"]) if data.get("holds") else None,
         roles=dict(data.get("roles") or {}),
         includes=dict(data.get("includes") or {}),
         sources=dict(data.get("sources") or {}),

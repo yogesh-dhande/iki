@@ -90,37 +90,26 @@ describe("the plugins' flows", () => {
   });
 
   it("keeps every origin a guard can't rule out, and none it can", () => {
-    // A lot goes on hold from anything but Rejected or Expired (!=), and expires from any
-    // state on a date only the record knows.
+    // A lot expires from any state on a date only the record knows. Its hold isn't a
+    // state (ADR 0321), so no state leads to or from one.
     const lot = moves(flowOf(LOT, "disposition"));
-    expect(lot.filter((m) => m.endsWith("> on_hold"))).toEqual([
-      "quarantined > on_hold",
-      "released > on_hold",
-      "available > on_hold",
-      "retest_due > on_hold",
-    ]);
+    expect(lot.filter((m) => m.includes("on_hold"))).toEqual([]);
     expect(lot.filter((m) => m.includes("> expired"))).toEqual([
       "quarantined > expired ?",
       "released > expired ?",
       "available > expired ?",
       "retest_due > expired ?",
-      "on_hold > expired ?",
       "rejected > expired ?",
     ]);
-    // Released from Quarantined, Due for retest or On hold; its other guards are the
-    // record's and the person's, one of them only when the lot was made.
+    // Released from Quarantined or Due for retest; its other guards are the record's and
+    // the person's, one of them only when the lot was made.
     expect(lot.filter((m) => m.endsWith("> released ?"))).toEqual([
       "quarantined > released ?",
       "retest_due > released ?",
-      "on_hold > released ?",
     ]);
-    // Made available from Quarantined, or from On hold only when it was available
-    // before, which only its history knows (ADR 0242); and either only when the lot
-    // needs no QA release, which only the record knows (its amendment).
-    expect(lot.filter((m) => m.includes("> available"))).toEqual([
-      "quarantined > available ?",
-      "on_hold > available ?",
-    ]);
+    // Made available from Quarantined, only when the lot needs no QA release, which only
+    // the record knows (ADR 0242's amendment).
+    expect(lot.filter((m) => m.includes("> available"))).toEqual(["quarantined > available ?"]);
   });
 
   it("has a flow for each of a type's state fields", () => {
@@ -254,7 +243,6 @@ describe("a flow as a diagram has it", () => {
     expect(nextFrom(lot, "released").map((n) => n.name)).toEqual([
       "quarantined",
       "retest_due",
-      "on_hold",
       "rejected",
       "expired",
     ]);

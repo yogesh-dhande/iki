@@ -1,0 +1,1169 @@
+apiVersion: iki/v1
+kind: ActionTest
+name: a_study_is_scheduled_against_its_shelf_life_specification
+description: >-
+  A Regulated QC study of mAb-07 drug substance at 5 °C long term and 25 °C/60% RH accelerated
+  is scheduled against its shelf-life specification. It pins the version in force on its start
+  date and its criterion for each test it lists, and the schedule records the date pinned. The
+  specification is a mAb drug substance's (ICH Q6B), studied as ICH Q5C asks, at the ICH Q1A(R2)
+  §2.1.7.2 conditions for a drug substance stored in a refrigerator. SPEC-DS-0107 rev 2, its methods,
+  the lot and the dates are illustrative.
+action: schedule_pulls
+inputs:
+  study:
+    - values:
+        review_procedure: iki/core.result_review@1
+        review_flow: regulated_qc
+        name: mAb-07 drug substance stability, lot DS-24-0117
+        material: 00000000-0000-7000-8003-000000000011
+        starts_on: "2026-02-02"
+        owner: 00000000-0000-7000-8003-000000000013
+        conditions:
+          - code: LT
+            label: 5 °C ± 3 °C
+            temperature: 5
+            temperature_tolerance: 3
+          - code: ACC
+            label: 25 °C ± 2 °C / 60% RH ± 5% RH
+            temperature: 25
+            temperature_tolerance: 2
+            humidity: 60
+            humidity_tolerance: 5
+        time_points:
+          - code: M3
+            interval: 3
+            unit: month
+            days_before: 7
+            days_after: 7
+          - code: M6
+            interval: 6
+            unit: month
+            days_before: 7
+            days_after: 7
+        assignments:
+          - condition: LT
+            time_point: M3
+            replicate: 1
+            amount: 1.0
+            amount_unit: mL
+          - condition: LT
+            time_point: M6
+            replicate: 1
+            amount: 1.0
+            amount_unit: mL
+          - condition: ACC
+            time_point: M3
+            replicate: 1
+            amount: 1.0
+            amount_unit: mL
+          - condition: ACC
+            time_point: M6
+            replicate: 1
+            amount: 1.0
+            amount_unit: mL
+        tests:
+          - test: Purity (SEC)
+            method: SEC-HPLC, ATM-0031 rev 4
+            kind: numeric
+            unit: "%"
+          - test: High molecular weight species (SEC)
+            method: SEC-HPLC, ATM-0031 rev 4
+            kind: numeric
+            unit: "%"
+          - test: Relative potency
+            method: Cell-based ADCC reporter assay, ATM-0045 rev 2
+            kind: numeric
+            unit: "%"
+          - test: pH
+            method: Potentiometry, USP <791>, ATM-0002 rev 6
+            kind: numeric
+            unit: "[pH]"
+          - test: Appearance
+            method: Visual inspection, ATM-0004 rev 3
+            kind: conforms
+      included:
+        lot:
+          - type: iki/lots.GenericLot
+            values:
+              of: 00000000-0000-7000-8003-000000000011
+        assignments.tube:
+          - values:
+              contents: 00000000-0000-7000-8003-000000000002
+          - values:
+              contents: 00000000-0000-7000-8003-000000000002
+          - values:
+              contents: 00000000-0000-7000-8003-000000000002
+          - values:
+              contents: 00000000-0000-7000-8003-000000000002
+  specification:
+    - values:
+        material: 00000000-0000-7000-8003-000000000011
+        context: Shelf life
+        versions:
+          - 00000000-0000-7000-8003-000000000008
+      included:
+        versions:
+          - values:
+              schedule: 00000000-0000-7000-8003-000000000007
+              approval: approved
+              version: SPEC-DS-0107 rev 2
+              effective_from: "2026-01-15"
+              source: >-
+                SPEC-DS-0107 rev 2, mAb-07 drug substance shelf-life specification (QA approved 2026-01-09)
+              criteria:
+                - test: Purity (SEC)
+                  method: SEC-HPLC, ATM-0031 rev 4
+                  kind: numeric
+                  unit: "%"
+                  lower: "95.0"
+                  rounding: limit_places
+                - test: High molecular weight species (SEC)
+                  method: SEC-HPLC, ATM-0031 rev 4
+                  kind: numeric
+                  unit: "%"
+                  upper: "3.0"
+                  rounding: limit_places
+                - test: Relative potency
+                  method: Cell-based ADCC reporter assay, ATM-0045 rev 2
+                  kind: numeric
+                  unit: "%"
+                  lower: "70"
+                  upper: "130"
+                  rounding: limit_places
+                - test: pH
+                  method: Potentiometry, USP <791>, ATM-0002 rev 6
+                  kind: numeric
+                  unit: "[pH]"
+                  lower: "5.7"
+                  upper: "6.3"
+                  rounding: limit_places
+                - test: Appearance
+                  method: Visual inspection, ATM-0004 rev 3
+                  kind: conforms
+                  acceptance: >-
+                    Clear to slightly opalescent, colourless to slightly yellow liquid, essentially
+                    free of visible particles
+                - test: Identity (peptide map)
+                  method: Tryptic peptide map, ATM-0050 rev 1
+                  kind: conforms
+                  acceptance: Conforms to reference standard
+expect:
+  output:
+    updates:
+      study:
+        - require_unchanged: true
+          values:
+            scheduled: true
+            specification_schedule: 00000000-0000-7000-8003-000000000007
+            specification: 00000000-0000-7000-8003-000000000008
+            specification_revision: 1
+            criteria:
+              - test: Purity (SEC)
+                method: SEC-HPLC, ATM-0031 rev 4
+                kind: numeric
+                unit: "%"
+                lower: "95.0"
+                rounding: limit_places
+              - test: High molecular weight species (SEC)
+                method: SEC-HPLC, ATM-0031 rev 4
+                kind: numeric
+                unit: "%"
+                upper: "3.0"
+                rounding: limit_places
+              - test: Relative potency
+                method: Cell-based ADCC reporter assay, ATM-0045 rev 2
+                kind: numeric
+                unit: "%"
+                lower: "70"
+                upper: "130"
+                rounding: limit_places
+              - test: pH
+                method: Potentiometry, USP <791>, ATM-0002 rev 6
+                kind: numeric
+                unit: "[pH]"
+                lower: "5.7"
+                upper: "6.3"
+                rounding: limit_places
+              - test: Appearance
+                method: Visual inspection, ATM-0004 rev 3
+                kind: conforms
+                acceptance: >-
+                  Clear to slightly opalescent, colourless to slightly yellow liquid, essentially
+                  free of visible particles
+      specification:
+        - require_unchanged: true
+          values:
+            versions:
+              - 00000000-0000-7000-8003-000000000008
+            tested_through: "2026-02-02"
+    creates:
+      - type: iki/stability.Pull
+        values:
+          condition: ACC
+          time_point: M3
+          due_on: "2026-05-02"
+          tests:
+            - Purity (SEC)
+            - High molecular weight species (SEC)
+            - Relative potency
+            - pH
+            - Appearance
+      - type: iki/stability.Pull
+        values:
+          condition: ACC
+          time_point: M6
+          due_on: "2026-08-02"
+      - type: iki/stability.Pull
+        values:
+          condition: LT
+          time_point: M3
+          due_on: "2026-05-02"
+      - type: iki/stability.Pull
+        values:
+          condition: LT
+          time_point: M6
+          due_on: "2026-08-02"
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: refuse_a_study_test_its_specification_doesnt_have
+description: >-
+  The protocol lists charge variants, which SPEC-DS-0107 rev 2 has no criterion for. The specification
+  is a mAb drug substance's (ICH Q6B), studied as ICH Q5C asks, at the ICH Q1A(R2) §2.1.7.2 conditions
+  for a drug substance stored in a refrigerator. SPEC-DS-0107 rev 2, its methods, the lot and
+  the dates are illustrative.
+action: schedule_pulls
+inputs:
+  study:
+    - values:
+        review_procedure: iki/core.result_review@1
+        review_flow: regulated_qc
+        name: mAb-07 drug substance stability, lot DS-24-0117
+        material: 00000000-0000-7000-8003-000000000011
+        starts_on: "2026-02-02"
+        owner: 00000000-0000-7000-8003-000000000013
+        conditions:
+          - code: LT
+            label: 5 °C ± 3 °C
+            temperature: 5
+            temperature_tolerance: 3
+          - code: ACC
+            label: 25 °C ± 2 °C / 60% RH ± 5% RH
+            temperature: 25
+            temperature_tolerance: 2
+            humidity: 60
+            humidity_tolerance: 5
+        time_points:
+          - code: M3
+            interval: 3
+            unit: month
+            days_before: 7
+            days_after: 7
+          - code: M6
+            interval: 6
+            unit: month
+            days_before: 7
+            days_after: 7
+        assignments:
+          - condition: LT
+            time_point: M3
+            replicate: 1
+            amount: 1.0
+            amount_unit: mL
+          - condition: LT
+            time_point: M6
+            replicate: 1
+            amount: 1.0
+            amount_unit: mL
+          - condition: ACC
+            time_point: M3
+            replicate: 1
+            amount: 1.0
+            amount_unit: mL
+          - condition: ACC
+            time_point: M6
+            replicate: 1
+            amount: 1.0
+            amount_unit: mL
+        tests:
+          - test: Purity (SEC)
+            method: SEC-HPLC, ATM-0031 rev 4
+            kind: numeric
+            unit: "%"
+          - test: High molecular weight species (SEC)
+            method: SEC-HPLC, ATM-0031 rev 4
+            kind: numeric
+            unit: "%"
+          - test: Relative potency
+            method: Cell-based ADCC reporter assay, ATM-0045 rev 2
+            kind: numeric
+            unit: "%"
+          - test: pH
+            method: Potentiometry, USP <791>, ATM-0002 rev 6
+            kind: numeric
+            unit: "[pH]"
+          - test: Appearance
+            method: Visual inspection, ATM-0004 rev 3
+            kind: conforms
+          - test: Charge variants (cIEF)
+            method: cIEF, ATM-0038 rev 2
+            kind: numeric
+            unit: "%"
+      included:
+        lot:
+          - type: iki/lots.GenericLot
+            values:
+              of: 00000000-0000-7000-8003-000000000011
+        assignments.tube:
+          - values:
+              contents: 00000000-0000-7000-8003-000000000002
+          - values:
+              contents: 00000000-0000-7000-8003-000000000002
+          - values:
+              contents: 00000000-0000-7000-8003-000000000002
+          - values:
+              contents: 00000000-0000-7000-8003-000000000002
+  specification:
+    - values:
+        material: 00000000-0000-7000-8003-000000000011
+        context: Shelf life
+        versions:
+          - 00000000-0000-7000-8003-000000000008
+      included:
+        versions:
+          - values:
+              schedule: 00000000-0000-7000-8003-000000000007
+              approval: approved
+              version: SPEC-DS-0107 rev 2
+              effective_from: "2026-01-15"
+              source: >-
+                SPEC-DS-0107 rev 2, mAb-07 drug substance shelf-life specification (QA approved 2026-01-09)
+              criteria:
+                - test: Purity (SEC)
+                  method: SEC-HPLC, ATM-0031 rev 4
+                  kind: numeric
+                  unit: "%"
+                  lower: "95.0"
+                  rounding: limit_places
+                - test: High molecular weight species (SEC)
+                  method: SEC-HPLC, ATM-0031 rev 4
+                  kind: numeric
+                  unit: "%"
+                  upper: "3.0"
+                  rounding: limit_places
+                - test: Relative potency
+                  method: Cell-based ADCC reporter assay, ATM-0045 rev 2
+                  kind: numeric
+                  unit: "%"
+                  lower: "70"
+                  upper: "130"
+                  rounding: limit_places
+                - test: pH
+                  method: Potentiometry, USP <791>, ATM-0002 rev 6
+                  kind: numeric
+                  unit: "[pH]"
+                  lower: "5.7"
+                  upper: "6.3"
+                  rounding: limit_places
+                - test: Appearance
+                  method: Visual inspection, ATM-0004 rev 3
+                  kind: conforms
+                  acceptance: >-
+                    Clear to slightly opalescent, colourless to slightly yellow liquid, essentially
+                    free of visible particles
+                - test: Identity (peptide map)
+                  method: Tryptic peptide map, ATM-0050 rev 1
+                  kind: conforms
+                  acceptance: Conforms to reference standard
+expect:
+  error: >-
+    Charge variants (cIEF) isn't one of SPEC-DS-0107 rev 2's criteria. List each test as the specification
+    names it.
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: refuse_a_method_revision_the_specification_doesnt_state
+description: >-
+  The protocol still names revision 3 of the SEC method; the specification states revision 4.
+  The specification is a mAb drug substance's (ICH Q6B), studied as ICH Q5C asks, at the ICH Q1A(R2)
+  §2.1.7.2 conditions for a drug substance stored in a refrigerator. SPEC-DS-0107 rev 2, its methods,
+  the lot and the dates are illustrative.
+action: schedule_pulls
+inputs:
+  study:
+    - values:
+        review_procedure: iki/core.result_review@1
+        review_flow: regulated_qc
+        name: mAb-07 drug substance stability, lot DS-24-0117
+        material: 00000000-0000-7000-8003-000000000011
+        starts_on: "2026-02-02"
+        owner: 00000000-0000-7000-8003-000000000013
+        conditions:
+          - code: LT
+            label: 5 °C ± 3 °C
+            temperature: 5
+            temperature_tolerance: 3
+          - code: ACC
+            label: 25 °C ± 2 °C / 60% RH ± 5% RH
+            temperature: 25
+            temperature_tolerance: 2
+            humidity: 60
+            humidity_tolerance: 5
+        time_points:
+          - code: M3
+            interval: 3
+            unit: month
+            days_before: 7
+            days_after: 7
+          - code: M6
+            interval: 6
+            unit: month
+            days_before: 7
+            days_after: 7
+        assignments:
+          - condition: LT
+            time_point: M3
+            replicate: 1
+            amount: 1.0
+            amount_unit: mL
+          - condition: LT
+            time_point: M6
+            replicate: 1
+            amount: 1.0
+            amount_unit: mL
+          - condition: ACC
+            time_point: M3
+            replicate: 1
+            amount: 1.0
+            amount_unit: mL
+          - condition: ACC
+            time_point: M6
+            replicate: 1
+            amount: 1.0
+            amount_unit: mL
+        tests:
+          - test: Purity (SEC)
+            method: SEC-HPLC, ATM-0031 rev 3
+            kind: numeric
+            unit: "%"
+          - test: High molecular weight species (SEC)
+            method: SEC-HPLC, ATM-0031 rev 4
+            kind: numeric
+            unit: "%"
+          - test: Relative potency
+            method: Cell-based ADCC reporter assay, ATM-0045 rev 2
+            kind: numeric
+            unit: "%"
+          - test: pH
+            method: Potentiometry, USP <791>, ATM-0002 rev 6
+            kind: numeric
+            unit: "[pH]"
+          - test: Appearance
+            method: Visual inspection, ATM-0004 rev 3
+            kind: conforms
+      included:
+        lot:
+          - type: iki/lots.GenericLot
+            values:
+              of: 00000000-0000-7000-8003-000000000011
+        assignments.tube:
+          - values:
+              contents: 00000000-0000-7000-8003-000000000002
+          - values:
+              contents: 00000000-0000-7000-8003-000000000002
+          - values:
+              contents: 00000000-0000-7000-8003-000000000002
+          - values:
+              contents: 00000000-0000-7000-8003-000000000002
+  specification:
+    - values:
+        material: 00000000-0000-7000-8003-000000000011
+        context: Shelf life
+        versions:
+          - 00000000-0000-7000-8003-000000000008
+      included:
+        versions:
+          - values:
+              schedule: 00000000-0000-7000-8003-000000000007
+              approval: approved
+              version: SPEC-DS-0107 rev 2
+              effective_from: "2026-01-15"
+              source: >-
+                SPEC-DS-0107 rev 2, mAb-07 drug substance shelf-life specification (QA approved 2026-01-09)
+              criteria:
+                - test: Purity (SEC)
+                  method: SEC-HPLC, ATM-0031 rev 4
+                  kind: numeric
+                  unit: "%"
+                  lower: "95.0"
+                  rounding: limit_places
+                - test: High molecular weight species (SEC)
+                  method: SEC-HPLC, ATM-0031 rev 4
+                  kind: numeric
+                  unit: "%"
+                  upper: "3.0"
+                  rounding: limit_places
+                - test: Relative potency
+                  method: Cell-based ADCC reporter assay, ATM-0045 rev 2
+                  kind: numeric
+                  unit: "%"
+                  lower: "70"
+                  upper: "130"
+                  rounding: limit_places
+                - test: pH
+                  method: Potentiometry, USP <791>, ATM-0002 rev 6
+                  kind: numeric
+                  unit: "[pH]"
+                  lower: "5.7"
+                  upper: "6.3"
+                  rounding: limit_places
+                - test: Appearance
+                  method: Visual inspection, ATM-0004 rev 3
+                  kind: conforms
+                  acceptance: >-
+                    Clear to slightly opalescent, colourless to slightly yellow liquid, essentially
+                    free of visible particles
+                - test: Identity (peptide map)
+                  method: Tryptic peptide map, ATM-0050 rev 1
+                  kind: conforms
+                  acceptance: Conforms to reference standard
+expect:
+  error: >-
+    Purity (SEC)'s method is SEC-HPLC, ATM-0031 rev 3 in the study and SEC-HPLC, ATM-0031 rev
+    4 in SPEC-DS-0107 rev 2.
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: refuse_a_regulated_study_without_its_specification
+description: >-
+  A Regulated QC study is tested against its shelf-life specification (ADR 0319). The specification
+  is a mAb drug substance's (ICH Q6B), studied as ICH Q5C asks, at the ICH Q1A(R2) §2.1.7.2 conditions
+  for a drug substance stored in a refrigerator. SPEC-DS-0107 rev 2, its methods, the lot and
+  the dates are illustrative.
+action: schedule_pulls
+inputs:
+  study:
+    - values:
+        review_procedure: iki/core.result_review@1
+        review_flow: regulated_qc
+        name: mAb-07 drug substance stability, lot DS-24-0117
+        material: 00000000-0000-7000-8003-000000000011
+        starts_on: "2026-02-02"
+        owner: 00000000-0000-7000-8003-000000000013
+        conditions:
+          - code: LT
+            label: 5 °C ± 3 °C
+            temperature: 5
+            temperature_tolerance: 3
+          - code: ACC
+            label: 25 °C ± 2 °C / 60% RH ± 5% RH
+            temperature: 25
+            temperature_tolerance: 2
+            humidity: 60
+            humidity_tolerance: 5
+        time_points:
+          - code: M3
+            interval: 3
+            unit: month
+            days_before: 7
+            days_after: 7
+          - code: M6
+            interval: 6
+            unit: month
+            days_before: 7
+            days_after: 7
+        assignments:
+          - condition: LT
+            time_point: M3
+            replicate: 1
+            amount: 1.0
+            amount_unit: mL
+          - condition: LT
+            time_point: M6
+            replicate: 1
+            amount: 1.0
+            amount_unit: mL
+          - condition: ACC
+            time_point: M3
+            replicate: 1
+            amount: 1.0
+            amount_unit: mL
+          - condition: ACC
+            time_point: M6
+            replicate: 1
+            amount: 1.0
+            amount_unit: mL
+        tests:
+          - test: Purity (SEC)
+            method: SEC-HPLC, ATM-0031 rev 4
+            kind: numeric
+            unit: "%"
+          - test: High molecular weight species (SEC)
+            method: SEC-HPLC, ATM-0031 rev 4
+            kind: numeric
+            unit: "%"
+          - test: Relative potency
+            method: Cell-based ADCC reporter assay, ATM-0045 rev 2
+            kind: numeric
+            unit: "%"
+          - test: pH
+            method: Potentiometry, USP <791>, ATM-0002 rev 6
+            kind: numeric
+            unit: "[pH]"
+          - test: Appearance
+            method: Visual inspection, ATM-0004 rev 3
+            kind: conforms
+      included:
+        lot:
+          - type: iki/lots.GenericLot
+            values:
+              of: 00000000-0000-7000-8003-000000000011
+        assignments.tube:
+          - values:
+              contents: 00000000-0000-7000-8003-000000000002
+          - values:
+              contents: 00000000-0000-7000-8003-000000000002
+          - values:
+              contents: 00000000-0000-7000-8003-000000000002
+          - values:
+              contents: 00000000-0000-7000-8003-000000000002
+expect:
+  error: >-
+    A Regulated QC study is tested against its shelf-life specification: choose the material's
+    specification schedule to schedule its pulls.
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: refuse_a_specification_for_another_material
+description: >-
+  The schedule chosen is another material's. The specification is a mAb drug substance's (ICH
+  Q6B), studied as ICH Q5C asks, at the ICH Q1A(R2) §2.1.7.2 conditions for a drug substance stored
+  in a refrigerator. SPEC-DS-0107 rev 2, its methods, the lot and the dates are illustrative.
+action: schedule_pulls
+inputs:
+  study:
+    - values:
+        review_procedure: iki/core.result_review@1
+        review_flow: regulated_qc
+        name: mAb-07 drug substance stability, lot DS-24-0117
+        material: 00000000-0000-7000-8003-000000000011
+        starts_on: "2026-02-02"
+        owner: 00000000-0000-7000-8003-000000000013
+        conditions:
+          - code: LT
+            label: 5 °C ± 3 °C
+            temperature: 5
+            temperature_tolerance: 3
+          - code: ACC
+            label: 25 °C ± 2 °C / 60% RH ± 5% RH
+            temperature: 25
+            temperature_tolerance: 2
+            humidity: 60
+            humidity_tolerance: 5
+        time_points:
+          - code: M3
+            interval: 3
+            unit: month
+            days_before: 7
+            days_after: 7
+          - code: M6
+            interval: 6
+            unit: month
+            days_before: 7
+            days_after: 7
+        assignments:
+          - condition: LT
+            time_point: M3
+            replicate: 1
+            amount: 1.0
+            amount_unit: mL
+          - condition: LT
+            time_point: M6
+            replicate: 1
+            amount: 1.0
+            amount_unit: mL
+          - condition: ACC
+            time_point: M3
+            replicate: 1
+            amount: 1.0
+            amount_unit: mL
+          - condition: ACC
+            time_point: M6
+            replicate: 1
+            amount: 1.0
+            amount_unit: mL
+        tests:
+          - test: Purity (SEC)
+            method: SEC-HPLC, ATM-0031 rev 4
+            kind: numeric
+            unit: "%"
+          - test: High molecular weight species (SEC)
+            method: SEC-HPLC, ATM-0031 rev 4
+            kind: numeric
+            unit: "%"
+          - test: Relative potency
+            method: Cell-based ADCC reporter assay, ATM-0045 rev 2
+            kind: numeric
+            unit: "%"
+          - test: pH
+            method: Potentiometry, USP <791>, ATM-0002 rev 6
+            kind: numeric
+            unit: "[pH]"
+          - test: Appearance
+            method: Visual inspection, ATM-0004 rev 3
+            kind: conforms
+      included:
+        lot:
+          - type: iki/lots.GenericLot
+            values:
+              of: 00000000-0000-7000-8003-000000000011
+        assignments.tube:
+          - values:
+              contents: 00000000-0000-7000-8003-000000000002
+          - values:
+              contents: 00000000-0000-7000-8003-000000000002
+          - values:
+              contents: 00000000-0000-7000-8003-000000000002
+          - values:
+              contents: 00000000-0000-7000-8003-000000000002
+  specification:
+    - values:
+        material: 00000000-0000-7000-8003-000000000012
+        context: Shelf life
+        versions:
+          - 00000000-0000-7000-8003-000000000008
+      included:
+        versions:
+          - values:
+              schedule: 00000000-0000-7000-8003-000000000007
+              approval: approved
+              version: SPEC-DS-0107 rev 2
+              effective_from: "2026-01-15"
+              source: >-
+                SPEC-DS-0107 rev 2, mAb-07 drug substance shelf-life specification (QA approved 2026-01-09)
+              criteria:
+                - test: Purity (SEC)
+                  method: SEC-HPLC, ATM-0031 rev 4
+                  kind: numeric
+                  unit: "%"
+                  lower: "95.0"
+                  rounding: limit_places
+                - test: High molecular weight species (SEC)
+                  method: SEC-HPLC, ATM-0031 rev 4
+                  kind: numeric
+                  unit: "%"
+                  upper: "3.0"
+                  rounding: limit_places
+                - test: Relative potency
+                  method: Cell-based ADCC reporter assay, ATM-0045 rev 2
+                  kind: numeric
+                  unit: "%"
+                  lower: "70"
+                  upper: "130"
+                  rounding: limit_places
+                - test: pH
+                  method: Potentiometry, USP <791>, ATM-0002 rev 6
+                  kind: numeric
+                  unit: "[pH]"
+                  lower: "5.7"
+                  upper: "6.3"
+                  rounding: limit_places
+                - test: Appearance
+                  method: Visual inspection, ATM-0004 rev 3
+                  kind: conforms
+                  acceptance: >-
+                    Clear to slightly opalescent, colourless to slightly yellow liquid, essentially
+                    free of visible particles
+                - test: Identity (peptide map)
+                  method: Tryptic peptide map, ATM-0050 rev 1
+                  kind: conforms
+                  acceptance: Conforms to reference standard
+expect:
+  error: The specification schedule must be for the study's material.
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: a_purity_at_its_limit_is_rounded_to_it_and_passes
+description: >-
+  SEC purity of 94.96% at 3 months accelerated is reported as 95.0, to the limit's tenths, and
+  meets NLT 95.0% (USP General Notices 7.20). The specification is a mAb drug substance's (ICH
+  Q6B), studied as ICH Q5C asks, at the ICH Q1A(R2) §2.1.7.2 conditions for a drug substance stored
+  in a refrigerator. SPEC-DS-0107 rev 2, its methods, the lot and the dates are illustrative.
+action: record_measurement
+params:
+  test: Purity (SEC)
+  value: 94.96
+inputs:
+  pull:
+    - values:
+        status: pulled
+        study_revision: 1
+        condition: ACC
+        condition_label: 25 °C ± 2 °C / 60% RH ± 5% RH
+        time_point: M3
+        elapsed_days: 89
+        replicate: 1
+        tests:
+          - Purity (SEC)
+          - High molecular weight species (SEC)
+          - Relative potency
+          - pH
+          - Appearance
+        pulled_on: "2026-05-04"
+      included:
+        study:
+          - values:
+              review_procedure: iki/core.result_review@1
+              review_flow: regulated_qc
+              scheduled: true
+              tests:
+                - test: Purity (SEC)
+                  method: SEC-HPLC, ATM-0031 rev 4
+                  kind: numeric
+                  unit: "%"
+                - test: High molecular weight species (SEC)
+                  method: SEC-HPLC, ATM-0031 rev 4
+                  kind: numeric
+                  unit: "%"
+                - test: Relative potency
+                  method: Cell-based ADCC reporter assay, ATM-0045 rev 2
+                  kind: numeric
+                  unit: "%"
+                - test: pH
+                  method: Potentiometry, USP <791>, ATM-0002 rev 6
+                  kind: numeric
+                  unit: "[pH]"
+                - test: Appearance
+                  method: Visual inspection, ATM-0004 rev 3
+                  kind: conforms
+              specification_schedule: 00000000-0000-7000-8003-000000000007
+              specification: 00000000-0000-7000-8003-000000000008
+              specification_revision: 1
+              criteria:
+                - test: Purity (SEC)
+                  method: SEC-HPLC, ATM-0031 rev 4
+                  kind: numeric
+                  unit: "%"
+                  lower: "95.0"
+                  rounding: limit_places
+                - test: High molecular weight species (SEC)
+                  method: SEC-HPLC, ATM-0031 rev 4
+                  kind: numeric
+                  unit: "%"
+                  upper: "3.0"
+                  rounding: limit_places
+                - test: Relative potency
+                  method: Cell-based ADCC reporter assay, ATM-0045 rev 2
+                  kind: numeric
+                  unit: "%"
+                  lower: "70"
+                  upper: "130"
+                  rounding: limit_places
+                - test: pH
+                  method: Potentiometry, USP <791>, ATM-0002 rev 6
+                  kind: numeric
+                  unit: "[pH]"
+                  lower: "5.7"
+                  upper: "6.3"
+                  rounding: limit_places
+                - test: Appearance
+                  method: Visual inspection, ATM-0004 rev 3
+                  kind: conforms
+                  acceptance: >-
+                    Clear to slightly opalescent, colourless to slightly yellow liquid, essentially
+                    free of visible particles
+expect:
+  output:
+    creates:
+      - type: iki/stability.Measurement
+        values:
+          test: Purity (SEC)
+          method: SEC-HPLC, ATM-0031 rev 4
+          unit: "%"
+          value: 94.96
+          lower: "95.0"
+          rounding: limit_places
+          reported: "95.0"
+          outcome: pass
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: a_purity_below_its_limit_opens_an_investigation
+description: >-
+  SEC purity of 94.62% at 6 months accelerated is reported as 94.6, below NLT 95.0%: it's out
+  of specification, kept as recorded, and its investigation opened in the same run (21 CFR 211.192).
+  The specification is a mAb drug substance's (ICH Q6B), studied as ICH Q5C asks, at the ICH Q1A(R2)
+  §2.1.7.2 conditions for a drug substance stored in a refrigerator. SPEC-DS-0107 rev 2, its methods,
+  the lot and the dates are illustrative.
+action: record_measurement
+params:
+  test: Purity (SEC)
+  value: 94.62
+inputs:
+  pull:
+    - values:
+        status: pulled
+        study_revision: 1
+        condition: ACC
+        condition_label: 25 °C ± 2 °C / 60% RH ± 5% RH
+        time_point: M6
+        elapsed_days: 181
+        replicate: 1
+        tests:
+          - Purity (SEC)
+          - High molecular weight species (SEC)
+          - Relative potency
+          - pH
+          - Appearance
+        pulled_on: "2026-08-03"
+      included:
+        study:
+          - values:
+              review_procedure: iki/core.result_review@1
+              review_flow: regulated_qc
+              scheduled: true
+              tests:
+                - test: Purity (SEC)
+                  method: SEC-HPLC, ATM-0031 rev 4
+                  kind: numeric
+                  unit: "%"
+                - test: High molecular weight species (SEC)
+                  method: SEC-HPLC, ATM-0031 rev 4
+                  kind: numeric
+                  unit: "%"
+                - test: Relative potency
+                  method: Cell-based ADCC reporter assay, ATM-0045 rev 2
+                  kind: numeric
+                  unit: "%"
+                - test: pH
+                  method: Potentiometry, USP <791>, ATM-0002 rev 6
+                  kind: numeric
+                  unit: "[pH]"
+                - test: Appearance
+                  method: Visual inspection, ATM-0004 rev 3
+                  kind: conforms
+              specification_schedule: 00000000-0000-7000-8003-000000000007
+              specification: 00000000-0000-7000-8003-000000000008
+              specification_revision: 1
+              criteria:
+                - test: Purity (SEC)
+                  method: SEC-HPLC, ATM-0031 rev 4
+                  kind: numeric
+                  unit: "%"
+                  lower: "95.0"
+                  rounding: limit_places
+                - test: High molecular weight species (SEC)
+                  method: SEC-HPLC, ATM-0031 rev 4
+                  kind: numeric
+                  unit: "%"
+                  upper: "3.0"
+                  rounding: limit_places
+                - test: Relative potency
+                  method: Cell-based ADCC reporter assay, ATM-0045 rev 2
+                  kind: numeric
+                  unit: "%"
+                  lower: "70"
+                  upper: "130"
+                  rounding: limit_places
+                - test: pH
+                  method: Potentiometry, USP <791>, ATM-0002 rev 6
+                  kind: numeric
+                  unit: "[pH]"
+                  lower: "5.7"
+                  upper: "6.3"
+                  rounding: limit_places
+                - test: Appearance
+                  method: Visual inspection, ATM-0004 rev 3
+                  kind: conforms
+                  acceptance: >-
+                    Clear to slightly opalescent, colourless to slightly yellow liquid, essentially
+                    free of visible particles
+expect:
+  output:
+    creates:
+      - type: iki/stability.Measurement
+        values:
+          value: 94.62
+          lower: "95.0"
+          reported: "94.6"
+          outcome: oos
+      - type: iki/stability.StabilityOOSInvestigation
+        values:
+          found_in: 00000000-0000-7000-8003-000000000002
+          original:
+            $create: measurement
+          observed_by: 00000000-0000-7000-8005-000000000001
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: visible_particles_dont_conform_to_the_appearance_requirement
+description: >-
+  Proteinaceous particles at 6 months accelerated don't meet the appearance requirement: the result
+  is out of specification and opens its investigation. The specification is a mAb drug substance's
+  (ICH Q6B), studied as ICH Q5C asks, at the ICH Q1A(R2) §2.1.7.2 conditions for a drug substance
+  stored in a refrigerator. SPEC-DS-0107 rev 2, its methods, the lot and the dates are illustrative.
+action: record_measurement
+params:
+  test: Appearance
+  result: does_not_conform
+  observation: Few white proteinaceous particles visible against the black background.
+inputs:
+  pull:
+    - values:
+        status: pulled
+        study_revision: 1
+        condition: ACC
+        condition_label: 25 °C ± 2 °C / 60% RH ± 5% RH
+        time_point: M6
+        elapsed_days: 181
+        replicate: 1
+        tests:
+          - Purity (SEC)
+          - High molecular weight species (SEC)
+          - Relative potency
+          - pH
+          - Appearance
+        pulled_on: "2026-08-03"
+      included:
+        study:
+          - values:
+              review_procedure: iki/core.result_review@1
+              review_flow: regulated_qc
+              scheduled: true
+              tests:
+                - test: Purity (SEC)
+                  method: SEC-HPLC, ATM-0031 rev 4
+                  kind: numeric
+                  unit: "%"
+                - test: High molecular weight species (SEC)
+                  method: SEC-HPLC, ATM-0031 rev 4
+                  kind: numeric
+                  unit: "%"
+                - test: Relative potency
+                  method: Cell-based ADCC reporter assay, ATM-0045 rev 2
+                  kind: numeric
+                  unit: "%"
+                - test: pH
+                  method: Potentiometry, USP <791>, ATM-0002 rev 6
+                  kind: numeric
+                  unit: "[pH]"
+                - test: Appearance
+                  method: Visual inspection, ATM-0004 rev 3
+                  kind: conforms
+              specification_schedule: 00000000-0000-7000-8003-000000000007
+              specification: 00000000-0000-7000-8003-000000000008
+              specification_revision: 1
+              criteria:
+                - test: Purity (SEC)
+                  method: SEC-HPLC, ATM-0031 rev 4
+                  kind: numeric
+                  unit: "%"
+                  lower: "95.0"
+                  rounding: limit_places
+                - test: High molecular weight species (SEC)
+                  method: SEC-HPLC, ATM-0031 rev 4
+                  kind: numeric
+                  unit: "%"
+                  upper: "3.0"
+                  rounding: limit_places
+                - test: Relative potency
+                  method: Cell-based ADCC reporter assay, ATM-0045 rev 2
+                  kind: numeric
+                  unit: "%"
+                  lower: "70"
+                  upper: "130"
+                  rounding: limit_places
+                - test: pH
+                  method: Potentiometry, USP <791>, ATM-0002 rev 6
+                  kind: numeric
+                  unit: "[pH]"
+                  lower: "5.7"
+                  upper: "6.3"
+                  rounding: limit_places
+                - test: Appearance
+                  method: Visual inspection, ATM-0004 rev 3
+                  kind: conforms
+                  acceptance: >-
+                    Clear to slightly opalescent, colourless to slightly yellow liquid, essentially
+                    free of visible particles
+expect:
+  output:
+    creates:
+      - type: iki/stability.Measurement
+        values:
+          kind: conforms
+          result: does_not_conform
+          acceptance: >-
+            Clear to slightly opalescent, colourless to slightly yellow liquid, essentially free
+            of visible particles
+          outcome: oos
+      - type: iki/stability.StabilityOOSInvestigation
+        values:
+          found_in: 00000000-0000-7000-8003-000000000002
+          original:
+            $create: measurement
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: a_research_study_without_a_specification_records_values_alone
+description: >-
+  A research formulation study scheduled without a specification records SEC purity of 98.62%
+  at 3 months long term: a value, with no limits or outcome, which opens no investigation. The
+  specification is a mAb drug substance's (ICH Q6B), studied as ICH Q5C asks, at the ICH Q1A(R2)
+  §2.1.7.2 conditions for a drug substance stored in a refrigerator. SPEC-DS-0107 rev 2, its methods,
+  the lot and the dates are illustrative.
+action: record_measurement
+params:
+  test: Purity (SEC)
+  value: 98.62
+inputs:
+  pull:
+    - values:
+        status: pulled
+        study_revision: 1
+        condition: LT
+        condition_label: 5 °C ± 3 °C
+        time_point: M3
+        elapsed_days: 89
+        replicate: 1
+        tests:
+          - Purity (SEC)
+          - High molecular weight species (SEC)
+          - Relative potency
+          - pH
+          - Appearance
+        pulled_on: "2026-05-04"
+      included:
+        study:
+          - values:
+              review_procedure: iki/core.result_review@1
+              review_flow: research
+              scheduled: true
+              tests:
+                - test: Purity (SEC)
+                  method: SEC-HPLC, ATM-0031 rev 4
+                  kind: numeric
+                  unit: "%"
+                - test: High molecular weight species (SEC)
+                  method: SEC-HPLC, ATM-0031 rev 4
+                  kind: numeric
+                  unit: "%"
+                - test: Relative potency
+                  method: Cell-based ADCC reporter assay, ATM-0045 rev 2
+                  kind: numeric
+                  unit: "%"
+                - test: pH
+                  method: Potentiometry, USP <791>, ATM-0002 rev 6
+                  kind: numeric
+                  unit: "[pH]"
+                - test: Appearance
+                  method: Visual inspection, ATM-0004 rev 3
+                  kind: conforms
+expect:
+  output:
+    creates:
+      - type: iki/stability.Measurement
+        values:
+          test: Purity (SEC)
+          method: SEC-HPLC, ATM-0031 rev 4
+          value: 98.62

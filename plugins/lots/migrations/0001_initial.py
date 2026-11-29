@@ -29,7 +29,12 @@ class Migration(iki.Migration):
                 ('notes', iki.TextField(null=True)),
                 ('requires_qa_release', iki.BooleanField(db_default=False, null=True)),
                 ('release_requirement', iki.StateField(db_comment='A state field (ADR 0125): one of as_recorded, required, not_required.', db_default='as_recorded', states=['as_recorded', 'required', 'not_required'])),
-                ('disposition', iki.StateField(db_comment='A state field (ADR 0125): one of quarantined, released, available, retest_due, on_hold, rejected, expired.', db_default='quarantined', locking=['released', 'rejected', 'expired'], states=['quarantined', 'released', 'available', 'retest_due', 'on_hold', 'rejected', 'expired'])),
+                ('disposition', iki.StateField(db_comment='A state field (ADR 0125): one of quarantined, released, available, retest_due, rejected, expired.', db_default='quarantined', locking=['released', 'rejected', 'expired'], states=['quarantined', 'released', 'available', 'retest_due', 'rejected', 'expired'])),
+                ('on_hold', iki.BooleanField(db_default=False, db_index=True, null=True)),
+                ('hold_reason', iki.TextField(null=True)),
+                ('held_as', iki.CharField(db_index=True, max_length=112, null=True)),
+                ('held_because_revision', iki.BigIntegerField(null=True)),
+                ('held_because', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
                 ('made_by', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.USER)),
                 ('responsible', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.USER)),
                 ('supplier', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__inventory.supplier_entry')),
@@ -77,6 +82,11 @@ class Migration(iki.Migration):
                 ('requires_qa_release', iki.BooleanField(null=True)),
                 ('release_requirement', iki.TextField(null=True)),
                 ('disposition', iki.TextField(null=True)),
+                ('on_hold', iki.BooleanField(null=True)),
+                ('hold_reason', iki.TextField(null=True)),
+                ('held_as', iki.TextField(null=True)),
+                ('held_because', iki.UUIDField(db_column='held_because_id', null=True)),
+                ('held_because_revision', iki.BigIntegerField(null=True)),
             ],
             table='iki__lots_lot__history',
         ),
@@ -184,6 +194,14 @@ class Migration(iki.Migration):
             model_name='lot',
             index=iki.GinIndex(iki.SearchVector(iki.Left('notes', 100000), config='simple'), name='notes_fts_513ab10053d543cb60af'),
         ),
+        iki.AddIndex(
+            model_name='lot',
+            index=iki.GinIndex(iki.SearchVector(iki.Left('hold_reason', 100000), config='simple'), name='hold_reaso_fts_1e7c7c8b5cc2d6f'),
+        ),
+        iki.AddIndex(
+            model_name='lot',
+            index=iki.GinIndex(fields=['held_as'], name='held_as_trgm_5ad68c9ae48cac7a2', opclasses=['gin_trgm_ops']),
+        ),
         iki.AddConstraint(
             model_name='lot',
             constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('lot_number'), 1), name='iki__lots_lot__lot_number__not_empty'),
@@ -226,7 +244,27 @@ class Migration(iki.Migration):
         ),
         iki.AddConstraint(
             model_name='lot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('disposition__in', ['quarantined', 'released', 'available', 'retest_due', 'on_hold', 'rejected', 'expired'])), name='iki__lots_lot__disposition__known'),
+            constraint=iki.CheckConstraint(condition=iki.Q(('disposition__in', ['quarantined', 'released', 'available', 'retest_due', 'rejected', 'expired'])), name='iki__lots_lot__disposition__known'),
+        ),
+        iki.AddConstraint(
+            model_name='lot',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('hold_reason'), 1), name='iki__lots_lot__hold_reason__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='lot',
+            constraint=iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('hold_reason'), 2000), name='iki__lots_lot__hold_reason__max_length'),
+        ),
+        iki.AddConstraint(
+            model_name='lot',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('held_as'), 1), name='iki__lots_lot__held_as__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='lot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('held_as__regex', '[\\r\\n]'), negated=True), name='iki__lots_lot__held_as__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='lot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('held_because_revision__gte', 1)), name='iki__lots_lot__held_because_revision__min'),
         ),
         iki.AddConstraint(
             model_name='genericlot',

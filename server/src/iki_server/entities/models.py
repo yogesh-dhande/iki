@@ -498,6 +498,10 @@ class RevisionKind(models.TextChoices):
     SUPERSEDED = "superseded", "Superseded"
     #: A record moved from a superseded entry to the one that replaced it.
     MOVED = "moved", "Moved"
+    #: Put on hold (ADR 0321): its hold's fields set, with the reason.
+    HELD = "held", "Put on hold"
+    #: Its hold lifted (ADR 0321), with the reason.
+    HOLD_LIFTED = "hold_lifted", "Hold lifted"
 
 
 class Revision(models.Model):

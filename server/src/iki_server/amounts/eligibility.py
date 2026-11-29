@@ -128,24 +128,17 @@ def refusals(
     own = _own_refusals(entity, purposes, values, operation) if conditions else {}
     if not names:
         return own
-    from iki_server.amounts.services import held
-    from iki_server.entities import states
+    from iki_server.amounts.services import held_why
 
     for name, source in followed(entity, values):
         from iki_server.entities.services import current_values_of
 
         theirs = current_values_of([source])[source.pk]
-        holding = held(source, theirs)
-        if holding is not None:
-            state = states.state_fields_of(source)[holding]
-            current = state.states.get(theirs.get(holding) or "")
-            said = current.label if current is not None else state.label
+        # A hold on what it holds, or its state, keeps it from use (ADR 0321).
+        why = held_why(source, theirs, operation=operation, through=name)
+        if why is not None:
             for p in purposes:
-                own.setdefault(
-                    p,
-                    f"Its {name}, {source.hrid}, is {said}: none of it can be taken until that "
-                    "changes.",
-                )
+                own.setdefault(p, why)
             continue
         for p, message in refusals(
             source, purposes, theirs, operation=operation, depth=depth + 1

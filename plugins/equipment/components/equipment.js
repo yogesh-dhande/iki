@@ -87,7 +87,6 @@ const LABELS = {
 	repeat_required: "Repeat required",
 	invalidated: "Invalidated",
 	in_service: "In service",
-	out_of_service: "Out of service",
 	retired: "Retired",
 	due: "Due",
 	calibrated: "Calibrated",
@@ -226,8 +225,9 @@ var EquipmentService = class extends EquipmentRecords {
 		["trace_failed_calibrations", "Trace failed calibrations"]
 	];
 	summary(items, now, complete) {
-		const { service, calibration: flag } = this.subject?.values ?? {};
+		const { service, calibration: flag, on_hold: held } = this.subject?.values ?? {};
 		const entries = service ? [["Service state", LABELS[service] ?? service]] : [];
+		if (held) entries.push(["Bookings", marked("On hold: not bookable", "danger")]);
 		if (flag) {
 			const label = LABELS[flag] ?? flag;
 			entries.push(["Calibration state", flag === "failed" ? marked(label, "danger") : label]);

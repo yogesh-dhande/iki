@@ -22,6 +22,9 @@ __all__ = [
     "ENTERED_UNIT",
     "FIELD_TYPES",
     "FORMATS",
+    "HOLD_AMOUNT_BLOCKS",
+    "HOLD_BLOCKS",
+    "HOLD_FIELDS",
     "LIST_FIELDS",
     "LIST_HRID_PREFIX",
     "LIST_TABLE_ITEMS",
@@ -34,6 +37,7 @@ __all__ = [
     "Approval",
     "Condition",
     "Creates",
+    "DerivedFrom",
     "EntityType",
     "Environment",
     "EventSelector",
@@ -44,6 +48,8 @@ __all__ = [
     "FileFormat",
     "FileSignature",
     "Guard",
+    "HoldEffect",
+    "HoldsSpec",
     "Input",
     "Keeps",
     "LabRole",
@@ -1645,6 +1651,61 @@ class Service:
     work_item: WorkItemSpec | None = None
 
 
+#: The fields a type that can be held has (ADR 0321), which ``holds:`` makes: whether it's
+#: on hold, why, and the lab role it was held as.
+HOLD_FIELDS = ("on_hold", "hold_reason", "held_as", "held_because", "held_because_revision")
+#: What a hold can stop (ADR 0321): drawing from, transferring out of or splitting a
+#: record's amount (ADR 0139), and booking it (a type whose bookings are kept apart).
+HOLD_BLOCKS = ("draw", "transfer", "split", "book")
+#: Of those, the ones that take from an amount.
+HOLD_AMOUNT_BLOCKS = ("draw", "transfer", "split")
+
+
+@dataclass(frozen=True)
+class HoldsSpec:
+    """Who sets a hold on a type's records, who lifts one, and what a hold stops (ADR 0321).
+    Roles are qualified."""
+
+    set_by: tuple[str, ...] = ()
+    #: The roles that lift a hold, by the role it was set as: every one of ``set_by``.
+    lifted_by: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    blocks: tuple[str, ...] = ()
+
+    def lifters(self, held_as: str | None) -> tuple[str, ...]:
+        """The roles that lift a hold set as ``held_as``; a hold set as a role the type no
+        longer has is lifted by any role that lifts one."""
+        if held_as in self.lifted_by:
+            return self.lifted_by[held_as]
+        return tuple(dict.fromkeys(r for roles in self.lifted_by.values() for r in roles))
+
+    @classmethod
+    def read(cls, data: object, plugin: str) -> HoldsSpec | None:
+        """From a manifest's ``holds:``: ``lifted_by`` a list, which lifts a hold set as any
+        role, or a map by the role set as."""
+        if not isinstance(data, dict):
+            return None
+
+        def roles(given: object) -> tuple[str, ...]:
+            return tuple(
+                r if "." in r else f"{plugin}.{r}"
+                for r in (given if isinstance(given, list) else [])
+                if isinstance(r, str)
+            )
+
+        set_by = roles(data.get("set_by"))
+        given = data.get("lifted_by")
+        if isinstance(given, dict):
+            lifted = {
+                (k if "." in k else f"{plugin}.{k}"): roles(v)
+                for k, v in given.items()
+                if isinstance(k, str)
+            }
+        else:
+            lifted = dict.fromkeys(set_by, roles(given))
+        blocks = tuple(b for b in data.get("blocks") or () if isinstance(b, str))
+        return cls(set_by=set_by, lifted_by=lifted, blocks=blocks)
+
+
 @dataclass(frozen=True)
 class EntityType:
     plugin: str
@@ -1699,6 +1760,9 @@ class EntityType:
     roles: dict[str, str] = field(default_factory=dict)
     #: How its records are reviewed (ADR 0301): its own, or an ancestor's.
     review: ReviewSpec | None = None
+    #: Who holds its records and lifts their holds, and what a hold stops (ADR 0321): its
+    #: own, or an ancestor's it narrows.
+    holds: HoldsSpec | None = None
     #: A lab's own metadata about it, by name (ADR 0293): kept and shown, never acted on.
     annotations: dict[str, str] = field(default_factory=dict)
     #: Every field group its own fields come from (ADR 0313), directly or through another
@@ -1935,6 +1999,18 @@ class Resources:
 
 
 @dataclass(frozen=True)
+class DerivedFrom:
+    """An input whose every entity was made from another input's (ADR 0321): split or
+    transferred from it, as ``edges`` say, up to ``depth`` steps on. Iki checks it when a
+    run is launched, and the run's input says so of each."""
+
+    #: The input whose entity they're made from: one that takes one.
+    input: str
+    edges: tuple[str, ...] = ()
+    depth: int = 10
+
+
+@dataclass(frozen=True)
 class Input:
     name: str
     type: str  # qualified
@@ -1952,6 +2028,8 @@ class Input:
     #: The fields of its entities the run reads (ADR 0284): their values carry these, the
     #: fields their roles name and those ``include`` names, and no others. Empty: all.
     reads: tuple[str, ...] = ()
+    #: Each of its entities was made from another input's (ADR 0321), as Iki checks.
+    derived_from: DerivedFrom | None = None
 
 
 @dataclass(frozen=True)
@@ -1972,6 +2050,16 @@ class Creates:
 class Updates:
     input: str
     fields: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class HoldEffect:
+    """Holds a run may set on an input's entities (ADR 0321): each as the hold on the
+    ``source`` input's entity, which they were made from, was set, with the run's reason."""
+
+    input: str
+    #: The input whose entity's hold each extends: the one ``input`` is ``derived_from``.
+    source: str
 
 
 @dataclass(frozen=True)
@@ -2147,6 +2235,8 @@ class Action:
     params: dict[str, Field] = field(default_factory=dict)
     creates: tuple[Creates, ...] = ()
     updates: tuple[Updates, ...] = ()
+    #: The holds it may set (ADR 0321), by input.
+    holds: tuple[HoldEffect, ...] = ()
     #: The record it keeps current as a calculation (ADR 0310), if it's one.
     keeps: Keeps | None = None
     lifecycle: str | None = None  # container and vm: ephemeral or persistent
@@ -2696,6 +2786,7 @@ _DATACLASSES = (
     ReviewNeeds,
     TypeGuard,
     ReviewSpec,
+    HoldsSpec,
     Rule,
     StateMove,
     TypeNotification,
@@ -2724,6 +2815,8 @@ _DATACLASSES = (
     Input,
     Creates,
     Updates,
+    HoldEffect,
+    DerivedFrom,
     Keeps,
     Resources,
     Environment,
@@ -2768,6 +2861,10 @@ def _to_json(value: Any) -> Any:  # noqa: ANN401 - walks dataclasses of JSON-sha
             and not (f.name == "annotations" and not getattr(value, f.name))
             and not (isinstance(value, Plugin) and f.name == "formats" and not value.formats)
             and not (isinstance(value, Action) and f.name == "keeps" and value.keeps is None)
+            and not (isinstance(value, Action) and f.name == "holds" and not value.holds)
+            and not (
+                isinstance(value, Input) and f.name == "derived_from" and value.derived_from is None
+            )
             and not (isinstance(value, Plugin) and f.name == "writers" and not value.writers)
             and not (
                 f.name in {"reason_on_clear", "cel", "cel_reads", "units"}
@@ -2787,6 +2884,7 @@ def _to_json(value: Any) -> Any:  # noqa: ANN401 - walks dataclasses of JSON-sha
                 isinstance(value, EntityType) and f.name == "list_spec" and value.list_spec is None
             )
             and not (isinstance(value, EntityType) and f.name == "review" and value.review is None)
+            and not (isinstance(value, EntityType) and f.name == "holds" and value.holds is None)
             and not (isinstance(value, Field) and f.name == "procedure" and not value.procedure)
             and not (isinstance(value, Field) and f.name == "group" and value.group is None)
             and not (isinstance(value, Field) and f.name == "made_by" and value.made_by is None)
@@ -2889,6 +2987,8 @@ def plugin_from_dict(data: dict[str, Any]) -> Plugin:
                         else None,
                         # ...or reviews (ADR 0301).
                         "review": _review(v["review"]) if v.get("review") else None,
+                        # ...or holds (ADR 0321).
+                        "holds": _holds(v["holds"]) if v.get("holds") else None,
                         # ...or field groups (ADR 0313).
                         "includes": dict(v.get("includes") or {}),
                     }
@@ -3050,6 +3150,14 @@ def _review(data: dict[str, Any]) -> ReviewSpec:
     )
 
 
+def _holds(data: dict[str, Any]) -> HoldsSpec:
+    return HoldsSpec(
+        set_by=tuple(data["set_by"]),
+        lifted_by={k: tuple(v) for k, v in data["lifted_by"].items()},
+        blocks=tuple(data["blocks"]),
+    )
+
+
 def _writer(data: dict[str, Any]) -> Writer:
     return Writer(
         **{
@@ -3194,11 +3302,15 @@ def _workflow(data: dict[str, Any]) -> Workflow:
 
 
 def _input(data: dict[str, Any]) -> Input:
+    derived = data.get("derived_from")
     return Input(
         **{
             **data,
             "include": tuple(data.get("include") or ()),
             "reads": tuple(data.get("reads") or ()),
+            "derived_from": DerivedFrom(**{**derived, "edges": tuple(derived["edges"])})
+            if derived
+            else None,
         }
     )
 
@@ -3221,6 +3333,8 @@ def _action(data: dict[str, Any]) -> Action:
             "updates": tuple(
                 Updates(**{**u, "fields": tuple(u["fields"])}) for u in data["updates"]
             ),
+            # Actions built before holds set none.
+            "holds": tuple(HoldEffect(**h) for h in data.get("holds") or ()),
             # Actions built before calculations were declared keep nothing.
             "keeps": Keeps(**{**data["keeps"], "reads": tuple(data["keeps"]["reads"])})
             if data.get("keeps")

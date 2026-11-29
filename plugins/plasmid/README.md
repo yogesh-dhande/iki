@@ -158,7 +158,7 @@ Opening a recorded result shows the reviewer and its sign-off history.
 
 Open the physical `PlasmidPrep` and its **Verification** tab to find the
 results for that prep. `verified_by` records the method. Each
-`iki/lots.PlasmidVerification` preserves an evidence submission and its
+`iki/plasmid.PlasmidVerification` preserves an evidence submission and its
 review history, including discrepancies and inconclusive results.
 
 1. Run `record_plasmid_verification` for the prep. Select an existing alignment

@@ -249,6 +249,7 @@ testpaths = [
   "plugins/biologics_ms/tests",
   "plugins/experiments/tests",
   "plugins/reagents/tests",
+  "plugins/qc/tests",
   "plugins/qc_release/tests",
   "plugins/proteomics/tests",
   "plugins/sequencing/tests",

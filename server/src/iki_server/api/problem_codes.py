@@ -228,6 +228,16 @@ CODES: dict[str, Code] = {
         ("guard",),
     ),
     "signatures_required": Code(409, "The state needs signatures it doesn't have yet."),
+    "already_on_hold": Code(
+        409, "The record is on hold already (ADR 0321): its hold is lifted before another."
+    ),
+    "not_on_hold": Code(409, "The record isn't on hold, so there's no hold to lift."),
+    "hold_role_required": Code(
+        422,
+        "You hold more than one role that puts the record on hold: say which in `role`.",
+        {"errors": _ERRORS},
+        ("errors",),
+    ),
     "cannot_sign": Code(403, "You can't sign this, as `detail` says."),
     "search_too_slow": Code(422, "The search took too long: narrow it."),
     "sheet_problems": Code(

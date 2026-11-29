@@ -340,6 +340,63 @@ def test_a_follower_is_pinned_by_a_reference_to_a_reviewed_record(tmp_path: Path
     )
 
 
+INVESTIGATION = """\
+apiVersion: iki/v1
+kind: EntityType
+name: Investigation
+abstract: true
+schema_version: 1
+fields:
+  found_in: { type: ref, to: iki/core.Entity, required: true, immutable: true }
+  findings: { type: text }
+review:
+  pinned: { by: found_in }
+  needs: { final: [signed_off, released], locks: signed }
+"""
+
+
+def test_an_abstract_types_review_follows_what_each_subtype_narrows_it_to(
+    tmp_path: Path,
+) -> None:
+    """An abstract type declares its review once, following a reference to any record, and
+    each subtype narrows it to the cases it's found in (ADR 0319)."""
+    narrowed = """\
+    apiVersion: iki/v1
+    kind: EntityType
+    name: CaseInvestigation
+    extends: Investigation
+    schema_version: 1
+    hrid: { prefix: CIN }
+    refines:
+      found_in: { to: [Case] }
+    """
+    files = {
+        "types/investigation.yaml": INVESTIGATION,
+        "types/case.yaml": CASE,
+        "types/case_investigation.yaml": narrowed,
+    }
+    assert codes(make(tmp_path, files)) == []
+    result = make(
+        tmp_path / "plain",
+        {
+            **files,
+            "types/case_investigation.yaml": narrowed.replace(
+                "refines:\n      found_in: { to: [Case] }\n", ""
+            ),
+        },
+    )
+    assert "review-pinned-by" in codes(result)
+    unreviewed = CASE.replace("review: { opens: true }\n", "")
+    assert "review-pinned-by" in codes(
+        make(tmp_path / "unreviewed", {**files, "types/case.yaml": unreviewed})
+    )
+    # A concrete type can't follow any record either.
+    concrete = INVESTIGATION.replace("abstract: true\n", "hrid: { prefix: INV }\n")
+    assert "review-pinned-by" in codes(
+        make(tmp_path / "concrete", {"types/investigation.yaml": concrete, "types/case.yaml": CASE})
+    )
+
+
 def test_a_subtype_is_reviewed_as_its_parent(tmp_path: Path) -> None:
     child = """\
     apiVersion: iki/v1

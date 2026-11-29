@@ -199,15 +199,21 @@ def test_every_kind_of_lot_is_a_lot_with_its_own_amount() -> None:
     assert host.plugin == "iki/strains"
     assert host.fields["host_strain"].to == ("iki/strains.BaseStrain",)
     # QA's disposition: quarantined until released, which locks it and is signed for;
-    # on hold, rejected and expired hold its amount, whichever kind it is.
+    # rejected and expired hold its amount, whichever kind it is. A hold is apart from it
+    # (ADR 0321): Lot QA's is lifted by Lot QA, a stock keeper's by either.
     states = lot.fields["disposition"].states
     assert lot.fields["disposition"].initial == "quarantined"
-    assert [n for n, s in states.items() if s.holds_amount] == ["on_hold", "rejected", "expired"]
+    assert [n for n, s in states.items() if s.holds_amount] == ["rejected", "expired"]
+    assert lot.holds is not None
+    assert lot.holds.blocks == ("draw", "transfer", "split")
+    assert lot.holds.lifters("iki/lots.qa") == ("iki/lots.qa",)
+    assert lot.holds.lifters("iki/lots.stock_keeper") == ("iki/lots.stock_keeper", "iki/lots.qa")
     assert [n for n, s in states.items() if s.locks] == ["released", "rejected", "expired"]
     assert [(s.meaning, s.label) for s in states["released"].signatures] == [
         ("approval", "QA release")
     ]
     assert set(states["released"].guards) == {
+        "not_on_hold",
         "from_quarantine",
         "has_a_certificate",
         "says_where_it_came_from",
@@ -1014,28 +1020,30 @@ def test_lots_of_any_entity_keep_their_amounts_rules_and_disposition(
         ).entity
         outside = [h.rule for h in holds.open_holds(mixed)]
 
-        # On hold, an oligonucleotide lot's nmol can't be drawn: the abstract Lot's state
-        # holds every kind's amount.
+        # On hold, an oligonucleotide lot's nmol can't be drawn: the abstract Lot's hold
+        # stops every kind's draws (ADR 0321).
+        from iki_server.entities import holding
         made.refresh_from_db()
-        states.set_state(
-            quinn, made, "disposition", "on_hold", expected_revision=made.revision,
-            reason="Deviation DEV-17: the synthesizer's amidite lot is under investigation",
+        holding.hold(
+            quinn, made, "Deviation DEV-17: the synthesizer's amidite lot is under investigation",
+            expected_revision=made.revision,
         )
         on_hold = errors(lambda: amounts.draw(alice, made, amounts.Given(Decimal("1"), "nmol")))
         made.refresh_from_db()
         # Released only on a certificate, by QA who didn't make it, signing for it: its
         # guards are checked at each signature, with its signer acting.
         released = states.state_fields(made.type)["disposition"].states["released"]
-        no_certificate = states.condition(quinn, made, "disposition", released)
+        while_held = states.condition(quinn, made, "disposition", released)
         from iki_server.files.models import File
         coa = File.objects.create(
             blob=blob, name="TEG-2611 CoA.pdf", media_type="application/pdf", project=project
         )
-        states.set_state(
-            quinn, made, "disposition", "quarantined", expected_revision=made.revision,
-            reason="Investigation closed: no impact",
+        made.refresh_from_db()
+        holding.lift(
+            quinn, made, "Investigation closed: no impact", expected_revision=made.revision
         )
         made.refresh_from_db()
+        no_certificate = states.condition(quinn, made, "disposition", released)
         services.update(
             alice, made, {{"certificates": [str(coa.pk)]}}, expected_revision=made.revision,
         )
@@ -1172,6 +1180,7 @@ def test_lots_of_any_entity_keep_their_amounts_rules_and_disposition(
             "refused_unheld": sorted(refused_unheld),
             "outside": outside,
             "on_hold": on_hold,
+            "while_held": while_held,
             "no_certificate": no_certificate,
             "by_its_maker": by_its_maker,
             "by_quinn": by_quinn,
@@ -1204,9 +1213,12 @@ def test_lots_of_any_entity_keep_their_amounts_rules_and_disposition(
     assert result["outside"] == ["mass_within_tolerance"]
     assert result["on_hold"] == {
         "amount": [
-            "OLOT-000001 is held by its disposition: none of it can be taken until that changes."
+            "OLOT-000001 is on hold: Deviation DEV-17: the synthesizer's amidite lot is under "
+            "investigation. Until its hold is lifted, none of it can be drawn."
         ]
     }
+    # A held lot isn't released, whatever else it has: its hold is lifted first.
+    assert result["while_held"] == "Lift its hold, saying why, before releasing it."
     assert result["no_certificate"] == "Attach its certificate of analysis before releasing it."
     assert result["by_its_maker"] == "You made this lot, so someone else in QA releases it."
     assert result["by_quinn"] is None
@@ -1860,6 +1872,22 @@ def test_a_stock_keeper_makes_research_material_available_without_qa(
             lot.refresh_from_db()
             return states.values_of(lot)["disposition"]
 
+        from iki_server.entities import holding
+
+        def hold(who, lot, reason):
+            lot.refresh_from_db()
+            holding.hold(who, lot, reason, expected_revision=lot.revision)
+            lot.refresh_from_db()
+            values = services.current_values_of([lot])[lot.pk]
+            return values["disposition"], values["on_hold"], values["held_as"]
+
+        def lift(who, lot, reason):
+            lot.refresh_from_db()
+            holding.lift(who, lot, reason, expected_revision=lot.revision)
+            lot.refresh_from_db()
+            values = services.current_values_of([lot])[lot.pk]
+            return values["disposition"], values["on_hold"]
+
         def allowed(who, lot):
             lot.refresh_from_db()
             current = states.values_of(lot)["disposition"]
@@ -1890,14 +1918,20 @@ def test_a_stock_keeper_makes_research_material_available_without_qa(
         out = {"quarantined_routine": refused(lambda: amounts.draw(eve, lot, one))}
         out["eve_may"] = allowed(eve, lot)
         out["sam_may"] = allowed(sam, lot)
+        # Held on receipt, it isn't made available until its hold is lifted.
+        hold(sam, lot, "Supplier notice: lot NACL-2291 under recall review")
+        out["available_while_held"] = refused(lambda: move(sam, lot, "available"))
+        lift(sam, lot, "Supplier closed the review: NACL-2291 isn't affected")
         out["made_available"] = move(sam, lot, "available")
         amounts.draw(eve, lot, one, reason="Western blot")
         lot.refresh_from_db()
         services.update(eve, lot, {"notes": "Dissolved to 1 M in water"},
                         expected_revision=lot.revision)
-        out["held"] = move(sam, lot, "on_hold", "Precipitate seen in the stock bottle")
+        # The stock keeper's hold (ADR 0321): it stays available, and nothing is drawn until
+        # it's lifted.
+        out["held"] = hold(sam, lot, "Precipitate seen in the 1 M stock bottle")
         out["held_draw"] = refused(lambda: amounts.draw(eve, lot, one))
-        out["back"] = move(sam, lot, "available", "Redissolved on warming")
+        out["back"] = lift(sam, lot, "Redissolved on warming to 25 °C; clear")
         out["expired"] = refused(lambda: move(sam, lot, "expired", "Not yet"))
         out["left"] = str(amounts.amounts_of([lot])[lot.pk].value)
 
@@ -1928,6 +1962,7 @@ def test_a_stock_keeper_makes_research_material_available_without_qa(
             lambda: amounts.draw(eve, vials, amounts.Given(Decimal("0.5"), "1"))
         )
         out["solvent_left"] = str(amounts.amounts_of([solvent])[solvent.pk].value)
+        hold(sam, solvent, "Cap seal found cracked; water content to be checked")
         # A lot recorded as needing QA's release, as a lab marks a critical reagent it
         # makes itself, is never made available by a stock keeper.
         critical = services.create(
@@ -1974,20 +2009,32 @@ def test_a_stock_keeper_makes_research_material_available_without_qa(
                 states.write(change, pipeline.evaluate(change))
             lot.refresh_from_db()
 
+        # Lot QA lifts a stock keeper's hold too: Karl Fischer found the DMSO within its
+        # water specification.
+        out["qa_lifts_keepers"] = lift(eve, solvent, "Karl Fischer 0.04% water, within 0.1%")
         release(made)
         out["retest_due"] = move(eve, made, "retest_due")
         out["retest_routine"] = refused(lambda: amounts.draw(sam, made, one))
         amounts.draw(eve, made, one, purpose="qa_sampling", reason="Retest sample")
-        out["hold_released"] = move(eve, made, "on_hold", "Retest result pending")
-        out["keeper_lifts_qa_hold"] = refused(lambda: move(sam, made, "available"))
-        out["keeper_may_on_qa_hold"] = allowed(sam, made)
         # Retested: its new retest date is recorded, and QA releases it again.
         made.refresh_from_db()
         services.update(sam, made, {"retest_on": (today + dt.timedelta(days=180)).isoformat()},
                         expected_revision=made.revision, reason="Retested to specification")
+        # Held while its container is looked at, it isn't released until QA lifts the hold.
+        hold(eve, made, "Cracked cap liner seen at retest sampling; inspecting the bottle")
+        out["held_may"] = allowed(eve, made)
+        lift(eve, made, "Liner replaced; contents dry and free-flowing, as retested")
         out["rereleased_may"] = allowed(eve, made)
         release(made)
         amounts.draw(sam, made, one, reason="After its retest")
+        # An assay result out of its specification: Lot QA holds the released lot while
+        # it's investigated. It stays released, nothing is drawn from it, and only Lot QA
+        # lifts the hold.
+        out["oos_held"] = hold(eve, made, "OOS-2026-031: assay 94.1% against 98.0–102.0%")
+        out["oos_draw"] = refused(lambda: amounts.draw(sam, made, one, reason="Buffer prep"))
+        out["keeper_lifts_qa_hold"] = refused(lambda: lift(sam, made, "Looks fine to me"))
+        out["oos_lifted"] = lift(eve, made, "OOS-2026-031 closed: analyst error, retest 99.6%")
+        amounts.draw(sam, made, one, reason="Buffer prep")
         out["made_left"] = str(amounts.amounts_of([made])[made.pk].value)
         result = out
         """,
@@ -1996,12 +2043,12 @@ def test_a_stock_keeper_makes_research_material_available_without_qa(
     # Without Lot QA, nobody here can release or reject: the stock keeper makes it
     # available, holds it or expires it, and an editor alone does none of these.
     assert result["eve_may"] == []
-    assert result["sam_may"] == ["available", "on_hold"]
-    assert (result["made_available"], result["held"], result["back"]) == (
-        "available",
-        "on_hold",
-        "available",
-    )
+    assert result["sam_may"] == ["available"]
+    assert result["available_while_held"] is not None
+    assert result["made_available"] == "available"
+    assert "released" not in result["held_may"]
+    assert result["held"] == ["available", True, "iki/lots.stock_keeper"]
+    assert result["back"] == ["available", False]
     assert result["held_draw"] == "Wrong"
     assert result["expired"] == "GuardRefused"
     assert Decimal(result["left"]) == 99
@@ -2011,12 +2058,14 @@ def test_a_stock_keeper_makes_research_material_available_without_qa(
     assert result["kept_in"] == ["mL", "1", "mg"]
     assert result["recounted_as_mass"] == "Invalid"
     assert result["counted_solution"] == "Invalid"
-    assert result["critical_sam_may"] == ["on_hold"]
+    assert result["critical_sam_may"] == []
     assert result["critical_available"] == "GuardRefused"
     assert result["retest_due"] == "retest_due"
     assert result["retest_routine"] == "Wrong"
-    assert result["hold_released"] == "on_hold"
-    assert result["keeper_lifts_qa_hold"] == "GuardRefused"
-    assert "available" not in result["keeper_may_on_qa_hold"]
+    assert result["qa_lifts_keepers"] == ["available", False]
     assert "released" in result["rereleased_may"]
-    assert Decimal(result["made_left"]) == 8
+    assert result["oos_held"] == ["released", True, "iki/lots.qa"]
+    assert result["oos_draw"] == "Wrong"
+    assert result["keeper_lifts_qa_hold"] == "PermissionDenied"
+    assert result["oos_lifted"] == ["released", False]
+    assert Decimal(result["made_left"]) == 7

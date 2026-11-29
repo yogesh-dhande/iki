@@ -1,6 +1,6 @@
 # 0314. A capability makes the fields it needs
 
-- Status: Accepted
+- Status: Accepted (extended by [0321](0321-a-hold-says-who-sets-it-who-lifts-it-and-what-it-stops.md): `holds:` makes `on_hold`, `hold_reason` and `held_as`, `made_by: holds`)
 - Date: 2026-11-28
 - Amends: [0132](0132-a-request-is-owned-by-the-project-that-asks-and-served-by-another.md)
   (a result's and a work item's reference to their request, and when a reviewed result

@@ -541,10 +541,19 @@ def manifests(runs: Sequence[ActionRun]) -> dict[UUID, Manifest | Unavailable]:
                 at.references.update(UUID(pk) for pk in pin.covered_materials)
                 item["covered_materials"] = pin.covered_materials
             nested[(pin.input, pin.position)].setdefault(pin.field, []).append(item)
+        made_from = {
+            name: given_here[0].entity_id
+            for name, given_here in _by_input(given[run.pk]).items()
+            if given_here
+        }
         for row in given[run.pk]:
             item = document(
                 at, row, f"/{row.name}/{row.position}", run.spec["inputs"].get(row.name)
             )
+            derived = (run.spec["inputs"].get(row.name) or {}).get("derived_from")
+            if derived and derived["input"] in made_from:
+                # Checked when the run was launched (ADR 0321).
+                item["derived_from"] = str(made_from[derived["input"]])
             if includes := run.spec["inputs"].get(row.name, {}).get("include"):
                 pinned_here = nested[(row.name, row.position)]
                 item["included"] = {name: pinned_here.get(name, []) for name in includes}
@@ -553,6 +562,14 @@ def manifests(runs: Sequence[ActionRun]) -> dict[UUID, Manifest | Unavailable]:
     for at, why in zip(readings, _authorized(readings), strict=True):
         out[at.run.pk] = at.result if why is None else why
     return {run.pk: out[run.pk] for run in runs}
+
+
+def _by_input(rows: Sequence[RunInput]) -> dict[str, list[RunInput]]:
+    """A run's input rows by input, each in order."""
+    out: dict[str, list[RunInput]] = {}
+    for row in sorted(rows, key=lambda r: (r.name, r.position)):
+        out.setdefault(row.name, []).append(row)
+    return out
 
 
 def _authorized(readings: Sequence[_Reading]) -> list[Unavailable | None]:

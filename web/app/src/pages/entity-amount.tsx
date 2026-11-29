@@ -36,6 +36,7 @@ import {
   Time,
   useMessages,
 } from "../ui";
+import { stopsText } from "./entity-hold";
 
 type Movement = Schemas["MovementOut"];
 type Amount = Schemas["AmountOut"];
@@ -128,13 +129,18 @@ export function EntityAmount({
   if (!kept) return null;
   const amount = entity.amount;
   const label = kept.label;
-  const holder = amount?.held_by ? type.fields.find((f) => f.name === amount.held_by) : undefined;
-  const held = holder
-    ? `Held: its ${holder.label.toLowerCase()} is ${
-        holder.states.find((s) => s.name === entity.values[holder.name])?.label ??
-        String(entity.values[holder.name])
-      }, so none of it can be drawn, transferred or split off until that changes.`
-    : null;
+  // Its hold (ADR 0321), which its banner explains, or a state that holds its amount.
+  const onHold = amount?.held_by === "on_hold";
+  const holder =
+    amount?.held_by && !onHold ? type.fields.find((f) => f.name === amount.held_by) : undefined;
+  const held = onHold
+    ? `On hold. ${stopsText(entity.hold?.blocks.filter((b) => b !== "book") ?? ["draw", "transfer", "split"])}`
+    : holder
+      ? `Held: its ${holder.label.toLowerCase()} is ${
+          holder.states.find((s) => s.name === entity.values[holder.name])?.label ??
+          String(entity.values[holder.name])
+        }, so none of it can be drawn, transferred or split off until that changes.`
+      : null;
   const editing = entity.can.edit_amount && !entity.archived;
   const canDraw = !!entity.can.draw_purposes?.length;
   const routineRefusal = entity.draw_refusals?.["routine"];

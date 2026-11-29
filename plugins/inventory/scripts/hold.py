@@ -1,25 +1,33 @@
-"""Carry a container's withdrawal reason to its derived stock."""
+"""Extend a withdrawn container's hold to the stock made from it (ADR 0264, ADR 0321)."""
 
 import iki_action as iki
 
 
 def hold(run: iki.Run) -> iki.Output:
     source = run.input("source")
+    tubes = run.inputs("tubes")
+    # Iki checks at launch that each was split or transferred from the source, and says
+    # so of each: a container it doesn't say so of isn't held, whatever was selected.
+    stray = [tube.hrid for tube in tubes if tube.get("derived_from") != source.id]
+    if stray:
+        raise iki.Refused(
+            f"{', '.join(stray)} {'was' if len(stray) == 1 else 'were'} not split or "
+            f"transferred from {source.hrid}, so {'it is' if len(stray) == 1 else 'they are'} "
+            "not held as its stock."
+        )
     out = run.output()
     if not source["values"].get("on_hold"):
         return out
-    why = run.params.get("reason") or source["values"]["hold_reason"]
-    reason = f"Withdrawn stock {source.hrid}: {why.strip()}"
-    changes = [tube for tube in run.inputs("tubes") if not tube["values"].get("on_hold")]
-    if not changes:
-        return out
-    # Check the source revision in the same transaction as the descendant holds.
-    # Writing the existing reason changes no value if the source is still current.
-    out.update(
-        "source", source, {"hold_reason": source["values"]["hold_reason"]}, require_unchanged=True
-    )
-    for tube in changes:
-        out.update("tubes", tube, {"on_hold": True, "hold_reason": reason}, require_unchanged=True)
+    # Iki writes why each is held: the source and its hold, and the launcher's reason.
+    holds = [
+        # Held only as the run read it, as the source's hold is checked too.
+        {"entity": tube.id, "require_unchanged": True}
+        for tube in tubes
+        # One already on hold keeps its own hold, and its reason.
+        if not tube["values"].get("on_hold")
+    ]
+    if holds:
+        out.extra["holds"] = {"tubes": holds}
     return out
 
 

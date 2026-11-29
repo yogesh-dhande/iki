@@ -133,6 +133,10 @@
         "seconds": 0.1,
         "tests": 13
       },
+      "plugins/qc/tests/test_specification_actions.py": {
+        "seconds": 0.1,
+        "tests": 14
+      },
       "plugins/qc_release/tests/test_release_actions.py": {
         "seconds": 0.1,
         "tests": 5
@@ -553,7 +557,7 @@
         "seconds": 2.1,
         "tests": 6
       },
-      "server/tests/test_inventory_hold_reasons.py": {
+      "server/tests/test_record_holds.py": {
         "seconds": 133.0,
         "tests": 1
       },
@@ -1007,7 +1011,7 @@
       },
       "server/tests/test_stability.py": {
         "seconds": 159.9,
-        "tests": 5
+        "tests": 14
       },
       "server/tests/test_starter_api.py": {
         "seconds": 3.0,
@@ -1547,6 +1551,10 @@
         "seconds": 0.0,
         "tests": 13
       },
+      "plugins/qc/tests/test_specification_actions.py": {
+        "seconds": 0.1,
+        "tests": 14
+      },
       "plugins/qc_release/tests/test_release_actions.py": {
         "seconds": 0.0,
         "tests": 5
@@ -1967,7 +1975,7 @@
         "seconds": 1.0,
         "tests": 6
       },
-      "server/tests/test_inventory_hold_reasons.py": {
+      "server/tests/test_record_holds.py": {
         "seconds": 228.1,
         "tests": 1
       },
@@ -2421,7 +2429,7 @@
       },
       "server/tests/test_stability.py": {
         "seconds": 205.5,
-        "tests": 5
+        "tests": 14
       },
       "server/tests/test_starter_api.py": {
         "seconds": 1.6,

@@ -22,9 +22,11 @@ from iki_spec.model import (
     LIST_FIELDS,
     Action,
     Creates,
+    DerivedFrom,
     EntityType,
     Environment,
     Field,
+    HoldEffect,
     Input,
     Keeps,
     Metric,
@@ -93,6 +95,16 @@ def _secret(given: str | dict[str, Any]) -> Secret:
     )
 
 
+def _derived_from(given: object) -> DerivedFrom | None:
+    if not isinstance(given, dict) or not isinstance(given.get("input"), str):
+        return None
+    return DerivedFrom(
+        input=given["input"],
+        edges=tuple(given.get("edges") or ()),
+        depth=int(given.get("depth") or 10),
+    )
+
+
 def _keeps(given: dict[str, Any] | None) -> Keeps | None:
     """A calculation's ``keeps`` (ADR 0310): the one input it names, with its reads."""
     if not given:
@@ -126,6 +138,7 @@ def read_action(plugin: str, body: dict[str, Any], document: Document) -> Action
                 include=tuple(spec.get("include") or ()),
                 from_project=bool(spec.get("from_project", False)),
                 reads=tuple(spec.get("reads") or ()),
+                derived_from=_derived_from(spec.get("derived_from")),
             )
             for n, spec in (body.get("inputs") or {}).items()
         },
@@ -147,6 +160,11 @@ def read_action(plugin: str, body: dict[str, Any], document: Document) -> Action
         updates=tuple(
             Updates(input=n, fields=tuple(u["fields"]))
             for n, u in (effects.get("updates") or {}).items()
+        ),
+        holds=tuple(
+            HoldEffect(input=n, source=h["from"])
+            for n, h in (effects.get("holds") or {}).items()
+            if isinstance(h, dict) and isinstance(h.get("from"), str)
         ),
         keeps=_keeps(body.get("keeps")),
         tier=runs_on["tier"],
@@ -601,6 +619,8 @@ class _Rules:
         for name, put in action.inputs.items():
             names[name] = "input"
             self.input(put, source, ("inputs", name))
+            if put.derived_from is not None:
+                self.derived_from(action, name, put.derived_from, source)
         for name, param in action.params.items():
             path: Path = ("params", name)
             if name in names:
@@ -906,15 +926,66 @@ class _Rules:
                 self.unknown_input(action, updates.input, source, path)
                 continue
             self.updated_fields(action.inputs[updates.input], updates, source, path)
-        if not action.creates and not action.updates and not action.artifacts:
+        for held in action.holds:
+            self.hold_effect(action, held, source)
+        if not action.creates and not action.updates and not action.holds and not action.artifacts:
             self.add(
                 "action-does-nothing",
-                "This action creates nothing, updates nothing and keeps no artifacts, so its "
+                "This action creates nothing, updates nothing, holds nothing and keeps no "
+                "artifacts, so its "
                 "runs leave nothing behind.",
                 source,
                 ("name",),
                 hint="Declare what it writes under `effects`, or the files it keeps under "
                 "`artifacts`.",
+            )
+
+    def derived_from(
+        self, action: Action, name: str, derived: DerivedFrom, source: Document
+    ) -> None:
+        """An input made from another input's entity: one that takes one, not itself."""
+        at: Path = ("inputs", name, "derived_from", "input")
+        other = action.inputs.get(derived.input)
+        if other is None:
+            self.unknown_input(action, derived.input, source, at)
+        elif derived.input == name or other.cardinality != "one" or other.derived_from:
+            self.add(
+                "derived-from-input",
+                f"`{name}` is made from one entity: name an input that takes one, other than "
+                "itself, and isn't made from another.",
+                source,
+                at,
+            )
+
+    def hold_effect(self, action: Action, held: HoldEffect, source: Document) -> None:
+        """Holds a run sets (ADR 0321): on an input of a type that can be held, made from
+        the one, held, whose hold they extend."""
+        at: Path = ("effects", "holds", held.input)
+        put = action.inputs.get(held.input)
+        if put is None:
+            self.unknown_input(action, held.input, source, at)
+            return
+        for name, where in ((held.input, at), (held.source, (*at, "from"))):
+            given = action.inputs.get(name)
+            target = self.s.types.get(given.type) if given is not None else None
+            if given is None:
+                self.unknown_input(action, name, source, where)
+            elif target is not None and self.s.effective_of(target).holds is None:
+                self.add(
+                    "holds-not-holdable",
+                    f"`{given.type}` has no `holds:`, so its records aren't put on hold.",
+                    source,
+                    where,
+                )
+        if put.derived_from is None or put.derived_from.input != held.source:
+            self.add(
+                "holds-from-not-derived",
+                f"A hold from `{held.source}` extends its hold to what was made from it, so "
+                f"`{held.input}` says it's made from `{held.source}`.",
+                source,
+                (*at, "from"),
+                hint=f"Give `{held.input}` `derived_from: {{ input: {held.source}, edges: "
+                "[aliquot, transfer] }`.",
             )
 
     def unknown_input(self, action: Action, name: str, source: Document, path: Path) -> None:
@@ -953,6 +1024,15 @@ class _Rules:
                     hint=schemas._did_you_mean(
                         name, [n for n, x in fields.items() if not x.removed]
                     ),
+                )
+            elif f.made_by == "holds":
+                self.add(
+                    "updates-hold",
+                    f"`{name}` changes only as a hold is set or lifted (ADR 0321), not by an "
+                    "update.",
+                    source,
+                    where,
+                    hint="Declare `effects.holds` to set holds instead.",
                 )
             elif name in ledger_fields:
                 self.add(
