@@ -11,7 +11,7 @@
  */
 
 import { isStale, unwrap } from "@ikisci/sdk";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState, useSearch } from "@tanstack/react-router";
 import {
   memo,
@@ -57,14 +57,19 @@ import {
   labListQuery,
   listOfItems,
   LONG_LIST,
-  matching,
   namedOptionsQuery,
+  optionMatchesQuery,
+  optionQuery,
+  OPTIONS_PER_PAGE,
+  optionsPageQuery,
   optionText,
   retiredOf,
   wholeListQuery,
   type LabList,
   type ListOption,
+  type OptionMatches,
 } from "../lab-lists";
+import { SearchPicker } from "../search-picker";
 import { REGISTRY_SETTINGS, registriesQuery, type Registry } from "../registries";
 import {
   Badge,
@@ -85,9 +90,9 @@ interface Scope {
 
 const NONE: ListOption[] = [];
 
-/** The options a page of the list shows, or of its reordering: a list may have thousands,
- * and a page of them is read, or dragged about, at a time. */
-const PAGE_ROWS = 100;
+/** The options a page of the list's reordering shows: a list may have thousands, and a
+ * page of them is dragged about at a time, as a page of the list is read at a time. */
+const PAGE_ROWS = OPTIONS_PER_PAGE;
 
 /** The list's options, in the registry the address names: a project's (a record's link
  * to its option), one by its ID, or else the default one, which the API lists first. */
@@ -220,38 +225,52 @@ function ListIn({
   registry: Registry | undefined;
 }) {
   const list = useQuery(labListQuery(type.name, scope));
-  const options = useQuery(wholeListQuery(type.name, scope));
-  const refs = useFactRefs(type, types, scope, options.data ?? NONE);
   const [showRetired, setShowRetired] = useState(false);
   const [doing, setDoing] = useState<Doing | null>(null);
   const [reordering, setReordering] = useState(false);
   const [find, setFind] = useState("");
-  const [page, setPage] = useState(0);
+  // The page shown, and the cursor of each page after the first that's been reached: a
+  // list may have thousands, and the API reads them a page at a time (ADR 0291).
+  const [paging, setPaging] = useState<{ at: number; cursors: string[] }>({
+    at: 0,
+    cursors: [],
+  });
+  const restart = () => {
+    setPaging({ at: 0, cursors: [] });
+  };
+  const at = paging.at;
+  const shown = useQuery({
+    ...optionsPageQuery(type.name, scope, {
+      every: showRetired,
+      typed: find,
+      cursor: at > 0 ? paging.cursors[at - 1] : undefined,
+    }),
+    // The page before stays while the next comes, as people page and type.
+    placeholderData: keepPreviousData,
+  });
+  const rows = shown.data?.items ?? NONE;
+  const nextCursor = shown.data?.next_cursor ?? undefined;
+  const more = nextCursor !== undefined;
+  // The whole order, only once a curator reorders it.
+  const whole = useQuery({ ...wholeListQuery(type.name, scope), enabled: reordering });
   const hash = useRouterState({ select: (s) => s.location.hash });
-  // A record's link to its option (#option-sec) shows it, once the options are here.
+  // A record's link to its option (#option-sec) shows it: where it is on the page shown,
+  // or else above it, read by its code wherever it is in the list.
   const target = hash.startsWith("option-") ? hash.slice("option-".length) : "";
-  const targetRetired = Boolean(
-    target && options.data?.some((o) => o.code === target && !isActive(o)),
+  const linked = useQuery(optionQuery(type.name, scope, target));
+  const pinned =
+    linked.data && !rows.some((o) => o.code === linked.data.code) ? linked.data : undefined;
+  const refs = useFactRefs(
+    type,
+    types,
+    scope,
+    useMemo(() => (pinned ? [pinned, ...rows] : rows), [pinned, rows]),
   );
-  const all = options.data ?? NONE;
-  const withRetired = showRetired || targetRetired;
-  const shown = useMemo(() => (withRetired ? all : all.filter(isActive)), [all, withRetired]);
-  const found = useMemo(() => matching(shown, find), [shown, find]);
-  // A page of them at a time: a list may have thousands.
-  const pages = Math.max(1, Math.ceil(found.length / PAGE_ROWS));
-  const at = Math.min(page, pages - 1);
-  const rows = useMemo(() => found.slice(at * PAGE_ROWS, (at + 1) * PAGE_ROWS), [found, at]);
-  // The page with the option a record's link points at, once it's here.
-  const [sought, setSought] = useState("");
-  if (target && options.data && sought !== target) {
-    setSought(target);
-    const index = shown.findIndex((o) => o.code === target);
-    if (index >= 0) setPage(Math.floor(index / PAGE_ROWS));
-  }
+  const ready = shown.data !== undefined;
   useEffect(() => {
-    if (!target || !options.data) return;
+    if (!target || !ready) return;
     document.getElementById(`option-${target}`)?.scrollIntoView({ block: "center" });
-  }, [target, options.data, targetRetired, showRetired, at]);
+  }, [target, ready, pinned, at]);
 
   // An option archived, restored or superseded may leave the table: focus goes to the row
   // that takes its place, or the one before it, as the dialog closes, not to the page.
@@ -270,8 +289,8 @@ function ListIn({
     (button ?? document.getElementById("options-title"))?.focus();
   }, [doing, rows]);
   const changed = (option: ListOption) => {
-    const index = found.findIndex((o) => o.code === option.code);
-    returning.current = [option, found[index + 1], found[index - 1]].flatMap((o) =>
+    const index = rows.findIndex((o) => o.code === option.code);
+    returning.current = [option, rows[index + 1], rows[index - 1]].flatMap((o) =>
       o ? [o.code] : [],
     );
   };
@@ -279,9 +298,19 @@ function ListIn({
   if (list.error) return <ProblemAlert problem={problemOf(list.error)} />;
   if (!list.data) return <Loading label="Loading its options…" />;
   const curate = list.data.can.curate;
-  const retired = all.filter((o) => !isActive(o));
+  const active = list.data.options;
+  const retired = list.data.retired;
+  const total = active + retired;
   const facts = factFields(type);
   const name = list.data.registry.name;
+  const searching = find.trim() !== "";
+  // How many there are to page through: the list's count, or once the last page is here,
+  // what's been paged through; a search's, until then, isn't known.
+  const count = !more
+    ? at * OPTIONS_PER_PAGE + rows.length
+    : searching
+      ? undefined
+      : active + (showRetired ? retired : 0);
   return (
     <>
       <p className="muted">
@@ -309,7 +338,7 @@ function ListIn({
           >
             Add an option
           </Button>
-          {all.length > 1 ? (
+          {total > 1 ? (
             <Button
               onClick={() => {
                 setReordering(true);
@@ -320,53 +349,75 @@ function ListIn({
           ) : null}
         </div>
       ) : null}
-      {options.error ? <ProblemAlert problem={problemOf(options.error)} /> : null}
-      {options.isPending ? <Loading label="Loading its options…" /> : null}
-      {reordering && options.data ? (
-        <ReorderOptions
-          list={list.data}
-          options={all}
-          scope={scope}
-          onDone={() => {
-            setReordering(false);
-          }}
-        />
-      ) : null}
-      {!reordering && options.data ? (
+      {reordering ? (
+        whole.error ? (
+          <ProblemAlert problem={problemOf(whole.error)} />
+        ) : whole.data ? (
+          <ReorderOptions
+            list={list.data}
+            options={whole.data}
+            scope={scope}
+            onDone={() => {
+              setReordering(false);
+            }}
+          />
+        ) : (
+          <Loading label="Loading the whole order…" />
+        )
+      ) : (
         <>
-          {all.length > LONG_LIST ? (
+          {total > LONG_LIST ? (
             <OptionFinder
               value={find}
-              found={found.length}
+              found={count}
+              finding={shown.isPlaceholderData || !ready}
               onChange={(text) => {
                 setFind(text);
-                setPage(0);
+                restart();
               }}
             />
           ) : null}
-          {retired.length ? (
+          {retired ? (
             <CheckboxField
-              label={`Show archived and superseded options (${String(retired.length)})`}
-              checked={withRetired}
+              label={`Show archived and superseded options (${String(retired)})`}
+              checked={showRetired}
               onChange={(checked) => {
                 setShowRetired(checked);
-                setPage(0);
+                restart();
               }}
             />
           ) : null}
-          {shown.length === 0 ? (
+          {pinned ? (
+            <OptionsTable
+              caption="The option a record’s link names"
+              list={list.data}
+              type={type}
+              facts={facts}
+              options={[pinned]}
+              refs={refs}
+              target={target}
+              onDo={setDoing}
+            />
+          ) : null}
+          {shown.error ? <ProblemAlert problem={problemOf(shown.error)} /> : null}
+          {!ready ? (
+            shown.error ? null : (
+              <Loading label="Loading its options…" />
+            )
+          ) : total === 0 ? (
             <p className="empty">
-              {all.length
-                ? "Every option is archived or superseded: none is offered."
-                : curate
-                  ? "No options yet. Add the first, and every project in the registry can pick it."
-                  : "No options yet. The list’s curators add them."}
+              {curate
+                ? "No options yet. Add the first, and every project in the registry can pick it."
+                : "No options yet. The list’s curators add them."}
             </p>
-          ) : found.length === 0 ? (
+          ) : !showRetired && active === 0 && !searching ? (
+            <p className="empty">Every option is archived or superseded: none is offered.</p>
+          ) : rows.length === 0 ? (
             <p className="empty">No option’s label or code has “{find.trim()}” in it.</p>
           ) : (
             <>
               <OptionsTable
+                caption={`${list.data.label_plural}, in the order dropdowns offer them`}
                 list={list.data}
                 type={type}
                 facts={facts}
@@ -378,14 +429,22 @@ function ListIn({
               <Pager
                 label="Pages of options"
                 page={at}
-                size={PAGE_ROWS}
-                count={found.length}
-                onPage={setPage}
+                size={OPTIONS_PER_PAGE}
+                shown={rows.length}
+                count={count}
+                more={more}
+                onPage={(next) => {
+                  setPaging(({ cursors }) => ({
+                    at: next,
+                    cursors:
+                      next > at && nextCursor ? [...cursors.slice(0, at), nextCursor] : cursors,
+                  }));
+                }}
               />
             </>
           )}
         </>
-      ) : null}
+      )}
       <Curators list={list.data} registry={registry} />
       {doing?.kind === "add" || doing?.kind === "edit" ? (
         <OptionDialog
@@ -416,7 +475,6 @@ function ListIn({
         <SupersedeDialog
           list={list.data}
           option={doing.option}
-          options={all}
           scope={scope}
           onChanged={changed}
           onClose={() => {
@@ -464,6 +522,7 @@ function FactValue({
 }
 
 function OptionsTable({
+  caption,
   list,
   type,
   facts,
@@ -472,6 +531,7 @@ function OptionsTable({
   target,
   onDo,
 }: {
+  caption: string;
   list: LabList;
   type: EntityType;
   facts: FieldDef[];
@@ -485,9 +545,7 @@ function OptionsTable({
   return (
     <div className="table-scroll">
       <table className="table list-options">
-        <caption className="visually-hidden">
-          {list.label_plural}, in the order dropdowns offer them
-        </caption>
+        <caption className="visually-hidden">{caption}</caption>
         <thead>
           <tr>
             <th scope="col" className="num">
@@ -561,22 +619,27 @@ function OptionsTable({
 function OptionFinder({
   value,
   found,
+  finding,
   onChange,
 }: {
   value: string;
-  /** How many options match it. */
-  found: number;
+  /** How many options match it, where that's known: more than a page, and it isn't. */
+  found: number | undefined;
+  /** Its matches are being found. */
+  finding: boolean;
   onChange: (text: string) => void;
 }) {
   const id = useId();
   return (
     <div className="list-toolbar">
       <p className="visually-hidden" role="status">
-        {value.trim()
-          ? found
-            ? `${found.toLocaleString()} ${found === 1 ? "option matches" : "options match"}.`
-            : "No option matches."
-          : ""}
+        {!value.trim() || finding
+          ? ""
+          : found === undefined
+            ? `More than ${OPTIONS_PER_PAGE.toLocaleString()} options match.`
+            : found
+              ? `${found.toLocaleString()} ${found === 1 ? "option matches" : "options match"}.`
+              : "No option matches."}
       </p>
       <div className="list-search">
         <label htmlFor={id} className="visually-hidden">
@@ -600,28 +663,37 @@ function OptionFinder({
 }
 
 /** A long list's pages: which of them shows, and the ones before and after it. Says
- * which options it shows, as it changes, for those who can't see it. */
+ * which options it shows, as it changes, for those who can't see it: of how many, where
+ * that's known, as a search's isn't until its last page. */
 function Pager({
   label,
   page,
   size,
+  shown,
   count,
+  more,
   onPage,
 }: {
   label: string;
   page: number;
   size: number;
-  count: number;
+  /** How many the page shows. */
+  shown: number;
+  /** How many there are, if that's known. */
+  count: number | undefined;
+  /** There are more after this page. */
+  more: boolean;
   onPage: (page: number) => void;
 }) {
-  if (count <= size) return null;
-  const last = Math.ceil(count / size) - 1;
+  if (page === 0 && !more) return null;
   const from = page * size + 1;
-  const to = Math.min(count, (page + 1) * size);
+  const to = page * size + shown;
+  const after = count === undefined ? undefined : Math.min(size, count - to);
   return (
     <nav className="pager" aria-label={label}>
       <p className="pager-range" role="status">
-        {from.toLocaleString()}–{to.toLocaleString()} of {count.toLocaleString()}
+        {from.toLocaleString()}–{to.toLocaleString()}
+        {count === undefined ? null : <> of {count.toLocaleString()}</>}
       </p>
       <div className="pager-moves">
         <Button
@@ -636,12 +708,12 @@ function Pager({
         </Button>
         <Button
           variant="quiet"
-          disabled={page >= last}
+          disabled={!more}
           onClick={() => {
             onPage(page + 1);
           }}
         >
-          Next {Math.min(size, count - to).toLocaleString()}
+          Next{after === undefined ? "" : ` ${after.toLocaleString()}`}
           <span aria-hidden="true"> →</span>
         </Button>
       </div>
@@ -839,9 +911,9 @@ function OptionDialog({
   const { say } = useMessages();
   const adding = given === undefined;
   const fields = editable(type, adding);
-  // The option as the page has it now, which a refetch brings up to date.
-  const options = useQuery(wholeListQuery(type.name, scope));
-  const live = given && (options.data?.find((o) => o.code === given.code) ?? given);
+  // The option as it is now, which a refetch brings up to date.
+  const current = useQuery(optionQuery(type.name, scope, given?.code ?? ""));
+  const live = given && (current.data ?? given);
   const valuesOf = (o: ListOption | undefined): Record<string, unknown> =>
     o ? { ...o.values, code: o.code, label: o.label, description: o.description || null } : {};
   return (
@@ -1035,24 +1107,48 @@ function ArchiveDialog({
 
 /** Supersedes a wrong option, for good, with another of the list: dropdowns offer that
  * one instead, and each project whose records name it is told to move them. */
+/** An option as the replacement's search lists it: its label, and its code, muted. */
+function replacementOption(item: ListOption) {
+  return (
+    <>
+      <span>{item.label}</span> <span className="muted">{item.code}</span>
+    </>
+  );
+}
+
+function replacementText(item: ListOption): string {
+  return `${item.label} (${item.code})`;
+}
+
+function noReplacementMatches(typed: string): string {
+  return typed ? `No other active option matches “${typed}”.` : "No other active option.";
+}
+
 function SupersedeDialog({
   list,
   option,
-  options,
   scope,
   onChanged,
   onClose,
 }: {
   list: LabList;
   option: ListOption;
-  options: ListOption[];
   scope: Scope;
   onChanged: (option: ListOption) => void;
   onClose: () => void;
 }) {
   const { say } = useMessages();
-  const others = options.filter((o) => o.code !== option.code && isActive(o));
-  const [replacement, setReplacement] = useState("");
+  // What can replace it: another active option, as dropdowns offer them. A short list's
+  // come whole and are chosen from; a long one's are found as people type, as no list is
+  // read whole for it.
+  const first = useQuery(optionMatchesQuery(list.type, scope, "", false));
+  const whole = first.data !== undefined && !first.data.more;
+  const others = useMemo(
+    () => (first.data?.items ?? NONE).filter((o) => o.code !== option.code),
+    [first.data, option.code],
+  );
+  const [chosen, setChosen] = useState<ListOption | null>(null);
+  const replacement = chosen?.code ?? "";
   const [reason, setReason] = useState("");
   const run = useApiMutation(
     async (header: IfMatch) =>
@@ -1067,8 +1163,8 @@ function SupersedeDialog({
   // Made from the option as the dialog opened (ADR 0300).
   const rev = useRevisioned(option, { error: run.error, refresh: LAB_LISTS });
   const form = useForm(isStale(run.error) ? null : run.error, run.isPending || rev.rereading);
-  const chosen = others.find((o) => o.code === replacement);
   const uses = option.uses ?? 0;
+  const none = whole && others.length === 0;
   return (
     <Shell title={`Supersede ${option.label}?`} busy={run.isPending} onClose={onClose}>
       <form
@@ -1113,21 +1209,48 @@ function SupersedeDialog({
             ? `The Admins of each project whose records name it (${uses.toLocaleString()} ${uses === 1 ? "record" : "records"}) are told, and its Editors move them to the replacement.`
             : "No record names it yet."}
         </p>
-        {others.length ? (
-          <SelectField
-            label="Replaced by"
-            value={replacement}
-            onChange={setReplacement}
-            error={form.errors["replacement"]}
-            options={[
-              { value: "", label: "Choose one" },
-              ...others.map((o) => ({ value: o.code, label: `${o.label} (${o.code})` })),
-            ]}
-          />
-        ) : (
+        {first.error ? (
+          <ProblemAlert problem={problemOf(first.error)} />
+        ) : !first.data ? (
+          <Loading label="Loading the options that could replace it…" />
+        ) : none ? (
           <p className="alert alert-warning" role="note">
             There’s no other active option to replace it with: add the right one first.
           </p>
+        ) : whole ? (
+          <SelectField
+            label="Replaced by"
+            value={replacement}
+            onChange={(code) => {
+              setChosen(others.find((o) => o.code === code) ?? null);
+            }}
+            error={form.errors["replacement"]}
+            options={[
+              { value: "", label: "Choose one" },
+              ...others.map((o) => ({ value: o.code, label: replacementText(o) })),
+            ]}
+          />
+        ) : (
+          <SearchPicker
+            label="Replaced by"
+            help="Type to find the option that replaces it, by its label or code."
+            error={form.errors["replacement"]}
+            required
+            value={chosen}
+            onChange={setChosen}
+            find={{
+              query: (typed: string) => ({
+                ...optionMatchesQuery(list.type, scope, typed, false),
+                select: (found: OptionMatches) => ({
+                  items: found.items.filter((o) => o.code !== option.code),
+                  more: found.more,
+                }),
+              }),
+            }}
+            textOf={replacementText}
+            render={replacementOption}
+            emptyText={noReplacementMatches}
+          />
         )}
         <ReasonField value={reason} onChange={setReason} error={form.errors["reason"]} />
         <p>
@@ -1142,7 +1265,7 @@ function SupersedeDialog({
             variant="danger"
             busy={run.isPending}
             busyText="Superseding…"
-            disabled={!others.length}
+            disabled={!first.data || none}
           >
             Supersede
           </Button>
@@ -1394,7 +1517,9 @@ function ReorderOptions({
         label="Pages of the order"
         page={page}
         size={PAGE_ROWS}
+        shown={Math.min(PAGE_ROWS, order.length - first)}
         count={order.length}
+        more={first + PAGE_ROWS < order.length}
         onPage={(next) => {
           dispatch({ kind: "page", page: next });
         }}
