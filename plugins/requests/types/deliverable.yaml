@@ -27,7 +27,7 @@ review:
     still_requested:
       on: [signed, final]
       check: record.material == null || size(covered_subjects) > 0
-      message: The material must still be on the request, or be an aliquot or sample of it.
+      message: The material must still be on the request, or be an aliquot of it or a record that received its draw.
   statements:
     signed_off: I checked the report and its evidence and return this deliverable to the requesting project.
     released: I release the independently reviewed deliverable to the requesting project.

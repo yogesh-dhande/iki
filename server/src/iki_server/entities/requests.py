@@ -621,12 +621,20 @@ def covered_subjects(entity: Entity, values: Mapping[str, Any]) -> list[str]:
     return [str(subject) for subject in _covered_subjects(materials_of(request.entity), material)]
 
 
-def _covered_subjects(materials: set[uuid.UUID], material: uuid.UUID | None) -> Iterator[uuid.UUID]:
-    """The commissioned records reached through a sample's draw and its material's aliquot chain."""
-    from iki_server.amounts.models import Movement, MovementKind
-    from iki_server.entities.values import subtypes
+def _receives_a_matched_draw(record: Entity) -> bool:
+    """Whether its type declares a draw target (ADR 0318): a record, such as a pending sample
+    or a scheduled stability pull, that awaits one draw from the material assigned to it,
+    so that what it's tested for is that draw's material."""
+    if record.type not in registry.types():
+        return False
+    return registry.effective(record.type).draws.target is not None
 
-    samples = subtypes("iki/samples.Sample")
+
+def _covered_subjects(materials: set[uuid.UUID], material: uuid.UUID | None) -> Iterator[uuid.UUID]:
+    """The commissioned records reached through a draw target's draw and its material's
+    aliquot chain."""
+    from iki_server.amounts.models import Movement, MovementKind
+
     seen: set[uuid.UUID] = set()
     pending = [material] if materials and material is not None else []
     while pending:
@@ -637,8 +645,9 @@ def _covered_subjects(materials: set[uuid.UUID], material: uuid.UUID | None) -> 
         if child in materials:
             yield child
         record = Entity.objects.filter(pk=child, registry__isnull=True).first()
-        if record is not None and record.type in samples:
-            # The draw debits entity_id. A tube's contents may also appear on it as source_id.
+        if record is not None and _receives_a_matched_draw(record):
+            # The draw debits entity_id: the tube or lot it was drawn from. A tube's contents
+            # may also appear on it as source_id, but a draw from a tube covers that tube.
             pending.extend(
                 Movement.objects.filter(used_in_id=child, kind=MovementKind.DRAWN).values_list(
                     "entity_id", flat=True
