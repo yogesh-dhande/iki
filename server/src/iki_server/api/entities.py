@@ -706,9 +706,12 @@ class ResultTypeOut(Schema):
 
 
 class TypeAmountOut(Schema):
-    unit: str = Field(description="The UCUM unit it's kept in, such as uL, mg or {vial}.")
-    whole_units: bool = Field(
-        False, description="Whether quantities must be whole numbers in this ledger unit."
+    unit: str | None = Field(
+        description="The UCUM unit it's kept in, such as uL, mg or {vial}: a count is always "
+        "whole. None when each record keeps its own, in `unit_field` (ADR 0315)."
+    )
+    unit_field: str | None = Field(
+        None, description="The enum field holding each record's unit, if not the type's one."
     )
     label: str = Field(description="What it's called, such as Volume.")
     description: str | None
@@ -1886,8 +1889,8 @@ def _type_amount(type_name: str) -> dict[str, Any] | None:
     if wanted is None:
         return None
     return {
-        "whole_units": wanted.whole_units,
         "unit": wanted.unit,
+        "unit_field": wanted.unit_field,
         "label": wanted.label,
         "description": wanted.description,
         "display_unit": wanted.display_unit,

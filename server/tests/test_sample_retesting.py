@@ -121,7 +121,9 @@ def exercise_retesting() -> None:
     assert receipt["at"] == moved.created_at.isoformat()
 
     # Direct lot withdrawals are weighed, carry lot QA restrictions and have no tube scan.
-    lot = make("iki/lots.GenericLot", {"of": str(work.pk)}, {"value": 12, "unit": "mg"})
+    lot = make(
+        "iki/lots.GenericLot", {"of": str(work.pk), "unit": "mg"}, {"value": 12, "unit": "mg"}
+    )
     direct = make("iki/samples.ReviewedSample", {"source": str(lot.pk), "run": "RUN-000001"})
     mass = amounts.Given.of({"value": 2, "unit": "mg"})
     with pytest.raises(amounts.Wrong, match="quarantined"):

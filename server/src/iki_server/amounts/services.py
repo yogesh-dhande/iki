@@ -6,7 +6,7 @@ then writes the new balance and a movement for each in one transaction. Two peop
 from one tube at once take turns: the second sees what the first left. The database
 refuses a balance below zero whatever writes it.
 
-Amounts are exact decimals in their type's unit. What's asked for in another unit is
+Amounts are exact decimals in their ledger's unit. What's asked for in another unit is
 converted exactly (UCUM's factors are fractions), and refused if the record's 12 places
 can't hold it exactly (0.4 pL of a record kept in L would be 0 L), so both sides of a
 transfer are the same quantity. A mass asked of a volume, or a volume of a mass, goes
@@ -161,27 +161,47 @@ def held(entity: Entity, values: Mapping[str, Any] | None = None) -> str | None:
     return None
 
 
-def _whole_units(entity: Entity, wanted: AmountSpec, value: Fraction | Decimal) -> None:
-    """Check indivisible quantities in their ledger unit, before any decimal rounding."""
-    if wanted.whole_units and Fraction(value).denominator != 1:
-        raise Wrong({"amount": [f"{entity.hrid} requires whole units of {wanted.unit}."]})
+def _whole_count(entity: Entity, unit: str, value: Fraction | Decimal) -> None:
+    """A count is of whole things (ADR 0315): checked in the ledger's unit, before any
+    decimal rounding."""
+    if units.parse(unit).is_count and Fraction(value).denominator != 1:
+        each = "" if unit == "1" else f" of {units.symbol(unit)}"
+        raise Wrong({"amount": [f"{entity.hrid} is counted in whole numbers{each}."]})
+
+
+def unit_of(entity: Entity, values: Mapping[str, Any] | None = None) -> str:
+    """The unit ``entity``'s ledger is kept in: its type's, or its own (ADR 0315)."""
+    wanted = spec(entity.type)
+    assert wanted is not None  # noqa: S101 - only records with an amount get here
+    if wanted.unit is not None:
+        return wanted.unit
+    if values is None:
+        from iki_server.entities import services
+
+        values = services.current_values_of([entity])[entity.pk]
+    unit = values.get(wanted.unit_field or "")
+    if not isinstance(unit, str) or not unit:
+        raise Wrong({wanted.unit_field or "amount": ["Choose the unit its amount is kept in."]})
+    return unit
 
 
 def in_unit(entity: Entity, given: Given, values: Mapping[str, Any] | None = None) -> Decimal:
     """``given`` in ``entity``'s amount's unit: converted, or through its concentration."""
     wanted = spec(entity.type)
     assert wanted is not None  # noqa: S101 - only records with an amount get here
-    target, source = units.parse(wanted.unit), units.parse(given.unit)
+    if values is None and (wanted.unit is None or wanted.concentration is not None):
+        from iki_server.entities import services
+
+        values = services.current_values_of([entity])[entity.pk]
+    kept = unit_of(entity, values)
+    target, source = units.parse(kept), units.parse(given.unit)
     exact = Fraction(given.value)
     if source.is_commensurable(target):
         converted = exact * source.factor / target.factor
-        _whole_units(entity, wanted, converted)
-        return _exactly(entity, wanted.unit, converted, given)
+        _whole_count(entity, kept, converted)
+        return _exactly(entity, kept, converted, given)
     if wanted.concentration is not None:
-        if values is None:
-            from iki_server.entities import services
-
-            values = services.current_values_of([entity])[entity.pk]
+        assert values is not None  # noqa: S101 - read above
         entity_type = registry.types()[entity.type]
         f = _fields(entity_type).get(wanted.concentration)
         held_at = values.get(wanted.concentration)
@@ -199,7 +219,7 @@ def in_unit(entity: Entity, given: Given, values: Mapping[str, Any] | None = Non
             elif units.parse(f"({given.unit})/({f.unit})").is_commensurable(target):
                 through = exact * source.factor / concentration / target.factor
             if through is not None:
-                _whole_units(entity, wanted, through)
+                _whole_count(entity, kept, through)
                 value = _rounded(through)
                 if value == 0 and exact > 0:
                     raise Wrong(
@@ -207,7 +227,7 @@ def in_unit(entity: Entity, given: Given, values: Mapping[str, Any] | None = Non
                             "amount": [
                                 f"is {shown(given.value)} {given.unit}, which at "
                                 f"{entity.hrid}'s {f.label.lower()} is less than the "
-                                f"{shown(_QUANTUM)} {wanted.unit} its amount is kept to."
+                                f"{shown(_QUANTUM)} {kept} its amount is kept to."
                             ]
                         }
                     )
@@ -224,7 +244,7 @@ def in_unit(entity: Entity, given: Given, values: Mapping[str, Any] | None = Non
     raise Wrong(
         {
             "amount": [
-                f"is in {given.unit}, which doesn't convert to {wanted.unit}, what "
+                f"is in {given.unit}, which doesn't convert to {kept}, what "
                 f"{entity.hrid}'s amount is kept in."
             ]
         }
@@ -255,16 +275,15 @@ def record(
         # Its values as just saved: a mass given for a record kept by volume converts
         # through the concentration it was created with.
         value = _stocked_quantity(entity, given)
-        wanted = spec(entity.type)
-        assert wanted is not None  # noqa: S101
-        Amount.objects.create(entity=entity, unit=wanted.unit, value=value)
+        unit = unit_of(entity)
+        Amount.objects.create(entity=entity, unit=unit, value=value)
         return _movement(
             user,
             entity,
             kind,
             value,
             value,
-            wanted.unit,
+            unit,
             given,
             reason,
             counterpart=counterpart,
@@ -495,7 +514,7 @@ def transfer(
         raise Wrong({"to": [f"{target.hrid} is a {target.type}, which has no amount."]})
     with transaction.atomic():
         _lock_records([source, target])
-        _ensure(target, wanted.unit)
+        _ensure(target, unit_of(target))
         locked = dict(zip((source.pk, target.pk), _locked([source, target]), strict=True))
         direct_fill = _what_it_takes(source, target)
         out = _taking(source, locked[source.pk], given, operation="transfer")
@@ -526,7 +545,7 @@ def transfer(
                     ]
                 }
             )
-        _whole_units(target, wanted, moved)
+        _whole_count(target, locked[target.pk].unit, moved)
         into = _rounded(moved)
         # A measured concentration rounds once to ledger precision (ADR 0157).
         if into == 0 or (same_dimension and Fraction(into) != moved):
@@ -874,9 +893,7 @@ def _change(
     confirmed: str = "",
 ) -> Movement:
     amount.value = _EXACT.add(amount.value, change)
-    wanted = spec(entity.type)
-    assert wanted is not None  # noqa: S101 - only records with an amount get here
-    _whole_units(entity, wanted, amount.value)
+    _whole_count(entity, amount.unit, amount.value)
     # Every movement is a revision of the balance, even one that leaves it unchanged.
     Amount.objects.filter(pk=amount.pk).update(
         value=amount.value, revision=F("revision") + 1, updated_at=Now()
@@ -1124,7 +1141,7 @@ def _rounded(exact: Fraction) -> Decimal:
 def displayed(wanted: AmountSpec, value: Decimal) -> str | None:
     """``value`` in its type's ``display_unit``, as people read it: ``0.25 mL``. None if
     it's shown in the unit it's kept in."""
-    if wanted.display_unit is None:
+    if wanted.display_unit is None or wanted.unit is None:
         return None
     kept, display = units.parse(wanted.unit), units.parse(wanted.display_unit)
     return (

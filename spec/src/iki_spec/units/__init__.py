@@ -231,6 +231,19 @@ class Unit:
     def is_dimensionless(self) -> bool:
         return not any(self.dimension) and not self.arbitrary
 
+    @property
+    def is_count(self) -> bool:
+        """True for a count of whole things: `1`, `{vial}`, `10*3`. A count is a plain
+        number in a power of ten of one. UCUM defines the mole as 6.02214076×10²³ of
+        something, so `nmol` is dimensionless too, but its factor is never a power of
+        ten."""
+        if not self.is_dimensionless or self.is_special or self.factor.denominator != 1:
+            return False
+        n = self.factor.numerator
+        while n % 10 == 0:
+            n //= 10
+        return n == 1
+
     def is_commensurable(self, other: Unit) -> bool:
         """Whether values convert between the two units (both measure the same kind of thing)."""
         return self.dimension == other.dimension and self.arbitrary == other.arbitrary

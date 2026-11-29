@@ -16,44 +16,6 @@ class Migration(iki.Migration):
 
     operations = [
         iki.CreateModel(
-            name='StockLot',
-            fields=[
-                ('lot_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__lots.lot')),
-                ('received_as', iki.TextField(db_index=True, null=True)),
-                ('received_from', iki.CharField(max_length=200, null=True)),
-                ('receipt_key', iki.CharField(db_index=True, max_length=64, null=True)),
-                ('delivery_note', iki.CharField(max_length=160, null=True)),
-                ('delivery_line', iki.CharField(max_length=100, null=True)),
-                ('packs', iki.BigIntegerField(null=True)),
-            ],
-            table='iki__reagents_stocklot',
-            bases=('iki__lots.lot',),
-        ),
-        iki.CreateModel(
-            name='CountStockLot_History',
-            fields=[
-                ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
-                ('entity_id', iki.UUIDField()),
-                ('revision', iki.PositiveIntegerField()),
-            ],
-            table='iki__reagents_countstocklot__history',
-        ),
-        iki.AppendOnly(
-            model_name='CountStockLot_History',
-        ),
-        iki.CreateModel(
-            name='MassStockLot_History',
-            fields=[
-                ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
-                ('entity_id', iki.UUIDField()),
-                ('revision', iki.PositiveIntegerField()),
-            ],
-            table='iki__reagents_massstocklot__history',
-        ),
-        iki.AppendOnly(
-            model_name='MassStockLot_History',
-        ),
-        iki.CreateModel(
             name='ReorderLine',
             fields=[
                 ('entity', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to=iki.ENTITY)),
@@ -149,12 +111,28 @@ class Migration(iki.Migration):
             model_name='StockLocation_History',
         ),
         iki.CreateModel(
+            name='StockLot',
+            fields=[
+                ('lot_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__lots.lot')),
+                ('unit', iki.TextField()),
+                ('received_as', iki.TextField(db_index=True, null=True)),
+                ('received_from', iki.CharField(max_length=200, null=True)),
+                ('receipt_key', iki.CharField(db_index=True, max_length=64, null=True)),
+                ('delivery_note', iki.CharField(max_length=160, null=True)),
+                ('delivery_line', iki.CharField(max_length=100, null=True)),
+                ('packs', iki.BigIntegerField(null=True)),
+            ],
+            table='iki__reagents_stocklot',
+            bases=('iki__lots.lot',),
+        ),
+        iki.CreateModel(
             name='StockLot_History',
             fields=[
                 ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
                 ('entity_id', iki.UUIDField()),
                 ('revision', iki.PositiveIntegerField()),
                 ('item', iki.UUIDField(db_column='item_id', null=True)),
+                ('unit', iki.TextField(null=True)),
                 ('order_line', iki.UUIDField(db_column='order_line_id', null=True)),
                 ('received_as', iki.TextField(null=True)),
                 ('received_from', iki.TextField(null=True)),
@@ -180,47 +158,6 @@ class Migration(iki.Migration):
         ),
         iki.AppendOnly(
             model_name='StockStore_History',
-        ),
-        iki.CreateModel(
-            name='VolumeStockLot_History',
-            fields=[
-                ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
-                ('entity_id', iki.UUIDField()),
-                ('revision', iki.PositiveIntegerField()),
-            ],
-            table='iki__reagents_volumestocklot__history',
-        ),
-        iki.AppendOnly(
-            model_name='VolumeStockLot_History',
-        ),
-        iki.CreateModel(
-            name='CountStockLot',
-            fields=[
-                ('stocklot_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__reagents.stocklot')),
-            ],
-            table='iki__reagents_countstocklot',
-            bases=('iki__reagents.stocklot',),
-        ),
-        iki.CreateModel(
-            name='MassStockLot',
-            fields=[
-                ('stocklot_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__reagents.stocklot')),
-            ],
-            table='iki__reagents_massstocklot',
-            bases=('iki__reagents.stocklot',),
-        ),
-        iki.CreateModel(
-            name='VolumeStockLot',
-            fields=[
-                ('stocklot_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__reagents.stocklot')),
-            ],
-            table='iki__reagents_volumestocklot',
-            bases=('iki__reagents.stocklot',),
-        ),
-        iki.AddField(
-            model_name='stocklot',
-            name='order_line',
-            field=iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__reagents.reorderline'),
         ),
         iki.CreateModel(
             name='StockArea',
@@ -253,11 +190,6 @@ class Migration(iki.Migration):
             constraint=iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__reagents_stockstore__name__one_line'),
         ),
         iki.AddField(
-            model_name='stocklot',
-            name='item',
-            field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__reagents.stockitem'),
-        ),
-        iki.AddField(
             model_name='stockitem',
             name='supplier',
             field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__inventory.supplier_entry'),
@@ -266,6 +198,16 @@ class Migration(iki.Migration):
             model_name='reorderline',
             name='item',
             field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__reagents.stockitem'),
+        ),
+        iki.AddField(
+            model_name='stocklot',
+            name='item',
+            field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__reagents.stockitem'),
+        ),
+        iki.AddField(
+            model_name='stocklot',
+            name='order_line',
+            field=iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__reagents.reorderline'),
         ),
         iki.AddConstraint(
             model_name='stocklocation',
@@ -282,50 +224,6 @@ class Migration(iki.Migration):
         iki.AddConstraint(
             model_name='stocklocation',
             constraint=iki.CheckConstraint(condition=iki.Q(('columns__lte', 48)), name='iki__reagents_stocklocation__columns__max'),
-        ),
-        iki.AddIndex(
-            model_name='stocklot',
-            index=iki.GinIndex(fields=['receipt_key'], name='receipt_ke_trgm_1b100215b6bfed', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddConstraint(
-            model_name='stocklot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('received_as__in', ['order', 'delivery', 'transfer', 'opening_balance'])), name='iki__reagents_stocklot__received_as__values'),
-        ),
-        iki.AddConstraint(
-            model_name='stocklot',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('received_from'), 1), name='iki__reagents_stocklot__received_from__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='stocklot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('received_from__regex', '[\\r\\n]'), negated=True), name='iki__reagents_stocklot__received_from__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='stocklot',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('receipt_key'), 1), name='iki__reagents_stocklot__receipt_key__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='stocklot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('receipt_key__regex', '[\\r\\n]'), negated=True), name='iki__reagents_stocklot__receipt_key__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='stocklot',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('delivery_note'), 1), name='iki__reagents_stocklot__delivery_note__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='stocklot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('delivery_note__regex', '[\\r\\n]'), negated=True), name='iki__reagents_stocklot__delivery_note__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='stocklot',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('delivery_line'), 1), name='iki__reagents_stocklot__delivery_line__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='stocklot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('delivery_line__regex', '[\\r\\n]'), negated=True), name='iki__reagents_stocklot__delivery_line__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='stocklot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('packs__gte', 1)), name='iki__reagents_stocklot__packs__min'),
         ),
         iki.AddIndex(
             model_name='stockitem',
@@ -406,5 +304,53 @@ class Migration(iki.Migration):
         iki.AddConstraint(
             model_name='reorderline',
             constraint=iki.CheckConstraint(condition=iki.Q(('received_packs__gte', 0)), name='iki__reagents_reorderline__received_packs__min'),
+        ),
+        iki.AddIndex(
+            model_name='stocklot',
+            index=iki.GinIndex(fields=['receipt_key'], name='receipt_ke_trgm_1b100215b6bfed', opclasses=['gin_trgm_ops']),
+        ),
+        iki.AddConstraint(
+            model_name='stocklot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('unit__in', ['mg', 'mL', '1'])), name='iki__reagents_stocklot__unit__values'),
+        ),
+        iki.AddConstraint(
+            model_name='stocklot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('received_as__in', ['order', 'delivery', 'transfer', 'opening_balance'])), name='iki__reagents_stocklot__received_as__values'),
+        ),
+        iki.AddConstraint(
+            model_name='stocklot',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('received_from'), 1), name='iki__reagents_stocklot__received_from__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='stocklot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('received_from__regex', '[\\r\\n]'), negated=True), name='iki__reagents_stocklot__received_from__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='stocklot',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('receipt_key'), 1), name='iki__reagents_stocklot__receipt_key__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='stocklot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('receipt_key__regex', '[\\r\\n]'), negated=True), name='iki__reagents_stocklot__receipt_key__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='stocklot',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('delivery_note'), 1), name='iki__reagents_stocklot__delivery_note__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='stocklot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('delivery_note__regex', '[\\r\\n]'), negated=True), name='iki__reagents_stocklot__delivery_note__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='stocklot',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('delivery_line'), 1), name='iki__reagents_stocklot__delivery_line__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='stocklot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('delivery_line__regex', '[\\r\\n]'), negated=True), name='iki__reagents_stocklot__delivery_line__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='stocklot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('packs__gte', 1)), name='iki__reagents_stocklot__packs__min'),
         ),
     ]

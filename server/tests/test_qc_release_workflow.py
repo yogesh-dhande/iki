@@ -136,7 +136,9 @@ def exercise_qc() -> None:
         pubchem_cid="5234",
     )
     assert material.entry_id is not None
-    lot = make("iki/lots.GenericLot", of=str(material.entry_id), lot_number="Synthetic NaCl lot")
+    lot = make(
+        "iki/lots.GenericLot", of=str(material.entry_id), unit="mg", lot_number="Synthetic NaCl lot"
+    )
     schedule = make(PREFIX + "SpecificationSchedule", material=str(material.entry_id), grade="USP")
     specification = json.loads(
         (PLUGIN / "tests/data/sodium-chloride-specification.json").read_text(encoding="utf-8")
@@ -186,7 +188,9 @@ def exercise_qc() -> None:
     )
     sign("admin", control_spec, "approved", field="approval")
     execute("publish_version", {"schedule": [control_schedule.pk], "version": [control_spec.pk]})
-    assay_lot = make("iki/lots.GenericLot", of=str(control.entry_id), lot_number="Plate QC lot")
+    assay_lot = make(
+        "iki/lots.GenericLot", of=str(control.entry_id), unit="mg", lot_number="Plate QC lot"
+    )
     read = _read_evidence(world, str(assay_lot.pk))
     assay_inputs = {"lot": [assay_lot.pk], "schedule": [control_schedule.pk]}
     assay_case = made(

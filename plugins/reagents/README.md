@@ -3,7 +3,8 @@
 Use **Stock** in a project to see what the lab can draw, where each lot is
 stored, and which orders are still due. A catalogue item represents one stock
 unit and pack size. Each delivery has its own lot identity, receipt and
-amount ledger.
+amount ledger. Every lot is a **Received stock lot** (`RSL-000001`), whether
+it's counted, weighed or measured: its ledger is kept in its item's stock unit.
 
 ## Order and receive
 

@@ -26,7 +26,9 @@ class Amount(models.Model):
     entity = models.OneToOneField(
         Entity, primary_key=True, on_delete=models.PROTECT, related_name="+"
     )
-    unit = models.CharField(max_length=50, db_comment="Its type's unit, in UCUM.")
+    unit = models.CharField(
+        max_length=50, db_comment="The unit its ledger is kept in, in UCUM: its type's or its own."
+    )
     value = models.DecimalField(max_digits=DIGITS, decimal_places=PLACES)
     revision = models.PositiveIntegerField(
         default=1,

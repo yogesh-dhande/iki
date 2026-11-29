@@ -9,7 +9,8 @@ from typing import Any
 import iki_action as iki
 
 PREFIX = "iki/reagents."
-LOT_TYPES = {"mg": "MassStockLot", "mL": "VolumeStockLot", "1": "CountStockLot"}
+#: The stock units a lot is kept in: its catalogue pack's.
+STOCK_UNITS = ("mg", "mL", "1")
 
 
 def required_text(params: dict[str, Any], name: str) -> str:
@@ -58,7 +59,7 @@ def stock_lot(
     catalogue = item["values"]
     unit = catalogue["stock_unit"]
     size = Decimal(str(catalogue["pack_size"]))
-    if unit not in LOT_TYPES or not size.is_finite() or size <= 0:
+    if unit not in STOCK_UNITS or not size.is_finite() or size <= 0:
         raise ValueError("The catalogue pack needs a positive size and a supported stock unit.")
     if unit == "1" and size != size.to_integral_value():
         raise ValueError("A consumable pack contains a whole number of individual units.")
@@ -66,6 +67,7 @@ def stock_lot(
     line = required_text(params, "delivery_line")
     values = {
         "item": item["id"],
+        "unit": unit,
         "source": "bought",
         "supplier": catalogue["supplier"],
         "catalogue_number": catalogue["catalogue_number"],
@@ -91,7 +93,7 @@ def stock_lot(
     }
     if position := (params.get("position") or "").strip():
         receipt["position"] = position
-    return {"type": PREFIX + LOT_TYPES[unit], "values": values, "receipt": receipt}
+    return {"type": PREFIX + "StockLot", "values": values, "receipt": receipt}
 
 
 def receive_delivery(run: dict[str, Any]) -> dict[str, Any]:

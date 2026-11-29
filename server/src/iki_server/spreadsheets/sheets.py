@@ -220,12 +220,18 @@ def input_unit(f: Field) -> str | None:
     return item.display_unit or None
 
 
-def amount_unit(type_name: str) -> str | None:
-    """The unit a new record's starting amount is in, when its cell gives none."""
+def amount_unit(type_name: str, values: Mapping[str, Any] | None = None) -> str | None:
+    """The unit a new record's starting amount is in, when its cell gives none: its type's,
+    or the one its row's unit field gives it (ADR 0315); "" if the row gives none."""
     from iki_server.amounts import services as amounts
 
     wanted = amounts.spec(type_name)
-    return None if wanted is None else wanted.display_unit or wanted.unit
+    if wanted is None:
+        return None
+    if wanted.unit is None:
+        unit = (values or {}).get(wanted.unit_field or "")
+        return unit if isinstance(unit, str) else ""
+    return wanted.display_unit or wanted.unit
 
 
 def placeable(type_name: str) -> str | None:
@@ -302,7 +308,7 @@ def read(
                 else:
                     row.location = place
         if g.amount is not None and g.amount.strip():
-            unit = amount_unit(type_name)
+            unit = amount_unit(type_name, row.values)
             if g.entity is not None:
                 row.problems.append(
                     Problem(
@@ -319,6 +325,9 @@ def read(
                 text = g.amount.strip()
                 try:
                     read_amount = cells.quantity(column, text, unit)
+                    if not read_amount["unit"]:
+                        # Each record is kept in its own unit, which this row doesn't give.
+                        raise amounts.Wrong({"amount": ["needs its unit, or the row's."]})
                     # As a create reads it first: more than zero, in a unit, kept whole.
                     amounts.Given.of(read_amount)
                 except amounts.Wrong as wrong:

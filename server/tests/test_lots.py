@@ -79,8 +79,6 @@ def test_every_kind_of_lot_is_a_lot_with_its_own_amount() -> None:
     parents = {name: t.extends for name, t in concrete.items()}
     assert parents == {
         "GenericLot": "iki/lots.Lot",
-        "GenericVolumeLot": "iki/lots.Lot",
-        "GenericCountLot": "iki/lots.Lot",
         "OligoLot": "iki/lots.Lot",
         "PlasmidPrep": "iki/lots.Lot",
         "PolymerLot": "iki/lots.Lot",
@@ -92,25 +90,22 @@ def test_every_kind_of_lot_is_a_lot_with_its_own_amount() -> None:
     # entity couldn't have one unit for them all. Material identity controls transfers.
     # Distinct physical isolates of one strain are distinct materials.
     assert all(t.amount is not None for t in concrete.values())
-    units = {name: t.amount.unit for name, t in concrete.items() if t.amount is not None}
-    # A generic material is kept by mass, by volume, or as whole items (ADR 0242).
+    units = {name: t.amount.units(t.fields) for name, t in concrete.items() if t.amount is not None}
+    # A generic material is kept by mass, by volume, or as whole items, as each lot says
+    # (ADR 0315): one type, each lot in its own unit.
+    assert concrete["GenericLot"].amount.unit_field == "unit"  # type: ignore[union-attr]
     assert units == {
-        "GenericLot": "mg",
-        "GenericVolumeLot": "mL",
-        "GenericCountLot": "1",
-        "OligoLot": "nmol",
-        "PlasmidPrep": "ug",
-        "PolymerLot": "mg",
-        "ProteinLot": "mg",
-        "ConjugateLot": "mg",
-        "StrainIsolate": "uL",
+        "GenericLot": ("mg", "mL", "1"),
+        "OligoLot": ("nmol",),
+        "PlasmidPrep": ("ug",),
+        "PolymerLot": ("mg",),
+        "ProteinLot": ("mg",),
+        "ConjugateLot": ("mg",),
+        "StrainIsolate": ("uL",),
     }
     materials = {n: t.amount.material for n, t in concrete.items() if t.amount is not None}
-    assert concrete["GenericCountLot"].amount.whole_units  # type: ignore[union-attr]
     assert materials == {
         "GenericLot": "of",
-        "GenericVolumeLot": "of",
-        "GenericCountLot": "of",
         "OligoLot": "oligonucleotide",
         "PlasmidPrep": "plasmid",
         "PolymerLot": "polymer",
@@ -126,8 +121,6 @@ def test_every_kind_of_lot_is_a_lot_with_its_own_amount() -> None:
     }
     assert refs == {
         "GenericLot": ["iki/core.Entity"],
-        "GenericVolumeLot": ["iki/core.Entity"],
-        "GenericCountLot": ["iki/core.Entity"],
         "OligoLot": ["iki/oligo.Oligonucleotide"],
         # A prep names the registered strain it was grown in, too.
         "PlasmidPrep": ["iki/plasmid.Plasmid", "iki/strains.BaseStrain"],
@@ -232,8 +225,6 @@ LISTED_METHODS = {
         "purity_method": ("PurityMethod", PURITY_METHODS),
     },
     "iki/lots.GenericLot": {"purity_method": ("PurityMethod", PURITY_METHODS)},
-    "iki/lots.GenericVolumeLot": {"purity_method": ("PurityMethod", PURITY_METHODS)},
-    "iki/lots.GenericCountLot": {"purity_method": ("PurityMethod", PURITY_METHODS)},
 }
 
 
@@ -1109,7 +1100,7 @@ def test_lots_of_any_entity_keep_their_amounts_rules_and_disposition(
             alice, "iki/lots.PolymerLot", project, {{"polymer": str(styrene.entry_id)}},
         ))
         generic = services.create(
-            alice, "iki/lots.GenericLot", project, {{"of": str(oligo.pk)}},
+            alice, "iki/lots.GenericLot", project, {{"of": str(oligo.pk), "unit": "mg"}},
             amount={{"value": 25, "unit": "mg"}},
         ).entity
         everything = search.queryset(alice, search.Search(type="iki/lots.Lot", project=project.pk))
@@ -1230,7 +1221,7 @@ def test_a_lot_fills_a_tube_labeled_with_that_lot(tmp_path: Path, database: str)
             return services.create(editor, kind, world.project, fields, amount=amount).entity
 
         material = make("iki/core.Collection", {"name": "Training reference"})
-        fields = {"of": str(material.pk), "concentration": 3}
+        fields = {"of": str(material.pk), "unit": "mg", "concentration": 3}
         lot, other = [
             make("iki/lots.GenericLot", fields, {"value": 4, "unit": "mg"}) for _ in range(2)
         ]
@@ -1245,7 +1236,11 @@ def test_a_lot_fills_a_tube_labeled_with_that_lot(tmp_path: Path, database: str)
         assert not Amount.objects.filter(entity=tube).exists()
         assert Amount.objects.get(entity=other).value == 4
 
-        dry = make("iki/lots.GenericLot", {"of": str(material.pk)}, {"value": 4, "unit": "mg"})
+        dry = make(
+            "iki/lots.GenericLot",
+            {"of": str(material.pk), "unit": "mg"},
+            {"value": 4, "unit": "mg"},
+        )
         dry_tube = make("iki/inventory.Tube", {"contents": str(dry.pk), "concentration": 3})
         unmeasured = fill(dry, dry_tube, 1, "mg")
         assert unmeasured.status_code == 422, unmeasured.content
@@ -1544,7 +1539,8 @@ def test_a_lot_is_released_as_it_is_by_someone_else_and_stays_what_it_is(
         ).entity
         generic = {{
             name: services.create(
-                eve, "iki/lots.GenericLot", project, {{"of": str(of.pk), "concentration": 1}},
+                eve, "iki/lots.GenericLot", project,
+                {{"of": str(of.pk), "unit": "mg", "concentration": 1}},
                 amount={{"value": 25, "unit": "mg"}},
             ).entity
             for name, of in (("sequence", sequence), ("oligo", inotersen), ("again", inotersen))
@@ -1660,7 +1656,7 @@ def test_a_lot_is_released_as_it_is_by_someone_else_and_stays_what_it_is(
         assert clock_dependent.status_code == 200
         blank = services.create(
             eve, "iki/lots.GenericLot", project,
-            {{"of": str(inotersen.pk), "expires_on": yesterday.isoformat()}},
+            {{"of": str(inotersen.pk), "unit": "mg", "expires_on": yesterday.isoformat()}},
         ).entity
         page = api.get(f"/entities/{{blank.hrid}}").json()
         assert page["amount"] is None
@@ -1816,7 +1812,7 @@ def test_a_stock_keeper_makes_research_material_available_without_qa(
         ).entity.pk)
         lot = services.create(
             eve, "iki/lots.GenericLot", project,
-            {"of": str(salt.entry_id), "lot_number": "NACL-2291", "source": "bought",
+            {"of": str(salt.entry_id), "unit": "mg", "lot_number": "NACL-2291", "source": "bought",
              "supplier": supplier, "responsible": str(sam.pk)},
             amount={"value": 100, "unit": "mg"},
         ).entity
@@ -1834,21 +1830,22 @@ def test_a_stock_keeper_makes_research_material_available_without_qa(
         out["expired"] = refused(lambda: move(sam, lot, "expired", "Not yet"))
         out["left"] = str(amounts.amounts_of([lot])[lot.pk].value)
 
-        # The same route for a solvent kept by volume and a standard kept in vials.
+        # The same type and route for a solvent kept by volume and a standard kept in vials,
+        # each in the unit it was made in (ADR 0315).
         dmso = services.create(
             eve, "iki/small_molecule.Compound", project,
             {"name": "Dimethyl sulfoxide", "smiles": "CS(C)=O",
              "inchikey": "IAZDPXIOMUYVGZ-UHFFFAOYSA-N"},
         ).entity
         solvent = services.create(
-            eve, "iki/lots.GenericVolumeLot", project,
-            {"of": str(dmso.entry_id), "lot_number": "DMSO-0007", "source": "bought",
+            eve, "iki/lots.GenericLot", project,
+            {"of": str(dmso.entry_id), "unit": "mL", "lot_number": "DMSO-0007", "source": "bought",
              "supplier": supplier},
             amount={"value": 1, "unit": "L"},
         ).entity
         vials = services.create(
-            eve, "iki/lots.GenericCountLot", project,
-            {"of": str(salt.entry_id), "lot_number": "NACL-STD-3", "source": "bought",
+            eve, "iki/lots.GenericLot", project,
+            {"of": str(salt.entry_id), "unit": "1", "lot_number": "NACL-STD-3", "source": "bought",
              "supplier": supplier, "item": "1 g ampoule"},
             amount={"value": 12, "unit": "1"},
         ).entity
@@ -1863,14 +1860,23 @@ def test_a_stock_keeper_makes_research_material_available_without_qa(
         # A lot recorded as needing QA's release, as a lab marks a critical reagent it
         # makes itself, is never made available by a stock keeper.
         critical = services.create(
-            eve, "iki/lots.GenericVolumeLot", project,
-            {"of": str(dmso.entry_id), "lot_number": "DMSO-HPLC-1", "source": "made",
+            eve, "iki/lots.GenericLot", project,
+            {"of": str(dmso.entry_id), "unit": "mL", "lot_number": "DMSO-HPLC-1", "source": "made",
              "requires_qa_release": True},
             amount={"value": 1, "unit": "L"},
         ).entity
         out["critical_sam_may"] = allowed(sam, critical)
         out["critical_available"] = refused(lambda: move(sam, critical, "available"))
         out["vials_left"] = str(amounts.amounts_of([vials])[vials.pk].value)
+        # Each generic lot's ledger is in the unit it was made in, for good (ADR 0315).
+        kept = amounts.amounts_of([solvent, vials, lot])
+        out["kept_in"] = [kept[x.pk].unit for x in (solvent, vials, lot)]
+        vials.refresh_from_db()
+        out["recounted_as_mass"] = refused(lambda: services.update(
+            eve, vials, {"unit": "mg"}, expected_revision=vials.revision))
+        out["counted_solution"] = refused(lambda: services.create(
+            eve, "iki/lots.GenericLot", project,
+            {"of": str(salt.entry_id), "unit": "1", "concentration": 2, "lot_number": "X"}))
 
         # Lot QA joins. A hold QA puts on a released lot is QA's to lift, and a lot past
         # its retest date comes due for retest and is released again once it's retested.
@@ -1880,7 +1886,7 @@ def test_a_stock_keeper_makes_research_material_available_without_qa(
                                   project=project)
         made = services.create(
             sam, "iki/lots.GenericLot", project,
-            {"of": str(salt.entry_id), "lot_number": "NACL-0042", "source": "bought",
+            {"of": str(salt.entry_id), "unit": "mg", "lot_number": "NACL-0042", "source": "bought",
              "certificates": [str(coa.pk)],
              "retest_on": (today - dt.timedelta(days=1)).isoformat(),
              "expires_on": (today + dt.timedelta(days=365)).isoformat()},
@@ -1931,6 +1937,9 @@ def test_a_stock_keeper_makes_research_material_available_without_qa(
     assert Decimal(result["solvent_left"]) == Decimal("999.75")
     assert Decimal(result["vials_left"]) == Decimal(11)
     assert result["half_vial"] == "Wrong"
+    assert result["kept_in"] == ["mL", "1", "mg"]
+    assert result["recounted_as_mass"] == "Invalid"
+    assert result["counted_solution"] == "Invalid"
     assert result["critical_sam_may"] == ["on_hold"]
     assert result["critical_available"] == "GuardRefused"
     assert result["retest_due"] == "retest_due"

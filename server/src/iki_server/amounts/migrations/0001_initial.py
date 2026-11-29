@@ -35,7 +35,13 @@ class Migration(migrations.Migration):
                         to="iki_entities.entity",
                     ),
                 ),
-                ("unit", models.CharField(db_comment="Its type's unit, in UCUM.", max_length=50)),
+                (
+                    "unit",
+                    models.CharField(
+                        db_comment="The unit its ledger is kept in, in UCUM: its type's or its own.",
+                        max_length=50,
+                    ),
+                ),
                 ("value", models.DecimalField(decimal_places=12, max_digits=40)),
                 (
                     "updated_at",

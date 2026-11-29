@@ -261,7 +261,9 @@ def exercise_procedures() -> None:
     sign("admin", version, "approved", field="approval")
     execute("publish_version", {"schedule": [schedule.pk], "version": [version.pk]})
     today = dt.datetime.now(dt.UTC).date().isoformat()
-    lot = make("iki/lots.GenericLot", of=str(material.entry_id), lot_number="Research NaCl lot")
+    lot = make(
+        "iki/lots.GenericLot", of=str(material.entry_id), unit="mg", lot_number="Research NaCl lot"
+    )
     case = made(
         execute("open_release", {"lot": [lot.pk], "schedule": [schedule.pk]}, testing_on=today),
         "ReleaseCase",
@@ -336,7 +338,9 @@ def exercise_procedures() -> None:
     assert len(issued.json()["signatures"]) == 1
 
     # A case opened now is regulated.
-    second = make("iki/lots.GenericLot", of=str(material.entry_id), lot_number="QC NaCl lot")
+    second = make(
+        "iki/lots.GenericLot", of=str(material.entry_id), unit="mg", lot_number="QC NaCl lot"
+    )
     regulated = made(
         execute("open_release", {"lot": [second.pk], "schedule": [schedule.pk]}, testing_on=today),
         "ReleaseCase",

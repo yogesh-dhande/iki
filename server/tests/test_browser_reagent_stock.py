@@ -76,7 +76,7 @@ def synthetic_lot(
 ) -> dict[str, Any]:
     return {
         "id": str(UUID(int=20 + index)),
-        "hrid": f"RMG-{index:06}",
+        "hrid": f"RSL-{index:06}",
         "lot_number": number,
         "unit": "mg",
         "amount": quantity,

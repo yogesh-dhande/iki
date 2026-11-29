@@ -67,7 +67,6 @@ const SAMPLE: Schemas["EntityTypeOut"] = {
     unit: "uL",
     label: "Volume",
     description: null,
-    whole_units: false,
     display_unit: null,
     concentration: "concentration",
     aliquots: "acme/lims.Sample",
@@ -543,6 +542,24 @@ describe("a record's amount", () => {
     const [sent] = calls("POST", `/api/v1/entities/${SAMPLE_ID}/amount/adjust`);
     expect(sent?.headers.get("If-None-Match")).toBe("*");
     expect(sent?.headers.get("If-Match")).toBeNull();
+  });
+
+  it("counts a first balance in the unit the record keeps its own ledger in", async () => {
+    // A generic lot is kept by mass, by volume or as whole items, as each lot says.
+    if (!SAMPLE.amount) throw new Error("A sample has an amount.");
+    const ownUnit = { ...SAMPLE, amount: { ...SAMPLE.amount, unit: null, unit_field: "unit" } };
+    withTypes();
+    answer("GET /api/v1/entity-types", page([PROTEIN, ownUnit]));
+    const found = sample({ amount: null, values: { label: "S-1", custody: "in_lab", unit: "mL" } });
+    answer("GET /api/v1/entities/SMP-000001", found);
+    answer("GET /api/v1/entities/SMP-000001/provenance", {});
+    answer("GET /api/v1/entities/SMP-000001/projects", page([]));
+    answer(`GET /api/v1/entities/${SAMPLE_ID}/amount/movements`, { ...page([]), refs: {} });
+    const { user } = await renderApp("/entities/SMP-000001/");
+    const card = await screen.findByRole("region", { name: "Volume" });
+    await user.click(within(card).getByRole("button", { name: "Record volume" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Record SMP-000001’s volume" });
+    expect(within(dialog).getByRole("textbox", { name: "Unit" })).toHaveValue("mL");
   });
 
   it("shows what changed a stale count, keeps it, and records it against the balance now", async () => {

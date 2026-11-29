@@ -83,7 +83,7 @@ params: { testing_on: 2024-12-31 }
 inputs:
   lot:
     - type: iki/lots.GenericLot
-      values: { of: 00000000-0000-7000-8003-000000000005, lot_number: SYNTHETIC-NACL-01 }
+      values: { unit: mg, of: 00000000-0000-7000-8003-000000000005, lot_number: SYNTHETIC-NACL-01 }
   schedule:
     - values: { grade: USP }
       included:
@@ -147,7 +147,7 @@ params: { testing_on: 2023-12-31 }
 inputs:
   lot:
     - type: iki/lots.GenericLot
-      values: { of: 00000000-0000-7000-8003-000000000004, lot_number: SYNTHETIC-NACL-01 }
+      values: { unit: mg, of: 00000000-0000-7000-8003-000000000004, lot_number: SYNTHETIC-NACL-01 }
   schedule:
     - values: {}
       included:

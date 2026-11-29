@@ -28,9 +28,7 @@ params:
     }
 effects:
   creates:
-    - { type: MassStockLot, cardinality: many, receive_into: storage, derived_from: [order] }
-    - { type: VolumeStockLot, cardinality: many, receive_into: storage, derived_from: [order] }
-    - { type: CountStockLot, cardinality: many, receive_into: storage, derived_from: [order] }
+    - { type: StockLot, cardinality: many, receive_into: storage, derived_from: [order] }
   updates: { order: { fields: [received_packs] } }
 runs_on: { tier: backend, environment: reagent-tools }
 command: [python, ./scripts/replenishment.py, receive]

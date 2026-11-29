@@ -49,9 +49,7 @@ params:
     }
 effects:
   creates:
-    - { type: MassStockLot, cardinality: many, receive_into: storage, derived_from: [item] }
-    - { type: VolumeStockLot, cardinality: many, receive_into: storage, derived_from: [item] }
-    - { type: CountStockLot, cardinality: many, receive_into: storage, derived_from: [item] }
+    - { type: StockLot, cardinality: many, receive_into: storage, derived_from: [item] }
 runs_on: { tier: backend, environment: reagent-tools }
 command: [python, ./scripts/replenishment.py, receive_stock]
 timeout: 2m

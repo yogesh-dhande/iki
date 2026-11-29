@@ -5,16 +5,17 @@ name: GenericLot
 label: Generic lot
 label_plural: Generic lots
 extends: Lot
-schema_version: 2
+schema_version: 3
 description: >-
-  A lot of any entity that has no lot type of its own, kept by mass: its concentration,
-  if it's a solution, and its purity. A liquid kept by volume is a Generic lot by volume,
-  and whole items, such as vials or plates, a Generic lot by count.
+  A lot of any entity that has no lot type of its own: kept by mass, by volume (a solvent
+  or a buffer) or as whole items (vials of a lyophilised standard, plates of a library),
+  with its concentration, if it's a solution, and its purity.
 hrid: { prefix: GLOT }
-# How much of it is left (ADR 0139): kept by mass, drawn by volume at its concentration;
-# only what it's a lot of.
+# How much of it is left (ADR 0139), in the unit each lot is kept in (ADR 0315): by mass
+# or volume, drawn in the other at its concentration; or a count of whole items. Only
+# what it's a lot of.
 amount:
-  unit: mg
+  unit: { field: unit }
   label: Amount
   description: How much of it is left.
   concentration: concentration
@@ -27,6 +28,20 @@ fields:
     required: true
     immutable: true
     description: What it's a lot of.
+  unit:
+    type: enum
+    values: [mg, mL, "1"]
+    label: Kept in
+    required: true
+    immutable: true
+    description: >-
+      What its amount is counted in, for good, from when it's made: mg, mL, or 1 for whole
+      items such as vials or plates.
+  item:
+    type: string
+    label: Each is a
+    max_length: 100
+    description: For a lot kept as whole items, what one of them is, such as a 1 mg vial or a 384-well plate.
   concentration:
     type: quantity
     unit: mg/mL
@@ -44,5 +59,16 @@ fields:
     to: PurityMethod
     label: Purity by
     description: How its purity was measured, from the lab's list, such as RP-HPLC or quantitative NMR.
+rules:
+  counted_item:
+    when: record.item != null
+    check: record.unit == "1"
+    message: Only a lot kept as whole items says what each one is.
+    fields: [item]
+  counted_concentration:
+    when: record.concentration != null
+    check: record.unit != "1"
+    message: A lot kept as whole items is drawn in items, not through a concentration.
+    fields: [concentration]
 display:
   title: "{{ lot_number or hrid }}"

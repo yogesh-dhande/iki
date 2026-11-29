@@ -1309,8 +1309,10 @@ def _amount(data: Any, plugin: str) -> Amount | None:  # noqa: ANN401 - YAML
     if not isinstance(data, dict):
         return None
     aliquots = data.get("aliquots") or {}
+    unit = data.get("unit")
     return Amount(
-        unit=data["unit"],
+        unit=unit if isinstance(unit, str) else None,
+        unit_field=unit.get("field") if isinstance(unit, dict) else None,
         label=data.get("label") or "Amount",
         description=data.get("description"),
         display_unit=data.get("display_unit"),
@@ -1319,7 +1321,6 @@ def _amount(data: Any, plugin: str) -> Amount | None:  # noqa: ANN401 - YAML
         aliquots_of=aliquots.get("of"),
         material=data.get("material"),
         follows=tuple(data.get("follows") or ()),
-        whole_units=data.get("whole_units", False),
     )
 
 
@@ -2793,10 +2794,16 @@ class _Semantics:
                 spec = catalogue.stock_catalogue
                 unit_field = self.all_fields(catalogue).get(spec.unit)
                 amount = next((t.amount for t in chain if t.amount), None)
+                kept = (
+                    amount.units({n: f for n, (f, _) in self.all_fields(entity_type).items()})
+                    if amount is not None
+                    else ()
+                )
                 if (
                     amount is None
                     or amount.material != spec.lots.item
-                    or (unit_field and amount.unit not in unit_field[0].values)
+                    or not kept
+                    or (unit_field and not set(kept) <= set(unit_field[0].values))
                 ):
                     self.add(
                         "stock-catalogue-lot",
@@ -3947,25 +3954,23 @@ class _Semantics:
                 key=True,
                 hint="A record has one amount: leave this one off.",
             )
-        try:
-            unit = units.parse(amount.unit)
-        except units.UnitError as error:
-            self.add("amount-unit", str(error), source, ("amount", "unit"))
-            return
-        if unit.is_special or not _adds_up(unit):
-            self.add(
-                "amount-unit",
-                f"`{amount.unit}` doesn't measure how much there is of something.",
-                source,
-                ("amount", "unit"),
-                hint="Use a volume (uL), a mass (mg), an amount of substance (umol) or a "
-                "count ({vial}).",
-            )
+        kept = self.ledger_units(entity_type, amount, every, source)
+        if kept is None:
             return
         if amount.display_unit is not None:
-            self.amount_unit(amount.display_unit, unit, source, ("amount", "display_unit"))
+            if amount.unit_field is not None:
+                self.add(
+                    "amount-unit",
+                    "`display_unit` shows a ledger in one other unit, and each of this "
+                    f"type's records is kept in its own `{amount.unit_field}`.",
+                    source,
+                    ("amount", "display_unit"),
+                    hint="Leave `display_unit` off.",
+                )
+            else:
+                self.amount_unit(amount.display_unit, kept[0], source, ("amount", "display_unit"))
         if amount.concentration is not None:
-            self.concentration(amount.concentration, unit, every, source)
+            self.concentration(amount.concentration, kept, every, source)
         if amount.aliquots is not None:
             self.aliquots(entity_type, amount, source)
         if amount.material == "id":
@@ -3993,6 +3998,76 @@ class _Semantics:
                     hint="Such as `lot: { type: ref, to: iki/lots.Lot }`.",
                 )
 
+    def ledger_units(
+        self,
+        entity_type: EntityType,
+        amount: Amount,
+        every: dict[str, tuple[Field, EntityType]],
+        source: Document,
+    ) -> list[units.Unit] | None:
+        """The units a type's records' ledgers can be kept in, each one that adds up; None
+        after reporting one that doesn't (ADR 0139, 0315)."""
+        choices: list[tuple[str, Path]]
+        if amount.unit_field is None:
+            choices = [(amount.unit or "", ("amount", "unit"))]
+        else:
+            name = amount.unit_field
+            at: Path = ("amount", "unit", "field")
+            found = every.get(name)
+            f, owner = found if found is not None else (None, None)
+            if f is None or f.removed or f.type != "enum" or not f.values:
+                self.add(
+                    "amount-unit-field",
+                    f"`unit.field` names an enum field of the type, whose values are the "
+                    f"units a record's ledger can be kept in, and `{name}` "
+                    + (
+                        "isn't one."
+                        if f is None or f.removed
+                        else f"is a {f.type} field."
+                        if f.type != "enum"
+                        else "has no values."
+                    ),
+                    source,
+                    at,
+                    hint='Such as `unit: { type: enum, values: [mg, mL, "1"], required: true, '
+                    "immutable: true }`.",
+                )
+                return None
+            if not (f.required and f.immutable):
+                self.add(
+                    "amount-unit-field",
+                    f"`{name}` must be required and immutable: a record's ledger is kept in "
+                    "one unit, from the record's first movement to its last.",
+                    source,
+                    at,
+                    hint="Mark it `required: true` and `immutable: true`.",
+                )
+                return None
+            own = owner is entity_type
+            choices = [
+                (value, ("fields", name, "values", index) if own else at)
+                for index, value in enumerate(f.values)
+            ]
+        kept: list[units.Unit] = []
+        for code, at in choices:
+            try:
+                unit = units.parse(code)
+            except units.UnitError as error:
+                self.add("amount-unit", str(error), source, at)
+                continue
+            if unit.is_special or not _adds_up(unit):
+                self.add(
+                    "amount-unit",
+                    f"`{code}` doesn't measure how much there is of something.",
+                    source,
+                    at,
+                    hint="Use a volume (uL), a mass (mg), an amount of substance (umol) or a "
+                    "count ({vial}).",
+                )
+                continue
+            kept.append(unit)
+        return kept if len(kept) == len(choices) else None
+
     def amount_unit(self, code: str, unit: units.Unit, source: Document, at: Path) -> None:
         try:
             other = units.parse(code)
@@ -4010,7 +4085,7 @@ class _Semantics:
     def concentration(
         self,
         name: str,
-        unit: units.Unit,
+        kept: list[units.Unit],
         every: dict[str, tuple[Field, EntityType]],
         source: Document,
     ) -> None:
@@ -4030,14 +4105,22 @@ class _Semantics:
         concentration = units.parse(f.unit)
         litre = units.parse("L")
         held = units.parse(f"({f.unit}).L")
-        # Times a volume, it's how much: of what the amount counts, or (for an amount kept
-        # as a volume) of anything but another volume.
-        fits = _adds_up(held) and (
-            not held.is_commensurable(litre)
-            if unit.is_commensurable(litre)
-            else held.is_commensurable(unit)
-        )
-        if concentration.is_special or not fits:
+
+        def fits(unit: units.Unit) -> bool:
+            # Times a volume, it's how much: of what the amount counts, or (for an amount
+            # kept as a volume) of anything but another volume.
+            return _adds_up(held) and (
+                not held.is_commensurable(litre)
+                if unit.is_commensurable(litre)
+                else held.is_commensurable(unit)
+            )
+
+        # A ledger kept in whole items, of a type whose records may each be kept in their
+        # own unit, needn't convert through it (ADR 0315): a vial count is drawn in vials.
+        # Every other unit must, and at least one must.
+        wrong = [u for u in kept if not fits(u) and not (len(kept) > 1 and u.is_count)]
+        if concentration.is_special or wrong or not any(fits(u) for u in kept):
+            unit = (wrong or kept)[0]
             self.add(
                 "amount-concentration",
                 f"`{name}` is in {f.unit}, which isn't how much of it a volume holds, in a "
@@ -4100,15 +4183,29 @@ class _Semantics:
                 source,
                 (*at, "type"),
             )
-        elif _measures_as(theirs.unit, amount.unit) is False:
-            # What an aliquot holds is what its source lost: in the same kind of unit.
-            self.add(
-                "amount-aliquots",
-                f"`{target.name}`'s amount is in {theirs.unit}, which doesn't measure what "
-                f"`{entity_type.name}`'s does, in {amount.unit}: an aliquot holds what it lost.",
-                source,
-                (*at, "type"),
+        else:
+            # What an aliquot holds is what its source lost: in the same kind of unit,
+            # whichever of its type's units each is kept in.
+            mine_in = amount.units({n: f for n, (f, _) in self.all_fields(entity_type).items()})
+            theirs_in = theirs.units({n: f for n, (f, _) in self.all_fields(target).items()})
+            clash = next(
+                (
+                    (one, other)
+                    for one in theirs_in
+                    for other in mine_in
+                    if _measures_as(one, other) is False
+                ),
+                None,
             )
+            if clash is not None:
+                self.add(
+                    "amount-aliquots",
+                    f"`{target.name}`'s amount is in {clash[0]}, which doesn't measure what "
+                    f"`{entity_type.name}`'s does, in {clash[1]}: an aliquot holds what it "
+                    "lost.",
+                    source,
+                    (*at, "type"),
+                )
         fields = {n: f for t in lineage for n, f in t.fields.items()}
         of = fields.get(amount.aliquots_of or "")
         mine = {

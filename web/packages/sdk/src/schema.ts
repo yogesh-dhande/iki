@@ -22808,15 +22808,14 @@ export interface components {
             material: string | null;
             /**
              * Unit
-             * @description The UCUM unit it's kept in, such as uL, mg or {vial}.
+             * @description The UCUM unit it's kept in, such as uL, mg or {vial}: a count is always whole. None when each record keeps its own, in `unit_field` (ADR 0315).
              */
-            unit: string;
+            unit: string | null;
             /**
-             * Whole Units
-             * @description Whether quantities must be whole numbers in this ledger unit.
-             * @default false
+             * Unit Field
+             * @description The enum field holding each record's unit, if not the type's one.
              */
-            whole_units: boolean;
+            unit_field?: string | null;
         };
         /** TypeCountOut */
         TypeCountOut: {

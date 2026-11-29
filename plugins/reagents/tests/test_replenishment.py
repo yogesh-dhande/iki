@@ -52,21 +52,17 @@ def delivery(unit: str = "1", size: float = 50, **changes: Any) -> dict[str, Any
 
 
 @pytest.mark.parametrize(
-    ("unit", "size", "type_name", "expected"),
-    [
-        ("1", 50, "CountStockLot", "100"),
-        ("mg", 0.1, "MassStockLot", "0.2"),
-        ("mL", 2.75, "VolumeStockLot", "5.50"),
-    ],
+    ("unit", "size", "expected"),
+    [("1", 50, "100"), ("mg", 0.1, "0.2"), ("mL", 2.75, "5.50")],
 )
-def test_receipt_finishes_line_in_catalogue_units(
-    unit: str, size: float, type_name: str, expected: str
-) -> None:
+def test_receipt_finishes_line_in_catalogue_units(unit: str, size: float, expected: str) -> None:
     out = replenishment.receive_delivery(
         delivery(unit, size, certificate="file", expires_on="2027-05-01")
     )
     [created] = out["creates"]
-    assert created["type"] == "iki/reagents." + type_name
+    # One lot type, whatever the pack is counted in: the lot keeps its item's unit.
+    assert created["type"] == "iki/reagents.StockLot"
+    assert created["values"]["unit"] == unit
     assert created["values"]["certificates"] == ["file"]
     assert created["values"]["expires_on"] == "2027-05-01"
     assert created["values"]["order_line"] == "order"

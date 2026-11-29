@@ -8147,10 +8147,10 @@ class TypeAmountOut(TypedDict):
     label: str
     #: The reference field that identifies the material, or id if the record itself is the material. Transfers and aliquots retain that material identity.
     material: str | None
-    #: The UCUM unit it's kept in, such as uL, mg or {vial}.
-    unit: str
-    #: Whether quantities must be whole numbers in this ledger unit.
-    whole_units: NotRequired[bool]
+    #: The UCUM unit it's kept in, such as uL, mg or {vial}: a count is always whole. None when each record keeps its own, in `unit_field` (ADR 0315).
+    unit: str | None
+    #: The enum field holding each record's unit, if not the type's one.
+    unit_field: NotRequired[str | None]
 
 
 class TypeCountOut(TypedDict):

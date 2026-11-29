@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from iki_spec import naming, schemas
+from iki_spec import naming, schemas, units
 from iki_spec.model import (
     FORMATS,
     SIGNATURE_MEANINGS,
@@ -3561,6 +3561,14 @@ fields:
         assert expected in codes(
             make(tmp_path, {**files, "types/item.yaml": catalogue.replace(before, after)}, ROLES)
         )
+    # A lot type whose lots each keep their item's unit has some of the item's (ADR 0315).
+    own = lot.replace("amount: { unit: mg,", "amount: { unit: { field: unit },").replace(
+        "fields:\n",
+        "fields:\n  unit: { type: enum, values: [mg], required: true, immutable: true }\n",
+    )
+    assert codes(make(tmp_path, {**files, "types/lot.yaml": own}, ROLES)) == []
+    wider = own.replace("values: [mg]", "values: [mg, mL]")
+    assert "stock-catalogue-lot" in codes(make(tmp_path, {**files, "types/lot.yaml": wider}, ROLES))
     # A threshold is optional: an item without one isn't reordered by its level.
     optional = catalogue.replace(
         "threshold: { type: float, required: true, min: 0 }", "threshold: { type: float, min: 0 }"
@@ -3568,13 +3576,56 @@ fields:
     assert codes(make(tmp_path, {**files, "types/item.yaml": optional}, ROLES)) == []
 
 
-def test_a_type_can_keep_its_amount_in_whole_units(tmp_path: Path) -> None:
-    result = make(tmp_path, TYPE + 'amount: { unit: "1", whole_units: true }\n')
-    assert not result.problems
+def test_each_record_can_keep_its_amount_in_its_own_unit(tmp_path: Path) -> None:
+    """ADR 0315: a lot kept by mass, by volume or as whole items is one type, whose
+    records each fix their unit in a required, immutable enum field."""
+    lot = (
+        TYPE
+        + """
+amount: { unit: { field: unit }, concentration: concentration }
+fields:
+  unit: { type: enum, values: [mg, mL, "1"], required: true, immutable: true }
+  concentration: { type: quantity, unit: mg/mL }
+"""
+    )
+    result = make(tmp_path, lot)
+    assert codes(result) == [], result.problems
     assert result.plugin is not None
     built = plugin_from_dict(json.loads(json.dumps(plugin_to_dict(result.plugin))))
-    amount = built.types["acme/lab.Assay"].amount
-    assert amount is not None and amount.whole_units
+    assert built == result.plugin
+    declared = built.types["acme/lab.Assay"]
+    amount = declared.amount
+    assert amount is not None and (amount.unit, amount.unit_field) == (None, "unit")
+    assert amount.units(declared.fields) == ("mg", "mL", "1")
+    for before, after, expected in [
+        ("{ field: unit }", "{ field: missing }", "amount-unit-field"),
+        ("{ field: unit }", "{ field: concentration }", "amount-unit-field"),
+        ("required: true, immutable: true", "required: true", "amount-unit-field"),
+        ("required: true, immutable: true", "immutable: true", "amount-unit-field"),
+        # Each value is a unit that adds up, as a type's one unit is.
+        ('"1"]', "m]", "amount-unit"),
+        ('"1"]', "Cel]", "amount-unit"),
+        ('"1"]', "furlong]", "amount-unit"),
+        # A ledger shown in one other unit needs one to show it from.
+        ("concentration: concentration }", "display_unit: g }", "amount-unit"),
+        # Mass and volume convert through the concentration, so each must; a count needn't.
+        ("mg/mL", "mL/mL", "amount-concentration"),
+    ]:
+        changed = lot.replace(before, after)
+        assert expected in codes(make(tmp_path, changed)), (before, after)
+    # Whole items alone don't convert through a concentration of mass.
+    counted = lot.replace('[mg, mL, "1"]', '["1"]')
+    assert codes(make(tmp_path, counted)) == ["amount-concentration"]
+    assert codes(make(tmp_path, counted.replace(", concentration: concentration", ""))) == []
+
+
+def test_a_count_is_always_whole() -> None:
+    """ADR 0315: a count is a plain number of things, and the mole, which UCUM also
+    makes dimensionless, isn't one."""
+    assert [units.parse(u).is_count for u in ("1", "{vial}", "10*3", "{cells}")] == [True] * 4
+    assert [units.parse(u).is_count for u in ("nmol", "mol", "%", "mg", "10*-3", "[iU]")] == [
+        False
+    ] * 6
 
 
 def test_a_type_can_have_an_amount_with_its_aliquots(tmp_path: Path) -> None:

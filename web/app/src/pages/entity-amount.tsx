@@ -217,6 +217,13 @@ export function EntityAmount({
 }
 
 /** The required, unique fields an aliquot needs a value of its own for: one each. */
+/** The unit a record with no balance yet keeps its ledger in, from its own unit field. */
+function ownUnit(entity: Entity, kept: Schemas["TypeAmountOut"]): string | null {
+  if (kept.unit) return kept.unit;
+  const own = kept.unit_field ? entity.values[kept.unit_field] : null;
+  return typeof own === "string" ? own : null;
+}
+
 function ownFields(aliquotType: EntityType | undefined, kept: Schemas["TypeAmountOut"]) {
   return (aliquotType?.fields ?? []).filter(
     (f: FieldDef) =>
@@ -243,7 +250,8 @@ function AmountDialog({
   onClose: () => void;
 }) {
   const [value, setValue] = useState("");
-  const [unit, setUnit] = useState(kept.unit);
+  // In the unit its ledger is kept in: its type's, or the one it was made in (ADR 0315).
+  const [unit, setUnit] = useState(entity.amount?.unit ?? ownUnit(entity, kept) ?? "");
   const [to, setTo] = useState("");
   const [count, setCount] = useState("2");
   const [reason, setReason] = useState("");

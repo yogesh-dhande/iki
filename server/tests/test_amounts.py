@@ -833,38 +833,33 @@ def test_what_its_unit_cant_hold_exactly_isnt_moved(world: World) -> None:
     }
 
 
-def test_whole_units_are_enforced_after_conversion_on_every_ledger_operation(
+def test_a_count_is_whole_after_conversion_on_every_ledger_operation(
     world: World, redeclare: Callable[[str, EntityType], None]
 ) -> None:
-    # Use a whole-uL type and a normal mL lot to check conversions in both directions.
-    # CountStockLot uses the same declaration for indivisible consumables.
+    # A ledger kept in a count is of whole things (ADR 0315), whatever unit a quantity is
+    # asked in: half a thousand-pack is 500, and 0.0005 of one is half a tube.
     item_type = registry.types()[SAMPLE]
     assert item_type.amount is not None
-    redeclare(SAMPLE, replace(item_type, amount=replace(item_type.amount, whole_units=True)))
+    redeclare(SAMPLE, replace(item_type, amount=replace(item_type.amount, unit="{tube}")))
     api = api_as(world)
-    half = {"value": "0.0005", "unit": "mL"}
+    half = {"value": "0.0005", "unit": "10*3"}
     refused = create(api, world.project, {"label": "fraction"}, SAMPLE, amount=half)
-    assert "whole units" in errors(refused)["#/amount"]
+    assert errors(refused)["#/amount"].endswith("is counted in whole numbers of tube.")
     assert not Entity.objects.filter(type=SAMPLE).exists()
-    record = sample(world, "whole", {"value": "0.002", "unit": "mL"})
-    lot = create(api, world.project, {"label": "continuous"}, "acme/protein.Lot", amount=half)
-    assert lot.status_code == 201, lot.content
+    record = sample(world, "whole", {"value": "0.002", "unit": "10*3"})
+    other = sample(world, "other", {"value": "1", "unit": "{tube}"})
     path = f"/entities/{record['id']}"
-    lot_path = f"/entities/{lot.json()['id']}"
     counted = seen(record["amount"]["revision"])
     for url, payload, headers in [
         (f"{path}/amount/draw", {"amount": half}, {}),
         (f"{path}/amount/adjust", {"amount": half, "reason": "Recount"}, counted),
-        (f"{path}/amount/transfer", {"amount": half, "to": lot.json()["id"]}, {}),
-        (f"{lot_path}/amount/transfer", {"amount": half, "to": record["id"]}, {}),
+        (f"{path}/amount/transfer", {"amount": half, "to": other["id"]}, {}),
         (f"{path}/aliquots", {"count": 2, "each": half}, {}),
     ]:
-        assert "whole units" in errors(api.post(url, payload, headers=headers))["#/amount"]
+        assert "whole numbers" in errors(api.post(url, payload, headers=headers))["#/amount"]
     assert api.get(f"{path}/amount").json()["value"] == "2"
-    assert api.get(f"{lot_path}/amount").json()["value"] == "0.0005"
     assert Movement.objects.count() == 2
-    assert Entity.objects.filter(type=SAMPLE).count() == 1
-    accepted = api.post(f"{path}/amount/draw", {"amount": {"value": "0.001", "unit": "mL"}})
+    accepted = api.post(f"{path}/amount/draw", {"amount": {"value": "0.001", "unit": "10*3"}})
     assert accepted.status_code == 200, accepted.content
     assert accepted.json()["amount"]["value"] == "1"
 

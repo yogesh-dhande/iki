@@ -164,28 +164,14 @@ class Migration(iki.Migration):
             model_name='DNAConcentrationMethod_History',
         ),
         iki.CreateModel(
-            name='GenericCountLot_History',
-            fields=[
-                ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
-                ('entity_id', iki.UUIDField()),
-                ('revision', iki.PositiveIntegerField()),
-                ('of', iki.UUIDField(db_column='of_id', null=True)),
-                ('item', iki.TextField(null=True)),
-                ('purity', iki.QuantityField(null=True, unit='%')),
-                ('purity_method', iki.UUIDField(db_column='purity_method_id', null=True)),
-            ],
-            table='iki__lots_genericcountlot__history',
-        ),
-        iki.AppendOnly(
-            model_name='GenericCountLot_History',
-        ),
-        iki.CreateModel(
             name='GenericLot_History',
             fields=[
                 ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
                 ('entity_id', iki.UUIDField()),
                 ('revision', iki.PositiveIntegerField()),
                 ('of', iki.UUIDField(db_column='of_id', null=True)),
+                ('unit', iki.TextField(null=True)),
+                ('item', iki.TextField(null=True)),
                 ('concentration', iki.QuantityField(null=True, unit='mg/mL')),
                 ('purity', iki.QuantityField(null=True, unit='%')),
                 ('purity_method', iki.UUIDField(db_column='purity_method_id', null=True)),
@@ -194,22 +180,6 @@ class Migration(iki.Migration):
         ),
         iki.AppendOnly(
             model_name='GenericLot_History',
-        ),
-        iki.CreateModel(
-            name='GenericVolumeLot_History',
-            fields=[
-                ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
-                ('entity_id', iki.UUIDField()),
-                ('revision', iki.PositiveIntegerField()),
-                ('of', iki.UUIDField(db_column='of_id', null=True)),
-                ('concentration', iki.QuantityField(null=True, unit='mg/mL')),
-                ('purity', iki.QuantityField(null=True, unit='%')),
-                ('purity_method', iki.UUIDField(db_column='purity_method_id', null=True)),
-            ],
-            table='iki__lots_genericvolumelot__history',
-        ),
-        iki.AppendOnly(
-            model_name='GenericVolumeLot_History',
         ),
         iki.CreateModel(
             name='GlycerolStock',
@@ -1070,39 +1040,17 @@ class Migration(iki.Migration):
             field=iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__lots.puritymethod_entry'),
         ),
         iki.CreateModel(
-            name='GenericCountLot',
-            fields=[
-                ('lot_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__lots.lot')),
-                ('item', iki.CharField(max_length=100, null=True)),
-                ('purity', iki.QuantityField(db_index=True, null=True, unit='%')),
-                ('of', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
-                ('purity_method', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__lots.puritymethod_entry')),
-            ],
-            table='iki__lots_genericcountlot',
-            bases=('iki__lots.lot',),
-        ),
-        iki.CreateModel(
             name='GenericLot',
             fields=[
                 ('lot_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__lots.lot')),
+                ('unit', iki.TextField()),
+                ('item', iki.CharField(max_length=100, null=True)),
                 ('concentration', iki.QuantityField(null=True, unit='mg/mL')),
                 ('purity', iki.QuantityField(db_index=True, null=True, unit='%')),
                 ('of', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
                 ('purity_method', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__lots.puritymethod_entry')),
             ],
             table='iki__lots_genericlot',
-            bases=('iki__lots.lot',),
-        ),
-        iki.CreateModel(
-            name='GenericVolumeLot',
-            fields=[
-                ('lot_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__lots.lot')),
-                ('concentration', iki.QuantityField(null=True, unit='mg/mL')),
-                ('purity', iki.QuantityField(db_index=True, null=True, unit='%')),
-                ('of', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
-                ('purity_method', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__lots.puritymethod_entry')),
-            ],
-            table='iki__lots_genericvolumelot',
             bases=('iki__lots.lot',),
         ),
         iki.CreateModel(
@@ -1395,24 +1343,16 @@ class Migration(iki.Migration):
             constraint=iki.CheckConstraint(condition=iki.Q(('buffer__regex', '[\\r\\n]'), negated=True), name='iki__lots_biologiclot__buffer__one_line'),
         ),
         iki.AddConstraint(
-            model_name='genericcountlot',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('item'), 1), name='iki__lots_genericcountlot__item__not_empty'),
+            model_name='genericlot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('unit__in', ['mg', 'mL', '1'])), name='iki__lots_genericlot__unit__values'),
         ),
         iki.AddConstraint(
-            model_name='genericcountlot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('item__regex', '[\\r\\n]'), negated=True), name='iki__lots_genericcountlot__item__one_line'),
+            model_name='genericlot',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('item'), 1), name='iki__lots_genericlot__item__not_empty'),
         ),
         iki.AddConstraint(
-            model_name='genericcountlot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('purity__gt', float('-inf')), ('purity__lt', float('inf'))), name='iki__lots_genericcountlot__purity__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='genericcountlot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('purity__gte', 0)), name='iki__lots_genericcountlot__purity__min'),
-        ),
-        iki.AddConstraint(
-            model_name='genericcountlot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('purity__lte', 100)), name='iki__lots_genericcountlot__purity__max'),
+            model_name='genericlot',
+            constraint=iki.CheckConstraint(condition=iki.Q(('item__regex', '[\\r\\n]'), negated=True), name='iki__lots_genericlot__item__one_line'),
         ),
         iki.AddConstraint(
             model_name='genericlot',
@@ -1433,26 +1373,6 @@ class Migration(iki.Migration):
         iki.AddConstraint(
             model_name='genericlot',
             constraint=iki.CheckConstraint(condition=iki.Q(('purity__lte', 100)), name='iki__lots_genericlot__purity__max'),
-        ),
-        iki.AddConstraint(
-            model_name='genericvolumelot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('concentration__gt', float('-inf')), ('concentration__lt', float('inf'))), name='iki__lots_genericvolumelot__concentration__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='genericvolumelot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('concentration__gte', 0)), name='iki__lots_genericvolumelot__concentration__min'),
-        ),
-        iki.AddConstraint(
-            model_name='genericvolumelot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('purity__gt', float('-inf')), ('purity__lt', float('inf'))), name='iki__lots_genericvolumelot__purity__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='genericvolumelot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('purity__gte', 0)), name='iki__lots_genericvolumelot__purity__min'),
-        ),
-        iki.AddConstraint(
-            model_name='genericvolumelot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('purity__lte', 100)), name='iki__lots_genericvolumelot__purity__max'),
         ),
         iki.AddConstraint(
             model_name='lot_certificates',

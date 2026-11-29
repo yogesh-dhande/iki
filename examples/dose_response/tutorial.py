@@ -279,7 +279,7 @@ def material(api: Api, receipt: Receipt, core: str, requester: str, flow: str) -
             receipt,
             requester,
             "iki/lots.GenericLot",
-            {"of": reference(compound), "lot_number": f"Tox21 SID {series['sid']}"},
+            {"of": reference(compound), "unit": "mg", "lot_number": f"Tox21 SID {series['sid']}"},
             match="lot_number",
         )
         item = record(
