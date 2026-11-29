@@ -392,6 +392,11 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: worker
+      # The parsers' build also builds the plugin runtime wheel the server image carries.
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
       - name: Build the parsers
         run: pnpm --filter @ikisci/app build:wasm
       - name: ESLint

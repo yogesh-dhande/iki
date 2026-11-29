@@ -146,6 +146,11 @@ ecosystem = "PyPI"
 license.override = ["Apache-2.0"]
 
 [[PackageOverrides]]
+name = "iki-plugin-runtime"
+ecosystem = "PyPI"
+license.override = ["Apache-2.0"]
+
+[[PackageOverrides]]
 name = "iki-protocol"
 ecosystem = "crates.io"
 license.override = ["Apache-2.0"]
