@@ -42,6 +42,7 @@ class Migration(iki.Migration):
             fields=[
                 ('entity', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to=iki.ENTITY)),
                 ('context', iki.CharField(db_default='Release', max_length=120)),
+                ('serves', iki.TextField(db_default='release')),
                 ('grade', iki.CharField(max_length=120, null=True)),
                 ('tested_through', iki.DateField(null=True)),
                 ('material', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
@@ -57,6 +58,7 @@ class Migration(iki.Migration):
                 ('revision', iki.PositiveIntegerField()),
                 ('material', iki.UUIDField(db_column='material_id', null=True)),
                 ('context', iki.TextField(null=True)),
+                ('serves', iki.TextField(null=True)),
                 ('grade', iki.TextField(null=True)),
                 ('versions', iki.ArrayField(base_field=iki.UUIDField(), null=True)),
                 ('tested_through', iki.DateField(null=True)),
@@ -179,6 +181,10 @@ class Migration(iki.Migration):
         iki.AddConstraint(
             model_name='specificationschedule',
             constraint=iki.CheckConstraint(condition=iki.Q(('grade__regex', '[\\r\\n]'), negated=True), name='iki__qc_specificationschedule__grade__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='specificationschedule',
+            constraint=iki.CheckConstraint(condition=iki.Q(('serves__in', ['release', 'shelf_life', 'release_and_shelf_life'])), name='iki__qc_specificationschedule__serves__values'),
         ),
         iki.AddConstraint(
             model_name='specificationversion_criteria',

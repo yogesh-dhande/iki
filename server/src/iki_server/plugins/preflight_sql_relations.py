@@ -28,6 +28,8 @@ class _Constraint:
     counted: tuple[tuple[str, tuple[str, ...]], ...] = ()
     entry: bool = False
     inclusive: bool = False
+    #: A range's ``unless_same`` fields: records with the same values of them may overlap.
+    alike: tuple[str, ...] = ()
 
     @property
     def kind(self) -> str:
@@ -51,7 +53,13 @@ def _changes(before: _Shape, after: _Shape) -> Iterator[_Constraint]:
             rule != before.rules.get(key)
             or after.rule_tables[key] != before.rule_tables.get(key)
             or changed.intersection(
-                (*rule.unique, *rule.per, *rule.no_overlap, *(n for n, _ in rule.only_while))
+                (
+                    *rule.unique,
+                    *rule.per,
+                    *rule.no_overlap,
+                    *rule.unless_same,
+                    *(n for n, _ in rule.only_while),
+                )
             )
         ):
             yield _Constraint(
@@ -62,6 +70,7 @@ def _changes(before: _Shape, after: _Shape) -> Iterator[_Constraint]:
                 counted=rule.only_while,
                 entry=rule.within == "registry",
                 inclusive=bool(rule.no_overlap and after.fields[rule.no_overlap[0]].type == "date"),
+                alike=rule.unless_same,
             )
 
 
@@ -117,7 +126,12 @@ def _rows(
     """Project only this rule's keys, endpoints and filters from the *deployed* tables."""
     scope = Scope([name], before.tables, entries=constraint.entry)
     fields = {**after.fields, **after.retired}
-    reads = {*constraint.compared, *constraint.endpoints, *(n for n, _ in constraint.counted)}
+    reads = {
+        *constraint.compared,
+        *constraint.endpoints,
+        *constraint.alike,
+        *(n for n, _ in constraint.counted),
+    }
     values = {n: project(n, before.fields, fields, scope.column) for n in reads}
     scope_id = sql.SQL("e.registry_id" if constraint.entry else "e.owner_project_id")
     columns = [scope.keys, sql.SQL("{} AS scope_id").format(scope_id)]
@@ -125,6 +139,8 @@ def _rows(
     for i, n in enumerate(constraint.compared):
         columns.append(sql.SQL("{} AS {}").format(values[n], sql.Identifier(f"k{i}")))
         where.append(sql.SQL("({}) IS NOT NULL").format(values[n]))
+    for i, n in enumerate(constraint.alike):
+        columns.append(sql.SQL("({})::text AS {}").format(values[n], sql.Identifier(f"a{i}")))
     membership = {
         n: sql.SQL("({})::text = ANY({}::text[])").format(values[n], sql.Literal(list(allowed)))
         for n, allowed in constraint.counted
@@ -178,10 +194,31 @@ def _conflicts(rows: sql.Composable, constraint: _Constraint) -> sql.Composable:
             SELECT m.id, m.type, m.hrid, m.entry_id FROM members m JOIN duplicates USING ({group})
         """).format(rows=rows, group=group)
 
+    op = sql.SQL("<=" if constraint.inclusive else "<")
+    if constraint.alike:
+        # Two overlap unless they're alike: the same values of every `unless_same` field,
+        # none of them empty (ADR 0327).
+        same = sql.SQL(" AND ").join(
+            [sql.SQL("a.scope_id = b.scope_id")]
+            + [
+                sql.SQL("a.{0} = b.{0}").format(sql.Identifier(f"k{i}"))
+                for i in range(len(constraint.compared))
+            ]
+        )
+        alike = sql.SQL(" AND ").join(
+            sql.SQL("a.{0} = b.{0}").format(sql.Identifier(f"a{i}"))
+            for i in range(len(constraint.alike))
+        )
+        return sql.SQL("""
+            WITH members AS ({rows})
+            SELECT DISTINCT a.id, a.type, a.hrid, a.entry_id FROM members a JOIN members b
+            ON {same} AND a.id <> b.id AND a.lo {op} b.hi AND b.lo {op} a.hi
+            AND NOT COALESCE({alike}, false)
+        """).format(rows=rows, same=same, op=op, alike=alike)
+
     # In start order, a range overlaps some earlier range iff the furthest earlier
     # end reaches it; it overlaps a later range iff it reaches the next start. This
     # counts each participant once, including nested, equal and date-touching ranges.
-    op = sql.SQL("<=" if constraint.inclusive else "<")
     return sql.SQL("""
         SELECT id, type, hrid, entry_id FROM (
             SELECT r.*, max(hi) OVER (

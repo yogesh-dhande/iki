@@ -68,6 +68,8 @@ class Migration(iki.Migration):
                 ('amount_unit', iki.TextField(null=True)),
                 ('condition', iki.TextField(null=True)),
                 ('condition_label', iki.TextField(null=True)),
+                ('storage', iki.TextField(null=True)),
+                ('stored_from', iki.DateField(null=True)),
                 ('time_point', iki.TextField(null=True)),
                 ('interval', iki.BigIntegerField(null=True)),
                 ('interval_unit', iki.TextField(null=True)),
@@ -172,6 +174,8 @@ class Migration(iki.Migration):
                 ('amount_unit', iki.TextField()),
                 ('condition', iki.CharField(db_index=True, max_length=24)),
                 ('condition_label', iki.CharField(max_length=100)),
+                ('storage', iki.CharField(max_length=40)),
+                ('stored_from', iki.DateField()),
                 ('time_point', iki.CharField(db_index=True, max_length=24)),
                 ('interval', iki.BigIntegerField()),
                 ('interval_unit', iki.TextField()),
@@ -487,6 +491,14 @@ class Migration(iki.Migration):
         iki.AddConstraint(
             model_name='pull',
             constraint=iki.CheckConstraint(condition=iki.Q(('condition_label__regex', '[\\r\\n]'), negated=True), name='iki__stability_pull__condition_label__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='pull',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('storage'), 1), name='iki__stability_pull__storage__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='pull',
+            constraint=iki.CheckConstraint(condition=iki.Q(('storage__regex', '[\\r\\n]'), negated=True), name='iki__stability_pull__storage__one_line'),
         ),
         iki.AddConstraint(
             model_name='pull',

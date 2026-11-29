@@ -6,6 +6,7 @@ import importlib
 import json
 from copy import deepcopy
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -45,7 +46,7 @@ def inputs() -> dict[str, Any]:
             },
         ],
     )
-    lot = record("lot1", 8, lot_number="Corrected after testing", retest_on="2023-04-01")
+    lot = record("lot1", 8, lot_number="Synthetic lot 1", retest_on="2023-04-01")
     material = record("material1", 4, name="Synthetic assay standard")
     case = record(
         "case1",
@@ -139,6 +140,33 @@ def test_certificate_preserves_original_and_ordered_retest(qc_actions: ModuleTyp
         "settings": {"certificate_issuer": "Synthetic Labs, 1 Example Way · +1 555 0100"},
     }
 
+    # The lot's number was corrected after its testing opened. Its certificate states the
+    # number as it is, so it's prepared once the case is reconciled with it, saying why.
+    case["included"]["lot"][0]["values"]["lot_number"] = "Corrected after testing"
+    with pytest.raises(ValueError, match="now Corrected after testing, and this case tested"):
+        qc_actions.prepare_certificate(prepare)
+    reason = "Synthetic: the batch record's transcription error was corrected under DEV-0001."
+    reconcile = {
+        "run": {"requested_by": "qa1"},
+        "inputs": {"case": [case]},
+        "params": {"reason": reason},
+    }
+    with pytest.raises(ValueError, match="Say why"):
+        qc_actions.reconcile_lot_number({**reconcile, "params": {"reason": " "}})
+    (reconciled,) = qc_actions.reconcile_lot_number(reconcile)["updates"]["case"]
+    assert reconciled["require_unchanged"]
+    corrected = {
+        "was": "Synthetic lot 1",
+        "lot_number": "Corrected after testing",
+        "lot_revision": 8,
+        "reason": reason,
+        "by": "qa1",
+    }
+    assert reconciled["values"] == {"renumbered": [corrected]}
+    case["values"].update(reconciled["values"])
+    with pytest.raises(ValueError, match="nothing to reconcile"):
+        qc_actions.reconcile_lot_number(reconcile)
+
     omitted = deepcopy(prepare)
     omitted["inputs"]["tests"] = [repeat]
     with pytest.raises(ValueError, match="every attempt"):
@@ -160,8 +188,10 @@ def test_certificate_preserves_original_and_ordered_retest(qc_actions: ModuleTyp
     assert certificate["values"]["analysts"] == ["analyst1"]
     report = certificate["values"]["report"]
     assert report["specification"]["revision"] == 2
+    # The evidence keeps the lot as tested, and the correction the case was reconciled with.
     assert report["lot"]["revision"] == 7
     assert report["lot"]["lot_number"] == "Synthetic lot 1"
+    assert report["lot"]["renumbered"] == [corrected]
     assert [(test["id"], test["value"]) for test in report["tests"]] == [
         ("test1", 89),
         ("test2", 90),
@@ -173,8 +203,9 @@ def test_certificate_preserves_original_and_ordered_retest(qc_actions: ModuleTyp
     coa = certificate["values"]["coa"]
     assert coa["issuer"] == prepare["settings"]["certificate_issuer"]
     assert coa["title"] == "Certificate of analysis"
+    # Its lot number and the revision it's read at are the lot's own, as it is.
     assert coa["lot"] == {
-        "lot_number": "Synthetic lot 1",
+        "lot_number": "Corrected after testing",
         "hrid": "LOT1",
         "revision": 8,
         "retest_on": "2023-04-01",
@@ -268,6 +299,63 @@ def test_a_release_test_counts_a_fit_by_the_method_its_specification_names(
     assert measurement["values"]["evidence"] == "assay1"
 
 
+@pytest.mark.parametrize(
+    ("molar", "lower", "upper", "reported", "outcome"),
+    [
+        # Moved exactly by its unit's power of ten: 2.9e-7 mol/L is 290 nM, at its limit,
+        # and not 289.99999999999994 nM, below it.
+        (2.9e-7, "290", None, "290", "pass"),
+        # A criterion compared unrounded compares the value as measured, every digit the
+        # assay kept: just above the upper limit is outside it.
+        (1.000000000000004e-9, None, "1", "1.000000000000004", "oos"),
+        (1e-9, None, "1", "1", "pass"),
+    ],
+)
+def test_a_molar_endpoint_is_compared_exactly_in_its_criterions_unit(
+    qc_actions: ModuleType,
+    molar: float,
+    lower: str | None,
+    upper: str | None,
+    reported: str,
+    outcome: str,
+) -> None:
+    run = inputs()
+    case = run["inputs"]["case"][0]
+    criterion = case["included"]["specification"][0]["values"]["criteria"][0]
+    criterion.clear()
+    criterion.update(
+        test="IC50",
+        method="4PL-OLS/1",
+        unit="nM",
+        rounding="unrounded",
+        procedure="SOP-A",
+        procedure_revision="2",
+    )
+    criterion.update({k: v for k, v in (("lower", lower), ("upper", upper)) if v})
+    run["params"] = {"test": "IC50", "method": "4PL-OLS/1", "unit": "nM"}
+    run["inputs"]["assay"] = [
+        record(
+            "assay1",
+            4,
+            review="released",
+            review_procedure=CORE,
+            review_flow="regulated_qc",
+            sample="lot1",
+            fit_status="fitted",
+            qualifier="within_range",
+            endpoint_kind="IC50",
+            endpoint_value=molar,
+            endpoint_value_unit="nmol/L",
+            fit_version="4PL-OLS/1",
+            procedure="SOP-A",
+            procedure_revision="2",
+        )
+    ]
+    (measurement, *_) = qc_actions.record_test(run)["creates"]
+    assert Decimal(measurement["values"]["reported"]) == Decimal(reported)
+    assert measurement["values"]["outcome"] == outcome
+
+
 def test_plate_fit_cannot_be_transcribed_to_a_different_physical_lot(
     qc_actions: ModuleType,
 ) -> None:
@@ -345,7 +433,14 @@ def opening(qc_actions: ModuleType, **more: Any) -> dict[str, Any]:
             "criteria"
         ],
     )
-    schedule = record("schedule1", 3, material="material1", context="Release", versions=["spec1"])
+    schedule = record(
+        "schedule1",
+        3,
+        material="material1",
+        context="Release",
+        serves="release",
+        versions=["spec1"],
+    )
     material = record("material1", 4, name="Synthetic assay standard")
     schedule["included"] = {"versions": [version], "material": [material]}
     lot = record("lot1", 8, of="material1", lot_number="Synthetic lot 1")
@@ -355,6 +450,24 @@ def opening(qc_actions: ModuleType, **more: Any) -> dict[str, Any]:
         "inputs": {"lot": [lot], "schedule": [schedule]} | more.pop("inputs", {}),
         "params": {"testing_on": "2021-04-02"} | more,
     }
+
+
+@pytest.mark.parametrize(
+    ("serves", "refused"),
+    [("release", False), ("release_and_shelf_life", False), ("shelf_life", True), (None, True)],
+)
+def test_a_lot_is_tested_for_release_against_a_specification_serving_for_release(
+    qc_actions: ModuleType, serves: str | None, refused: bool
+) -> None:
+    run = opening(qc_actions)
+    schedule = run["inputs"]["schedule"][0]
+    schedule["values"]["serves"] = serves
+    if refused:
+        with pytest.raises(ValueError, match="serves for release"):
+            qc_actions.open_release(run)
+        return
+    (case,) = qc_actions.open_release(run)["creates"]
+    assert case["values"]["specification"] == "spec1"
 
 
 def test_a_lot_is_matched_to_its_specification_by_its_declared_material(
@@ -705,7 +818,7 @@ def schedule_with(qc_actions: ModuleType, first: date, **schedule: Any) -> dict[
         source="Synthetic specification",
         criteria=[{"test": "Assay", "method": "Synthetic", "unit": "AU", "lower": "1"}],
     )
-    found = record("sched1", 2, material="material1", versions=["v1"], **schedule)
+    found = record("sched1", 2, material="material1", serves="release", versions=["v1"], **schedule)
     material = record("material1", 1, name="Synthetic material")
     found["included"] = {"versions": [version], "material": [material]}
     return found

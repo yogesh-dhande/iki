@@ -657,6 +657,10 @@ class RangeValue(models.Model):
     during = DateTimeRangeField(null=True, blank=True)
     #: A range of numbers: from where it starts, up to where it ends.
     span = DecimalRangeField(null=True, blank=True)
+    #: Which records' ranges may overlap it: those with the same values of the rule's
+    #: ``unless_same`` fields, as a JSON array (ADR 0327). A record whose rule has none, or
+    #: with one of them empty, is alike only itself: its ID.
+    alike = models.CharField(max_length=600)
     entity = models.ForeignKey(Entity, on_delete=models.CASCADE, related_name="+")
 
     class Meta:
@@ -673,6 +677,7 @@ class RangeValue(models.Model):
                     ("key", RangeOperators.EQUAL),
                     ("scope", RangeOperators.EQUAL),
                     ("during", RangeOperators.OVERLAPS),
+                    ("alike", RangeOperators.NOT_EQUAL),
                 ],
                 condition=Q(during__isnull=False),
             ),
@@ -683,6 +688,7 @@ class RangeValue(models.Model):
                     ("key", RangeOperators.EQUAL),
                     ("scope", RangeOperators.EQUAL),
                     ("span", RangeOperators.OVERLAPS),
+                    ("alike", RangeOperators.NOT_EQUAL),
                 ],
                 condition=Q(span__isnull=False),
             ),

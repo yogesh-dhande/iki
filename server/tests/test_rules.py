@@ -80,6 +80,7 @@ def test_a_type_lists_its_rules_and_what_forms_check_them_against(world: World) 
         "from": "starts_at",
         "to": "ends_at",
         "per": ["plate"],
+        "unless_same": [],
     }
     variables = found["rule_variables"]
     assert variables["record"]["fields"]["purity"] == {"type": "double"}

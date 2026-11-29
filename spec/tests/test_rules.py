@@ -107,7 +107,7 @@ def test_rules_and_guards_are_checked_and_say_what_they_read(tmp_path: Path) -> 
     while: { field: stored, states: [true] }
     message: "{{ record.well }} is taken."
   one_at_a_time:
-    no_overlap: { from: starts_at, to: ends_at, per: [plate] }
+    no_overlap: { from: starts_at, to: ends_at, per: [plate], unless_same: [well] }
     message: It overlaps.
 """
         ),
@@ -132,11 +132,13 @@ def test_rules_and_guards_are_checked_and_say_what_they_read(tmp_path: Path) -> 
         (("stored", ("true",)),),
     )
     overlap = assay.rules["one_at_a_time"]
-    assert (overlap.kind, overlap.no_overlap, overlap.per) == (
+    assert (overlap.kind, overlap.no_overlap, overlap.per, overlap.unless_same) == (
         "no_overlap",
         ("starts_at", "ends_at"),
         ("plate",),
+        ("well",),
     )
+    assert overlap.reads == ("ends_at", "plate", "starts_at", "well")
     released = assay.fields["status"].states["released"]
     assert list(released.guards) == ["reviewed", "four_eyes", "passed"]
     assert released.guards["passed"].reads == ("result",)
@@ -224,6 +226,17 @@ draws:
         # Text isn't compared, nor is a string a range's end.
         ("  x:\n    unique: [plate, notes]\n    message: No.\n", "rule-field"),
         ("  x:\n    no_overlap: { from: starts_at, to: plate }\n    message: No.\n", "rule-field"),
+        # Records are alike by what a unique rule compares, and by none of the range's own.
+        (
+            "  x:\n    no_overlap: { from: starts_at, to: ends_at, unless_same: [notes] }\n"
+            "    message: No.\n",
+            "rule-field",
+        ),
+        (
+            "  x:\n    no_overlap: { from: starts_at, to: ends_at, per: [plate], "
+            "unless_same: [plate] }\n    message: No.\n",
+            "rule-field",
+        ),
         # `while` is an enum, state or bool field's, and one of its values.
         (
             "  x:\n    unique: [plate, well]\n"

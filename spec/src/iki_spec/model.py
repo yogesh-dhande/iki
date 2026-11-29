@@ -1016,6 +1016,10 @@ class Rule:
     no_overlap: tuple[str, ...] = ()
     #: With ``no_overlap``: records' ranges overlap only if they have the same values of these.
     per: tuple[str, ...] = ()
+    #: With ``no_overlap``: records with the same values of these may overlap, as two pulls
+    #: of one tube from the same storage may (ADR 0327). A record with one empty is alike
+    #: no other.
+    unless_same: tuple[str, ...] = ()
     #: With ``unique`` or ``no_overlap``: only records whose field is in one of these states
     #: count, as (field, values).
     only_while: tuple[tuple[str, tuple[str, ...]], ...] = ()
@@ -1070,6 +1074,9 @@ class Rule:
             if isinstance(overlap, dict)
             else (),
             per=tuple(overlap.get("per") or ()) if isinstance(overlap, dict) else (),
+            unless_same=tuple(overlap.get("unless_same") or ())
+            if isinstance(overlap, dict)
+            else (),
             only_while=((str(only["field"]), tuple(_while_value(x) for x in only["states"])),)
             if isinstance(only, dict)
             and isinstance(only.get("field"), str)
@@ -3578,6 +3585,7 @@ def _rule(data: dict[str, Any]) -> Rule:
             "unique": tuple(data.get("unique") or ()),
             "no_overlap": tuple(data.get("no_overlap") or ()),
             "per": tuple(data.get("per") or ()),
+            "unless_same": tuple(data.get("unless_same") or ()),
             "only_while": tuple((k, tuple(v)) for k, v in data.get("only_while") or ()),
             "hold": tuple(data.get("hold") or ()),
             "fields": tuple(data.get("fields") or ()),

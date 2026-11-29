@@ -52,7 +52,8 @@ permissions of study material when planning the windows.
 
 A study's tests are the criteria of its material's shelf-life specification, which
 may differ from release's (ICH Q6A §2.3). Create an `iki/qc` **Specification
-schedule** for the material with the context `Shelf life`, and a **Specification
+schedule** for the material with the context `Shelf life` and **Acceptance criteria for**
+`shelf_life` (or `release_and_shelf_life`, where one specification serves both), and a **Specification
 version** in it with an effective date on or before the study's start, its
 controlled source and one criterion per test, each with its method and revision, its
 kind, and a numeric one's unit and limits as the specification states them. QA signs
@@ -69,7 +70,13 @@ their values and no outcome, and open no investigation. A Regulated QC study can
    Plan each pull as an assignment: a condition, a time point and a replicate,
    with its stored tube and planned amount, by volume (µL, mL) or by mass (µg,
    mg) drawn at the tube's concentration. A tube may supply several time points
-   within its assigned condition. Each other condition needs its own tube.
+   within its assigned condition. Each other condition needs its own tube. That holds
+   across studies too: each pull keeps its condition's set points as its **Storage**,
+   such as `25 °C / 60% RH`, and the database refuses a pull of a tube at other storage
+   whose planned exposure, from its study's start to the close of its window, overlaps
+   another's. Two studies can share a tube at the same storage, and a tube can be stored
+   another way once its last window at the first closes
+   ([ADR 0327](../../docs/adr/0327-release-and-stability-evidence-agrees-with-what-was-tested.md)).
    Each test is **numeric**, with its reporting unit, or **conforms**, such as an
    appearance that matches its description or doesn't (ICH Q6A).
    - A full design plans every condition at every time point, and every test at

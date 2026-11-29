@@ -328,7 +328,12 @@ def exercise_stability() -> None:
     # Aspirin's shelf-life assay: USP's 99.5-100.5% on the dried basis, by its acid-base
     # titration. The specification's number, method code and dates are illustrative.
     assay = {"test": "Assay", "method": "Acid-base titration, ATM-0102 rev 1", "unit": "%"}
-    aspirin = make(SPEC + "SpecificationSchedule", material=str(compound.pk), context="Shelf life")
+    aspirin = make(
+        SPEC + "SpecificationSchedule",
+        material=str(compound.pk),
+        context="Shelf life",
+        serves="shelf_life",
+    )
     aspirin_spec = make(
         SPEC + "SpecificationVersion",
         schedule=str(aspirin.pk),
@@ -564,7 +569,10 @@ def exercise_stability() -> None:
         "protocol_revision": "04",
         "starts_on": today.isoformat(),
         "owner": str(editor.pk),
-        "conditions": [{"code": "long_term", "label": "Long term", "temperature": 25}, accelerated],
+        "conditions": [
+            {"code": "long_term", "label": "Long term", "temperature": 25, "humidity": 60},
+            accelerated,
+        ],
         "time_points": [
             {"code": "T0", "interval": 0, "unit": "month", **point},
             {"code": "W1", "interval": 1, "unit": "week", **point},
@@ -632,7 +640,9 @@ def exercise_stability() -> None:
     material = str(mab.entry_id)
     ds_lot = make("iki/lots.GenericLot", lot_number="DS-24-0117", of=material, unit="mg")
     shelf = json.loads(SHELF_LIFE.read_text(encoding="utf-8"))
-    schedule = make(SPEC + "SpecificationSchedule", material=material, context="Shelf life")
+    schedule = make(
+        SPEC + "SpecificationSchedule", material=material, context="Shelf life", serves="shelf_life"
+    )
     version = make(SPEC + "SpecificationVersion", schedule=str(schedule.pk), **shelf)
     signed(world, "admin", str(version.pk), "approved", field="approval")
     run, doc = start("publish_version", "schedule", schedule, more={"version": [version.pk]})
@@ -817,3 +827,60 @@ def exercise_stability() -> None:
     }
     refused = problem(recorded_by_hand(**appearance, outcome="pass"), 422, "validation_failed")
     assert "doesn't conform to its requirement" in str(refused)
+
+    # The vial is planned at 25 °C/60% RH until its M6 window closes. Another study can't
+    # plan it at 40 °C/75% RH meanwhile, the accelerated condition for a drug substance
+    # stored at room temperature (ICH Q1A(R2) §2.1.7.1): a tube is in one chamber at a time.
+    def other_study(name: str, starts: dt.date, condition: dict[str, Any]) -> Entity:
+        return make(
+            PREFIX + "Study",
+            name=name,
+            material=material,
+            lot=str(ds_lot.pk),
+            protocol="STP-DS-0112",
+            protocol_revision="1",
+            starts_on=starts.isoformat(),
+            owner=str(editor.pk),
+            conditions=[condition],
+            time_points=[
+                {"code": "T0", "interval": 0, "unit": "day", "days_before": 0, "days_after": 0}
+            ],
+            assignments=[
+                {
+                    "condition": condition["code"],
+                    "time_point": "T0",
+                    "replicate": 1,
+                    "tube": str(vial.pk),
+                    "amount": 5,
+                    "amount_unit": "uL",
+                }
+            ],
+            tests=[{"test": "Purity (SEC)", "method": current_sec, "unit": "%"}],
+        )
+
+    hot = {"code": "ACC40", "label": "40 °C / 75% RH", "temperature": 40.0, "humidity": 75}
+    same = {"code": "LT25", "label": "25 °C / 60% RH", "temperature": 25.0, "humidity": 60.0}
+    stressed = other_study("mAb-07 drug substance stress study", today, hot)
+    run, doc = start("schedule_pulls", "study", stressed, more={"specification": [schedule.pk]})
+    planned = workflow.schedule(doc)
+    with pytest.raises(results.InvalidOutput) as clash, transaction.atomic():
+        results.commit(ActionRun.objects.select_for_update().get(pk=run.pk), run_output(planned))
+    assert "stored one way at a time. Assign another tube to 40 °C / 75% RH." in str(
+        clash.value.errors
+    ), clash.value.errors
+    # Pulls of it at the same storage may overlap, whichever study plans them; and once its
+    # last window there closes, it can be stored another way.
+    alongside = other_study("mAb-07 drug substance in-use study", today, same)
+    run, doc = start("schedule_pulls", "study", alongside, more={"specification": [schedule.pk]})
+    commit(run, workflow.schedule(doc))
+    later = other_study("mAb-07 drug substance stress study", today + dt.timedelta(days=8), hot)
+    run, doc = start("schedule_pulls", "study", later, more={"specification": [schedule.pk]})
+    commit(run, workflow.schedule(doc))
+    stored = {
+        values["storage"]
+        for values in services.current_values_of(
+            list(Entity.objects.filter(type=PREFIX + "Pull"))
+        ).values()
+        if values["tube"] == vial.pk
+    }
+    assert stored == {"25 °C / 60% RH", "40 °C / 75% RH"}

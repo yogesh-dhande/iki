@@ -119,6 +119,16 @@
               "items": {
                 "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
               }
+            },
+            "unless_same": {
+              "description": "Records with the same values of these fields may overlap: two pulls of one tube from the same storage, say, where pulls from two storages may not. A record with one of them empty is alike no other.",
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 4,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
+              }
             }
           }
         },

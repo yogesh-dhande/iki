@@ -2,7 +2,7 @@ apiVersion: iki/v1
 kind: EntityType
 name: ReleaseCase
 label: Lot release case
-schema_version: 6
+schema_version: 7
 hrid: { prefix: QRC }
 description: One cycle of a lot's tests against the specification in force on its testing date, in one specification context.
 # Pinned to its project's choice when it's opened: its investigations and certificate are
@@ -11,7 +11,30 @@ review: { opens: true }
 fields:
   lot: { type: ref, to: iki/lots.Lot, computed: true, immutable: true }
   lot_revision: { type: int, min: 1, computed: true, immutable: true }
-  lot_number: { type: string, max_length: 100, computed: true, immutable: true }
+  lot_number:
+    type: string
+    max_length: 100
+    computed: true
+    immutable: true
+    description: The lot's number when its testing opened.
+  renumbered:
+    type: list
+    label: Lot number reconciled
+    computed: true
+    max_items: 20
+    description: >-
+      Each correction of the lot's number since its testing opened that the case was
+      reconciled with, saying why, by whom, and the lot's revision the number is from. A
+      certificate states the lot's number as it is, so it's prepared only once the case's
+      latest number is the lot's (ICH Q7 §11.41).
+    items:
+      type: row
+      fields:
+        was: { type: string, max_length: 100, required: true, label: Number tested as }
+        lot_number: { type: string, max_length: 100, required: true, label: Corrected number }
+        lot_revision: { type: int, min: 1, required: true, label: Lot revision }
+        reason: { type: text, max_length: 2000, required: true }
+        by: { type: person, required: true, label: Reconciled by }
   material:
     type: ref
     to: iki/core.Entity

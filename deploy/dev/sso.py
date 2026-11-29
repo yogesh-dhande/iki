@@ -5152,7 +5152,7 @@ def stability_study(alice: requests.Session, project: dict[str, Any]) -> None:
         alice,
         project,
         specs + "SpecificationSchedule",
-        {"material": entry_of(material), "context": "Shelf life"},
+        {"material": entry_of(material), "context": "Shelf life", "serves": "shelf_life"},
     )
     version = created(
         alice,

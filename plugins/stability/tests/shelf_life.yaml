@@ -99,6 +99,7 @@ inputs:
     - values:
         material: 00000000-0000-7000-8003-000000000011
         context: Shelf life
+        serves: shelf_life
         versions:
           - 00000000-0000-7000-8003-000000000008
       included:
@@ -327,6 +328,7 @@ inputs:
     - values:
         material: 00000000-0000-7000-8003-000000000011
         context: Shelf life
+        serves: shelf_life
         versions:
           - 00000000-0000-7000-8003-000000000008
       included:
@@ -479,6 +481,7 @@ inputs:
     - values:
         material: 00000000-0000-7000-8003-000000000011
         context: Shelf life
+        serves: shelf_life
         versions:
           - 00000000-0000-7000-8003-000000000008
       included:
@@ -730,6 +733,7 @@ inputs:
     - values:
         material: 00000000-0000-7000-8003-000000000012
         context: Shelf life
+        serves: shelf_life
         versions:
           - 00000000-0000-7000-8003-000000000008
       included:
@@ -780,6 +784,157 @@ inputs:
                   acceptance: Conforms to reference standard
 expect:
   error: The specification schedule must be for the study's material.
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: refuse_a_specification_serving_for_release_only
+description: >-
+  The schedule chosen states mAb-07's release acceptance criteria only: a stability study is
+  tested against its shelf-life criteria (ICH Q1A(R2) §2.2.5, Q6A §2.2). The specification is a
+  mAb drug substance's (ICH Q6B). SPEC-DS-0107 rev 2, its methods, the lot and the dates are
+  illustrative.
+action: schedule_pulls
+inputs:
+  study:
+    - values:
+        review_procedure: iki/core.result_review@1
+        review_flow: regulated_qc
+        name: mAb-07 drug substance stability, lot DS-24-0117
+        material: 00000000-0000-7000-8003-000000000011
+        starts_on: "2026-02-02"
+        owner: 00000000-0000-7000-8003-000000000013
+        conditions:
+          - code: LT
+            label: 5 °C ± 3 °C
+            temperature: 5
+            temperature_tolerance: 3
+          - code: ACC
+            label: 25 °C ± 2 °C / 60% RH ± 5% RH
+            temperature: 25
+            temperature_tolerance: 2
+            humidity: 60
+            humidity_tolerance: 5
+        time_points:
+          - code: M3
+            interval: 3
+            unit: month
+            days_before: 7
+            days_after: 7
+          - code: M6
+            interval: 6
+            unit: month
+            days_before: 7
+            days_after: 7
+        assignments:
+          - condition: LT
+            time_point: M3
+            replicate: 1
+            amount: 1.0
+            amount_unit: mL
+          - condition: LT
+            time_point: M6
+            replicate: 1
+            amount: 1.0
+            amount_unit: mL
+          - condition: ACC
+            time_point: M3
+            replicate: 1
+            amount: 1.0
+            amount_unit: mL
+          - condition: ACC
+            time_point: M6
+            replicate: 1
+            amount: 1.0
+            amount_unit: mL
+        tests:
+          - test: Purity (SEC)
+            method: SEC-HPLC, ATM-0031 rev 4
+            kind: numeric
+            unit: "%"
+          - test: High molecular weight species (SEC)
+            method: SEC-HPLC, ATM-0031 rev 4
+            kind: numeric
+            unit: "%"
+          - test: Relative potency
+            method: Cell-based ADCC reporter assay, ATM-0045 rev 2
+            kind: numeric
+            unit: "%"
+          - test: pH
+            method: Potentiometry, USP <791>, ATM-0002 rev 6
+            kind: numeric
+            unit: "[pH]"
+          - test: Appearance
+            method: Visual inspection, ATM-0004 rev 3
+            kind: conforms
+      included:
+        lot:
+          - type: iki/lots.GenericLot
+            values:
+              of: 00000000-0000-7000-8003-000000000011
+        assignments.tube:
+          - values:
+              contents: 00000000-0000-7000-8003-000000000002
+          - values:
+              contents: 00000000-0000-7000-8003-000000000002
+          - values:
+              contents: 00000000-0000-7000-8003-000000000002
+          - values:
+              contents: 00000000-0000-7000-8003-000000000002
+  specification:
+    - values:
+        material: 00000000-0000-7000-8003-000000000011
+        context: Release
+        serves: release
+        versions:
+          - 00000000-0000-7000-8003-000000000008
+      included:
+        versions:
+          - values:
+              schedule: 00000000-0000-7000-8003-000000000007
+              approval: approved
+              version: SPEC-DS-0107 rev 2
+              effective_from: "2026-01-15"
+              source: >-
+                SPEC-DS-0107 rev 2, mAb-07 drug substance release specification (QA approved 2026-01-09)
+              criteria:
+                - test: Purity (SEC)
+                  method: SEC-HPLC, ATM-0031 rev 4
+                  kind: numeric
+                  unit: "%"
+                  lower: "95.0"
+                  rounding: limit_places
+                - test: High molecular weight species (SEC)
+                  method: SEC-HPLC, ATM-0031 rev 4
+                  kind: numeric
+                  unit: "%"
+                  upper: "3.0"
+                  rounding: limit_places
+                - test: Relative potency
+                  method: Cell-based ADCC reporter assay, ATM-0045 rev 2
+                  kind: numeric
+                  unit: "%"
+                  lower: "70"
+                  upper: "130"
+                  rounding: limit_places
+                - test: pH
+                  method: Potentiometry, USP <791>, ATM-0002 rev 6
+                  kind: numeric
+                  unit: "[pH]"
+                  lower: "5.7"
+                  upper: "6.3"
+                  rounding: limit_places
+                - test: Appearance
+                  method: Visual inspection, ATM-0004 rev 3
+                  kind: conforms
+                  acceptance: >-
+                    Clear to slightly opalescent, colourless to slightly yellow liquid, essentially
+                    free of visible particles
+                - test: Identity (peptide map)
+                  method: Tryptic peptide map, ATM-0050 rev 1
+                  kind: conforms
+                  acceptance: Conforms to reference standard
+expect:
+  error: Choose a specification that serves for shelf life.
 ---
 apiVersion: iki/v1
 kind: ActionTest

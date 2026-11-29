@@ -14313,6 +14313,11 @@ export interface components {
              * @description The field its range ends at.
              */
             to: string;
+            /**
+             * Unless Same
+             * @description Ranges don't clash with the same values of these (ADR 0327): two pulls of one tube from the same storage may overlap.
+             */
+            unless_same: string[];
         };
         /** OverviewOut */
         OverviewOut: {

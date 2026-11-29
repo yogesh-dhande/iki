@@ -11,7 +11,7 @@
         "iki_audit": "0006_via_calculation",
         "iki_bundles": "0007_export_scanned_blobs",
         "iki_core": "0001_rate_limit",
-        "iki_entities": "0033_guard_lapse",
+        "iki_entities": "0034_range_alike",
         "iki_files": "0011_file_scan_results",
         "iki_graph": "0004_used_edges",
         "iki_notifications": "0002_notifications_about_records",

@@ -14,15 +14,16 @@ import iki_action as iki
 
 PLUGIN = "iki/qc_release"
 MAX_ATTEMPTS = 250
-# A specification's molar reporting units, as its criteria write them, each in mol/L: a
-# plate assay's endpoint is kept in mol/L (ADR 0316), and compared with the criterion's
-# limits in its unit. SI prefixes: BIPM SI Brochure (9th ed.), Table 7.
+# A specification's molar reporting units, as its criteria write them, each as the power
+# of ten of mol/L it is: a plate assay's endpoint is kept in mol/L (ADR 0316), and
+# compared with the criterion's limits in its unit. SI prefixes: BIPM SI Brochure (9th
+# ed.), Table 7.
 MOLAR = {
-    **dict.fromkeys(("M", "mol/L"), 1.0),
-    **dict.fromkeys(("mM", "mmol/L"), 1e-3),
-    **dict.fromkeys(("uM", "µM", "μM", "umol/L"), 1e-6),
-    **dict.fromkeys(("nM", "nmol/L"), 1e-9),
-    **dict.fromkeys(("pM", "pmol/L"), 1e-12),
+    **dict.fromkeys(("M", "mol/L"), 0),
+    **dict.fromkeys(("mM", "mmol/L"), -3),
+    **dict.fromkeys(("uM", "µM", "μM", "umol/L"), -6),
+    **dict.fromkeys(("nM", "nmol/L"), -9),
+    **dict.fromkeys(("pM", "pmol/L"), -12),
 }
 #: A limit as a specification states it: a plain decimal, to its last significant place.
 #: The criterion's pattern says the same.
@@ -312,6 +313,23 @@ def next_cycle(
     return {"cycle": (values.get("cycle") or 1) + 1, "previous": previous["id"], "reason": reason}
 
 
+#: The specification schedules a lot is tested for release against: those whose criteria
+#: serve for release, alone or with shelf life (ICH Q6A §2.2).
+FOR_RELEASE = ("release", "release_and_shelf_life")
+
+
+def for_release(schedule: dict[str, Any]) -> None:
+    """A lot is released against its release acceptance criteria, which a specification
+    schedule says it states, and never against shelf-life criteria alone (ICH Q6A §2.2,
+    ADR 0327)."""
+    if schedule["values"].get("serves") not in FOR_RELEASE:
+        raise ValueError(
+            f"{schedule['hrid']} states the material's shelf-life acceptance criteria, and a "
+            "lot is tested for release against its release criteria (ICH Q6A §2.2). Choose "
+            "a specification that serves for release."
+        )
+
+
 def open_release(run: dict[str, Any]) -> dict[str, Any]:
     schedule = run["inputs"]["schedule"][0]
     lot = run["inputs"]["lot"][0]
@@ -320,6 +338,7 @@ def open_release(run: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(
             "The specification schedule must be for the material registered on this lot."
         )
+    for_release(schedule)
     named(pinned_material(schedule, material))
     lot_number = lot["values"].get("lot_number")
     if not str(lot_number or "").strip():
@@ -387,6 +406,54 @@ def check_case(case: dict[str, Any]) -> dict[str, Any]:
     ):
         raise ValueError("The case must retain its approved specification revision.")
     return specification
+
+
+def tested_as(case: dict[str, Any]) -> str:
+    """The lot's number as the case tested it: its number when testing opened, or the
+    correction the case was last reconciled with."""
+    values = case["values"]
+    rows = values.get("renumbered") or []
+    return str(rows[-1]["lot_number"] if rows else values["lot_number"])
+
+
+def reconcile_lot_number(run: dict[str, Any]) -> dict[str, Any]:
+    """Record that the lot's corrected number is the number of the lot the case tested:
+    who said so, why, and the lot's revision the number is from (ADR 0327)."""
+    case = run["inputs"]["case"][0]
+    flow_of(case)
+    values = case["values"]
+    if values.get("superseded"):
+        raise ValueError("A later release cycle follows this case. Reconcile the lot number there.")
+    if values.get("sealed") is not False:
+        raise ValueError(
+            "This case's certificate is prepared. A lot number corrected since is a new cycle's."
+        )
+    lot = pinned(case, "lot")
+    current = lot["values"].get("lot_number")
+    if not str(current or "").strip():
+        raise ValueError(
+            "Record the lot's physical lot number before reconciling the case with it."
+        )
+    was = tested_as(case)
+    if current == was:
+        raise ValueError(
+            f"This case tested the lot as {was}, its number now: there's nothing to reconcile."
+        )
+    reason = str(run["params"].get("reason") or "").strip()
+    if not reason:
+        raise ValueError("Say why the corrected number is the lot this case tested.")
+    by = run["run"].get("requested_by")
+    if not by:
+        raise ValueError("Reconciling a lot number requires an authenticated run requester.")
+    rows = values.get("renumbered") or []
+    row = {
+        "was": was,
+        "lot_number": current,
+        "lot_revision": lot["revision"],
+        "reason": reason,
+        "by": by,
+    }
+    return output("case", case, {"renumbered": [*rows, row]})
 
 
 def receipt(case: dict[str, Any], test: dict[str, Any], investigation: dict[str, Any]) -> None:
@@ -490,11 +557,13 @@ def observation(
     params: dict[str, Any],
     assay: dict[str, Any] | None,
     criterion: dict[str, Any],
-) -> tuple[int | float, dict[str, Any]]:
+) -> tuple[Decimal, int | float, dict[str, Any]]:
+    """The observed value as it's compared, exactly, and as it's kept, with the evidence it
+    came from: the value entered, or a plate assay's endpoint in the criterion's unit."""
     if assay is None:
         if params.get("value") is None:
             raise ValueError("Enter an observed value or choose a signed plate assay result.")
-        return params["value"], {}
+        return number(params["value"]), params["value"], {}
     if params.get("value") is not None:
         raise ValueError("Leave the manual value empty when using a plate assay result.")
     values = assay["values"]
@@ -519,8 +588,8 @@ def observation(
         raise ValueError("The plate assay must have measured this physical lot.")
     if values.get("endpoint_kind") != params["test"]:
         raise ValueError("The assay's endpoint must be the criterion's test.")
-    scale = MOLAR.get(str(params.get("unit") or "").strip())
-    if scale is None:
+    exponent = MOLAR.get(str(params.get("unit") or "").strip())
+    if exponent is None:
         raise ValueError(
             "A plate assay's endpoint is a concentration: the criterion's unit must be a "
             "molar one, such as nM or umol/L."
@@ -545,11 +614,19 @@ def observation(
             raise ValueError(
                 "The assay procedure and revision must match the specification criterion."
             )
-    # In the criterion's unit, whatever unit the series was entered in.
-    return float(f"{values['endpoint_value'] / scale:.15g}"), {
-        "evidence": assay["id"],
-        "evidence_revision": assay["revision"],
-    }
+    # In the criterion's unit, whatever unit the series was entered in: the stored double,
+    # as its shortest decimal says it, moved by the unit's power of ten. That's exact, so
+    # 2.9e-7 mol/L is 290 nM, never 289.99999999999994, and nothing is rounded before the
+    # criterion's own rule rounds it (USP General Notices 7.20).
+    measured = number(repr(float(values["endpoint_value"]))).scaleb(-exponent)
+    return (
+        measured,
+        float(measured),
+        {
+            "evidence": assay["id"],
+            "evidence_revision": assay["revision"],
+        },
+    )
 
 
 def fit_method(text: object) -> tuple[str, str] | None:
@@ -608,10 +685,10 @@ def record_test(run: dict[str, Any]) -> dict[str, Any]:
     else:
         if params.get("result") is not None:
             raise ValueError(f"{name} is a number: give its observed value.")
-        reading, evidence = observation(case, params, assessor, criterion)
+        measured, reading, evidence = observation(case, params, assessor, criterion)
         # The limits are inclusive and fixed. The reportable value is the one compared:
         # rounded to the limits' places, or as measured, and never averaged with repeats.
-        compared = reportable(number(reading), criterion)
+        compared = reportable(measured, criterion)
         low, high = limit(criterion, "lower"), limit(criterion, "upper")
         is_outside = (low is not None and compared < low) or (high is not None and compared > high)
         typed |= {"reported": format(compared, "f"), "rounding": rounding(criterion)}
@@ -777,6 +854,8 @@ def statement(
             final[test["values"]["test"]] = test
     lot_values = lot["values"]
     material = pinned_material(case, values["material"])
+    # The number and the revision it's read at are the lot's own, as it is now: preparing
+    # checked that it's the number the case tested the lot as.
     return {
         "format": "iki/coa/v3",
         "title": flow["title"],
@@ -789,7 +868,7 @@ def statement(
             **({"grade": values["grade"]} if values.get("grade") else {}),
         },
         "lot": {
-            "lot_number": values["lot_number"],
+            "lot_number": lot_values["lot_number"],
             "hrid": lot["hrid"],
             # Read when the certificate was prepared, from the lot's current revision.
             "revision": lot["revision"],
@@ -860,6 +939,15 @@ def prepare_certificate(run: dict[str, Any]) -> dict[str, Any]:
     specification = check_case(case)
     lot = pinned(case, "lot")
     values = case["values"]
+    # A certificate states the lot's number as it is (ICH Q7 §11.41), and it's the number
+    # of the lot tested: as testing opened, or as the case was reconciled with since.
+    current, was = lot["values"].get("lot_number"), tested_as(case)
+    if current != was:
+        raise ValueError(
+            f"The lot's number is now {current or 'empty'}, and this case tested it as {was}. "
+            "If the new number corrects the lot tested, reconcile the case with it, saying "
+            "why, before preparing its certificate."
+        )
     tests = sorted(run["inputs"]["tests"], key=lambda row: row["values"].get("sequence") or 0)
     investigations = run["inputs"].get("investigations") or []
     review_attempts(case, specification, tests, investigations)
@@ -885,6 +973,8 @@ def prepare_certificate(run: dict[str, Any]) -> dict[str, Any]:
             "hrid": lot["hrid"],
             "revision": values["lot_revision"],
             "lot_number": values["lot_number"],
+            # Each correction of its number the case was reconciled with since.
+            **({"renumbered": rows} if (rows := values.get("renumbered")) else {}),
         },
         "material": material_pin(pinned_material(case, values["material"])),
         "schedule": {"id": values["schedule"], "revision": values["schedule_revision"]},
@@ -952,6 +1042,7 @@ ACTIONS = {
     "open_release": open_release,
     "record_test": record_test,
     "prepare_certificate": prepare_certificate,
+    "reconcile_lot_number": reconcile_lot_number,
     "issue_certificate": issue_certificate,
 }
 
