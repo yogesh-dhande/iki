@@ -783,7 +783,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    # dev-ci builds every first-party worker environment, RDKit's among them, and has
+    # taken 40 minutes on a slow runner.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
