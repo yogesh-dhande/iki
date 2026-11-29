@@ -2,7 +2,10 @@ apiVersion: iki/v1
 kind: Action
 name: record_measurement
 label: Record stability measurement
-description: Record a planned test on a completed pull with the study's reporting unit and pinned method.
+description: >-
+  Record a planned test on a completed pull with the study's reporting unit and pinned
+  method, evaluated against its shelf-life criterion. A result outside it opens its
+  investigation.
 inputs:
   pull: { type: Pull, schema_version: ">=1", include: [study] }
 params:
@@ -28,6 +31,8 @@ params:
     max_size: 50MiB
   notes: { type: text, max_length: 4000 }
 effects:
-  creates: [{ type: Measurement, derived_from: [pull] }]
+  creates:
+    - { type: Measurement, derived_from: [pull] }
+    - { type: StabilityOOSInvestigation, derived_from: [pull] }
 runs_on: { tier: backend, environment: stability-tools }
 command: [python, ./scripts/stability.py, measure]

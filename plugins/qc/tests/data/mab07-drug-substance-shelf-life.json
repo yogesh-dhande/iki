@@ -1,0 +1,53 @@
+{
+  "version": "SPEC-DS-0107 rev 2",
+  "effective_from": "2026-01-15",
+  "source": "SPEC-DS-0107 rev 2, mAb-07 drug substance shelf-life specification (QA approved 2026-01-09)",
+  "criteria": [
+    {
+      "test": "Purity (SEC)",
+      "method": "SEC-HPLC, ATM-0031 rev 4",
+      "kind": "numeric",
+      "unit": "%",
+      "lower": "95.0",
+      "rounding": "limit_places"
+    },
+    {
+      "test": "High molecular weight species (SEC)",
+      "method": "SEC-HPLC, ATM-0031 rev 4",
+      "kind": "numeric",
+      "unit": "%",
+      "upper": "3.0",
+      "rounding": "limit_places"
+    },
+    {
+      "test": "Relative potency",
+      "method": "Cell-based ADCC reporter assay, ATM-0045 rev 2",
+      "kind": "numeric",
+      "unit": "%",
+      "lower": "70",
+      "upper": "130",
+      "rounding": "limit_places"
+    },
+    {
+      "test": "pH",
+      "method": "Potentiometry, USP <791>, ATM-0002 rev 6",
+      "kind": "numeric",
+      "unit": "[pH]",
+      "lower": "5.7",
+      "upper": "6.3",
+      "rounding": "limit_places"
+    },
+    {
+      "test": "Appearance",
+      "method": "Visual inspection, ATM-0004 rev 3",
+      "kind": "conforms",
+      "acceptance": "Clear to slightly opalescent, colourless to slightly yellow liquid, essentially free of visible particles"
+    },
+    {
+      "test": "Identity (peptide map)",
+      "method": "Tryptic peptide map, ATM-0050 rev 1",
+      "kind": "conforms",
+      "acceptance": "Conforms to reference standard"
+    }
+  ]
+}

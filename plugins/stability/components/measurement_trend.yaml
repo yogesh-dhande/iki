@@ -23,6 +23,11 @@ entities:
       value,
       result,
       unit,
+      lower,
+      upper,
+      acceptance,
+      reported,
+      outcome,
       review,
     ]
   limit: 1000

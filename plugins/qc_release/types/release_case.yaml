@@ -2,7 +2,7 @@ apiVersion: iki/v1
 kind: EntityType
 name: ReleaseCase
 label: Lot release case
-schema_version: 5
+schema_version: 6
 hrid: { prefix: QRC }
 description: One cycle of a lot's tests against the specification in force on its testing date, in one specification context.
 # Pinned to its project's choice when it's opened: its investigations and certificate are
@@ -18,7 +18,7 @@ fields:
     computed: true
     immutable: true
     description: The material the lot is of and the specification is for, which its certificate names.
-  schedule: { type: ref, to: SpecificationSchedule, computed: true, immutable: true }
+  schedule: { type: ref, to: iki/qc.SpecificationSchedule, computed: true, immutable: true }
   schedule_revision: { type: int, min: 1, computed: true, immutable: true }
   context: { type: string, max_length: 120, computed: true, immutable: true }
   grade: { type: string, max_length: 120, computed: true, immutable: true }
@@ -44,7 +44,7 @@ fields:
     type: bool
     computed: true
     description: A later cycle for the lot and specification has been opened. This case takes no more tests.
-  specification: { type: ref, to: SpecificationVersion, computed: true, immutable: true }
+  specification: { type: ref, to: iki/qc.SpecificationVersion, computed: true, immutable: true }
   specification_revision: { type: int, min: 1, computed: true, immutable: true }
   version: { type: string, max_length: 100, computed: true, immutable: true }
   testing_on: { type: date, computed: true, immutable: true }

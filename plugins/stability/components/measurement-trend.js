@@ -41,6 +41,7 @@ const STYLE = `
     --text: light-dark(#1d1f21, #e8e9eb); --surface: light-dark(#fff, #1a1b1e);
     --muted: light-dark(#5d6064, #a3a6ab); --border: light-dark(#e4e4df, #2d2f33);
     --input-border: light-dark(#8d9095, #6c6f75); --focus: light-dark(#0b6e5f, #5cc8be);
+    --oos: light-dark(#b42318, #ff8a80);
     display: block; padding: .625rem; overflow-wrap: anywhere;
     color: var(--text); background: var(--surface);
     font: .875rem/1.45 "Inter Variable", system-ui, sans-serif;
@@ -63,6 +64,9 @@ const STYLE = `
   th[scope=row] { font-weight: 500; }
   .number { text-align: right; font-variant-numeric: tabular-nums; }
   .more { margin-top: .55rem; }
+  figcaption { margin: .35rem 0 .55rem; max-width: 36rem; }
+  .criterion { margin: .2rem 0 .45rem; }
+  .oos { color: var(--oos); font-weight: 600; }
 `;
 const FINAL = /* @__PURE__ */ new Set(["signed_off", "released"]);
 const measurementNumber = new Intl.NumberFormat(void 0, { maximumSignificantDigits: 21 });
@@ -115,14 +119,37 @@ function groups(items) {
 			const measure = kind === "conforms" ? "conforms" : unit;
 			series.set(key, {
 				label: `${test} · ${method} · ${measure} · ${condition_label}`,
-				rows: []
+				rows: [],
+				criterion: null
 			});
 		}
-		series.get(key).rows.push(item);
+		const group = series.get(key);
+		group.rows.push(item);
+		if (!group.criterion && values.outcome) {
+			const { lower, upper, acceptance } = values;
+			group.criterion = {
+				kind,
+				unit,
+				lower,
+				upper,
+				acceptance
+			};
+		}
 	}
 	return series;
 }
-function plot(canvas, points) {
+function stated(criterion) {
+	if (criterion.kind === "conforms") return criterion.acceptance;
+	const unit = criterion.unit ? ` ${criterion.unit}` : "";
+	const { lower, upper } = criterion;
+	if (lower != null && upper != null) return `${lower} to ${upper}${unit}`;
+	return lower != null ? `NLT ${lower}${unit}` : `NMT ${upper}${unit}`;
+}
+function outcome(values) {
+	if (!values.outcome) return "";
+	return values.outcome === "oos" ? "Out of specification" : "Meets criterion";
+}
+function plot(canvas, points, criterion) {
 	const ctx = canvas.getContext("2d");
 	if (!ctx) return;
 	canvas.width = 1120;
@@ -131,16 +158,24 @@ function plot(canvas, points) {
 	const colors = document.defaultView.matchMedia("(prefers-color-scheme: dark)").matches ? {
 		grid: "#3a3c41",
 		text: "#e8e9eb",
-		accent: "#3fb8ad"
+		accent: "#3fb8ad",
+		oos: "#ff8a80"
 	} : {
 		grid: "#d6d6d0",
 		text: "#1d1f21",
-		accent: "#0b6e5f"
+		accent: "#0b6e5f",
+		oos: "#b42318"
 	};
+	const limits = [["NLT", criterion?.lower], ["NMT", criterion?.upper]].flatMap(([name, text]) => text != null && Number.isFinite(Number(text)) ? [{
+		name,
+		text,
+		value: Number(text)
+	}] : []);
 	const largest = Math.max(1, ...points.map(({ elapsed_days }) => elapsed_days));
 	const codes = new Map(points.map(({ elapsed_days, time_point }) => [elapsed_days, time_point]));
-	const rawLow = Math.min(...points.map(({ value }) => value));
-	const rawHigh = Math.max(...points.map(({ value }) => value));
+	const shown = [...points.map(({ value }) => value), ...limits.map(({ value }) => value)];
+	const rawLow = Math.min(...shown);
+	const rawHigh = Math.max(...shown);
 	const scale = Math.max(Math.abs(rawLow), Math.abs(rawHigh)) || 1;
 	const low = rawLow / scale;
 	const high = rawHigh / scale;
@@ -180,10 +215,39 @@ function plot(canvas, points) {
 		ticks.at(-1)
 	])) ctx.fillText(codes.get(days), x(days), 176);
 	ctx.fillText("Scheduled time point", 315, 207);
-	for (const { elapsed_days, value } of points) {
+	ctx.setLineDash([6, 4]);
+	ctx.strokeStyle = colors.oos;
+	ctx.fillStyle = colors.oos;
+	ctx.textAlign = "right";
+	ctx.textBaseline = "bottom";
+	for (const { name, text, value } of limits) {
+		const lineY = y(value);
+		ctx.beginPath();
+		ctx.moveTo(left, lineY);
+		ctx.lineTo(right, lineY);
+		ctx.stroke();
+		ctx.fillText(`${name} ${text}`, right, lineY - 3);
+	}
+	ctx.setLineDash([]);
+	for (const { elapsed_days, value, outcome } of points) {
+		const px = x(elapsed_days);
+		const py = y(value);
+		if (outcome === "oos") {
+			ctx.strokeStyle = colors.oos;
+			ctx.lineWidth = 2;
+			ctx.beginPath();
+			ctx.moveTo(px, py - 6);
+			ctx.lineTo(px + 6, py);
+			ctx.lineTo(px, py + 6);
+			ctx.lineTo(px - 6, py);
+			ctx.closePath();
+			ctx.stroke();
+			ctx.lineWidth = 1;
+			continue;
+		}
 		ctx.fillStyle = colors.accent;
 		ctx.beginPath();
-		ctx.arc(x(elapsed_days), y(value), 4.5, 0, Math.PI * 2);
+		ctx.arc(px, py, 4.5, 0, Math.PI * 2);
 		ctx.fill();
 	}
 }
@@ -235,22 +299,24 @@ var MeasurementTrend = class extends HTMLElement {
 		for (const { values } of this.#data.items) choices.set(values.condition, values.condition_label);
 		options(this.#condition, [["", "All conditions"], ...choices]);
 	}
-	#measurements(rows, label) {
+	#measurements(rows, label, criterion) {
 		const [{ values }] = rows;
 		const table = node("table");
 		table.setAttribute("aria-label", label);
 		const header = table.createTHead().insertRow();
 		const conforms = values.kind === "conforms";
 		const heading = conforms ? "Conforms" : `Value (${values.unit})`;
+		const evaluated = criterion ? conforms ? ["Outcome"] : ["Reportable", "Outcome"] : [];
 		for (const name of [
 			"Time point",
 			"Pulled",
 			heading,
+			...evaluated,
 			"Result"
 		]) {
 			const th = node("th", name);
 			th.scope = "col";
-			if (name.startsWith("Value")) th.className = "number";
+			if (name.startsWith("Value") || name === "Reportable") th.className = "number";
 			header.append(th);
 		}
 		const body = table.createTBody();
@@ -265,7 +331,18 @@ var MeasurementTrend = class extends HTMLElement {
 			month.scope = "row";
 			const value = node("td", conforms ? item.values.result === "conforms" ? "Conforms" : "Does not conform" : measurementNumber.format(item.values.value));
 			value.className = "number";
-			row.append(month, node("td", date(item.values.pulled_on)), value, node("td", open$1));
+			row.append(month, node("td", date(item.values.pulled_on)), value);
+			if (criterion) {
+				if (!conforms) {
+					const reported = node("td", item.values.reported ?? "");
+					reported.className = "number";
+					row.append(reported);
+				}
+				const verdict = node("td", outcome(item.values));
+				if (item.values.outcome === "oos") verdict.className = "oos";
+				row.append(verdict);
+			}
+			row.append(node("td", open$1));
 		}
 		return table;
 	}
@@ -279,17 +356,30 @@ var MeasurementTrend = class extends HTMLElement {
 		const choice = series.get(this.#series.value);
 		this.#result.replaceChildren();
 		if (choice) {
-			const { label, rows } = choice;
+			const { label, rows, criterion } = choice;
 			const [{ values }] = rows;
 			this.#result.append(node("h3", label));
+			const failed = rows.filter(({ values }) => values.outcome === "oos").length;
+			if (criterion) {
+				const said = node("p", `Shelf-life criterion: ${stated(criterion)}`);
+				said.className = "criterion";
+				this.#result.append(said);
+			}
 			if (values.kind !== "conforms") {
 				const canvas = node("canvas");
 				canvas.setAttribute("role", "img");
-				canvas.setAttribute("aria-label", `${values.test} in ${values.unit} by scheduled time point`);
-				this.#result.append(node("figure", canvas));
-				plot(canvas, rows.map(({ values }) => values));
+				canvas.setAttribute("aria-label", `${values.test} in ${values.unit} by scheduled time point` + (criterion ? `, against ${stated(criterion)}` : ""));
+				const figure = node("figure", canvas);
+				if (criterion) figure.append(node("figcaption", "Dashed lines are the criterion's limits. A hollow diamond is out of specification."));
+				this.#result.append(figure);
+				plot(canvas, rows.map(({ values }) => values), criterion);
 			}
-			this.#result.append(this.#measurements(rows, label));
+			if (failed) {
+				const note = node("p", failed === 1 ? "1 result is out of specification. Its investigation and conclusion are on the study's Investigations tab." : `${failed} results are out of specification. Their investigations and conclusions are on the study's Investigations tab.`);
+				note.className = "muted";
+				this.#result.append(note);
+			}
+			this.#result.append(this.#measurements(rows, label, criterion));
 		}
 		this.#more.hidden = !more || Boolean(error);
 		this.#more.disabled = loading;

@@ -4,8 +4,9 @@ name: publish_version
 label: Publish an approved specification version
 description: >-
   Append an approved version to its material's schedule. A successor takes effect after
-  its predecessor and after every testing date a release case has pinned; the deployment's
-  successor_effective_dates policy says whether it may start today or on an earlier date.
+  its predecessor and after every date a release case or stability study has pinned; the
+  deployment's successor_effective_dates policy says whether it may start today or on an
+  earlier date.
 inputs:
   schedule: { type: SpecificationSchedule, include: [versions] }
   version: { type: SpecificationVersion }
@@ -21,5 +22,5 @@ params:
 effects:
   updates: { schedule: { fields: [versions] } }
 runs_on: { tier: backend, environment: qc-tools }
-command: [python, ./scripts/qc_release.py, publish_version]
+command: [python, ./scripts/qc.py, publish_version]
 timeout: 1m

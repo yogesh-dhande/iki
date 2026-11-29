@@ -2,9 +2,11 @@ apiVersion: iki/v1
 kind: EntityType
 name: Measurement
 label: Stability measurement
-schema_version: 5
+schema_version: 6
 hrid: { prefix: STM }
-description: One test on a completed stability pull, with the protocol's method, unit and review.
+description: >-
+  One test on a completed stability pull, with the protocol's method and unit, evaluated
+  against its shelf-life criterion when its study has one, and its review.
 # Reviewed under the procedure its study was pinned to as it was created (ADR 0305).
 review:
   pinned: { by: study }
@@ -21,11 +23,12 @@ review:
     signed_off: I checked the stability measurement and its report.
     submitted: I recorded the stability measurement as observed.
 includes:
-  # The protocol's test, copied when it's recorded. Its limits and outcome are a shelf-life
-  # specification's, which a study isn't tested to yet: they stay empty.
+  # The protocol's test and its result, kept as recorded. A study scheduled against its
+  # shelf-life specification sets its criterion's limits or requirement, the reportable
+  # value and the outcome; without one they stay empty (ADR 0319).
   - group: iki/qc.TestResult
-    immutable: [test, method, kind, unit, lower, upper, rounding, acceptance]
-    computed: [reported, outcome]
+    immutable: [test, method, kind, unit, value, result, lower, upper, rounding, acceptance]
+    computed: [lower, upper, rounding, acceptance, reported, outcome]
 fields:
   study: { type: ref, to: Study, required: true, immutable: true, indexed: true }
   pull: { type: ref, to: Pull, required: true, immutable: true, indexed: true }
@@ -55,5 +58,11 @@ rules:
     message: >-
       Give a numeric test's value in its unit, or say whether a conforming test's
       result conforms.
+  evaluated:
+    label: A study's specification evaluates its measurements
+    check: record.study.specification == null || record.outcome != null
+    message: >-
+      Record the measurement with Record stability measurement: its study is tested
+      against its shelf-life specification.
 display:
   title: "{{ test }} · {{ time_point }}"

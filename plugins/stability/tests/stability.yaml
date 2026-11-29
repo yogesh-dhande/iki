@@ -68,8 +68,8 @@ apiVersion: iki/v1
 kind: ActionTest
 name: a_measurement_keeps_the_planned_method
 description: >-
-  Synthetic measurement, method and dates for testing capture. Iki pins it to its study's
-  review procedure as it's created.
+  Synthetic measurement, method and dates for testing capture in a research study without
+  a specification. Iki pins it to its study's review procedure as it's created.
 action: record_measurement
 params: { test: Demo peak area, value: 1.25 }
 inputs:
@@ -89,7 +89,7 @@ inputs:
         study:
           - values:
               review_procedure: iki/core.result_review@1
-              review_flow: regulated_qc
+              review_flow: research
               scheduled: true
               tests: [{ test: Demo peak area, method: Synthetic method v1, unit: AU }]
 expect:
