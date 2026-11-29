@@ -63,7 +63,9 @@ gives.
   `ETag`. `default` is any problem.
 - Each response says the headers its problems carry, from shared
   `components.headers`: every 401 its `WWW-Authenticate` challenge; every
-  429 its `Retry-After`, `RateLimit` and `RateLimit-Policy`. A code that
+  429 its `Retry-After`, `RateLimit` and `RateLimit-Policy`. Every counted
+  response has the last two, which the API's description says once, as
+  GitHub's documentation says its own, rather than each response. A code that
   says to ask again declares `retry_after` in the catalogue, and a test reads
   the source so that exactly those codes are given `Retry-After`. Where only
   some of a status's codes carry it (`file_scanning` among the 409s,

@@ -264,13 +264,14 @@ HEADERS: dict[str, dict[str, Any]] = {
     },
     "RateLimit-Policy": {
         "description": 'The caller\'s allowance (draft-ietf-httpapi-ratelimit-headers): `"api";'
-        "q=600;w=60` is 600 requests a minute. Every response to a counted request has it.",
+        "q=600;w=60` is 600 requests a minute. Every counted response has it, as the API's "
+        "description says.",
         "required": True,
         "schema": _TEXT,
     },
     "RateLimit": {
         "description": 'What\'s left of it: `"api";r=0;t=12` is no requests left, for 12 more '
-        "seconds. Every response to a counted request has it.",
+        "seconds. Every counted response has it.",
         "required": True,
         "schema": _TEXT,
     },

@@ -24840,9 +24840,9 @@ export interface components {
     parameters: never;
     requestBodies: never;
     headers: {
-        /** @description What's left of it: `"api";r=0;t=12` is no requests left, for 12 more seconds. Every response to a counted request has it. */
+        /** @description What's left of it: `"api";r=0;t=12` is no requests left, for 12 more seconds. Every counted response has it. */
         RateLimit: string;
-        /** @description The caller's allowance (draft-ietf-httpapi-ratelimit-headers): `"api";q=600;w=60` is 600 requests a minute. Every response to a counted request has it. */
+        /** @description The caller's allowance (draft-ietf-httpapi-ratelimit-headers): `"api";q=600;w=60` is 600 requests a minute. Every counted response has it, as the API's description says. */
         "RateLimit-Policy": string;
         /** @description How many seconds to wait before asking again (RFC 9110). */
         "Retry-After": number;

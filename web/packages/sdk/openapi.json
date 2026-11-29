@@ -2,14 +2,14 @@
   "components": {
     "headers": {
       "RateLimit": {
-        "description": "What's left of it: `\"api\";r=0;t=12` is no requests left, for 12 more seconds. Every response to a counted request has it.",
+        "description": "What's left of it: `\"api\";r=0;t=12` is no requests left, for 12 more seconds. Every counted response has it.",
         "required": true,
         "schema": {
           "type": "string"
         }
       },
       "RateLimit-Policy": {
-        "description": "The caller's allowance (draft-ietf-httpapi-ratelimit-headers): `\"api\";q=600;w=60` is 600 requests a minute. Every response to a counted request has it.",
+        "description": "The caller's allowance (draft-ietf-httpapi-ratelimit-headers): `\"api\";q=600;w=60` is 600 requests a minute. Every counted response has it, as the API's description says.",
         "required": true,
         "schema": {
           "type": "string"
@@ -41526,7 +41526,7 @@
     }
   },
   "info": {
-    "description": "Iki's REST API. Errors are RFC 9457 problem details; lists use cursors. Live updates (Server-Sent Events) come from GET /api/v1/events.",
+    "description": "Iki's REST API. Errors are RFC 9457 problem details; lists use cursors. Every response to a signed-in request, or one counted against its address, has RateLimit and RateLimit-Policy headers: what's left of the caller's allowance. Live updates (Server-Sent Events) come from GET /api/v1/events.",
     "title": "Iki API",
     "version": "1"
   },

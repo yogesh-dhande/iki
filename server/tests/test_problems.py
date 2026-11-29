@@ -330,15 +330,18 @@ def test_retry_after_comes_with_exactly_the_codes_that_say_so() -> None:
 
 # --- What the server sends is what the document says --------------------------------------------
 
-#: The headers the document describes for problems.
-_DESCRIBED = ("WWW-Authenticate", "Retry-After", "RateLimit", "RateLimit-Policy")
+#: The headers the document describes for problems. RateLimit and RateLimit-Policy come
+#: with every counted response, as the API's description says (as GitHub's do): they're
+#: declared with the 429 alone, where a client needs them.
+_DESCRIBED = ("WWW-Authenticate", "Retry-After")
 
 
 def answers_as_documented(response: Any, method: str, path: str) -> dict[str, Any]:
     """Checks a problem the API answered against the document's operation for ``method``
     and ``path`` (its template, under ``/api/v1``): its status is declared, with its
-    code's schema, and it carries each header the document says it always does and none
-    the document doesn't describe. The headers as described, for more checks."""
+    code's schema, and it carries each header the document says it always does, and no
+    challenge or Retry-After the document doesn't describe. The headers as described, for
+    more checks."""
     document = _document()
     responses = document["paths"]["/api/v1" + path][method]["responses"]
     status = str(response.status_code)
