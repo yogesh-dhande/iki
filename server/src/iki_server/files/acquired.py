@@ -16,13 +16,15 @@ What's read, by format:
   A two-digit year (FCS 2.0's ``dd-mmm-yy``) is None: which century it means is a guess.
   FCS 2.0's sixtieths of a second (``hh:mm:ss:tt``) are dropped, not turned into a
   decimal fraction the file never gave.
-- **mzML**: the ``<run>`` element's ``startTimeStamp``, in the first MiB.
+- **mzML** (1.0 and 1.1): the ``run`` element's ``startTimeStamp``, read as XML, in the
+  first MiB.
 - **JCAMP-DX** (spectra): ``##LONGDATE``, else ``##DATE`` and ``##TIME``. Only a
   ``YYYY/MM/DD`` date is read: the older ``YY/MM/DD`` and ``DD/MM/YY`` can't be told
   apart.
 - **TIFF and JPEG**: EXIF's ``DateTimeOriginal``, with ``SubSecTimeOriginal`` and
   ``OffsetTimeOriginal`` when they're there. Never IFD0's ``DateTime``: that's when the
-  file was last changed. An OME-TIFF's ``AcquisitionDate`` (its first Image's) comes first.
+  file was last changed. An OME-TIFF's first Image's own ``AcquisitionDate`` comes first; when
+  it has none, EXIF's is read, never another Image's.
 - **SAM and BAM**: the earliest ``DT`` of the header's ``@RG`` lines. When every one
   states an offset they're compared as instants, otherwise as the wall-clock times given.
 - **CZI** (ZEISS microscopy): the document's ``Information/Image/AcquisitionDateAndTime``.
@@ -541,31 +543,23 @@ def _fcs(file: _File) -> FileMetadata:
 # mzML: HUPO-PSI's mass spectrometry format, and indexedmzML around it.
 
 _MZML_READ = 1024 * 1024
-_MZML_ROOT = re.compile(r"(?a)<(?:[\w.-]+:)?(?:indexedmzML|mzML)[\s>]")
-_MZML_RUN = re.compile(r"(?a)<(?:[\w.-]+:)?run(?=[\s/>])")
-# A start tag's rest, to its ">": quoted values may hold ">", so they're skipped whole.
-_TAG_REST = re.compile(r"""(?a)(?:[^>"']|"[^"]*"|'[^']*')*>""")
-_ATTRIBUTE = re.compile(r"""(?a)([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 
 
-def _mzml_date(text: str) -> Acquired:
-    root = _MZML_ROOT.search(text)
-    if root is None:
+def _mzml_date(root: Element) -> Acquired:
+    """The run's ``startTimeStamp``: the ``run`` element's own, which mzML 1.0 and 1.1
+    both define (an optional xs:dateTime), never a run-shaped tag in a comment, CDATA or
+    another element. A file whose run doesn't state one says nothing."""
+    run = root.one("run")
+    stamp = run.attributes.get("startTimeStamp") if run is not None else None
+    if stamp is None:
         raise _UnreadableError
-    run = _MZML_RUN.search(text, root.end())
-    if run is None:
-        raise _UnreadableError
-    tag = _TAG_REST.match(text, run.end())
-    if tag is None:
-        raise _UnreadableError
-    for match in _ATTRIBUTE.finditer(tag.group()):
-        if match.group(1) == "startTimeStamp":
-            value = match.group(2) if match.group(2) is not None else match.group(3)
-            return _iso("mzml", value, date_only=False)
-    raise _UnreadableError
+    # xs:dateTime collapses whitespace.
+    return _iso("mzml", stamp.strip(), date_only=False)
 
 
 _MZML_NAMESPACE = "http://psi.hupo.org/ms/mzml"
+#: mzML 1.0.0's own namespace: its schema has the same run and startTimeStamp.
+_MZML_1_0_NAMESPACE = "http://psi.hupo.org/schema_revision/mzML_1.0.0"
 #: What's kept of an mzML document's header: its software and instrument configurations,
 #: and the parameter groups they refer to. Nothing in a run, which is where parsing ends.
 _MZML_KEPT = {
@@ -638,7 +632,32 @@ def _cv_named(params: list[Element], terms: dict[str, list[str]]) -> tuple[str, 
     return accession, named[accession].pop()
 
 
-def _mzml_facts(head: bytes) -> dict[str, Fact]:
+def _mzml_header(head: bytes) -> Element:
+    """The ``mzML`` element (inside ``indexedmzML`` or not), parsed as XML up to its
+    ``run``'s start tag, with what :data:`_MZML_KEPT` keeps and the run's own attributes.
+    The schema puts ``run`` last of the header, so it's where parsing ends: a document whose
+    run doesn't start in what's read isn't read."""
+
+    def under(path: tuple[str, ...]) -> tuple[str, ...]:
+        return path[1:] if path[0] == "indexedmzML" else path
+
+    def keep(path: tuple[str, ...]) -> bool:
+        return path == ("indexedmzML",) or under(path) in _MZML_KEPT
+
+    def stop(path: tuple[str, ...], starting: bool) -> bool:
+        return starting and under(path) == ("mzML", "run")
+
+    root, stopped = metadata.parse_xml([head], keep, stop=stop)
+    if root is not None and root.name == "indexedmzML":
+        root = root.one("mzML")
+    if root is None or not stopped or root.name != "mzML":
+        raise _UnreadableError
+    if root.namespace not in (_MZML_NAMESPACE, _MZML_1_0_NAMESPACE):
+        raise _UnreadableError
+    return root
+
+
+def _mzml_facts(root: Element) -> dict[str, Fact]:
     """From the run's default instrument configuration (``defaultInstrumentConfigurationRef``,
     which mzML 1.1 requires): the instrument model, the cvParam whose term is under
     MS:1000031 ("instrument model"), or that term's own value; its serial number
@@ -647,22 +666,8 @@ def _mzml_facts(head: bytes) -> dict[str, Fact]:
     https://github.com/HUPO-PSI/mzML/blob/master/schema/schema_1.1/mzML1.1.0.xsd,
     https://github.com/HUPO-PSI/mzML/blob/master/validator/src/main/resources/ms-mapping.xml.
     An mzML file's contact is whom to ask about it, not who ran the instrument: not read."""
-
-    def keep(path: tuple[str, ...]) -> bool:
-        return (path[1:] if path[0] == "indexedmzML" else path) in _MZML_KEPT
-
-    def stop(path: tuple[str, ...], starting: bool) -> bool:
-        return starting and (path[1:] if path[0] == "indexedmzML" else path) == ("mzML", "run")
-
-    def keep_all(path: tuple[str, ...]) -> bool:
-        return path == ("indexedmzML",) or keep(path)
-
-    root, stopped = metadata.parse_xml([head], keep_all, stop=stop)
-    if root is not None and root.name == "indexedmzML":
-        root = root.one("mzML")
-    if root is None or not stopped or root.namespace != _MZML_NAMESPACE:
-        raise _UnreadableError
-    if not root.attributes.get("version", "").startswith("1.1"):
+    version = root.attributes.get("version", "")
+    if root.namespace != _MZML_NAMESPACE or not version.startswith("1.1"):
         raise _UnreadableError
     run = root.one("run")
     configurations = (root.one("instrumentConfigurationList") or root).all(
@@ -728,9 +733,12 @@ def _mzml_facts(head: bytes) -> dict[str, Fact]:
 
 def _mzml(file: _File) -> FileMetadata:
     head = file.read(0, _MZML_READ)
+    root = _guard(lambda: _mzml_header(head))
+    if root is None:
+        return FileMetadata()
     return FileMetadata(
-        acquired=_guard(lambda: _mzml_date(head.decode("utf-8", "replace"))),
-        facts=_guard(lambda: _mzml_facts(head)) or {},
+        acquired=_guard(lambda: _mzml_date(root)),
+        facts=_guard(lambda: _mzml_facts(root)) or {},
     )
 
 
@@ -823,9 +831,6 @@ _SUB_SEC_TIME_ORIGINAL = 0x9291
 #: How much of an ImageDescription is read for its OME-XML.
 _OME_READ = 2 * 1024 * 1024
 _OME_NAMESPACE = "openmicroscopy.org/Schemas/OME/"
-_OME_ACQUISITION = re.compile(
-    r"(?a)<(?:[\w.-]+:)?AcquisitionDate\s*>([^<]*)</(?:[\w.-]+:)?AcquisitionDate\s*>"
-)
 _EXIF_DATE = re.compile(r"(?a)(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})")
 
 #: A tag's type, count and its 4-byte value or offset.
@@ -858,13 +863,16 @@ def _text(view: _Exact, order: str, entry: _Entry, limit: int) -> str:
     return data.split(b"\x00", 1)[0].decode("utf-8", "replace").rstrip(" ")
 
 
-def _tiff_date(view: _Exact, order: str, ifd0: dict[int, _Entry]) -> Acquired:
-    if _IMAGE_DESCRIPTION in ifd0:
-        description = _text(view, order, ifd0[_IMAGE_DESCRIPTION], _OME_READ)
-        if _OME_NAMESPACE in description:
-            match = _OME_ACQUISITION.search(description)
-            if match is not None:
-                return _iso("ome-tiff", match.group(1), date_only=False)
+def _tiff_date(view: _Exact, order: str, ifd0: dict[int, _Entry], ome: Element | None) -> Acquired:
+    """An OME-TIFF's first Image's own AcquisitionDate, else EXIF's DateTimeOriginal. The
+    first Image is the one a viewer opens; another Image's date is another acquisition's."""
+    if ome is not None:
+        date = ome.all("Image")[0].all("AcquisitionDate")
+        if date:
+            # The schema allows one; xs:dateTime collapses whitespace.
+            if len(date) != 1:
+                raise _UnreadableError
+            return _iso("ome-tiff", date[0].text.strip(), date_only=False)
     # IFD0's DateTime (0x0132) is when the file was last changed, so it's never read.
     pointer = ifd0.get(_EXIF_IFD)
     if pointer is None or pointer[0] not in (_TIFF_LONG, _TIFF_IFD) or pointer[1] != 1:
@@ -891,6 +899,7 @@ def _tiff_date(view: _Exact, order: str, ifd0: dict[int, _Entry]) -> Acquired:
 _OME_KEPT = {
     ("OME",),
     ("OME", "Image"),
+    ("OME", "Image", "AcquisitionDate"),
     ("OME", "Image", "InstrumentRef"),
     ("OME", "Image", "ExperimenterRef"),
     ("OME", "Instrument"),
@@ -912,12 +921,9 @@ def _person(names: list[str | None]) -> str | None:
     return " ".join(given) if given else None
 
 
-def _ome_facts(description: str) -> dict[str, Fact]:
-    """The first Image's microscope, through its InstrumentRef: the Microscope's Model,
-    Manufacturer and SerialNumber; and its operator, through its ExperimenterRef: the
-    Experimenter's names, or else their UserName. The OME schema (2016-06) defines an
-    Experimenter as "a person who performed an imaging experiment":
-    https://www.openmicroscopy.org/Schemas/Documentation/Generated/OME-2016-06/ome.html"""
+def _ome(description: str) -> Element:
+    """The OME element of an ImageDescription's OME-XML, parsed to the end of its first
+    Image, with what :data:`_OME_KEPT` keeps of it."""
     # The schema puts Experimenters and Instruments before Images, so parsing can end with
     # the first Image: a plate's OME-XML can be longer than what's read of it.
     root, _ = metadata.parse_xml(
@@ -927,10 +933,18 @@ def _ome_facts(description: str) -> dict[str, Fact]:
     )
     if root is None or root.name != "OME" or _OME_NAMESPACE not in root.namespace:
         raise _UnreadableError
-    images = root.all("Image")
-    if not images:
+    if not root.all("Image"):
         raise _UnreadableError
-    image = images[0]
+    return root
+
+
+def _ome_facts(root: Element) -> dict[str, Fact]:
+    """The first Image's microscope, through its InstrumentRef: the Microscope's Model,
+    Manufacturer and SerialNumber; and its operator, through its ExperimenterRef: the
+    Experimenter's names, or else their UserName. The OME schema (2016-06) defines an
+    Experimenter as "a person who performed an imaging experiment":
+    https://www.openmicroscopy.org/Schemas/Documentation/Generated/OME-2016-06/ome.html"""
+    image = root.all("Image")[0]
     facts = Facts()
 
     def microscope() -> Element:
@@ -977,12 +991,15 @@ def _tiff(view: _Exact) -> FileMetadata:
         raise _UnreadableError
     (first,) = struct.unpack(order + "I", header[4:8])
     ifd0 = _ifd(view, order, first)
-    facts: dict[str, Fact] = {}
+    ome: Element | None = None
     if _IMAGE_DESCRIPTION in ifd0:
         description = _guard(lambda: _text(view, order, ifd0[_IMAGE_DESCRIPTION], _OME_READ))
         if description is not None and _OME_NAMESPACE in description:
-            facts = _guard(lambda: _ome_facts(description)) or {}
-    return FileMetadata(acquired=_guard(lambda: _tiff_date(view, order, ifd0)), facts=facts)
+            ome = _guard(lambda: _ome(description))
+    return FileMetadata(
+        acquired=_guard(lambda: _tiff_date(view, order, ifd0, ome)),
+        facts=(_guard(lambda: _ome_facts(ome)) or {}) if ome is not None else {},
+    )
 
 
 _JPEG_MAX_SEGMENTS = 64

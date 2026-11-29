@@ -529,6 +529,39 @@ def test_mzml_doesnt_take_another_element_for_the_run() -> None:
     assert read("a.mzml", make_mzml(before=before)) is None
 
 
+def test_mzml_doesnt_take_a_commented_out_run_for_the_run() -> None:
+    """A comment is no element: an earlier run's tag left in one is no timestamp."""
+    before = '    <!-- <run id="old" startTimeStamp="2020-01-01T00:00:00Z"> -->\n'
+    data = make_mzml('id="QC" startTimeStamp="2026-03-14T09:21:07Z"', before=before)
+    found = read("a.mzml", data)
+    assert found is not None
+    assert found.at == "2026-03-14T09:21:07Z"
+    assert read("a.mzml", make_mzml(before=before)) is None
+
+
+def test_mzml_doesnt_take_a_run_in_cdata_for_the_run() -> None:
+    before = '    <![CDATA[<run startTimeStamp="2020-01-01T00:00:00Z">]]>\n'
+    assert read("a.mzml", make_mzml(before=before)) is None
+
+
+def test_mzml_1_0_reads_the_runs_start() -> None:
+    data = (
+        make_mzml('id="QC" startTimeStamp="2026-03-14T09:21:07Z"')
+        .replace(b"http://psi.hupo.org/ms/mzml", b"http://psi.hupo.org/schema_revision/mzML_1.0.0")
+        .replace(b'version="1.1.0"', b'version="1.0"')
+    )
+    found = read("a.mzml", data)
+    assert found is not None
+    assert found.at == "2026-03-14T09:21:07Z"
+
+
+def test_mzml_outside_the_mzml_namespace_is_none() -> None:
+    data = make_mzml('id="QC" startTimeStamp="2026-03-14T09:21:07Z"').replace(
+        b"http://psi.hupo.org/ms/mzml", b"urn:example:not-mzml"
+    )
+    assert read("a.mzml", data) is None
+
+
 def test_mzml_with_a_date_alone_is_none() -> None:
     """xs:dateTime has a time."""
     assert read("a.mzml", make_mzml('id="QC" startTimeStamp="2026-03-14"')) is None
@@ -868,13 +901,18 @@ def test_ome_tiff_comes_before_exif() -> None:
 
 
 def test_ome_tiff_without_an_acquisition_date_falls_back_to_exif() -> None:
-    xml = ome_xml(acquisition=None).replace(
-        "<AcquisitionDate>2026-03-14T09:30:00</AcquisitionDate>", ""
-    )
-    data = make_tiff("<", camera_ifd0(xml), camera_exif(), gradient())
+    """The second Image still states its own date: it's another acquisition's, not this
+    file's first image's."""
+    data = make_tiff("<", camera_ifd0(ome_xml(acquisition=None)), camera_exif(), gradient())
     found = read("a.ome.tif", data)
     assert found is not None
     assert found.source == "exif"
+    assert found.at != "2026-03-14T09:30:00"
+
+
+def test_ome_tiff_never_takes_another_images_date() -> None:
+    data = make_tiff("<", camera_ifd0(ome_xml(acquisition=None)), None, gradient())
+    assert read("a.ome.tif", data) is None
 
 
 def test_ome_tiff_with_a_malformed_acquisition_date_is_none() -> None:
