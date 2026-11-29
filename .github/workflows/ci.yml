@@ -150,10 +150,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
-    # A guard against hangs, with room for the suite to grow. And, for the browsers, room
-    # for a slow Ubuntu mirror before their packages are cached: that install alone has
-    # taken 17 minutes.
-    timeout-minutes: ${{ matrix.kind == 'browser' && 45 || 30 }}
+    # A guard against hangs, with room for the suite to grow: a plain shard's pytest has
+    # taken 25 minutes on a slow runner. And, for the browsers, room for a slow Ubuntu
+    # mirror before their packages are cached: that install alone has taken 17 minutes.
+    timeout-minutes: 45
     permissions:
       contents: read
     strategy:
