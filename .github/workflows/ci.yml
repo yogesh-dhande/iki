@@ -841,7 +841,17 @@ jobs:
       - name: Bring up the dev cluster and run end-to-end checks
         env:
           DEV_TARGET: ${{ matrix.target }}
+          # A failed run keeps every pod's logs, in full, and the cluster's events here.
+          DEV_CI_LOGS: ${{ runner.temp }}/dev-cluster-logs
         run: make "$DEV_TARGET"
+      - name: Keep the dev cluster's logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dev-cluster-logs-${{ matrix.target }}
+          path: ${{ runner.temp }}/dev-cluster-logs
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Diagnostics on failure
         if: failure()
         run: |

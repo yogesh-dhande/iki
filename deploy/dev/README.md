@@ -52,6 +52,11 @@ plasmid prep, a lot release certificate and a core facility request.
 Both the product and fixture clusters read the same source datasets.
 
 CI runs `make dev-product-ci` and `make dev-ci` on separate, fresh clusters.
+When a step of either fails, [`collect-logs.sh`](collect-logs.sh) keeps every
+pod's logs in full (a restarted container's previous run's too), the pods as
+described and every namespace's events, in a directory under `build/dev/ci-logs/`
+(or `DEV_CI_LOGS`), and prints its path last. CI keeps it as the job's
+`dev-cluster-logs-*` artifact.
 The latter adds the [fixture plugin pins](fixtures/plugins.lock.yaml),
 [compute bindings](fixtures/compute.yaml) and [Helm values](fixtures/values.yaml).
 The server and worker builds both pass `--test-only` for this overlay.

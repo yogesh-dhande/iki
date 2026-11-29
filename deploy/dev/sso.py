@@ -6868,12 +6868,19 @@ def upload(
     made = started.json()
     offset = 0
     for part in made["parts"]:
-        sent = requests.put(
-            part["url"],
-            data=data[offset : offset + part["size"]],
-            allow_redirects=False,
-            timeout=30,
-        )
+        # Sent again after a 5xx, as the web app sends a part (web/app/src/uploads.ts): up
+        # to four tries, 0.5, 1 and 2 seconds apart, as S3 asks of a 500 or a 503. Any
+        # other answer fails at once, so a URL signed wrong still shows.
+        for attempt in range(1, 5):
+            sent = requests.put(
+                part["url"],
+                data=data[offset : offset + part["size"]],
+                allow_redirects=False,
+                timeout=30,
+            )
+            if sent.status_code < 500 or attempt == 4:
+                break
+            time.sleep(0.5 * 2 ** (attempt - 1))
         if sent.status_code != 200:
             fail(f"sending part {part['number']} answered HTTP {sent.status_code}")
         offset += part["size"]

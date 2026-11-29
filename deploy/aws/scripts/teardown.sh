@@ -155,18 +155,59 @@ empty_bucket() { # <bucket> <region>
   done
 }
 
-# Network interfaces and security groups the cluster left in the VPC, which keep its
-# subnets and groups from being deleted.
+# The deployment's VPC: from OpenTofu's output, or by the deployment's tag once a destroy
+# that stopped partway has already dropped its outputs.
+deployment_vpcs() {
+  {
+    out vpc_id || true
+    aws ec2 describe-vpcs --filters "Name=tag:iki.ikisci.org/deployment,Values=$deployment" \
+      --query 'Vpcs[].VpcId' --output text
+  } | tr '\t' '\n' | grep -v '^None$' | grep . | sort -u || true
+}
+
+# Security groups the cluster made, not OpenTofu: the load balancer controller's, and
+# those EKS tags with the cluster's name (its cluster security group among them).
+cluster_security_groups() {
+  local filter
+  for filter in "Name=tag:elbv2.k8s.aws/cluster,Values=$deployment" \
+    "Name=tag-key,Values=kubernetes.io/cluster/$deployment" \
+    "Name=tag:aws:eks:cluster-name,Values=$deployment"; do
+    aws ec2 describe-security-groups --filters "$filter" --query 'SecurityGroups[].GroupId' --output text
+  done | tr '\t' '\n' | grep -v '^None$' | grep . | sort -u || true
+}
+
+# Network interfaces and security groups the cluster left, which keep the VPC's subnets
+# and groups from being deleted: the detached interfaces in the VPC (the VPC CNI's
+# among them, which it doesn't delete when its nodes go), then the cluster's security
+# groups no interface uses any more. Those groups' rules naming other groups go first,
+# as the controller's and the cluster's groups name each other and neither deletes
+# while the other's rule stands. A group still in use waits for the next pass.
 clear_vpc() {
-  local vpc
-  vpc=$(out vpc_id || true)
-  [[ -n $vpc ]] || return 0
-  for eni in $(aws ec2 describe-network-interfaces --filters "Name=vpc-id,Values=$vpc" "Name=status,Values=available" \
-    --query 'NetworkInterfaces[].NetworkInterfaceId' --output text); do
-    aws ec2 delete-network-interface --network-interface-id "$eni" || true
+  local vpc eni group rule egress
+  for vpc in $(deployment_vpcs); do
+    for eni in $(aws ec2 describe-network-interfaces --filters "Name=vpc-id,Values=$vpc" "Name=status,Values=available" \
+      --query 'NetworkInterfaces[].NetworkInterfaceId' --output text); do
+      aws ec2 delete-network-interface --network-interface-id "$eni" || true
+    done
   done
-  for group in $(aws ec2 describe-security-groups --filters "Name=vpc-id,Values=$vpc" "Name=tag:elbv2.k8s.aws/cluster,Values=$deployment" \
-    --query 'SecurityGroups[].GroupId' --output text); do
+  local unused=()
+  for group in $(cluster_security_groups); do
+    [[ -z $(aws ec2 describe-network-interfaces --filters "Name=group-id,Values=$group" \
+      --query 'NetworkInterfaces[].NetworkInterfaceId' --output text) ]] && unused+=("$group")
+  done
+  for group in ${unused[@]+"${unused[@]}"}; do
+    aws ec2 describe-security-group-rules --filters "Name=group-id,Values=$group" \
+      --query 'SecurityGroupRules[?ReferencedGroupInfo.GroupId].[SecurityGroupRuleId,IsEgress]' --output text |
+      while read -r rule egress; do
+        [[ -n $rule && $rule != None ]] || continue
+        if [[ $egress == True ]]; then
+          aws ec2 revoke-security-group-egress --group-id "$group" --security-group-rule-ids "$rule" >/dev/null || true
+        else
+          aws ec2 revoke-security-group-ingress --group-id "$group" --security-group-rule-ids "$rule" >/dev/null || true
+        fi
+      done
+  done
+  for group in ${unused[@]+"${unused[@]}"}; do
     aws ec2 delete-security-group --group-id "$group" || true
   done
 }

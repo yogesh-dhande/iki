@@ -32,9 +32,16 @@ WORKDIR /src
 COPY worker/Cargo.toml worker/Cargo.lock worker/rust-toolchain.toml ./
 RUN rustup target add "$(uname -m)-unknown-linux-musl"
 COPY worker/crates crates
+# The target cache outlives the build, and every checkout built on this machine shares it.
+# Cargo calls a crate fresh when its sources are older than its last build there, and COPY
+# keeps the checkout's times: a branch checked out before main's last build here would get
+# main's binary. So the sources are touched first, and cargo rebuilds Iki's own crates
+# from them; their dependencies, from the registry, keep their cached builds. Locked, so
+# a build that touched its sources can't run beside another one and get its output.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/src/target \
+    --mount=type=cache,target=/src/target,sharing=locked \
     target="$(uname -m)-unknown-linux-musl" \
+ && find Cargo.toml Cargo.lock rust-toolchain.toml crates -exec touch {} + \
  && cargo build --release --locked --target "$target" -p iki-worker \
  && file "target/$target/release/iki-worker" | grep -Eq "static(-pie|ally) linked" \
  && ! file "target/$target/release/iki-worker" | grep -q interpreter \
