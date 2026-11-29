@@ -888,21 +888,22 @@ function percentOf(part: number, whole: number) {
   return whole ? `${String(Math.round((100 * part) / whole))}%` : "\u2014";
 }
 
+/** Some of the reads across a difference, of all those there. */
+function ofDepth(count: number | undefined, depth: number | undefined) {
+  return count === undefined || depth === undefined
+    ? "\u2014"
+    : `${String(count)} of ${String(depth)}, ${percentOf(count, depth)}`;
+}
+
 /** The reads with a difference's whole allele, of all those there, and on each strand: a
  * difference only one strand's reads show is the sort a sequencing error makes. */
 function readsOf(difference: MapDifference) {
-  if (difference.depth === undefined || difference.support === undefined) return "\u2014";
   const strands =
     difference.forward !== undefined && difference.reverse !== undefined
       ? ` (${String(difference.forward)} forward, ${String(difference.reverse)} reverse)`
       : "";
-  return `${String(difference.support)} of ${String(difference.depth)}, ${percentOf(difference.support, difference.depth)}${strands}`;
-}
-
-/** The reads nearer a difference's allele than the reference's, of all those there. */
-function nearerOf(difference: MapDifference) {
-  if (difference.depth === undefined || difference.nearer === undefined) return "\u2014";
-  return `${String(difference.nearer)} of ${String(difference.depth)}, ${percentOf(difference.nearer, difference.depth)}`;
+  // A difference with no reads counted has no count on either strand either.
+  return ofDepth(difference.support, difference.depth) + strands;
 }
 
 /** What a difference changed: each allele's bases, or its length past a dozen. */
@@ -935,7 +936,7 @@ function differenceTable(differences: MapDifference[], length: number) {
       element("td", {}, changeOf(difference)),
       element("td", {}, difference.features?.length ? difference.features.join(", ") : "\u2014"),
       element("td", {}, readsOf(difference)),
-      element("td", {}, nearerOf(difference)),
+      element("td", {}, ofDepth(difference.nearer, difference.depth)),
       element("td", { className: "where" }, run > 1 ? `${String(run)} bases` : "\u2014"),
     );
   });
