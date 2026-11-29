@@ -2673,15 +2673,15 @@ class Sample(Entity):
     lot = models.ForeignKey('Lot', models.PROTECT, related_name='+', null=True)
     material = models.ForeignKey(Entity, models.PROTECT, related_name='+', null=True)
     purity = models.FloatField(null=True)
+    concentration = QuantityField(unit='mg/mL', null=True)
+    tags = ArrayField(models.CharField(max_length=40), null=True)
+    notes = models.TextField(null=True)
     purification = models.ForeignKey(
         'PurificationMethod_Entry',
         models.PROTECT,
         related_name='+',
         null=True,
     )
-    concentration = QuantityField(unit='mg/mL', null=True)
-    tags = ArrayField(models.CharField(max_length=40), null=True)
-    notes = models.TextField(null=True)
     analyst = models.ForeignKey(User, models.PROTECT, related_name='+', null=True)
     reviewer = models.ForeignKey(User, models.PROTECT, related_name='+', null=True)
     received_by = models.ForeignKey(User, models.PROTECT, related_name='+', null=True)
@@ -2784,11 +2784,11 @@ class Sample_History(models.Model):
     lot = models.UUIDField(db_column='lot_id', null=True)
     material = models.UUIDField(db_column='material_id', null=True)
     purity = models.FloatField(null=True)
-    purification = models.UUIDField(db_column='purification_id', null=True)
     concentration = QuantityField(unit='mg/mL', null=True)
     tags = ArrayField(models.TextField(), null=True)
     additions = models.JSONField(null=True)
     notes = models.TextField(null=True)
+    purification = models.UUIDField(db_column='purification_id', null=True)
     analyst = models.UUIDField(db_column='analyst_id', null=True)
     reviewer = models.UUIDField(db_column='reviewer_id', null=True)
     helpers = ArrayField(models.UUIDField(), null=True)
