@@ -15753,7 +15753,7 @@ export interface components {
             outcome?: ("create" | "register" | "add" | "reuse" | "same" | "problem")[] | null;
         };
         /** @description An RFC 9457 problem: how every error is described (ADR 0027). `code` is stable, for programs, and says which members it carries (ADR 0290); `detail` is for people. */
-        Problem: components["schemas"]["Plain400Problem"] | components["schemas"]["Plain401Problem"] | components["schemas"]["Plain403Problem"] | components["schemas"]["Plain404Problem"] | components["schemas"]["Plain405Problem"] | components["schemas"]["Plain406Problem"] | components["schemas"]["Plain413Problem"] | components["schemas"]["Plain415Problem"] | components["schemas"]["ValidationFailedProblem"] | components["schemas"]["Plain429Problem"] | components["schemas"]["Plain500Problem"] | components["schemas"]["Plain503Problem"] | components["schemas"]["Plain428Problem"] | components["schemas"]["StaleProblem"] | components["schemas"]["Plain409Problem"] | components["schemas"]["RefusedProblem"] | components["schemas"]["Plain422Problem"] | components["schemas"]["ProcedureNotChosenProblem"] | components["schemas"]["ChooseProjectProblem"] | components["schemas"]["PurgedProblem"] | components["schemas"]["HoldReasonRequiredProblem"] | components["schemas"]["ClearReasonRequiredProblem"] | components["schemas"]["GuardRefusedProblem"] | components["schemas"]["SheetProblemsProblem"] | components["schemas"]["InputsOutsideProjectProblem"] | components["schemas"]["OutsideApiNotApprovedProblem"] | components["schemas"]["ConsentRequiredProblem"] | components["schemas"]["Plain410Problem"] | components["schemas"]["ScanAmbiguousProblem"] | components["schemas"]["MovesPlanChangedProblem"] | components["schemas"]["CountUnregisteredChoiceProblem"] | components["schemas"]["StarterPlanChangedProblem"];
+        Problem: components["schemas"]["Plain400Problem"] | components["schemas"]["Plain401Problem"] | components["schemas"]["Plain403Problem"] | components["schemas"]["Plain404Problem"] | components["schemas"]["Plain405Problem"] | components["schemas"]["Plain406Problem"] | components["schemas"]["Plain413Problem"] | components["schemas"]["Plain415Problem"] | components["schemas"]["ValidationFailedProblem"] | components["schemas"]["Plain429Problem"] | components["schemas"]["Plain500Problem"] | components["schemas"]["Plain503Problem"] | components["schemas"]["Plain428Problem"] | components["schemas"]["StaleProblem"] | components["schemas"]["Plain409Problem"] | components["schemas"]["RefusedProblem"] | components["schemas"]["Plain422Problem"] | components["schemas"]["ProcedureNotChosenProblem"] | components["schemas"]["ProcedureUnfitProblem"] | components["schemas"]["ChooseProjectProblem"] | components["schemas"]["PurgedProblem"] | components["schemas"]["HoldReasonRequiredProblem"] | components["schemas"]["ClearReasonRequiredProblem"] | components["schemas"]["GuardRefusedProblem"] | components["schemas"]["SheetProblemsProblem"] | components["schemas"]["InputsOutsideProjectProblem"] | components["schemas"]["OutsideApiNotApprovedProblem"] | components["schemas"]["ConsentRequiredProblem"] | components["schemas"]["Plain410Problem"] | components["schemas"]["ScanAmbiguousProblem"] | components["schemas"]["MovesPlanChangedProblem"] | components["schemas"]["CountUnregisteredChoiceProblem"] | components["schemas"]["StarterPlanChangedProblem"];
         /** @description A 400 problem: one of these codes. */
         Problem400: components["schemas"]["Plain400Problem"];
         /** @description A 401 problem: one of these codes. */
@@ -15767,7 +15767,7 @@ export interface components {
         /** @description A 406 problem: one of these codes. */
         Problem406: components["schemas"]["Plain406Problem"];
         /** @description A 409 problem: one of these codes. */
-        Problem409: components["schemas"]["Plain409Problem"] | components["schemas"]["RefusedProblem"] | components["schemas"]["ProcedureNotChosenProblem"] | components["schemas"]["ChooseProjectProblem"] | components["schemas"]["GuardRefusedProblem"] | components["schemas"]["InputsOutsideProjectProblem"] | components["schemas"]["OutsideApiNotApprovedProblem"] | components["schemas"]["ConsentRequiredProblem"] | components["schemas"]["ScanAmbiguousProblem"] | components["schemas"]["MovesPlanChangedProblem"] | components["schemas"]["CountUnregisteredChoiceProblem"] | components["schemas"]["StarterPlanChangedProblem"];
+        Problem409: components["schemas"]["Plain409Problem"] | components["schemas"]["RefusedProblem"] | components["schemas"]["ProcedureNotChosenProblem"] | components["schemas"]["ProcedureUnfitProblem"] | components["schemas"]["ChooseProjectProblem"] | components["schemas"]["GuardRefusedProblem"] | components["schemas"]["InputsOutsideProjectProblem"] | components["schemas"]["OutsideApiNotApprovedProblem"] | components["schemas"]["ConsentRequiredProblem"] | components["schemas"]["ScanAmbiguousProblem"] | components["schemas"]["MovesPlanChangedProblem"] | components["schemas"]["CountUnregisteredChoiceProblem"] | components["schemas"]["StarterPlanChangedProblem"];
         /** @description A 410 problem: one of these codes. */
         Problem410: components["schemas"]["PurgedProblem"] | components["schemas"]["Plain410Problem"];
         /** @description A 412 problem: one of these codes. */
@@ -15893,6 +15893,28 @@ export interface components {
              * @description Who may sign it, or who may not, in words: from its `maker` and `independent_of`.
              */
             signer?: string | null;
+        };
+        /** @description `procedure_unfit` (409): The review procedure the record would follow doesn't fit what its type, or a type that follows it, needs: `detail` says what it misses, and a project's Admin chooses one that fits in its starters (ADR 0301). */
+        ProcedureUnfitProblem: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "procedure_unfit";
+            /** @description What went wrong, for people. */
+            detail: string;
+            errors?: components["schemas"]["ProblemError"][];
+            /** @description The request's ID, which helps an administrator find it. */
+            request_id?: string;
+            /**
+             * @description The HTTP status.
+             * @enum {integer}
+             */
+            status: 409;
+            /** @description The HTTP status's phrase. */
+            title: string;
+            /** @description `about:blank`. */
+            type: string;
         };
         /** ProjectCalculationCan */
         ProjectCalculationCan: {

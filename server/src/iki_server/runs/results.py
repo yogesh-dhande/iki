@@ -41,7 +41,7 @@ from iki_server.files.scan_state import require_usable
 from iki_server.org import permissions
 from iki_server.org.models import registry_of
 from iki_server.org.services import Refused
-from iki_server.reviews.pins import ProcedureNotChosen
+from iki_server.reviews.pins import ProcedureNotChosen, ProcedureUnfit
 from iki_server.runs import input_files, makings
 from iki_server.runs.models import (
     ActionRun,
@@ -947,8 +947,9 @@ def _write_creates(
             except Invalid as error:
                 invalid(check, create.pointer, error)
                 continue
-            except ProcedureNotChosen as error:
-                # Its project hasn't chosen how it's reviewed: the run is refused whole.
+            except (ProcedureNotChosen, ProcedureUnfit) as error:
+                # Its project hasn't chosen how it's reviewed, or chose a procedure that
+                # doesn't fit it: the run is refused whole.
                 raise Rejected("conflict", str(error)) from None
         if create.receipt is not None:
             try:

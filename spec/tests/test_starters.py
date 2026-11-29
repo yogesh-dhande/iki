@@ -70,11 +70,11 @@ slots:
 """
 
 
-def make(tmp_path: Path, starter: str = STARTER) -> Result:
+def make(tmp_path: Path, starter: str = STARTER, types: str = TYPES) -> Result:
     root = tmp_path / "acme"
     for name, text in {
         "plugin.yaml": PLUGIN,
-        "types/types.yaml": TYPES,
+        "types/types.yaml": types,
         "starters/release.yaml": starter,
     }.items():
         path = root / name
@@ -131,6 +131,52 @@ def test_a_starter_fits_the_records_that_follow_its_type(tmp_path: Path) -> None
         "iki/core.result_review@1 can't review Certificate: its flow `accepted` doesn't end "
         "in a signed state, and Certificate re-issues a signed record.",
     ]
+
+
+#: A summary that follows its lot's certificate, as the certificate follows the case.
+SUMMARY = """\
+---
+apiVersion: iki/v1
+kind: EntityType
+name: ReleaseSummary
+label: Release summary
+schema_version: 1
+hrid: { prefix: RSM }
+fields:
+  certificate: { type: ref, to: Certificate, required: true, immutable: true }
+review:
+  pinned: { by: certificate }
+  needs: { final: [released] }
+"""
+
+
+def test_a_starter_fits_the_records_that_follow_its_type_however_far(tmp_path: Path) -> None:
+    result = make(tmp_path, types=TYPES + SUMMARY)
+    found = [p.message for p in result.problems if p.code == "procedure-misfit"]
+    assert found == [
+        "iki/core.result_review@1 can't review Release summary: its flow `research` ends in "
+        "`signed_off`, and Release summary's readers take only `released` as complete."
+    ]
+
+
+def test_records_dont_follow_one_another_in_a_circle(tmp_path: Path) -> None:
+    """However far a record follows, it reaches one whose procedure a project chose."""
+    circle = (
+        TYPES.replace(
+            "  case: { type: ref, to: Case, required: true, immutable: true }\n",
+            "  case: { type: ref, to: Case, required: true, immutable: true }\n"
+            "  summary: { type: ref, to: ReleaseSummary, required: true, immutable: true }\n",
+        ).replace("  pinned: { by: case }", "  pinned: { by: summary }")
+        + SUMMARY
+    )
+    result = make(tmp_path, types=circle)
+    found = {p.message for p in result.problems if p.code == "review-pinned-by"}
+    assert found == {
+        "Following `summary` comes back to `Certificate`, so no record along the way has a "
+        "procedure chosen for it.",
+        "Following `certificate` comes back to `ReleaseSummary`, so no record along the way "
+        "has a procedure chosen for it.",
+    }
 
 
 LAB_ROLES = Path(__file__).parents[2] / "plugins" / "lab_roles"

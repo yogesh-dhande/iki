@@ -1,10 +1,11 @@
 """Choosing a type's review procedure (ADR 0302): a project's choice, by its Admin, and the
 deployment's default for every project that hasn't chosen, by an Org Admin with a reason.
 
-Any installed procedure that fits the type's needs can be chosen (ADR 0301); one that
-doesn't is refused with what it misses. A choice binds each of the procedure's slots to
-a lab role, by default its ``iki/lab_roles`` role (ADR 0304). A change supersedes the
-current choice, which is kept for the records pinned under it, and is in the audit log.
+Any installed procedure that fits the type's needs, and those of every type that follows
+it, can be chosen (ADR 0301); one that doesn't is refused with what it misses. A choice
+binds each of the procedure's slots to a lab role, by default its ``iki/lab_roles`` role
+(ADR 0304). A change supersedes the current choice, which is kept for the records pinned
+under it, and is in the audit log.
 """
 
 from __future__ import annotations
@@ -58,14 +59,11 @@ def _reviewed(type_name: str) -> ReviewSpec:
 
 def fitting(type_name: str) -> dict[str, list[str]]:
     """Each installed procedure a plugin declares now, with the flows that fit
-    ``type_name`` (those with no problems)."""
-    review = _reviewed(type_name)
-    label = registry.types()[type_name].label
+    ``type_name`` and every type that follows it (those with no problems)."""
+    _reviewed(type_name)
     out: dict[str, list[str]] = {}
     for qualified, procedure in sync.declared().items():
-        flows = [
-            f for f in procedure.flows if not procedures.misfits(review, label, procedure, [f])
-        ]
+        flows = [f for f in procedure.flows if not pins.misfits(type_name, procedure, [f])]
         if flows:
             out[qualified] = flows
     return out
@@ -126,7 +124,7 @@ def choose(
     """``project``'s choice for ``type_name`` (None: the deployment's default), replacing
     the current one. Raises :class:`Refused` for a procedure that doesn't fit."""
     _require(user, project)
-    review = _reviewed(type_name)
+    _reviewed(type_name)
     reason = _reason(reason, required=project is None)
     declared = sync.declared()
     found = declared.get(procedure)
@@ -139,8 +137,8 @@ def choose(
             + ".",
             field="flow",
         )
-    label = registry.types()[type_name].label
-    misfits = procedures.misfits(review, label, found, [flow])
+    # It fits the type, and each type whose records follow its records' procedure.
+    misfits = pins.misfits(type_name, found, [flow])
     if misfits:
         raise Refused(" ".join(misfits), field="procedure")
     bound = _binding(found, binding)

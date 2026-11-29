@@ -21123,6 +21123,7 @@
             "preflight_needs_every_project": "#/components/schemas/Plain403Problem",
             "preflight_unavailable": "#/components/schemas/Plain409Problem",
             "procedure_not_chosen": "#/components/schemas/ProcedureNotChosenProblem",
+            "procedure_unfit": "#/components/schemas/ProcedureUnfitProblem",
             "purged": "#/components/schemas/PurgedProblem",
             "rate_limited": "#/components/schemas/Plain429Problem",
             "refused": "#/components/schemas/RefusedProblem",
@@ -21206,6 +21207,9 @@
           },
           {
             "$ref": "#/components/schemas/ProcedureNotChosenProblem"
+          },
+          {
+            "$ref": "#/components/schemas/ProcedureUnfitProblem"
           },
           {
             "$ref": "#/components/schemas/ChooseProjectProblem"
@@ -21368,6 +21372,7 @@
             "outside_api_not_approved": "#/components/schemas/OutsideApiNotApprovedProblem",
             "preflight_unavailable": "#/components/schemas/Plain409Problem",
             "procedure_not_chosen": "#/components/schemas/ProcedureNotChosenProblem",
+            "procedure_unfit": "#/components/schemas/ProcedureUnfitProblem",
             "refused": "#/components/schemas/RefusedProblem",
             "scan_ambiguous": "#/components/schemas/ScanAmbiguousProblem",
             "scan_unavailable": "#/components/schemas/Plain409Problem",
@@ -21386,6 +21391,9 @@
           },
           {
             "$ref": "#/components/schemas/ProcedureNotChosenProblem"
+          },
+          {
+            "$ref": "#/components/schemas/ProcedureUnfitProblem"
           },
           {
             "$ref": "#/components/schemas/ChooseProjectProblem"
@@ -21841,6 +21849,54 @@
           "signed"
         ],
         "title": "ProcedureStateOut",
+        "type": "object"
+      },
+      "ProcedureUnfitProblem": {
+        "description": "`procedure_unfit` (409): The review procedure the record would follow doesn't fit what its type, or a type that follows it, needs: `detail` says what it misses, and a project's Admin chooses one that fits in its starters (ADR 0301).",
+        "properties": {
+          "code": {
+            "enum": [
+              "procedure_unfit"
+            ],
+            "type": "string"
+          },
+          "detail": {
+            "description": "What went wrong, for people.",
+            "type": "string"
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/ProblemError"
+            },
+            "type": "array"
+          },
+          "request_id": {
+            "description": "The request's ID, which helps an administrator find it.",
+            "type": "string"
+          },
+          "status": {
+            "description": "The HTTP status.",
+            "enum": [
+              409
+            ],
+            "type": "integer"
+          },
+          "title": {
+            "description": "The HTTP status's phrase.",
+            "type": "string"
+          },
+          "type": {
+            "description": "`about:blank`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code",
+          "detail"
+        ],
         "type": "object"
       },
       "ProjectCalculationCan": {

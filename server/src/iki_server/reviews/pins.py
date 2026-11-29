@@ -42,12 +42,16 @@ if TYPE_CHECKING:
 __all__ = [
     "Pin",
     "ProcedureNotChosen",
+    "ProcedureUnfit",
     "at_send",
     "binding",
     "chosen",
     "field_of",
     "flow_field",
+    "followers",
+    "governing",
     "installed",
+    "misfits",
     "pin_of",
     "pin_sent",
     "review_of",
@@ -59,6 +63,13 @@ class ProcedureNotChosen(Refused):
     """No one has chosen the procedure a new record of the type would follow."""
 
     code = "procedure_not_chosen"
+
+
+class ProcedureUnfit(Refused):
+    """The procedure a new record would follow doesn't fit what its type, or a type that
+    follows it, needs (ADR 0301)."""
+
+    code = "procedure_unfit"
 
 
 @dataclass(frozen=True)
@@ -86,6 +97,81 @@ def installed(qualified: str) -> ReviewProcedure:
 
 def _lineage(type_name: str) -> tuple[str, ...]:
     return registry.effective(type_name).chain
+
+
+def _follows(type_name: str) -> tuple[str, ...]:
+    """The types the record a follower's ``pinned: {by: field}`` names may be; none for a
+    type that isn't a follower."""
+    found = review_of(type_name)
+    if found is None or found[1].by is None:
+        return ()
+    ref = registry.effective(type_name).fields.get(found[1].by)
+    return tuple(t for t in (ref.to if ref is not None else ()) if t in registry.types())
+
+
+def governing(type_name: str) -> list[str]:
+    """The types whose choice pins ``type_name``'s records, each followed by its ancestors,
+    nearest first: its own lineage, then for a follower the lineage of each type its ``by``
+    may name, and of each type theirs may, however far, up to the type whose procedure is
+    chosen (ADR 0305)."""
+    out: list[str] = []
+    seen = {type_name}
+    queue = [type_name]
+    while queue:
+        name = queue.pop(0)
+        out += [t for t in _lineage(name) if t not in out]
+        for target in _follows(name):
+            if target not in seen:
+                seen.add(target)
+                queue.append(target)
+    return out
+
+
+def followers(type_name: str) -> list[str]:
+    """The reviewed types whose records follow the procedure chosen for ``type_name``'s,
+    however far, nearest first: each whose ``by`` may name one of its records, then each
+    whose ``by`` may name one of theirs (ADR 0305)."""
+    types = registry.types()
+    out: list[str] = []
+    seen = {type_name}
+    queue = [type_name]
+    while queue:
+        name = queue.pop(0)
+        lineage = _lineage(name)
+        for candidate in types:
+            if candidate in seen:
+                continue
+            if any(t in lineage or name in _lineage(t) for t in _follows(candidate)):
+                seen.add(candidate)
+                out.append(candidate)
+                queue.append(candidate)
+    return out
+
+
+def misfits(
+    type_name: str, procedure: ReviewProcedure, flows: Iterable[str], *, own: bool = True
+) -> list[str]:
+    """Why ``procedure``'s ``flows`` can't review ``type_name``'s records (unless not
+    ``own``) or those of any type that follows them, however far, one sentence each, as
+    the validator says them; empty if they fit (ADR 0301)."""
+    flows = list(flows)
+    types = registry.types()
+    out: list[str] = []
+    for name in [*([type_name] if own else []), *followers(type_name)]:
+        found = review_of(name)
+        if found is None:
+            continue
+        for sentence in procedures.misfits(found[1], types[name].label, procedure, flows):
+            if sentence not in out:
+                out.append(sentence)
+    return out
+
+
+def _unfit(sentences: list[str]) -> ProcedureUnfit:
+    return ProcedureUnfit(
+        " ".join(sentences) + " A project Admin chooses one that fits in Project settings → "
+        "Starters."
+    )
 
 
 def chosen(project: Project, type_name: str) -> Choice | None:
@@ -129,16 +215,24 @@ def stamp(project: Project, type_name: str, given: Mapping[str, Any]) -> dict[st
         opener_id = _entity_id(given.get(review.by))
         opener = Entity.objects.filter(pk=opener_id).first() if opener_id else None
         pin = pin_of(opener) if opener is not None else None
+        label = registry.types()[type_name].label
         if pin is None:
-            label = registry.types()[type_name].label
             raise ProcedureNotChosen(
                 f"{label} follows the review procedure of its {review.by}, which has none."
             )
+        # A record follows only a procedure that fits what its own type needs.
+        unfit = procedures.misfits(review, label, installed(pin.procedure), [pin.flow])
+        if unfit:
+            raise _unfit(unfit)
     else:
         choice = chosen(project, type_name)
         if choice is None:
             raise _not_chosen(project, type_name)
         pin = Pin(choice.procedure_id, choice.flow)
+        if review.opens:
+            unfit = misfits(type_name, installed(pin.procedure), [pin.flow], own=False)
+            if unfit:
+                raise _unfit(unfit)
     out: dict[str, Any] = {"review_procedure": pin.procedure, "review_flow": pin.flow}
     if not review.opens:
         out[review.field] = installed(pin.procedure).flows[pin.flow].open
@@ -170,6 +264,9 @@ def pin_sent(entity: Entity, service: Project) -> Pin:
             "yet. Its Admin chooses in Project settings → Starters."
         )
     pin = Pin(choice.procedure_id, choice.flow)
+    unfit = misfits(entity.type, installed(pin.procedure), [pin.flow], own=False)
+    if unfit:
+        raise _unfit(unfit)
     part = shape(entity.type).part_of("review_procedure")
     part.model._default_manager.filter(pk=entity.pk, review_procedure__isnull=True).update(
         review_procedure=pin.procedure, review_flow=pin.flow
@@ -225,13 +322,8 @@ def binding(project_id: Any, type_name: str, qualified: str) -> dict[str, str]: 
 def chosen_binding(project_id: Any, type_name: str, qualified: str) -> dict[str, str] | None:  # noqa: ANN401 - a UUID
     """The binding the latest choice of ``qualified`` for ``type_name`` made, in the
     project or else the deployment, or None if it was never chosen there."""
-    lineage = list(_lineage(type_name))
-    found = review_of(type_name)
-    if found is not None and found[1].by is not None:
-        # A follower is played as the record it follows is (ADR 0305).
-        ref = registry.effective(type_name).fields.get(found[1].by)
-        for target in ref.to if ref is not None else ():
-            lineage += [t for t in _lineage(target) if t not in lineage]
+    # A follower is played as the record it follows is, however far it follows (ADR 0305).
+    lineage = governing(type_name)
     rows = list(
         Choice.objects.filter(
             Q(project_id=project_id) | Q(project__isnull=True),

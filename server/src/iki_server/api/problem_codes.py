@@ -164,6 +164,13 @@ CODES: dict[str, Code] = {
         "deployment's default: a project's Admin chooses one in its starters (ADR 0302).",
         {"errors": _ERRORS},
     ),
+    "procedure_unfit": Code(
+        409,
+        "The review procedure the record would follow doesn't fit what its type, or a type "
+        "that follows it, needs: `detail` says what it misses, and a project's Admin "
+        "chooses one that fits in its starters (ADR 0301).",
+        {"errors": _ERRORS},
+    ),
     # --- Records ---------------------------------------------------------------------------
     "choose_project": Code(
         409,
