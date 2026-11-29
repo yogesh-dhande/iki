@@ -703,10 +703,16 @@ def test_quantity_fields_offer_the_common_units_of_their_kind(world: World) -> N
         "g/mol",
         "kg/mol",
     ]
+    # Each with how a value in the field's own unit reads in it: scale, then offset.
     assert fields["temperature_optimum"]["input_units"] == [
-        {"code": "Cel", "symbol": "°C"},
-        {"code": "K", "symbol": "K"},
-        {"code": "[degF]", "symbol": "°F"},
+        {"code": "Cel", "symbol": "°C", "scale": 1.0, "offset": 0.0},
+        {"code": "K", "symbol": "K", "scale": 1.0, "offset": pytest.approx(273.15)},
+        {
+            "code": "[degF]",
+            "symbol": "°F",
+            "scale": pytest.approx(1.8),
+            "offset": pytest.approx(32),
+        },
     ]
     assert fields["sequence"]["input_units"] == []
 

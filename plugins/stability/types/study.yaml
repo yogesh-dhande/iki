@@ -77,6 +77,7 @@ fields:
         amount: { type: float, label: Planned amount, min: 0.000001, required: true }
         amount_unit:
           type: enum
+          format: ucum
           label: Unit
           values: [uL, mL, ug, mg]
           default: uL

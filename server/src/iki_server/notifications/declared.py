@@ -48,7 +48,7 @@ from iki_server.entities import selectors
 from iki_server.notifications import kinds, services
 from iki_server.notifications.models import Delivery, Watch, WatchMode
 from iki_spec import titles, units
-from iki_spec.model import EntityType, EventSelector, Field, TypeNotification
+from iki_spec.model import EntityType, EventSelector, Field, TypeNotification, entered_unit_field
 
 if TYPE_CHECKING:
     from iki_server.audit.models import Agent
@@ -441,6 +441,11 @@ class _Shown:
         if isinstance(value, dt.date):
             return value.isoformat()
         if f.type == "quantity" and f.unit and isinstance(value, int | float):
+            # In the unit it was entered in, as the record shows it (ADR 0316).
+            entered = self.values.get(entered_unit_field(f) or "")
+            if isinstance(entered, str) and entered in f.units:
+                value = units.convert(float(value), f.unit, entered)
+                return f"{float(f'{value:.12g}'):g} {units.symbol(entered)}"
             return f"{value:g} {units.symbol(f.unit)}".strip()
         return titles._value(f, value)
 

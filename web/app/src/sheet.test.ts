@@ -214,6 +214,22 @@ describe("a cell's text", () => {
       display_offset: 0,
     });
     expect(cellText(weight, 11981)).toBe("11.981");
+    // One entered in its own units says it, as it's typed back (ADR 0316).
+    const concentration = field({
+      name: "concentration",
+      label: "Concentration",
+      type: "quantity",
+      unit: "mg/mL",
+      unit_symbol: "mg/mL",
+      entered_unit_field: "concentration_unit",
+      input_units: [
+        { code: "ug/mL", symbol: "μg/mL", scale: 1000, offset: 0 },
+        { code: "mg/mL", symbol: "mg/mL", scale: 1, offset: 0 },
+      ],
+    });
+    expect(cellText(concentration, 0.0025, undefined, { concentration_unit: "ug/mL" })).toBe(
+      "2.5 ug/mL",
+    );
     expect(cellText(field({ name: "ok", label: "OK", type: "bool" }), false)).toBe("No");
   });
 });

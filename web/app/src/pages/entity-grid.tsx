@@ -303,19 +303,22 @@ function columnsFor(
   }
   const fields: Column[] = type.fields.map((f: FieldDef) => ({
     key: `field:${f.name}`,
-    label: f.type === "quantity" ? `${f.label} (${unitOf(f)})` : f.label,
+    // A quantity's unit heads its column, unless each value is in the unit it was entered
+    // in (ADR 0316), which its cell says.
+    label: f.type === "quantity" && !f.entered_unit_field ? `${f.label} (${unitOf(f)})` : f.label,
     sort: sortable(f) ? f.name : undefined,
     csv: f.name,
     fit: LONG_FIELDS.has(f.type) && !f.format ? "long" : undefined,
     text: (e) => {
       const value = e.values[f.name];
-      const said = valueText(f, value, e);
+      const said = valueText(f, value, e, e.values);
       if (f.type === "state" && e.locked_by.includes(f.name)) return `${said} Locked`;
       return said;
     },
     cell: (e) => {
       const value = e.values[f.name];
       if (f.type === "quantity" && typeof value === "number") {
+        if (f.entered_unit_field) return valueText(f, value, e, e.values);
         // The unit is in the column's heading.
         return valueText(f, value, e).replace(/\s\S+$/, "");
       }
@@ -337,7 +340,7 @@ function columnsFor(
           </>
         );
       }
-      return valueText(f, value, e);
+      return valueText(f, value, e, e.values);
     },
   }));
   // Shown at first, as the mockups of ADR 0176 order them: its name, a few of its key

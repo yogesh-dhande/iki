@@ -11,6 +11,8 @@ fields:
   label: { type: string, required: true, max_length: 200 }
   protein: { type: ref, to: Protein }
   yield_mg: { type: float, min: 0 }
+  # Kept in mg/mL, and shown in the unit it was entered in (ADR 0316).
+  concentration: { type: quantity, unit: mg/mL, units: [ug/mL, mg/mL, g/L], min: 0 }
   # How it was purified, from the lab's list (ADR 0270): signed as its option's ID.
   purification: { type: ref, to: PurificationMethod }
   report: { type: file }
@@ -25,6 +27,7 @@ fields:
       fields:
         protein: { type: ref, to: Protein, required: true }
         amount_mg: { type: float, min: 0 }
+        volume: { type: quantity, unit: mL, units: [uL, mL] }
         by: { type: person }
         certificate: { type: file }
   # Its state field (ADR 0125), whose states past Open are each set by signing for it

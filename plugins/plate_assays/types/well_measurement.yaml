@@ -2,7 +2,7 @@ apiVersion: iki/v1
 kind: EntityType
 name: WellMeasurement
 label: Well measurement
-schema_version: 3
+schema_version: 4
 hrid: { prefix: WME }
 description: One reading of its readout, joined to the recorded assignment of its well.
 fields:
@@ -11,8 +11,8 @@ fields:
   well: { type: string, computed: true, max_length: 4 }
   sample: { type: ref, to: iki/core.Entity, computed: true }
   control: { type: string, computed: true, max_length: 100 }
-  concentration: { type: float, computed: true, min: 0 }
-  concentration_unit: { type: enum, values: [nM, uM, mM, M], computed: true }
+  concentration:
+    { type: quantity, unit: mol/L, units: [nmol/L, umol/L, mmol/L, mol/L], computed: true, min: 0 }
   replicate: { type: int, computed: true, min: 1 }
   channel: { type: string, computed: true, max_length: 100 }
   readout:

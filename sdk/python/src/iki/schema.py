@@ -1856,6 +1856,8 @@ class FieldOut(TypedDict):
     display_scale: float | None
     display_unit: str | None
     display_unit_symbol: str | None
+    #: Quantities entered in one of their own units (ADR 0316): the field Iki adds beside it, such as `concentration_unit`, which keeps the unit each value was entered in, to show it in. The value itself is in `unit`. Null for a quantity that keeps only `unit`.
+    entered_unit_field: NotRequired[str | None]
     #: A string's format, such as `dna_sequence`: a sequence's takes `motif` in a search (ADR 0175).
     format: NotRequired[str | None]
     #: The field group it comes from (ADR 0313), such as `iki/qc.TestResult`, whose fields every type including it has under the same names. Null for the type's own field.
@@ -1866,7 +1868,7 @@ class FieldOut(TypedDict):
     immutable: bool
     #: State fields (ADR 0125): the state new records start in. Null otherwise.
     initial: str | None
-    #: Quantities: common units values can be given in. Any convertible UCUM unit works.
+    #: Quantities: common units values can be given in. Any convertible UCUM unit works, unless the field has `entered_unit_field`: then these are the units it takes (ADR 0316).
     input_units: list[UnitOption]
     #: Lists: the type of each item.
     items: str | None
@@ -1902,6 +1904,8 @@ class FieldOut(TypedDict):
     unit: str | None
     #: The unit as people write it, such as Å for Ao.
     unit_symbol: str | None
+    #: Enums of UCUM units (`format: ucum`), and lists of them: how people write each value, such as µL for uL. Empty otherwise.
+    value_symbols: NotRequired[dict[str, str]]
     #: Enums, and lists of them: the allowed values (for a list, its items').
     values: list[str]
 
@@ -4278,6 +4282,8 @@ class ParamOut(TypedDict):
     display_scale: float | None
     display_unit: str | None
     display_unit_symbol: str | None
+    #: Quantities entered in one of their own units (ADR 0316): the field Iki adds beside it, such as `concentration_unit`, which keeps the unit each value was entered in, to show it in. The value itself is in `unit`. Null for a quantity that keeps only `unit`.
+    entered_unit_field: NotRequired[str | None]
     #: A string's format, such as `dna_sequence`: a sequence's takes `motif` in a search (ADR 0175).
     format: NotRequired[str | None]
     #: The field group it comes from (ADR 0313), such as `iki/qc.TestResult`, whose fields every type including it has under the same names. Null for the type's own field.
@@ -4288,7 +4294,7 @@ class ParamOut(TypedDict):
     immutable: bool
     #: State fields (ADR 0125): the state new records start in. Null otherwise.
     initial: str | None
-    #: Quantities: common units values can be given in. Any convertible UCUM unit works.
+    #: Quantities: common units values can be given in. Any convertible UCUM unit works, unless the field has `entered_unit_field`: then these are the units it takes (ADR 0316).
     input_units: list[UnitOption]
     #: Lists: the type of each item.
     items: str | None
@@ -4329,6 +4335,8 @@ class ParamOut(TypedDict):
     unit: str | None
     #: The unit as people write it, such as Å for Ao.
     unit_symbol: str | None
+    #: Enums of UCUM units (`format: ucum`), and lists of them: how people write each value, such as µL for uL. Empty otherwise.
+    value_symbols: NotRequired[dict[str, str]]
     #: Enums, and lists of them: the allowed values (for a list, its items').
     values: list[str]
 
@@ -8235,6 +8243,9 @@ class TypeStorageOut(TypedDict):
 class UnitOption(TypedDict):
     #: UCUM, as the API takes it.
     code: str
+    offset: NotRequired[float | None]
+    #: A value in the field's unit, in this one: value * scale + offset. Null for a unit that doesn't convert by a scale and an offset, such as pH.
+    scale: NotRequired[float | None]
     #: As people write it.
     symbol: str
 

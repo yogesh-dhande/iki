@@ -52,6 +52,7 @@ from iki_spec.formats import FormatRegistry
 from iki_spec.identity import IDENTITY_TYPES, NUCLEIC_FORMATS, SEQUENCE_FORMATS
 from iki_spec.model import (
     BUILTIN_TYPES,
+    ENTERED_UNIT,
     GRID_COLUMNS,
     GRID_POSITIONS,
     GRID_ROWS,
@@ -102,6 +103,7 @@ from iki_spec.model import (
     Viewer,
     Workflow,
     WorkItemSpec,
+    entered_unit_field,
     lab_role_name,
     list_fields,
     matches_format,
@@ -109,6 +111,7 @@ from iki_spec.model import (
     qualify,
     split_entry,
     unique_rules,
+    with_entered_units,
 )
 from iki_spec.problems import Location, Path, Problem, Severity, describe_path
 from iki_spec.writers import manifest as writer_manifest
@@ -664,7 +667,10 @@ def _read(root: FilePath) -> _Loaded:
             for plugin, spec in data.get("dependencies", {}).items()
             if spec.get("groups")
         },
-        settings=_fields(data.get("settings", {}), name),
+        settings={
+            n: Field.from_manifest(n, spec, plugin=name)
+            for n, spec in (data.get("settings") or {}).items()
+        },
         types=types,
         extensions=tuple(extensions),
         actions=found,
@@ -757,7 +763,7 @@ def _include_groups(every: Sequence[_Loaded]) -> groups.Index:
 
 
 #: The capabilities whose fields have Iki's shape (ADR 0314).
-_SHAPED_BY_IKI = frozenset({"service.result", "service.work_item", "draws.received"})
+_SHAPED_BY_IKI = frozenset({"service.result", "service.work_item", "draws.received", ENTERED_UNIT})
 
 
 def _release_on_review(every: Sequence[_Loaded]) -> None:
@@ -1481,7 +1487,11 @@ def _words(name: str) -> str:
 
 
 def _fields(data: dict[str, Any], plugin: str) -> dict[str, Field]:
-    return {name: Field.from_manifest(name, spec, plugin=plugin) for name, spec in data.items()}
+    """Declared fields, each quantity with `units` followed by the field keeping the unit
+    it was entered in (ADR 0316)."""
+    return with_entered_units(
+        {name: Field.from_manifest(name, spec, plugin=plugin) for name, spec in data.items()}
+    )
 
 
 # --- Rules across documents and plugins --------------------------------------------------------
@@ -2122,6 +2132,7 @@ class _Semantics:
                 )
         every = self.all_fields(entity_type)
         names = {n: f for n, (f, _) in every.items()}
+        self.entered_units_declared(entity_type.fields, source, ("fields",))
         for name, f in entity_type.fields.items():
             # A group's own fields were checked in the group's file, and the shape of one a
             # service or draws make is Iki's, its request type checked with the capability.
@@ -2839,10 +2850,10 @@ class _Semantics:
 
         field_of(entity_type, config.name, {"string", "text"}, ("name",))
         unit = field_of(entity_type, config.unit, {"enum"}, ("unit",))
-        if unit and not (unit.required and unit.immutable):
+        if unit and not (unit.required and unit.immutable and unit.format == "ucum"):
             self.add(
                 "stock-catalogue-unit",
-                "The stock unit must be required and immutable.",
+                "The stock unit must be a required, immutable enum of UCUM units (`format: ucum`).",
                 source,
                 (*at, "unit"),
             )
@@ -2945,10 +2956,12 @@ class _Semantics:
                 or field.type not in kinds
                 or not field.immutable
                 or not field.required
+                or (key == "unit" and field.format != "ucum")
             ):
                 self.add(
                     "invalid-draw-target",
-                    f"`{name}` must be a required, immutable {' or '.join(kinds)} field.",
+                    f"`{name}` must be a required, immutable {' or '.join(kinds)} field"
+                    + (" of UCUM units (`format: ucum`)." if key == "unit" else "."),
                     source,
                     ("draws", "target", key),
                 )
@@ -3454,6 +3467,26 @@ class _Semantics:
                 at,
             )
         self.made_field_declared(entity_type, source, REQUEST_FIELD, ("service", section))
+
+    def entered_units_declared(
+        self, fields: Mapping[str, Field], source: Document, at: Path
+    ) -> None:
+        """No declared field takes the name of one Iki adds to keep a quantity's entered
+        unit (ADR 0316)."""
+        for name, f in fields.items():
+            made = entered_unit_field(f)
+            found = fields.get(made or "")
+            if made is None or found is None or found.made_by == ENTERED_UNIT:
+                continue
+            self.add(
+                "made-field-declared",
+                f"`{made}` is the field Iki adds to keep the unit `{name}` was entered in, so "
+                "it isn't declared.",
+                source,
+                (*at, made),
+                key=True,
+                hint=f"Remove it, or name it otherwise: Iki adds `{made}` for `{name}`'s `units`.",
+            )
 
     def made_field_declared(
         self, entity_type: EntityType, source: Document, name: str, made_by: Path
@@ -4015,22 +4048,22 @@ class _Semantics:
             at: Path = ("amount", "unit", "field")
             found = every.get(name)
             f, owner = found if found is not None else (None, None)
-            if f is None or f.removed or f.type != "enum" or not f.values:
+            if f is None or f.removed or f.type != "enum" or f.format != "ucum":
                 self.add(
                     "amount-unit-field",
-                    f"`unit.field` names an enum field of the type, whose values are the "
+                    f"`unit.field` names an enum field of UCUM units (`format: ucum`), the "
                     f"units a record's ledger can be kept in, and `{name}` "
                     + (
                         "isn't one."
                         if f is None or f.removed
                         else f"is a {f.type} field."
                         if f.type != "enum"
-                        else "has no values."
+                        else "has no `format: ucum`."
                     ),
                     source,
                     at,
-                    hint='Such as `unit: { type: enum, values: [mg, mL, "1"], required: true, '
-                    "immutable: true }`.",
+                    hint='Such as `unit: { type: enum, format: ucum, values: [mg, mL, "1"], '
+                    "required: true, immutable: true }`.",
                 )
                 return None
             if not (f.required and f.immutable):
@@ -4053,7 +4086,8 @@ class _Semantics:
             try:
                 unit = units.parse(code)
             except units.UnitError as error:
-                self.add("amount-unit", str(error), source, at)
+                if amount.unit_field is None:  # A field's own are reported as its values.
+                    self.add("amount-unit", str(error), source, at)
                 continue
             if unit.is_special or not _adds_up(unit):
                 self.add(
@@ -4931,8 +4965,11 @@ class _Semantics:
                     for name in other_extension.fields:
                         taken.setdefault(name, f"the {other.plugin.name} plugin's extension")
         names = {n: f for n, (f, _) in self.all_fields(target).items()} | dict(extension.fields)
+        self.entered_units_declared(extension.fields, source, ("fields",))
         for name, f in extension.fields.items():
             field_path: Path = ("fields", name)
+            if f.made_by == ENTERED_UNIT:
+                continue  # Its quantity's: named as the quantity is, checked with it.
             if f.type == "state":
                 self.add(
                     "state-field-in-extension",
@@ -5104,7 +5141,10 @@ class _Semantics:
                 self.link(f.link, source, (*path, "link"))
         self.options(f, source, path)
         if f.type == "quantity":
-            self.quantity(f, source, path)
+            self.quantity(f, source, path, item=item)
+        if f.type == "enum" and f.format == "ucum":
+            for index, code in enumerate(f.values):
+                self.unit(code, source, (*path, "values", index))
         if f.type == "ref":
             self.targets(f, source, (*path, "to"))
         if f.type == "person" and f.role is not None:
@@ -5230,6 +5270,7 @@ class _Semantics:
     def rows(self, row: Field, source: Document, path: Path) -> None:
         """A list's rows (ADR 0137): each of their fields as a field, the one naming each
         row's role an enum, and each role's counts and references within the fields'."""
+        self.entered_units_declared(row.fields, source, (*path, "fields"))
         for name, cell in row.fields.items():
             at = (*path, "fields", name)
             if name in ROW_COLUMNS:
@@ -5241,7 +5282,8 @@ class _Semantics:
                     key=True,
                     hint="Choose a more specific name.",
                 )
-            self.field(cell, source, at, siblings=row.fields)
+            if cell.made_by != ENTERED_UNIT:
+                self.field(cell, source, at, siblings=row.fields)
         for name in row.identity:
             if name not in row.fields:
                 self.add(
@@ -5809,8 +5851,10 @@ class _Semantics:
                     "and PostgreSQL regular expressions share.",
                 )
 
-    def quantity(self, f: Field, source: Document, path: Path) -> None:
+    def quantity(self, f: Field, source: Document, path: Path, *, item: bool = False) -> None:
         canonical = self.unit(f.unit, source, (*path, "unit"))
+        if f.units:
+            self.entry_units(f, canonical, source, path, item=item)
         if f.display_unit is None:
             return
         display = self.unit(f.display_unit, source, (*path, "display_unit"))
@@ -5826,6 +5870,57 @@ class _Semantics:
                 source,
                 (*path, "display_unit"),
             )
+
+    def entry_units(
+        self,
+        f: Field,
+        canonical: units.Unit | None,
+        source: Document,
+        path: Path,
+        *,
+        item: bool,
+    ) -> None:
+        """A quantity's `units` (ADR 0316): each a unit of the kind its `unit` is, on a
+        field that keeps the one its value was entered in beside it."""
+        at: Path = (*path, "units")
+        why = (
+            "A list's quantities are kept in its `unit` only: give a list of rows a "
+            "quantity, which keeps each value's unit."
+            if item
+            else "A quantity worked out from the record's values has no unit it was entered "
+            "in: it's kept in its `unit`."
+            if f.cel is not None
+            else "`display_unit` shows every value in one unit, and each value is shown in "
+            "the unit it was entered in."
+            if f.display_unit is not None
+            else None
+        )
+        if why is not None:
+            self.add("quantity-units", why, source, at, key=True)
+            return
+        if f.unit not in f.units:
+            self.add(
+                "quantity-units",
+                f"`units` doesn't list `{f.unit}`, which a value given as a bare number is in.",
+                source,
+                at,
+                hint=f"Add `{f.unit}` to `units`.",
+            )
+        for index, code in enumerate(f.units):
+            entered = self.unit(code, source, (*at, index))
+            if (
+                entered is not None
+                and canonical is not None
+                and not entered.is_commensurable(canonical)
+            ):
+                self.add(
+                    "quantity-units",
+                    f"`{code}` doesn't measure what `{f.unit}` does, so a value entered in "
+                    "it can't be kept in it.",
+                    source,
+                    (*at, index),
+                    hint="List units of one kind, such as nmol/L, umol/L and mmol/L for mol/L.",
+                )
 
     def unit(self, code: str | None, source: Document, path: Path) -> units.Unit | None:
         assert code is not None  # noqa: S101 - an invariant, not a check
@@ -5954,6 +6049,11 @@ def value_problems(f: Field, value: Any) -> list[str]:  # noqa: ANN401 - manifes
         if f.format == "helm":
             if (wrong := helm.problem(value)) is not None:
                 problems.append(wrong)
+        elif f.format == "ucum":
+            try:
+                units.parse(value)
+            except units.UnitError as error:
+                problems.append(f"isn't a UCUM unit: {error.message}")
         elif f.format and not matches_format(value, f.format):
             problems.append(f"isn't a valid {f.format.replace('_', ' ')}.")
         if f.pattern and not pattern_problems(f.pattern) and re.fullmatch(f.pattern, value) is None:

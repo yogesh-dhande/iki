@@ -125,6 +125,7 @@ from iki_spec.model import (
     State,
     Track,
     Viewer,
+    entered_unit_field,
     names_people,
     person_role,
 )
@@ -141,6 +142,12 @@ RegistryMark = Literal["identity", "derived", "fact"]
 class UnitOption(Schema):
     code: str = Field(description="UCUM, as the API takes it.")
     symbol: str = Field(description="As people write it.")
+    scale: float | None = Field(
+        None,
+        description="A value in the field's unit, in this one: value * scale + offset. Null "
+        "for a unit that doesn't convert by a scale and an offset, such as pH.",
+    )
+    offset: float | None = None
 
 
 Meaning = Literal["authorship", "review", "approval", "verification", "responsibility", "witness"]
@@ -446,7 +453,20 @@ class FieldOut(Schema):
     display_offset: float | None
     input_units: list[UnitOption] = Field(
         description="Quantities: common units values can be given in. Any convertible UCUM "
-        "unit works."
+        "unit works, unless the field has `entered_unit_field`: then these are the units it "
+        "takes (ADR 0316)."
+    )
+    entered_unit_field: str | None = Field(
+        None,
+        description="Quantities entered in one of their own units (ADR 0316): the field Iki "
+        "adds beside it, such as `concentration_unit`, which keeps the unit each value was "
+        "entered in, to show it in. The value itself is in `unit`. Null for a quantity "
+        "that keeps only `unit`.",
+    )
+    value_symbols: dict[str, str] = Field(
+        default_factory=dict,
+        description="Enums of UCUM units (`format: ucum`), and lists of them: how people "
+        "write each value, such as µL for uL. Empty otherwise.",
     )
     to: list[str] = Field(
         description="References: the types they may refer to, any one of them or one of its "
@@ -1653,7 +1673,9 @@ def field_out(name: str, f: SpecField, plugin: str) -> dict[str, Any]:
         "display_unit": f.display_unit,
         "display_unit_symbol": units.symbol(f.display_unit) if f.display_unit else None,
         **_display(f.unit, f.display_unit),
-        "input_units": _input_units(f.unit, f.display_unit),
+        "input_units": _input_units(f.unit, f.display_unit, f.units),
+        "entered_unit_field": entered_unit_field(f),
+        "value_symbols": _value_symbols(f.items if f.type == "list" and f.items else f),
         "to": list(f.items.to if f.type == "list" and f.items is not None else f.to),
         # A list of choices offers its items' (`items: {type: enum, values: [...]}`).
         "values": list(f.items.values if f.type == "list" and f.items is not None else f.values),
@@ -1938,14 +1960,30 @@ def _wanted_out(state: State, wanted: Any) -> dict[str, Any]:  # noqa: ANN401 - 
     }
 
 
-def _input_units(unit: str | None, display_unit: str | None) -> list[dict[str, str]]:
+def _input_units(
+    unit: str | None, display_unit: str | None, entered: tuple[str, ...] = ()
+) -> list[dict[str, str | float | None]]:
+    """The display unit first (what people read values in), then the field's own; for a
+    quantity entered in its own units (ADR 0316), those."""
     if unit is None:
         return []
-    """The display unit first (what people read values in), then the field's own."""
-    codes = list(units.common_alternatives(unit))
+    codes = list(entered or units.common_alternatives(unit))
     if display_unit:
         codes = [display_unit, *(c for c in codes if c != display_unit)]
-    return [{"code": c, "symbol": units.symbol(c)} for c in codes]
+    out = []
+    for code in codes:
+        shown = _display(unit, code)
+        scale = 1.0 if code == unit else shown["display_scale"]
+        offset = 0.0 if code == unit else shown["display_offset"]
+        out.append({"code": code, "symbol": units.symbol(code), "scale": scale, "offset": offset})
+    return out
+
+
+def _value_symbols(f: SpecField) -> dict[str, str]:
+    """An enum of UCUM units' values as people write them (ADR 0316)."""
+    if f.type != "enum" or f.format != "ucum":
+        return {}
+    return {v: units.symbol(v) for v in f.values}
 
 
 def _display(unit: str | None, display_unit: str | None) -> dict[str, float | None]:

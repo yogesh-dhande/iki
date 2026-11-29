@@ -25,9 +25,13 @@ slope is positive for a rising curve and negative for a falling one.
 **Data.** The fit reads one sample's committed readings from one plate read
 and one detector channel. Each reading is in its source unit, for example OD
 or percent, and keeps its weight. Replicates aren't averaged first. Wells at
-zero dose count as readings of the left plateau. Doses are converted to the
-series' molar unit (nM, µM, mM or M). Wells an operator excludes, with their
-reasons, stay on the result but aren't fitted.
+zero dose count as readings of the left plateau. Iki keeps each dose in mol/L,
+beside the unit it was entered in (nmol/L, µmol/L, mmol/L or mol/L), so a
+series entered in mixed units is one series. The fit reads every dose in the
+unit the series' first well was entered in, and the result keeps its endpoint
+and limits in mol/L, shown in that unit. Doses in mass concentration, such as
+µg/mL, aren't fitted. Wells an operator excludes, with their reasons, stay on
+the result but aren't fitted.
 
 **Estimation.** Unweighted least squares, with the responses rescaled
 linearly for the solver and the plateaus reported on the source scale. The

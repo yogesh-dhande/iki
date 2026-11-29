@@ -1,6 +1,6 @@
 # 0248. A dose-response fit is a named, versioned method
 
-- Status: Accepted
+- Status: Accepted (the dose-unit core change resolved by [0316](0316-a-quantity-keeps-the-unit-it-was-entered-in.md): molar doses are quantities entered in their own units; mass-concentration doses stay out of fitting)
 - Date: 2026-11-26
 - Refines: [0188](0188-a-plate-read-keeps-the-wells-behind-a-fitted-endpoint.md)
 

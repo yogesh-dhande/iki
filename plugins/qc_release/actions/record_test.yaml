@@ -6,6 +6,7 @@ inputs:
   case: { type: ReleaseCase, include: [specification] }
   assay:
     type: iki/plate_assays.AssayResult
+    schema_version: ">=5"
     optional: true
     description: A signed, reportable 4PL result measured on this lot. Leave the manual observed value empty when using an assay.
   repeat_of:

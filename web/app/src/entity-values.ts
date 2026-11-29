@@ -9,7 +9,7 @@ import { OTHER_UNIT, type QuantityDraft } from "@ikisci/science/quantity-input";
 
 export { OTHER_UNIT, type QuantityDraft } from "@ikisci/science/quantity-input";
 
-import { inSentence, type Entity, type EntityType, type FieldDef } from "./entities";
+import { enteredUnit, inSentence, type Entity, type EntityType, type FieldDef } from "./entities";
 
 /** A referenced entity, as a picker shows it; or a person, with their email in `hrid`. */
 export interface Picked {
@@ -64,9 +64,10 @@ export function itemField(field: FieldDef): FieldDef {
   return { ...field, type: field.items ?? "string", required: false };
 }
 
-/** A list of rows' fields (ADR 0137), in order: none for other fields. */
+/** A list of rows' fields (ADR 0137) a form gives, in order: none for other fields. A
+ * quantity's entered unit isn't one: it's set with the quantity (ADR 0316). */
 export function rowFields(field: FieldDef): FieldDef[] {
-  return field.row?.fields ?? [];
+  return (field.row?.fields ?? []).filter((c) => c.made_by !== "quantity.units");
 }
 
 function isRow(draft: Draft): draft is RowDraft {
@@ -127,11 +128,15 @@ export function initialDraft(field: FieldDef, type: Schemaed): Draft {
   return toDraft(field, schema.default, { refs: {}, files: {}, people: {} });
 }
 
-/** A value from the API as a draft. Quantities show in the unit people read them in. */
+/**
+ * A value from the API as a draft. Quantities show in the unit people read them in: the
+ * one each was entered in (ADR 0316), which `values`, the record's or the row's, say.
+ */
 export function toDraft(
   field: FieldDef,
   value: unknown,
   entity: Pick<Entity, "refs" | "files" | "people">,
+  values?: Record<string, unknown>,
 ): Draft {
   if (value === null || value === undefined) return emptyDraft(field);
   if (field.type === "list") {
@@ -142,13 +147,18 @@ export function toDraft(
     const row = value as Record<string, unknown>;
     return {
       cells: Object.fromEntries(
-        rowFields(field).map((c) => [c.name, toDraft(c, row[c.name] ?? null, entity)]),
+        rowFields(field).map((c) => [c.name, toDraft(c, row[c.name] ?? null, entity, row)]),
       ),
     };
   }
   switch (field.type) {
     case "quantity": {
       const number = value as number;
+      const entered = enteredUnit(field, values);
+      if (entered?.scale != null) {
+        const shown = number * entered.scale + (entered.offset ?? 0);
+        return { number: String(Number(shown.toPrecision(12))), unit: entered.code, other: "" };
+      }
       const unit = defaultUnit(field);
       if (unit !== field.unit && field.display_unit === unit && field.display_scale != null) {
         const shown = number * field.display_scale + (field.display_offset ?? 0);

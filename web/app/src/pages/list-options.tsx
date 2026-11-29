@@ -838,7 +838,7 @@ function OptionDialog({
         Object.fromEntries(
           fields.map((f) => [
             f.name,
-            toDraft(f, valuesOf(o)[f.name] ?? null, { refs, files: {}, people: {} }),
+            toDraft(f, valuesOf(o)[f.name] ?? null, { refs, files: {}, people: {} }, valuesOf(o)),
           ]),
         )
       }

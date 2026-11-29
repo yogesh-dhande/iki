@@ -1466,4 +1466,26 @@ describe("numbers", () => {
     });
     expect(quantity(molar, 0)).toEqual({ shown: "0 μmol/L", stored: "0 mol/L" });
   });
+
+  it("shows a quantity in the unit it was entered in, beside the unit it's kept in", () => {
+    // ADR 0316: 2.5 μg/mL is kept as 0.0025 mg/mL, and reads back as it was entered.
+    const concentration = field({
+      name: "concentration",
+      label: "Concentration",
+      type: "quantity",
+      unit: "mg/mL",
+      unit_symbol: "mg/mL",
+      entered_unit_field: "concentration_unit",
+      input_units: [
+        { code: "ug/mL", symbol: "μg/mL", scale: 1000, offset: 0 },
+        { code: "mg/mL", symbol: "mg/mL", scale: 1, offset: 0 },
+      ],
+    });
+    expect(quantity(concentration, 0.0025, { concentration_unit: "ug/mL" })).toEqual({
+      shown: "2.5 μg/mL",
+      stored: "0.0025 mg/mL",
+    });
+    // Without the record's values, it reads in the unit it's kept in.
+    expect(quantity(concentration, 0.0025).shown).toBe("0.0025 mg/mL");
+  });
 });

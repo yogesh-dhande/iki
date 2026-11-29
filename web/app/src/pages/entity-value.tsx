@@ -246,6 +246,7 @@ export function Value({
   value,
   entity,
   shown,
+  values,
 }: {
   field: FieldDef;
   value: unknown;
@@ -253,6 +254,9 @@ export function Value({
   entity: Pick<Entity, "refs" | "files" | "people"> & { owner_project?: { slug: string } | null };
   /** The viewer tab that shows it in full, for a long value. */
   shown?: ShownIn | undefined;
+  /** The record's values with it, or its row's: which unit a quantity was entered in (ADR
+   * 0316). Without them, a quantity reads in its own unit. */
+  values?: Record<string, unknown> | undefined;
 }) {
   if (value === null || value === undefined) {
     return <span className="muted">Not set</span>;
@@ -343,7 +347,7 @@ export function Value({
       );
     }
     case "quantity": {
-      const { shown, stored } = quantity(field, value as number);
+      const { shown, stored } = quantity(field, value as number, values);
       return (
         <span>
           {shown}
@@ -372,7 +376,7 @@ export function Value({
       );
     }
     default:
-      return <>{valueText(field, value, entity)}</>;
+      return <>{valueText(field, value, entity, values)}</>;
   }
 }
 
@@ -446,7 +450,8 @@ function Rows({
   rows: Record<string, unknown>[];
   entity: Parameters<typeof Value>[0]["entity"];
 }) {
-  const cells = field.row?.fields ?? [];
+  // A quantity's entered unit is shown with it (ADR 0316).
+  const cells = (field.row?.fields ?? []).filter((c) => c.made_by !== "quantity.units");
   return (
     <div className="table-scroll">
       <table className="value-rows">
@@ -469,7 +474,7 @@ function Rows({
                   {row[c.name] === null || row[c.name] === undefined ? (
                     <span className="muted">—</span>
                   ) : (
-                    <Value field={c} value={row[c.name]} entity={entity} />
+                    <Value field={c} value={row[c.name]} entity={entity} values={row} />
                   )}
                 </td>
               ))}

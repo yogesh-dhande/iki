@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 import yaml
 
-from iki_spec.model import Field
+from iki_spec.model import Field, with_entered_units
 from iki_spec.titles import render
 
 FIELDS = {
@@ -40,6 +40,17 @@ FIELDS = {
 )
 def test_titles(template: str | None, values: dict[str, object], title: str) -> None:
     assert render(template, values, "DNA-000042", FIELDS) == title
+
+
+def test_a_quantity_is_called_by_the_unit_it_was_entered_in() -> None:
+    """ADR 0316: a title says 25 nmol/L as it was entered, not 2.5e-08 mol/L."""
+    fields = with_entered_units(
+        {"dose": Field(name="dose", type="quantity", unit="mol/L", units=("nmol/L", "mol/L"))}
+    )
+    assert render("{{ dose }}", {"dose": 2.5e-8, "dose_unit": "nmol/L"}, "X", fields) == (
+        "25 nmol/L"
+    )
+    assert render("{{ dose }}", {"dose": 0.5, "dose_unit": "mol/L"}, "X", fields) == "0.5 mol/L"
 
 
 # --- Iki's own types -----------------------------------------------------------------

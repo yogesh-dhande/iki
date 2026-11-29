@@ -24,7 +24,14 @@ fields:
   tube: { type: ref, to: iki/inventory.Tube, required: true, immutable: true }
   amount: { type: float, label: Planned amount, min: 0.000001, required: true, immutable: true }
   amount_unit:
-    { type: enum, label: Unit, values: [uL, mL, ug, mg], required: true, immutable: true }
+    {
+      type: enum,
+      format: ucum,
+      label: Unit,
+      values: [uL, mL, ug, mg],
+      required: true,
+      immutable: true,
+    }
   condition: { type: string, max_length: 24, required: true, immutable: true, indexed: true }
   condition_label: { type: string, max_length: 100, required: true, immutable: true }
   time_point: { type: string, max_length: 24, required: true, immutable: true, indexed: true }

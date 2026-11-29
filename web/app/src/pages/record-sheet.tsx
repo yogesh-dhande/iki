@@ -727,7 +727,12 @@ export function RecordSheet({
     // A field a sheet can't change reads as the table shows it: a state's label, say.
     const text =
       column.readOnly && column.field && row.entity
-        ? valueText(column.field, row.entity.values[column.field.name], row.entity)
+        ? valueText(
+            column.field,
+            row.entity.values[column.field.name],
+            row.entity,
+            row.entity.values,
+          )
         : textAt(state, row, column);
     const isChanged = isNew(row.key)
       ? Boolean(state.edits[row.key]?.[column.key])

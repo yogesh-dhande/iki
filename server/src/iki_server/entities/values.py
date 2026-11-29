@@ -32,7 +32,14 @@ from iki_server.entities.models import Entity
 from iki_server.files.scan_state import status_from_decision
 from iki_server.storage.codes import RESERVED_VENDOR_MESSAGE, has_iki_prefix
 from iki_spec import naming, units
-from iki_spec.model import EntityType, Field, split_entry, stored_in_list_table
+from iki_spec.model import (
+    ENTERED_UNIT,
+    EntityType,
+    Field,
+    entered_unit_field,
+    split_entry,
+    stored_in_list_table,
+)
 from iki_spec.validate import value_problems
 
 
@@ -521,7 +528,11 @@ def _rows(f: Field, value: Any, refs: Refs) -> list[dict[str, Any]]:  # noqa: AN
                 errors[f"{index}/{name}"] = [
                     f"isn't one of the row's fields: {', '.join(row.fields)}."
                 ]
+            elif row.fields[name].made_by == ENTERED_UNIT and item[name] is not None:
+                errors[f"{index}/{name}"] = [set_with(row.fields[name])]
         for name, cell in row.fields.items():
+            if cell.made_by == ENTERED_UNIT:
+                continue  # Set with its quantity, below.
             cell_value = item.get(name)
             if cell_value is None and cell.has_default:
                 cell_value = cell.default
@@ -534,6 +545,13 @@ def _rows(f: Field, value: Any, refs: Refs) -> list[dict[str, Any]]:  # noqa: AN
                 stored[name] = to_db(cell, cell_value, refs)
             except ValueError as error:
                 errors[f"{index}/{name}"] = [str(error)]
+                continue
+            made = entered_unit_field(cell)
+            if made is not None and made in row.fields:
+                stored[made] = entered_unit(cell, cell_value)
+        for name, cell in row.fields.items():
+            if cell.made_by == ENTERED_UNIT:
+                stored.setdefault(name, None)
         out.append(stored)
     if row.by is not None and not errors:
         _roles(row, value, out, refs, own, errors)
@@ -594,6 +612,38 @@ def _roles(
                 ]
 
 
+def entered_unit(f: Field, value: Any) -> str | None:  # noqa: ANN401 - JSON
+    """The unit a quantity's ``value`` was given in, which a quantity with ``units`` keeps
+    in its entered-unit field (ADR 0316): the one it names, or for a bare number, its
+    ``unit``; None when it's cleared. ``value`` has been converted (:func:`to_db`) already."""
+    if value is None:
+        return None
+    if isinstance(value, dict) and isinstance(value.get("unit"), str):
+        return str(value["unit"])
+    return f.unit
+
+
+def set_with(f: Field) -> str:
+    """Why a quantity's entered-unit field isn't given on its own (ADR 0316)."""
+    quantity = f.name.removesuffix("_unit")
+    return (
+        f'is set with `{quantity}`: give it as {{"value": …, "unit": …}}, in the unit it was '
+        "entered in."
+    )
+
+
+def entered_units(fields: Mapping[str, Field], given: Mapping[str, Any]) -> dict[str, Any]:
+    """The entered-unit fields of the quantities among ``given``, from the values as they
+    were given (ADR 0316): ``{"concentration_unit": "umol/L"}``."""
+    out: dict[str, Any] = {}
+    for name, value in given.items():
+        f = fields.get(name)
+        made = entered_unit_field(f) if f is not None else None
+        if f is not None and made is not None and made in fields:
+            out[made] = entered_unit(f, value)
+    return out
+
+
 def _quantity(f: Field, value: Any) -> float:  # noqa: ANN401 - JSON
     assert f.unit is not None  # noqa: S101 - quantities always have a unit
     if isinstance(value, dict):
@@ -604,6 +654,8 @@ def _quantity(f: Field, value: Any) -> float:  # noqa: ANN401 - JSON
             raise ValueError("needs a number as its value.")
         if not isinstance(unit, str):
             raise ValueError("needs a UCUM unit, such as `mg`.")
+        if f.units and unit not in f.units:
+            raise ValueError(f"is entered in {_or(units.symbol(u) for u in f.units)}, not {unit}.")
         try:
             value = units.convert(float(number), unit, f.unit)
         except units.UnitError as error:
@@ -665,6 +717,12 @@ def referable(f: Field) -> set[str]:
     for target in f.to:
         out |= subtypes(target)
     return out
+
+
+def _or(words: Iterable[str]) -> str:
+    """ "nmol/L, μmol/L or mmol/L"."""
+    said = list(words)
+    return said[0] if len(said) == 1 else ", ".join(said[:-1]) + f" or {said[-1]}"
 
 
 def _one_of(targets: tuple[str, ...]) -> str:

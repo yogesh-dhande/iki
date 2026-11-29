@@ -18,7 +18,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from iki_spec import units
-from iki_spec.model import Field
+from iki_spec.model import Field, entered_unit_field
 
 __all__ = ["TOKEN", "render"]
 
@@ -52,17 +52,27 @@ def _part(
         elif word == "hrid":
             return hrid
         elif word is not None and word != "or" and word in fields:
-            shown = _value(fields[word], values.get(word))
+            shown = _value(fields[word], values.get(word), values)
             if shown:
                 return shown
     return ""
 
 
-def _value(f: Field, value: Any) -> str:  # noqa: ANN401 - a JSON value
+def _value(f: Field, value: Any, values: Mapping[str, Any] | None = None) -> str:  # noqa: ANN401 - a JSON value
     if value is None or isinstance(value, list | dict):
         return ""
     if isinstance(value, bool):
         return "Yes" if value else "No"
+    # A quantity in the unit it was entered in, which ``values`` say (ADR 0316).
+    entered = (values or {}).get(entered_unit_field(f) or "")
+    if (
+        f.unit
+        and isinstance(value, int | float)
+        and isinstance(entered, str)
+        and entered in f.units
+    ):
+        shown = float(f"{units.convert(float(value), f.unit, entered):.12g}")
+        return f"{repr(shown).removesuffix('.0')} {units.symbol(entered)}"
     text = repr(value).removesuffix(".0") if isinstance(value, float) else str(value).strip()
     if f.type == "quantity" and f.unit and text:
         return f"{text} {units.symbol(f.unit)}".strip()

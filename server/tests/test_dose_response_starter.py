@@ -453,12 +453,13 @@ def _run_example(world: World, flow: str, directory: Path, adapter: SdkApi) -> N
         values = evidence[result.pk]
         assert str(values["request"]) == ids["request"]
         assert values["review_flow"] == flow and values["point_count"] == 33
-        assert values["concentration_unit"] == "uM" and values["response_unit"] == "percent"
+        assert values["endpoint_value_unit"] == "umol/L" and values["response_unit"] == "percent"
         assert values["procedure"] == "PubChem AID 1224835" and values["procedure_revision"] == "1"
         assert {p["replicate"] for p in values["points"]} == {1, 2, 3}
         assert len({p["dose"] for p in values["points"]}) == 11
         assert all(p["exclusion_reason"] is None for p in values["points"])
-        reference = sum(reported) / len(reported)
+        # Reported in µM; kept in mol/L (ADR 0316).
+        reference = sum(reported) / len(reported) * 1e-6
         assert values["endpoint_value"] == pytest.approx(reference, rel=0.05)
         assert values["ci_low"] <= reference <= values["ci_high"]
         _check_release(world, flow, requester, result, values, ids, asker)

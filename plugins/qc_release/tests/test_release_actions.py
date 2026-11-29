@@ -248,8 +248,9 @@ def test_a_release_test_counts_a_fit_by_the_method_its_specification_names(
             fit_status="fitted",
             qualifier="within_range",
             endpoint_kind="IC50",
-            endpoint_value=95,
-            concentration_unit="nM",
+            # Kept in mol/L, beside the unit its series was entered in (ADR 0316).
+            endpoint_value=95e-9,
+            endpoint_value_unit="nmol/L",
             procedure="SOP-A",
             procedure_revision="2",
             **({"fit_version": fitted} if fitted else {}),
@@ -282,8 +283,8 @@ def test_plate_fit_cannot_be_transcribed_to_a_different_physical_lot(
         fit_status="fitted",
         qualifier="within_range",
         endpoint_kind="IC50",
-        endpoint_value=95,
-        concentration_unit="nM",
+        endpoint_value=0.095e-6,
+        endpoint_value_unit="umol/L",
         fit_version="4PL-OLS/1",
     )
     run["inputs"]["assay"] = [assay]
@@ -308,7 +309,11 @@ def test_plate_fit_cannot_be_transcribed_to_a_different_physical_lot(
     (measurement,) = qc_actions.record_test(run)["creates"]
     assert measurement["values"]["evidence"] == "assay1"
     assert measurement["values"]["evidence_revision"] == 4
+    # Entered in µmol/L, compared with the criterion in nM.
     assert measurement["values"]["value"] == 95
+    criterion["unit"] = run["params"]["unit"] = "% inhibition"
+    with pytest.raises(ValueError, match="molar one"):
+        qc_actions.record_test(run)
 
 
 def test_lab_report_must_name_nonempty_run_input(qc_actions: ModuleType) -> None:

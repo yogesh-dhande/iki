@@ -45,6 +45,34 @@ const volume = field({
   ],
 });
 
+const concentration = field({
+  name: "concentration",
+  label: "Concentration",
+  type: "quantity",
+  unit: "mg/mL",
+  unit_symbol: "mg/mL",
+  entered_unit_field: "concentration_unit",
+  input_units: [
+    { code: "ug/mL", symbol: "μg/mL", scale: 1000, offset: 0 },
+    { code: "mg/mL", symbol: "mg/mL", scale: 1, offset: 0 },
+  ],
+});
+
+describe("a quantity entered in its own units", () => {
+  it("is edited in the unit it was entered in (ADR 0316)", () => {
+    const entity = { refs: {}, files: {} };
+    expect(toDraft(concentration, 0.0025, entity, { concentration_unit: "ug/mL" })).toEqual({
+      number: "2.5",
+      unit: "ug/mL",
+      other: "",
+    });
+    expect(encode(concentration, { number: "2.5", unit: "ug/mL", other: "" }, TYPE)).toEqual({
+      ok: true,
+      value: { value: 2.5, unit: "ug/mL" },
+    });
+  });
+});
+
 describe("encoding drafts", () => {
   it("says what a pattern asks for in words, where its type says them", () => {
     const role = field({ name: "role", label: "Role", type: "string" });

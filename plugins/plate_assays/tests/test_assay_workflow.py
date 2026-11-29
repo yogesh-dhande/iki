@@ -21,16 +21,35 @@ def actions(monkeypatch):
     return importlib.import_module("assays")
 
 
-def plate_run():
+MOLAR = {"umol/L": 1e-6, "nmol/L": 1e-9}
+
+
+def stored(values):
+    """Values as Iki keeps and gives them to an action: a concentration in mol/L, beside the
+    unit it was entered in (ADR 0316)."""
+    out = dict(values)
+    given = out.get("concentration")
+    if isinstance(given, dict):
+        out["concentration"] = given["value"] * MOLAR[given["unit"]]
+        out["concentration_unit"] = given["unit"]
+    return out
+
+
+def plate_run(units=("umol/L",) * 8):
     rows = [
-        {
-            "well": f"A{i + 1}",
-            "sample": uid(5),
-            "replicate": 1,
-            "concentration": dose,
-            "concentration_unit": "uM",
-        }
-        for i, dose in enumerate([0.25, 0.5, 1, 2, 4, 8, 16, 32])
+        stored(
+            {
+                "well": f"A{i + 1}",
+                "sample": uid(5),
+                "replicate": 1,
+                # The same series, entered in whichever unit each well was.
+                "concentration": {
+                    "value": dose * MOLAR["umol/L"] / MOLAR[unit],
+                    "unit": unit,
+                },
+            }
+        )
+        for i, (dose, unit) in enumerate(zip([0.25, 0.5, 1, 2, 4, 8, 16, 32], units, strict=True))
     ]
     rows.extend(
         [
@@ -60,8 +79,8 @@ def plate_run():
     }
 
 
-def committed_read(actions):
-    run = plate_run()
+def committed_read(actions, run=None):
+    run = run or plate_run()
     preview = actions.reader_output(run, commit=False)["updates"]["plate"][0]
     assert preview["require_unchanged"] and not preview["values"]["preview"]["issues"]
     run["inputs"]["plate"][0]["values"].update(preview["values"])
@@ -101,7 +120,12 @@ def committed_read(actions):
     assert all(row["values"]["signal"] is not None for row in created)
     assert not any("activity_percent" in row["values"] for row in created)
     readings = [
-        {"id": uid(100 + i), "hrid": f"WME-{i:06d}", "revision": 1, "values": row["values"]}
+        {
+            "id": uid(100 + i),
+            "hrid": f"WME-{i:06d}",
+            "revision": 1,
+            "values": stored(row["values"]),
+        }
         for i, row in enumerate(created, 1)
     ]
     assert [row["key"] for row in created] == [
@@ -137,7 +161,11 @@ def test_fit_from_committed_measurements(actions, request_id, kind):
     evidence = fit["values"]
     assert (evidence["procedure"], evidence["procedure_revision"]) == ("SOP-A", "2")
     assert evidence["fit_status"] == "fitted"
-    assert evidence["ci_low"] < evidence["endpoint_value"] < evidence["ci_high"]
+    limits = [evidence[n] for n in ("ci_low", "endpoint_value", "ci_high")]
+    # In the series' unit, which the result keeps; Iki keeps each in mol/L (ADR 0316).
+    assert {limit["unit"] for limit in limits} == {"umol/L"}
+    low, endpoint, high = (limit["value"] for limit in limits)
+    assert low < endpoint < high
     # The server pins its review: the action doesn't choose it (ADR 0302).
     assert "review_flow" not in evidence
     assert evidence["normalization"] == "none"
@@ -150,6 +178,7 @@ def test_fit_from_committed_measurements(actions, request_id, kind):
         "well": "A2",
         "replicate": 1,
         "dose": 0.5,
+        "dose_unit": "umol/L",
         "response": 0.866429,
         "excluded_by": uid(8),
         "exclusion_reason": "bubble",
@@ -160,6 +189,19 @@ def test_fit_from_committed_measurements(actions, request_id, kind):
         actions.fit_output({**run, "params": {"exclusions": "A9: a control"}})
     with pytest.raises(ValueError, match="authenticated"):
         actions.fit_output({**run, "run": {}})
+
+
+def test_a_series_entered_in_mixed_units_fits_as_one(actions):
+    """Each dose is kept in mol/L, so wells entered in nmol/L and µmol/L are one series,
+    fitted in the unit its first well was entered in."""
+    same = actions.fit_output(fit_run(committed_read(actions)))["creates"][0]["values"]
+    mixed_run = plate_run(units=("nmol/L", "umol/L") * 4)
+    mixed = actions.fit_output(fit_run(committed_read(actions, mixed_run)))["creates"][0]["values"]
+    assert mixed["endpoint_value"]["unit"] == "nmol/L"
+    assert mixed["endpoint_value"]["value"] * 1e-9 == pytest.approx(
+        same["endpoint_value"]["value"] * 1e-6, rel=1e-9
+    )
+    assert [p["dose"] for p in mixed["points"]][:2] == [250, 500]
 
 
 def fit_run(read, **params):

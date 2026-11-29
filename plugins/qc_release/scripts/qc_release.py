@@ -14,6 +14,16 @@ import iki_action as iki
 
 PLUGIN = "iki/qc_release"
 MAX_ATTEMPTS = 250
+# A specification's molar reporting units, as its criteria write them, each in mol/L: a
+# plate assay's endpoint is kept in mol/L (ADR 0316), and compared with the criterion's
+# limits in its unit. SI prefixes: BIPM SI Brochure (9th ed.), Table 7.
+MOLAR = {
+    **dict.fromkeys(("M", "mol/L"), 1.0),
+    **dict.fromkeys(("mM", "mmol/L"), 1e-3),
+    **dict.fromkeys(("uM", "µM", "μM", "umol/L"), 1e-6),
+    **dict.fromkeys(("nM", "nmol/L"), 1e-9),
+    **dict.fromkeys(("pM", "pmol/L"), 1e-12),
+}
 SUCCESSOR_POLICIES = {"future", "same_day", "backdated"}
 #: A limit as a specification states it: a plain decimal, to its last significant place.
 #: The criterion's pattern says the same.
@@ -548,11 +558,14 @@ def observation(
         raise ValueError("A regulated release requires a QA-released plate assay result.")
     if values.get("sample") != case["values"]["lot"]:
         raise ValueError("The plate assay must have measured this physical lot.")
-    if (
-        values.get("endpoint_kind") != params["test"]
-        or values.get("concentration_unit") != params["unit"]
-    ):
-        raise ValueError("The assay's endpoint and unit must match the criterion.")
+    if values.get("endpoint_kind") != params["test"]:
+        raise ValueError("The assay's endpoint must be the criterion's test.")
+    scale = MOLAR.get(str(params.get("unit") or "").strip())
+    if scale is None:
+        raise ValueError(
+            "A plate assay's endpoint is a concentration: the criterion's unit must be a "
+            "molar one, such as nM or umol/L."
+        )
     # A specification names the fit method it accepts, by its name and its version (ADR
     # 0248): plate_assays' own 4PL-OLS/1, or a lab's method under its own name. A result
     # fitted another way, or by another version, isn't evidence for it.
@@ -573,7 +586,8 @@ def observation(
             raise ValueError(
                 "The assay procedure and revision must match the specification criterion."
             )
-    return values["endpoint_value"], {
+    # In the criterion's unit, whatever unit the series was entered in.
+    return float(f"{values['endpoint_value'] / scale:.15g}"), {
         "evidence": assay["id"],
         "evidence_revision": assay["revision"],
     }

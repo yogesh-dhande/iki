@@ -43,12 +43,16 @@ def assignments(compounds: dict[str, str]) -> list[dict[str, Any]]:
                     {
                         "well": f"{letter}{column}",
                         "sample": compounds[key],
-                        "concentration": dose,
-                        "concentration_unit": "uM",
+                        # In the unit the deposit gives, which the plate keeps (ADR 0316).
+                        "concentration": {"value": dose, "unit": "umol/L"},
                         "replicate": replicate,
                     }
                 )
     rows.extend(
-        {key: value for key, value in c.items() if key != "sid"} for c in SOURCE["controls"]
+        {
+            **{key: value for key, value in c.items() if key not in ("sid", "concentration_unit")},
+            "concentration": {"value": c["concentration"], "unit": "umol/L"},
+        }
+        for c in SOURCE["controls"]
     )
     return rows

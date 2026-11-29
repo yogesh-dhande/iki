@@ -19,6 +19,25 @@ from uuid import UUID
 
 # ANSI/SLAS 4-2004 (R2012), sections 4.1 and 4.2, well positions in microplates.
 DIMENSIONS = {96: (8, 12), 384: (16, 24)}
+# The molar units a plate's concentrations are entered in, as UCUM writes them, each in
+# mol/L, which Iki keeps them in (ADR 0316). SI prefixes: BIPM SI Brochure (9th ed.),
+# Table 7, https://doi.org/10.59161/AUEZ1291.
+MOLAR = {"mol/L": 1.0, "mmol/L": 1e-3, "umol/L": 1e-6, "nmol/L": 1e-9}
+
+
+def in_unit(molar: float, unit: str) -> float:
+    """A concentration kept in mol/L, in the unit it was entered in: 2.5e-8 mol/L in nmol/L
+    is 25, to the 15 significant digits a double keeps of what was entered."""
+    return float(f"{molar / MOLAR[unit]:.15g}")
+
+
+def entered(molar: float | None, unit: str | None) -> dict[str, Any] | None:
+    """A concentration as Iki takes it back, in the unit it was entered in."""
+    if molar is None or unit is None:
+        return None
+    return {"value": in_unit(molar, unit), "unit": unit}
+
+
 MAX_MIB = 1  # AssayPlate.reader_file's upload limit.
 WELL = re.compile(r"([A-P])0?([1-9][0-9]?)", re.ASCII)
 RAW = re.compile(r"Raw Data\s*\((\d{1,4})\)", re.ASCII | re.IGNORECASE)
@@ -97,9 +116,12 @@ def _assignment(entry: object, rows: int, columns: int) -> dict[str, Any]:
     if dose is not None or unit is not None:
         if type(dose) not in (int, float) or dose < 0 or not math.isfinite(dose):
             raise ValueError(f"{well} needs a finite, nonnegative concentration.")
-        if unit not in ("nM", "uM", "mM", "M"):
-            raise ValueError(f"{well} needs a concentration unit (nM, uM, mM or M).")
-        assignment.update(concentration=dose, concentration_unit=unit)
+        if unit not in MOLAR:
+            raise ValueError(
+                f"{well} needs a concentration unit (mol/L, mmol/L, umol/L or nmol/L)."
+            )
+        # Kept in mol/L, given back in the unit it was entered in.
+        assignment["concentration"] = entered(dose, unit)
     return assignment
 
 

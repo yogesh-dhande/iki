@@ -1070,6 +1070,72 @@ def test_quantities_need_real_units(tmp_path: Path) -> None:
     assert codes(result) == ["unknown-unit"]
 
 
+def test_a_quantity_keeps_the_unit_it_was_entered_in(tmp_path: Path) -> None:
+    result = make(
+        tmp_path,
+        fields(
+            "concentration:\n"
+            "  { type: quantity, unit: mol/L, units: [nmol/L, umol/L, mmol/L, mol/L] }\n"
+        ),
+    )
+    assert codes(result) == []
+    assert result.plugin is not None
+    made = result.plugin.types["acme/lab.Assay"].fields["concentration_unit"]
+    assert (made.type, made.format, made.values) == (
+        "enum",
+        "ucum",
+        ("nmol/L", "umol/L", "mmol/L", "mol/L"),
+    )
+    assert (made.computed, made.made_by, made.label) == (
+        True,
+        "quantity.units",
+        "Concentration unit",
+    )
+
+
+@pytest.mark.parametrize(
+    ("spec", "message"),
+    [
+        ("{ type: quantity, unit: mol/L, units: [mol/L, mg] }", "`mg` doesn't measure what"),
+        (
+            "{ type: quantity, unit: mol/L, units: [umol/L, mol/L], display_unit: umol/L }",
+            "each value is shown in the unit it was entered in",
+        ),
+        ("{ type: quantity, unit: mol/L, units: [umol/L] }", "doesn't list `mol/L`"),
+        (
+            "{ type: list, items: { type: quantity, unit: mol/L, units: [umol/L, mol/L] } }",
+            "A list's quantities are kept in its `unit` only",
+        ),
+    ],
+)
+def test_units_a_quantity_can_be_entered_in(tmp_path: Path, spec: str, message: str) -> None:
+    assert message in only(make(tmp_path, fields(f"x: {spec}\n")), "quantity-units")
+
+
+def test_the_entered_unit_field_is_iki_s(tmp_path: Path) -> None:
+    result = make(
+        tmp_path,
+        fields(
+            "dose: { type: quantity, unit: mol/L, units: [umol/L, mol/L] }\n"
+            "dose_unit: { type: string }\n"
+        ),
+    )
+    assert "`dose_unit` is the field Iki adds" in only(result, "made-field-declared")
+
+
+def test_a_ucum_enum_holds_real_units(tmp_path: Path) -> None:
+    assert (
+        codes(
+            make(tmp_path, fields("u: { type: enum, format: ucum, values: [uL, mL, mg, '1'] }\n"))
+        )
+        == []
+    )
+    result = make(tmp_path, fields("u: { type: enum, format: ucum, values: [uL, Da] }\n"))
+    assert only(result, "unknown-unit") == "`Da` isn't a UCUM unit."
+    result = make(tmp_path, fields("u: { type: string, format: ucum, default: Da }\n"))
+    assert "isn't a UCUM unit" in only(result, "invalid-default")
+
+
 def test_files_and_json(tmp_path: Path) -> None:
     result = make(tmp_path, fields("f: { type: file, max_size: 6TiB }\n"))
     assert "at most 5 TiB" in only(result, "file-too-large")
@@ -3516,7 +3582,7 @@ stock_catalogue:
   orders: { type: Order, item: item, reference: reference, ordered: ordered, received: received }
 fields:
   name: { type: string, required: true }
-  unit: { type: enum, values: [mg], required: true, immutable: true }
+  unit: { type: enum, format: ucum, values: [mg], required: true, immutable: true }
   threshold: { type: float, required: true, min: 0 }
 """
     )
@@ -3554,6 +3620,7 @@ fields:
     for before, after, expected in [
         ("threshold: threshold", "threshold: serial", "stock-catalogue-field"),
         ("required: true, immutable: true", "required: true", "stock-catalogue-unit"),
+        ("format: ucum, values: [mg]", "values: [mg]", "stock-catalogue-unit"),
         ("min: 0", "min: -1", "stock-catalogue-threshold"),
         ("required: true, min: 0", "required: true", "stock-catalogue-threshold"),
         ("values: [mg]", "values: [mL]", "stock-catalogue-lot"),
@@ -3564,7 +3631,8 @@ fields:
     # A lot type whose lots each keep their item's unit has some of the item's (ADR 0315).
     own = lot.replace("amount: { unit: mg,", "amount: { unit: { field: unit },").replace(
         "fields:\n",
-        "fields:\n  unit: { type: enum, values: [mg], required: true, immutable: true }\n",
+        "fields:\n  unit:\n"
+        "    { type: enum, format: ucum, values: [mg], required: true, immutable: true }\n",
     )
     assert codes(make(tmp_path, {**files, "types/lot.yaml": own}, ROLES)) == []
     wider = own.replace("values: [mg]", "values: [mg, mL]")
@@ -3584,7 +3652,7 @@ def test_each_record_can_keep_its_amount_in_its_own_unit(tmp_path: Path) -> None
         + """
 amount: { unit: { field: unit }, concentration: concentration }
 fields:
-  unit: { type: enum, values: [mg, mL, "1"], required: true, immutable: true }
+  unit: { type: enum, format: ucum, values: [mg, mL, "1"], required: true, immutable: true }
   concentration: { type: quantity, unit: mg/mL }
 """
     )
@@ -3605,7 +3673,10 @@ fields:
         # Each value is a unit that adds up, as a type's one unit is.
         ('"1"]', "m]", "amount-unit"),
         ('"1"]', "Cel]", "amount-unit"),
-        ('"1"]', "furlong]", "amount-unit"),
+        # A unit UCUM hasn't is the field's own problem.
+        ('"1"]', "furlong]", "unknown-unit"),
+        # Its values are units, and the field says so.
+        ("format: ucum, ", "", "amount-unit-field"),
         # A ledger shown in one other unit needs one to show it from.
         ("concentration: concentration }", "display_unit: g }", "amount-unit"),
         # Mass and volume convert through the concentration, so each must; a count needn't.
@@ -4000,7 +4071,7 @@ fields:
   lot: { type: ref, to: iki/core.Entity, required: true, immutable: true }
   prepared: { type: int, computed: true }
   amount: { type: float, min: 0.000001, required: true, immutable: true }
-  amount_unit: { type: enum, values: [uL, ug], required: true, immutable: true }
+  amount_unit: { type: enum, format: ucum, values: [uL, ug], required: true, immutable: true }
   status:
     type: state
     initial: waiting
@@ -4025,6 +4096,8 @@ def test_a_draw_targets_planned_amount_can_name_its_unit(tmp_path: Path) -> None
     quantity = "amount: { type: quantity, unit: uL,"
     assert problems("amount: { type: float,", quantity) == ["invalid-draw-target"]
     assert problems("    unit: amount_unit\n", "") == ["invalid-draw-target"]
+    # The unit names UCUM units (ADR 0316).
+    assert problems("format: ucum, values: [uL, ug]", "values: [uL, ug]") == ["invalid-draw-target"]
     # The unit is fixed with the plan, like the amount.
     assert problems(
         "required: true, immutable: true }\n  status", "required: true }\n  status"

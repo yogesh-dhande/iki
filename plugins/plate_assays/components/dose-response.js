@@ -47,6 +47,30 @@ function number(value, digits = 6) {
 	if (magnitude > 0 && (magnitude < 1e-4 || magnitude >= 1e7)) return Number(value.toPrecision(digits)).toExponential();
 	return value.toLocaleString("en-US", { maximumSignificantDigits: digits });
 }
+const MOLAR = {
+	"mol/L": 1,
+	"mmol/L": .001,
+	"umol/L": 1e-6,
+	"nmol/L": 1e-9
+};
+const SYMBOLS = {
+	"mol/L": "mol/L",
+	"mmol/L": "mmol/L",
+	"umol/L": "μmol/L",
+	"nmol/L": "nmol/L"
+};
+function inSeriesUnit(values) {
+	const unit = (values.points ?? []).find((p) => p.dose_unit)?.dose_unit ?? values.endpoint_value_unit ?? "mol/L";
+	const scale = MOLAR[unit] ?? 1;
+	const shown = (name) => Number.isFinite(values[name]) ? values[name] / scale : values[name];
+	return {
+		...values,
+		endpoint_value: shown("endpoint_value"),
+		ci_low: shown("ci_low"),
+		ci_high: shown("ci_high"),
+		dose_unit: SYMBOLS[unit] ?? unit
+	};
+}
 function responseAt(logDose, fit) {
 	const exponent = fit.hill_slope * (Math.log(fit.endpoint_value) - logDose);
 	return fit.bottom + (fit.top - fit.bottom) / (1 + Math.exp(exponent));
@@ -129,7 +153,7 @@ function graph(fit, points) {
 		x: 289,
 		y: 228,
 		"text-anchor": "middle"
-	}, `Concentration (${fit.concentration_unit}, log scale)`));
+	}, `Concentration (${fit.dose_unit}, log scale)`));
 	if (curve) {
 		const coords = Array.from({ length: 129 }, (_, i) => {
 			const logDose = low + (high - low) * i / 128;
@@ -169,7 +193,7 @@ function measurements(fit, points) {
 		"Well",
 		"Reading",
 		"Replicate",
-		`Dose (${fit.concentration_unit})`,
+		`Dose (${fit.dose_unit})`,
 		`Response (${fit.response_unit})`,
 		"Fit inclusion"
 	];
@@ -193,7 +217,7 @@ var DoseResponse = class extends HTMLElement {
 		this.attachShadow({ mode: "open" });
 	}
 	set entity(entity) {
-		const fit = entity?.values ?? {};
+		const fit = inSeriesUnit(entity?.values ?? {});
 		const out = node("section", void 0, { "aria-label": "Dose response" });
 		out.append(node("h2", fit.endpoint_kind ?? "Dose response"));
 		if (!fit.fit_status) {
@@ -207,9 +231,9 @@ var DoseResponse = class extends HTMLElement {
 				above_range: "Above tested range",
 				below_range: "Below tested range"
 			}[fit.qualifier];
-			out.append(node("p", `${number(fit.endpoint_value)} ${fit.concentration_unit}`, { class: "endpoint" }));
+			out.append(node("p", `${number(fit.endpoint_value)} ${fit.dose_unit}`, { class: "endpoint" }));
 			if (qualifier) out.append(node("p", qualifier));
-			if (Number.isFinite(fit.ci_low) && Number.isFinite(fit.ci_high)) out.append(node("p", `95% confidence interval ${number(fit.ci_low)}–${number(fit.ci_high)} ${fit.concentration_unit}`));
+			if (Number.isFinite(fit.ci_low) && Number.isFinite(fit.ci_high)) out.append(node("p", `95% confidence interval ${number(fit.ci_low)}–${number(fit.ci_high)} ${fit.dose_unit}`));
 		} else out.append(node("p", fit.fit_reason ? `Endpoint unavailable. ${fit.fit_reason}` : "Endpoint unavailable.", { role: "status" }));
 		const points = fit.points ?? [];
 		const chart = graph(fit, points);

@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
@@ -162,6 +163,38 @@ def configure(
         raise ValueError("The training project's intake has changed. Leave it intact.")
 
 
+#: The plate's molar units, in mol/L, which it keeps a concentration in (ADR 0316).
+MOLAR = {"nmol/L": 1e-9, "umol/L": 1e-6, "mmol/L": 1e-3, "mol/L": 1.0}
+
+
+def _as_kept(well: dict[str, Any]) -> dict[str, Any]:
+    """A well as the plate keeps it: a concentration given in a unit is kept in mol/L,
+    beside the unit it was given in."""
+    out = dict(well)
+    given = well.get("concentration")
+    if isinstance(given, dict):
+        out["concentration"] = given["value"] * MOLAR[given["unit"]]
+        out["concentration_unit"] = given["unit"]
+    return out
+
+
+def _same(actual: Any, expected: Any) -> bool:  # noqa: ANN401 - any JSON value
+    """The same values, with numbers compared as the floats a unit's conversion makes."""
+    if isinstance(actual, float) or isinstance(expected, float):
+        return (
+            isinstance(actual, int | float)
+            and isinstance(expected, int | float)
+            and math.isclose(actual, expected, rel_tol=1e-12)
+        )
+    if isinstance(actual, list) and isinstance(expected, list):
+        return len(actual) == len(expected) and all(map(_same, actual, expected))
+    if isinstance(actual, dict) and isinstance(expected, dict):
+        return actual.keys() == expected.keys() and all(
+            _same(actual[k], expected[k]) for k in actual
+        )
+    return bool(actual == expected)
+
+
 def record(
     api: Api,
     receipt: Receipt,
@@ -202,7 +235,8 @@ def record(
         # Row fields the input omits are serialized as null by the API.
         if field == "assignments" and isinstance(actual, list):
             actual = [{k: v for k, v in well.items() if v is not None} for well in actual]
-        if actual != expected:
+            expected = [_as_kept(well) for well in expected]
+        if not _same(actual, expected):
             raise ValueError(f"The {field} of {row['hrid']} differs from the tutorial.")
     if not known:
         receipt.save(key, row["id"])
