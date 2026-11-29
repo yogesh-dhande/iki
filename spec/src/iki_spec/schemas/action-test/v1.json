@@ -83,6 +83,10 @@
                 "service": { "oneOf": [{ "$ref": "#/$defs/project" }, { "type": "null" }] }
               }
             },
+            "derived_from": {
+              "description": "For an input `derived_from` another (ADR 0321): it was made from that input's entity, as Iki checks when a run is launched. Left out, it wasn't.",
+              "const": true
+            },
             "included": {
               "description": "For an input that includes references (ADR 0105): the entities each names, by reference. Each gets an ID, which the reference holds; one left out is an empty list.",
               "type": "object",

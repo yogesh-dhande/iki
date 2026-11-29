@@ -51,6 +51,9 @@ pub struct RunInputEntity {
     /// Direct input records covered by this included service request at launch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub covered_materials: Option<Vec<String>>,
+    /// For an input `derived_from` another (ADR 0321): the entity it was made from, which Iki checked when the run was launched.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub derived_from: Option<String>,
     /// The entities its references name, when the action's input includes them: for each reference, a list (one entity for a reference, a list's in order, none when it's empty), at the revisions the run was launched on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub included: Option<std::collections::BTreeMap<String, Vec<RunInputEntity>>>,
@@ -496,13 +499,16 @@ pub struct RunOutput {
     /// By input name (one the action declares it updates): the entities it was given there, and the new values of fields the action declares. A ref field may refer to a registered entry by its identity, `{"$entry": …}`, as a create's may (ADR 0324).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updates: Option<std::collections::BTreeMap<String, Vec<RunOutputUpdatesValueItem>>>,
+    /// Holds to set (ADR 0321), by input name (one the action declares it holds): each on an entity given there, extending the hold on the entity it was made from. Iki writes why: that entity and its hold's reason, with the launcher's reason after it, as an update's reason is only theirs. One already on hold keeps its own hold, so leave it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holds: Option<std::collections::BTreeMap<String, Vec<RunOutputHoldsValueItem>>>,
     /// New entities, of types the action declares it creates.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub creates: Option<Vec<RunOutputCreate>>,
     /// Creates too many for output.json (over 10,000, or large ones): a file in IKI_OUT_DIR with one create per line, each as an item of `creates` is (JSON Lines). Iki checks every line, then writes them all or none, as it does `creates`. Their values can't attach files. A line's ref fields can name a keyed create in `creates`, written first, as `{"$create": "<key>"}`, but not another line or, in its identity, any create.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub creates_file: Option<serde_json::Value>,
-    /// Wait on an outside API's job without holding a worker (ADR 0130): the API (one of the action's, with `jobs`), the job's ID as the API gave it, and what to pick up from. Iki polls the job, and once it's done runs the command again with `resume` in its input.json. Nothing is written now: give no `creates`, `creates_file` or `updates` with it.
+    /// Wait on an outside API's job without holding a worker (ADR 0130): the API (one of the action's, with `jobs`), the job's ID as the API gave it, and what to pick up from. Iki polls the job, and once it's done runs the command again with `resume` in its input.json. Nothing is written now: give no `creates`, `creates_file`, `updates` or `holds` with it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub park: Option<RunOutputPark>,
     /// Numbers about the run, such as a score or a count, kept on the run.
@@ -538,7 +544,16 @@ pub struct RunOutputUpdatesValueItem {
     pub require_unchanged: Option<bool>,
 }
 
-/// Wait on an outside API's job without holding a worker (ADR 0130): the API (one of the action's, with `jobs`), the job's ID as the API gave it, and what to pick up from. Iki polls the job, and once it's done runs the command again with `resume` in its input.json. Nothing is written now: give no `creates`, `creates_file` or `updates` with it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RunOutputHoldsValueItem {
+    /// The input entity's ID, from input.json.
+    pub entity: String,
+    /// When true, hold it only if the record is still at the revision this input read. Any intervening revision rejects the entire result.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require_unchanged: Option<bool>,
+}
+
+/// Wait on an outside API's job without holding a worker (ADR 0130): the API (one of the action's, with `jobs`), the job's ID as the API gave it, and what to pick up from. Iki polls the job, and once it's done runs the command again with `resume` in its input.json. Nothing is written now: give no `creates`, `creates_file`, `updates` or `holds` with it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RunOutputPark {
     pub api: String,

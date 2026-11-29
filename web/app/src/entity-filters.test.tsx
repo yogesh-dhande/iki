@@ -10,6 +10,7 @@ import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { queryClient } from "./api";
+import type { EntityType } from "./entities";
 import { field, PROTEIN } from "./entity-fixtures";
 import { ASSIGNED, filterable, operators, type Filter } from "./filters";
 import { FilterBar } from "./pages/entity-filters";
@@ -18,11 +19,13 @@ function Bar({
   applied,
   onApply,
   across = false,
+  type = PROTEIN,
 }: {
   applied: Filter[];
   onApply: (f: Filter[]) => void;
   /** Across projects, with no project to pick people from. */
   across?: boolean;
+  type?: EntityType;
 }) {
   const [, setRenders] = useState(0);
   // The grid page re-renders while a navigation is pending (its list refetching, say),
@@ -38,9 +41,9 @@ function Bar({
         Re-render
       </button>
       <FilterBar
-        type={PROTEIN}
-        types={[PROTEIN]}
-        fields={filterable(PROTEIN, [ASSIGNED])}
+        type={type}
+        types={[type]}
+        fields={filterable(type, [ASSIGNED])}
         applied={[...applied]}
         projectId={across ? undefined : "p"}
         noun="proteins"
@@ -80,6 +83,33 @@ describe("the filter chips", () => {
     expect(within(await screen.findByRole("dialog")).getByLabelText("Filter 1: value")).toHaveValue(
       "ABL1",
     );
+  });
+
+  it("finds what's on hold, by the field its hold makes (ADR 0321)", async () => {
+    const user = userEvent.setup();
+    const onApply = vi.fn();
+    const tube: EntityType = {
+      ...PROTEIN,
+      name: "iki/inventory.Tube",
+      label: "Tube",
+      fields: [
+        field({ name: "name", label: "Name", type: "string" }),
+        field({
+          name: "on_hold",
+          label: "On hold",
+          type: "bool",
+          computed: true,
+          made_by: "holds",
+        }),
+      ],
+    };
+    render(<Bar applied={[]} onApply={onApply} type={tube} />);
+    const editor = await add(user, "On hold");
+    await user.selectOptions(within(editor).getByLabelText("Filter 1: condition"), "is");
+    await user.click(within(editor).getByRole("radio", { name: "Yes" }));
+    await waitFor(() => {
+      expect(onApply).toHaveBeenLastCalledWith([{ field: "on_hold", op: "eq", value: true }]);
+    });
   });
 
   it("removes a filter with its chip's button", async () => {

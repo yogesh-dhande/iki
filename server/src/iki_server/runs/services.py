@@ -919,7 +919,49 @@ def check_inputs(
             errors[key] = problems
         else:
             out[name] = chosen
+    _check_derived(user, action, project, out, errors)
     return out
+
+
+def _check_derived(
+    user: User,
+    action: Action | Workflow,
+    project: Project,
+    chosen: Mapping[str, Sequence[Entity]],
+    errors: dict[str, list[str]],
+) -> None:
+    """Each entity of an input ``derived_from`` another was made from that input's entity
+    (ADR 0321): split, transferred or otherwise derived from it in the project, as far as
+    the input says, as the launcher reads them."""
+    from iki_server.entities import search
+    from iki_server.graph import queries
+
+    for name, put in action.inputs.items():
+        made_from = getattr(put, "derived_from", None)
+        given = chosen.get(name)
+        if made_from is None or not given:
+            continue
+        key = f"inputs/{name}"
+        sources = chosen.get(made_from.input)
+        if not sources:
+            errors[key] = [f"Choose the {made_from.input} these were made from first."]
+            continue
+        source = sources[0]
+        q = queries.Query(
+            source.pk, "downstream", made_from.depth, queries.kinds_of(made_from.edges)
+        )
+        try:
+            found = queries.derived(user, project.pk, q, [e.pk for e in given])
+        except search.TooSlow:
+            errors[key] = [f"Finding what was made from {source.hrid} took too long."]
+            continue
+        stray = [
+            f"{e.hrid} wasn't made from {source.hrid}, up to {made_from.depth} steps on."
+            for e in given
+            if e.pk not in found
+        ]
+        if stray:
+            errors[key] = stray
 
 
 #: The most records an input ``from_project`` is given, whatever its ``max``.

@@ -158,7 +158,9 @@ function Fields({
   const computed = type.fields.filter((f) => f.computed && !f.detached);
   // Worked out by an expression as it's saved (ADR 0297), or set by its plugin's actions.
   const worked = computed.filter((f) => f.cel);
-  const byActions = computed.filter((f) => !f.cel);
+  // A hold's fields (ADR 0321) are set by putting it on hold, on its page.
+  const held = computed.filter((f) => f.made_by === "holds");
+  const byActions = computed.filter((f) => !f.cel && f.made_by !== "holds");
   const kept = type.fields.filter((f) => f.detached);
   // State fields (ADR 0125) start where their type says, and are set on the record's page.
   const stateful = type.fields.filter((f) => f.type === "state" && !f.detached);
@@ -196,6 +198,12 @@ function Fields({
       {byActions.length ? (
         <p className="muted">
           Actions set {byActions.map((f) => inSentence(f.label)).join(", ")}: they aren’t typed in.
+        </p>
+      ) : null}
+      {held.length ? (
+        <p className="muted">
+          Its hold is set and lifted on its page, with a reason, by those its type lets: it isn’t
+          typed in.
         </p>
       ) : null}
       {states.length ? (

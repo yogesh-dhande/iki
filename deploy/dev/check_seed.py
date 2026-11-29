@@ -5,7 +5,7 @@ import sys
 
 from django.db.models import F
 
-from iki_server.entities.models import Entity
+from iki_server.entities.models import Entity, Revision, RevisionKind
 from iki_server.org.models import Project
 from iki_server.runs.models import ActionRun, RunStatus
 
@@ -80,6 +80,15 @@ def check_seed(atlas: Project) -> None:
 
     # The plasmid scenario banks its transformed strain as a physical isolate stock.
     require("iki/lots.GlycerolStock")
+
+    # An oligo lot under an OOS investigation, and an instrument out of tolerance, are on
+    # hold (ADR 0321).
+    for kind in ("iki/lots.OligoLot", "iki/equipment.Instrument"):
+        held = Revision.objects.filter(
+            entity__in=records.filter(owner_project=atlas, type=kind), kind=RevisionKind.HELD
+        )
+        if not held.exists():
+            missing.append(f"{atlas.name}: no {kind} put on hold")
 
     # The original product scenarios still execute, including the protein operations
     # that followed the fake hosted prediction. Several produce a shared core type, so

@@ -50,6 +50,23 @@
           "maxProperties": 20,
           "propertyNames": { "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName" },
           "additionalProperties": { "$ref": "#/$defs/updates" }
+        },
+        "holds": {
+          "description": "The holds a run may set (ADR 0321), by input name, as its output's `holds` are keyed: each on an entity of that input, made from the entity of `from`, whose hold it extends. Each is set as that hold was, by the role it was set as, with the reason the run gives. The run is refused if `from`'s entity isn't on hold, or changed since it read it.",
+          "type": "object",
+          "maxProperties": 20,
+          "propertyNames": { "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName" },
+          "additionalProperties": {
+            "type": "object",
+            "required": ["from"],
+            "additionalProperties": false,
+            "properties": {
+              "from": {
+                "description": "The input, taking one held entity, that this input's entities were made from: its `derived_from`.",
+                "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
+              }
+            }
+          }
         }
       },
       "additionalProperties": false
@@ -338,6 +355,31 @@
         "optional": {
           "description": "A run can start without it. Otherwise whoever launches the run must choose its entities, and a workflow step or trigger must give them.",
           "type": "boolean"
+        },
+        "derived_from": {
+          "description": "Each entity given here was made from the entity of another input (ADR 0321), such as the aliquots split from a withdrawn tube: Iki refuses to launch a run with one that wasn't, up to `depth` steps on in the run's project, and the run's input says of each which entity it was made from (`derived_from`).",
+          "type": "object",
+          "required": ["input", "edges"],
+          "additionalProperties": false,
+          "properties": {
+            "input": {
+              "description": "The input, taking one entity, whose entity they were made from.",
+              "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
+            },
+            "edges": {
+              "description": "Only through these: `aliquot` (split from it), `transfer` (some of it was moved into it), `reference`, `run`, `file` or `used`, as a trigger's `related` takes them.",
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": { "enum": ["reference", "run", "file", "aliquot", "transfer", "used"] }
+            },
+            "depth": {
+              "description": "How many steps on, at most. 10 if left out.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10
+            }
+          }
         },
         "reads": {
           "description": "The fields of its entities the run reads (ADR 0284): their values carry these, the fields their roles name, and the references `include` names, and no others. A field of the input's type, its own or a parent's. Left out, the run reads every field.",

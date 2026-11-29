@@ -107,5 +107,14 @@ export function changeWords(
       return { verb: "superseded", after: "" };
     case "curated":
       return { verb: "changed the facts of", after: "" };
+    default:
+      return holdWords(change.kind);
   }
+}
+
+/** A hold's revision (ADR 0321): “put” PLS-1 “on hold”, or “lifted the hold on” it. */
+function holdWords(kind: string): { verb: string; after: string } {
+  if (kind === "held") return { verb: "put", after: " on hold" };
+  if (kind === "hold_lifted") return { verb: "lifted the hold on", after: "" };
+  return { verb: "changed", after: "" };
 }

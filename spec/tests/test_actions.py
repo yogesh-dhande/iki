@@ -1368,3 +1368,81 @@ storage: { holds: [Lot] }
     assert not list(schemas.check("run-output", output))
     bad = {**row, "receipt": {**receipt, "destination": "an-unchecked-container"}}
     assert list(schemas.check("run-output", {**output, "creates": [bad]}))
+
+
+HELD_TYPES = """\
+apiVersion: iki/v1
+kind: EntityType
+name: Vial
+schema_version: 1
+hrid: { prefix: VIA }
+amount: { unit: uL }
+holds: { set_by: [qa], lifted_by: [qa], blocks: [draw, transfer, split] }
+---
+apiVersion: iki/v1
+kind: EntityType
+name: Readout
+schema_version: 1
+hrid: { prefix: RDO }
+"""
+
+HOLD_ACTION = """\
+apiVersion: iki/v1
+kind: Action
+name: hold_aliquots
+inputs:
+  source: { type: Vial }
+  aliquots:
+    type: Vial
+    cardinality: many
+    derived_from: { input: source, edges: [aliquot, transfer] }
+effects:
+  holds: { aliquots: { from: source } }
+runs_on: { tier: backend, environment: tools }
+command: [python, ./run.py]
+"""
+
+
+def _held(tmp_path: Path, text: str) -> Result:
+    roles = PLUGIN + "roles:\n  qa: { label: QA }\n"
+    return make(tmp_path, text, files={"plugin.yaml": roles, "types/types.yaml": HELD_TYPES})
+
+
+def test_an_action_holds_what_was_made_from_a_held_input(tmp_path: Path) -> None:
+    """ADR 0321: a run holds an input's entities only when the input says they were made
+    from another input's, which Iki checks at launch, and only as that one's hold."""
+    result = _held(tmp_path, HOLD_ACTION)
+    assert codes(result) == []
+    assert result.plugin is not None
+    held = result.plugin.actions["hold_aliquots"]
+    made_from = held.inputs["aliquots"].derived_from
+    assert made_from is not None
+    assert (made_from.input, made_from.edges, made_from.depth) == (
+        "source",
+        ("aliquot", "transfer"),
+        10,
+    )
+    assert [(h.input, h.source) for h in held.holds] == [("aliquots", "source")]
+    undeclared = HOLD_ACTION.replace(
+        "    derived_from: { input: source, edges: [aliquot, transfer] }\n", ""
+    )
+    assert codes(_held(tmp_path, undeclared)) == ["holds-from-not-derived"]
+    of_itself = HOLD_ACTION.replace("input: source, edges", "input: aliquots, edges")
+    assert "derived-from-input" in codes(_held(tmp_path, of_itself))
+    readouts = HOLD_ACTION.replace("  aliquots:\n    type: Vial", "  aliquots:\n    type: Readout")
+    assert "holds-not-holdable" in codes(_held(tmp_path, readouts))
+
+
+def test_an_action_doesnt_update_a_hold(tmp_path: Path) -> None:
+    updates = """\
+apiVersion: iki/v1
+kind: Action
+name: clear
+inputs:
+  vial: { type: Vial }
+effects:
+  updates: { vial: { fields: [on_hold] } }
+runs_on: { tier: backend, environment: tools }
+command: [python, ./run.py]
+"""
+    assert codes(_held(tmp_path, updates)) == ["updates-hold"]

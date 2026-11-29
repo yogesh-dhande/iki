@@ -39,6 +39,10 @@ def test_strain_identity_and_stock_to_data_lineage(tmp_path: Path, database: str
             project=project, user=user, role=ProjectRole.EDITOR,
         )
         LabRoleGrant.objects.create(membership=member, role="iki/lots.qa")
+        # And coordinates the stock, so holds the vials she inspects and lifts their holds
+        # (ADR 0321).
+        LabRoleGrant.objects.create(membership=member, role="iki/lab_roles.coordinator")
+        from iki_server.entities import holding
 
         def make(type_name, **values):
             return services.create(user, type_name, project, values).entity
@@ -174,14 +178,12 @@ def test_strain_identity_and_stock_to_data_lineage(tmp_path: Path, database: str
             sample("SYNTHETIC-2")
         with pytest.raises(amounts.Wrong, match="quarantined"):
             amounts.draw(user, source, quantity, confirm="SYNTHETIC-1")
-        source = services.update(user, source, {"on_hold": True, "hold_reason": "Inspect vial"},
-                                 expected_revision=source.revision).entity
-        with pytest.raises(amounts.Wrong, match="container is on hold"):
+        holding.hold(user, source, "Inspect vial", expected_revision=source.revision)
+        source.refresh_from_db()
+        with pytest.raises(amounts.Wrong, match="is on hold: Inspect vial"):
             sample("SYNTHETIC-1")
-        source = services.update(
-            user, source, {"on_hold": False, "hold_reason": None},
-            reason="Inspection complete", expected_revision=source.revision,
-        ).entity
+        holding.lift(user, source, "Inspection complete", expected_revision=source.revision)
+        source.refresh_from_db()
 
         # Different isolates of the same strain must never be pooled as the same material.
         with pytest.raises(amounts.Wrong, match="pooling"):

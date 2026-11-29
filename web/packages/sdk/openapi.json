@@ -673,7 +673,7 @@
                 "type": "null"
               }
             ],
-            "description": "The state field whose state holds it, such as quarantine: none of it is drawn, transferred or split off until that changes. None if nothing holds it.",
+            "description": "What holds it: `on_hold`, while its hold stops drawing, transferring or splitting it (ADR 0321), or the state field whose state holds it, such as a lot's disposition while it's rejected: none of it is taken that way until that changes. None if nothing holds it.",
             "title": "Held By"
           },
           "label": {
@@ -5006,6 +5006,17 @@
             "title": "Files",
             "type": "object"
           },
+          "hold": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OnHoldOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its hold (ADR 0321), while it's on hold: why, who put it on hold, as which role and when, and who lifts it. Null when it isn't. A rule's holds, which a review clears, are `holds`."
+          },
           "holds": {
             "description": "The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.",
             "items": {
@@ -5984,6 +5995,17 @@
             "description": "Present and true when a value edit needs a reason after an unlock.",
             "title": "Edit Reason Required"
           },
+          "hold": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HoldCan"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a type that can be held (ADR 0321): whether you may put it on hold with `POST /entities/{ref}/hold`, as which roles, and lift its hold with `.../hold/lift`. Null for a type that isn't held."
+          },
           "sign": {
             "description": "The states its state fields may be set to now that need electronic signatures (ADR 0126), each with its signatures, given or not.",
             "items": {
@@ -6266,6 +6288,17 @@
             "description": "The files its values refer to that you can read, by ID.",
             "title": "Files",
             "type": "object"
+          },
+          "hold": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OnHoldOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its hold (ADR 0321), while it's on hold: why, who put it on hold, as which role and when, and who lifts it. Null when it isn't. A rule's holds, which a review clears, are `holds`."
           },
           "holds": {
             "description": "The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.",
@@ -10459,6 +10492,89 @@
         "title": "HandOverIn",
         "type": "object"
       },
+      "HeldBecauseOut": {
+        "description": "The hold a derived hold extends (ADR 0321): the record it was made from, as the\nrevision it names had it, and who put that on hold.",
+        "properties": {
+          "held_as": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The lab role its hold was set as, qualified.",
+            "title": "Held As"
+          },
+          "held_as_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What people call that role, such as QA.",
+            "title": "Held As Label"
+          },
+          "held_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Held At"
+          },
+          "held_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who put it on hold."
+          },
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it's on hold, as whoever held it said.",
+            "title": "Reason",
+            "type": "string"
+          },
+          "revision": {
+            "description": "Its revision whose hold this one extends.",
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "hrid",
+          "revision",
+          "reason",
+          "held_as",
+          "held_as_label",
+          "held_by",
+          "held_at"
+        ],
+        "title": "HeldBecauseOut",
+        "type": "object"
+      },
       "HeldCopyOut": {
         "description": "Where held bytes are: a project's file, or a run's or a bundle's own upload.",
         "properties": {
@@ -11003,6 +11119,91 @@
         "title": "HelmReadingOut",
         "type": "object"
       },
+      "HoldCan": {
+        "description": "Whether you may put a record on hold, or lift its hold (ADR 0321).",
+        "properties": {
+          "lift": {
+            "description": "You may lift its hold now.",
+            "title": "Lift",
+            "type": "boolean"
+          },
+          "lift_why_not": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why you may not lift its hold.",
+            "title": "Lift Why Not"
+          },
+          "set": {
+            "description": "You may put it on hold now.",
+            "title": "Set",
+            "type": "boolean"
+          },
+          "set_as": {
+            "description": "The lab roles you may hold it as: send one as `role` when there are several. Empty when you may not.",
+            "items": {
+              "$ref": "#/components/schemas/HoldRoleOut"
+            },
+            "title": "Set As",
+            "type": "array"
+          },
+          "set_why_not": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why you may not put it on hold.",
+            "title": "Set Why Not"
+          }
+        },
+        "required": [
+          "set",
+          "set_as",
+          "set_why_not",
+          "lift",
+          "lift_why_not"
+        ],
+        "title": "HoldCan",
+        "type": "object"
+      },
+      "HoldIn": {
+        "properties": {
+          "reason": {
+            "description": "Why it's put on hold, such as a deviation or a result out of its specification: its history keeps it.",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "maxLength": 112,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The lab role you hold it as, qualified, of `can.hold.set_as`: needed when you hold more than one. It says who lifts the hold.",
+            "title": "Role"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "HoldIn",
+        "type": "object"
+      },
       "HoldOccurrenceOut": {
         "description": "Evidence of one save that broke the rule and was kept under a hold (ADR 0127).",
         "properties": {
@@ -11322,6 +11523,74 @@
           "review_version"
         ],
         "title": "HoldReviewIn",
+        "type": "object"
+      },
+      "HoldRoleOut": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "description": "The lab role, qualified, such as iki/lab_roles.qa.",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "label"
+        ],
+        "title": "HoldRoleOut",
+        "type": "object"
+      },
+      "HoldRoleRequiredProblem": {
+        "description": "`hold_role_required` (422): You hold more than one role that puts the record on hold: say which in `role`.",
+        "properties": {
+          "code": {
+            "enum": [
+              "hold_role_required"
+            ],
+            "type": "string"
+          },
+          "detail": {
+            "description": "What went wrong, for people.",
+            "type": "string"
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/ProblemError"
+            },
+            "type": "array"
+          },
+          "request_id": {
+            "description": "The request's ID, which helps an administrator find it.",
+            "type": "string"
+          },
+          "status": {
+            "description": "The HTTP status.",
+            "enum": [
+              422
+            ],
+            "type": "integer"
+          },
+          "title": {
+            "description": "The HTTP status's phrase.",
+            "type": "string"
+          },
+          "type": {
+            "description": "`about:blank`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code",
+          "detail",
+          "errors"
+        ],
         "type": "object"
       },
       "HoldRuleOut": {
@@ -13401,6 +13670,22 @@
         "title": "LastDelivery",
         "type": "object"
       },
+      "LiftIn": {
+        "properties": {
+          "reason": {
+            "description": "Why its hold is lifted, such as the investigation's outcome: its history keeps it.",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "LiftIn",
+        "type": "object"
+      },
       "ListCan": {
         "properties": {
           "curate": {
@@ -14333,6 +14618,17 @@
             "description": "The files its values refer to that you can read, by ID.",
             "title": "Files",
             "type": "object"
+          },
+          "hold": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OnHoldOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its hold (ADR 0321), while it's on hold: why, who put it on hold, as which role and when, and who lifts it. Null when it isn't. A rule's holds, which a review clears, are `holds`."
           },
           "holds": {
             "description": "The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.",
@@ -15505,6 +15801,124 @@
           "container"
         ],
         "title": "OccupantOut",
+        "type": "object"
+      },
+      "OnHoldOut": {
+        "description": "A record's hold (ADR 0321): set by someone with one of its type's roles, or extended\nfrom the record it was made from by someone who may change it, and kept from what the\nhold stops until someone it lets lift it does.",
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The app or agent that held it for them.",
+            "title": "Agent"
+          },
+          "because": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeldBecauseOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a hold extended from another record's, such as an aliquot's from the vial it was split from: that record's hold, which says why and who lifts this one. Null for a hold set by hand, or one whose record you can't read."
+          },
+          "blocks": {
+            "description": "What it can't take part in while it's held.",
+            "items": {
+              "enum": [
+                "draw",
+                "transfer",
+                "split",
+                "book"
+              ],
+              "type": "string"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "held_as": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The lab role it was held as, qualified. Null for a hold extended from another record's by someone who holds none of its type's roles, or several.",
+            "title": "Held As"
+          },
+          "held_as_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What people call that role, such as QA.",
+            "title": "Held As Label"
+          },
+          "held_at": {
+            "format": "date-time",
+            "title": "Held At",
+            "type": "string"
+          },
+          "held_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who put it on hold: for a run's hold, who launched the run or turned its trigger on."
+          },
+          "lifted_by": {
+            "description": "The lab roles that lift this hold.",
+            "items": {
+              "$ref": "#/components/schemas/HoldRoleOut"
+            },
+            "title": "Lifted By",
+            "type": "array"
+          },
+          "reason": {
+            "description": "Why it's on hold, as its history keeps it.",
+            "title": "Reason",
+            "type": "string"
+          },
+          "revision": {
+            "description": "The revision that put it on hold.",
+            "title": "Revision",
+            "type": "integer"
+          },
+          "via": {
+            "description": "How it was held: web, api, mcp, or run for a run's hold.",
+            "title": "Via",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "held_as",
+          "held_as_label",
+          "held_by",
+          "via",
+          "held_at",
+          "revision",
+          "lifted_by",
+          "blocks"
+        ],
+        "title": "OnHoldOut",
         "type": "object"
       },
       "OpenOrder": {
@@ -20201,12 +20615,14 @@
         "type": "object"
       },
       "Plain409Problem": {
-        "description": "A 409 problem that carries no more members: `conflict`: It conflicts with what's recorded now.; `signatures_required`: The state needs signatures it doesn't have yet.; `artifact_not_kept`: The artifact didn't finish uploading.; `file_scanning`: The file is being scanned: try again after `Retry-After`.; `file_quarantined`: The scanner found malware in the file, so it's held.; `file_not_scanned`: The scanner couldn't inspect the file, so it's held.; `scan_unavailable`: The scan can't be used here, as `detail` says.; `stale_plan`: The bundle's import plan changed since it was made: plan again.; `preflight_unavailable`: The upgrade's preflight can't run now.",
+        "description": "A 409 problem that carries no more members: `conflict`: It conflicts with what's recorded now.; `signatures_required`: The state needs signatures it doesn't have yet.; `already_on_hold`: The record is on hold already (ADR 0321): its hold is lifted before another.; `not_on_hold`: The record isn't on hold, so there's no hold to lift.; `artifact_not_kept`: The artifact didn't finish uploading.; `file_scanning`: The file is being scanned: try again after `Retry-After`.; `file_quarantined`: The scanner found malware in the file, so it's held.; `file_not_scanned`: The scanner couldn't inspect the file, so it's held.; `scan_unavailable`: The scan can't be used here, as `detail` says.; `stale_plan`: The bundle's import plan changed since it was made: plan again.; `preflight_unavailable`: The upgrade's preflight can't run now.",
         "properties": {
           "code": {
             "enum": [
               "conflict",
               "signatures_required",
+              "already_on_hold",
+              "not_on_hold",
               "artifact_not_kept",
               "file_scanning",
               "file_quarantined",
@@ -21083,6 +21499,7 @@
         "description": "An RFC 9457 problem: how every error is described (ADR 0027). `code` is stable, for programs, and says which members it carries (ADR 0290); `detail` is for people.",
         "discriminator": {
           "mapping": {
+            "already_on_hold": "#/components/schemas/Plain409Problem",
             "artifact_deleted": "#/components/schemas/Plain410Problem",
             "artifact_not_kept": "#/components/schemas/Plain409Problem",
             "bad_request": "#/components/schemas/Plain400Problem",
@@ -21101,6 +21518,7 @@
             "guard_refused": "#/components/schemas/GuardRefusedProblem",
             "helm_unavailable": "#/components/schemas/Plain503Problem",
             "hold_reason_required": "#/components/schemas/HoldReasonRequiredProblem",
+            "hold_role_required": "#/components/schemas/HoldRoleRequiredProblem",
             "inputs_outside_project": "#/components/schemas/InputsOutsideProjectProblem",
             "insufficient_scope": "#/components/schemas/Plain403Problem",
             "internal_error": "#/components/schemas/Plain500Problem",
@@ -21117,6 +21535,7 @@
             "not_acceptable": "#/components/schemas/Plain406Problem",
             "not_authenticated": "#/components/schemas/Plain401Problem",
             "not_found": "#/components/schemas/Plain404Problem",
+            "not_on_hold": "#/components/schemas/Plain409Problem",
             "not_shown_here": "#/components/schemas/Plain422Problem",
             "outside_api_not_approved": "#/components/schemas/OutsideApiNotApprovedProblem",
             "precondition_required": "#/components/schemas/Plain428Problem",
@@ -21225,6 +21644,9 @@
           },
           {
             "$ref": "#/components/schemas/GuardRefusedProblem"
+          },
+          {
+            "$ref": "#/components/schemas/HoldRoleRequiredProblem"
           },
           {
             "$ref": "#/components/schemas/SheetProblemsProblem"
@@ -21358,6 +21780,7 @@
         "description": "A 409 problem: one of these codes.",
         "discriminator": {
           "mapping": {
+            "already_on_hold": "#/components/schemas/Plain409Problem",
             "artifact_not_kept": "#/components/schemas/Plain409Problem",
             "choose_project": "#/components/schemas/ChooseProjectProblem",
             "conflict": "#/components/schemas/Plain409Problem",
@@ -21369,6 +21792,7 @@
             "guard_refused": "#/components/schemas/GuardRefusedProblem",
             "inputs_outside_project": "#/components/schemas/InputsOutsideProjectProblem",
             "moves_plan_changed": "#/components/schemas/MovesPlanChangedProblem",
+            "not_on_hold": "#/components/schemas/Plain409Problem",
             "outside_api_not_approved": "#/components/schemas/OutsideApiNotApprovedProblem",
             "preflight_unavailable": "#/components/schemas/Plain409Problem",
             "procedure_not_chosen": "#/components/schemas/ProcedureNotChosenProblem",
@@ -21491,6 +21915,7 @@
             "clear_reason_required": "#/components/schemas/ClearReasonRequiredProblem",
             "component_misdeclared": "#/components/schemas/Plain422Problem",
             "hold_reason_required": "#/components/schemas/HoldReasonRequiredProblem",
+            "hold_role_required": "#/components/schemas/HoldRoleRequiredProblem",
             "invalid_manifest": "#/components/schemas/Plain422Problem",
             "not_shown_here": "#/components/schemas/Plain422Problem",
             "search_too_slow": "#/components/schemas/Plain422Problem",
@@ -21514,6 +21939,9 @@
           },
           {
             "$ref": "#/components/schemas/ClearReasonRequiredProblem"
+          },
+          {
+            "$ref": "#/components/schemas/HoldRoleRequiredProblem"
           },
           {
             "$ref": "#/components/schemas/SheetProblemsProblem"
@@ -22212,7 +22640,9 @@
               "curated",
               "superseded",
               "moved",
-              "state_changed"
+              "state_changed",
+              "held",
+              "hold_lifted"
             ],
             "title": "Kind",
             "type": "string"
@@ -26963,7 +27393,9 @@
               "curated",
               "superseded",
               "moved",
-              "state_changed"
+              "state_changed",
+              "held",
+              "hold_lifted"
             ],
             "title": "Kind",
             "type": "string"
@@ -27136,7 +27568,9 @@
               "curated",
               "superseded",
               "moved",
-              "state_changed"
+              "state_changed",
+              "held",
+              "hold_lifted"
             ],
             "title": "Kind",
             "type": "string"
@@ -48633,6 +49067,356 @@
         "summary": "Its graph, to draw",
         "tags": [
           "graph"
+        ]
+      }
+    },
+    "/api/v1/entities/{ref}/hold": {
+      "post": {
+        "description": "Puts a record of a type that can be held (ADR 0321) on hold, with your reason, as a\nrevision of its own: it can't then be drawn from, transferred, split or booked, as its\ntype's hold says, until someone it lets lift the hold does. It needs one of its type's\n`set_by` lab roles in the record's project: `can.hold` says whether you may, and as\nwhich roles. Hold more than one of them, and say which you're acting as in `role`\n(422 `hold_role_required` otherwise). A record on hold already answers 409\n`already_on_hold`. Its states, values and reviews go on as before. Send If-Match with\nthe ETag you read.",
+        "operationId": "iki_server_api_entities_hold_entity",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "title": "Ref",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
+            }
+          },
+          {
+            "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HoldIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntityOut"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded."
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem412"
+                }
+              }
+            },
+            "description": "`stale`: what you read isn't current. Nothing changed. Its current ETag comes with it.",
+            "headers": {
+              "ETag": {
+                "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem428"
+                }
+              }
+            },
+            "description": "`precondition_required`: send the ETag you read as If-Match."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Put a record on hold",
+        "tags": [
+          "entities"
+        ]
+      }
+    },
+    "/api/v1/entities/{ref}/hold/lift": {
+      "post": {
+        "description": "Lifts a record's hold (ADR 0321), with your reason, as a revision of its own. It\nneeds a lab role in the record's project that lifts a hold set as the one it was, as\nits type says: QA's hold, say, only by QA. `can.hold.lift` says whether you may, and\n`hold.lifted_by` who does. A record that isn't on hold answers 409 `not_on_hold`.\nLifting it changes nothing else. Send If-Match with the ETag you read.",
+        "operationId": "iki_server_api_entities_lift_entity_hold",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "title": "Ref",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
+            }
+          },
+          {
+            "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiftIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntityOut"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded."
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem412"
+                }
+              }
+            },
+            "description": "`stale`: what you read isn't current. Nothing changed. Its current ETag comes with it.",
+            "headers": {
+              "ETag": {
+                "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem428"
+                }
+              }
+            },
+            "description": "`precondition_required`: send the ETag you read as If-Match."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Lift a record's hold",
+        "tags": [
+          "entities"
         ]
       }
     },

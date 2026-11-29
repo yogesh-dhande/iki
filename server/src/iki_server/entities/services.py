@@ -59,6 +59,7 @@ from iki_server.entities import (
     checking,
     computing,
     constraints,
+    holding,
     identity,
     pipeline,
     registry,
@@ -970,6 +971,8 @@ def prepare(
             errors[name] = [computing.REFUSED]
         elif name in PINNED_FIELDS and pins.review_of(type_name) is not None:
             errors[name] = [PINNED_BY_SERVER]
+        elif f.made_by == "holds":
+            errors[name] = [holding.SET_AS_A_HOLD]
         elif f.computed and not by_run:
             errors[name] = ["is computed: only actions set it."]
         elif f.type == "state":
@@ -1195,6 +1198,9 @@ def update(
                 continue
             if f.cel is not None:
                 errors[name] = [computing.REFUSED]
+                continue
+            if f.made_by == "holds":
+                errors[name] = [holding.SET_AS_A_HOLD]
                 continue
             if f.computed and not by_run and name != ledger_field and name not in _repointing:
                 errors[name] = ["is computed: only actions set it."]
@@ -1808,6 +1814,8 @@ SETTING = (
     RevisionKind.MIGRATED,
     RevisionKind.CURATED,
     RevisionKind.STATE_CHANGED,
+    RevisionKind.HELD,
+    RevisionKind.HOLD_LIFTED,
 )
 
 

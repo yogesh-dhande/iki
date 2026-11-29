@@ -107,12 +107,13 @@ const FIRING: Schemas["FiringOut"] = {
 const HOLD: Schemas["ProjectTriggerOut"] = {
   ...OFF,
   name: "iki/inventory.hold_derived_tubes",
-  label: "Hold portions of withdrawn stock",
+  label: "Hold all stock derived from withdrawn stock",
   on: ["changed"],
-  type: "iki/inventory.Tube",
+  type: "iki/inventory.Container",
   field: ["on_hold"],
+  to: [true],
   action: "iki/inventory.hold_withdrawn",
-  action_label: "Hold withdrawn",
+  action_label: "Hold stock derived from a withdrawn container",
   input: "source",
   related: {
     tubes: { direction: "downstream", depth: 10, edges: ["aliquot", "transfer"] },

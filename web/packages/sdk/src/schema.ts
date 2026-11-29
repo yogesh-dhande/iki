@@ -1415,6 +1415,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/entities/{ref}/hold": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put a record on hold
+         * @description Puts a record of a type that can be held (ADR 0321) on hold, with your reason, as a
+         *     revision of its own: it can't then be drawn from, transferred, split or booked, as its
+         *     type's hold says, until someone it lets lift the hold does. It needs one of its type's
+         *     `set_by` lab roles in the record's project: `can.hold` says whether you may, and as
+         *     which roles. Hold more than one of them, and say which you're acting as in `role`
+         *     (422 `hold_role_required` otherwise). A record on hold already answers 409
+         *     `already_on_hold`. Its states, values and reviews go on as before. Send If-Match with
+         *     the ETag you read.
+         */
+        post: operations["iki_server_api_entities_hold_entity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/entities/{ref}/hold/lift": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lift a record's hold
+         * @description Lifts a record's hold (ADR 0321), with your reason, as a revision of its own. It
+         *     needs a lab role in the record's project that lifts a hold set as the one it was, as
+         *     its type says: QA's hold, say, only by QA. `can.hold.lift` says whether you may, and
+         *     `hold.lifted_by` who does. A record that isn't on hold answers 409 `not_on_hold`.
+         *     Lifting it changes nothing else. Send If-Match with the ETag you read.
+         */
+        post: operations["iki_server_api_entities_lift_entity_hold"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/entities/{ref}/holds/{hold_id}/review": {
         parameters: {
             query?: never;
@@ -6514,7 +6565,7 @@ export interface components {
             display: string | null;
             /**
              * Held By
-             * @description The state field whose state holds it, such as quarantine: none of it is drawn, transferred or split off until that changes. None if nothing holds it.
+             * @description What holds it: `on_hold`, while its hold stops drawing, transferring or splitting it (ADR 0321), or the state field whose state holds it, such as a lot's disposition while it's rejected: none of it is taken that way until that changes. None if nothing holds it.
              */
             held_by: string | null;
             /**
@@ -8658,6 +8709,8 @@ export interface components {
             files: {
                 [key: string]: components["schemas"]["FileRef"];
             };
+            /** @description Its hold (ADR 0321), while it's on hold: why, who put it on hold, as which role and when, and who lifts it. Null when it isn't. A rule's holds, which a review clears, are `holds`. */
+            hold?: components["schemas"]["OnHoldOut"] | null;
             /**
              * Holds
              * @description The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.
@@ -9128,6 +9181,8 @@ export interface components {
              * @description Present and true when a value edit needs a reason after an unlock.
              */
             edit_reason_required?: boolean | null;
+            /** @description For a type that can be held (ADR 0321): whether you may put it on hold with `POST /entities/{ref}/hold`, as which roles, and lift its hold with `.../hold/lift`. Null for a type that isn't held. */
+            hold?: components["schemas"]["HoldCan"] | null;
             /**
              * Sign
              * @description The states its state fields may be set to now that need electronic signatures (ADR 0126), each with its signatures, given or not.
@@ -9260,6 +9315,8 @@ export interface components {
             files: {
                 [key: string]: components["schemas"]["FileRef"];
             };
+            /** @description Its hold (ADR 0321), while it's on hold: why, who put it on hold, as which role and when, and who lifts it. Null when it isn't. A rule's holds, which a review clears, are `holds`. */
+            hold?: components["schemas"]["OnHoldOut"] | null;
             /**
              * Holds
              * @description The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.
@@ -11113,6 +11170,44 @@ export interface components {
             to: string;
         };
         /**
+         * HeldBecauseOut
+         * @description The hold a derived hold extends (ADR 0321): the record it was made from, as the
+         *     revision it names had it, and who put that on hold.
+         */
+        HeldBecauseOut: {
+            /**
+             * Held As
+             * @description The lab role its hold was set as, qualified.
+             */
+            held_as: string | null;
+            /**
+             * Held As Label
+             * @description What people call that role, such as QA.
+             */
+            held_as_label: string | null;
+            /** Held At */
+            held_at: string | null;
+            /** @description Who put it on hold. */
+            held_by: components["schemas"]["UserOut"] | null;
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Reason
+             * @description Why it's on hold, as whoever held it said.
+             */
+            reason: string;
+            /**
+             * Revision
+             * @description Its revision whose hold this one extends.
+             */
+            revision: number;
+        };
+        /**
          * HeldCopyOut
          * @description Where held bytes are: a project's file, or a run's or a bundle's own upload.
          */
@@ -11379,6 +11474,50 @@ export interface components {
             version1: boolean;
         };
         /**
+         * HoldCan
+         * @description Whether you may put a record on hold, or lift its hold (ADR 0321).
+         */
+        HoldCan: {
+            /**
+             * Lift
+             * @description You may lift its hold now.
+             */
+            lift: boolean;
+            /**
+             * Lift Why Not
+             * @description Why you may not lift its hold.
+             */
+            lift_why_not: string | null;
+            /**
+             * Set
+             * @description You may put it on hold now.
+             */
+            set: boolean;
+            /**
+             * Set As
+             * @description The lab roles you may hold it as: send one as `role` when there are several. Empty when you may not.
+             */
+            set_as: components["schemas"]["HoldRoleOut"][];
+            /**
+             * Set Why Not
+             * @description Why you may not put it on hold.
+             */
+            set_why_not: string | null;
+        };
+        /** HoldIn */
+        HoldIn: {
+            /**
+             * Reason
+             * @description Why it's put on hold, such as a deviation or a result out of its specification: its history keeps it.
+             */
+            reason: string;
+            /**
+             * Role
+             * @description The lab role you hold it as, qualified, of `can.hold.set_as`: needed when you hold more than one. It says who lifts the hold.
+             */
+            role?: string | null;
+        };
+        /**
          * HoldOccurrenceOut
          * @description Evidence of one save that broke the rule and was kept under a hold (ADR 0127).
          */
@@ -11541,6 +11680,38 @@ export interface components {
              * @description The `review_version` from the hold you read.
              */
             review_version: string;
+        };
+        /** HoldRoleOut */
+        HoldRoleOut: {
+            /** Label */
+            label: string;
+            /**
+             * Name
+             * @description The lab role, qualified, such as iki/lab_roles.qa.
+             */
+            name: string;
+        };
+        /** @description `hold_role_required` (422): You hold more than one role that puts the record on hold: say which in `role`. */
+        HoldRoleRequiredProblem: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "hold_role_required";
+            /** @description What went wrong, for people. */
+            detail: string;
+            errors: components["schemas"]["ProblemError"][];
+            /** @description The request's ID, which helps an administrator find it. */
+            request_id?: string;
+            /**
+             * @description The HTTP status.
+             * @enum {integer}
+             */
+            status: 422;
+            /** @description The HTTP status's phrase. */
+            title: string;
+            /** @description `about:blank`. */
+            type: string;
         };
         /** HoldRuleOut */
         HoldRuleOut: {
@@ -12539,6 +12710,14 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** LiftIn */
+        LiftIn: {
+            /**
+             * Reason
+             * @description Why its hold is lifted, such as the investigation's outcome: its history keeps it.
+             */
+            reason: string;
+        };
         /** ListCan */
         ListCan: {
             /**
@@ -12981,6 +13160,8 @@ export interface components {
             files: {
                 [key: string]: components["schemas"]["FileRef"];
             };
+            /** @description Its hold (ADR 0321), while it's on hold: why, who put it on hold, as which role and when, and who lifts it. Null when it isn't. A rule's holds, which a review clears, are `holds`. */
+            hold?: components["schemas"]["OnHoldOut"] | null;
             /**
              * Holds
              * @description The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.
@@ -13496,6 +13677,63 @@ export interface components {
             ref: components["schemas"]["RefOut"] | null;
             /** Row */
             row: number | null;
+        };
+        /**
+         * OnHoldOut
+         * @description A record's hold (ADR 0321): set by someone with one of its type's roles, or extended
+         *     from the record it was made from by someone who may change it, and kept from what the
+         *     hold stops until someone it lets lift it does.
+         */
+        OnHoldOut: {
+            /**
+             * Agent
+             * @description The app or agent that held it for them.
+             */
+            agent?: string | null;
+            /** @description For a hold extended from another record's, such as an aliquot's from the vial it was split from: that record's hold, which says why and who lifts this one. Null for a hold set by hand, or one whose record you can't read. */
+            because?: components["schemas"]["HeldBecauseOut"] | null;
+            /**
+             * Blocks
+             * @description What it can't take part in while it's held.
+             */
+            blocks: ("draw" | "transfer" | "split" | "book")[];
+            /**
+             * Held As
+             * @description The lab role it was held as, qualified. Null for a hold extended from another record's by someone who holds none of its type's roles, or several.
+             */
+            held_as: string | null;
+            /**
+             * Held As Label
+             * @description What people call that role, such as QA.
+             */
+            held_as_label: string | null;
+            /**
+             * Held At
+             * Format: date-time
+             */
+            held_at: string;
+            /** @description Who put it on hold: for a run's hold, who launched the run or turned its trigger on. */
+            held_by: components["schemas"]["UserOut"] | null;
+            /**
+             * Lifted By
+             * @description The lab roles that lift this hold.
+             */
+            lifted_by: components["schemas"]["HoldRoleOut"][];
+            /**
+             * Reason
+             * @description Why it's on hold, as its history keeps it.
+             */
+            reason: string;
+            /**
+             * Revision
+             * @description The revision that put it on hold.
+             */
+            revision: number;
+            /**
+             * Via
+             * @description How it was held: web, api, mcp, or run for a run's hold.
+             */
+            via: string;
         };
         /** OpenOrder */
         OpenOrder: {
@@ -15353,13 +15591,13 @@ export interface components {
             /** @description `about:blank`. */
             type: string;
         };
-        /** @description A 409 problem that carries no more members: `conflict`: It conflicts with what's recorded now.; `signatures_required`: The state needs signatures it doesn't have yet.; `artifact_not_kept`: The artifact didn't finish uploading.; `file_scanning`: The file is being scanned: try again after `Retry-After`.; `file_quarantined`: The scanner found malware in the file, so it's held.; `file_not_scanned`: The scanner couldn't inspect the file, so it's held.; `scan_unavailable`: The scan can't be used here, as `detail` says.; `stale_plan`: The bundle's import plan changed since it was made: plan again.; `preflight_unavailable`: The upgrade's preflight can't run now. */
+        /** @description A 409 problem that carries no more members: `conflict`: It conflicts with what's recorded now.; `signatures_required`: The state needs signatures it doesn't have yet.; `already_on_hold`: The record is on hold already (ADR 0321): its hold is lifted before another.; `not_on_hold`: The record isn't on hold, so there's no hold to lift.; `artifact_not_kept`: The artifact didn't finish uploading.; `file_scanning`: The file is being scanned: try again after `Retry-After`.; `file_quarantined`: The scanner found malware in the file, so it's held.; `file_not_scanned`: The scanner couldn't inspect the file, so it's held.; `scan_unavailable`: The scan can't be used here, as `detail` says.; `stale_plan`: The bundle's import plan changed since it was made: plan again.; `preflight_unavailable`: The upgrade's preflight can't run now. */
         Plain409Problem: {
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
-            code: "artifact_not_kept" | "conflict" | "file_not_scanned" | "file_quarantined" | "file_scanning" | "preflight_unavailable" | "scan_unavailable" | "signatures_required" | "stale_plan";
+            code: "already_on_hold" | "artifact_not_kept" | "conflict" | "file_not_scanned" | "file_quarantined" | "file_scanning" | "not_on_hold" | "preflight_unavailable" | "scan_unavailable" | "signatures_required" | "stale_plan";
             /** @description What went wrong, for people. */
             detail: string;
             /** @description What's wrong, and where: a body field or a parameter. */
@@ -15753,7 +15991,7 @@ export interface components {
             outcome?: ("create" | "register" | "add" | "reuse" | "same" | "problem")[] | null;
         };
         /** @description An RFC 9457 problem: how every error is described (ADR 0027). `code` is stable, for programs, and says which members it carries (ADR 0290); `detail` is for people. */
-        Problem: components["schemas"]["Plain400Problem"] | components["schemas"]["Plain401Problem"] | components["schemas"]["Plain403Problem"] | components["schemas"]["Plain404Problem"] | components["schemas"]["Plain405Problem"] | components["schemas"]["Plain406Problem"] | components["schemas"]["Plain413Problem"] | components["schemas"]["Plain415Problem"] | components["schemas"]["ValidationFailedProblem"] | components["schemas"]["Plain429Problem"] | components["schemas"]["Plain500Problem"] | components["schemas"]["Plain503Problem"] | components["schemas"]["Plain428Problem"] | components["schemas"]["StaleProblem"] | components["schemas"]["Plain409Problem"] | components["schemas"]["RefusedProblem"] | components["schemas"]["Plain422Problem"] | components["schemas"]["ProcedureNotChosenProblem"] | components["schemas"]["ProcedureUnfitProblem"] | components["schemas"]["ChooseProjectProblem"] | components["schemas"]["PurgedProblem"] | components["schemas"]["HoldReasonRequiredProblem"] | components["schemas"]["ClearReasonRequiredProblem"] | components["schemas"]["GuardRefusedProblem"] | components["schemas"]["SheetProblemsProblem"] | components["schemas"]["InputsOutsideProjectProblem"] | components["schemas"]["OutsideApiNotApprovedProblem"] | components["schemas"]["ConsentRequiredProblem"] | components["schemas"]["Plain410Problem"] | components["schemas"]["ScanAmbiguousProblem"] | components["schemas"]["MovesPlanChangedProblem"] | components["schemas"]["CountUnregisteredChoiceProblem"] | components["schemas"]["StarterPlanChangedProblem"];
+        Problem: components["schemas"]["Plain400Problem"] | components["schemas"]["Plain401Problem"] | components["schemas"]["Plain403Problem"] | components["schemas"]["Plain404Problem"] | components["schemas"]["Plain405Problem"] | components["schemas"]["Plain406Problem"] | components["schemas"]["Plain413Problem"] | components["schemas"]["Plain415Problem"] | components["schemas"]["ValidationFailedProblem"] | components["schemas"]["Plain429Problem"] | components["schemas"]["Plain500Problem"] | components["schemas"]["Plain503Problem"] | components["schemas"]["Plain428Problem"] | components["schemas"]["StaleProblem"] | components["schemas"]["Plain409Problem"] | components["schemas"]["RefusedProblem"] | components["schemas"]["Plain422Problem"] | components["schemas"]["ProcedureNotChosenProblem"] | components["schemas"]["ProcedureUnfitProblem"] | components["schemas"]["ChooseProjectProblem"] | components["schemas"]["PurgedProblem"] | components["schemas"]["HoldReasonRequiredProblem"] | components["schemas"]["ClearReasonRequiredProblem"] | components["schemas"]["GuardRefusedProblem"] | components["schemas"]["HoldRoleRequiredProblem"] | components["schemas"]["SheetProblemsProblem"] | components["schemas"]["InputsOutsideProjectProblem"] | components["schemas"]["OutsideApiNotApprovedProblem"] | components["schemas"]["ConsentRequiredProblem"] | components["schemas"]["Plain410Problem"] | components["schemas"]["ScanAmbiguousProblem"] | components["schemas"]["MovesPlanChangedProblem"] | components["schemas"]["CountUnregisteredChoiceProblem"] | components["schemas"]["StarterPlanChangedProblem"];
         /** @description A 400 problem: one of these codes. */
         Problem400: components["schemas"]["Plain400Problem"];
         /** @description A 401 problem: one of these codes. */
@@ -15777,7 +16015,7 @@ export interface components {
         /** @description A 415 problem: one of these codes. */
         Problem415: components["schemas"]["Plain415Problem"];
         /** @description A 422 problem: one of these codes. */
-        Problem422: components["schemas"]["ValidationFailedProblem"] | components["schemas"]["Plain422Problem"] | components["schemas"]["HoldReasonRequiredProblem"] | components["schemas"]["ClearReasonRequiredProblem"] | components["schemas"]["SheetProblemsProblem"];
+        Problem422: components["schemas"]["ValidationFailedProblem"] | components["schemas"]["Plain422Problem"] | components["schemas"]["HoldReasonRequiredProblem"] | components["schemas"]["ClearReasonRequiredProblem"] | components["schemas"]["HoldRoleRequiredProblem"] | components["schemas"]["SheetProblemsProblem"];
         /** @description A 428 problem: one of these codes. */
         Problem428: components["schemas"]["Plain428Problem"];
         /** @description A 429 problem: one of these codes. */
@@ -16081,7 +16319,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "created" | "edited" | "migrated" | "archived" | "restored" | "curated" | "superseded" | "moved" | "state_changed";
+            kind: "created" | "edited" | "migrated" | "archived" | "restored" | "curated" | "superseded" | "moved" | "state_changed" | "held" | "hold_lifted";
             /** Number */
             number: number;
             /** Reason */
@@ -18198,7 +18436,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "created" | "edited" | "migrated" | "archived" | "restored" | "curated" | "superseded" | "moved" | "state_changed";
+            kind: "created" | "edited" | "migrated" | "archived" | "restored" | "curated" | "superseded" | "moved" | "state_changed" | "held" | "hold_lifted";
             /** Number */
             number: number;
             /**
@@ -18277,7 +18515,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "created" | "edited" | "migrated" | "archived" | "restored" | "curated" | "superseded" | "moved" | "state_changed";
+            kind: "created" | "edited" | "migrated" | "archived" | "restored" | "curated" | "superseded" | "moved" | "state_changed" | "held" | "hold_lifted";
             /** Number */
             number: number;
             /** Reason */
@@ -29007,6 +29245,204 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_entities_hold_entity: {
+        parameters: {
+            query?: {
+                project?: string | null;
+            };
+            header?: {
+                /** @description The ETag of the revision you read, such as `"3"`. Required. */
+                "If-Match"?: string | null;
+            };
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HoldIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntityOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description `stale`: what you read isn't current. Nothing changed. Its current ETag comes with it. */
+            412: {
+                headers: {
+                    /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem412"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description `precondition_required`: send the ETag you read as If-Match. */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem428"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_entities_lift_entity_hold: {
+        parameters: {
+            query?: {
+                project?: string | null;
+            };
+            header?: {
+                /** @description The ETag of the revision you read, such as `"3"`. Required. */
+                "If-Match"?: string | null;
+            };
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiftIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntityOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description `stale`: what you read isn't current. Nothing changed. Its current ETag comes with it. */
+            412: {
+                headers: {
+                    /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem412"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description `precondition_required`: send the ETag you read as If-Match. */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem428"];
                 };
             };
             default: components["responses"]["Problem"];

@@ -129,7 +129,7 @@ def test_equipment_evidence_fits_a_phone_and_opens_the_record(
         browser,
         origin,
         MODULE,
-        {"values": {"service": "out_of_service", "calibration": "failed"}},
+        {"values": {"service": "in_service", "on_hold": True, "calibration": "failed"}},
         viewport={"width": 390, "height": 844},
         color_scheme=scheme,
         bypass_csp=True,
@@ -150,7 +150,8 @@ def test_equipment_evidence_fits_a_phone_and_opens_the_record(
 
     if element == SERVICE:
         give(page, element, [SCHEDULED, CALIBRATION, MAINTENANCE])
-        assert page.get_by_text("Out of service", exact=True).is_visible()
+        assert page.get_by_text("In service", exact=True).is_visible()
+        assert page.get_by_text("On hold: not bookable", exact=True).is_visible()
         assert page.get_by_text("Failed", exact=True).is_visible()
         assert page.get_by_text("Overdue", exact=True).is_visible()
         assert page.get_by_text("Maintenance due", exact=True).is_visible()

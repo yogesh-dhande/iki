@@ -37,6 +37,7 @@ import { changedProblem, useRevisioned, type IfMatch } from "../revisioned";
 import { TabStrip } from "../tab-strip";
 import { ExportDialog, exportFormats } from "./entity-export";
 import { signaturesQuery } from "./entity-signatures";
+import { HoldBadge, HoldDialog } from "./entity-hold";
 import { StateBadges } from "./entity-state";
 import { EntityWatch } from "./entity-watch";
 import {
@@ -303,6 +304,7 @@ function StatusPills({ entity, type }: { entity: Entity; type: EntityType | unde
   return (
     <span className="record-pills">
       <StateBadges entity={entity} type={type} />
+      <HoldBadge entity={entity} />
       {signed ? <Badge>Signed</Badge> : null}
       {entity.archived ? <Badge muted>Archived</Badge> : null}
       {entity.entry?.superseded ? <Badge muted>Superseded</Badge> : null}
@@ -316,7 +318,10 @@ function StatusPills({ entity, type }: { entity: Entity; type: EntityType | unde
 function RecordActions({ entity, type }: { entity: Entity; type: EntityType | undefined }) {
   const [archiving, setArchiving] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [holding, setHolding] = useState(false);
   const editable = entity.can.edit && type !== undefined;
+  // Put on hold (ADR 0321) by those its type lets; its banner lifts it.
+  const holdable = !entity.archived && !entity.hold && entity.can.hold?.set === true;
   // Anyone who reads it may download it (ADR 0171).
   const exports = exportFormats(type, entity.values).length > 0;
   return (
@@ -357,6 +362,7 @@ function RecordActions({ entity, type }: { entity: Entity; type: EntityType | un
             onAction={(key) => {
               if (key === "export") setExporting(true);
               if (key === "archive") setArchiving(true);
+              if (key === "hold") setHolding(true);
             }}
           >
             {exports ? (
@@ -367,6 +373,14 @@ function RecordActions({ entity, type }: { entity: Entity; type: EntityType | un
             <MenuItem id="trail" className="menu-item" href={trailCsvUrl(entity)} download>
               Download audit trail (CSV)
             </MenuItem>
+            {holdable ? (
+              <>
+                <Separator className="menu-separator" />
+                <MenuItem id="hold" className="menu-item">
+                  Put on hold…
+                </MenuItem>
+              </>
+            ) : null}
             {editable ? (
               <>
                 <Separator className="menu-separator" />
@@ -388,6 +402,14 @@ function RecordActions({ entity, type }: { entity: Entity; type: EntityType | un
           isOpen={exporting}
           onClose={() => {
             setExporting(false);
+          }}
+        />
+      ) : null}
+      {holding ? (
+        <HoldDialog
+          entity={entity}
+          onClose={() => {
+            setHolding(false);
           }}
         />
       ) : null}
