@@ -40,6 +40,8 @@ fields:
   helpers: { type: list, items: { type: person }, assignment: true, max_items: 5 }
   received_by: { type: person }
   due_on: { type: date }
+  # How it was purified, from the lab's list (ADR 0270): signed as its option's ID.
+  purification: { type: ref, to: PurificationMethod }
   # Its state fields (ADR 0125): where it is in testing, and where it is.
   status:
     type: state

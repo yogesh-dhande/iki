@@ -83,6 +83,7 @@ __all__ = [
     "names_taken",
     "option_rows",
     "options",
+    "relabelled",
     "reorder",
     "repoint",
     "seed",
@@ -466,8 +467,9 @@ def change(
     expected_revision: int,
 ) -> Revision | None:
     """A curator's correction of an option: its label, description or other values, with
-    why. Records naming it keep naming it, so they show what it's called now; their history
-    says what it was called when."""
+    why. Records naming it keep naming it by its ID, so they show what it's called now. The
+    option's own history keeps each earlier label, and a signed or locked record marks one
+    relabelled since (:func:`relabelled`)."""
     registry_, entity_type = _option_registry(entry)
     _curator(user, registry_, entity_type.qualified_name)
     form = shape(entity_type.qualified_name)
@@ -911,6 +913,43 @@ def names_of(ids: Iterable[Any]) -> dict[Any, tuple[str, str]]:
         ):
             out[pk] = (code, label)
     return out
+
+
+def relabelled(entity: Entity, number: int, ids: Iterable[Any]) -> dict[Any, dict[str, Any]]:
+    """Of the lab lists' options among ``ids``, which revision ``number`` of ``entity``
+    names, those relabelled since that revision was signed for or locked (ADR 0322): each
+    one's label then, ``was``, and when it was signed or locked, ``since``, ``by``. A
+    signature binds an option by its ID, its meaning, which a relabel keeps: this says that
+    the words shown beside it aren't the ones its signer read."""
+    from iki_server.signatures import services as signatures
+
+    named = names_of(ids)
+    if not named:
+        return {}
+    when = signatures.attested(entity, number)
+    if when is None:
+        return {}
+    out: dict[Any, dict[str, Any]] = {}
+    for pk, (_, label) in named.items():
+        then = _label_before(pk, when.marker)
+        if then is not None and then != label:
+            out[pk] = {"was": then, "since": when.at, "by": when.by}
+    return out
+
+
+def _label_before(pk: Any, marker: Any) -> str | None:  # noqa: ANN401 - UUIDs
+    """An option's label as its last revision made before ``marker`` left it: revisions'
+    IDs are UUIDv7, ordered as they were made."""
+    number = (
+        Revision.objects.filter(entity_id=pk, pk__lt=marker)
+        .order_by("-number")
+        .values_list("number", flat=True)
+        .first()
+    )
+    if number is None:
+        return None
+    label = services.values_at(Entity.objects.get(pk=pk), number).get(LIST_LABEL)
+    return str(label) if label is not None else None
 
 
 def codes_of(ids: Iterable[Any]) -> dict[Any, str]:

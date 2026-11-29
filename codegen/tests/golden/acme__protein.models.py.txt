@@ -1150,6 +1150,12 @@ class Lot(Entity):
     label = models.CharField(max_length=200)
     protein = models.ForeignKey('Protein_Entry', models.PROTECT, related_name='+', null=True)
     yield_mg = models.FloatField(null=True)
+    purification = models.ForeignKey(
+        'PurificationMethod_Entry',
+        models.PROTECT,
+        related_name='+',
+        null=True,
+    )
     report = models.ForeignKey(File, models.PROTECT, related_name='+', null=True)
     made_by = models.ForeignKey(User, models.PROTECT, related_name='+', null=True)
     status = StateField(
@@ -1197,6 +1203,7 @@ class Lot_History(models.Model):
     label = models.TextField(null=True)
     protein = models.UUIDField(db_column='protein_id', null=True)
     yield_mg = models.FloatField(null=True)
+    purification = models.UUIDField(db_column='purification_id', null=True)
     report = models.UUIDField(db_column='report_id', null=True)
     made_by = models.UUIDField(db_column='made_by_id', null=True)
     inputs = models.JSONField(null=True)
@@ -2673,6 +2680,12 @@ class Sample(Entity):
     reviewer = models.ForeignKey(User, models.PROTECT, related_name='+', null=True)
     received_by = models.ForeignKey(User, models.PROTECT, related_name='+', null=True)
     due_on = models.DateField(null=True)
+    purification = models.ForeignKey(
+        'PurificationMethod_Entry',
+        models.PROTECT,
+        related_name='+',
+        null=True,
+    )
     status = StateField(
         states=['received', 'in_testing', 'in_review', 'reviewed', 'released'],
         locking=['reviewed', 'released'],
@@ -2780,6 +2793,7 @@ class Sample_History(models.Model):
     helpers = ArrayField(models.UUIDField(), null=True)
     received_by = models.UUIDField(db_column='received_by_id', null=True)
     due_on = models.DateField(null=True)
+    purification = models.UUIDField(db_column='purification_id', null=True)
     status = models.TextField(null=True)
     custody = models.TextField(null=True)
 

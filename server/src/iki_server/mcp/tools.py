@@ -817,7 +817,9 @@ def build() -> MCPServer:
         state; `locked` says whether a state locks the record (`locked_by`: which fields),
         and `can.states` lists, per state field, the states it could be set to, whether the
         person may set each, and why not (set one with set_entity_state). A locked record
-        with can.correct allows a reasoned correction through update_entity."""
+        with can.correct allows a reasoned correction through update_entity. On a signed or
+        locked record, a lab list's option in `refs` relabelled since has `relabelled.was`,
+        the label its signer read."""
         found = await call(
             "GET",
             path("/entities/{ref}", ref=ref),
@@ -859,7 +861,9 @@ def build() -> MCPServer:
         number: Annotated[int, Field(ge=1, description="The revision number to read.")],
     ) -> CallToolResult:
         """The record's values at one numbered revision, with what changed then. Use the
-        record ID and revision from get_request's result_releases to read a released result."""
+        record ID and revision from get_request's result_releases to read a released result.
+        A lab list's option relabelled since the revision was signed or locked has
+        `relabelled.was` in `refs`."""
         return answer(
             await call("GET", path("/entities/{ref}/revisions/{number}", ref=ref, number=number))
         )

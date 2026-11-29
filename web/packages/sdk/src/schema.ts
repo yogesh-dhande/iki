@@ -2639,8 +2639,9 @@ export interface paths {
         /**
          * Change a lab list's option
          * @description Its label, description or other values, with a reason. Records naming it show what
-         *     it's called now; their history says what it was called when. Its code never changes:
-         *     supersede it with an option of the right one.
+         *     it's called now. The option's history keeps each earlier label, and a record read
+         *     signed or locked marks the option `relabelled` since, with the label its signer read.
+         *     Its code never changes: supersede it with an option of the right one.
          */
         patch: operations["iki_server_api_lists_patch_option"];
         trace?: never;
@@ -7252,6 +7253,8 @@ export interface components {
              * @description Its plugin's data was purged (ADR 0092): only its HRID and type are left.
              */
             purged: boolean;
+            /** @description For a lab list's option, on reading a record that stands signed or locked, or one of its revisions that did: its label then, when it's been relabelled since. Its title is what it's called now. */
+            relabelled?: components["schemas"]["RelabelledOut"] | null;
             /**
              * Superseded
              * @description For a lab list's option: whether it was superseded by another, which dropdowns offer instead. Other references haven't got it.
@@ -7862,6 +7865,8 @@ export interface components {
              * @description Its plugin's data was purged (ADR 0092): only its HRID and type are left.
              */
             purged: boolean;
+            /** @description For a lab list's option, on reading a record that stands signed or locked, or one of its revisions that did: its label then, when it's been relabelled since. Its title is what it's called now. */
+            relabelled?: components["schemas"]["RelabelledOut"] | null;
             /**
              * Superseded
              * @description For a lab list's option: whether it was superseded by another, which dropdowns offer instead. Other references haven't got it.
@@ -8431,6 +8436,8 @@ export interface components {
              * @description Its open reconciliation, if there is one.
              */
             reconciliation: string | null;
+            /** @description For a lab list's option, on reading a record that stands signed or locked, or one of its revisions that did: its label then, when it's been relabelled since. Its title is what it's called now. */
+            relabelled?: components["schemas"]["RelabelledOut"] | null;
             /** @description Its grid of positions, if it has one. */
             shape: components["schemas"]["ShapeOut"] | null;
             /**
@@ -10899,6 +10906,8 @@ export interface components {
              * @description Its plugin's data was purged (ADR 0092): only its HRID and type are left.
              */
             purged: boolean;
+            /** @description For a lab list's option, on reading a record that stands signed or locked, or one of its revisions that did: its label then, when it's been relabelled since. Its title is what it's called now. */
+            relabelled?: components["schemas"]["RelabelledOut"] | null;
             /**
              * Superseded
              * @description For a lab list's option: whether it was superseded by another, which dropdowns offer instead. Other references haven't got it.
@@ -10951,6 +10960,8 @@ export interface components {
              * @description Its plugin's data was purged (ADR 0092): only its HRID and type are left.
              */
             purged: boolean;
+            /** @description For a lab list's option, on reading a record that stands signed or locked, or one of its revisions that did: its label then, when it's been relabelled since. Its title is what it's called now. */
+            relabelled?: components["schemas"]["RelabelledOut"] | null;
             /**
              * Superseded
              * @description For a lab list's option: whether it was superseded by another, which dropdowns offer instead. Other references haven't got it.
@@ -15146,6 +15157,8 @@ export interface components {
              * @description Its plugin's data was purged (ADR 0092): only its HRID and type are left.
              */
             purged: boolean;
+            /** @description For a lab list's option, on reading a record that stands signed or locked, or one of its revisions that did: its label then, when it's been relabelled since. Its title is what it's called now. */
+            relabelled?: components["schemas"]["RelabelledOut"] | null;
             shape: components["schemas"]["ShapeOut"] | null;
             /**
              * Superseded
@@ -17287,6 +17300,8 @@ export interface components {
              * @description Its plugin's data was purged (ADR 0092): only its HRID and type are left.
              */
             purged: boolean;
+            /** @description For a lab list's option, on reading a record that stands signed or locked, or one of its revisions that did: its label then, when it's been relabelled since. Its title is what it's called now. */
+            relabelled?: components["schemas"]["RelabelledOut"] | null;
             /**
              * Superseded
              * @description For a lab list's option: whether it was superseded by another, which dropdowns offer instead. Other references haven't got it.
@@ -17700,6 +17715,30 @@ export interface components {
              */
             role: "registrar" | "list_curator";
             user: components["schemas"]["UserOut"];
+        };
+        /**
+         * RelabelledOut
+         * @description A lab list's option relabelled since the record naming it was signed or locked
+         *     (ADR 0322). The signature binds the option itself, by its ID, so it still verifies.
+         */
+        RelabelledOut: {
+            /**
+             * By
+             * @description signed: a signature was first. locked: an unsigned step locked it.
+             * @enum {string}
+             */
+            by: "signed" | "locked";
+            /**
+             * Since
+             * Format: date-time
+             * @description When it was signed for or locked.
+             */
+            since: string;
+            /**
+             * Was
+             * @description Its label when the record was first signed for or locked.
+             */
+            was: string;
         };
         /** RelatedOut */
         RelatedOut: {
@@ -19432,6 +19471,8 @@ export interface components {
              * @description Its plugin's data was purged (ADR 0092): only its HRID and type are left.
              */
             purged: boolean;
+            /** @description For a lab list's option, on reading a record that stands signed or locked, or one of its revisions that did: its label then, when it's been relabelled since. Its title is what it's called now. */
+            relabelled?: components["schemas"]["RelabelledOut"] | null;
             /**
              * Storable
              * @description Its type is kept somewhere.
@@ -22202,6 +22243,8 @@ export interface components {
              * @description Its plugin's data was purged (ADR 0092): only its HRID and type are left.
              */
             purged: boolean;
+            /** @description For a lab list's option, on reading a record that stands signed or locked, or one of its revisions that did: its label then, when it's been relabelled since. Its title is what it's called now. */
+            relabelled?: components["schemas"]["RelabelledOut"] | null;
             /**
              * Superseded
              * @description For a lab list's option: whether it was superseded by another, which dropdowns offer instead. Other references haven't got it.

@@ -2010,6 +2010,17 @@
             "title": "Purged",
             "type": "boolean"
           },
+          "relabelled": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RelabelledOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a lab list's option, on reading a record that stands signed or locked, or one of its revisions that did: its label then, when it's been relabelled since. Its title is what it's called now."
+          },
           "superseded": {
             "anyOf": [
               {
@@ -3251,6 +3262,17 @@
             "title": "Purged",
             "type": "boolean"
           },
+          "relabelled": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RelabelledOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a lab list's option, on reading a record that stands signed or locked, or one of its revisions that did: its label then, when it's been relabelled since. Its title is what it's called now."
+          },
           "superseded": {
             "anyOf": [
               {
@@ -4468,6 +4490,17 @@
             ],
             "description": "Its open reconciliation, if there is one.",
             "title": "Reconciliation"
+          },
+          "relabelled": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RelabelledOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a lab list's option, on reading a record that stands signed or locked, or one of its revisions that did: its label then, when it's been relabelled since. Its title is what it's called now."
           },
           "shape": {
             "anyOf": [
@@ -10006,6 +10039,17 @@
             "title": "Purged",
             "type": "boolean"
           },
+          "relabelled": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RelabelledOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a lab list's option, on reading a record that stands signed or locked, or one of its revisions that did: its label then, when it's been relabelled since. Its title is what it's called now."
+          },
           "superseded": {
             "anyOf": [
               {
@@ -10100,6 +10144,17 @@
             "description": "Its plugin's data was purged (ADR 0092): only its HRID and type are left.",
             "title": "Purged",
             "type": "boolean"
+          },
+          "relabelled": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RelabelledOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a lab list's option, on reading a record that stands signed or locked, or one of its revisions that did: its label then, when it's been relabelled since. Its title is what it's called now."
           },
           "superseded": {
             "anyOf": [
@@ -19662,6 +19717,17 @@
             "title": "Purged",
             "type": "boolean"
           },
+          "relabelled": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RelabelledOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a lab list's option, on reading a record that stands signed or locked, or one of its revisions that did: its label then, when it's been relabelled since. Its title is what it's called now."
+          },
           "shape": {
             "anyOf": [
               {
@@ -25041,6 +25107,17 @@
             "title": "Purged",
             "type": "boolean"
           },
+          "relabelled": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RelabelledOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a lab list's option, on reading a record that stands signed or locked, or one of its revisions that did: its label then, when it's been relabelled since. Its title is what it's called now."
+          },
           "superseded": {
             "anyOf": [
               {
@@ -25875,6 +25952,38 @@
           "granted_at"
         ],
         "title": "RegistryRoleOut",
+        "type": "object"
+      },
+      "RelabelledOut": {
+        "description": "A lab list's option relabelled since the record naming it was signed or locked\n(ADR 0322). The signature binds the option itself, by its ID, so it still verifies.",
+        "properties": {
+          "by": {
+            "description": "signed: a signature was first. locked: an unsigned step locked it.",
+            "enum": [
+              "signed",
+              "locked"
+            ],
+            "title": "By",
+            "type": "string"
+          },
+          "since": {
+            "description": "When it was signed for or locked.",
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "was": {
+            "description": "Its label when the record was first signed for or locked.",
+            "title": "Was",
+            "type": "string"
+          }
+        },
+        "required": [
+          "was",
+          "since",
+          "by"
+        ],
+        "title": "RelabelledOut",
         "type": "object"
       },
       "RelatedOut": {
@@ -29760,6 +29869,17 @@
             "description": "Its plugin's data was purged (ADR 0092): only its HRID and type are left.",
             "title": "Purged",
             "type": "boolean"
+          },
+          "relabelled": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RelabelledOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a lab list's option, on reading a record that stands signed or locked, or one of its revisions that did: its label then, when it's been relabelled since. Its title is what it's called now."
           },
           "storable": {
             "description": "Its type is kept somewhere.",
@@ -35838,6 +35958,17 @@
             "description": "Its plugin's data was purged (ADR 0092): only its HRID and type are left.",
             "title": "Purged",
             "type": "boolean"
+          },
+          "relabelled": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RelabelledOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a lab list's option, on reading a record that stands signed or locked, or one of its revisions that did: its label then, when it's been relabelled since. Its title is what it's called now."
           },
           "superseded": {
             "anyOf": [
@@ -56242,7 +56373,7 @@
         ]
       },
       "patch": {
-        "description": "Its label, description or other values, with a reason. Records naming it show what\nit's called now; their history says what it was called when. Its code never changes:\nsupersede it with an option of the right one.",
+        "description": "Its label, description or other values, with a reason. Records naming it show what\nit's called now. The option's history keeps each earlier label, and a record read\nsigned or locked marks the option `relabelled` since, with the label its signer read.\nIts code never changes: supersede it with an option of the right one.",
         "operationId": "iki_server_api_lists_patch_option",
         "parameters": [
           {

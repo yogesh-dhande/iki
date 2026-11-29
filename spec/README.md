@@ -1578,6 +1578,10 @@ works on. A key that isn't a list's is the schema's problem.
   Admins appoint for a list, add options, relabel them, change their facts,
   reorder, archive and restore them, and supersede a wrong code, each with
   a reason. Each change is a revision of the option and an audit event.
+- A relabel keeps an option's meaning, so a signature over a record naming
+  it, bound to its ID, still verifies. A record that stands signed or locked,
+  and each of its revisions that did, marks an option relabelled since with
+  the label its signer read (ADR 0322).
 - An option's HRID, which its page's address uses, comes from one sequence
   every list's options share: `OPTION-000123`. Iki reserves the prefix
   (`reserved-hrid-prefix`), so a list spends none of the prefixes types

@@ -345,8 +345,9 @@ def patch_option(
     if_match: IfMatch = None,
 ) -> Any:  # noqa: ANN401
     """Its label, description or other values, with a reason. Records naming it show what
-    it's called now; their history says what it was called when. Its code never changes:
-    supersede it with an option of the right one."""
+    it's called now. The option's history keeps each earlier label, and a record read
+    signed or locked marks the option `relabelled` since, with the label its signer read.
+    Its code never changes: supersede it with an option of the right one."""
     me = caller(request)
     entity_type = _list(name)
     found = _registry(me, scope)

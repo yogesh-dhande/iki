@@ -1,6 +1,6 @@
 # 0126. An electronic signature is bound to the revision it signs
 
-- Status: Accepted
+- Status: Accepted (refined by [0322](0322-a-signed-record-says-what-was-relabelled-since.md): a signed record marks a list option relabelled since)
 - Date: 2026-11-18
 - Refines: [0125](0125-a-state-is-a-field-each-state-says-who-sets-it.md),
   [0116](0116-lab-roles-are-declared-by-plugins-and-given-per-project.md),
