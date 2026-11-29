@@ -33,8 +33,6 @@ fields:
         # Its certificate of analysis: a file a row holds.
         certificate: { type: file }
   notes: { type: text }
-  # How it was purified, from the lab's list (ADR 0270): signed as its option's ID.
-  purification: { type: ref, to: PurificationMethod }
   # People in records (ADR 0122): who tests it, who reviews it, and when it's due.
   analyst:
     { type: person, role: analyst, assignment: { field: status, states: [received, in_testing] } }
@@ -42,6 +40,8 @@ fields:
   helpers: { type: list, items: { type: person }, assignment: true, max_items: 5 }
   received_by: { type: person }
   due_on: { type: date }
+  # How it was purified, from the lab's list (ADR 0270): signed as its option's ID.
+  purification: { type: ref, to: PurificationMethod }
   # Its state fields (ADR 0125): where it is in testing, and where it is.
   status:
     type: state

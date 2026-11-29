@@ -2676,16 +2676,16 @@ class Sample(Entity):
     concentration = QuantityField(unit='mg/mL', null=True)
     tags = ArrayField(models.CharField(max_length=40), null=True)
     notes = models.TextField(null=True)
+    analyst = models.ForeignKey(User, models.PROTECT, related_name='+', null=True)
+    reviewer = models.ForeignKey(User, models.PROTECT, related_name='+', null=True)
+    received_by = models.ForeignKey(User, models.PROTECT, related_name='+', null=True)
+    due_on = models.DateField(null=True)
     purification = models.ForeignKey(
         'PurificationMethod_Entry',
         models.PROTECT,
         related_name='+',
         null=True,
     )
-    analyst = models.ForeignKey(User, models.PROTECT, related_name='+', null=True)
-    reviewer = models.ForeignKey(User, models.PROTECT, related_name='+', null=True)
-    received_by = models.ForeignKey(User, models.PROTECT, related_name='+', null=True)
-    due_on = models.DateField(null=True)
     status = StateField(
         states=['received', 'in_testing', 'in_review', 'reviewed', 'released'],
         locking=['reviewed', 'released'],
@@ -2788,12 +2788,12 @@ class Sample_History(models.Model):
     tags = ArrayField(models.TextField(), null=True)
     additions = models.JSONField(null=True)
     notes = models.TextField(null=True)
-    purification = models.UUIDField(db_column='purification_id', null=True)
     analyst = models.UUIDField(db_column='analyst_id', null=True)
     reviewer = models.UUIDField(db_column='reviewer_id', null=True)
     helpers = ArrayField(models.UUIDField(), null=True)
     received_by = models.UUIDField(db_column='received_by_id', null=True)
     due_on = models.DateField(null=True)
+    purification = models.UUIDField(db_column='purification_id', null=True)
     status = models.TextField(null=True)
     custody = models.TextField(null=True)
 
