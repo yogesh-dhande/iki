@@ -20,7 +20,7 @@ from iki_spec.lockfile import LockedPlugin
 ROOT = Path(__file__).parents[2]
 CANONICAL = naming.IKI_REPOSITORY
 #: The plugins a mirror holds: iki/dna, and what it depends on.
-DEPENDENCIES = ("dna", "oligo", "lots", "inventory")
+DEPENDENCIES = ("dna", "oligo", "lots", "inventory", "lab_roles")
 
 pytestmark = pytest.mark.skipif(not (ROOT / ".git").exists(), reason="needs Iki's repository")
 #: A build that succeeds bundles iki/dna pinned, and a pinned plugin's Wasm modules must be
@@ -43,8 +43,8 @@ def git(repo: Path, *args: str) -> str:
 
 def mirror(tmp_path: Path, name: str, *, change: str | None = None) -> tuple[str, str]:
     """A mirror holding Iki's plugins/dna (with ``change`` appended to its README, if
-    given) and the plugins it depends on, plugins/oligo and its lots' plugins/lots and
-    plugins/inventory, and its commit."""
+    given) and the plugins it depends on, plugins/oligo and its lots' plugins/lots,
+    plugins/inventory and plugins/lab_roles, and its commit."""
     repo = tmp_path / name
     git(tmp_path, "init", "--quiet", "--initial-branch=main", str(repo))
     for relative in git(ROOT, "ls-files", *(f"plugins/{n}" for n in DEPENDENCIES)).splitlines():
@@ -68,7 +68,8 @@ def deployment(tmp_path: Path, sha: str) -> Path:
         f"  - name: iki/dna\n    git: {CANONICAL}\n    path: plugins/dna\n    sha: {sha}\n"
         "    state: active\n    settings: settings/dna.yaml\n"
         # A primer is an oligonucleotide (ADR 0323), so the dna plugin needs it, and an
-        # oligonucleotide's lots are its own (ADR 0317), so it needs lots and inventory.
+        # oligonucleotide's lots are its own (ADR 0317), so it needs lots, inventory and the
+        # lab roles inventory's holds name.
         + "".join(
             f"  - name: iki/{n}\n    git: {CANONICAL}\n    path: plugins/{n}\n    sha: {sha}\n"
             "    state: active\n"

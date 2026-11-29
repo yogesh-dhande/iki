@@ -7,7 +7,12 @@ kind: PluginLock
 # your namespace (`acme/...`), from your repositories.
 plugins:
   # A primer is an oligonucleotide, so the dna plugin needs the oligo plugin, and an
-  # oligonucleotide's lots are its own, so the oligo plugin needs lots and inventory.
+  # oligonucleotide's lots are its own, so the oligo plugin needs lots, inventory and lab roles.
+  - name: iki/lab_roles
+    git: https://github.com/yogesh-dhande/iki.git
+    path: plugins/lab_roles
+    sha: 4f1c2b9e0d6a7c3b8e5f1a2d9c0b7e6f5a4d3c2b
+    state: active
   - name: iki/inventory
     git: https://github.com/yogesh-dhande/iki.git
     path: plugins/inventory

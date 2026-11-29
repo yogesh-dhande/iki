@@ -56,8 +56,9 @@ EXTERNAL_SECRETS = ("https://charts.external-secrets.io", "2.15.0")
 #: backend run launches: live_runs.RELEVANT covers them, since the run is what tests them.
 #: The dna plugin needs the oligo plugin: a primer is an oligonucleotide (ADR 0323).
 #: The plugins built, with what they depend on: an oligonucleotide's and a protein's lots
-#: are theirs (ADR 0317), so iki/lots and its suppliers come too.
-PLUGINS = ("inventory", "lots", "oligo", "dna", "protein")
+#: are theirs (ADR 0317), so iki/lots comes too, with the inventory of its suppliers and
+#: the lab roles that hold inventory (ADR 0321).
+PLUGINS = ("lab_roles", "inventory", "lots", "oligo", "dna", "protein")
 ACTION = "iki/protein.compute_properties"
 #: The protein the backend run computes the properties of: human haemoglobin's beta chain.
 HBB = (
@@ -452,7 +453,7 @@ def build_plugins(
     compute: list[dict[str, Any]] | None = None,
 ) -> Path:
     """The server's and the worker's plugins: iki/oligo, iki/dna and iki/protein, with the
-    lots and inventory they depend on, their tools bound to the backend workers (as
+    lots, inventory and lab roles they depend on, their tools bound to the backend workers (as
     deploy/dev builds them), in root/plugins-build. A cloud's run may add plugins (more:
     each name's directory) and compute documents of its own (compute), such as the VM
     tier's templates."""

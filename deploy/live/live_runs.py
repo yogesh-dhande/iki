@@ -74,6 +74,7 @@ SHARED = (
     # The plugins it installs (iki_live.PLUGINS): their migrations run on the cloud's
     # database, their environments are built into the worker's image, and the backend
     # run's action (iki_live.ACTION) runs their script on the cloud's nodes.
+    "plugins/lab_roles/",
     "plugins/inventory/",
     "plugins/lots/",
     "plugins/oligo/",
