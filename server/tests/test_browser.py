@@ -2409,7 +2409,9 @@ def test_exporting_a_collection_and_downloading_its_bundle(
         )
     page = open_as("admin", "/projects/kinase-atlas/settings/")
     exporting = page.locator("section", has=page.get_by_role("heading", name="Export", exact=True))
-    picker = exporting.get_by_role("combobox", name="Collection")
+    # Found on the page, not in the card: while its list is open, React Aria hides the rest of
+    # the page, the card's heading included.
+    picker = page.get_by_role("combobox", name="Collection")
     picker.click()
     listed = page.get_by_role("listbox").get_by_role("option")
     expect(listed).to_have_count(20)
