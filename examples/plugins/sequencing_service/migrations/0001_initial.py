@@ -21,6 +21,11 @@ class Migration(iki.Migration):
                 ('run_accession', iki.CharField(max_length=30, null=True)),
             ],
             table='acme__sequencing_service_sequencingdeliverable',
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('run_accession'), 1), name='acme__sequencing_service_sequencingdeliverable__run__c94e1d9762'),
+                iki.CheckConstraint(condition=iki.Q(('run_accession__regex', '[\\r\\n]'), negated=True), name='acme__sequencing_service_sequencingdeliverable__run__87a0552523'),
+                iki.CheckConstraint(condition=iki.Q(('run_accession__regex', '^(?:^(SRR|ERR|DRR)[0-9]+$)$')), name='acme__sequencing_service_sequencingdeliverable__run__fb63ff7702'),
+            ],
             bases=('iki__requests.deliverable',),
         ),
         iki.CreateModel(
@@ -44,6 +49,9 @@ class Migration(iki.Migration):
                 ('method', iki.TextField()),
             ],
             table='acme__sequencing_service_sequencingrequest',
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('method__in', ['sanger', 'short_read', 'long_read'])), name='acme__sequencing_service_sequencingrequest__method__values'),
+            ],
             bases=('iki__requests.request',),
         ),
         iki.CreateModel(
@@ -67,30 +75,13 @@ class Migration(iki.Migration):
                 ('position', iki.PositiveIntegerField()),
             ],
             table='acme__sequencing_service_sequencingdeliverable__data_files',
-        ),
-        iki.AddConstraint(
-            model_name='sequencingdeliverable',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('run_accession'), 1), name='acme__sequencing_service_sequencingdeliverable__run__c94e1d9762'),
-        ),
-        iki.AddConstraint(
-            model_name='sequencingdeliverable',
-            constraint=iki.CheckConstraint(condition=iki.Q(('run_accession__regex', '[\\r\\n]'), negated=True), name='acme__sequencing_service_sequencingdeliverable__run__87a0552523'),
-        ),
-        iki.AddConstraint(
-            model_name='sequencingdeliverable',
-            constraint=iki.CheckConstraint(condition=iki.Q(('run_accession__regex', '^(?:^(SRR|ERR|DRR)[0-9]+$)$')), name='acme__sequencing_service_sequencingdeliverable__run__fb63ff7702'),
-        ),
-        iki.AddConstraint(
-            model_name='sequencingrequest',
-            constraint=iki.CheckConstraint(condition=iki.Q(('method__in', ['sanger', 'short_read', 'long_read'])), name='acme__sequencing_service_sequencingrequest__method__values'),
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('position__lt', 12)), name='acme__sequencing_service_sequencingdeliverable__dat__8509b79379'),
+            ],
         ),
         iki.AddField(
             model_name='sequencingdeliverable_data_files',
             name='item',
             field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.FILE),
-        ),
-        iki.AddConstraint(
-            model_name='sequencingdeliverable_data_files',
-            constraint=iki.CheckConstraint(condition=iki.Q(('position__lt', 12)), name='acme__sequencing_service_sequencingdeliverable__dat__8509b79379'),
         ),
     ]

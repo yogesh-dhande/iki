@@ -30,6 +30,36 @@ class Migration(iki.Migration):
                 ('review_flow', iki.CharField(db_index=True, max_length=50, null=True)),
             ],
             table='iki__experiments_experiment',
+            indexes=[
+                iki.GinIndex(fields=['review_procedure'], name='review_pro_trgm_073ab73453734d', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(fields=['review_flow'], name='review_flo_trgm_062700d608c1e0', opclasses=['gin_trgm_ops']),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('title'), 1), name='iki__experiments_experiment__title__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('title__regex', '[\\r\\n]'), negated=True), name='iki__experiments_experiment__title__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('eln_id'), 1), name='iki__experiments_experiment__eln_id__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('eln_id__regex', '[\\r\\n]'), negated=True), name='iki__experiments_experiment__eln_id__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('eln_id__regex', '^(?:.*\\S.*)$')), name='iki__experiments_experiment__eln_id__pattern'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('eln_url'), 1), name='iki__experiments_experiment__eln_url__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('eln_url__regex', '[\\r\\n]'), negated=True), name='iki__experiments_experiment__eln_url__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('eln_url__regex', '^[A-Za-z][A-Za-z0-9+.-]*:[^\\s]+$')), name='iki__experiments_experiment__eln_url__format'),
+                iki.CheckConstraint(condition=iki.Q(('eln_url__regex', '^(?:https?://[^\\s]+)$')), name='iki__experiments_experiment__eln_url__pattern'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('eln_revision'), 1), name='iki__experiments_experiment__eln_revision__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('eln_revision__regex', '[\\r\\n]'), negated=True), name='iki__experiments_experiment__eln_revision__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('eln_revision__regex', '^(?:.*\\S.*)$')), name='iki__experiments_experiment__eln_revision__pattern'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('protocol_id'), 1), name='iki__experiments_experiment__protocol_id__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('protocol_id__regex', '[\\r\\n]'), negated=True), name='iki__experiments_experiment__protocol_id__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('protocol_id__regex', '^(?:.*\\S.*)$')), name='iki__experiments_experiment__protocol_id__pattern'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('protocol_revision'), 1), name='iki__experiments_experiment__protocol_revision__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('protocol_revision__regex', '[\\r\\n]'), negated=True), name='iki__experiments_experiment__protocol_revision__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('protocol_revision__regex', '^(?:.*\\S.*)$')), name='iki__experiments_experiment__protocol_revision__pattern'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('capture_id'), 1), name='iki__experiments_experiment__capture_id__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('capture_id__regex', '[\\r\\n]'), negated=True), name='iki__experiments_experiment__capture_id__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_procedure'), 1), name='iki__experiments_experiment__review_procedure__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('review_procedure__regex', '[\\r\\n]'), negated=True), name='iki__experiments_experiment__review_procedure__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_flow'), 1), name='iki__experiments_experiment__review_flow__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('review_flow__regex', '[\\r\\n]'), negated=True), name='iki__experiments_experiment__review_flow__one_line'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -67,6 +97,9 @@ class Migration(iki.Migration):
                 ('position', iki.PositiveIntegerField()),
             ],
             table='iki__experiments_experiment__attachments',
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('position__lt', 100)), name='iki__experiments_experiment__attachments__position__max_items'),
+            ],
         ),
         iki.CreateModel(
             name='Experiment_observations',
@@ -79,6 +112,14 @@ class Migration(iki.Migration):
                 ('observation_id', iki.CharField(max_length=36, null=True)),
             ],
             table='iki__experiments_experiment__observations',
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('note'), 1), name='iki__experiments_experiment__observations__note__not_empty'),
+                iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('note'), 10000), name='iki__experiments_experiment__observations__note__max_length'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('observation_id'), 1), name='iki__experiments_experiment__observations__observat__2ea1a95679'),
+                iki.CheckConstraint(condition=iki.Q(('observation_id__regex', '[\\r\\n]'), negated=True), name='iki__experiments_experiment__observations__observat__51bc43e7e6'),
+                iki.CheckConstraint(condition=iki.Q(('observation_id__regex', '^(?:^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$)$')), name='iki__experiments_experiment__observations__observat__77d15f4e80'),
+                iki.CheckConstraint(condition=iki.Q(('position__lt', 1000)), name='iki__experiments_experiment__observations__position__max_items'),
+            ],
         ),
         iki.CreateModel(
             name='Experiment_result_pins',
@@ -92,6 +133,15 @@ class Migration(iki.Migration):
                 ('entry_revision', iki.BigIntegerField(null=True)),
             ],
             table='iki__experiments_experiment__result_pins',
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('record_id'), 1), name='iki__experiments_experiment__result_pins__record_id__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('record_id__regex', '[\\r\\n]'), negated=True), name='iki__experiments_experiment__result_pins__record_id__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('record_revision__gte', 1)), name='iki__experiments_experiment__result_pins__record_revision__min'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('entry_id'), 1), name='iki__experiments_experiment__result_pins__entry_id__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('entry_id__regex', '[\\r\\n]'), negated=True), name='iki__experiments_experiment__result_pins__entry_id__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('entry_revision__gte', 1)), name='iki__experiments_experiment__result_pins__entry_revision__min'),
+                iki.CheckConstraint(condition=iki.Q(('position__lt', 1000)), name='iki__experiments_experiment__result_pins__position__max_items'),
+            ],
         ),
         iki.CreateModel(
             name='Experiment_samples',
@@ -101,139 +151,14 @@ class Migration(iki.Migration):
                 ('position', iki.PositiveIntegerField()),
             ],
             table='iki__experiments_experiment__samples',
-        ),
-        iki.AddIndex(
-            model_name='experiment',
-            index=iki.GinIndex(fields=['review_procedure'], name='review_pro_trgm_073ab73453734d', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddIndex(
-            model_name='experiment',
-            index=iki.GinIndex(fields=['review_flow'], name='review_flo_trgm_062700d608c1e0', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddConstraint(
-            model_name='experiment',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('title'), 1), name='iki__experiments_experiment__title__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment',
-            constraint=iki.CheckConstraint(condition=iki.Q(('title__regex', '[\\r\\n]'), negated=True), name='iki__experiments_experiment__title__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('eln_id'), 1), name='iki__experiments_experiment__eln_id__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment',
-            constraint=iki.CheckConstraint(condition=iki.Q(('eln_id__regex', '[\\r\\n]'), negated=True), name='iki__experiments_experiment__eln_id__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment',
-            constraint=iki.CheckConstraint(condition=iki.Q(('eln_id__regex', '^(?:.*\\S.*)$')), name='iki__experiments_experiment__eln_id__pattern'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('eln_url'), 1), name='iki__experiments_experiment__eln_url__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment',
-            constraint=iki.CheckConstraint(condition=iki.Q(('eln_url__regex', '[\\r\\n]'), negated=True), name='iki__experiments_experiment__eln_url__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment',
-            constraint=iki.CheckConstraint(condition=iki.Q(('eln_url__regex', '^[A-Za-z][A-Za-z0-9+.-]*:[^\\s]+$')), name='iki__experiments_experiment__eln_url__format'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment',
-            constraint=iki.CheckConstraint(condition=iki.Q(('eln_url__regex', '^(?:https?://[^\\s]+)$')), name='iki__experiments_experiment__eln_url__pattern'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('eln_revision'), 1), name='iki__experiments_experiment__eln_revision__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment',
-            constraint=iki.CheckConstraint(condition=iki.Q(('eln_revision__regex', '[\\r\\n]'), negated=True), name='iki__experiments_experiment__eln_revision__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment',
-            constraint=iki.CheckConstraint(condition=iki.Q(('eln_revision__regex', '^(?:.*\\S.*)$')), name='iki__experiments_experiment__eln_revision__pattern'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('protocol_id'), 1), name='iki__experiments_experiment__protocol_id__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment',
-            constraint=iki.CheckConstraint(condition=iki.Q(('protocol_id__regex', '[\\r\\n]'), negated=True), name='iki__experiments_experiment__protocol_id__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment',
-            constraint=iki.CheckConstraint(condition=iki.Q(('protocol_id__regex', '^(?:.*\\S.*)$')), name='iki__experiments_experiment__protocol_id__pattern'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('protocol_revision'), 1), name='iki__experiments_experiment__protocol_revision__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment',
-            constraint=iki.CheckConstraint(condition=iki.Q(('protocol_revision__regex', '[\\r\\n]'), negated=True), name='iki__experiments_experiment__protocol_revision__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment',
-            constraint=iki.CheckConstraint(condition=iki.Q(('protocol_revision__regex', '^(?:.*\\S.*)$')), name='iki__experiments_experiment__protocol_revision__pattern'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('capture_id'), 1), name='iki__experiments_experiment__capture_id__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment',
-            constraint=iki.CheckConstraint(condition=iki.Q(('capture_id__regex', '[\\r\\n]'), negated=True), name='iki__experiments_experiment__capture_id__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_procedure'), 1), name='iki__experiments_experiment__review_procedure__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review_procedure__regex', '[\\r\\n]'), negated=True), name='iki__experiments_experiment__review_procedure__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_flow'), 1), name='iki__experiments_experiment__review_flow__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review_flow__regex', '[\\r\\n]'), negated=True), name='iki__experiments_experiment__review_flow__one_line'),
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('position__lt', 1000)), name='iki__experiments_experiment__samples__position__max_items'),
+            ],
         ),
         iki.AddField(
             model_name='experiment_attachments',
             name='item',
             field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.FILE),
-        ),
-        iki.AddConstraint(
-            model_name='experiment_observations',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('note'), 1), name='iki__experiments_experiment__observations__note__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment_observations',
-            constraint=iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('note'), 10000), name='iki__experiments_experiment__observations__note__max_length'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment_observations',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('observation_id'), 1), name='iki__experiments_experiment__observations__observat__2ea1a95679'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment_observations',
-            constraint=iki.CheckConstraint(condition=iki.Q(('observation_id__regex', '[\\r\\n]'), negated=True), name='iki__experiments_experiment__observations__observat__51bc43e7e6'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment_observations',
-            constraint=iki.CheckConstraint(condition=iki.Q(('observation_id__regex', '^(?:^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$)$')), name='iki__experiments_experiment__observations__observat__77d15f4e80'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment_observations',
-            constraint=iki.CheckConstraint(condition=iki.Q(('position__lt', 1000)), name='iki__experiments_experiment__observations__position__max_items'),
         ),
         iki.AddField(
             model_name='experiment_result_pins',
@@ -244,41 +169,5 @@ class Migration(iki.Migration):
             model_name='experiment_samples',
             name='item',
             field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY),
-        ),
-        iki.AddConstraint(
-            model_name='experiment_attachments',
-            constraint=iki.CheckConstraint(condition=iki.Q(('position__lt', 100)), name='iki__experiments_experiment__attachments__position__max_items'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment_result_pins',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('record_id'), 1), name='iki__experiments_experiment__result_pins__record_id__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment_result_pins',
-            constraint=iki.CheckConstraint(condition=iki.Q(('record_id__regex', '[\\r\\n]'), negated=True), name='iki__experiments_experiment__result_pins__record_id__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment_result_pins',
-            constraint=iki.CheckConstraint(condition=iki.Q(('record_revision__gte', 1)), name='iki__experiments_experiment__result_pins__record_revision__min'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment_result_pins',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('entry_id'), 1), name='iki__experiments_experiment__result_pins__entry_id__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment_result_pins',
-            constraint=iki.CheckConstraint(condition=iki.Q(('entry_id__regex', '[\\r\\n]'), negated=True), name='iki__experiments_experiment__result_pins__entry_id__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment_result_pins',
-            constraint=iki.CheckConstraint(condition=iki.Q(('entry_revision__gte', 1)), name='iki__experiments_experiment__result_pins__entry_revision__min'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment_result_pins',
-            constraint=iki.CheckConstraint(condition=iki.Q(('position__lt', 1000)), name='iki__experiments_experiment__result_pins__position__max_items'),
-        ),
-        iki.AddConstraint(
-            model_name='experiment_samples',
-            constraint=iki.CheckConstraint(condition=iki.Q(('position__lt', 1000)), name='iki__experiments_experiment__samples__position__max_items'),
         ),
     ]

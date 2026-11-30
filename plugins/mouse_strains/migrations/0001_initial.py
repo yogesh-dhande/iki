@@ -79,6 +79,16 @@ class Migration(iki.Migration):
                 ('barcode', iki.CharField(db_index=True, max_length=64, null=True)),
             ],
             table='iki__mouse_strains_mousecryostock',
+            indexes=[
+                iki.GinIndex(fields=['barcode'], name='barcode_trgm_cf560cc5641a8edb6', opclasses=['gin_trgm_ops']),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('kind__in', ['embryos', 'sperm'])), name='iki__mouse_strains_mousecryostock__kind__values'),
+                iki.CheckConstraint(condition=iki.Q(('carrier__in', ['straw', 'cryovial'])), name='iki__mouse_strains_mousecryostock__carrier__values'),
+                iki.CheckConstraint(condition=iki.Q(('embryos_at_banking__gte', 1)), name='iki__mouse_strains_mousecryostock__embryos_at_banking__min'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('barcode'), 1), name='iki__mouse_strains_mousecryostock__barcode__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('barcode__regex', '[\\r\\n]'), negated=True), name='iki__mouse_strains_mousecryostock__barcode__one_line'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -110,6 +120,12 @@ class Migration(iki.Migration):
                 ('report', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.FILE)),
             ],
             table='iki__mouse_strains_mousegenotype',
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('subject'), 1), name='iki__mouse_strains_mousegenotype__subject__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('subject__regex', '[\\r\\n]'), negated=True), name='iki__mouse_strains_mousegenotype__subject__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('notation'), 1), name='iki__mouse_strains_mousegenotype__notation__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('notation__regex', '[\\r\\n]'), negated=True), name='iki__mouse_strains_mousegenotype__notation__one_line'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -149,6 +165,31 @@ class Migration(iki.Migration):
                 ('repository_stocks', iki.ArrayField(base_field=iki.CharField(max_length=100), null=True)),
             ],
             table='iki__mouse_strains_mousestrain__entry',
+            indexes=[
+                iki.GinIndex(fields=['mgi_id'], name='mgi_id_trgm_f6d73fd0d04feaf6f0', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(fields=['local_id'], name='local_id_trgm_564e9cbfd252c6b1', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(fields=['jax_stock'], name='jax_stock_trgm_8b4b85f9aeabdd2', opclasses=['gin_trgm_ops']),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('catalogue__in', ['mgi', 'local'])), name='iki__mouse_strains_mousestrain__entry__catalogue__values'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('mgi_id'), 1), name='iki__mouse_strains_mousestrain__entry__mgi_id__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('mgi_id__regex', '[\\r\\n]'), negated=True), name='iki__mouse_strains_mousestrain__entry__mgi_id__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('mgi_id__regex', '^(?:^MGI:[1-9][0-9]*$)$')), name='iki__mouse_strains_mousestrain__entry__mgi_id__pattern'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('local_id'), 1), name='iki__mouse_strains_mousestrain__entry__local_id__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('local_id__regex', '[\\r\\n]'), negated=True), name='iki__mouse_strains_mousestrain__entry__local_id__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('local_id__regex', '^(?:^[^\\s]+$)$')), name='iki__mouse_strains_mousestrain__entry__local_id__pattern'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('nomenclature'), 1), name='iki__mouse_strains_mousestrain__entry__nomenclature__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('nomenclature__regex', '[\\r\\n]'), negated=True), name='iki__mouse_strains_mousestrain__entry__nomenclature__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('nomenclature__regex', '^(?:^[^\\t\\r\\n]+$)$')), name='iki__mouse_strains_mousestrain__entry__nomenclature__pattern'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('jax_stock'), 1), name='iki__mouse_strains_mousestrain__entry__jax_stock__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('jax_stock__regex', '[\\r\\n]'), negated=True), name='iki__mouse_strains_mousestrain__entry__jax_stock__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('jax_stock__regex', '^(?:^[0-9]{6}$)$')), name='iki__mouse_strains_mousestrain__entry__jax_stock__pattern'),
+                iki.CheckConstraint(condition=iki.IsPlainList('repository_stocks'), name='iki__mouse_strains_mousestrain__entry__repository_s__4f512650b2'),
+                iki.CheckConstraint(condition=iki.Q(('repository_stocks__len__lte', 20)), name='iki__mouse_strains_mousestrain__entry__repository_s__3ed47dfbcb'),
+                iki.CheckConstraint(condition=iki.AllLengthsBetween('repository_stocks', 1, None), name='iki__mouse_strains_mousestrain__entry__repository_s__d020f8d8b9'),
+                iki.CheckConstraint(condition=iki.NoneMatch('repository_stocks', '[\\r\\n]'), name='iki__mouse_strains_mousestrain__entry__repository_s__b5bc33d05a'),
+                iki.CheckConstraint(condition=iki.AllMatch('repository_stocks', '^(?:^[A-Z][A-Za-z0-9]*:[^\\s]+$)$'), name='iki__mouse_strains_mousestrain__entry__repository_s__e05378ca1e'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -212,6 +253,9 @@ class Migration(iki.Migration):
                 ('position', iki.PositiveIntegerField()),
             ],
             table='iki__mouse_strains_mousecryostock__files',
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('position__lt', 50)), name='iki__mouse_strains_mousecryostock__files__position__max_items'),
+            ],
         ),
         iki.CreateModel(
             name='MouseGenotype_alleles',
@@ -221,6 +265,9 @@ class Migration(iki.Migration):
                 ('position', iki.PositiveIntegerField()),
             ],
             table='iki__mouse_strains_mousegenotype__alleles',
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('position__lt', 200)), name='iki__mouse_strains_mousegenotype__alleles__position__max_items'),
+            ],
         ),
         iki.AddField(
             model_name='mousecryostock',
@@ -235,90 +282,9 @@ class Migration(iki.Migration):
                 ('position', iki.PositiveIntegerField()),
             ],
             table='iki__mouse_strains_mousestrain__entry__alleles',
-        ),
-        iki.AddIndex(
-            model_name='mousestrain_entry',
-            index=iki.GinIndex(fields=['mgi_id'], name='mgi_id_trgm_f6d73fd0d04feaf6f0', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddIndex(
-            model_name='mousestrain_entry',
-            index=iki.GinIndex(fields=['local_id'], name='local_id_trgm_564e9cbfd252c6b1', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddIndex(
-            model_name='mousestrain_entry',
-            index=iki.GinIndex(fields=['jax_stock'], name='jax_stock_trgm_8b4b85f9aeabdd2', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddConstraint(
-            model_name='mousestrain_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('catalogue__in', ['mgi', 'local'])), name='iki__mouse_strains_mousestrain__entry__catalogue__values'),
-        ),
-        iki.AddConstraint(
-            model_name='mousestrain_entry',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('mgi_id'), 1), name='iki__mouse_strains_mousestrain__entry__mgi_id__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='mousestrain_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('mgi_id__regex', '[\\r\\n]'), negated=True), name='iki__mouse_strains_mousestrain__entry__mgi_id__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='mousestrain_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('mgi_id__regex', '^(?:^MGI:[1-9][0-9]*$)$')), name='iki__mouse_strains_mousestrain__entry__mgi_id__pattern'),
-        ),
-        iki.AddConstraint(
-            model_name='mousestrain_entry',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('local_id'), 1), name='iki__mouse_strains_mousestrain__entry__local_id__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='mousestrain_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('local_id__regex', '[\\r\\n]'), negated=True), name='iki__mouse_strains_mousestrain__entry__local_id__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='mousestrain_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('local_id__regex', '^(?:^[^\\s]+$)$')), name='iki__mouse_strains_mousestrain__entry__local_id__pattern'),
-        ),
-        iki.AddConstraint(
-            model_name='mousestrain_entry',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('nomenclature'), 1), name='iki__mouse_strains_mousestrain__entry__nomenclature__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='mousestrain_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('nomenclature__regex', '[\\r\\n]'), negated=True), name='iki__mouse_strains_mousestrain__entry__nomenclature__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='mousestrain_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('nomenclature__regex', '^(?:^[^\\t\\r\\n]+$)$')), name='iki__mouse_strains_mousestrain__entry__nomenclature__pattern'),
-        ),
-        iki.AddConstraint(
-            model_name='mousestrain_entry',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('jax_stock'), 1), name='iki__mouse_strains_mousestrain__entry__jax_stock__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='mousestrain_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('jax_stock__regex', '[\\r\\n]'), negated=True), name='iki__mouse_strains_mousestrain__entry__jax_stock__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='mousestrain_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('jax_stock__regex', '^(?:^[0-9]{6}$)$')), name='iki__mouse_strains_mousestrain__entry__jax_stock__pattern'),
-        ),
-        iki.AddConstraint(
-            model_name='mousestrain_entry',
-            constraint=iki.CheckConstraint(condition=iki.IsPlainList('repository_stocks'), name='iki__mouse_strains_mousestrain__entry__repository_s__4f512650b2'),
-        ),
-        iki.AddConstraint(
-            model_name='mousestrain_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('repository_stocks__len__lte', 20)), name='iki__mouse_strains_mousestrain__entry__repository_s__3ed47dfbcb'),
-        ),
-        iki.AddConstraint(
-            model_name='mousestrain_entry',
-            constraint=iki.CheckConstraint(condition=iki.AllLengthsBetween('repository_stocks', 1, None), name='iki__mouse_strains_mousestrain__entry__repository_s__d020f8d8b9'),
-        ),
-        iki.AddConstraint(
-            model_name='mousestrain_entry',
-            constraint=iki.CheckConstraint(condition=iki.NoneMatch('repository_stocks', '[\\r\\n]'), name='iki__mouse_strains_mousestrain__entry__repository_s__b5bc33d05a'),
-        ),
-        iki.AddConstraint(
-            model_name='mousestrain_entry',
-            constraint=iki.CheckConstraint(condition=iki.AllMatch('repository_stocks', '^(?:^[A-Z][A-Za-z0-9]*:[^\\s]+$)$'), name='iki__mouse_strains_mousestrain__entry__repository_s__e05378ca1e'),
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('position__lt', 200)), name='iki__mouse_strains_mousestrain__entry__alleles__pos__b0db9744e0'),
+            ],
         ),
         iki.AddField(
             model_name='mousegenotype',
@@ -344,57 +310,5 @@ class Migration(iki.Migration):
             model_name='mousestrain_entry_alleles',
             name='item',
             field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__mouse_strains.mouseallele_entry'),
-        ),
-        iki.AddConstraint(
-            model_name='mousegenotype',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('subject'), 1), name='iki__mouse_strains_mousegenotype__subject__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='mousegenotype',
-            constraint=iki.CheckConstraint(condition=iki.Q(('subject__regex', '[\\r\\n]'), negated=True), name='iki__mouse_strains_mousegenotype__subject__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='mousegenotype',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('notation'), 1), name='iki__mouse_strains_mousegenotype__notation__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='mousegenotype',
-            constraint=iki.CheckConstraint(condition=iki.Q(('notation__regex', '[\\r\\n]'), negated=True), name='iki__mouse_strains_mousegenotype__notation__one_line'),
-        ),
-        iki.AddIndex(
-            model_name='mousecryostock',
-            index=iki.GinIndex(fields=['barcode'], name='barcode_trgm_cf560cc5641a8edb6', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddConstraint(
-            model_name='mousecryostock',
-            constraint=iki.CheckConstraint(condition=iki.Q(('kind__in', ['embryos', 'sperm'])), name='iki__mouse_strains_mousecryostock__kind__values'),
-        ),
-        iki.AddConstraint(
-            model_name='mousecryostock',
-            constraint=iki.CheckConstraint(condition=iki.Q(('carrier__in', ['straw', 'cryovial'])), name='iki__mouse_strains_mousecryostock__carrier__values'),
-        ),
-        iki.AddConstraint(
-            model_name='mousecryostock',
-            constraint=iki.CheckConstraint(condition=iki.Q(('embryos_at_banking__gte', 1)), name='iki__mouse_strains_mousecryostock__embryos_at_banking__min'),
-        ),
-        iki.AddConstraint(
-            model_name='mousecryostock',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('barcode'), 1), name='iki__mouse_strains_mousecryostock__barcode__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='mousecryostock',
-            constraint=iki.CheckConstraint(condition=iki.Q(('barcode__regex', '[\\r\\n]'), negated=True), name='iki__mouse_strains_mousecryostock__barcode__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='mousecryostock_files',
-            constraint=iki.CheckConstraint(condition=iki.Q(('position__lt', 50)), name='iki__mouse_strains_mousecryostock__files__position__max_items'),
-        ),
-        iki.AddConstraint(
-            model_name='mousegenotype_alleles',
-            constraint=iki.CheckConstraint(condition=iki.Q(('position__lt', 200)), name='iki__mouse_strains_mousegenotype__alleles__position__max_items'),
-        ),
-        iki.AddConstraint(
-            model_name='mousestrain_entry_alleles',
-            constraint=iki.CheckConstraint(condition=iki.Q(('position__lt', 200)), name='iki__mouse_strains_mousestrain__entry__alleles__pos__b0db9744e0'),
         ),
     ]

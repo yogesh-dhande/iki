@@ -38,6 +38,16 @@ class Migration(iki.Migration):
                 ('sample', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
             ],
             table='iki__proteomics_proteomicsdataset',
+            indexes=[
+                iki.GinIndex(fields=['name'], name='name_trgm_0fea13ec222334ffae4e', opclasses=['gin_trgm_ops']),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__proteomics_proteomicsdataset__name__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__proteomics_proteomicsdataset__name__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('archive'), 1), name='iki__proteomics_proteomicsdataset__archive__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('archive__regex', '[\\r\\n]'), negated=True), name='iki__proteomics_proteomicsdataset__archive__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('archive__regex', '^(?:^https://[^ ]+$)$')), name='iki__proteomics_proteomicsdataset__archive__pattern'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -72,6 +82,25 @@ class Migration(iki.Migration):
                 ('dataset', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__proteomics.proteomicsdataset')),
             ],
             table='iki__proteomics_proteomicsresult',
+            indexes=[
+                iki.GinIndex(iki.SearchVector(iki.Left('notes', 100000), config='simple'), name='notes_fts_4f8b2f922c5c0dec4032'),
+                iki.GinIndex(fields=['review_procedure'], name='review_pro_trgm_ef341e21f42571', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(fields=['review_flow'], name='review_flo_trgm_686f3263da5a52', opclasses=['gin_trgm_ops']),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('dataset_revision__gte', 1)), name='iki__proteomics_proteomicsresult__dataset_revision__min'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('archive'), 1), name='iki__proteomics_proteomicsresult__archive__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('archive__regex', '[\\r\\n]'), negated=True), name='iki__proteomics_proteomicsresult__archive__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('format__in', ['mztab_1_0', 'maxquant_txt', 'diann_tsv', 'fragpipe_tsv'])), name='iki__proteomics_proteomicsresult__format__values'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('version'), 1), name='iki__proteomics_proteomicsresult__version__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('version__regex', '[\\r\\n]'), negated=True), name='iki__proteomics_proteomicsresult__version__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('notes'), 1), name='iki__proteomics_proteomicsresult__notes__not_empty'),
+                iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('notes'), 3000), name='iki__proteomics_proteomicsresult__notes__max_length'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_procedure'), 1), name='iki__proteomics_proteomicsresult__review_procedure__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('review_procedure__regex', '[\\r\\n]'), negated=True), name='iki__proteomics_proteomicsresult__review_procedure__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_flow'), 1), name='iki__proteomics_proteomicsresult__review_flow__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('review_flow__regex', '[\\r\\n]'), negated=True), name='iki__proteomics_proteomicsresult__review_flow__one_line'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -107,6 +136,9 @@ class Migration(iki.Migration):
                 ('position', iki.PositiveIntegerField()),
             ],
             table='iki__proteomics_proteomicsresult__proteins',
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('position__lt', 200)), name='iki__proteomics_proteomicsresult__proteins__position__max_items'),
+            ],
         ),
         iki.CreateModel(
             name='ProteomicsResult_raw_files',
@@ -116,6 +148,9 @@ class Migration(iki.Migration):
                 ('position', iki.PositiveIntegerField()),
             ],
             table='iki__proteomics_proteomicsresult__raw_files',
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('position__lt', 300)), name='iki__proteomics_proteomicsresult__raw_files__positi__cd80f96ae8'),
+            ],
         ),
         iki.CreateModel(
             name='ProteomicsResult_reports',
@@ -125,6 +160,9 @@ class Migration(iki.Migration):
                 ('position', iki.PositiveIntegerField()),
             ],
             table='iki__proteomics_proteomicsresult__reports',
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('position__lt', 8)), name='iki__proteomics_proteomicsresult__reports__position__max_items'),
+            ],
         ),
         iki.CreateModel(
             name='MSFile',
@@ -150,30 +188,9 @@ class Migration(iki.Migration):
                 ('item', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__proteomics.msfile')),
             ],
             table='iki__proteomics_proteomicsdataset__raw_files',
-        ),
-        iki.AddIndex(
-            model_name='proteomicsdataset',
-            index=iki.GinIndex(fields=['name'], name='name_trgm_0fea13ec222334ffae4e', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddConstraint(
-            model_name='proteomicsdataset',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__proteomics_proteomicsdataset__name__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='proteomicsdataset',
-            constraint=iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__proteomics_proteomicsdataset__name__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='proteomicsdataset',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('archive'), 1), name='iki__proteomics_proteomicsdataset__archive__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='proteomicsdataset',
-            constraint=iki.CheckConstraint(condition=iki.Q(('archive__regex', '[\\r\\n]'), negated=True), name='iki__proteomics_proteomicsdataset__archive__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='proteomicsdataset',
-            constraint=iki.CheckConstraint(condition=iki.Q(('archive__regex', '^(?:^https://[^ ]+$)$')), name='iki__proteomics_proteomicsdataset__archive__pattern'),
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('position__lt', 300)), name='iki__proteomics_proteomicsdataset__raw_files__posit__65867d58cb'),
+            ],
         ),
         iki.AddField(
             model_name='proteomicsresult_proteins',
@@ -189,81 +206,5 @@ class Migration(iki.Migration):
             model_name='proteomicsresult_reports',
             name='item',
             field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.FILE),
-        ),
-        iki.AddIndex(
-            model_name='proteomicsresult',
-            index=iki.GinIndex(iki.SearchVector(iki.Left('notes', 100000), config='simple'), name='notes_fts_4f8b2f922c5c0dec4032'),
-        ),
-        iki.AddIndex(
-            model_name='proteomicsresult',
-            index=iki.GinIndex(fields=['review_procedure'], name='review_pro_trgm_ef341e21f42571', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddIndex(
-            model_name='proteomicsresult',
-            index=iki.GinIndex(fields=['review_flow'], name='review_flo_trgm_686f3263da5a52', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddConstraint(
-            model_name='proteomicsresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('dataset_revision__gte', 1)), name='iki__proteomics_proteomicsresult__dataset_revision__min'),
-        ),
-        iki.AddConstraint(
-            model_name='proteomicsresult',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('archive'), 1), name='iki__proteomics_proteomicsresult__archive__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='proteomicsresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('archive__regex', '[\\r\\n]'), negated=True), name='iki__proteomics_proteomicsresult__archive__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='proteomicsresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('format__in', ['mztab_1_0', 'maxquant_txt', 'diann_tsv', 'fragpipe_tsv'])), name='iki__proteomics_proteomicsresult__format__values'),
-        ),
-        iki.AddConstraint(
-            model_name='proteomicsresult',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('version'), 1), name='iki__proteomics_proteomicsresult__version__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='proteomicsresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('version__regex', '[\\r\\n]'), negated=True), name='iki__proteomics_proteomicsresult__version__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='proteomicsresult',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('notes'), 1), name='iki__proteomics_proteomicsresult__notes__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='proteomicsresult',
-            constraint=iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('notes'), 3000), name='iki__proteomics_proteomicsresult__notes__max_length'),
-        ),
-        iki.AddConstraint(
-            model_name='proteomicsresult',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_procedure'), 1), name='iki__proteomics_proteomicsresult__review_procedure__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='proteomicsresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review_procedure__regex', '[\\r\\n]'), negated=True), name='iki__proteomics_proteomicsresult__review_procedure__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='proteomicsresult',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_flow'), 1), name='iki__proteomics_proteomicsresult__review_flow__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='proteomicsresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review_flow__regex', '[\\r\\n]'), negated=True), name='iki__proteomics_proteomicsresult__review_flow__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='proteomicsdataset_raw_files',
-            constraint=iki.CheckConstraint(condition=iki.Q(('position__lt', 300)), name='iki__proteomics_proteomicsdataset__raw_files__posit__65867d58cb'),
-        ),
-        iki.AddConstraint(
-            model_name='proteomicsresult_proteins',
-            constraint=iki.CheckConstraint(condition=iki.Q(('position__lt', 200)), name='iki__proteomics_proteomicsresult__proteins__position__max_items'),
-        ),
-        iki.AddConstraint(
-            model_name='proteomicsresult_raw_files',
-            constraint=iki.CheckConstraint(condition=iki.Q(('position__lt', 300)), name='iki__proteomics_proteomicsresult__raw_files__positi__cd80f96ae8'),
-        ),
-        iki.AddConstraint(
-            model_name='proteomicsresult_reports',
-            constraint=iki.CheckConstraint(condition=iki.Q(('position__lt', 8)), name='iki__proteomics_proteomicsresult__reports__position__max_items'),
         ),
     ]

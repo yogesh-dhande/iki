@@ -229,6 +229,13 @@ class Migration(iki.Migration):
                 ('parent', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
             ],
             table='iki__cell_lines_engineeredline',
+            indexes=[
+                iki.GinIndex(fields=['name'], name='name_trgm_679c6fd38fd002791114', opclasses=['gin_trgm_ops']),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__cell_lines_engineeredline__name__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__cell_lines_engineeredline__name__one_line'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -288,6 +295,15 @@ class Migration(iki.Migration):
                 ('source_bank', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__cell_lines.cellbank')),
             ],
             table='iki__cell_lines_cellbank',
+            indexes=[
+                iki.GinIndex(fields=['name'], name='name_trgm_1a438c9804b30ad8a9b2', opclasses=['gin_trgm_ops']),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__cell_lines_cellbank__name__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__cell_lines_cellbank__name__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('kind__in', ['master', 'working', 'stock'])), name='iki__cell_lines_cellbank__kind__values'),
+                iki.CheckConstraint(condition=iki.Q(('passage_number__gte', 0)), name='iki__cell_lines_cellbank__passage_number__min'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -336,6 +352,13 @@ class Migration(iki.Migration):
                 ('lab_test', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__cell_lines.cellchecktest_entry')),
             ],
             table='iki__cell_lines_cellcheck',
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('kind__in', ['str_authentication', 'mycoplasma', 'sterility', 'species_identity', 'karyotype', 'viral_testing', 'other'])), name='iki__cell_lines_cellcheck__kind__values'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('method'), 1), name='iki__cell_lines_cellcheck__method__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('method__regex', '[\\r\\n]'), negated=True), name='iki__cell_lines_cellcheck__method__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('result__in', ['match', 'mismatch', 'positive', 'negative', 'conforms', 'does_not_conform', 'inconclusive'])), name='iki__cell_lines_cellcheck__result__values'),
+                iki.CheckConstraint(condition=iki.Q(('review__in', ['recorded', 'accepted', 'signed_off', 'submitted', 'reviewed', 'released'])), name='iki__cell_lines_cellcheck__review__known'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -354,6 +377,10 @@ class Migration(iki.Migration):
                 ('vial', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__cell_lines.cellvial')),
             ],
             table='iki__cell_lines_cellculture',
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('event__in', ['thaw', 'passage', 'start'])), name='iki__cell_lines_cellculture__event__values'),
+                iki.CheckConstraint(condition=iki.Q(('passage_number__gte', 0)), name='iki__cell_lines_cellculture__passage_number__min'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -364,6 +391,13 @@ class Migration(iki.Migration):
                 ('supplier', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__inventory.supplier_entry')),
             ],
             table='iki__cell_lines_celllinesource__entry',
+            indexes=[
+                iki.GinIndex(fields=['catalogue_id'], name='catalogue_trgm_006d1ff0980c365', opclasses=['gin_trgm_ops']),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('catalogue_id'), 1), name='iki__cell_lines_celllinesource__entry__catalogue_id__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('catalogue_id__regex', '[\\r\\n]'), negated=True), name='iki__cell_lines_celllinesource__entry__catalogue_id__one_line'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.AddField(
@@ -381,6 +415,13 @@ class Migration(iki.Migration):
                 ('data_file', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.FILE)),
             ],
             table='iki__cell_lines_cellsample',
+            indexes=[
+                iki.GinIndex(fields=['name'], name='name_trgm_daa6b6091d37564db446', opclasses=['gin_trgm_ops']),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__cell_lines_cellsample__name__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__cell_lines_cellsample__name__one_line'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -421,6 +462,11 @@ class Migration(iki.Migration):
                 ('description', iki.CharField(max_length=500)),
             ],
             table='iki__cell_lines_engineeredline__changes',
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('description'), 1), name='iki__cell_lines_engineeredline__changes__description__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('description__regex', '[\\r\\n]'), negated=True), name='iki__cell_lines_engineeredline__changes__description__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('position__lt', 100)), name='iki__cell_lines_engineeredline__changes__position__max_items'),
+            ],
         ),
         iki.AddField(
             model_name='engineeredline',
@@ -472,105 +518,9 @@ class Migration(iki.Migration):
             name='line',
             field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__cell_lines.parentalline_entry'),
         ),
-        iki.AddConstraint(
-            model_name='cellcheck',
-            constraint=iki.CheckConstraint(condition=iki.Q(('kind__in', ['str_authentication', 'mycoplasma', 'sterility', 'species_identity', 'karyotype', 'viral_testing', 'other'])), name='iki__cell_lines_cellcheck__kind__values'),
-        ),
-        iki.AddConstraint(
-            model_name='cellcheck',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('method'), 1), name='iki__cell_lines_cellcheck__method__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='cellcheck',
-            constraint=iki.CheckConstraint(condition=iki.Q(('method__regex', '[\\r\\n]'), negated=True), name='iki__cell_lines_cellcheck__method__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='cellcheck',
-            constraint=iki.CheckConstraint(condition=iki.Q(('result__in', ['match', 'mismatch', 'positive', 'negative', 'conforms', 'does_not_conform', 'inconclusive'])), name='iki__cell_lines_cellcheck__result__values'),
-        ),
-        iki.AddConstraint(
-            model_name='cellcheck',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review__in', ['recorded', 'accepted', 'signed_off', 'submitted', 'reviewed', 'released'])), name='iki__cell_lines_cellcheck__review__known'),
-        ),
-        iki.AddIndex(
-            model_name='cellbank',
-            index=iki.GinIndex(fields=['name'], name='name_trgm_1a438c9804b30ad8a9b2', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddConstraint(
-            model_name='cellbank',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__cell_lines_cellbank__name__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='cellbank',
-            constraint=iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__cell_lines_cellbank__name__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='cellbank',
-            constraint=iki.CheckConstraint(condition=iki.Q(('kind__in', ['master', 'working', 'stock'])), name='iki__cell_lines_cellbank__kind__values'),
-        ),
-        iki.AddConstraint(
-            model_name='cellbank',
-            constraint=iki.CheckConstraint(condition=iki.Q(('passage_number__gte', 0)), name='iki__cell_lines_cellbank__passage_number__min'),
-        ),
-        iki.AddIndex(
-            model_name='cellsample',
-            index=iki.GinIndex(fields=['name'], name='name_trgm_daa6b6091d37564db446', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddConstraint(
-            model_name='cellsample',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__cell_lines_cellsample__name__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='cellsample',
-            constraint=iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__cell_lines_cellsample__name__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='cellculture',
-            constraint=iki.CheckConstraint(condition=iki.Q(('event__in', ['thaw', 'passage', 'start'])), name='iki__cell_lines_cellculture__event__values'),
-        ),
-        iki.AddConstraint(
-            model_name='cellculture',
-            constraint=iki.CheckConstraint(condition=iki.Q(('passage_number__gte', 0)), name='iki__cell_lines_cellculture__passage_number__min'),
-        ),
         iki.AddField(
             model_name='engineeredline_changes',
             name='kind',
             field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__cell_lines.engineeredchange_entry'),
-        ),
-        iki.AddIndex(
-            model_name='engineeredline',
-            index=iki.GinIndex(fields=['name'], name='name_trgm_679c6fd38fd002791114', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddConstraint(
-            model_name='engineeredline',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__cell_lines_engineeredline__name__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='engineeredline',
-            constraint=iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__cell_lines_engineeredline__name__one_line'),
-        ),
-        iki.AddIndex(
-            model_name='celllinesource_entry',
-            index=iki.GinIndex(fields=['catalogue_id'], name='catalogue_trgm_006d1ff0980c365', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddConstraint(
-            model_name='celllinesource_entry',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('catalogue_id'), 1), name='iki__cell_lines_celllinesource__entry__catalogue_id__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='celllinesource_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('catalogue_id__regex', '[\\r\\n]'), negated=True), name='iki__cell_lines_celllinesource__entry__catalogue_id__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='engineeredline_changes',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('description'), 1), name='iki__cell_lines_engineeredline__changes__description__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='engineeredline_changes',
-            constraint=iki.CheckConstraint(condition=iki.Q(('description__regex', '[\\r\\n]'), negated=True), name='iki__cell_lines_engineeredline__changes__description__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='engineeredline_changes',
-            constraint=iki.CheckConstraint(condition=iki.Q(('position__lt', 100)), name='iki__cell_lines_engineeredline__changes__position__max_items'),
         ),
     ]

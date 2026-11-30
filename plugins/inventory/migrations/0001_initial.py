@@ -45,6 +45,22 @@ class Migration(iki.Migration):
                 ('held_because', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
             ],
             table='iki__inventory_container',
+            indexes=[
+                iki.GinIndex(fields=['barcode'], name='barcode_trgm_a8f4f553a2488629d', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(iki.SearchVector(iki.Left('hold_reason', 100000), config='simple'), name='hold_reaso_fts_d54d786904adadc'),
+                iki.GinIndex(fields=['held_as'], name='held_as_trgm_4d03678ac55d75887', opclasses=['gin_trgm_ops']),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__inventory_container__name__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__inventory_container__name__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('barcode'), 1), name='iki__inventory_container__barcode__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('barcode__regex', '[\\r\\n]'), negated=True), name='iki__inventory_container__barcode__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('hold_reason'), 1), name='iki__inventory_container__hold_reason__not_empty'),
+                iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('hold_reason'), 2000), name='iki__inventory_container__hold_reason__max_length'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('held_as'), 1), name='iki__inventory_container__held_as__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('held_as__regex', '[\\r\\n]'), negated=True), name='iki__inventory_container__held_as__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('held_because_revision__gte', 1)), name='iki__inventory_container__held_because_revision__min'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -288,53 +304,5 @@ class Migration(iki.Migration):
                 iki.CheckConstraint(condition=iki.Q(('concentration__gte', 0)), name='iki__inventory_tube__concentration__min'),
             ],
             bases=('iki__inventory.container',),
-        ),
-        iki.AddIndex(
-            model_name='container',
-            index=iki.GinIndex(fields=['barcode'], name='barcode_trgm_a8f4f553a2488629d', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddIndex(
-            model_name='container',
-            index=iki.GinIndex(iki.SearchVector(iki.Left('hold_reason', 100000), config='simple'), name='hold_reaso_fts_d54d786904adadc'),
-        ),
-        iki.AddIndex(
-            model_name='container',
-            index=iki.GinIndex(fields=['held_as'], name='held_as_trgm_4d03678ac55d75887', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddConstraint(
-            model_name='container',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__inventory_container__name__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='container',
-            constraint=iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__inventory_container__name__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='container',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('barcode'), 1), name='iki__inventory_container__barcode__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='container',
-            constraint=iki.CheckConstraint(condition=iki.Q(('barcode__regex', '[\\r\\n]'), negated=True), name='iki__inventory_container__barcode__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='container',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('hold_reason'), 1), name='iki__inventory_container__hold_reason__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='container',
-            constraint=iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('hold_reason'), 2000), name='iki__inventory_container__hold_reason__max_length'),
-        ),
-        iki.AddConstraint(
-            model_name='container',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('held_as'), 1), name='iki__inventory_container__held_as__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='container',
-            constraint=iki.CheckConstraint(condition=iki.Q(('held_as__regex', '[\\r\\n]'), negated=True), name='iki__inventory_container__held_as__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='container',
-            constraint=iki.CheckConstraint(condition=iki.Q(('held_because_revision__gte', 1)), name='iki__inventory_container__held_because_revision__min'),
         ),
     ]

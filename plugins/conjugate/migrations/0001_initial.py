@@ -31,6 +31,11 @@ class Migration(iki.Migration):
                 ('carrier_light_copies', iki.BigIntegerField(null=True)),
             ],
             table='iki__conjugate_conjugate__entry',
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('conjugate_class__in', ['antibody_drug', 'protein_conjugate', 'pegylated_protein', 'oligo_conjugate'])), name='iki__conjugate_conjugate__entry__conjugate_class__values'),
+                iki.CheckConstraint(condition=iki.Q(('carrier_heavy_copies__gte', 0)), name='iki__conjugate_conjugate__entry__carrier_heavy_copies__min'),
+                iki.CheckConstraint(condition=iki.Q(('carrier_light_copies__gte', 0)), name='iki__conjugate_conjugate__entry__carrier_light_copies__min'),
+            ],
             bases=('iki__core.complex_entry',),
         ),
         iki.CreateModel(
@@ -72,6 +77,22 @@ class Migration(iki.Migration):
                 ('free_drug', iki.QuantityField(null=True, unit='%')),
             ],
             table='iki__conjugate_conjugatelot',
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('dar_method__in', ['hic', 'lc_ms_intact', 'lc_ms_reduced', 'rp_hplc_reduced', 'uv_vis'])), name='iki__conjugate_conjugatelot__dar_method__values'),
+                iki.CheckConstraint(condition=iki.Q(('distribution_method__in', ['hic', 'lc_ms_intact', 'lc_ms_reduced', 'rp_hplc_reduced'])), name='iki__conjugate_conjugatelot__distribution_method__values'),
+                iki.CheckConstraint(condition=iki.Q(('dar__gt', float('-inf')), ('dar__lt', float('inf'))), name='iki__conjugate_conjugatelot__dar__finite'),
+                iki.CheckConstraint(condition=iki.Q(('dar__gte', 0)), name='iki__conjugate_conjugatelot__dar__min'),
+                iki.CheckConstraint(condition=iki.Q(('dar__lte', 20)), name='iki__conjugate_conjugatelot__dar__max'),
+                iki.CheckConstraint(condition=iki.Q(('distribution_dar__gt', float('-inf')), ('distribution_dar__lt', float('inf'))), name='iki__conjugate_conjugatelot__distribution_dar__finite'),
+                iki.CheckConstraint(condition=iki.Q(('distribution_dar__gte', 0)), name='iki__conjugate_conjugatelot__distribution_dar__min'),
+                iki.CheckConstraint(condition=iki.Q(('distribution_dar__lte', 20)), name='iki__conjugate_conjugatelot__distribution_dar__max'),
+                iki.CheckConstraint(condition=iki.Q(('unconjugated__gt', float('-inf')), ('unconjugated__lt', float('inf'))), name='iki__conjugate_conjugatelot__unconjugated__finite'),
+                iki.CheckConstraint(condition=iki.Q(('unconjugated__gte', 0)), name='iki__conjugate_conjugatelot__unconjugated__min'),
+                iki.CheckConstraint(condition=iki.Q(('unconjugated__lte', 100)), name='iki__conjugate_conjugatelot__unconjugated__max'),
+                iki.CheckConstraint(condition=iki.Q(('free_drug__gt', float('-inf')), ('free_drug__lt', float('inf'))), name='iki__conjugate_conjugatelot__free_drug__finite'),
+                iki.CheckConstraint(condition=iki.Q(('free_drug__gte', 0)), name='iki__conjugate_conjugatelot__free_drug__min'),
+                iki.CheckConstraint(condition=iki.Q(('free_drug__lte', 100)), name='iki__conjugate_conjugatelot__free_drug__max'),
+            ],
             bases=('iki__protein.biologiclot',),
         ),
         iki.CreateModel(
@@ -105,18 +126,15 @@ class Migration(iki.Migration):
                 ('peg_grade', iki.CharField(max_length=200, null=True)),
             ],
             table='iki__conjugate_conjugate__entry__components',
-        ),
-        iki.AddConstraint(
-            model_name='conjugate_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('conjugate_class__in', ['antibody_drug', 'protein_conjugate', 'pegylated_protein', 'oligo_conjugate'])), name='iki__conjugate_conjugate__entry__conjugate_class__values'),
-        ),
-        iki.AddConstraint(
-            model_name='conjugate_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('carrier_heavy_copies__gte', 0)), name='iki__conjugate_conjugate__entry__carrier_heavy_copies__min'),
-        ),
-        iki.AddConstraint(
-            model_name='conjugate_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('carrier_light_copies__gte', 0)), name='iki__conjugate_conjugate__entry__carrier_light_copies__min'),
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('site'), 1), name='iki__conjugate_conjugate__entry__components__site__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('site__regex', '[\\r\\n]'), negated=True), name='iki__conjugate_conjugate__entry__components__site__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('loss_formula'), 1), name='iki__conjugate_conjugate__entry__components__loss_f__92c429b21c'),
+                iki.CheckConstraint(condition=iki.Q(('loss_formula__regex', '[\\r\\n]'), negated=True), name='iki__conjugate_conjugate__entry__components__loss_f__013f9100ef'),
+                iki.CheckConstraint(condition=iki.Q(('loss_formula__regex', '^(none|((\\[[1-9][0-9]*[A-Z][a-z]?\\]|[A-Z][a-z]?)([1-9][0-9]*)?)+)$')), name='iki__conjugate_conjugate__entry__components__loss_f__d19211ba51'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('peg_grade'), 1), name='iki__conjugate_conjugate__entry__components__peg_gr__2743328d64'),
+                iki.CheckConstraint(condition=iki.Q(('peg_grade__regex', '[\\r\\n]'), negated=True), name='iki__conjugate_conjugate__entry__components__peg_gr__60164502ea'),
+            ],
         ),
         iki.CreateModel(
             name='ConjugateLot_drug_loads',
@@ -129,122 +147,19 @@ class Migration(iki.Migration):
                 ('area', iki.FloatField()),
             ],
             table='iki__conjugate_conjugatelot__drug_loads',
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('chain__in', ['intact', 'light', 'heavy'])), name='iki__conjugate_conjugatelot__drug_loads__chain__values'),
+                iki.CheckConstraint(condition=iki.Q(('drug_load__gte', 0)), name='iki__conjugate_conjugatelot__drug_loads__drug_load__min'),
+                iki.CheckConstraint(condition=iki.Q(('drug_load__lte', 20)), name='iki__conjugate_conjugatelot__drug_loads__drug_load__max'),
+                iki.CheckConstraint(condition=iki.Q(('area__gt', float('-inf')), ('area__lt', float('inf'))), name='iki__conjugate_conjugatelot__drug_loads__area__finite'),
+                iki.CheckConstraint(condition=iki.Q(('area__gte', 0)), name='iki__conjugate_conjugatelot__drug_loads__area__min'),
+                iki.CheckConstraint(condition=iki.Q(('area__lte', 100)), name='iki__conjugate_conjugatelot__drug_loads__area__max'),
+                iki.CheckConstraint(condition=iki.Q(('position__lt', 40)), name='iki__conjugate_conjugatelot__drug_loads__position__max_items'),
+            ],
         ),
         iki.AddField(
             model_name='conjugatelot',
             name='conjugate',
             field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__conjugate.conjugate_entry'),
-        ),
-        iki.AddConstraint(
-            model_name='conjugate_entry_components',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('site'), 1), name='iki__conjugate_conjugate__entry__components__site__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='conjugate_entry_components',
-            constraint=iki.CheckConstraint(condition=iki.Q(('site__regex', '[\\r\\n]'), negated=True), name='iki__conjugate_conjugate__entry__components__site__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='conjugate_entry_components',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('loss_formula'), 1), name='iki__conjugate_conjugate__entry__components__loss_f__92c429b21c'),
-        ),
-        iki.AddConstraint(
-            model_name='conjugate_entry_components',
-            constraint=iki.CheckConstraint(condition=iki.Q(('loss_formula__regex', '[\\r\\n]'), negated=True), name='iki__conjugate_conjugate__entry__components__loss_f__013f9100ef'),
-        ),
-        iki.AddConstraint(
-            model_name='conjugate_entry_components',
-            constraint=iki.CheckConstraint(condition=iki.Q(('loss_formula__regex', '^(none|((\\[[1-9][0-9]*[A-Z][a-z]?\\]|[A-Z][a-z]?)([1-9][0-9]*)?)+)$')), name='iki__conjugate_conjugate__entry__components__loss_f__d19211ba51'),
-        ),
-        iki.AddConstraint(
-            model_name='conjugate_entry_components',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('peg_grade'), 1), name='iki__conjugate_conjugate__entry__components__peg_gr__2743328d64'),
-        ),
-        iki.AddConstraint(
-            model_name='conjugate_entry_components',
-            constraint=iki.CheckConstraint(condition=iki.Q(('peg_grade__regex', '[\\r\\n]'), negated=True), name='iki__conjugate_conjugate__entry__components__peg_gr__60164502ea'),
-        ),
-        iki.AddConstraint(
-            model_name='conjugatelot_drug_loads',
-            constraint=iki.CheckConstraint(condition=iki.Q(('chain__in', ['intact', 'light', 'heavy'])), name='iki__conjugate_conjugatelot__drug_loads__chain__values'),
-        ),
-        iki.AddConstraint(
-            model_name='conjugatelot_drug_loads',
-            constraint=iki.CheckConstraint(condition=iki.Q(('drug_load__gte', 0)), name='iki__conjugate_conjugatelot__drug_loads__drug_load__min'),
-        ),
-        iki.AddConstraint(
-            model_name='conjugatelot_drug_loads',
-            constraint=iki.CheckConstraint(condition=iki.Q(('drug_load__lte', 20)), name='iki__conjugate_conjugatelot__drug_loads__drug_load__max'),
-        ),
-        iki.AddConstraint(
-            model_name='conjugatelot_drug_loads',
-            constraint=iki.CheckConstraint(condition=iki.Q(('area__gt', float('-inf')), ('area__lt', float('inf'))), name='iki__conjugate_conjugatelot__drug_loads__area__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='conjugatelot_drug_loads',
-            constraint=iki.CheckConstraint(condition=iki.Q(('area__gte', 0)), name='iki__conjugate_conjugatelot__drug_loads__area__min'),
-        ),
-        iki.AddConstraint(
-            model_name='conjugatelot_drug_loads',
-            constraint=iki.CheckConstraint(condition=iki.Q(('area__lte', 100)), name='iki__conjugate_conjugatelot__drug_loads__area__max'),
-        ),
-        iki.AddConstraint(
-            model_name='conjugatelot_drug_loads',
-            constraint=iki.CheckConstraint(condition=iki.Q(('position__lt', 40)), name='iki__conjugate_conjugatelot__drug_loads__position__max_items'),
-        ),
-        iki.AddConstraint(
-            model_name='conjugatelot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('dar_method__in', ['hic', 'lc_ms_intact', 'lc_ms_reduced', 'rp_hplc_reduced', 'uv_vis'])), name='iki__conjugate_conjugatelot__dar_method__values'),
-        ),
-        iki.AddConstraint(
-            model_name='conjugatelot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('distribution_method__in', ['hic', 'lc_ms_intact', 'lc_ms_reduced', 'rp_hplc_reduced'])), name='iki__conjugate_conjugatelot__distribution_method__values'),
-        ),
-        iki.AddConstraint(
-            model_name='conjugatelot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('dar__gt', float('-inf')), ('dar__lt', float('inf'))), name='iki__conjugate_conjugatelot__dar__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='conjugatelot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('dar__gte', 0)), name='iki__conjugate_conjugatelot__dar__min'),
-        ),
-        iki.AddConstraint(
-            model_name='conjugatelot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('dar__lte', 20)), name='iki__conjugate_conjugatelot__dar__max'),
-        ),
-        iki.AddConstraint(
-            model_name='conjugatelot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('distribution_dar__gt', float('-inf')), ('distribution_dar__lt', float('inf'))), name='iki__conjugate_conjugatelot__distribution_dar__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='conjugatelot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('distribution_dar__gte', 0)), name='iki__conjugate_conjugatelot__distribution_dar__min'),
-        ),
-        iki.AddConstraint(
-            model_name='conjugatelot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('distribution_dar__lte', 20)), name='iki__conjugate_conjugatelot__distribution_dar__max'),
-        ),
-        iki.AddConstraint(
-            model_name='conjugatelot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('unconjugated__gt', float('-inf')), ('unconjugated__lt', float('inf'))), name='iki__conjugate_conjugatelot__unconjugated__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='conjugatelot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('unconjugated__gte', 0)), name='iki__conjugate_conjugatelot__unconjugated__min'),
-        ),
-        iki.AddConstraint(
-            model_name='conjugatelot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('unconjugated__lte', 100)), name='iki__conjugate_conjugatelot__unconjugated__max'),
-        ),
-        iki.AddConstraint(
-            model_name='conjugatelot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('free_drug__gt', float('-inf')), ('free_drug__lt', float('inf'))), name='iki__conjugate_conjugatelot__free_drug__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='conjugatelot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('free_drug__gte', 0)), name='iki__conjugate_conjugatelot__free_drug__min'),
-        ),
-        iki.AddConstraint(
-            model_name='conjugatelot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('free_drug__lte', 100)), name='iki__conjugate_conjugatelot__free_drug__max'),
         ),
     ]

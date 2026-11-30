@@ -35,6 +35,45 @@ class Migration(iki.Migration):
                 ('results_file', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.FILE)),
             ],
             table='acme__instrument_intake_qpcrrun',
+            indexes=[
+                iki.GinIndex(fields=['source_sha256'], name='source_sha_trgm_c23c4726bae64b', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(fields=['instrument'], name='instrument_trgm_6614739ca4b471', opclasses=['gin_trgm_ops']),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('source_sha256'), 1), name='acme__instrument_intake_qpcrrun__source_sha256__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('source_sha256__regex', '[\\r\\n]'), negated=True), name='acme__instrument_intake_qpcrrun__source_sha256__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('source_sha256__regex', '^(?:^[0-9a-f]{64}$)$')), name='acme__instrument_intake_qpcrrun__source_sha256__pattern'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('instrument'), 1), name='acme__instrument_intake_qpcrrun__instrument__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('instrument__regex', '[\\r\\n]'), negated=True), name='acme__instrument_intake_qpcrrun__instrument__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('experiment_name'), 1), name='acme__instrument_intake_qpcrrun__experiment_name__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('experiment_name__regex', '[\\r\\n]'), negated=True), name='acme__instrument_intake_qpcrrun__experiment_name__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('experiment_type'), 1), name='acme__instrument_intake_qpcrrun__experiment_type__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('experiment_type__regex', '[\\r\\n]'), negated=True), name='acme__instrument_intake_qpcrrun__experiment_type__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('instrument_type'), 1), name='acme__instrument_intake_qpcrrun__instrument_type__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('instrument_type__regex', '[\\r\\n]'), negated=True), name='acme__instrument_intake_qpcrrun__instrument_type__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('instrument_serial'), 1), name='acme__instrument_intake_qpcrrun__instrument_serial__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('instrument_serial__regex', '[\\r\\n]'), negated=True), name='acme__instrument_intake_qpcrrun__instrument_serial__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('block'), 1), name='acme__instrument_intake_qpcrrun__block__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('block__regex', '[\\r\\n]'), negated=True), name='acme__instrument_intake_qpcrrun__block__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('chemistry'), 1), name='acme__instrument_intake_qpcrrun__chemistry__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('chemistry__regex', '[\\r\\n]'), negated=True), name='acme__instrument_intake_qpcrrun__chemistry__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('passive_reference'), 1), name='acme__instrument_intake_qpcrrun__passive_reference__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('passive_reference__regex', '[\\r\\n]'), negated=True), name='acme__instrument_intake_qpcrrun__passive_reference__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('cycle_method'), 1), name='acme__instrument_intake_qpcrrun__cycle_method__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('cycle_method__regex', '[\\r\\n]'), negated=True), name='acme__instrument_intake_qpcrrun__cycle_method__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('endogenous_control'), 1), name='acme__instrument_intake_qpcrrun__endogenous_control__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('endogenous_control__regex', '[\\r\\n]'), negated=True), name='acme__instrument_intake_qpcrrun__endogenous_control__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('reference_sample'), 1), name='acme__instrument_intake_qpcrrun__reference_sample__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('reference_sample__regex', '[\\r\\n]'), negated=True), name='acme__instrument_intake_qpcrrun__reference_sample__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('run_ended'), 1), name='acme__instrument_intake_qpcrrun__run_ended__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('run_ended__regex', '[\\r\\n]'), negated=True), name='acme__instrument_intake_qpcrrun__run_ended__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('operator'), 1), name='acme__instrument_intake_qpcrrun__operator__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('operator__regex', '[\\r\\n]'), negated=True), name='acme__instrument_intake_qpcrrun__operator__one_line'),
+                iki.CheckConstraint(condition=iki.IsPlainList('expired_calibrations'), name='acme__instrument_intake_qpcrrun__expired_calibratio__ad8db2cd82'),
+                iki.CheckConstraint(condition=iki.Q(('expired_calibrations__len__lte', 50)), name='acme__instrument_intake_qpcrrun__expired_calibratio__0d5b3a4d7a'),
+                iki.CheckConstraint(condition=iki.AllLengthsBetween('expired_calibrations', 1, None), name='acme__instrument_intake_qpcrrun__expired_calibratio__62ed65f1a8'),
+                iki.CheckConstraint(condition=iki.NoneMatch('expired_calibrations', '[\\r\\n]'), name='acme__instrument_intake_qpcrrun__expired_calibratio__13b9bb9551'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -132,145 +171,5 @@ class Migration(iki.Migration):
                 iki.CheckConstraint(condition=iki.Q(('quantity__gte', 0)), name='acme__instrument_intake_qpcrrun__wells__quantity__min'),
                 iki.CheckConstraint(condition=iki.Q(('position__lt', 1536)), name='acme__instrument_intake_qpcrrun__wells__position__max_items'),
             ],
-        ),
-        iki.AddIndex(
-            model_name='qpcrrun',
-            index=iki.GinIndex(fields=['source_sha256'], name='source_sha_trgm_c23c4726bae64b', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddIndex(
-            model_name='qpcrrun',
-            index=iki.GinIndex(fields=['instrument'], name='instrument_trgm_6614739ca4b471', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddConstraint(
-            model_name='qpcrrun',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('source_sha256'), 1), name='acme__instrument_intake_qpcrrun__source_sha256__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='qpcrrun',
-            constraint=iki.CheckConstraint(condition=iki.Q(('source_sha256__regex', '[\\r\\n]'), negated=True), name='acme__instrument_intake_qpcrrun__source_sha256__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='qpcrrun',
-            constraint=iki.CheckConstraint(condition=iki.Q(('source_sha256__regex', '^(?:^[0-9a-f]{64}$)$')), name='acme__instrument_intake_qpcrrun__source_sha256__pattern'),
-        ),
-        iki.AddConstraint(
-            model_name='qpcrrun',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('instrument'), 1), name='acme__instrument_intake_qpcrrun__instrument__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='qpcrrun',
-            constraint=iki.CheckConstraint(condition=iki.Q(('instrument__regex', '[\\r\\n]'), negated=True), name='acme__instrument_intake_qpcrrun__instrument__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='qpcrrun',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('experiment_name'), 1), name='acme__instrument_intake_qpcrrun__experiment_name__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='qpcrrun',
-            constraint=iki.CheckConstraint(condition=iki.Q(('experiment_name__regex', '[\\r\\n]'), negated=True), name='acme__instrument_intake_qpcrrun__experiment_name__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='qpcrrun',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('experiment_type'), 1), name='acme__instrument_intake_qpcrrun__experiment_type__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='qpcrrun',
-            constraint=iki.CheckConstraint(condition=iki.Q(('experiment_type__regex', '[\\r\\n]'), negated=True), name='acme__instrument_intake_qpcrrun__experiment_type__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='qpcrrun',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('instrument_type'), 1), name='acme__instrument_intake_qpcrrun__instrument_type__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='qpcrrun',
-            constraint=iki.CheckConstraint(condition=iki.Q(('instrument_type__regex', '[\\r\\n]'), negated=True), name='acme__instrument_intake_qpcrrun__instrument_type__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='qpcrrun',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('instrument_serial'), 1), name='acme__instrument_intake_qpcrrun__instrument_serial__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='qpcrrun',
-            constraint=iki.CheckConstraint(condition=iki.Q(('instrument_serial__regex', '[\\r\\n]'), negated=True), name='acme__instrument_intake_qpcrrun__instrument_serial__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='qpcrrun',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('block'), 1), name='acme__instrument_intake_qpcrrun__block__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='qpcrrun',
-            constraint=iki.CheckConstraint(condition=iki.Q(('block__regex', '[\\r\\n]'), negated=True), name='acme__instrument_intake_qpcrrun__block__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='qpcrrun',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('chemistry'), 1), name='acme__instrument_intake_qpcrrun__chemistry__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='qpcrrun',
-            constraint=iki.CheckConstraint(condition=iki.Q(('chemistry__regex', '[\\r\\n]'), negated=True), name='acme__instrument_intake_qpcrrun__chemistry__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='qpcrrun',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('passive_reference'), 1), name='acme__instrument_intake_qpcrrun__passive_reference__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='qpcrrun',
-            constraint=iki.CheckConstraint(condition=iki.Q(('passive_reference__regex', '[\\r\\n]'), negated=True), name='acme__instrument_intake_qpcrrun__passive_reference__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='qpcrrun',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('cycle_method'), 1), name='acme__instrument_intake_qpcrrun__cycle_method__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='qpcrrun',
-            constraint=iki.CheckConstraint(condition=iki.Q(('cycle_method__regex', '[\\r\\n]'), negated=True), name='acme__instrument_intake_qpcrrun__cycle_method__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='qpcrrun',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('endogenous_control'), 1), name='acme__instrument_intake_qpcrrun__endogenous_control__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='qpcrrun',
-            constraint=iki.CheckConstraint(condition=iki.Q(('endogenous_control__regex', '[\\r\\n]'), negated=True), name='acme__instrument_intake_qpcrrun__endogenous_control__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='qpcrrun',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('reference_sample'), 1), name='acme__instrument_intake_qpcrrun__reference_sample__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='qpcrrun',
-            constraint=iki.CheckConstraint(condition=iki.Q(('reference_sample__regex', '[\\r\\n]'), negated=True), name='acme__instrument_intake_qpcrrun__reference_sample__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='qpcrrun',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('run_ended'), 1), name='acme__instrument_intake_qpcrrun__run_ended__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='qpcrrun',
-            constraint=iki.CheckConstraint(condition=iki.Q(('run_ended__regex', '[\\r\\n]'), negated=True), name='acme__instrument_intake_qpcrrun__run_ended__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='qpcrrun',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('operator'), 1), name='acme__instrument_intake_qpcrrun__operator__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='qpcrrun',
-            constraint=iki.CheckConstraint(condition=iki.Q(('operator__regex', '[\\r\\n]'), negated=True), name='acme__instrument_intake_qpcrrun__operator__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='qpcrrun',
-            constraint=iki.CheckConstraint(condition=iki.IsPlainList('expired_calibrations'), name='acme__instrument_intake_qpcrrun__expired_calibratio__ad8db2cd82'),
-        ),
-        iki.AddConstraint(
-            model_name='qpcrrun',
-            constraint=iki.CheckConstraint(condition=iki.Q(('expired_calibrations__len__lte', 50)), name='acme__instrument_intake_qpcrrun__expired_calibratio__0d5b3a4d7a'),
-        ),
-        iki.AddConstraint(
-            model_name='qpcrrun',
-            constraint=iki.CheckConstraint(condition=iki.AllLengthsBetween('expired_calibrations', 1, None), name='acme__instrument_intake_qpcrrun__expired_calibratio__62ed65f1a8'),
-        ),
-        iki.AddConstraint(
-            model_name='qpcrrun',
-            constraint=iki.CheckConstraint(condition=iki.NoneMatch('expired_calibrations', '[\\r\\n]'), name='acme__instrument_intake_qpcrrun__expired_calibratio__13b9bb9551'),
         ),
     ]
