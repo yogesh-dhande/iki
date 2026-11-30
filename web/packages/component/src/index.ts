@@ -57,8 +57,21 @@ export interface Entity {
   owner_project: { id: string; name: string; slug: string } | null;
   /** The entities its values name that the person may read, by ID. */
   refs: Record<string, Ref>;
+  /** Each record a row pins at a revision (`record_id`, `record_revision` and, for a
+   * registered record, `entry_revision`; ADR 0189) that the person may read, as it was at
+   * that revision: name a pinned record by this title, as `refs` gives its title now. */
+  pinned?: Pinned[];
   /** The people its values name, by ID. */
   people?: Record<string, Person>;
+}
+
+/** A record as it was at the revision a row pins. */
+export interface Pinned {
+  id: string;
+  revision: number;
+  entry_revision: number | null;
+  hrid: string;
+  title: string;
 }
 
 /** One of the many entities a component that declares `entities` is given: only the

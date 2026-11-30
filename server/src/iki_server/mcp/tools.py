@@ -847,13 +847,15 @@ def build() -> MCPServer:
         person may set each, and why not (set one with set_entity_state). A locked record
         with can.correct allows a reasoned correction through update_entity. On a signed or
         locked record, a lab list's option in `refs` relabelled since has `relabelled.was`,
-        the label its signer read. `hold` is its hold while it's on hold (who held it, as
-        which role, why, and who lifts it; `hold.because`, for a hold extended from the
-        record it was made from, is that record's hold: its HRID, the role it was set as
-        and its reason, as "held because TUB-000123 is on hold (QA: ...)"), and `can.hold`
-        whether the person may put it on
-        hold or lift it (hold_entity, lift_entity_hold); `holds` are rules' holds, which a
-        person reviews in Iki. `lapses` lists the states it's in whose standing guards
+        the label its signer read. `pinned` gives each record its rows pin at a revision,
+        such as an experiment's captured results, as it was then: name a pinned record by
+        its title there, as `refs` gives what it's called now. `hold` is its hold while
+        it's on hold (who held it, as which role, why, and who lifts it; `hold.because`,
+        for a hold extended from the record it was made from, is that record's hold: its
+        HRID, the role it was set as and its reason, as "held because TUB-000123 is on hold
+        (QA: ...)"), and `can.hold` whether the person may put it on hold or lift it
+        (hold_entity, lift_entity_hold); `holds` are rules' holds, which a person reviews in
+        Iki. `lapses` lists the states it's in whose standing guards
         no longer hold, since a record referring to it changed (such as an investigation
         opened on a released lot): each says why and what to do, and `since` which records'
         changes found it; tell whoever's working on it."""
@@ -899,6 +901,7 @@ def build() -> MCPServer:
     ) -> CallToolResult:
         """The record's values at one numbered revision, with what changed then. Use the
         record ID and revision from get_request's result_releases to read a released result.
+        `title` is what it was called then, and `pinned` what its rows pinned, as they were.
         A lab list's option relabelled since the revision was signed or locked has
         `relabelled.was` in `refs`."""
         return answer(

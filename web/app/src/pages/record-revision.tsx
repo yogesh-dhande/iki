@@ -56,8 +56,14 @@ function RecordAt({
   type: EntityType | undefined;
   number: number;
 }) {
-  usePageTitle(`Revision ${String(number)} of ${entity.title} (${entity.hrid})`);
   const detail = useQuery(revisionQuery(apiRef(entity), number));
+  // Named as it was then, never by what it's called now.
+  const then = detail.data?.title;
+  usePageTitle(
+    then && then !== entity.hrid
+      ? `Revision ${String(number)} of ${then} (${entity.hrid})`
+      : `Revision ${String(number)} of ${entity.hrid}`,
+  );
   const search = recordSearch(entity);
   const project = entity.owner_project;
   const entry = entity.entry;

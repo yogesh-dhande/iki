@@ -1,6 +1,6 @@
 # 0189. An experiment pins the evidence its witness signs
 
-- Status: Accepted
+- Status: Accepted (amended 2026-11-30: a pin shows the record as it was at its revision)
 - Date: 2026-11-22
 
 ## Context
@@ -42,3 +42,29 @@ A witness can open the numbered result revisions even after newer values are
 recorded. The ELN remains responsible for retaining and serving its named
 revision. A lab that needs a rendition available inside Iki can attach it to
 the experiment before capture and sign-off.
+
+## Amendment of 2026-11-30 — a pin shows the record as it was at its revision
+
+**Context.** The Evidence tab named a captured result by what it's called now, beside the
+revision it captured. Renaming a result doesn't change the experiment, so a witness
+signing after a rename read a caption the captured revision never had. The button opened
+the right revision, but its label said something else. ALCOA+ asks that what a signer
+reads is what was recorded.
+
+**Decision.** A pin is a row with `record_id` and `record_revision`, and `entry_revision`
+for a registered record, as Iki already checks a component's request to open one.
+
+- **A record's read gives what it pins, as it was then.** `pinned` lists each record a
+  pin names that the reader can open, with its HRID and its title at that revision (and
+  its entry's revision). It's on `GET /entities/{ref}` and
+  `GET /entities/{ref}/revisions/{n}`, in the web app and through MCP. A page of records
+  leaves it out. A pinned record the reader can't open isn't listed.
+- **A pin is shown as it was.** The Evidence tab and the record page's table of rows name
+  a pinned record by its title then, beside its revision, and open that revision. Renamed
+  since, it says so beside it: "Since renamed “Corrected caption”." Without its title then,
+  it's named by its HRID alone, never by its title now.
+- **A revision is named as it was.** A revision's read gives its `title` then. Its page,
+  and a view showing a record at its saved revision, use it. A given signature's records
+  open at the revision it was given on.
+
+Pins, and the signatures binding them, are unchanged.

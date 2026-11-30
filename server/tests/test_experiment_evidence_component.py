@@ -41,11 +41,21 @@ def evidence_frame() -> Iterator[str]:
 
 def synthetic_experiment() -> dict[str, Any]:
     return {
+        # The result was renamed after it was captured at revision 7.
         "refs": {
-            ENTRY: {"hrid": "RES-000001", "title": "Synthetic curve"},
+            ENTRY: {"hrid": "RES-000001", "title": "Corrected curve"},
             SAMPLE: {"hrid": "SMP-000001", "title": "Synthetic sample"},
             PURGED: {"hrid": "RES-000002", "title": "Purged record", "purged": True},
         },
+        "pinned": [
+            {
+                "id": RECORD,
+                "revision": 7,
+                "entry_revision": 2,
+                "hrid": "RES-000001",
+                "title": "Synthetic curve",
+            }
+        ],
         "files": {FILE: {"name": "notebook.pdf", "media_type": "application/pdf"}},
         "people": {OPERATOR: {"name": "Test operator"}},
         "values": {
@@ -110,7 +120,11 @@ def test_a_witness_opens_the_pinned_record_and_checks_its_support(
         }""",
         ELEMENT,
     )
-    table.get_by_role("button", name="RES-000001 · Synthetic curve · revision 7").click()
+    # It reads as it was captured, and says what it's called now beside it.
+    captured = table.get_by_role("button", name="RES-000001 · Synthetic curve · revision 7")
+    assert table.get_by_text("Since renamed “Corrected curve”.").is_visible()
+    assert "Corrected" not in (captured.text_content() or "")
+    captured.click()
     table.get_by_role("button", name=f"{ENTRY} · revision 2").click()
     assert page.evaluate("window.opened") == [
         {"entity": RECORD, "revision": 7},
@@ -134,6 +148,28 @@ def test_a_witness_opens_the_pinned_record_and_checks_its_support(
     assert page.get_by_role("button", name="Capture results for review").count() == 0
     assert ERRORS[page] == []
     assert page.evaluate("window.refused") == []
+    page.context.close()
+
+
+def test_a_captured_result_is_never_named_by_a_later_title(
+    browser: Browser, evidence_frame: str
+) -> None:
+    # Without its title at the captured revision, it's named by its HRID alone.
+    unknown = synthetic_experiment() | {"pinned": []}
+    page = open_frame(browser, evidence_frame, MODULE, unknown)
+    table = page.get_by_role("table", name="Captured results")
+    table.get_by_role("button", name="RES-000001 · revision 7").wait_for()
+    assert table.get_by_text("Corrected curve").count() == 0
+    assert table.get_by_text("Synthetic curve").count() == 0
+    # Not renamed: nothing more is said.
+    same = synthetic_experiment()
+    same["refs"][ENTRY]["title"] = "Synthetic curve"
+    page.evaluate(
+        "([name, entity]) => { document.querySelector(name).entity = entity; }", [ELEMENT, same]
+    )
+    table.get_by_role("button", name="RES-000001 · Synthetic curve · revision 7").wait_for()
+    assert table.get_by_text("Since renamed", exact=False).count() == 0
+    assert ERRORS[page] == []
     page.context.close()
 
 

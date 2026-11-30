@@ -360,6 +360,11 @@ describe("a record's signatures", () => {
       "on this revision and on the records below, as they are now.",
     );
     expect(within(section).getByText("On its certificate of analysis:")).toBeInTheDocument();
+    // The signature opens the certificate at the revision it was given on.
+    expect(within(section).getByRole("link", { name: "COA-000002 revision 3" })).toHaveAttribute(
+      "href",
+      "/entities/COA-000002/revisions/3/",
+    );
     await user.click(within(section).getByRole("button", { name: "Sign: QA approval" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Sign LOT-000001: QA approval" });
     expect(dialog).toHaveTextContent(

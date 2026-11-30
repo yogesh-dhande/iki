@@ -224,13 +224,14 @@ describe("a view of several structures", () => {
     const files = (id: string, name: string) => ({
       [id]: { name, media_type: "chemical/x-mmcif", size: CIF.byteLength },
     });
-    for (const [hrid, id, file, name] of [
-      ["PST-000001", APO, FILE, "apo.cif"],
-      ["PST-000002", HOLO, HOLO_FILE, "holo.cif"],
+    for (const [hrid, id, file, name, title] of [
+      ["PST-000001", APO, FILE, "apo.cif", "Apo"],
+      ["PST-000002", HOLO, HOLO_FILE, "holo.cif", "Holo"],
     ] as const) {
-      // By ID, as the view holds them.
+      // By ID, as the view holds them, each named as it was at that revision.
       answer(`GET /api/v1/entities/${id}/revisions/1`, {
         number: 1,
+        title,
         kind: "created",
         values: { structure: file },
         changes: {},

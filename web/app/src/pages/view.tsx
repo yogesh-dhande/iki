@@ -108,11 +108,13 @@ export function SavedViewPanel({ view, types }: { view: Entity; types: EntityTyp
     const viewer = type?.viewers.find((v) => v.viewer === target.viewer);
     const revision = pinned[index];
     const now = current[index]?.data;
+    // A saved revision is named as it was then, never by what it's called now.
+    const then = revision?.data?.title;
     const source: Source | undefined = latest
       ? now
       : revision?.data
         ? {
-            title: ref?.title ?? target.id,
+            title: then ?? ref?.hrid ?? target.id,
             values: revision.data.values,
             files: revision.data.files,
             refs: revision.data.refs,
@@ -129,7 +131,7 @@ export function SavedViewPanel({ view, types }: { view: Entity; types: EntityTyp
       index,
       target,
       hrid,
-      title: ref?.title ?? hrid,
+      title: (latest ? ref?.title : then) ?? hrid,
       label: state.targets[index]?.label,
       type,
       viewer,

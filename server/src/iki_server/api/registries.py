@@ -41,6 +41,7 @@ from iki_server.api.entities import (
     _one,
     _revision,
     _runs_of,
+    _title,
     revision_states,
     undisclosed,
 )
@@ -856,9 +857,11 @@ def get_entry_revision(request: HttpRequest, ref: str, number: int) -> dict[str,
         if curates or registry.is_lab_list(entry.type) or services.discloses(revision, readable)
         else undisclosed(revision, names)
     )
+    shown = {n: to_json(fields[n], v, readable_refs=refs) for n, v in values.items()}
     return {
         **told,
-        "values": {n: to_json(fields[n], v, readable_refs=refs) for n, v in values.items()},
+        "title": _title(entry, shown),
+        "values": shown,
         "changes": {
             name: {
                 "before": to_json(fields[name], before, readable_refs=refs),

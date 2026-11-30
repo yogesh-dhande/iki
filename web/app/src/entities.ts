@@ -22,6 +22,8 @@ export type Origin = Schemas["OriginOut"];
 export type Making = Schemas["MakingOut"];
 export type EntryRef = Schemas["EntryRefOut"];
 export type Ref = Schemas["RefOut"];
+/** A record a pin in another's values names at a revision, as it was then (ADR 0189). */
+export type Pinned = Schemas["PinnedOut"];
 
 export const ENTITIES = ["entities"] as const;
 

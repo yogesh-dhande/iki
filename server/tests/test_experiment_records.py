@@ -557,6 +557,25 @@ def exercise(flow: str) -> None:
     historical = services.values_at(result, pin["record_revision"], pin["entry_revision"])
     assert historical["name"] == "Synthetic sequence result" and historical["length"] is None
     assert all(check.ok for check in verify(signature))
+    # Its signer, reloading it, reads the result as it was captured, and what it's called
+    # now apart.
+    reader = Api(world.browser("viewer"))
+    read = reader.get(f"/entities/{experiment.pk}").json()
+    assert read["refs"][pin["result"]]["title"] == "Corrected result caption"
+    assert read["pinned"] == [
+        {
+            "id": str(result.pk),
+            "revision": pin["record_revision"],
+            "entry_revision": pin["entry_revision"],
+            "hrid": result.hrid,
+            "title": "Synthetic sequence result",
+        }
+    ]
+    at = reader.get(f"/entities/{experiment.pk}/revisions/{experiment.revision}").json()
+    assert at["pinned"] == read["pinned"]
+    # A page of records leaves it out.
+    listed = reader.get("/entities", type=PREFIX + "Experiment").json()["items"]
+    assert all(item["pinned"] == [] for item in listed)
 
     closed = experiment.revision
     with pytest.raises(amounts.Wrong, match="lock"):

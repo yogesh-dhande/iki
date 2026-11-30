@@ -19,6 +19,7 @@ import {
   type EntityPageSearch,
   type EntityType,
   type FieldDef,
+  type Pinned,
   type Ref,
 } from "../entities";
 import { isOptionRef, listSearch } from "../lab-lists";
@@ -39,10 +40,19 @@ export function registryNote(field: FieldDef): string | null {
 
 /** A reference, linked. An entry's records share its HRID, so a link to one opens the
  * record in `project`: the referring record's, which holds what it refers to. */
-function RefLink({ found, project }: { found: Ref; project: string | undefined }) {
+function RefLink({
+  found,
+  project,
+  pinned,
+}: {
+  found: Ref;
+  project: string | undefined;
+  pinned?: PinOf | undefined;
+}) {
   const types = useQuery(typesQuery).data;
   const search = project && hasIdentity(types, found.type) ? { project } : {};
   if (isOptionRef(found)) return <OptionRef found={found} project={project} />;
+  if (pinned && !found.purged) return <PinnedLink found={found} pin={pinned} search={search} />;
   if (found.purged) {
     return (
       <span>
@@ -62,6 +72,68 @@ function RefLink({ found, project }: { found: Ref; project: string | undefined }
       {found.archived ? <span className="muted"> (archived)</span> : null}
     </span>
   );
+}
+
+/** A record a row pins at a revision (ADR 0189), such as an experiment's captured result:
+ * as it was at that revision (`then`, which the record's read gives), opening that
+ * revision. Renamed since, it says what it's called now beside it, never in its place;
+ * without `then`, it's named by its HRID alone. */
+function PinnedLink({
+  found,
+  pin,
+  search,
+}: {
+  found: Ref;
+  pin: PinOf;
+  search: { project?: string };
+}) {
+  const hrid = pin.then?.hrid ?? found.hrid;
+  const title = pin.then?.title ?? hrid;
+  const revision = String(pin.revision);
+  return (
+    <span>
+      <Link
+        to="/entities/$ref/revisions/$number/"
+        params={{ ref: hrid, number: revision }}
+        search={search}
+        aria-label={`${title === hrid ? hrid : `${title} ${hrid}`}, revision ${revision}`}
+      >
+        {title}
+      </Link>
+      {title !== hrid ? <span className="muted"> {hrid}</span> : null}
+      <span className="muted"> · revision {revision}</span>
+      {pin.then && found.title !== pin.then.title ? (
+        <span className="muted"> (since renamed “{found.title}”)</span>
+      ) : null}
+      {found.archived ? <span className="muted"> (archived)</span> : null}
+    </span>
+  );
+}
+
+/** A row's pin (ADR 0189) of the record a reference names: its revision, and the record as
+ * it was then, where the read says. */
+export interface PinOf {
+  revision: number;
+  then: Pinned | undefined;
+}
+
+/** The pin a row makes of `id`, if it's one: a row with `record_id` and `record_revision`
+ * (and `entry_revision`, for a registered record), whose reference names that record or
+ * its registry entry. */
+export function pinnedBy(
+  pins: readonly Pinned[] | undefined,
+  row: Record<string, unknown> | undefined,
+  id: string,
+): PinOf | undefined {
+  const record = row?.["record_id"];
+  const revision = row?.["record_revision"];
+  if (typeof record !== "string" || typeof revision !== "number") return undefined;
+  if (id !== record && id !== row?.["entry_id"]) return undefined;
+  const entry = row?.["entry_revision"] ?? null;
+  const then = pins?.find(
+    (p) => p.id === record && p.revision === revision && (p.entry_revision ?? null) === entry,
+  );
+  return { revision, then };
 }
 
 /** A lab list's option (ADR 0270): its label, as it's called now, and what's become of it
@@ -250,8 +322,12 @@ export function Value({
 }: {
   field: FieldDef;
   value: unknown;
-  /** With its owner project, references to registry entries open that project's records. */
-  entity: Pick<Entity, "refs" | "files" | "people"> & { owner_project?: { slug: string } | null };
+  /** With its owner project, references to registry entries open that project's records.
+   * With what it pins, a row's pinned record reads as it was then (ADR 0189). */
+  entity: Pick<Entity, "refs" | "files" | "people"> & {
+    owner_project?: { slug: string } | null;
+    pinned?: readonly Pinned[] | undefined;
+  };
   /** The viewer tab that shows it in full, for a long value. */
   shown?: ShownIn | undefined;
   /** The record's values with it, or its row's: which unit a quantity was entered in (ADR
@@ -316,7 +392,13 @@ export function Value({
     case "ref": {
       const found = entity.refs[value as string];
       if (!found) return <span className="muted">An entity you can’t read</span>;
-      return <RefLink found={found} project={entity.owner_project?.slug} />;
+      return (
+        <RefLink
+          found={found}
+          project={entity.owner_project?.slug}
+          pinned={pinnedBy(entity.pinned, values, value as string)}
+        />
+      );
     }
     case "person": {
       const found = entity.people?.[value as string];
