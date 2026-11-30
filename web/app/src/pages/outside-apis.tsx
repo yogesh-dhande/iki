@@ -2,7 +2,8 @@
  * Admin → Outside APIs (ADR 0130): every outside API installed plugins send data to,
  * and the projects each is approved for. Org Admins approve one for a project here, for
  * the host and purpose it names, and only here: no token can, so no agent can approve
- * where its runs send data.
+ * where its runs send data. Below them, the installed actions that reach the internet at
+ * hosts their plugins name (ADR 0053, ADR 0083), which need no approval.
  */
 
 import { unwrap } from "@ikisci/sdk";
@@ -15,11 +16,14 @@ import { money } from "../costs";
 import { useForm } from "../forms";
 import { usePageTitle } from "../layout";
 import { OUTSIDE_APIS, outsideApisQuery, type OutsideApi } from "../outside-apis";
+import { actionsQuery, type Action } from "../runs";
 import {
   Badge,
   Button,
   ConfirmDialog,
+  Loading,
   PageHeader,
+  ProblemAlert,
   RelativeTime,
   SelectField,
   TextField,
@@ -305,6 +309,75 @@ function ApiCard({ api }: { api: OutsideApi }) {
   );
 }
 
+/** Each host in a list of them, as code: "eutils.ncbi.nlm.nih.gov, www.ebi.ac.uk". */
+function Hosts({ hosts }: { hosts: readonly string[] }) {
+  return (
+    <>
+      {hosts.map((host, index) => (
+        <span key={host}>
+          {index ? ", " : ""}
+          <code>{host}</code>
+        </span>
+      ))}
+    </>
+  );
+}
+
+/** The installed actions whose runs may reach the internet, and the hosts each may reach:
+ * public services, such as a sequence database, that need no project's approval. */
+function InternetActions() {
+  const actions = useQuery(actionsQuery);
+  const reaching = (actions.data ?? []).filter((a: Action) => a.network.length > 0);
+  return (
+    <section className="card" aria-labelledby="internet-actions">
+      <h2 className="section-title" id="internet-actions">
+        Actions that reach the internet
+      </h2>
+      <p>
+        These actions fetch from services on the internet, such as a public sequence database, at
+        hosts their plugin names or this deployment’s configuration sets. They send nothing that
+        needs a project’s approval. Iki’s egress proxy lets their runs reach those hosts and no
+        others, and each run’s page lists the hosts it reached.
+      </p>
+      {actions.isPending ? (
+        <Loading label="Loading actions…" />
+      ) : actions.isError ? (
+        <ProblemAlert problem={problemOf(actions.error)} />
+      ) : reaching.length ? (
+        <div className="table-scroll">
+          <table className="table">
+            <caption className="visually-hidden">Actions that reach the internet</caption>
+            <thead>
+              <tr>
+                <th scope="col">Action</th>
+                <th scope="col">Reaches</th>
+              </tr>
+            </thead>
+            <tbody>
+              {reaching.map((a) => (
+                <tr key={a.name}>
+                  <th scope="row">
+                    {a.label || a.name}
+                    <span className="cell-meta">
+                      {a.plugin}
+                      {a.available ? "" : ` · Can’t run here: ${a.unavailable_reason ?? ""}`}
+                    </span>
+                  </th>
+                  <td>
+                    <Hosts hosts={a.network} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="muted">No installed action reaches the internet.</p>
+      )}
+    </section>
+  );
+}
+
 export function OutsideApisSettings() {
   usePageTitle("Outside APIs");
   const apis = useSuspenseQuery(outsideApisQuery).data;
@@ -319,8 +392,12 @@ export function OutsideApisSettings() {
       {apis.length ? (
         apis.map((api) => <ApiCard key={api.api} api={api} />)
       ) : (
-        <p className="muted">No installed plugin calls an outside API.</p>
+        <p className="muted">
+          No installed plugin sends data to an outside model or service, so there’s nothing to
+          approve.
+        </p>
       )}
+      <InternetActions />
     </>
   );
 }
