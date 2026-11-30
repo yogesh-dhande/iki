@@ -6,6 +6,7 @@ import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { everyPage, iki } from "./api";
 import { machineTime } from "./costs";
 import { formatSize } from "./entities";
+import type { Matches } from "./search-picker";
 
 export type ComputeOverview = Schemas["OverviewOut"];
 export type Tier = "self_hosted" | "backend" | "container" | "vm";
@@ -174,12 +175,6 @@ const SCOPES_SHOWN = 20;
 
 export type QuotaScope = Schemas["QuotaScopeOut"];
 
-/** A scope picker's answer: the first that match, and whether more do. */
-export interface FoundScopes {
-  items: QuotaScope[];
-  more: boolean;
-}
-
 /**
  * Teams or projects to set a quota on or give a self-hosted worker to, any of them, by part
  * of the name; projects only of `teams`, when given. The first {@link SCOPES_SHOWN} that
@@ -190,7 +185,7 @@ export interface FoundScopes {
 export function quotaScopesQuery(kind: QuotaScopeKind, search: string, teams: string[] = []) {
   return queryOptions({
     queryKey: [...COMPUTE, "quota-scopes", kind, search.trim(), teams],
-    queryFn: async ({ signal }): Promise<FoundScopes> => {
+    queryFn: async ({ signal }): Promise<Matches<QuotaScope>> => {
       const found = unwrap(
         await iki.GET("/api/v1/compute/quota-scopes", {
           params: {
