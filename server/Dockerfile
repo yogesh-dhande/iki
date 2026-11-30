@@ -156,7 +156,7 @@ COPY codegen/pyproject.toml codegen/README.md codegen/LICENSE codegen/NOTICE cod
 COPY sdk/python/pyproject.toml sdk/python/README.md sdk/python/LICENSE sdk/python/NOTICE sdk/python/
 COPY runtime/pyproject.toml runtime/README.md runtime/LICENSE runtime/NOTICE runtime/
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-dev --package iki-server --extra c --no-install-workspace
+    uv sync --locked --only-group server-image --no-install-local
 COPY server/src server/src
 # The server reads plugin manifests and units with iki-spec.
 COPY spec/src spec/src
@@ -182,7 +182,7 @@ COPY --from=plugin-runtime /artifacts/ spec/src/iki_spec/plugin_runtime/
 COPY worker/crates/iki-writer/Cargo.toml worker/crates/iki-writer/Cargo.lock worker/crates/iki-writer/README.md worker/crates/iki-writer/build-writer.sh worker/crates/iki-writer/iki-writer.crate.sha256 spec/src/iki_spec/writers/sdk/iki-writer/
 COPY worker/crates/iki-writer/src spec/src/iki_spec/writers/sdk/iki-writer/src
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-dev --package iki-server --extra c --no-editable \
+    uv sync --locked --only-group server-image --no-editable \
  && /opt/iki/venv/bin/python -c "from iki_spec import wasm; assert wasm.WASM.is_file(), wasm.WASM" \
  && /opt/iki/venv/bin/python -c "from iki_spec import modules; assert all(modules.module(m) for m in ('plasmid-tools.wasm', 'oligo-checks.wasm')), modules.BUILT" \
  && /opt/iki/venv/bin/python -c "from iki_spec import plugin_runtime; plugin_runtime.wheel()"

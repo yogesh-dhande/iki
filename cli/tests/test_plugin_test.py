@@ -550,6 +550,7 @@ def test_it_needs_the_worker(
     assert "isn't an iki-worker binary this can run" in capsys.readouterr().err
 
 
+@pytest.mark.server_tools
 def test_upgrade_builds_against_core_at_the_earlier_commit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

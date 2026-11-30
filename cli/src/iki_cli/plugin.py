@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, TextIO
 
+from iki_cli import server_tools
 from iki_codegen import build as build_apps
 from iki_spec import API_VERSION, action_helper, naming
 from iki_spec.lockfile import redact_credentials
@@ -304,6 +305,8 @@ def _missing_dependencies(directories: Sequence[Path]) -> list[str]:
 
 
 def run_makemigrations(args: argparse.Namespace) -> int:
+    if not server_tools.available(sys.stderr):
+        return 1
     directory: Path = args.directory
     dependencies: list[Path] = args.dependencies
     result = _load(directory, dependencies, sys.stderr)

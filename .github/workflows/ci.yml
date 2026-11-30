@@ -29,6 +29,7 @@ jobs:
     outputs:
       code: ${{ steps.diff.outputs.code }}
       server_image: ${{ steps.diff.outputs.server_image }}
+      migrations: ${{ steps.diff.outputs.migrations }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -99,18 +100,13 @@ jobs:
         run: make check-workflows
 
   python-checks:
-    name: Python ${{ matrix.python }} lint and types
+    name: Python 3.14 lint and types
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        # 3.12 is the oldest supported version; 3.14 is what servers run.
-        python: ["3.12", "3.14"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -118,7 +114,7 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
-          python-version: ${{ matrix.python }}
+          python-version: "3.14"
           enable-cache: true
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
@@ -131,11 +127,39 @@ jobs:
         run: uv run --no-sync ruff format --check
       - name: mypy (strict)
         run: uv run --no-sync mypy
-      - name: Import workspace modules on Python 3.12
-        if: matrix.python == '3.12'
-        run: uv run --no-sync python -I scripts/ci/check_imports.py --all
       - name: Helm lint (strict)
         run: make check-chart
+
+  # Labs install these packages into their own Python, including the 3.12
+  # system Python on Ubuntu 24.04 LTS. The server image uses 3.14.
+  lab-python:
+    name: Python 3.12 lab packages
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # Spec and CLI tests inspect version history.
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - name: Install the pinned Rust toolchain
+        working-directory: worker
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: worker
+          key: plain
+      - name: Build the WASM modules declared by this checkout
+        run: make test-wasm
+      - name: Import and test the lab packages on Python 3.12
+        run: make test-lab-py312
 
   # The seconds each test file took in main's newest complete run, which every shard
   # balances by (scripts/ci/pytest_shards.py): looked up once, so all of them plan with
@@ -186,10 +210,11 @@ jobs:
   # iki-wasm: saves and the validator evaluate plugins' rules with it (ADR 0127). Beyond
   # that, each kind of test gets the setup it needs: plain ones only Python, Postgres
   # and Docker; worker ones (iki-worker end to end) iki-worker, built with cargo;
-  # browser ones the built web app and Chromium, Firefox and WebKit. Python 3.12, the
-  # oldest supported version, runs the plain tests; 3.14, what servers run, runs every
-  # kind. "Python tests (summary)" checks that every test ran exactly once, and
-  # combines the shards' coverage.
+  # browser ones the built web app and Chromium, Firefox and WebKit. The server and
+  # its test shards run on Python 3.14. Migration suites run when affected, and
+  # Firefox and WebKit run in light mode. Nightly adds the omitted cases.
+  # "Python tests (summary)" checks that every selected test ran exactly once,
+  # and combines the shards' coverage.
   python-tests:
     name: Python ${{ matrix.python }} tests (${{ matrix.kind }} ${{ matrix.shard }}/${{ matrix.shards }})
     needs: [changes, shard-durations]
@@ -197,8 +222,8 @@ jobs:
     runs-on: ubuntu-24.04
     # A guard against hangs, with room for a slow runner: a plain shard spends about 7
     # minutes before its first test (installing, then collecting the suite), and one test,
-    # test_first_party_uninstall.py's, takes up to 31 minutes on its own, so its shard takes
-    # about 40 however the rest are dealt out. And, for the browsers, room for a slow Ubuntu
+    # test_first_party_uninstall.py's, takes about 16–19 minutes on its own. Allow for
+    # contention with the other tests in its shard. And, for the browsers, room for a slow Ubuntu
     # mirror before their packages are cached: that install alone has taken 17 minutes.
     timeout-minutes: 60
     permissions:
@@ -207,13 +232,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { python: "3.12", kind: plain, shard: 1, shards: 7 }
-          - { python: "3.12", kind: plain, shard: 2, shards: 7 }
-          - { python: "3.12", kind: plain, shard: 3, shards: 7 }
-          - { python: "3.12", kind: plain, shard: 4, shards: 7 }
-          - { python: "3.12", kind: plain, shard: 5, shards: 7 }
-          - { python: "3.12", kind: plain, shard: 6, shards: 7 }
-          - { python: "3.12", kind: plain, shard: 7, shards: 7 }
           - { python: "3.14", kind: plain, shard: 1, shards: 5 }
           - { python: "3.14", kind: plain, shard: 2, shards: 5 }
           - { python: "3.14", kind: plain, shard: 3, shards: 5 }
@@ -242,36 +260,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      # actionlint does not support $/ yet. This runs the checked-out action.
+      - uses: ./.github/actions/python-test-setup # zizmor: ignore[self-repository]
         with:
-          version: ${{ env.UV_VERSION }}
-          python-version: ${{ matrix.python }}
-          enable-cache: true
-      # The Helm chart's policy tests render it.
-      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
-        with:
-          version: ${{ env.HELM_VERSION }}
-      - name: Install (locked)
-        run: uv sync --locked
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        if: matrix.kind == 'browser'
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: matrix.kind == 'browser'
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      # Rust builds iki-wasm (the web app's parsers, and CEL for apps and rules) and
-      # iki-worker.
-      - name: Install the pinned Rust toolchain
-        working-directory: worker
-        run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: worker
-          # Each kind builds different crates.
-          key: ${{ matrix.kind }}
-      - name: Build the WASM modules declared by this checkout
-        run: make test-wasm
+          kind: ${{ matrix.kind }}
+          uv-version: ${{ env.UV_VERSION }}
+          helm-version: ${{ env.HELM_VERSION }}
       - name: Build iki-worker
         if: matrix.kind == 'worker'
         working-directory: worker
@@ -281,13 +275,6 @@ jobs:
         env:
           IKI_WORKER: ${{ github.workspace }}/worker/target/debug/iki-worker
         run: uv run --no-sync python scripts/ci/check_plugin_examples.py
-      - name: Build and check the web app, package stories and accessibility assets
-        if: matrix.kind == 'browser'
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm --filter @ikisci/app build:web
-          pnpm --filter @ikisci/component --filter @ikisci/science --filter @ikisci/ui build
-          uv run --locked python scripts/ci/check_test_prerequisites.py web
       # The browsers' system packages, kept between runs: Ubuntu's mirrors are
       # sometimes too slow from the runners to download them in time.
       # A stalled cache service once held this step for the job's whole timeout: give
@@ -326,6 +313,7 @@ jobs:
       - name: pytest (includes Helm chart policy tests)
         env:
           SHARD: ${{ matrix.kind }}:${{ matrix.shard }}/${{ matrix.shards }}
+          CI_SUITE: ${{ needs.changes.outputs.migrations == 'false' && 'pr' || 'pr-with-migrations' }}
           # A hard job deadline can prevent ran.json being written. Preserve test names
           # in the plain shard's live log, including the last tests its workers started.
           PYTEST_ADDOPTS: ${{ matrix.kind == 'plain' && '-v' || '' }}
@@ -333,7 +321,7 @@ jobs:
         run: |
           # One word, --shard-durations=FILE: pytest reads its ini before it loads the
           # plugin that knows the option, and would take a separate FILE for a test path.
-          uv run --no-sync pytest -p pytest_shards --shard "$SHARD" \
+          uv run --no-sync pytest -p pytest_ci_scope --ci-suite="$CI_SUITE" -p pytest_shards --shard "$SHARD" \
             --shard-durations="$RUNNER_TEMP/shard-durations/test-durations.json" \
             --shard-report "$RUNNER_TEMP/shard" \
             -n auto --dist worksteal --cov --cov-report=

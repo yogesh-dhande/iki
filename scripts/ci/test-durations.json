@@ -706,9 +706,9 @@
       },
       "server/tests/test_first_party_uninstall.py": {
         "cases": {
-          "test_all_first_party_migrations_reverse_after_sync": 1836.5
+          "test_all_first_party_migrations_reverse_after_sync": 1055.1
         },
-        "seconds": 1836.5,
+        "seconds": 1055.1,
         "tests": 1
       },
       "server/tests/test_flow_fixtures.py": {
@@ -2802,9 +2802,9 @@
       },
       "server/tests/test_first_party_uninstall.py": {
         "cases": {
-          "test_all_first_party_migrations_reverse_after_sync": 1773.6
+          "test_all_first_party_migrations_reverse_after_sync": 1160.3
         },
-        "seconds": 1773.6,
+        "seconds": 1160.3,
         "tests": 1
       },
       "server/tests/test_flow_fixtures.py": {

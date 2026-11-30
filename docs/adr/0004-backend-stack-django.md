@@ -45,7 +45,7 @@ be supported for years after Iki's own release.
   upgrade to 6.2 promptly when it ships.
 - Negative: we depend on each third-party package supporting Django 6.x
   quickly.
-- Negative: Python 3.12 is the minimum supported version.
+- Negative: Iki's server requires Python 3.14 or newer.
 
 ## Alternatives considered
 

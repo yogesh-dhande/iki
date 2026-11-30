@@ -240,6 +240,12 @@ def test_additional_cases_use_the_measured_count_and_rate_or_a_faster_files_peer
     assert file_weights({"fast.py": 5}, recordings) == {"fast.py": 1.0}
 
 
+def test_a_smaller_browser_matrix_uses_only_its_share_of_a_files_time() -> None:
+    assert file_weights({"browser.py": 4}, {"browser.py": {"tests": 6, "seconds": 90.0}}) == {
+        "browser.py": 60.0
+    }
+
+
 def test_recorded_tests_are_read_with_their_file(tmp_path: Path) -> None:
     path = tmp_path / "times.json"
     long = {"tests": 2, "seconds": 9.0, "cases": {"test_a": 5.0, "test_b[x]": 4.0}}

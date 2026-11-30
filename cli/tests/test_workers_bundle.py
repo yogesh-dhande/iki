@@ -71,6 +71,7 @@ def test_iki_keeps_runtime_provenance_and_compiled_components(tmp_path: Path) ->
         assert not (oligo / path).exists()
 
 
+@pytest.mark.server_tools
 def test_no_distribution_carries_a_first_party_plugins_web_or_image_sources(
     tmp_path: Path,
 ) -> None:
@@ -642,6 +643,7 @@ def test_measurement_uses_a_platform_specific_digest(
         assert "Linux x86-64" in capsys.readouterr().err
 
 
+@pytest.mark.server_tools
 def test_deploy_puts_verified_annotation_assets_in_both_worker_distributions(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -710,6 +712,7 @@ def test_deploy_puts_verified_annotation_assets_in_both_worker_distributions(
     ("plugin", "name"), [("dna", "oligo-checks.wasm"), ("plasmid", "plasmid-tools.wasm")]
 )
 @pytest.mark.parametrize("matches", [True, False], ids=["matches-pin", "wrong-package-bytes"])
+@pytest.mark.server_tools
 def test_deploy_resolves_ignored_modules_from_iki_spec(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

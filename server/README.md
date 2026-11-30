@@ -6,6 +6,8 @@ The import package is `iki_server`, so it never shadows the client SDK's
 
 ## Running
 
+The server requires Python 3.14 or later. Iki's server image runs Python 3.14.
+
 The `iki-server` command wraps Django's management commands:
 
 ```console

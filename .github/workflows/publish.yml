@@ -26,11 +26,12 @@ concurrency:
 
 jobs:
   live-tests:
-    name: Live cloud tests passed
+    name: Release validation
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
+      actions: read # verify Nightly at the tag's exact commit
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,6 +51,12 @@ jobs:
           else
             python3 deploy/live/live_runs.py gate HEAD --dry-run
           fi
+      - name: Nightly passed at the exact release commit
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: scripts/ci/require-nightly.sh "$REPO"
 
   server-wasm:
     name: Build server Wasm on amd64

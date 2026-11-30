@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Whether a change needs CI's code and server image jobs. A package README can be
+# Whether a change needs CI's code, server image and migration checks. A package README can be
 # documentation for the code jobs and still be copied into the server build.
-# Anything uncertain (a new branch, an unknown base, a manual run) runs both.
+# Anything uncertain (a new branch, an unknown base, a manual run) runs all checks.
 #
 #   EVENT    push, pull_request, merge_group or workflow_dispatch
 #   BASE     the commit the change is compared with: the push's `before`, the pull
@@ -30,6 +30,17 @@ needs_server_image() {
   esac
 }
 
+needs_migrations() {
+  # Migrations exercise server models, database roles, deploy and plugin builds,
+  # first-party manifests and fixtures, spec and codegen. Only omit known
+  # independent paths; new dependencies and CI changes run the suites.
+  case "$1" in
+    .github/* | scripts/ci/*) return 0 ;;
+    web/*) return 1 ;;
+    *) ! is_docs "$1" ;;
+  esac
+}
+
 changed_inputs() {
   case "${EVENT:-}" in
     push | pull_request | merge_group) ;;
@@ -50,13 +61,17 @@ changed_inputs() {
   fi
   code=false
   server_image=false
+  migrations=false
   while IFS= read -r -d '' file; do
     if ! is_docs "$file"; then code=true; fi
     if needs_server_image "$file"; then server_image=true; fi
+    if needs_migrations "$file"; then migrations=true; fi
   done < "$changed_paths"
 }
 
 code=true
 server_image=true
+migrations=true
 changed_inputs
-printf 'code=%s\nserver_image=%s\n' "$code" "$server_image" | tee -a "${GITHUB_OUTPUT:-/dev/null}"
+printf 'code=%s\nserver_image=%s\nmigrations=%s\n' "$code" "$server_image" "$migrations" |
+  tee -a "${GITHUB_OUTPUT:-/dev/null}"

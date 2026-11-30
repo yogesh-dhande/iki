@@ -1,0 +1,132 @@
+name: Nightly
+
+on:
+  schedule:
+    - cron: "23 9 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  UV_VERSION: "0.13.7"
+  HELM_VERSION: "v4.3.1"
+  FORCE_COLOR: "1"
+
+jobs:
+  tests:
+    name: Nightly ${{ matrix.kind }} ${{ matrix.shard }}/${{ matrix.shards }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { kind: plain, shard: 1, shards: 3 }
+          - { kind: plain, shard: 2, shards: 3 }
+          - { kind: plain, shard: 3, shards: 3 }
+          - { kind: browser, shard: 1, shards: 2 }
+          - { kind: browser, shard: 2, shards: 2 }
+    services:
+      postgres:
+        image: postgres:18.6-trixie@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42
+        env:
+          POSTGRES_USER: iki
+          POSTGRES_PASSWORD: iki-ci-only
+          POSTGRES_DB: iki
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U iki"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      IKI_TEST_DATABASE_URL: postgres://iki:iki-ci-only@localhost:5432/iki
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # actionlint does not support $/ yet. This runs the checked-out action.
+      - uses: ./.github/actions/python-test-setup # zizmor: ignore[self-repository]
+        with:
+          kind: ${{ matrix.kind }}
+          uv-version: ${{ env.UV_VERSION }}
+          helm-version: ${{ env.HELM_VERSION }}
+      # The browsers' system packages, kept between runs: Ubuntu's mirrors are
+      # sometimes too slow from the runners to download them in time.
+      # A stalled cache service once held this step for the job's whole timeout: give
+      # up after a few minutes and install without the cache.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: apt-all
+        timeout-minutes: 5
+        continue-on-error: true
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 3
+        if: matrix.kind == 'browser'
+        with:
+          path: ~/.cache/ci-apt
+          key: apt-${{ runner.os }}-${{ runner.arch }}-all-${{ hashFiles('uv.lock') }}
+          restore-keys: apt-${{ runner.os }}-${{ runner.arch }}-all-
+      - name: Install browsers (Chromium, Firefox, WebKit)
+        if: matrix.kind == 'browser'
+        # Each try is bounded, so a stuck package mirror moves on rather than wait.
+        timeout-minutes: 30
+        env:
+          UV_NO_SYNC: "1"
+          CI_APT_CACHE: ~/.cache/ci-apt
+        run: scripts/ci/install-browsers.sh chromium firefox webkit
+      # Saved at once, not at the job's end, so a job that fails later still keeps them.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: matrix.kind == 'browser' && steps.apt-all.outputs.cache-hit != 'true' && steps.apt-all.outputs.cache-primary-key != ''
+        timeout-minutes: 5
+        continue-on-error: true
+        with:
+          path: ~/.cache/ci-apt
+          key: ${{ steps.apt-all.outputs.cache-primary-key }}
+      - name: Run migrations or Firefox and WebKit dark-theme cases
+        env:
+          SHARD: ${{ matrix.kind }}:${{ matrix.shard }}/${{ matrix.shards }}
+        run: |
+          uv run --no-sync pytest -p pytest_ci_scope --ci-suite=nightly -p pytest_shards \
+            --shard "$SHARD" -n auto --dist worksteal \
+            --junitxml="$RUNNER_TEMP/nightly/junit.xml"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: nightly-${{ matrix.kind }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/nightly/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Add the dev cluster lab journeys as another job and include it in needs.
+  report:
+    name: Report nightly result
+    needs: tests
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write # open, update and close the nightly failure issue
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.tests.result == 'failure'
+        continue-on-error: true # A runner or setup failure can leave no report.
+        with:
+          pattern: nightly-*
+          path: ${{ runner.temp }}/nightly-reports
+      - name: Update the nightly issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RESULT: ${{ needs.tests.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: scripts/ci/report-nightly.sh "$RUNNER_TEMP/nightly-reports"
