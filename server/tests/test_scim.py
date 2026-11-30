@@ -1,12 +1,14 @@
 """The SCIM 2.0 API, driven with the requests Microsoft Entra ID and Okta send."""
 
 import json
+from datetime import timedelta
 from typing import Any
 
 import pytest
 from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
 
 from iki_server.accounts.models import User, UserSession
 from iki_server.audit.models import AuditEvent, Via
@@ -105,7 +107,7 @@ def entra_user(upn: str = "rosalind@example.com") -> dict[str, Any]:
 # --- Authentication ---------------------------------------------------------------
 
 
-def test_requests_need_the_live_token(scim: Scim, admin: User) -> None:
+def test_each_live_token_can_authenticate_until_revoked(scim: Scim, admin: User) -> None:
     for token in ("", "iki_scim_wrong", "not-even-ours"):
         response = scim.call("GET", "/Users", token=token or " ")
         assert response.status_code == 401
@@ -113,16 +115,31 @@ def test_requests_need_the_live_token(scim: Scim, admin: User) -> None:
         assert response.json_body["schemas"] == ["urn:ietf:params:scim:api:messages:2.0:Error"]
     old = scim.token
     replacement = tokens.create(by=admin)
+    assert scim.call("GET", "/Users", token=old).status_code == 200
+    assert scim.call("GET", "/Users", token=replacement).status_code == 200
+    retiring = tokens.live().get(expires_at__isnull=False)
+    tokens.revoke(retiring.pk, by=admin)
     assert scim.call("GET", "/Users", token=old).status_code == 401
     assert scim.call("GET", "/Users", token=replacement).status_code == 200
-    tokens.revoke(by=admin)
-    assert scim.call("GET", "/Users", token=replacement).status_code == 401
-    assert not tokens.scim_enabled()
+    assert tokens.scim_enabled()
+
+
+def test_a_retiring_token_expires_at_the_chosen_time(
+    scim: Scim, admin: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    start = timezone.now()
+    monkeypatch.setattr(timezone, "now", lambda: start)
+    replacement = tokens.create(by=admin, overlap_hours=3)
+    retiring = tokens.live().get(expires_at__isnull=False)
+    assert retiring.expires_at == start + timedelta(hours=3)
+    monkeypatch.setattr(timezone, "now", lambda: start + timedelta(hours=3))
+    assert scim.call("GET", "/Users").status_code == 401
+    assert scim.call("GET", "/Users", token=replacement).status_code == 200
+    assert tokens.scim_enabled()
 
 
 def test_only_a_hash_of_the_token_is_stored(scim: Scim) -> None:
-    record = tokens.live()
-    assert record is not None
+    record = tokens.live().get()
     assert scim.token not in record.token_hash
     assert record.hint == scim.token[-4:]
 
@@ -136,8 +153,7 @@ def test_requests_without_a_valid_token_are_rate_limited(scim: Scim) -> None:
 
 def test_token_use_is_recorded(scim: Scim) -> None:
     scim.get("/Users")
-    record = tokens.live()
-    assert record is not None
+    record = tokens.live().get()
     assert record.last_used_at is not None
 
 

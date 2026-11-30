@@ -34,6 +34,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -202,16 +203,18 @@ class Template:
         )
         return self.currency is not None and any(rate is not None for rate in rates)
 
-    def per_hour(self, wanted: Resources) -> float | None:
+    def per_hour(self, wanted: Resources) -> Decimal | None:
         """What one of its machines costs an hour, or for a Slurm job, one given `wanted`."""
         if not self.priced:
             return None
         if self.provisioner != "slurm":
-            return self.price_per_hour
+            return Decimal(str(self.price_per_hour)) if self.price_per_hour is not None else None
         return (
-            (wanted.cpu or 1) * (self.price_per_cpu_hour or 0)
-            + wanted.gpu_count * (self.price_per_gpu_hour or 0)
-            + (wanted.memory or 0) / 1024**3 * (self.price_per_memory_gib_hour or 0)
+            Decimal(str(wanted.cpu or 1)) * Decimal(str(self.price_per_cpu_hour or 0))
+            + wanted.gpu_count * Decimal(str(self.price_per_gpu_hour or 0))
+            + Decimal(wanted.memory or 0)
+            / 1024**3
+            * Decimal(str(self.price_per_memory_gib_hour or 0))
         )
 
     def why_not(self, action: Action) -> str | None:

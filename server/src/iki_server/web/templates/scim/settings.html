@@ -33,24 +33,43 @@
   </div>
   {% endif %}
   <dl class="summary">
-    <dt>Status</dt><dd>{% if token %}On{% else %}Off{% endif %}</dd>
+    <dt>Status</dt><dd>{% if tokens %}On{% else %}Off{% endif %}</dd>
     <dt>SCIM base URL</dt><dd><div class="copy-row"><code class="copy-value" id="scim-url">{{ scim_url }}</code><button class="button button-quiet" type="button" data-copy="scim-url">Copy</button></div></dd>
-    {% if token %}
-    <dt>Token</dt><dd>…{{ token.hint }}, created <time datetime="{{ token.created_at|date:'c' }}">{{ token.created_at|date:"j M Y" }}</time>{% if token.created_by %} by {{ token.created_by.get_full_name }}{% endif %}</dd>
-    <dt>Last used</dt><dd>{% if token.last_used_at %}<time datetime="{{ token.last_used_at|date:'c' }}">{{ token.last_used_at|date:"j M Y, H:i" }}</time>{% else %}Not yet{% endif %}</dd>
-    {% endif %}
-    <dt>People</dt><dd>{{ provisioned }} provisioned{% if token and not_provisioned %}, {{ not_provisioned }} active and not provisioned{% endif %}</dd>
+    <dt>People</dt><dd>{{ provisioned }} provisioned{% if tokens and not_provisioned %}, {{ not_provisioned }} active and not provisioned{% endif %}</dd>
   </dl>
-  {% if token %}
+  {% if tokens %}
   <p class="muted">While provisioning is on, only people your identity provider has provisioned can sign in for the first time. People who already have an account keep it, and are taken over when the provider provisions them.</p>
   {% if not_provisioned %}<p class="muted">Assign Iki to the {{ not_provisioned }} people who aren’t provisioned yet, so leaving your organization deactivates them here too.</p>{% endif %}
+  <p class="muted">Test the new token with your identity provider, then revoke the previous token before it expires.</p>
+  <ul class="rows" aria-label="SCIM tokens">
+    {% for token in tokens %}
+    <li class="row">
+      <div class="row-main">
+        <span class="row-title">…{{ token.hint }}</span>
+        <span class="row-meta">Created <time datetime="{{ token.created_at|date:'c' }}">{{ token.created_at|date:"j M Y, H:i" }}</time>
+          · Last used {% if token.last_used_at %}<time datetime="{{ token.last_used_at|date:'c' }}">{{ token.last_used_at|date:"j M Y, H:i" }}</time>{% else %}Never{% endif %}
+          · Expires {% if token.expires_at %}<time datetime="{{ token.expires_at|date:'c' }}">{{ token.expires_at|date:"j M Y, H:i" }}</time>{% else %}Never{% endif %}</span>
+      </div>
+      <form method="post" class="row-actions">
+        {% csrf_token %}
+        <input type="hidden" name="token" value="{{ token.pk }}">
+        <button class="button button-quiet" type="submit" name="action" value="revoke_token" aria-label="Revoke SCIM token ending in {{ token.hint }}">Revoke</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
   {% endif %}
   <form method="post" class="actions">
     {% csrf_token %}
-    <button class="button{% if not token %} button-primary{% endif %}" type="submit" name="action" value="create_token">{% if token %}Replace token{% else %}Turn on provisioning{% endif %}</button>
-    {% if token %}<button class="button button-danger" type="submit" name="action" value="revoke_token">Turn off provisioning</button>{% endif %}
+    {% if can_rotate %}
+    <label for="scim-overlap">Previous token expires in (hours)</label>
+    <input type="number" id="scim-overlap" name="overlap_hours" min="1" max="{{ max_overlap_hours }}" value="{{ overlap_hours }}" required>
+    <button class="button" type="submit" name="action" value="create_token">Rotate token</button>
+    {% elif not tokens %}
+    <button class="button button-primary" type="submit" name="action" value="create_token">Turn on provisioning</button>
+    {% endif %}
+    {% if tokens %}<button class="button button-danger" type="submit" name="action" value="disable" formnovalidate>Turn off provisioning</button>{% endif %}
   </form>
-  {% if token %}<p class="muted">Replacing the token stops the old one working at once; paste the new one into your identity provider.</p>{% endif %}
 </section>
 
 <section class="card">

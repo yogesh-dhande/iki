@@ -3,6 +3,7 @@
 import json
 import textwrap
 from dataclasses import replace
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -779,10 +780,10 @@ def test_a_slurm_job_pays_for_what_its_given(tmp_path: Path, plugins: list[Plugi
     assert result.compute is not None
     template = result.compute.templates["hpc-gpu"]
     wanted = Resources(cpu=8, memory=64 * 1024**3, gpu_count=2)
-    assert template.per_hour(wanted) == pytest.approx(8 * 0.02 + 2 * 1.10 + 64 * 0.001)
+    assert template.per_hour(wanted) == Decimal("2.424")
     machine = load(tmp_path, plugins, A100).compute
     assert machine is not None
-    assert machine.templates["gpu-t4"].per_hour(wanted) == 0.53
+    assert machine.templates["gpu-t4"].per_hour(wanted) == Decimal("0.53")
 
 
 @pytest.mark.parametrize(

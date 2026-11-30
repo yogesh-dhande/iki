@@ -182,6 +182,7 @@ def launch(
     reason: str = "",
     reuse_results: bool = True,
     add_to_project: bool = False,
+    batch: RunBatch | None = None,
     workflow: WorkflowRun | None = None,
     workflow_step: str = "",
     labels: Sequence[str] = (),
@@ -234,7 +235,7 @@ def launch(
         )
         step = (workflow, workflow_step) if workflow is not None else None
         if made.original is not None:
-            return _reuse(user, action, project, entities, values, reason, made, step=step)
+            return _reuse(user, action, project, entities, values, reason, made, batch, step=step)
         budgets.check_launch(project, action)
         agreed = _consent(user, action, project, consent, workflow)
         approval = approvals.ask(user, action, project)
@@ -246,6 +247,7 @@ def launch(
             values,
             reason,
             approval,
+            batch=batch,
             made=made,
             step=step,
             labels=wanted,
@@ -346,18 +348,7 @@ def launch_each(
         # One request, one approval: a batch is approved or declined together. Runs that
         # reuse results run nothing, so they need none.
         approval = approvals.ask(user, action, project, runs=to_run) if to_run else None
-        batch = RunBatch.objects.create(
-            hrid=_next_hrid(BATCH_HRID_PREFIX, BATCH_HRID_SEQUENCE),
-            action=action.qualified_name,
-            project=project,
-            requested_by=user,
-            via=audit.current_via(),
-            client=audit.current_oauth_client(),
-            agent=audit.current_agent(),
-            reason=reason,
-            each=each,
-            size=len(chosen),
-        )
+        batch = start_batch(user, action, project, each, len(chosen), reason)
         step = (workflow, workflow_step) if workflow is not None else None
         runs = [
             _reuse(
@@ -388,13 +379,7 @@ def launch_each(
             )
             for entity, m in zip(chosen, made, strict=True)
         ]
-        audit.record(
-            "run.batch_launched",
-            actor=user,
-            target=batch,
-            project=project,
-            data={"action": action.qualified_name, "tier": action.tier, "runs": len(runs)},
-        )
+        audit_batch(batch, action)
         if approval is not None and to_run:
             approvals.announce(
                 approval,
@@ -403,6 +388,34 @@ def launch_each(
                 path=f"/batches/{batch.hrid}/",
             )
         return runs
+
+
+def start_batch(
+    user: User, action: Action, project: Project, each: str, size: int, reason: str
+) -> RunBatch:
+    """Records the batch before its runs are queued, in the same transaction."""
+    return RunBatch.objects.create(
+        hrid=_next_hrid(BATCH_HRID_PREFIX, BATCH_HRID_SEQUENCE),
+        action=action.qualified_name,
+        project=project,
+        requested_by=user,
+        via=audit.current_via(),
+        client=audit.current_oauth_client(),
+        agent=audit.current_agent(),
+        reason=reason,
+        each=each,
+        size=size,
+    )
+
+
+def audit_batch(batch: RunBatch, action: Action) -> None:
+    audit.record(
+        "run.batch_launched",
+        actor=batch.requested_by,
+        target=batch,
+        project=batch.project,
+        data={"action": batch.action, "tier": action.tier, "runs": batch.size},
+    )
 
 
 def _consent(

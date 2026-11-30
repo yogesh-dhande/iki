@@ -152,6 +152,8 @@ class Recalculation(models.Model):
     )
     #: Why no run is working it out, if none could be started.
     why = models.TextField(blank=True, default="")
+    #: Whether it went unqueued because its project had turned the calculation off.
+    blocked_by_setting = models.BooleanField(default=False)
     flagged_at = models.DateTimeField(db_default=Now())
 
     class Meta:
@@ -2198,9 +2200,10 @@ class CostRecord(models.Model):
     ended_at = models.DateTimeField()
     seconds = models.DecimalField(max_digits=14, decimal_places=3)
     #: None for a template without a price: its time is recorded, at no cost.
-    price_per_hour = models.DecimalField(max_digits=12, decimal_places=4, null=True, blank=True)
+    price_per_hour = models.DecimalField(max_digits=20, decimal_places=12, null=True, blank=True)
     currency = models.CharField(max_length=3, blank=True, default="")
-    amount = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
+    #: Keep fractional-cent machine charges through aggregation, down to 10⁻¹² currency units.
+    amount = models.DecimalField(max_digits=22, decimal_places=12, null=True, blank=True)
     created_at = models.DateTimeField(db_default=Now())
 
     class Meta:
@@ -2329,7 +2332,7 @@ class BudgetAlert(models.Model):
     budget = models.ForeignKey(Budget, on_delete=models.CASCADE, related_name="alerts")
     month = models.DateField(db_comment="Its first day, in UTC.")
     threshold = models.PositiveSmallIntegerField(db_comment="Percent of the budget.")
-    spent = models.DecimalField(max_digits=14, decimal_places=4)
+    spent = models.DecimalField(max_digits=22, decimal_places=12)
     created_at = models.DateTimeField(db_default=Now())
 
     class Meta:

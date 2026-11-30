@@ -563,7 +563,7 @@ def test_an_org_admin_can_sign_anyone_out_everywhere(
 # --- The settings page --------------------------------------------------------------------
 
 
-def test_the_token_is_shown_once_and_replacing_it_revokes_the_old_one(
+def test_token_rotation_lists_both_credentials_and_shows_each_secret_once(
     admin_browser: Browser,
 ) -> None:
     page = admin_browser.get("/admin/sign-in/").content.decode()
@@ -579,10 +579,20 @@ def test_the_token_is_shown_once_and_replacing_it_revokes_the_old_one(
     assert f"…{first.group(1)[-4:]}" in later
     assert scim(first.group(1), "GET", "/Users")["totalResults"] == 0
     replaced = post(admin_browser, "/admin/sign-in/", {"action": "create_token"})
-    second = re.search(r'id="scim-token">([^<]+)<', replaced.content.decode())
+    rotated = replaced.content.decode()
+    second = re.search(r'id="scim-token">([^<]+)<', rotated)
     assert second
-    assert scim(first.group(1), "GET", "/Users")["status"] == "401"
-    post(admin_browser, "/admin/sign-in/", {"action": "revoke_token"})
+    assert f"…{first.group(1)[-4:]}" in rotated
+    assert f"…{second.group(1)[-4:]}" in rotated
+    assert "Last used" in rotated
+    assert "Expires <time" in rotated
+    assert scim(first.group(1), "GET", "/Users")["totalResults"] == 0
+    assert scim(second.group(1), "GET", "/Users")["totalResults"] == 0
+    later = admin_browser.get("/admin/sign-in/").content.decode()
+    assert first.group(1) not in later and second.group(1) not in later
+    post(admin_browser, "/admin/sign-in/", {"action": "create_token"})
+    assert tokens.live().count() == 2
+    post(admin_browser, "/admin/sign-in/", {"action": "disable"})
     assert not tokens.scim_enabled()
     actions = list(
         AuditEvent.objects.filter(action__startswith="scim.token").values_list("action", flat=True)
@@ -592,6 +602,7 @@ def test_the_token_is_shown_once_and_replacing_it_revokes_the_old_one(
         "scim.token_created",
         "scim.token_revoked",
         "scim.token_revoked",
+        "scim.token_rotated",
     ]
 
 

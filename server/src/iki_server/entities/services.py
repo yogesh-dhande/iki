@@ -772,7 +772,7 @@ def recheck_holders(
     for why, ids in kept.items():
         # No run is working out what it read now: whichever was, read what it was.
         Recalculation.objects.filter(entity_id__in=ids, action__in=[c.name for c in found]).update(
-            run=None, why=why
+            run=None, why=why, blocked_by_setting=False
         )
     cleared: dict[Any, frozenset[str]] = {}
     for names, group in groups.items():

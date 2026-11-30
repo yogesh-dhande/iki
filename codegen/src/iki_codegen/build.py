@@ -315,7 +315,8 @@ def build(
         manifest = {
             "apiVersion": API_VERSION,
             "plugin": plugin_to_dict(resolved),
-            # What each of its types' records have: what the server and preflight read.
+            # Include each subtype's inherited field text here; its columns still belong to the
+            # declaring type. The server and preflight read these effective declarations.
             "effective": {
                 name: effective_to_dict(resolve_one(types, name)) for name in plugin.types
             },

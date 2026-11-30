@@ -10,7 +10,6 @@ from typing import ClassVar
 
 from django.conf import settings
 from django.db import models
-from django.db.models import Q
 from django.utils import timezone
 
 from iki_server.accounts.models import CASE_INSENSITIVE
@@ -21,9 +20,9 @@ from iki_server.org.models import Team
 class ScimToken(models.Model):
     """The bearer token the identity provider uses to call Iki's SCIM API.
 
-    Only its SHA-256 is stored; the token is shown once, when created. At
-    most one token is live: creating a new one revokes the old one. SCIM
-    provisioning is on while a token is live.
+    Only its SHA-256 is stored; the token is shown once, when created. During
+    rotation, the previous token remains live until revoked or its overlap
+    expires. SCIM provisioning is on while any token is live.
     """
 
     id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
@@ -35,18 +34,11 @@ class ScimToken(models.Model):
     )
     created_at = models.DateTimeField(default=timezone.now)
     last_used_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
     revoked_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         db_table = "iki_scim_token"
-        constraints: ClassVar[list[models.BaseConstraint]] = [
-            models.UniqueConstraint(
-                fields=["revoked_at"],
-                condition=Q(revoked_at__isnull=True),
-                name="iki_one_live_scim_token",
-                nulls_distinct=False,
-            )
-        ]
 
     def __str__(self) -> str:
         return f"SCIM token …{self.hint}"

@@ -3273,8 +3273,7 @@ export interface paths {
         put?: never;
         /**
          * Turn a calculation on again in a project
-         * @description From now on it runs by itself here again. Records flagged while it was off stay
-         *     flagged until someone runs it on them.
+         * @description Runs it by itself here again and queues a batch for records that waited.
          */
         post: operations["iki_server_api_calculations_enable_calculation"];
         delete?: never;

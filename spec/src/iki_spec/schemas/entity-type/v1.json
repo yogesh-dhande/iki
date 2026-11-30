@@ -92,7 +92,7 @@
       "$ref": "https://ikisci.org/schemas/field-group/v1#/$defs/includes"
     },
     "refines": {
-      "description": "What this type's records take in fields it inherits, each narrower than its parent's (ADR 0283), so every one of its records is one of its parent's too. A field can be made required, an enum's values or a number's range narrowed, a default given, a reference's types narrowed to some of its parent's or their subtypes (ADR 0235), a list of rows' roles narrowed to every role its rows may have (ADR 0164), and its rows given cells of their own, cells added to their identity and inherited cells narrowed (ADR 0325): a specific complex says what its parts are this way, a conjugate what site each attachment is at, and a service's result which of its requests it answers. Iki holds a narrowing where it holds the field's own: in every save, and in the database for `required`, `values`, `min` and `max`. Inheritance: `narrow`. Inherited, and a subtype may only narrow it: its records take what its parent's do or less, never more, so each of them is one of its parent's too.",
+      "description": "How this type presents inherited fields and narrows their values (ADR 0283), so every one of its records is one of its parent's too. The type can give each field its own label and help text. A field can be made required, an enum's values or a number's range narrowed, a default given, a reference's types narrowed to some of its parent's or their subtypes (ADR 0235), a list of rows' roles narrowed to every role its rows may have (ADR 0164), and its rows given cells of their own, cells added to their identity and inherited cells narrowed (ADR 0325): a specific complex says what its parts are this way, a conjugate what site each attachment is at, and a service's result which of its requests it answers. Iki holds a narrowing where it holds the field's own: in every save, and in the database for `required`, `values`, `min` and `max`. Inheritance: `narrow`. Inherited, and a subtype may only narrow it: its records take what its parent's do or less, never more, so each of them is one of its parent's too.",
       "type": "object",
       "minProperties": 1,
       "maxProperties": 50,
@@ -100,11 +100,17 @@
         "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
       },
       "additionalProperties": {
-        "description": "What one inherited field takes in this type's records, by the field's name. Each part left out is its parent's.",
+        "description": "The presentation and constraints for one inherited field, by name. Each part left out is its parent's.",
         "type": "object",
         "minProperties": 1,
         "additionalProperties": false,
         "properties": {
+          "label": {
+            "$ref": "https://ikisci.org/schemas/field/v1#/$defs/label"
+          },
+          "description": {
+            "$ref": "https://ikisci.org/schemas/field/v1#/$defs/description"
+          },
           "required": {
             "description": "Every one of its records has a value. A field its parent's records must have can't be made optional.",
             "const": true

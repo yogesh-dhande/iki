@@ -588,6 +588,38 @@ def test_a_slurm_job_pays_for_what_it_was_given_while_it_ran(world: World) -> No
     assert summary["final"] is True
 
 
+def test_one_second_at_a_small_slurm_rate_is_kept_in_run_and_cost_totals(
+    world: World, compute: dict[str, Any]
+) -> None:
+    compute["templates"]["hpc-gpu"].update(
+        price_per_cpu_hour=0.0000001, price_per_gpu_hour=0, price_per_memory_gib_hour=0
+    )
+    use(compute)
+    run = queue_run(world)
+    node = login_node(world)
+    payload = node.lease().json()
+    now = timezone.now()
+    node.report(payload, "heartbeat", state="running")
+    reported = node.report(
+        payload,
+        "slurm",
+        slurm_id="4244",
+        state="COMPLETED",
+        started_at=(now - timedelta(seconds=1)).isoformat(),
+        ended_at=now.isoformat(),
+        usage={"elapsed": 1, "alloc": {"cpu": 1}},
+    )
+    assert reported.status_code == 200, reported.content
+    assert node.report(payload, "fail", reason="failed", message="exit 1").status_code == 200
+    record = CostRecord.objects.get()
+    assert record.price_per_hour == Decimal("0.0000001")
+    assert record.amount == Decimal("0.000000000028")
+    shown = api_as(world, "viewer").get(f"/runs/{run['id']}").json()["cost"]
+    assert shown["amount"] == float(record.amount)
+    totals = costs.summary(CostRecord.objects.all(), "project")
+    assert totals["totals"][0]["amount"] == totals["groups"][0]["amount"] == float(record.amount)
+
+
 # --- Admins ------------------------------------------------------------------------------------
 
 

@@ -26,18 +26,23 @@ add constraints.
 
 ## Decision
 
-**`refines` narrows any part of an inherited field that a narrower value
-fits within.** For each field, any of:
+**`refines` narrows what an inherited field accepts and can give it
+presentation text specific to the subtype.** For each field, any of:
 
-| Part       | Narrowing                                                                               |
-| ---------- | --------------------------------------------------------------------------------------- |
-| `required` | `true`: its records need it. Not for a computed field.                                  |
-| `values`   | Some of an enum's values (or a list of enums' items').                                  |
-| `min`      | A higher lower bound on a number.                                                       |
-| `max`      | A lower upper bound.                                                                    |
-| `default`  | A default of its own, among the values it allows, for a field that takes one.           |
-| `to`       | Fewer types for a reference: each one a type it allowed or a subtype of one (ADR 0235). |
-| `roles`    | A list of rows' roles, as ADR 0164 gives them.                                          |
+| Part          | Narrowing                                                                               |
+| ------------- | --------------------------------------------------------------------------------------- |
+| `required`    | `true`: its records need it. Not for a computed field.                                  |
+| `values`      | Some of an enum's values (or a list of enums' items').                                  |
+| `min`         | A higher lower bound on a number.                                                       |
+| `max`         | A lower upper bound.                                                                    |
+| `default`     | A default of its own, among the values it allows, for a field that takes one.           |
+| `to`          | Fewer types for a reference: each one a type it allowed or a subtype of one (ADR 0235). |
+| `roles`       | A list of rows' roles, as ADR 0164 gives them.                                          |
+| `label`       | The inherited field's label when shown for this subtype.                                |
+| `description` | The inherited field's help text when shown for this subtype.                            |
+
+Labels and descriptions use the nearest declaration for each property. They
+leave the inherited field's type, unit, rules, storage and values as declared.
 
 Each part is checked against the field as the subtype's parent has it, after
 every narrowing above it (ADR 0282), so a narrowing of a narrowing is held
@@ -57,8 +62,7 @@ subtypes. Records already there that don't fit stop the deploy and are named,
 as with a rule (ADR 0127). A narrowed default is the subtype's records'
 default; the column's default stays the declaring type's.
 
-**`refines` follows the `narrow` policy** of ADR 0282: inherited, and only
-ever narrower.
+**`refines` follows the `narrow` policy** of ADR 0282 for value constraints.
 
 ## Consequences
 

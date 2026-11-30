@@ -130,7 +130,7 @@ def test_app_pages_say_whether_the_identity_provider_provisions_accounts(world: 
     assert meta.format("") in world.browser("admin").get("/projects/").content.decode()
     tokens.create(by=world.users["org_admin"])
     assert meta.format("scim") in world.browser("admin").get("/projects/").content.decode()
-    tokens.revoke(by=world.users["org_admin"])
+    tokens.disable(by=world.users["org_admin"])
     assert meta.format("") in world.browser("admin").get("/projects/").content.decode()
 
 

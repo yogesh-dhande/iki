@@ -16,7 +16,8 @@ within its limits, in the record's project, wherever they may run it: the editor
 own project, a registrar or a holder in another project wherever they're a member who may.
 Elsewhere the flag stays, saying why, until someone who can runs it. No calculation runs on
 an Admin's standing credential. A project's Admin may turn one off there, with a reason the
-audit trail keeps: changes still flag it, and a recheck still clears.
+audit trail keeps: changes still flag it, and a recheck still clears. Turning it back on
+works out the records that waited, as a batch under that Admin's current credential.
 
 What a calculation's run writes wakes the calculations that read it, as any change does,
 under the same person, but no automation trigger: the build refuses calculations that would
@@ -61,6 +62,7 @@ from iki_server.runs.models import (
     ActionRun,
     ProjectCalculation,
     Recalculation,
+    RunBatch,
     RunInclusion,
     RunInput,
 )
@@ -398,6 +400,16 @@ def _work_out(user: User | None, records: Sequence[Entity], calc: Calculation, w
     ]
     if not records:
         return
+    projects = {r.owner_project_id for r in records if r.owner_project_id is not None}
+    # Check the setting before locking flags, as enabling does. A concurrent edit either
+    # joins the catch-up or sees the enabled setting and starts the calculation itself.
+    settings = (
+        ProjectCalculation.objects.select_for_update(no_key=True, of=("self",))
+        .filter(project_id__in=projects, action=calc.name)
+        .select_related("project")
+        .order_by("project_id")
+    )
+    off = {row.project_id: row for row in settings if not row.enabled}
     Recalculation.objects.bulk_create(
         [Recalculation(entity=r, action=calc.name) for r in records], ignore_conflicts=True
     )
@@ -407,17 +419,10 @@ def _work_out(user: User | None, records: Sequence[Entity], calc: Calculation, w
         .select_related("run")
         .filter(entity__in=records, action=calc.name)
     }
-    projects = {r.owner_project_id for r in records if r.owner_project_id is not None}
-    off = {
-        row.project_id: row
-        for row in ProjectCalculation.objects.filter(
-            project_id__in=projects, action=calc.name, enabled=False
-        ).select_related("project")
-    }
     allowed = _may_run(user, calc, projects - off.keys())
     looped = _looped(calc, records)
     working = _working_out(flags, records)
-    waiting: dict[str, list[int]] = {}
+    waiting: dict[tuple[str, bool], list[int]] = {}
     for record in records:
         flag = flags[record.pk]
         if record.pk in working:
@@ -432,13 +437,16 @@ def _work_out(user: User | None, records: Sequence[Entity], calc: Calculation, w
             assert user is not None  # noqa: S101 - _why_not says why otherwise
             run, problem = _launch(user, record, calc, why)
             if run is not None:
-                flag.run, flag.why = run, ""
-                flag.save(update_fields=["run", "why"])
+                flag.run, flag.why, flag.blocked_by_setting = run, "", False
+                flag.save(update_fields=["run", "why", "blocked_by_setting"])
                 continue
-        if flag.run_id is not None or flag.why != problem:
-            waiting.setdefault(problem, []).append(flag.pk)
-    for problem, ids in waiting.items():
-        Recalculation.objects.filter(pk__in=ids).update(run=None, why=problem)
+        blocked = row is not None
+        if flag.run_id is not None or flag.why != problem or flag.blocked_by_setting != blocked:
+            waiting.setdefault((problem, blocked), []).append(flag.pk)
+    for (problem, blocked), ids in waiting.items():
+        Recalculation.objects.filter(pk__in=ids).update(
+            run=None, why=problem, blocked_by_setting=blocked
+        )
 
 
 #: The most calculations' runs that follow one another's results: a longer chain is
@@ -560,7 +568,7 @@ def _why_not(user: User | None, calc: Calculation, allowed: set[Any], record: En
 
 
 def _launch(
-    user: User, record: Entity, calc: Calculation, why: str
+    user: User, record: Entity, calc: Calculation, why: str, *, batch: RunBatch | None = None
 ) -> tuple[ActionRun | None, str]:
     """Launches ``calc``'s run on ``record`` as ``user``, in a savepoint, or says why not."""
     from iki_server.runs import services
@@ -579,6 +587,7 @@ def _launch(
                 reason=f"Calculation “{calc.label}”: {why}.",
                 # It's worked out from what it reads now, never from an earlier run.
                 reuse_results=False,
+                batch=batch,
             )
             follows = _writing()
             if follows is not None:
@@ -680,8 +689,7 @@ def disable(
 
 
 def enable(user: User, project: Project, name: str, *, expected: int | None) -> ProjectCalculation:
-    """Turns the calculation on again in the project. Records flagged while it was off stay
-    flagged until someone runs it on them."""
+    """Turns the calculation on again and queues a batch for records that waited."""
     return _set(user, project, name, enabled=True, reason="", expected=expected)
 
 
@@ -705,8 +713,10 @@ def _set(
         raise Refused("Say why it's turned off: the audit trail keeps it.")
     now = timezone.now()
     with transaction.atomic():
+        # The project exists even before its first setting does, serializing the first change.
+        Project.objects.select_for_update(no_key=True).get(pk=project.pk)
         row = (
-            ProjectCalculation.objects.select_for_update()
+            ProjectCalculation.objects.select_for_update(no_key=True)
             .filter(project=project, action=name)
             .first()
         )
@@ -732,7 +742,60 @@ def _set(
             project=project,
             data={"calculation": name, **({"reason": reason} if reason else {})},
         )
+        if enabled:
+            _catch_up(user, project, calc)
     return row
+
+
+def _catch_up(user: User, project: Project, calc: Calculation) -> None:
+    """Works out active records that waited while the calculation was off, as one batch."""
+    from iki_server.runs import services
+
+    flags = list(
+        Recalculation.objects.select_for_update(of=("self",))
+        .filter(
+            action=calc.name,
+            blocked_by_setting=True,
+            entity__owner_project=project,
+            entity__archived_at__isnull=True,
+            entity__purged_at__isnull=True,
+        )
+        .select_related("entity", "entity__owner_project")
+        .order_by("entity_id")
+    )
+    if not flags:
+        return
+    why = "it was turned back on in this project"
+    allowed = _may_run(user, calc, {project.pk})
+    batch = None
+    queued = 0
+    with _as_calculation():
+        for flag in flags:
+            problem = _why_not(user, calc, allowed, flag.entity)
+            run = None
+            if problem is None:
+                if batch is None:
+                    batch = services.start_batch(
+                        user,
+                        calc.action,
+                        project,
+                        calc.input,
+                        len(flags),
+                        f"Calculation “{calc.label}”: {why}.",
+                    )
+                run, problem = _launch(user, flag.entity, calc, why, batch=batch)
+                if run is not None:
+                    queued += 1
+            flag.run, flag.why, flag.blocked_by_setting = run, problem, False
+        Recalculation.objects.bulk_update(flags, ["run", "why", "blocked_by_setting"])
+        if batch is not None:
+            if queued:
+                if queued != batch.size:
+                    batch.size = queued
+                    batch.save(update_fields=["size"])
+                services.audit_batch(batch, calc.action)
+            else:
+                batch.delete()
 
 
 def setting_revision(project: Project, name: str) -> int | None:
