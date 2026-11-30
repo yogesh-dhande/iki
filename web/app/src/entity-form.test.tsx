@@ -894,7 +894,9 @@ describe("file fields", () => {
     vi.unstubAllGlobals();
   });
 
-  it("uploads a file from this computer, and creates the entity with it", async () => {
+  /** A structure's form whose upload storage takes, and whose check `completed` answers:
+   * at once, or once a test lets it go. */
+  function onStructures(completed?: () => Promise<Response>) {
     vi.stubGlobal("XMLHttpRequest", Storage);
     Object.assign(timing, { retry: 1, poll: 1, maxPoll: 1 });
     signedIn();
@@ -936,10 +938,8 @@ describe("file fields", () => {
         parts: [{ number: 1, size: 12, url: "https://storage.example/1" }],
       }),
     );
-    answer(
-      "POST /api/v1/uploads/" + UPLOAD + "/complete",
-      respond(202, { ...upload, state: "checking", file: null }),
-    );
+    const checking = respond(202, { ...upload, state: "checking", file: null });
+    answer("POST /api/v1/uploads/" + UPLOAD + "/complete", completed ?? checking);
     answer("GET /api/v1/uploads/" + UPLOAD, { ...upload, state: "ready", file: made });
     answer(
       "POST /api/v1/entities",
@@ -955,6 +955,10 @@ describe("file fields", () => {
     );
     answer("GET /api/v1/entities/PST-000001/provenance", {});
     answer("GET /api/v1/entities/PST-000001/projects", page([]));
+  }
+
+  it("uploads a file from this computer, and creates the entity with it", async () => {
+    onStructures();
     const { user } = await renderApp(
       "/projects/kinase-atlas/entities/new/?type=iki/protein.ProteinStructure",
     );
@@ -976,6 +980,56 @@ describe("file fields", () => {
     expect(calls("POST", "/api/v1/entities")[0]?.body).toMatchObject({
       values: { structure: MADE },
     });
+  });
+
+  it("waits for a file to finish uploading before it can be created, and says so", async () => {
+    const release: (() => void)[] = [];
+    const held = new Promise<void>((resolve) => release.push(resolve));
+    onStructures(async () => {
+      await held;
+      return respond(202, {
+        id: UPLOAD,
+        project: KINASE.id,
+        name: "1abc.pdb",
+        media_type: "chemical/x-pdb",
+        size: 12,
+        sha256: "x".repeat(64),
+        part_size: 64,
+        part_count: 1,
+        error: "",
+        created_at: "2026-03-14T09:00:00Z",
+        expires_at: "2026-03-15T09:00:00Z",
+        state: "checking",
+        file: null,
+      });
+    });
+    const { user } = await renderApp(
+      "/projects/kinase-atlas/entities/new/?type=iki/protein.ProteinStructure",
+    );
+    const structure = screen.getByRole("group", { name: "Structure" });
+    await user.upload(
+      within(structure).getByLabelText("Upload a file"),
+      new File(["ATOM 1 N ALA"], "1abc.pdb"),
+    );
+    const create = screen.getByRole("button", { name: "Create protein structure" });
+    await waitFor(() => {
+      expect(create).toHaveAttribute("aria-disabled", "true");
+    });
+    expect(create).toHaveAccessibleDescription("Waiting for 1abc.pdb to finish uploading.");
+    await user.click(create);
+    expect(calls("POST", "/api/v1/entities")).toHaveLength(0);
+    expect(screen.queryByText("Check the highlighted fields.")).not.toBeInTheDocument();
+
+    release.forEach((go) => {
+      go();
+    });
+    expect(
+      await screen.findByText("1abc.pdb has uploaded: you can create the protein structure now."),
+    ).toHaveAttribute("role", "status");
+    expect(create).not.toHaveAttribute("aria-disabled");
+    expect(create).not.toHaveAccessibleDescription();
+    await user.click(create);
+    await screen.findByText("Created PST-000001.");
   });
 
   it("uploads several files at once into a list of files, each checked", async () => {

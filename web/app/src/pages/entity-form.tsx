@@ -51,7 +51,7 @@ import {
   toDraft,
   type Draft,
 } from "../entity-values";
-import { useForm } from "../forms";
+import { useForm, useUploadWait } from "../forms";
 import { usePageTitle } from "../layout";
 import {
   Button,
@@ -470,8 +470,10 @@ function NewEntityForm({ type, types }: { type: EntityType; types: EntityType[] 
   const form = useForm(create.error, create.isPending);
   const label = inSentence(type.label);
   const registers = type.identity.length > 0;
+  const uploads = useUploadWait(Object.values(drafts), `create the ${label}`);
 
   function send() {
+    if (uploads.waiting) return;
     if (!form.validate({ ...ruleChecks(found, hold, holdReason), ...invalid })) return;
     const values = given;
     create.mutate(
@@ -550,7 +552,14 @@ function NewEntityForm({ type, types }: { type: EntityType; types: EntityType[] 
           ) : null}
           <Reason value={reason} onChange={setReason} error={form.errors["reason"]} />
           <div className="actions">
-            <Button type="submit" variant="primary" busy={create.isPending} busyText="Creating…">
+            <Button
+              type="submit"
+              variant="primary"
+              busy={create.isPending}
+              busyText="Creating…"
+              disabled={uploads.waiting}
+              describedBy={uploads.describedBy}
+            >
               Create {label}
             </Button>
             <Link
@@ -562,6 +571,7 @@ function NewEntityForm({ type, types }: { type: EntityType; types: EntityType[] 
               Cancel
             </Link>
           </div>
+          {uploads.note}
         </form>
       </section>
       {type.name === APP_TYPE ? (
@@ -776,10 +786,11 @@ function EditEntityForm({
 
   const hold = needsHold(found);
   const form = useForm(isStale(save.error) ? null : save.error, save.isPending);
+  const uploads = useUploadWait(Object.values(drafts), "save your changes");
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canSave) return;
+    if (!canSave || uploads.waiting) return;
     setUnchanged(false);
     const values = encoded.values;
     const errors = { ...encoded.errors };
@@ -913,7 +924,8 @@ function EditEntityForm({
             <Button
               type="submit"
               variant="primary"
-              disabled={!canSave}
+              disabled={!canSave || uploads.waiting}
+              describedBy={uploads.describedBy}
               busy={save.isPending}
               busyText="Saving…"
             >
@@ -928,6 +940,7 @@ function EditEntityForm({
               Cancel
             </Link>
           </div>
+          {uploads.note}
         </form>
       </section>
       <ConfirmDialog

@@ -34,7 +34,7 @@ import {
   type Schemaed,
   NO_RULES,
 } from "../entity-values";
-import { useForm } from "../forms";
+import { useForm, useUploadWait } from "../forms";
 import { usePageTitle } from "../layout";
 import { consentFor, SendsOutside, useSending } from "../outside-apis";
 import {
@@ -439,11 +439,16 @@ function RunForm({
     [RUNS],
   );
   const form = useForm(launch.error, launch.isPending);
+  const uploads = useUploadWait(
+    Object.values(drafts),
+    batch ? `start the ${String(entities.length)} runs` : "start the run",
+  );
   // A launch refused for inputs from other projects, to send again adding them.
   const [outside, setOutside] = useState<{ body: Launch; hrids: string[] } | null>(null);
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (uploads.waiting) return;
     const errors: Record<string, string> = {};
     const inputs: Record<string, string | string[]> = {};
     for (const input of others) {
@@ -693,7 +698,8 @@ function RunForm({
           variant="primary"
           busy={launch.isPending}
           busyText="Starting…"
-          disabled={sending.blocked}
+          disabled={sending.blocked || uploads.waiting}
+          describedBy={uploads.describedBy}
         >
           {batch ? `Start ${String(entities.length)} runs` : "Start run"}
         </Button>
@@ -705,6 +711,7 @@ function RunForm({
           Cancel
         </Link>
       </div>
+      {uploads.note}
       <ConfirmDialog
         isOpen={outside !== null}
         title={`Add to ${project.name}?`}

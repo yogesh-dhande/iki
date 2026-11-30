@@ -2331,6 +2331,56 @@ def test_uploading_a_file_into_a_file_field(open_as: Any, world: World, tasks: S
     assert_clean(page)
 
 
+def test_a_run_waits_for_its_file_to_upload_and_says_so(
+    open_as: Any, world: World, tasks: Server
+) -> None:
+    """Start run waits for the file it's given to finish uploading, as GitHub's commit waits
+    for its upload: unavailable, saying why beside it, and telling screen readers when it
+    can go."""
+    from iki_server.files.models import File
+    from iki_server.runs.models import ActionRun
+
+    page: Page = open_as(
+        "admin", "/projects/kinase-atlas/runs/new/?action=acme/protein.import_proteins"
+    )
+    page.get_by_role("heading", level=2, name="Run an action").wait_for()
+    # Iki's check of the upload is held, so it's still uploading while the test looks.
+    held: list[Any] = []
+    page.route(re.compile(r"/api/v1/uploads/[^/]+/complete$"), lambda route: held.append(route))
+    page.get_by_role("group", name="File", exact=True).get_by_label(
+        "Upload a file"
+    ).set_input_files(
+        {"name": "abl1.fasta", "mimeType": "", "buffer": b">sp|P00519|ABL1_HUMAN\nMLEICLKLVG\n"}
+    )
+    start = page.get_by_role("button", name="Start run")
+    deadline = time.monotonic() + 30
+    while not held and time.monotonic() < deadline:
+        page.wait_for_timeout(50)
+    assert held
+    expect(start).to_have_attribute("aria-disabled", "true")
+    expect(start).to_have_accessible_description("Waiting for abl1.fasta to finish uploading.")
+    # Pressed anyway (aria-disabled keeps it focusable, so Playwright won't press it unforced).
+    start.click(force=True)
+    page.wait_for_timeout(300)
+    expect(page.get_by_text("Check the highlighted fields.")).to_have_count(0)
+    assert not ActionRun.objects.exists()
+    assert_clean(page)
+
+    for route in held:
+        route.continue_()
+    page.unroute(re.compile(r"/api/v1/uploads/[^/]+/complete$"))
+    expect(page.get_by_role("status").filter(has_text="abl1.fasta has uploaded")).to_have_text(
+        "abl1.fasta has uploaded: you can start the run now."
+    )
+    expect(start).not_to_have_attribute("aria-disabled", "true")
+    assert_clean(page)
+    start.click()
+    page.wait_for_url(re.compile(r"/runs/RUN-\d+/$"))
+    run = ActionRun.objects.get()
+    assert run.params == {"file": str(File.objects.get(name="abl1.fasta").pk)}
+    page.context.close()
+
+
 def test_exporting_a_collection_and_downloading_its_bundle(
     open_as: Any, world: World, tasks: Server, tmp_path: Path
 ) -> None:

@@ -430,6 +430,25 @@ function encodeWith(field: FieldDef, draft: Draft, schema: PropertySchema): Enco
   }
 }
 
+/** The files drafts hold, wherever they are in them (a list's, a row's): each one still
+ * uploading, and each uploaded, by name. */
+export function filesIn(drafts: Iterable<Draft>): { uploading: string[]; uploaded: string[] } {
+  const out = { uploading: [] as string[], uploaded: [] as string[] };
+  const visit = (draft: Draft) => {
+    if (draft === null || typeof draft === "string") return;
+    if (Array.isArray(draft)) {
+      draft.forEach(visit);
+    } else if ("cells" in draft) {
+      Object.values(draft.cells).forEach(visit);
+    } else if ("title" in draft) {
+      if (draft.uploading) out.uploading.push(draft.title);
+      else if (draft.id && draft.size !== undefined) out.uploaded.push(draft.title);
+    }
+  };
+  for (const draft of drafts) visit(draft);
+  return out;
+}
+
 /** A row (ADR 0137) as the API takes it: each field's value, a blank one left out. */
 function encodeRow(field: FieldDef, draft: RowDraft, schema: PropertySchema): Encoded {
   const out: Record<string, unknown> = {};
