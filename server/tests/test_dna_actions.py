@@ -548,17 +548,15 @@ def test_a_location_that_isnt_one_on_the_sequence_is_left_out_saying_so(
     )
 
 
-@pytest.mark.parametrize(
-    "location", ["join(90..100,1..5)", "complement(join(90..100,1..5))", "100^1"]
-)
+@pytest.mark.parametrize("location", ["90..5", "complement(90..5)", "join(2..4,90..5)", "100^1"])
 def test_a_location_across_the_origin_is_only_on_a_circular_molecule(
     tmp_path: Path, location: str
 ) -> None:
-    """A join that runs off the end of a record and back to base 1, or a site between its
-    last base and its first, says the molecule is a circle. On a record whose LOCUS line
-    says `linear` the two can't both be right, so the feature is refused, with what is
-    wrong with it: a linear molecule has two ends, and nothing of it reads across them.
-    The same location on a circular record is kept, and crosses its origin."""
+    """A range that ends before it starts, or a site between a record's last base and its
+    first, says the molecule is a circle. On a record whose LOCUS line says `linear` the
+    two can't both be right, so the feature is refused, with what is wrong with it: a
+    linear molecule has two ends, and nothing of it reads across them. The same location
+    on a circular record is kept, and crosses its origin."""
     result, output = imported(tmp_path, with_feature(location, topology="linear"))
     assert result.returncode == 0, result.stdout + result.stderr
     assert output is not None
@@ -578,6 +576,66 @@ def test_a_location_across_the_origin_is_only_on_a_circular_molecule(
         1 if location == "100^1" else 5,
     )
     assert output["messages"] == []
+
+
+@pytest.mark.parametrize("topology", ["linear", "circular"])
+@pytest.mark.parametrize(
+    ("location", "strand"),
+    [
+        ("join(10..20,150..160)", "forward"),
+        ("complement(join(10..20,150..160))", "reverse"),
+        # GenBank's other way to write a reverse-strand join: each part's complement, from
+        # the feature's 5' end, the higher.
+        ("join(complement(150..160),complement(10..20))", "reverse"),
+    ],
+)
+def test_a_join_wider_apart_than_its_ends_is_where_its_parts_are(
+    tmp_path: Path, location: str, strand: str, topology: str
+) -> None:
+    """Two exons with an intron between them wider than the bases beyond them, as a
+    genomic record of one gene has: on 210 bases, 10..20 and 150..160 leave 129 between
+    and 59 beyond. The shortest way round a circle that holds them crosses the origin, but
+    INSDC reads a join's parts in order, and these go one way, from 10 to 160, on a
+    linear molecule or a circle. Nothing crosses the origin, and the feature is kept."""
+    result, output = imported(tmp_path, with_feature(location, topology=topology, length=210))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert output is not None
+    assert output["messages"] == []
+    (feature,) = made(output)[0]["values"]["features"]
+    pieces = [
+        {"start": 10, "end": 20, "strand": strand},
+        {"start": 150, "end": 160, "strand": strand},
+    ]
+    assert {k: feature[k] for k in ("start", "end", "strand", "parts")} == {
+        "start": 10,
+        "end": 160,
+        "strand": strand,
+        "parts": pieces[::-1] if strand == "reverse" else pieces,
+    }
+
+
+@pytest.mark.parametrize(
+    ("location", "expected"),
+    [
+        # Parts out of order on a linear molecule: INSDC joins them in the order given.
+        ("join(90..100,1..5)", (1, 100)),
+        ("complement(join(90..100,1..5))", (1, 100)),
+    ],
+)
+def test_a_join_out_of_order_on_a_linear_molecule_is_kept(
+    tmp_path: Path, location: str, expected: tuple[int, int]
+) -> None:
+    """A join's order isn't a claim that it crosses an origin: on a linear molecule its
+    parts are joined in that order, and the feature lies from the lowest of them to the
+    highest. Only a range that ends before it starts, or a site between the last base and
+    the first, reads across the origin."""
+    result, output = imported(tmp_path, with_feature(location, topology="linear"))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert output is not None
+    assert output["messages"] == []
+    (feature,) = made(output)[0]["values"]["features"]
+    assert (feature["start"], feature["end"]) == expected
+    assert len(feature["parts"]) == 2
 
 
 def test_a_records_topology_is_the_one_its_locus_line_gives(tmp_path: Path) -> None:

@@ -78,6 +78,47 @@ expect:
 ---
 apiVersion: iki/v1
 kind: ActionTest
+name: a_chemical_group_not_joined_to_the_primer_isnt_registered
+description: >-
+  The 6-FAM M13 reverse (-27) primer with its connection section left out, as HELM pasted
+  without its bonds is: the dye and the strand are two molecules, not one primer, so it's
+  refused before a record is made, naming the dye, as the oligo plugin's own check
+  refuses the same HELM.
+action: register_primer
+params:
+  helm: "RNA1{P.[dR](A)P.[dR](G)P.[dR](C)P.[dR](G)P.[dR](G)P.[dR](A)P.[dR](T)P.[dR](A)P.[dR](A)P.[dR](C)P.[dR](A)P.[dR](A)P.[dR](T)P.[dR](T)P.[dR](T)P.[dR](C)P.[dR](A)P.[dR](C)P.[dR](A)P.[dR](C)P.[dR](A)P.[dR](G)P.[dR](G)P.[dR](A)}|CHEM1{[5FAM]}$$$$V2.0"
+  name: 6-FAM M13 reverse (-27)
+expect:
+  error: "CHEM1 isn't joined to the strand: a primer is one molecule, so connect each chemical group to it, as RNA1,CHEM1,1:R1-1:R1 joins one to its 5′ end."
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: a_group_the_canonical_form_renumbers_is_named_as_it_was_written
+description: >-
+  A 5′ cholesterol-TEG primer written as CHEM2, with no bond to the strand: the canonical
+  HELM calls it CHEM1, so the message says which polymer that is.
+action: register_primer
+params:
+  helm: "RNA1{[dR](G)P.[dR](T)P.[dR](A)P.[dR](A)P.[dR](A)P.[dR](A)P.[dR](C)P.[dR](G)P.[dR](A)P.[dR](C)P.[dR](G)P.[dR](G)P.[dR](C)P.[dR](C)P.[dR](A)P.[dR](G)P.[dR](T)}|CHEM2{[cholTEG]}$$$$V2.0"
+expect:
+  error: "Its polymers are numbered as its canonical HELM numbers them: CHEM1 is CHEM1{[cholTEG]}."
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: an_order_sheet_row_with_a_detached_group_imports_nothing
+description: >-
+  An order sheet whose 6-FAM primer row has lost its HELM's connection: the import
+  fails whole, naming the row and the dye, so neither primer is registered as half of
+  what was ordered.
+action: import_primers
+params:
+  file: { $file: primers }
+files: { primers: tests/data/primers-with-a-detached-dye.csv }
+expect:
+  error: "1 of its primers can't be imported, so none was. Line 3 (6-FAM M13 reverse (-27)): CHEM1 isn't joined to the strand"
+---
+apiVersion: iki/v1
+kind: ActionTest
 name: a_dna_primer_has_no_uracil
 description: >-
   U is RNA's base. A primer with deoxyuridine, as a USER cloning primer has, is a modified

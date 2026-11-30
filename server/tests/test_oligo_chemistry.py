@@ -708,17 +708,26 @@ def test_cholesterol_teg_adds_what_its_amidite_leaves_on_a_5_prime_end() -> None
     deprotected, it adds that less C9H18N2, plus O: C37H64NO8P, 681.89 g/mol.
 
     Glen's F.W. (682.89), Biosearch's unit weight (682.90) and IDT's /5Chol-TEG/ (682.9,
-    IDT_PRODUCT 3337) are a hydrogen more, which is no closed-shell molecule: C37H65NO8P
-    would have an odd count of hydrogens, nitrogens and phosphorus. Every other amidite on
-    Biosearch's page is weighed as its formula less C9H18N2 plus O (checked here), so the
-    plugin keeps 681.89. HELM joins the monomer's R1 to its phosphate's R1, each losing its
-    leaving group, H and OH (HELM 2.04, 5.1.4), as `_with_5_prime` writes it."""
+    IDT_PRODUCT 3337) are a hydrogen more, C37H65NO8P. The weight a modification adds is
+    the difference between two molecules, the strand with it and without it. Of these
+    elements only H, N and P have an odd atomic number, so the difference between two
+    neutral closed-shell molecules always has an even count of them, and C37H65NO8P has 67:
+    682.90 can't come from weighing both strands neutral, which is what all three vendors
+    say they do. An extra proton would need a basic site, and the only nitrogen is a
+    carbamate NH, which isn't basic. Every other amidite on Biosearch's page is weighed as
+    its formula less C9H18N2 plus O (checked here), so the plugin keeps 681.89. HELM joins
+    the monomer's R1 to its phosphate's R1, each losing its leaving group, H and OH (HELM
+    2.04, 5.1.4), as `_with_5_prime` writes it."""
     added = _counts(_with_5_prime("cholTEG"))
     added.subtract(_counts(_strand(_T10)))
     assert chemistry.hill(+added) == chemistry.hill(_from_amidite("C46H82N3O7P")) == "C37H64NO8P"
     weight = _weight(_with_5_prime("cholTEG")) - _weight(_strand(_T10))
     assert weight == pytest.approx(681.89, abs=_tolerance("0.01"))
     assert weight == pytest.approx(682.90 - 1.008, abs=_tolerance("0.01"))
+    # The vendors' formula has an odd count of H, N and P, which no difference between two
+    # neutral closed-shell molecules has; the plugin's has an even one.
+    odd = [sum(_atoms(f)[e] for e in ("H", "N", "P")) for f in ("C37H64NO8P", "C37H65NO8P")]
+    assert odd == [66, 67]
     # Biosearch's other 5′ amidites on that page: (formula, unit weight).
     for formula, unit in [
         ("C38H67N2O3P", 492.68),  # LK2163, 5′-tocopherol

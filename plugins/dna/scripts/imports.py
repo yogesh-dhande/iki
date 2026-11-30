@@ -629,9 +629,19 @@ def operator_of(location: str) -> str:
 
 
 def extent(parts: list[dict[str, Any]], length: int, topology: str) -> tuple[int, int]:
-    """The stretch a feature's parts lie within, first base to last: on a circular sequence
-    the shortest way round that holds them all, which crosses the origin (an end before
-    the start) only when that's shorter; otherwise its lowest base to its highest."""
+    """The stretch a feature's parts lie within, first base to last, an end before the
+    start when it crosses a circle's origin. On a linear molecule it's the lowest base to
+    the highest. On a circle the parts, in the order they're read, say where it lies
+    (INSDC's feature table: a join's parts in the order they're joined, a complement's
+    from its last): when each starts at or after the one before, it runs from the first
+    to the last, crossing the origin only where a range does (one ending before it starts,
+    or a site between the last base and the first). So `join(10..20,150..160)` is 10 to
+    160, however wide the gap between them. Parts that step back are how INSDC writes a
+    feature across the origin (`join(90..100,1..5)`) and also parts merely out of order
+    (`join(10..12,2..4)`), and parts on both strands have no one direction: for those it's
+    the shortest way round that holds them all."""
+    if topology == "circular" and (walked := _walked(parts, length)) is not None:
+        return walked
     stretches: list[tuple[int, int]] = []
     for part in parts:
         a, b = part["start"], part["end"]
@@ -650,6 +660,36 @@ def extent(parts: list[dict[str, Any]], length: int, topology: str) -> tuple[int
     gaps.append((length - merged[-1][1] + merged[0][0] - 1, len(merged) - 1))
     _, after = max(gaps)
     return merged[(after + 1) % len(merged)][0], merged[after][1]
+
+
+def _walked(parts: list[dict[str, Any]], length: int) -> tuple[int, int] | None:
+    """Where a circle's feature lies, read from its first part to its last in the direction
+    its strand reads: None if its parts are on both strands, or one starts before the one
+    read before it does, which INSDC doesn't tell apart from a step round the origin.
+
+    It's read in the strand's own numbering, from 1 at the 5' end of the strand it's on,
+    so a reverse-strand feature's parts are read as a forward one's would be."""
+    if len({part["strand"] for part in parts}) != 1:
+        return None
+    reverse = parts[0]["strand"] == "reverse"
+    first = last = 0
+    before = 0  # where the part read before this one starts, on the strand
+    for i, part in enumerate(parts):
+        a, b = part["start"], part["end"]
+        if reverse:
+            a, b = length + 1 - b, length + 1 - a
+        if i and a < before:
+            return None
+        # Bases on from where it starts: a range that ends before it starts goes round.
+        across = b - a if a <= b else b + length - a
+        if i == 0:
+            first = a
+        last = max(last, a + across)
+        before = a
+    if last - first + 1 > length:
+        return None
+    start, end = first, (last - 1) % length + 1
+    return (length + 1 - end, length + 1 - start) if reverse else (start, end)
 
 
 def _feature(
@@ -672,17 +712,21 @@ def _feature(
         return 1 <= a <= length and 1 <= b <= length
 
     def reads_across_the_origin() -> bool:
-        """Whether the location reads across the origin: a range that ends before it
-        starts, a join whose parts run off the end and back to base 1
-        (`join(2306..3215,1..1623)`, as INSDC writes a gene across a circular genome's
-        origin), or a site between the last base and the first (`100^1`). Only a circle
-        has an origin to cross; parts merely out of order along the molecule don't."""
+        """Whether the location says it reads across the origin, as INSDC's syntax says
+        it: a range that ends before it starts (`2306..1623`), or a site between the last
+        base and the first (`100^1`). Only a circle has an origin to cross. A join's parts
+        don't say it by their order, nor by how far apart they lie: INSDC joins parts in
+        the order they're joined, which on a linear molecule may be any order, and a
+        gene's exons may lie nearer the record's ends than each other
+        (`join(<1..105,972..>1035)`)."""
         if not all(in_the_record(part) for part in parts):
             return False
-        if any(part.get("between") for part in parts):
-            return any((part["start"], part["end"]) == (length, 1) for part in parts)
-        first, last = extent(parts, length, "circular")
-        return last < first
+        return any(
+            (part["start"], part["end"]) == (length, 1)
+            if part.get("between")
+            else part["start"] > part["end"]
+            for part in parts
+        )
 
     def fits(part: dict[str, Any]) -> bool:
         a, b = part["start"], part["end"]

@@ -54,11 +54,18 @@ a linker's R1 and R2 are its two hydroxyls; a modifier joins through its R1.
     LK2189), less the diisopropylamino and cyanoethyl groups synthesis removes
     (C9H18N2), with the oxygen oxidation adds. Glen's F.W. (682.89),
     Biosearch's unit weight (682.90) and IDT's (/5Chol-TEG/, 682.9) are one
-    hydrogen more, which no closed-shell molecule of those atoms has (its
-    hydrogens, nitrogen and phosphorus would be an odd count). Nor is it how
-    Biosearch computes its other units: each other amidite on the same page
-    (LK2163, LK2170, LK2194, LK2199) has a unit weight of exactly its formula
-    less C9H18N2, plus O. So the plugin keeps 681.89. HELM agrees: `cholTEG`'s
+    hydrogen more: C37H65NO8P. A modification's weight is a difference
+    between two molecules, the strand with it and without it. Of these
+    elements only H, N and P have an odd atomic number, so a neutral
+    closed-shell molecule has an even count of them, and so does the
+    difference between two. C37H65NO8P has 67, so 682.90 can't come from
+    weighing both strands neutral, which is what all three vendors say they
+    do. It would need the modified strand to carry a proton the plain strand
+    doesn't, on a basic site, and the only nitrogen is the carbamate's NH,
+    which isn't basic. Nor is it how Biosearch computes its other units: each
+    other amidite on the same page (LK2163, LK2170, LK2194, LK2199) has a unit
+    weight of exactly its formula less C9H18N2, plus O. So the plugin keeps
+    681.89. HELM agrees: `cholTEG`'s
     R1 joins its phosphate's R1, and each loses its leaving group (H and OH),
     as its specification says (HELM 2.04, 5.1.4).
 

@@ -97,13 +97,17 @@ def test_public_puc19_reads_show_their_multiple_cloning_site_insert(
     assert insertion["length_change"] == 84
     assert len(insertion["observed"]) == 84
     assert (deletion["depth"], deletion["support"], deletion["fraction"]) == (35, 35, 1.0)
-    # The 84 inserted bases: every read across them has the whole insertion.
-    assert (insertion["depth"], insertion["support"]) == (34, 34)
-    assert (substitution["forward"], substitution["reverse"]) == (20, 14)
+    # The 84 inserted bases: every read across them is nearer the insertion than the
+    # reference, but nanopore reads' errors fall inside it, and only six read all 84 bases
+    # exactly. Support counts those; nearer counts the rest apart.
+    assert (insertion["depth"], insertion["support"], insertion["nearer"]) == (34, 6, 34)
+    # One read is nearer A than T there, but doesn't read A exactly.
+    assert (substitution["support"], substitution["nearer"]) == (33, 34)
+    assert (substitution["forward"], substitution["reverse"]) == (20, 13)
     homopolymer_deletions = found["differences"][3:]
     assert [d["fraction"] for d in homopolymer_deletions] == [0.778, 0.703]
     for each in found["differences"]:
-        assert each["support"] <= each["depth"] <= found["reads_aligned"]
+        assert each["support"] <= each["nearer"] <= each["depth"] <= found["reads_aligned"]
     assert found["read_set"] == replay.READ_SET_ID
     assert found["read_set_revision"] == 2
     assert found["sample"] == replay.SAMPLE_ID
@@ -503,16 +507,39 @@ def test_a_change_of_two_bases_is_supported_by_reads_with_both(script: ModuleTyp
         pileup.add(read(f"gg{i}", [script.Event(6, 7, "G", 6, 7)]), consensus)
     for i in range(2):
         pileup.add(read(f"tg{i}", []), consensus)
-    call = script.support_of(pileup, 6, 8, "GA", "TG")
-    assert (call.depth, call.support) == (10, 2)
+    call, nearer = script.support_of(pileup, 6, 8, "GA", "TG")
+    assert (call.depth, call.support, nearer) == (10, 2, 2)
     # Reads with the reference's GA are across it, and against it.
     for i in range(3):
         pileup.add(
             read(f"ga{i}", [script.Event(6, 7, "G", 6, 7), script.Event(7, 8, "A", 7, 8)]),
             consensus,
         )
-    call = script.support_of(pileup, 6, 8, "GA", "TG")
-    assert (call.depth, call.support) == (13, 2)
+    call, nearer = script.support_of(pileup, 6, 8, "GA", "TG")
+    assert (call.depth, call.support, nearer) == (13, 2, 2)
+
+
+def test_reads_with_part_of_an_allele_each_arent_its_support(script: ModuleType) -> None:
+    """The consensus has TTT where the reference has AAA, a majority of reads having T at
+    each base, but three reads each of ATT, TAT and TTA: none has TTT, so none supports it.
+    Each is nearer TTT than AAA in edit distance (one change against two), which is what
+    `nearer` counts, apart. Nine reads of TTT are its support, and nearer it too."""
+    consensus = "CCGGTTTGGCC"
+
+    def read(name: str, events: list[Any]) -> Any:
+        return script.Hit(name, 0, 11, 0, 11, True, 11, events)
+
+    partial = script.Pileup.of(len(consensus), consensus)
+    for i in range(3):
+        for at in (4, 5, 6):
+            partial.add(read(f"{at}-{i}", [script.Event(at, at + 1, "A", at, at + 1)]), consensus)
+    call, nearer = script.support_of(partial, 4, 7, "AAA", "TTT")
+    assert (call.depth, call.support, call.forward, call.reverse, nearer) == (9, 0, 0, 0, 9)
+    whole = script.Pileup.of(len(consensus), consensus)
+    for i in range(9):
+        whole.add(read(f"ttt{i}", []), consensus)
+    call, nearer = script.support_of(whole, 4, 7, "AAA", "TTT")
+    assert (call.depth, call.support, call.forward, nearer) == (9, 9, 9, 9)
 
 
 def test_wrapped_fastq_records_are_counted_once_each(script: ModuleType, tmp_path: Path) -> None:

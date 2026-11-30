@@ -95,7 +95,52 @@ def canonical(text: str) -> str:
         raise StrandError(
             "It has a monomer in in-line SMILES: register it as a monomer, and use its symbol."
         )
+    _check_joined(reading, text, strands[0].id)
     return reading.canonical
+
+
+def _check_joined(reading: iki_helm.Reading, text: str, strand: str) -> None:
+    """Every chemical group is bonded to the strand, directly or through others, as the
+    oligo plugin checks an oligonucleotide's: a primer is one molecule, so one written
+    beside it is refused here, before it's registered. Raises StrandError naming it."""
+    reached = {strand}
+    bonds = [c for c in reading.connections if not c.pair]
+    grew = True
+    while grew:
+        grew = False
+        for c in bonds:
+            ends = {c.one.polymer, c.other.polymer}
+            if ends & reached and not ends <= reached:
+                reached |= ends
+                grew = True
+    apart = [p.id for p in reading.polymers if p.id not in reached]
+    if not apart:
+        return
+    # Each polymer's canonical notation, to say what a polymer the canonical form
+    # renumbered is: none has in-line SMILES, by now.
+    notations = dict(
+        zip(
+            (p.id for p in reading.polymers),
+            reading.canonical.split("$", 1)[0].split("|"),
+            strict=False,
+        )
+    )
+    renumbered = [f"{i} is {notations[i]}" for i in apart if notations.get(i, i) not in text]
+    raise StrandError(
+        f"{_and(apart)} {'is' if len(apart) == 1 else 'are'}n't joined to the strand: a "
+        "primer is one molecule, so connect each chemical group to it, as "
+        f"{strand},{apart[0]},1:R1-1:R1 joins one to its 5′ end."
+        + (
+            f" Its polymers are numbered as its canonical HELM numbers them: {_and(renumbered)}."
+            if renumbered
+            else ""
+        )
+    )
+
+
+def _and(items: list[str]) -> str:
+    """``a``, ``a and b``, ``a, b and c``."""
+    return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} and {items[-1]}"
 
 
 def monomers(text: str) -> list[dict[str, Any]]:

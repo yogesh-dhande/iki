@@ -64,11 +64,16 @@ Two actions make the alignment:
     again until the consensus stops changing, in at most four rounds of
     alignment. This is
     the approach of racon (Vaser et al. 2017), without its code.
-  - For each difference it records the reads across it and those that
-    have its whole allele, each read once, and how many on each strand. A
-    read has the allele where its own bases there are closer to the
-    consensus's than to the record's, in edit distance. A change of
-    several bases is then supported only by reads that have all of it.
+  - For each difference it records the reads across it and its support:
+    those that have its whole allele, each read once, and how many on each
+    strand. A read has the allele where its own bases there are the
+    allele's exactly, N matching any base. A change of several bases is
+    then supported only by reads that have all of it together: reads that
+    each have part of it don't support it. Apart from the support, it
+    records the reads whose bases there are nearer the allele than the
+    record's in edit distance (`nearer`), as a read with an error inside a
+    long insertion is. That count says how many reads lean towards the
+    allele, not how many have it, so it is never reported as support.
 - **Verify a plasmid from a service's consensus** takes the one FASTA
   sequence a service assembled. It refuses a file holding more than one
   sequence, and a sequence that isn't DNA in IUPAC codes.

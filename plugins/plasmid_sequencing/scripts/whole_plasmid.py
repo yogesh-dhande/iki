@@ -56,8 +56,11 @@ are one change. Each is named as HGVS's DNA recommendations name it, numbered fr
 reference's first base: `o.` for a circular reference, `g.` for a linear one (HGVS,
 "Reference sequences"). It lies in each of the reference's features that holds all of it
 (part by part, for a join). Its reads are those across it, each once, and its support those
-whose own bases there are closer to its whole allele than to the reference's (see
-`support_of`), so a change of several bases is supported only by reads that have all of it.
+whose own bases there are its whole allele exactly (see `support_of`), so a change of several
+bases is supported only by reads that have all of it. Apart from its support, `nearer`
+counts the reads whose bases there are nearer its allele than the reference's in edit
+distance, as a nanopore read with an error inside a long insertion is: reads that lean
+towards the allele, not reads that have it.
 
 Every base of the consensus must be placed on the reference once. Bases no alignment holds
 (more sequence than the plasmid has) and bases placed where earlier ones already were (such
@@ -491,22 +494,31 @@ def segment(events: list[Event], target: str, u: int, length: int) -> tuple[str,
     return "".join(out), cost
 
 
-def support_of(pileup: Pileup, qstart: int, qstop: int, was: str, bases: str) -> Call:
+def support_of(pileup: Pileup, qstart: int, qstop: int, was: str, bases: str) -> tuple[Call, int]:
     """The reads across one of the consensus's differences, its bases `qstart` to `qstop`
-    (none for a deletion), and those that have its whole allele `bases`.
+    (none for a deletion), and those that have its whole allele `bases`; and, apart from
+    those, the reads nearer the allele than the reference's `was`.
 
     A read is across it where one of its passes reads the bases either side. A pass has the
-    allele where what it read there is closer to `bases` than to the reference's `was`, in
-    edit distance with N matching any base; it has the reference's where it's closer to
-    that. A read with more passes for the allele than against supports it, on the strand
-    most of those passes were read on; a read with as many each way, or closer to neither,
-    is one of the reads there but not one of its support. Each read counts once."""
+    allele where what it read there is the allele's bases exactly, N matching any base:
+    every base of it, and nothing else. It's against it where what it read is nearer the
+    reference's bases than the allele's, in edit distance with N matching any base. A read
+    with more passes that have the allele than against it supports it, on the strand most
+    of those passes were read on. Each read counts once. So a change of several bases is
+    supported only by reads with all of it together: reads ATT, TAT and TTA don't support
+    TTT, though each has two of its three bases.
+
+    Nearer is the edit-distance assignment instead: a read whose passes there are more
+    often nearer the allele than the reference's than the other way round, as a read with
+    a sequencing error in a long insertion is. It is at least the support, and says how
+    many reads lean towards the allele, not how many have it."""
     size, target = pileup.size, pileup.target
     circular = len(target) == 2 * size
     length = qstop - qstart
-    forward = reverse = depth = 0
+    forward = reverse = depth = nearer = 0
     for passes in pileup.reads.values():
         tally: Counter[tuple[int, bool]] = Counter()
+        exact: Counter[bool] = Counter()
         for hit in passes:
             events = normalized(hit, target)
             for u in range(qstart, len(target), size):
@@ -520,16 +532,20 @@ def support_of(pileup: Pileup, qstart: int, qstop: int, was: str, bases: str) ->
                 near = within(read, bases, cost)
                 far = within(read, was, near)
                 tally[(near < far) - (far < near), hit.forward] += 1
+                if near == 0:
+                    exact[hit.forward] += 1
         if not tally:
             continue
         depth += 1
         agree, disagree = tally[1, True] + tally[1, False], tally[-1, True] + tally[-1, False]
         if agree > disagree:
-            if tally[1, True] >= tally[1, False]:
+            nearer += 1
+        if exact[True] + exact[False] > disagree:
+            if exact[True] >= exact[False]:
                 forward += 1
             else:
                 reverse += 1
-    return Call(bases, depth, forward, reverse)
+    return Call(bases, depth, forward, reverse), nearer
 
 
 # --- Comparing a consensus with the reference ---------------------------------------------
@@ -1073,14 +1089,16 @@ def verify(run: dict[str, Any], out_dir: Path) -> dict[str, Any]:
             "features": falls_in(features, first_base, last_base, size),
         }
         if source == "reads":
-            # The reads that have the whole of the consensus's allele, each read once.
-            call = support_of(pileup, change.qstart, change.qstop, was, change.bases)
+            # The reads that have the whole of the consensus's allele, each read once, and
+            # apart from them those nearer it than the reference's.
+            call, nearer = support_of(pileup, change.qstart, change.qstop, was, change.bases)
             row.update(
                 depth=call.depth,
                 support=call.support,
                 forward=call.forward,
                 reverse=call.reverse,
                 fraction=round(call.support / call.depth, 3) if call.depth else 0.0,
+                nearer=nearer,
             )
         listed.append(row)
         # The download has each allele whole; the record, its first MAX_SHOWN bases.
@@ -1130,7 +1148,7 @@ def verify(run: dict[str, Any], out_dir: Path) -> dict[str, Any]:
         columns = ["hgvs", "kind", "start", "end", "reference", "observed"]
         columns += ["reference_length", "observed_length", "length_change", "homopolymer"]
         if source == "reads":
-            columns += ["depth", "support", "forward", "reverse", "fraction"]
+            columns += ["depth", "support", "forward", "reverse", "fraction", "nearer"]
         writer = csv.writer(handle, delimiter="\t", lineterminator="\n")
         writer.writerow([*columns, "features"])
         for row, (was, now) in zip(listed, alleles, strict=True):

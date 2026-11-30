@@ -109,6 +109,7 @@ describe("plasmid map with sequencing evidence", () => {
           forward: 20,
           reverse: 4,
           fraction: 0.8,
+          nearer: 27,
         },
         {
           start: 40,
@@ -152,13 +153,14 @@ describe("plasmid map with sequencing evidence", () => {
       Array.from(row.children, (cell) => cell.textContent),
     );
     expect(rows).toEqual([
-      ["o.40A>G", "40", "substitution: A \u2192 G", "\u2014", "\u2014", "6 bases"],
+      ["o.40A>G", "40", "substitution: A \u2192 G", "\u2014", "\u2014", "\u2014", "6 bases"],
       [
         "o.99_2del",
         "99\u2013100, 1\u20132",
         "deletion: ACGT \u2192 \u2014",
         "Wrap (misc_feature)",
         "24 of 30, 80% (20 forward, 4 reverse)",
+        "27 of 30, 90%",
         "\u2014",
       ],
     ]);
