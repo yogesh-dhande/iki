@@ -203,7 +203,12 @@ export interface PickerFound {
   /** IDs of those not in the form's project: choosing one adds it there (a run's input), or
    * names another project's record (a reference). Empty with no project. */
   elsewhere: ReadonlySet<string>;
+  /** More match than it found: the picker says to type more to narrow them. */
+  more: boolean;
 }
+
+/** How many records a picker lists from each place it finds them: the best matches. */
+const PICKER_SHOWN = 20;
 
 /** Entities a reference may name, for a picker: by HRID or the text in their title, of any
  * one of its types (ADR 0136), or any entity for none or `iki/core.Entity`. In a project's
@@ -221,7 +226,7 @@ export function pickerQuery(types: readonly string[], q: string, project = "") {
           await iki.GET("/api/v1/entities", {
             params: {
               query: {
-                limit: 20,
+                limit: PICKER_SHOWN,
                 archived: false,
                 ...(named.length ? { type: named } : {}),
                 ...(q.trim() ? { q: q.trim() } : {}),
@@ -230,12 +235,19 @@ export function pickerQuery(types: readonly string[], q: string, project = "") {
             },
             signal,
           }),
-        ).items;
-      if (!project) return { entities: await find(""), elsewhere: new Set() };
+        );
+      if (!project) {
+        const found = await find("");
+        return { entities: found.items, elsewhere: new Set(), more: Boolean(found.next_cursor) };
+      }
       const [here, everywhere] = await Promise.all([find(project), find("")]);
-      const mine = new Set(here.map((e) => e.id));
-      const others = everywhere.filter((e) => !mine.has(e.id));
-      return { entities: [...here, ...others], elsewhere: new Set(others.map((e) => e.id)) };
+      const mine = new Set(here.items.map((e) => e.id));
+      const others = everywhere.items.filter((e) => !mine.has(e.id));
+      return {
+        entities: [...here.items, ...others],
+        elsewhere: new Set(others.map((e) => e.id)),
+        more: Boolean(here.next_cursor ?? everywhere.next_cursor),
+      };
     },
     staleTime: 30_000,
   });

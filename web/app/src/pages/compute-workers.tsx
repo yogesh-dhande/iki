@@ -32,6 +32,7 @@ import {
   type WorkerFilter,
 } from "../compute";
 import { required, useForm } from "../forms";
+import { narrowText } from "../lab-lists";
 import { usePageTitle } from "../layout";
 import { useSteady } from "../steady";
 import {
@@ -364,10 +365,13 @@ function ScopeFields({
     }),
   );
   // What's chosen stays listed, whatever the search finds.
-  const teamOptions = [...teams, ...(foundTeams.data ?? []).filter((t) => !teamIds.includes(t.id))];
+  const teamOptions = [
+    ...teams,
+    ...(foundTeams.data?.items ?? []).filter((t) => !teamIds.includes(t.id)),
+  ];
   const projectOptions: ScopeProject[] = [
     ...projects,
-    ...(foundProjects.data ?? [])
+    ...(foundProjects.data?.items ?? [])
       .filter((p) => !projects.some((q) => q.id === p.id))
       .map((p) => ({ id: p.id, name: p.name, team: p.team ?? "", team_id: p.team_id ?? "" })),
   ];
@@ -398,6 +402,10 @@ function ScopeFields({
       ) : null}
       {foundTeams.isPending ? (
         <Loading label={teamSearch.trim() ? "Searching…" : "Loading teams…"} />
+      ) : foundTeams.data?.more ? (
+        <p className="muted" role="status">
+          {narrowText(foundTeams.data.items.length)}
+        </p>
       ) : teamOptions.length || foundTeams.error ? null : (
         <p className="muted" role="status">
           No teams{teamSearch.trim() ? ` with “${teamSearch.trim()}” in the name` : ""}.
@@ -433,6 +441,10 @@ function ScopeFields({
           ) : null}
           {foundProjects.isPending ? (
             <Loading label={projectSearch.trim() ? "Searching…" : "Loading projects…"} />
+          ) : foundProjects.data?.more ? (
+            <p className="muted" role="status">
+              {narrowText(foundProjects.data.items.length)}
+            </p>
           ) : null}
         </>
       ) : null}

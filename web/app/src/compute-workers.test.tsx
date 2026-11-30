@@ -364,6 +364,33 @@ describe("Compute → Workers", () => {
     expect(await within(tokens).findByRole("checkbox", { name: "Chemistry" })).toBeVisible();
   });
 
+  it("says when more teams match than it lists, till what's typed narrows them", async () => {
+    onWorkers([], []);
+    const every = Array.from({ length: 25 }, (_, i) => ({
+      id: `00000000-0000-7000-8000-0000000002${String(i).padStart(2, "0")}`,
+      name: `Lab ${String(i + 1)}`,
+      team: null,
+      team_id: null,
+    }));
+    answer("GET /api/v1/compute/quota-scopes", (r: { query: URLSearchParams }) => {
+      const q = (r.query.get("q") ?? "").toLowerCase();
+      const limit = Number(r.query.get("limit"));
+      const found = every.filter((t) => t.name.toLowerCase().includes(q));
+      return { items: found.slice(0, limit), next_cursor: found.length > limit ? "next" : null };
+    });
+    const { user } = await renderApp("/admin/compute/workers/");
+    const tokens = await screen.findByRole("region", { name: "Registration tokens" });
+    await user.selectOptions(within(tokens).getByRole("combobox", { name: /Tier/ }), "self_hosted");
+    expect(
+      await within(tokens).findByText("Showing the first 20. Type to narrow them."),
+    ).toBeVisible();
+    expect(within(tokens).getAllByRole("checkbox", { name: /^Lab/ })).toHaveLength(20);
+    await user.type(within(tokens).getByRole("textbox", { name: /Find a team/ }), "lab 2");
+    expect(await within(tokens).findByRole("checkbox", { name: "Lab 25" })).toBeVisible();
+    expect(within(tokens).getAllByRole("checkbox", { name: /^Lab/ })).toHaveLength(7);
+    expect(within(tokens).queryByText(/Type to narrow them/)).not.toBeInTheDocument();
+  });
+
   it("makes a Container token for a Slurm cluster, and says to register on its login node", async () => {
     const tokens: Schemas["WorkerRegistrationOut"][] = [];
     onWorkers([], tokens);

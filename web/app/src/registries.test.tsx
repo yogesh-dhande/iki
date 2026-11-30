@@ -749,6 +749,40 @@ describe("a project's registry", () => {
     });
   });
 
+  it("offers every registry the team may use, past the API's first page", async () => {
+    signedIn();
+    answer("GET /api/v1/teams", page([TEAM]));
+    // The default, then 120 clients' registries: more than one page holds.
+    const every = [
+      registry(),
+      ...Array.from({ length: 120 }, (_, i) =>
+        registry({
+          id: `00000000-0000-7000-8000-${String(i + 1).padStart(12, "0")}`,
+          name: `Client ${String(i + 1).padStart(3, "0")}`,
+          slug: `client-${String(i + 1)}`,
+          default: false,
+        }),
+      ),
+    ];
+    answer("GET /api/v1/registries", ({ query }: { query: URLSearchParams }) => {
+      const limit = Number(query.get("limit"));
+      const from = Number(query.get("cursor") ?? "0");
+      const next = from + limit < every.length ? String(from + limit) : null;
+      return { items: every.slice(from, from + limit), next_cursor: next };
+    });
+    await renderApp("/projects/new/");
+    const picker = await screen.findByRole("combobox", { name: "Registry" });
+    const offered = within(picker)
+      .getAllByRole("option")
+      .map((o) => o.textContent);
+    expect(offered).toHaveLength(121);
+    expect(offered.at(-1)).toBe("Client 120");
+    expect(calls("GET", "/api/v1/registries").map((c) => c.query.get("team"))).toEqual([
+      TEAM.id,
+      TEAM.id,
+    ]);
+  });
+
   it("isn't asked for when the team may use only one", async () => {
     signedIn();
     answer("GET /api/v1/teams", page([TEAM]));

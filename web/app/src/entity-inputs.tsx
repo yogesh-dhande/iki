@@ -499,13 +499,13 @@ function refOption(item: Picked) {
   );
 }
 
-/** A picker's answer as its options: each record that shares its ID with another (one
- * registry entry's records in several projects), or that's outside the form's project,
- * says whose it is. */
-function pickable({ entities, elsewhere }: PickerFound): Picked[] {
+/** A picker's answer as its options, and whether more match: each record that shares its
+ * ID with another (one registry entry's records in several projects), or that's outside the
+ * form's project, says whose it is. */
+function pickable({ entities, elsewhere, more }: PickerFound): Matches<Picked> {
   const shared = new Map<string, number>();
   for (const e of entities) shared.set(e.hrid, (shared.get(e.hrid) ?? 0) + 1);
-  return entities.map((e) => {
+  const items = entities.map((e) => {
     const outside = elsewhere.has(e.id);
     const named = outside || (shared.get(e.hrid) ?? 0) > 1;
     return {
@@ -517,6 +517,7 @@ function pickable({ entities, elsewhere }: PickerFound): Picked[] {
       ...(outside ? { elsewhere: true } : {}),
     };
   });
+  return { items, more };
 }
 
 /** A reference: to a lab list's option, a dropdown of the list (ADR 0270); to a record, a

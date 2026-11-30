@@ -195,6 +195,31 @@ describe("Compute → Slurm", () => {
     expect(cells[1]).toHaveTextContent(`By ${ME.name} just now`);
   });
 
+  it("says when more projects match than it lists, till what's typed narrows them", async () => {
+    onSlurm([cluster({ accounts: 0 })], []);
+    const every = Array.from({ length: 25 }, (_, n) => ({
+      id: `00000000-0000-7000-8000-0000000003${String(n).padStart(2, "0")}`,
+      name: `Screen ${String(n + 1)}`,
+      team: TEAM.name,
+      team_id: TEAM.id,
+    }));
+    answer("GET /api/v1/compute/quota-scopes", (r: { query: URLSearchParams }) => {
+      const q = (r.query.get("q") ?? "").toLowerCase();
+      const limit = Number(r.query.get("limit"));
+      const found = every.filter((p) => p.name.toLowerCase().includes(q));
+      return { items: found.slice(0, limit), next_cursor: found.length > limit ? "next" : null };
+    });
+    const { user } = await renderApp("/admin/compute/slurm/");
+    await user.click((await accounts()).getByRole("button", { name: "Give a project an account" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Give a project an account on hpc" }));
+    expect(await dialog.findByText("Showing the first 20. Type to narrow them.")).toBeVisible();
+    expect(dialog.getAllByRole("radio", { name: /^Screen/ })).toHaveLength(20);
+    await user.type(dialog.getByRole("textbox", { name: /Find a project/ }), "screen 2");
+    expect(await dialog.findByRole("radio", { name: /Screen 25/ })).toBeVisible();
+    expect(dialog.getAllByRole("radio", { name: /^Screen/ })).toHaveLength(7);
+    expect(dialog.queryByText(/Type to narrow them/)).not.toBeInTheDocument();
+  });
+
   it("gives a project an account, found by name", async () => {
     const given: Schemas["SlurmAccountOut"][] = [];
     onSlurm([cluster({ accounts: 0 })], given);

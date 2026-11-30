@@ -30,6 +30,7 @@ import {
   delivery,
   webhook,
   WEBHOOK_EVENTS,
+  type Sent,
 } from "./test-server";
 
 async function renderApp(path: string) {
@@ -948,16 +949,19 @@ describe("settings", () => {
     answer(`POST /api/v1/projects/${PROJECT.id}/bundles`, respond(202, queued));
     const { user } = await renderApp("/projects/kinase-atlas/settings/");
     const exporting = card("Export");
-    await within(exporting).findByRole("combobox", { name: "Collection" });
+    const picker = await within(exporting).findByRole("combobox", { name: "Collection" });
     await user.click(within(exporting).getByRole("button", { name: "Export" }));
+    expect(picker).toHaveFocus();
+    expect(picker).toHaveAccessibleDescription(/Choose the collection to export/);
+    // Its list opened as it took focus: closed, the rest of the form is there again.
+    await user.keyboard("{Escape}");
     expect(within(exporting).getByRole("textbox", { name: "Why" })).toHaveAccessibleDescription(
       /Say why you’re exporting it/,
     );
     expect(calls("POST", `/api/v1/projects/${PROJECT.id}/bundles`)).toEqual([]);
-    await user.selectOptions(
-      within(exporting).getByRole("combobox", { name: "Collection" }),
-      "COL-000001",
-    );
+    await user.type(picker, "kin");
+    await user.click(await screen.findByRole("option", { name: /Validated kinases/ }));
+    expect(picker).toHaveValue("Validated kinases (COL-000001)");
     await user.type(within(exporting).getByRole("textbox", { name: "Why" }), "For production");
     answer(`GET /api/v1/projects/${PROJECT.id}/bundles`, page([exported()]));
     await user.click(within(exporting).getByRole("button", { name: "Export" }));
@@ -967,7 +971,7 @@ describe("settings", () => {
       ),
     ).toBeVisible();
     expect(calls("POST", `/api/v1/projects/${PROJECT.id}/bundles`)[0]?.body).toEqual({
-      collection: "COL-000001",
+      collection: collection.id,
       reason: "For production",
     });
     const download = await within(exporting).findByRole("link", { name: /^Download/ });
@@ -976,6 +980,66 @@ describe("settings", () => {
     );
     expect(download).toHaveAttribute("href", `/api/v1/bundles/${queued.id}/content`);
     expect(within(exporting).getByText(/3 entities, 5 revisions, 1 file/)).toBeVisible();
+  });
+
+  it("finds any of a project's collections to export, past the first page", async () => {
+    signedIn();
+    onProjectPage();
+    // 120 collections, the latest changed first: the oldest is far past one page.
+    const every = Array.from({ length: 120 }, (_, i) => {
+      const n = 120 - i;
+      return entity({
+        id: `00000000-0000-7000-8000-${String(n).padStart(12, "0")}`,
+        hrid: `COL-${String(n).padStart(6, "0")}`,
+        type: "iki/core.Collection",
+        title: n === 1 ? "Validated kinases" : `Screen plate ${String(n)}`,
+      });
+    });
+    answer("POST /api/v1/entities/search", ({ body }: Sent) => {
+      const search = body as { q?: string; limit: number; cursor?: string };
+      const q = (search.q ?? "").toLowerCase();
+      const found = every.filter(
+        (c) => !q || c.hrid.toLowerCase().includes(q) || c.title.toLowerCase().includes(q),
+      );
+      const from = Number(search.cursor ?? "0");
+      const next = from + search.limit < found.length ? String(from + search.limit) : null;
+      return { items: found.slice(from, from + search.limit), next_cursor: next };
+    });
+    answer(`GET /api/v1/projects/${PROJECT.id}/bundles`, page([]));
+    answer(`POST /api/v1/projects/${PROJECT.id}/bundles`, respond(202, exported()));
+    const { user } = await renderApp("/projects/kinase-atlas/settings/");
+    const exporting = card("Export");
+    const picker = await within(exporting).findByRole("combobox", { name: "Collection" });
+    expect(picker).toHaveAccessibleDescription(/Type its ID or name to find it/);
+    await user.click(picker);
+    // The latest changed first, and that there are more to find.
+    const listed = await screen.findAllByRole("option");
+    expect(listed).toHaveLength(20);
+    expect(listed[0]).toHaveTextContent("Screen plate 120");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Showing the first 20. Type to narrow them.",
+    );
+    await user.type(picker, "kinases");
+    await user.click(await screen.findByRole("option", { name: /Validated kinases/ }));
+    expect(picker).toHaveValue("Validated kinases (COL-000001)");
+    const searches = calls("POST", "/api/v1/entities/search").map(
+      (c) => c.body as { project: string; type: string; archived: boolean; q?: string },
+    );
+    // The server finds them, in this project, of any collection type, the archived left out.
+    expect(searches.at(-1)).toMatchObject({
+      project: PROJECT.id,
+      type: "iki/core.Collection",
+      exact_type: false,
+      archived: false,
+      q: "kinases",
+    });
+    await user.type(within(exporting).getByRole("textbox", { name: "Why" }), "For production");
+    await user.click(within(exporting).getByRole("button", { name: "Export" }));
+    await screen.findByText(/It’s listed below once it’s written/);
+    expect(calls("POST", `/api/v1/projects/${PROJECT.id}/bundles`)[0]?.body).toEqual({
+      collection: "00000000-0000-7000-8000-000000000001",
+      reason: "For production",
+    });
   });
 
   it("says why an export failed", async () => {

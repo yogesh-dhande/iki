@@ -4,7 +4,7 @@
  * change and remove them; every change is audited.
  */
 
-import { unwrap, type Schemas } from "@ikisci/sdk";
+import { unwrap } from "@ikisci/sdk";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useState, type SubmitEvent } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
@@ -16,10 +16,12 @@ import {
   quotasQuery,
   TIER_NAME,
   type Quota,
+  type QuotaScope,
   type QuotaScopeKind,
   type Tier,
 } from "../compute";
 import { useForm } from "../forms";
+import { narrowText } from "../lab-lists";
 import { usePageTitle } from "../layout";
 import {
   Button,
@@ -205,7 +207,7 @@ function QuotaDialog({ quota, onClose }: { quota: Quota | undefined; onClose: ()
   const [search, setSearch] = useState("");
   // The chosen team or project itself, not only its ID: it stays listed, and is what's
   // saved, whatever the search finds next, so a quota never goes on one the dialog hides.
-  const [picked, setPicked] = useState<Schemas["QuotaScopeOut"] | null>(null);
+  const [picked, setPicked] = useState<QuotaScope | null>(null);
   const [tier, setTier] = useState<"all" | Tier>("all");
   const [running, setRunning] = useState(quota?.max_running?.toString() ?? "");
   const [queued, setQueued] = useState(quota?.max_queued?.toString() ?? "");
@@ -217,7 +219,7 @@ function QuotaDialog({ quota, onClose }: { quota: Quota | undefined; onClose: ()
   });
   const options = [
     ...(picked ? [picked] : []),
-    ...(scopes.data ?? []).filter((s) => s.id !== picked?.id),
+    ...(scopes.data?.items ?? []).filter((s) => s.id !== picked?.id),
   ];
 
   const save = useApiMutation(async () => {
@@ -336,7 +338,11 @@ function QuotaDialog({ quota, onClose }: { quota: Quota | undefined; onClose: ()
                       ) : null}
                       {scopes.isPending ? (
                         <Loading label={search.trim() ? "Searching…" : `Loading ${kind}s…`} />
-                      ) : scopes.isError || scopes.data.some((s) => s.id !== picked?.id) ? null : (
+                      ) : scopes.isError ? null : scopes.data.more ? (
+                        <p className="muted" role="status">
+                          {narrowText(scopes.data.items.length)}
+                        </p>
+                      ) : scopes.data.items.some((s) => s.id !== picked?.id) ? null : (
                         <p className="muted" role="status">
                           No {picked ? `other ${kind}s` : `${kind}s`}
                           {search.trim() ? ` with “${search.trim()}” in the name` : ""}.
