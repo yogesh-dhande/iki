@@ -5,7 +5,7 @@
  */
 
 import type { Schemas } from "@ikisci/sdk";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -35,6 +35,7 @@ const AT_2: Schemas["RevisionDetailOut"] = {
     reason: "Renamed to its HGNC symbol.",
     created_at: "2026-11-19T16:40:00Z",
   }),
+  title: "ABL1",
   values: {
     name: "ABL1",
     sequence: "MLEICLKLVG",
@@ -62,6 +63,10 @@ describe("a record at a revision", () => {
     ).toBeVisible();
     const note = screen.getByRole("note", { name: "A past revision" });
     expect(await within(note).findByText(/saved on/)).toBeVisible();
+    // Named as it was then, though it's called ABL1 kinase now.
+    await waitFor(() => {
+      expect(document.title).toMatch(/^Revision 2 of ABL1 \(PRT-000001\)/);
+    });
     expect(note).toHaveTextContent(
       "You’re reading revision 2 of PRT-000001 as it was saved on 19 Nov 2026, 16:40 UTC. " +
         "Nothing on this page can be changed. It’s at revision 3 now: 1 revision later.",

@@ -385,6 +385,7 @@ describe("a saved view's page", () => {
     answer(`GET /api/v1/entities/${PLASMID_ID}/revisions/2`, {
       number: 2,
       kind: "edited",
+      title: "pTest",
       values: { name: "pTest", bases: "ACGT".repeat(40), features: [TET] },
       changes: {},
       refs: {},
@@ -461,12 +462,14 @@ describe("a saved view's page", () => {
             ],
           },
         },
-        refs: { [PLASMID_ID]: PLASMID_REF, [PROTEIN_ID]: PROTEIN_REF },
+        // The plasmid was renamed after the view saved its revision 2.
+        refs: { [PLASMID_ID]: { ...PLASMID_REF, title: "pTest-bla" }, [PROTEIN_ID]: PROTEIN_REF },
       }),
     );
     answer(`GET /api/v1/entities/${PLASMID_ID}/revisions/2`, {
       number: 2,
       kind: "edited",
+      title: "pTest",
       values: { name: "pTest", bases: "ACGT".repeat(40), features: [TET] },
       changes: {},
       refs: {},
@@ -476,6 +479,7 @@ describe("a saved view's page", () => {
     answer(`GET /api/v1/entities/${PROTEIN_ID}/revisions/2`, {
       number: 2,
       kind: "edited",
+      title: "ABL1 kinase",
       values: { name: "ABL1 kinase", sequence: "MLEICLKLVG" },
       changes: {},
       refs: {},

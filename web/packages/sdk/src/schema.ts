@@ -8781,6 +8781,11 @@ export interface components {
                 [key: string]: components["schemas"]["PersonOut"];
             };
             /**
+             * Pinned
+             * @description The records its lists of rows pin at a revision (ADR 0189) that you can read, each as it was at that revision. A pin is a row with `record_id` and `record_revision` (and `entry_revision`, for a registered record), such as an experiment's captured result. On a record's own read; a page of records leaves it out.
+             */
+            pinned?: components["schemas"]["PinnedOut"][];
+            /**
              * Projects
              * @description The projects it belongs to that you can read (ADR 0176): its owner project first, then those it's linked into, by name. Projects you can't read aren't named.
              */
@@ -9391,6 +9396,11 @@ export interface components {
             people?: {
                 [key: string]: components["schemas"]["PersonOut"];
             };
+            /**
+             * Pinned
+             * @description The records its lists of rows pin at a revision (ADR 0189) that you can read, each as it was at that revision. A pin is a row with `record_id` and `record_revision` (and `entry_revision`, for a registered record), such as an experiment's captured result. On a record's own read; a page of records leaves it out.
+             */
+            pinned?: components["schemas"]["PinnedOut"][];
             /**
              * Projects
              * @description The projects it belongs to that you can read (ADR 0176): its owner project first, then those it's linked into, by name. Projects you can't read aren't named.
@@ -13433,6 +13443,11 @@ export interface components {
                 [key: string]: components["schemas"]["PersonOut"];
             };
             /**
+             * Pinned
+             * @description The records its lists of rows pin at a revision (ADR 0189) that you can read, each as it was at that revision. A pin is a row with `record_id` and `record_revision` (and `entry_revision`, for a registered record), such as an experiment's captured result. On a record's own read; a page of records leaves it out.
+             */
+            pinned?: components["schemas"]["PinnedOut"][];
+            /**
              * Projects
              * @description The projects it belongs to that you can read (ADR 0176): its owner project first, then those it's linked into, by name. Projects you can't read aren't named.
              */
@@ -15614,6 +15629,32 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+        };
+        /** PinnedOut */
+        PinnedOut: {
+            /**
+             * Entry Revision
+             * @description Its registry entry's revision the pin names, for a registered record.
+             */
+            entry_revision: number | null;
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             * @description The record pinned.
+             */
+            id: string;
+            /**
+             * Revision
+             * @description Its revision the pin names.
+             */
+            revision: number;
+            /**
+             * Title
+             * @description What it was called at that revision: its type's display title then, or its HRID. `refs` has what it's called now.
+             */
+            title: string;
         };
         /** PlaceFilters */
         PlaceFilters: {
@@ -18737,6 +18778,11 @@ export interface components {
             people?: {
                 [key: string]: components["schemas"]["PersonOut"];
             };
+            /**
+             * Pinned
+             * @description The records its lists of rows pinned at a revision (ADR 0189) that you can read, each as it was at that revision, as a record's own read has them.
+             */
+            pinned?: components["schemas"]["PinnedOut"][];
             /** Reason */
             reason: string;
             /**
@@ -18763,6 +18809,11 @@ export interface components {
             submitted?: {
                 [key: string]: unknown;
             } | null;
+            /**
+             * Title
+             * @description What it was called at this revision: its type's display title then, or its HRID.
+             */
+            title: string;
             /** @description Who, or for a run, who launched it. */
             user: components["schemas"]["UserOut"] | null;
             /**

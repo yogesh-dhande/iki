@@ -300,10 +300,13 @@ function Given({ signature, onWithdraw }: { signature: Signature; onWithdraw: ()
               ? each.records.map((r, i) => (
                   <span key={r.hrid}>
                     {i ? ", " : ""}
-                    <Link to="/entities/$ref/" params={{ ref: r.hrid }}>
-                      {r.hrid}
-                    </Link>{" "}
-                    revision {r.revision}
+                    {/* The revision it was signed on, as it was then (ADR 0189). */}
+                    <Link
+                      to="/entities/$ref/revisions/$number/"
+                      params={{ ref: r.hrid, number: String(r.revision) }}
+                    >
+                      {r.hrid} revision {r.revision}
+                    </Link>
                   </span>
                 ))
               : each.unseen

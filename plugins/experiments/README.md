@@ -29,7 +29,8 @@ notebook in the ELN.
    needs a reason and a new round of signatures.
 
 A later change to a result or registry entry leaves the captured revision
-available for review. Keep the external ELN revision accessible to witnesses
+available for review. The Evidence tab names each result as it was at the captured
+revision, and says so when it's been renamed since. Keep the external ELN revision accessible to witnesses
 or attach a rendition to the experiment. [Evidence and sign-off](../../docs/adr/0189-an-experiment-pins-the-evidence-its-witness-signs.md)
 
 ## Set up

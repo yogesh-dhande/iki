@@ -40,9 +40,13 @@ import {
 } from "./entities";
 import {
   emptyDraft,
+  instantChoice,
   newItem,
   propertySchema,
+  readDateTime,
   rowFields,
+  typedDateTime,
+  type DateTimeDraft,
   type Draft,
   type Picked,
   type RowDraft,
@@ -67,6 +71,7 @@ import {
   type ListScope,
 } from "./lab-lists";
 import { useMedia } from "./media";
+import { browserZone } from "./time-zone";
 import { nameableQuery } from "./people";
 import { registriesQuery } from "./registries";
 import { SearchPicker, type Matches } from "./search-picker";
@@ -165,6 +170,8 @@ export function FieldInput(props: InputProps) {
       return <FileInput {...props} />;
     case "row":
       return <RowInput {...props} />;
+    case "datetime":
+      return <DateTimeInput {...props} />;
     default:
       return <TextInput {...props} />;
   }
@@ -283,7 +290,6 @@ function PlainTextInput(props: InputProps) {
   const id = useId();
   const help = helpText(field, note);
   const schema = propertySchema(type, field.name);
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const shared = {
     id,
     value: draft as string,
@@ -305,9 +311,6 @@ function PlainTextInput(props: InputProps) {
       break;
     case "date":
       input = <input type="date" {...shared} />;
-      break;
-    case "datetime":
-      input = <input type="datetime-local" step={1} {...shared} />;
       break;
     case "int":
     case "float":
@@ -345,12 +348,74 @@ function PlainTextInput(props: InputProps) {
       label={itemLabel ?? field.label}
       optional={!field.required}
       error={error}
-      help={
-        field.type === "datetime" ? [help, `In your time zone (${zone}).`].join(" ").trim() : help
-      }
+      help={help}
       hiddenLabel={itemLabel !== undefined}
     >
       {input}
+    </Shell>
+  );
+}
+
+/**
+ * A date and time, in the browser's time zone, which it names (ADR 0035). Where the clocks
+ * go back and the time typed happens twice, it asks which; where they go forward and it
+ * doesn't happen, it says so at once. A time with a fraction of a second shows it.
+ */
+function DateTimeInput(props: InputProps) {
+  const { field, draft, onChange, error, note, disabled, itemLabel } = props;
+  const id = useId();
+  const typed = (draft as DateTimeDraft | null) ?? { wall: "" };
+  const reading = readDateTime(typed);
+  const help = [helpText(field, note), `In your time zone (${browserZone()}).`]
+    .filter(Boolean)
+    .join(" ");
+  const shown = error ?? (reading.kind === "none" ? reading.message : undefined);
+  const label = itemLabel ?? field.label;
+  return (
+    <Shell
+      id={id}
+      label={label}
+      optional={!field.required}
+      error={shown}
+      help={help}
+      hiddenLabel={itemLabel !== undefined}
+    >
+      <input
+        type="datetime-local"
+        id={id}
+        // To the second, or to the millisecond for a time given to a fraction of one.
+        step={typed.wall.includes(".") ? 0.001 : 1}
+        value={typed.wall}
+        disabled={disabled}
+        aria-invalid={shown ? "true" : undefined}
+        aria-describedby={describedBy(shown && `${id}-error`, `${id}-help`)}
+        aria-required={field.required || undefined}
+        onChange={(event) => {
+          onChange(typedDateTime(typed, event.target.value));
+        }}
+      />
+      {reading.kind === "two" ? (
+        <fieldset className="choices time-choice" disabled={disabled}>
+          <legend>
+            {reading.message.replace(/ Choose which\.$/, "")} Which {reading.clock} is{" "}
+            {inSentence(label)}?
+          </legend>
+          {reading.instants.map((instant, index) => (
+            <label className="choice" key={instant.ms} htmlFor={`${id}-${String(index)}`}>
+              <input
+                type="radio"
+                id={`${id}-${String(index)}`}
+                name={`${id}-instant`}
+                checked={typed.offset === instant.offset}
+                onChange={() => {
+                  onChange({ ...typed, offset: instant.offset });
+                }}
+              />
+              <span>{instantChoice(reading.clock, instant, index === 0)}</span>
+            </label>
+          ))}
+        </fieldset>
+      ) : null}
     </Shell>
   );
 }

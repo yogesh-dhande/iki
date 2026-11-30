@@ -94,8 +94,9 @@ def test_qa_opens_what_a_lot_is_released_on_from_its_signing(
     on = given.get_by_text("On its retained samples:")
     on.wait_for()
     assert (on.text_content() or "").strip() == f"On its retained samples: {sample.hrid} revision 1"
-    assert on.get_by_role("link", name=sample.hrid).get_attribute("href") == (
-        f"/entities/{sample.hrid}/"
+    # It opens the sample at the revision QA signed on.
+    assert on.get_by_role("link", name=f"{sample.hrid} revision 1").get_attribute("href") == (
+        f"/entities/{sample.hrid}/revisions/1/"
     )
     page.set_viewport_size({"width": 390, "height": 844})
     assert page.evaluate(NO_SIDEWAYS_SCROLL)

@@ -4,7 +4,9 @@ starts and ends, and the record reads them back in her time zone, saying which, 
 second where she gave the second; after a reload too. A colleague in Tokyo reads the same
 moments in his, on the record, its revision and the grid, where the column he chose stays
 shown when he comes back. A record signed with times opens for its signers, and for whoever
-reads it once it's signed. Each engine's Intl refuses a
+reads it once it's signed. An edit in Los Angeles to a name or a note never moves a time it
+didn't change, as its clocks go back or to the microsecond; a time the clocks showed twice
+is asked about, and one they never showed refused. Each engine's Intl refuses a
 format that names the time zone alongside `dateStyle`, which once threw on every page that
 showed a time."""
 
@@ -134,4 +136,78 @@ def test_a_record_signed_with_times_opens_for_its_signers(open_as: Any, world: W
         2
     )
     assert_clean(page)
+    page.context.close()
+
+
+def test_an_edit_never_moves_a_time_it_didnt_change(open_as: Any, world: World) -> None:
+    # An instrument wrote these to the microsecond. 09:30 UTC on 1 November 2026 is the
+    # second time Los Angeles' clocks showed 01:30, as they went back an hour.
+    stored = {
+        "name": "Lot 15",
+        "starts_at": "2026-11-01T09:30:00.123456Z",
+        "ends_at": "2026-11-01T10:15:00Z",
+        "readings": [
+            {"at": "2026-11-01T09:30:00Z", "note": "Clear"},
+            {"at": "2026-10-15T12:34:56.789123Z", "note": "Turbid"},
+        ],
+    }
+    made = entities.create(world.users["editor"], BATCH, world.project, stored)
+    batch = cast("Entity", made.entity)
+
+    def times() -> list[str]:
+        saved = entities.current_values_of([Entity.objects.get(pk=batch.pk)])[batch.pk]
+        return [
+            saved["starts_at"].isoformat(),
+            saved["ends_at"].isoformat(),
+            *(r["at"].isoformat() for r in saved["readings"]),
+        ]
+
+    kept = [
+        "2026-11-01T09:30:00.123456+00:00",
+        "2026-11-01T10:15:00+00:00",
+        "2026-11-01T09:30:00+00:00",
+        "2026-10-15T12:34:56.789123+00:00",
+    ]
+    assert times() == kept
+
+    def save(page: Page, revision: int) -> None:
+        page.get_by_role("textbox", name=re.compile("^Reason")).fill("Corrected from the log")
+        page.get_by_role("button", name="Save changes").click()
+        page.get_by_text(f"Saved revision {revision} of {batch.hrid}.").wait_for()
+
+    page: Page = open_as(
+        "editor", f"/entities/{batch.hrid}/edit/", timezone_id="America/Los_Angeles"
+    )
+    starts = page.get_by_label(re.compile("^Starts at"))
+    expect(starts).to_have_value("2026-11-01T01:30:00.123")
+    first = page.get_by_role("group", name="Readings, row 1")
+    expect(first.get_by_label(re.compile("^Read at"))).to_have_value("2026-11-01T01:30")
+    # Which 01:30 it is shows with it.
+    expect(first.get_by_role("radio", name=re.compile("UTC-08:00"))).to_be_checked()
+    page.get_by_role("textbox", name=re.compile("^Name")).fill("Lot 15b")
+    first.get_by_role("textbox", name=re.compile("^Note")).fill("Amber precipitate")
+    save(page, 2)
+    assert times() == kept
+    saved = entities.current_values_of([Entity.objects.get(pk=batch.pk)])[batch.pk]
+    assert [r["note"] for r in saved["readings"]] == ["Amber precipitate", "Turbid"]
+    assert_clean(page)
+
+    # A time typed where the clocks show it twice is asked about, and saved as chosen.
+    page.goto(f"/entities/{batch.hrid}/edit/")
+    ends = page.get_by_label(re.compile("^Ends at"))
+    ends.fill("2026-11-01T01:45")
+    which = page.get_by_role("group", name=re.compile("^01:45 happens twice on 1 Nov 2026"))
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.get_by_text(re.compile("Choose which")).first).to_be_visible()
+    which.get_by_role("radio", name=re.compile("^01:45 at UTC-08:00 \\(09:45 UTC\\)")).check()
+    save(page, 3)
+    assert times() == [kept[0], "2026-11-01T09:45:00+00:00", *kept[2:]]
+    assert_clean(page)
+
+    # One the clocks never showed is refused, as it's typed.
+    page.goto(f"/entities/{batch.hrid}/edit/")
+    ends = page.get_by_label(re.compile("^Ends at"))
+    ends.fill("2026-03-08T02:30")
+    expect(page.get_by_text(re.compile("02:30 doesn’t happen on 8 Mar 2026"))).to_be_visible()
+    expect(ends).to_have_attribute("aria-invalid", "true")
     page.context.close()

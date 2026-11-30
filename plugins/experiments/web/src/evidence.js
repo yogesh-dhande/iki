@@ -20,6 +20,7 @@ const STYLE = `
   th, td { padding:.3rem .5rem; text-align:left; vertical-align:top; border-bottom:1px solid var(--edge); }
   th { font-size:.85rem; min-width:5rem; }
   .note { white-space:pre-wrap; }
+  .renamed { color:var(--muted,light-dark(#5c5f66,#a3a6ad)); }
   button { font:inherit; color:var(--link); border:1px solid var(--link); border-radius:var(--radius-sm,6px);
     background:transparent; padding:.25rem .5rem; cursor:pointer; }
   :is(button,.scroll):focus-visible { outline:2px solid var(--link); outline-offset:-2px; }
@@ -88,16 +89,26 @@ class Evidence extends HTMLElement {
     return button;
   }
 
+  // A captured result as it was captured: its title at the revision pinned, which Iki
+  // reads for the record (`pinned`), never what it's called now. A result renamed since
+  // says so beside it.
   resultRows(pins) {
     return pins.map((pin) => {
       const ref = this.experiment.refs?.[pin.result];
+      const then = (this.experiment.pinned ?? []).find(
+        (p) =>
+          p.id === pin.record_id &&
+          p.revision === pin.record_revision &&
+          (p.entry_revision ?? null) === (pin.entry_revision ?? null),
+      );
+      const name = !ref ? "Restricted result" : then ? refName(then) : ref.hrid;
+      const renamed =
+        ref && then && !ref.purged && ref.title !== then.title
+          ? node("span", { class: "renamed" }, ` Since renamed “${ref.title}”.`)
+          : "";
+      const link = this.revisionLink(pin.record_id, pin.record_revision, name, ref);
       return [
-        this.revisionLink(
-          pin.record_id,
-          pin.record_revision,
-          ref ? refName(ref) : "Restricted result",
-          ref,
-        ),
+        renamed ? node("span", {}, link, renamed) : link,
         pin.record_id,
         this.revisionLink(pin.entry_id, pin.entry_revision, pin.entry_id, ref),
       ];

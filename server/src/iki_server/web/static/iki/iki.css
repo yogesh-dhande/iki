@@ -973,6 +973,15 @@ legend {
   flex: none;
 }
 
+/* Which of a time's two instants, where the clocks go back (ADR 0035). */
+.time-choice {
+  margin-top: 0.5rem;
+}
+
+.time-choice legend {
+  font-weight: 400;
+}
+
 .choice-text {
   display: grid;
   gap: 0.1rem;

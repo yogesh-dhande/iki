@@ -1150,6 +1150,19 @@ class RefOut(Schema):
     )
 
 
+class PinnedOut(Schema):
+    id: UUID = Field(description="The record pinned.")
+    revision: int = Field(description="Its revision the pin names.")
+    entry_revision: int | None = Field(
+        description="Its registry entry's revision the pin names, for a registered record."
+    )
+    hrid: str
+    title: str = Field(
+        description="What it was called at that revision: its type's display title then, or "
+        "its HRID. `refs` has what it's called now."
+    )
+
+
 class FileRef(Schema):
     name: str
     media_type: str
@@ -1459,6 +1472,14 @@ class EntityOut(Schema):
     refs: dict[str, RefOut] = Field(
         description="The entities its values refer to that you can read, by ID."
     )
+    pinned: list[PinnedOut] = Field(
+        default_factory=list,
+        description="The records its lists of rows pin at a revision (ADR 0189) that you can "
+        "read, each as it was at that revision. A pin is a row with `record_id` and "
+        "`record_revision` (and `entry_revision`, for a registered record), such as an "
+        "experiment's captured result. On a record's own read; a page of records leaves it "
+        "out.",
+    )
     files: dict[str, FileRef] = Field(
         description="The files its values refer to that you can read, by ID."
     )
@@ -1702,6 +1723,10 @@ class ChangeOut(Schema):
 
 
 class RevisionDetailOut(RevisionOut):
+    title: str = Field(
+        description="What it was called at this revision: its type's display title then, or "
+        "its HRID."
+    )
     values: dict[str, Any] = Field(
         description="Every field's value as it was at this revision. References to entities you "
         "can't read are shown as `unreadable`."
@@ -1711,6 +1736,11 @@ class RevisionDetailOut(RevisionOut):
     )
     refs: dict[str, RefOut] = Field(
         description="The entities its values and changes refer to that you can read, by ID."
+    )
+    pinned: list[PinnedOut] = Field(
+        default_factory=list,
+        description="The records its lists of rows pinned at a revision (ADR 0189) that you "
+        "can read, each as it was at that revision, as a record's own read has them.",
     )
     files: dict[str, FileRef] = Field(
         description="The files its values and changes refer to that you can read, by ID."
@@ -3178,7 +3208,70 @@ def _one(user: User, entity: Entity, response: HttpResponse) -> dict[str, Any]:
     response["ETag"] = _etag(entity)
     out = _out(user, [entity])[0]
     out["refs"] = _relabelled(entity, entity.revision, out["refs"], out["refs"])
+    out["pinned"] = _pinned(user, entity.type, out["values"])
     return out
+
+
+def _pinned(user: User, type_name: str, values: dict[str, Any]) -> list[dict[str, Any]]:
+    """The records ``values`` (as JSON) pin at a revision (ADR 0189) that ``user`` can read,
+    each titled as it was at that revision, as ``PinnedOut``. A pin is a row of a list of
+    rows with ``record_id`` and ``record_revision``, and ``entry_revision`` for a registered
+    record, as a component's request to open one is checked against (``iki.open``)."""
+    fields = shape(type_name).fields(removed=True)
+    wanted: dict[tuple[UUID, int, int | None], None] = {}
+    for name, rows in values.items():
+        f = fields.get(name)
+        if f is None or not f.is_rows or not isinstance(rows, list):
+            continue
+        for row in rows:
+            pin = _pin(row)
+            if pin is not None:
+                wanted[pin] = None
+    if not wanted:
+        return []
+    known = registry.types()
+    found = {
+        e.pk: e
+        for e in access.visible(user).filter(pk__in={pk for pk, _, _ in wanted})
+        if e.type in known
+    }
+    asked = [
+        (found[pk], revision, entry)
+        for pk, revision, entry in wanted
+        if pk in found and revision <= found[pk].revision
+    ]
+    out = []
+    for (record, revision, entry), (then, _) in zip(
+        asked, services.values_and_entries_at(asked), strict=True
+    ):
+        kept = shape(record.type).fields()
+        shown = {n: to_json(kept[n], v) for n, v in then.items() if n in kept}
+        out.append(
+            {
+                "id": record.pk,
+                "revision": revision,
+                "entry_revision": entry,
+                "hrid": record.hrid,
+                "title": _title(record, shown),
+            }
+        )
+    return out
+
+
+def _pin(row: Any) -> tuple[UUID, int, int | None] | None:  # noqa: ANN401 - JSON
+    """A row's pin, as (record, revision, entry revision), or None if it isn't one."""
+    if not isinstance(row, dict):
+        return None
+    revision, entry = row.get("record_revision"), row.get("entry_revision")
+    if not isinstance(revision, int) or isinstance(revision, bool) or revision < 1:
+        return None
+    if entry is not None and (not isinstance(entry, int) or isinstance(entry, bool) or entry < 1):
+        return None
+    try:
+        record = UUID(str(row.get("record_id")))
+    except ValueError:
+        return None
+    return record, revision, entry
 
 
 def _relabelled(
@@ -4229,6 +4322,7 @@ def get_revision(
         for kind, ids in ids_in(fields, {name: after}).items():
             wanted[kind] |= ids
     refs, files = _lookup(me, wanted, projects={entity.owner_project_id})
+    shown = {n: to_json(fields[n], v, readable_refs=refs) for n, v in values.items()}
     return {
         **_revision(
             revision,
@@ -4237,7 +4331,8 @@ def get_revision(
             submitted=_submissions(me, [revision]).get(revision.pk),
         ),
         "holds": _holds_opened(me, entity, [revision]).get(revision.number, []),
-        "values": {n: to_json(fields[n], v, readable_refs=refs) for n, v in values.items()},
+        "title": _title(entity, shown),
+        "values": shown,
         "changes": {
             name: {
                 "before": to_json(fields[name], before, readable_refs=refs),
@@ -4253,6 +4348,7 @@ def get_revision(
         ),
         "files": {str(i): f for i, f in files.items()},
         "people": _people_out(me, wanted["person"], entity),
+        "pinned": _pinned(me, entity.type, shown),
     }
 
 

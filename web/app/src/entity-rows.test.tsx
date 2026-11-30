@@ -339,4 +339,86 @@ describe("a record's rows", () => {
       "Heavy PRT-000001—light",
     ]);
   });
+
+  it("shows a record a row pins as it was at that revision, and what it's called now beside it", async () => {
+    const RESULT = "00000000-0000-7000-8000-00000000c001";
+    const OTHER = "00000000-0000-7000-8000-00000000c002";
+    const result = field({ name: "result", label: "Result", type: "ref", to: ["iki/core.Entity"] });
+    const recordId = field({ name: "record_id", label: "Project record ID", type: "string" });
+    const recordRevision = field({
+      name: "record_revision",
+      label: "Record revision",
+      type: "int",
+    });
+    const pins = {
+      ...field({ name: "result_pins", label: "Captured results", type: "list", items: "row" }),
+      row: {
+        fields: [result, recordId, recordRevision],
+        identity: [],
+        by: null,
+        closed: false,
+        roles: [],
+      },
+    };
+    const EXPERIMENT: Schemas["EntityTypeOut"] = {
+      ...BISPECIFIC,
+      name: "lab.Experiment",
+      label: "Experiment",
+      label_plural: "Experiments",
+      hrid_prefix: "EXP",
+      fields: [field({ name: "name", label: "Name", type: "string", required: true }), pins],
+    };
+    const ref = (hrid: string, title: string) => ({
+      hrid,
+      title,
+      type: "iki/protein.Protein",
+      archived: false,
+      purged: false,
+    });
+    signedIn();
+    answer("GET /api/v1/entity-types", page([PROTEIN, EXPERIMENT]));
+    answer("GET /api/v1/projects", page([KINASE]));
+    const made = entity({
+      hrid: "EXP-000001",
+      type: "lab.Experiment",
+      values: {
+        name: "Buffer screen",
+        result_pins: [
+          { result: RESULT, record_id: RESULT, record_revision: 1 },
+          // One whose revision the read doesn't give: named by its HRID alone.
+          { result: OTHER, record_id: OTHER, record_revision: 3 },
+        ],
+      },
+      refs: {
+        [RESULT]: ref("RES-000001", "Corrected caption"),
+        [OTHER]: ref("RES-000002", "Renamed later"),
+      },
+      pinned: [
+        {
+          id: RESULT,
+          revision: 1,
+          entry_revision: null,
+          hrid: "RES-000001",
+          title: "First caption",
+        },
+      ],
+    });
+    answer("GET /api/v1/entities/EXP-000001", made);
+    answer("GET /api/v1/entities/EXP-000001/provenance", {});
+    answer("GET /api/v1/entities/EXP-000001/projects", page([]));
+    answer("GET /api/v1/entities/EXP-000001/makings", respond(200, []));
+    await renderApp("/entities/EXP-000001/");
+    const table = await screen.findByRole("table", { name: "Captured results" });
+    const [, first, second] = within(table)
+      .getAllByRole("row")
+      .map((row) => within(row));
+    expect(first?.getAllByRole("cell")[0]).toHaveTextContent(
+      "First caption RES-000001 · revision 1 (since renamed “Corrected caption”)",
+    );
+    expect(
+      first?.getByRole("link", { name: "First caption RES-000001, revision 1" }),
+    ).toHaveAttribute("href", "/entities/RES-000001/revisions/1/?project=kinase-atlas");
+    expect(second?.getAllByRole("cell")[0]).toHaveTextContent("RES-000002 · revision 3");
+    expect(within(table).queryByText(/Renamed later/)).not.toBeInTheDocument();
+  });
 });
