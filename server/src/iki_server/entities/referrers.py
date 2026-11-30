@@ -34,6 +34,7 @@ from iki_spec.model import ReferredBy
 
 __all__ = [
     "Member",
+    "Sets",
     "every_set",
     "read",
     "schema",
@@ -128,12 +129,23 @@ def _fields(type_name: str) -> dict[str, Any]:
     return shape(type_name).fields()
 
 
-def read(
-    records: Sequence[Entity], names: Iterable[str] | None = None
-) -> dict[UUID, dict[str, list[Member]]]:
-    """Each record's sets, by name, those of ``names`` (all of its type's when None),
-    each a list of its members in the order they were made: a few queries a set."""
+@dataclass(frozen=True)
+class Sets:
+    """Each record's sets, by name, each a list of its members in the order they were
+    made, and which of them it can't read whole."""
+
+    members: dict[UUID, dict[str, list[Member]]]
+    #: Each record's sets too long to read whole, by name, with how many records were
+    #: read of each: more than :data:`MAX_MEMBERS` refer to it, its ``where``'s or not.
+    #: A guard reading one refuses rather than work it out on part of it.
+    partial: dict[UUID, dict[str, int]]
+
+
+def read(records: Sequence[Entity], names: Iterable[str] | None = None) -> Sets:
+    """Each record's sets, by name, those of ``names`` (all of its type's when None): a
+    few queries a set."""
     out: dict[UUID, dict[str, list[Member]]] = {r.pk: {} for r in records}
+    partial: dict[UUID, dict[str, int]] = defaultdict(dict)
     wanted_names = set(names) if names is not None else None
     found: dict[tuple[UUID, str], list[UUID]] = {}
     by_type: dict[str, list[Entity]] = defaultdict(list)
@@ -146,11 +158,14 @@ def read(
                 continue
             for record in of_type:
                 out[record.pk][name] = []
-            for target, ids in _referring(wanted, of_type).items():
+            referring, overflowing = _referring(wanted, of_type)
+            for target, ids in referring.items():
                 found[target, name] = ids
+            for target, read_ in overflowing.items():
+                partial[target][name] = read_
     every = {i for ids in found.values() for i in ids}
     if not every:
-        return out
+        return Sets(out, dict(partial))
     entities = {
         e.pk: e
         for e in Entity.objects.filter(pk__in=every, purged_at__isnull=True)
@@ -186,24 +201,31 @@ def read(
                         )
                     )
                 out[record.pk][name] = members
-    return out
+    return Sets(out, dict(partial))
 
 
-def _referring(wanted: ReferredBy, records: Sequence[Entity]) -> dict[UUID, list[UUID]]:
+def _referring(
+    wanted: ReferredBy, records: Sequence[Entity]
+) -> tuple[dict[UUID, list[UUID]], dict[UUID, int]]:
     """The IDs of the records of ``wanted``'s type, its subtypes' included, whose reference
     names each of ``records`` (or its registry entry, among its project's), and that its
-    ``where`` finds, in the order they were made."""
+    ``where`` finds, in the order they were made; and the records more than
+    :data:`MAX_MEMBERS` refer to, with how many were read. Its ``where`` is applied to
+    every record read, so it never finds a set's first members only and calls them all:
+    more than that many referring to a record, its set can't be read whole, whatever
+    ``where`` finds of them."""
     form = shape(wanted.type)
     f = form.fields().get(wanted.field)
     if f is None:
-        return {}
+        return {}, {}
     from iki_server.entities import search
 
     col = search.column(form, wanted.field)
     if col is None or col.entry is not None:
-        return {}
+        return {}, {}
     named = form.model._default_manager.filter(registry__isnull=True, purged_at__isnull=True)
     out: dict[UUID, list[UUID]] = {}
+    overflowing: dict[UUID, int] = {}
     for record in records:
         keys = [record.pk]
         query = named
@@ -228,10 +250,11 @@ def _referring(wanted: ReferredBy, records: Sequence[Entity]) -> dict[UUID, list
                 record=str(record.pk),
                 at_most=MAX_MEMBERS,
             )
+            overflowing[record.pk] = len(ids)
         out[record.pk] = ids
     if wanted.where is not None:
         out = _where(wanted, out)
-    return out
+    return out, overflowing
 
 
 def _where(wanted: ReferredBy, found: dict[UUID, list[UUID]]) -> dict[UUID, list[UUID]]:

@@ -209,6 +209,10 @@ class OverlapOut(Schema):
     from_: str = Field(alias="from", description="The field its range starts at.")
     to: str = Field(description="The field its range ends at.")
     per: list[str] = Field(description="Ranges only clash with the same values of these.")
+    unless_same: list[str] = Field(
+        description="Ranges don't clash with the same values of these (ADR 0327): two pulls "
+        "of one tube from the same storage may overlap."
+    )
 
 
 class WhileOut(Schema):
@@ -2041,6 +2045,7 @@ def _rule_out(rule: Rule) -> dict[str, Any]:
             "from": rule.no_overlap[0],
             "to": rule.no_overlap[1],
             "per": list(rule.per),
+            "unless_same": list(rule.unless_same),
         }
         if rule.no_overlap
         else None,

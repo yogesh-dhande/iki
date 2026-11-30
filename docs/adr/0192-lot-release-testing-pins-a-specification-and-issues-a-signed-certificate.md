@@ -1,6 +1,6 @@
 # 0192. Lot release testing pins a specification and issues a signed certificate
 
-- Status: Accepted
+- Status: Accepted (refined by [0327](0327-release-and-stability-evidence-agrees-with-what-was-tested.md): a release case is opened against a schedule serving for release, and its certificate states the lot's number as it is, reconciled with the case)
 - Refined by [0319](0319-stability-is-tested-against-its-shelf-life-specification.md): specifications are `iki/qc`'s, and a stability study pins one too
 - Date: 2026-11-23
 - Refines: [0126](0126-an-electronic-signature-is-bound-to-the-revision-it-signs.md),

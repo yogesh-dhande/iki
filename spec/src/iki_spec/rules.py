@@ -1298,7 +1298,7 @@ class _Rules:
             if reads is None:
                 continue
             record = tuple(sorted(r for r in reads if r in fields))
-            own_fields = rule.unique or (*rule.no_overlap, *rule.per)
+            own_fields = rule.unique or (*rule.no_overlap, *rule.per, *rule.unless_same)
             pointed = rule.fields or (
                 tuple(sorted(r for r in found.get((name, "check"), ()) if r in fields))
                 if rule.kind == "check"
@@ -1509,6 +1509,26 @@ class _Rules:
                 (*path, "no_overlap", "per", index),
                 UNIQUE_TYPES,
                 "ranges are compared per strings, ints, bools, enums, states, dates, "
+                "datetimes, references and people",
+            )
+        for index, name in enumerate(rule.unless_same):
+            if name in rule.no_overlap or name in rule.per:
+                self.add(
+                    "rule-field",
+                    f"`{name}` is where a range starts or ends, or what ranges are compared "
+                    "per, so it can't also say which records may overlap.",
+                    source,
+                    (*path, "no_overlap", "unless_same", index),
+                )
+                continue
+            self.own_field(
+                name,
+                fields,
+                own,
+                source,
+                (*path, "no_overlap", "unless_same", index),
+                UNIQUE_TYPES,
+                "records are alike by strings, ints, bools, enums, states, dates, "
                 "datetimes, references and people",
             )
 

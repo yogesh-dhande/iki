@@ -38,7 +38,9 @@ Specifications are `iki/qc`'s, shared with stability studies' shelf-life specifi
 ([iki/qc](../qc/README.md)). Create a **Specification schedule** for the material in each **context** the lab specifies it for.
 The default is `Release`; others might be `Shelf life`, a market or a product grade (ICH
 Q6A §2.2). Each context has its own versions and effective dates, and a project has one
-schedule per material and context. Where the material is released as a grade, such as
+schedule per material and context. A lot is tested for release only against a schedule
+whose **Acceptance criteria for** is `release` (the default) or `release_and_shelf_life`:
+opening a case against one serving for shelf life only is refused (ICH Q6A §2.2). Where the material is released as a grade, such as
 USP or Reagent grade, give the schedule its **Grade**. The certificate states the
 material's name and grade (ICH Q7 §11.41). Create a **Specification version** in that
 schedule with an effective date, a controlled source, and one criterion per test. Every
@@ -135,6 +137,16 @@ a case was tested under. `iki/qc`'s `successor_effective_dates` setting says how
      analyst, its value as measured and its evidence, the full pinned criteria and each
      signed investigation.
      It stays internal to the lab.
+
+   The certificate states the lot's number as it is, with the lot revision it was read
+   at, and that number must be the one the case tested the lot as. If the lot's number
+   was corrected after its testing opened, preparing is refused until someone runs
+   **Reconcile a corrected lot number** on the case, saying why the corrected number is
+   the lot tested, such as the deviation that corrected it. The case keeps each
+   reconciliation, with who made it, why, and the lot revision the number came from, and
+   the evidence lists them beside the number testing opened with
+   ([ADR 0327](../../docs/adr/0327-release-and-stability-evidence-agrees-with-what-was-tested.md)).
+
 5. Sign the certificate record through its case's flow. It's internal: it keeps the
    evidence for audit and has no export.
 6. Run **Issue the certificate of analysis** on the signed record. The certificate of
@@ -186,8 +198,9 @@ deviation. Iki then:
 
 If the previous case has no certificate, include the signed investigation of each of its
 out-of-specification results. A lot isn't tested again around an open investigation. Two
-retests can't both follow the same cycle. A lot's first cycle against a shelf-life
-schedule is independent of its release cycles. The lot's disposition, including
+retests can't both follow the same cycle. A lot's first cycle against another
+schedule serving for release, such as a market's, is independent of its cycles against
+the first. The lot's disposition, including
 re-release after a retest, stays with Lot QA in `iki/lots`.
 
 ## Public teaching example

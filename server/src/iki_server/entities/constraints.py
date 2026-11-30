@@ -105,6 +105,10 @@ class Constraint:
     def columns_json(self) -> str:
         return json.dumps([self.column(n) for n in self.compared])
 
+    def alike_json(self) -> str:
+        """The columns of the fields records with the same values of may overlap."""
+        return json.dumps([self.column(n) for n in self.rule.unless_same])
+
     def counted_json(self) -> str:
         return json.dumps(
             {self.column(n): list(values) for n, values in self.rule.only_while},
@@ -208,6 +212,15 @@ def taken(
             low, high = values.get(start), values.get(end)
             if low is None or high is None or low > high:
                 continue
+            alike = {n: values.get(n) for n in rule.unless_same}
+            if alike and all(v is not None for v in alike.values()):
+                # Those with the same values may overlap it (ADR 0327).
+                rows = rows.exclude(
+                    **{
+                        (f"{n}_id" if c.fields[n].type in FOREIGN_KEYS else n): v
+                        for n, v in alike.items()
+                    }
+                )
             found = _overlapping(c, rows, low, high)
         else:
             # Only a record or entry that still holds its values of the rule: one moved
@@ -318,7 +331,7 @@ UNIQUE_TRIGGER = (
 RANGE_TRIGGER = (
     "CREATE OR REPLACE TRIGGER {name} AFTER INSERT OR UPDATE OF {columns} ON {table} "
     "FOR EACH ROW EXECUTE FUNCTION iki_rule_range_keep({key}, {compared}, {counted}, {start}, "
-    "{end}, {kind})"
+    "{end}, {kind}, {alike})"
 )
 #: What's unique of a record's values under a rule: the SHA-256 of their JSON array's text.
 DIGEST = "sha256(convert_to({}, 'UTF8'))"
@@ -361,6 +374,7 @@ def install(cursor: Any, constraints: Iterable[Constraint]) -> list[str]:  # noq
                 *(c.column(n) for n in c.compared),
                 *(c.column(n) for n, _ in c.rule.only_while),
                 *(c.column(n) for n in c.rule.no_overlap),
+                *(c.column(n) for n in c.rule.unless_same),
             }
         )
         common = {
@@ -383,6 +397,7 @@ def install(cursor: Any, constraints: Iterable[Constraint]) -> list[str]:  # noq
                     start=sql.Literal(start),
                     end=sql.Literal(end),
                     kind=sql.Literal(c.range_kind),
+                    alike=sql.Literal(c.alike_json()),
                 )
             )
         _fill(cursor, c)
@@ -403,13 +418,24 @@ def _computed(c: Constraint) -> sql.Composable:
             "FROM {table} t JOIN iki_entity e ON e.id = t.entity_id WHERE {scope} IS NOT NULL"
         ).format(scope=scope, value=value, table=sql.Identifier(c.table))
     start, end = (c.column(n) for n in c.rule.no_overlap)
+    # What it's alike by (ADR 0327): the values of the rule's `unless_same` fields, or, with
+    # none or one empty, its ID, alike only itself.
+    alike = (
+        sql.SQL("COALESCE(iki_rule_values({row}, {columns}, '{{}}'), e.id::text)").format(
+            row=row, columns=sql.Literal(c.alike_json())
+        )
+        if c.rule.unless_same
+        else sql.SQL("e.id::text")
+    )
     return sql.SQL(
         "SELECT e.id AS entity_id, e.hrid, e.owner_project_id AS scope_id, {value} AS scope, "
-        "r.during, r.span FROM {table} t JOIN iki_entity e ON e.id = t.entity_id "
+        "r.during, r.span, {alike} AS alike FROM {table} t JOIN iki_entity e "
+        "ON e.id = t.entity_id "
         "CROSS JOIN LATERAL iki_rule_range({row}, {start}, {end}, {kind}) r "
         "WHERE e.owner_project_id IS NOT NULL"
     ).format(
         value=value,
+        alike=alike,
         row=row,
         table=sql.Identifier(c.table),
         start=sql.Literal(start),
@@ -438,7 +464,7 @@ def _clashes(cursor: Any, c: Constraint) -> list[str]:  # noqa: ANN401
         sql.SQL(
             "WITH x AS ({computed}) SELECT p.name, a.hrid, b.hrid FROM x a JOIN x b "
             "ON a.scope_id = b.scope_id AND a.scope = b.scope AND a.hrid < b.hrid "
-            "AND (a.during && b.during OR a.span && b.span) "
+            "AND a.alike <> b.alike AND (a.during && b.during OR a.span && b.span) "
             "JOIN iki_project p ON p.id = a.scope_id WHERE a.scope IS NOT NULL "
             "ORDER BY 1, 2, 3 LIMIT 10"
         ).format(computed=computed)
@@ -480,14 +506,16 @@ def _fill(cursor: Any, c: Constraint) -> None:  # noqa: ANN401
         sql.SQL(
             "DELETE FROM iki_range_value v WHERE v.key = %s AND NOT EXISTS ("
             "SELECT 1 FROM ({computed}) x WHERE x.entity_id = v.entity_id AND x.scope = v.scope "
-            "AND x.during IS NOT DISTINCT FROM v.during AND x.span IS NOT DISTINCT FROM v.span)"
+            "AND x.during IS NOT DISTINCT FROM v.during AND x.span IS NOT DISTINCT FROM v.span "
+            "AND x.alike = v.alike)"
         ).format(computed=computed),
         [c.key],
     )
     cursor.execute(
         sql.SQL(
-            "INSERT INTO iki_range_value (project_id, key, scope, during, span, entity_id) "
-            "SELECT x.scope_id, %s, x.scope, x.during, x.span, x.entity_id FROM ({computed}) x "
+            "INSERT INTO iki_range_value (project_id, key, scope, during, span, alike, entity_id) "
+            "SELECT x.scope_id, %s, x.scope, x.during, x.span, x.alike, x.entity_id "
+            "FROM ({computed}) x "
             "WHERE x.scope IS NOT NULL AND (x.during IS NOT NULL OR x.span IS NOT NULL) "
             "AND NOT EXISTS (SELECT 1 FROM iki_range_value v WHERE v.entity_id = x.entity_id "
             "AND v.key = %s)"

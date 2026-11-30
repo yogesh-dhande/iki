@@ -2,7 +2,7 @@ apiVersion: iki/v1
 kind: EntityType
 name: Pull
 label: Stability pull
-schema_version: 4
+schema_version: 5
 hrid: { prefix: STP }
 due: due_on
 sample: true
@@ -34,6 +34,22 @@ fields:
     }
   condition: { type: string, max_length: 24, required: true, immutable: true, indexed: true }
   condition_label: { type: string, max_length: 100, required: true, immutable: true }
+  storage:
+    type: string
+    max_length: 40
+    required: true
+    immutable: true
+    description: >-
+      The condition's set points, such as 25 °C / 60% RH, or 5 °C where humidity isn't
+      controlled: the storage its tube is planned at, whichever study plans it.
+  stored_from:
+    type: date
+    label: Stored from
+    required: true
+    immutable: true
+    description: >-
+      The study's start, from which its tube is planned at its storage, until its window
+      closes.
   time_point: { type: string, max_length: 24, required: true, immutable: true, indexed: true }
   interval:
     { type: int, label: Time from start, min: 0, max: 3660, required: true, immutable: true }
@@ -102,6 +118,19 @@ fields:
             check: size(draws) == 0 && record.pulled_on == null
             message: Reconcile the recorded draw as a pull.
 rules:
+  # A tube is in one chamber at a time (ICH Q1A(R2) ties a result to the storage it had).
+  one_storage_at_a_time:
+    label: A tube is stored one way at a time
+    description: >-
+      The database refuses two pulls of a tube at different storage whose planned
+      exposure overlaps, from their studies' starts to the close of their windows, in one
+      study or across several. Pulls of a tube at the same storage may overlap, and a tube
+      can be stored another way once the window of its last pull at the first closes
+      (ADR 0327).
+    no_overlap: { from: stored_from, to: closes_on, per: [tube], unless_same: [storage] }
+    message: >-
+      The tube is planned at other storage then, for another pull: it's stored one way at
+      a time. Assign another tube to {{ record.storage }}.
   window_order:
     label: The due date is within the pull window
     fields: [opens_on, due_on, closes_on]

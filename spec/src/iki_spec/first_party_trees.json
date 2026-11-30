@@ -550,7 +550,8 @@
       "8bbd01d414afd3f8f2fbc79130dcd08c7ad4b056",
       "68e4432a297442c891c218849c3cbd53a9e6eb3f",
       "0ce50dfc4ddf16e4a937b29edc1ed380306e2879",
-      "fd37b8bd9a0999284f90e378270fda1902350821"
+      "fd37b8bd9a0999284f90e378270fda1902350821",
+      "6d64f45458dc6512b7d8a5b8f30f9bee84707a86"
     ],
     "iki/qc_release": [
       "9867f16287f5e4ec1929501d7c06b904fa4fb0c9",
@@ -601,7 +602,9 @@
       "e4b6882cec307036efb81cecd0532d8b6d03a913",
       "0178073d09c283483212ba97c74367cec84f6a9c",
       "d7a44f7039a07e5c05ac563898ed7a1e30d72452",
-      "fbd149e2f7b2936f41f0eba3b285062bb3c3052f"
+      "fbd149e2f7b2936f41f0eba3b285062bb3c3052f",
+      "dd67f37959cc6fc71c4364ce74b9e0e9941c22e1",
+      "0a22afafed957d8ded6cfb9f124bbaa7a5e4a45a"
     ],
     "iki/reagents": [
       "f292f6ca2072e01c3e5c31de06097104633b0b83",
@@ -736,7 +739,9 @@
       "1be70d65a449bcdcac68870a3639415ce79be8fe",
       "46704c190f2cadafa3a62bf1cb9afb9ec759806c",
       "f159137b710cb948900846eb284f1deb86fcc8c4",
-      "5cda1c2f03693d8f0be0895465d16fec55d3a9e4"
+      "5cda1c2f03693d8f0be0895465d16fec55d3a9e4",
+      "b3e8d86cba9bead20acf921b116d93b937fc2aae",
+      "71547271afb302af4faadfe6bb279f60b4c0aae6"
     ],
     "iki/strains": [
       "ffd3bb13863247881360620a7098022d1b29b317",

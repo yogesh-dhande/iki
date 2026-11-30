@@ -271,7 +271,8 @@ def refusals_of(
     # The records referring to them (ADR 0320), from every project, and which of them each
     # message can name.
     named = list({ask.entity.pk: ask.entity for _, ask, _, r in work if r.referrers}.values())
-    referring = referrers.read(named, {n for *_, r in work for n in r.referrers})
+    sets_read = referrers.read(named, {n for *_, r in work for n in r.referrers})
+    referring = sets_read.members
     hidden = _hidden(user, named, referring)
     # What their references refer to, one read per type for all of its records.
     referenced: dict[str, dict[Any, dict[str, Any]]] = {}
@@ -358,11 +359,7 @@ def refusals_of(
         # A set too long to read whole isn't worked out on part of it.
         lost = {
             **lost,
-            **{
-                f"referrers.{n}": len(members)
-                for n, members in sets.items()
-                if len(members) > referrers.MAX_MEMBERS
-            },
+            **{f"referrers.{n}": k for n, k in sets_read.partial.get(entity.pk, {}).items()},
         }
         for state in guarded:
             key = (i, state.name)

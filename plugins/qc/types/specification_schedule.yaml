@@ -2,7 +2,7 @@ apiVersion: iki/v1
 kind: EntityType
 name: SpecificationSchedule
 label: Specification schedule
-schema_version: 3
+schema_version: 4
 hrid: { prefix: SPS }
 description: The ordered catalogue of published specification versions for one material and context in this project.
 fields:
@@ -16,7 +16,20 @@ fields:
     description: >-
       Which approved specification this is for the material, such as Release, Shelf life,
       a market or a product grade (ICH Q6A §2.2). Each context has its own versions and
-      effective dates.
+      effective dates. What its criteria are for, release or shelf life, is `serves`.
+  serves:
+    type: enum
+    label: Acceptance criteria for
+    values: [release, shelf_life, release_and_shelf_life]
+    required: true
+    immutable: true
+    default: release
+    description: >-
+      Whether its versions state the material's release acceptance criteria, its
+      shelf-life acceptance criteria, or both, as one specification often does for a drug
+      substance (ICH Q6A §2.2, Q1A(R2) §2.2.5). A release case is tested against one that
+      serves for release, and a stability study against one that serves for shelf life.
+      Its context names it; this says what it's for.
   grade:
     type: string
     max_length: 120

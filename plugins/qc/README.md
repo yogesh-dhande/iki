@@ -31,7 +31,12 @@ limits or it doesn't conform, whichever plugin or person records it.
 
 A **Specification schedule** (`SPS`) is a material's specifications in one **context**:
 `Release`, `Shelf life` (ICH Q6A §2.3), a market or a grade. A project has one schedule per
-material and context. A **Specification version** (`SPV`) in it has an effective date, a
+material and context. Its **Acceptance criteria for** says what its criteria are for:
+`release`, the default, `shelf_life`, or `release_and_shelf_life`, as one specification
+often is for a drug substance (ICH Q6A §2.2, Q1A(R2) §2.2.5). It's fixed once the schedule
+is created. A release case is opened only against a schedule serving for release, and a
+stability study scheduled only against one serving for shelf life, whatever the contexts
+are called ([ADR 0327](../../docs/adr/0327-release-and-stability-evidence-agrees-with-what-was-tested.md)). A **Specification version** (`SPV`) in it has an effective date, a
 controlled source and one acceptance criterion per test. QA signs **Approved for
 publication** on it, and **Publish an approved specification version** appends it to its
 schedule, keeping every earlier one. Release testing and stability pin the version in

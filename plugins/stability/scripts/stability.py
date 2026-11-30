@@ -141,15 +141,26 @@ def in_force(schedule: dict[str, Any], start: date) -> dict[str, Any]:
     return found
 
 
+#: The specification schedules a study is scheduled against: those whose criteria serve
+#: for shelf life, alone or with release (ICH Q1A(R2) §2.2.5, Q6A §2.2).
+FOR_SHELF_LIFE = ("shelf_life", "release_and_shelf_life")
+
+
 def specified(
     study: dict[str, Any], schedule: dict[str, Any], start: date
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """What a study pins from its shelf-life specification, and the schedule's update: each
     of its tests is one of the version's criteria, with the criterion's method, kind and
-    unit (ADR 0319)."""
+    unit (ADR 0319). The schedule says its criteria serve for shelf life (ADR 0327)."""
     values = study["values"]
     if schedule["values"].get("material") != values["material"]:
         raise ValueError("The specification schedule must be for the study's material.")
+    if schedule["values"].get("serves") not in FOR_SHELF_LIFE:
+        raise ValueError(
+            f"{schedule['hrid']} states the material's release acceptance criteria, and a "
+            "stability study is tested against its shelf-life criteria (ICH Q1A(R2) §2.2.5, "
+            "Q6A §2.2). Choose a specification that serves for shelf life."
+        )
     version = in_force(schedule, start)
     name = version["values"].get("version") or version["hrid"]
     by_test = {row.get("test"): row for row in version["values"].get("criteria") or []}
@@ -216,6 +227,20 @@ def evaluated(criterion: dict[str, Any], typed: dict[str, Any]) -> bool:
         typed |= {"rounding": rounding(criterion), "reported": format(compared, "f")}
     typed["outcome"] = "oos" if outside else "pass"
     return outside
+
+
+def storage(condition: dict[str, Any]) -> str:
+    """A condition's set points, as every study writes them alike: ``25 °C / 60% RH``, or
+    ``5 °C`` where humidity isn't controlled. Two pulls of a tube at the same storage may
+    overlap, whichever studies plan them, and pulls at another may not (ADR 0327)."""
+
+    def point(value: object) -> str:
+        return format(number(value).normalize(), "f")
+
+    text = f"{point(condition['temperature'])} °C"
+    if condition.get("humidity") is not None:
+        text += f" / {point(condition['humidity'])}% RH"
+    return text
 
 
 def anniversary(start: date, months: int) -> date:
@@ -357,6 +382,8 @@ def schedule(run: dict[str, Any]) -> dict[str, Any]:
                     "amount_unit": assignment.get("amount_unit") or "uL",
                     "condition": condition,
                     "condition_label": conditions[condition]["label"],
+                    "storage": storage(conditions[condition]),
+                    "stored_from": start.isoformat(),
                     "time_point": code,
                     "interval": point["interval"],
                     "interval_unit": point["unit"],

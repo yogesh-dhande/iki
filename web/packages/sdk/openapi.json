@@ -17074,12 +17074,21 @@
             "description": "The field its range ends at.",
             "title": "To",
             "type": "string"
+          },
+          "unless_same": {
+            "description": "Ranges don't clash with the same values of these (ADR 0327): two pulls of one tube from the same storage may overlap.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Unless Same",
+            "type": "array"
           }
         },
         "required": [
           "from",
           "to",
-          "per"
+          "per",
+          "unless_same"
         ],
         "title": "OverlapOut",
         "type": "object"

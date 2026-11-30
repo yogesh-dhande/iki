@@ -1,0 +1,23 @@
+apiVersion: iki/v1
+kind: Action
+name: reconcile_lot_number
+label: Reconcile a corrected lot number
+description: >-
+  Record that the lot's number, corrected since its testing opened, is the number of the
+  lot this case tested, and why. Its certificate then states the corrected number.
+inputs:
+  case: { type: ReleaseCase, include: [lot] }
+params:
+  reason:
+    type: text
+    required: true
+    max_length: 2000
+    label: Why it's the lot tested
+    description: >-
+      What the correction was and the evidence that the lot tested is the renumbered one,
+      such as the deviation or batch record correction that changed it.
+effects:
+  updates: { case: { fields: [renumbered] } }
+runs_on: { tier: backend, environment: qc-tools }
+command: [python, ./scripts/qc_release.py, reconcile_lot_number]
+timeout: 1m

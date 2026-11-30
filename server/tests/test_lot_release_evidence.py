@@ -27,7 +27,7 @@ from test_plugin_migrations import database, django, iki, migrate, sync
 from test_signatures import begin, ready, signed
 
 from iki_server.audit.models import AuditEvent
-from iki_server.entities import registry, services, standing, states
+from iki_server.entities import referrers, registry, services, standing, states
 from iki_server.entities.models import Entity, GuardLapse
 from iki_server.files.models import File
 from iki_server.notifications.models import Notification
@@ -268,6 +268,47 @@ def exercise() -> None:
     )
     schedule = lab.schedule(qc, mab, approver="admin")
 
+    # A lot tested three times, each retest superseding the cycle before. Its release reads
+    # every one of its cases: where they're too many to read whole, it's refused, never
+    # worked out on the first few, which here are superseded.
+    retested = lab.make(
+        qc,
+        "iki/lots.GenericLot",
+        of=str(mab.entry_id),
+        unit="mg",
+        lot_number="DS-24-0118",
+        source="made",
+        made_by=str(world.users["runner"].pk),
+        certificates=[str(coa_file.pk)],
+    )
+    cycles: list[Entity] = []
+    for reason in (
+        None,
+        "Retest of DS-24-0118 at its retest date.",
+        "Retest of DS-24-0118 after reprocessing under deviation DEV-0042.",
+    ):
+        cycles.append(
+            lab.made(
+                lab.execute(
+                    qc,
+                    "open_release",
+                    {
+                        "lot": [retested.pk],
+                        "schedule": [schedule.pk],
+                        **({"previous": [cycles[-1].pk]} if cycles else {}),
+                    },
+                    testing_on=today.isoformat(),
+                    **({"reason": reason} if reason else {}),
+                ),
+                "ReleaseCase",
+            )
+        )
+    with mock.patch.object(referrers, "MAX_MEMBERS", 1):
+        why = refused(world, "admin", retested)
+    assert "It couldn’t be checked: referrers.release_cases" in why, why
+    why = refused(world, "admin", retested)
+    assert f"None is issued yet for {cycles[-1].hrid}." in why, why
+
     # A bought lot, released on its supplier's certificate, has no release case: nothing
     # here applies to it.
     nacl = lab.make(
@@ -391,7 +432,7 @@ def exercise() -> None:
     installed = registry.plugins()
     bumped = {
         **installed,
-        SPEC.rstrip("."): dataclasses.replace(installed[SPEC.rstrip(".")], version="0.3.1"),
+        SPEC.rstrip("."): dataclasses.replace(installed[SPEC.rstrip(".")], version="0.4.1"),
     }
     with mock.patch.object(registry, "plugins", lambda: bumped):
         with transaction.atomic():

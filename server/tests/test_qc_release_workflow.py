@@ -386,21 +386,29 @@ def exercise_qc() -> None:
     dried = services.current_values_of([moisture])[moisture.pk]
     assert (dried["value"], dried["reported"], dried["outcome"]) == (0.54, "0.5", "pass")
     evidence = {**inputs, "investigations": [investigation.pk]}
+    every = {**evidence, "tests": [moisture.pk, repeat.pk, retest.pk, original.pk]}
+    # The lot was renamed after its testing opened: its certificate states the lot's number
+    # as it is, so it's prepared once the case is reconciled with it, saying why.
+    _, renamed = start("prepare_certificate", every)
+    with pytest.raises(ValueError, match="now Renamed after testing, and this case tested"):
+        actions.prepare_certificate(renamed)
+    why = "Synthetic: the lot number's transcription was corrected under DEV-0007."
+    execute("reconcile_lot_number", inputs, reason=why)
+    reconciled = services.current_values_of([case])[case.pk]["renumbered"]
+    assert [(row["was"], row["lot_number"], row["reason"]) for row in reconciled] == [
+        ("Synthetic NaCl lot", "Renamed after testing", why)
+    ]
+    assert str(reconciled[0]["by"]) == str(editor.pk)
     _, omission = start("prepare_certificate", {**evidence, "tests": [repeat.pk, moisture.pk]})
     with pytest.raises(ValueError, match="every attempt"):
         actions.prepare_certificate(omission)
-    certificate = made(
-        execute(
-            "prepare_certificate",
-            {**evidence, "tests": [moisture.pk, repeat.pk, retest.pk, original.pk]},
-        ),
-        "ReleaseCertificate",
-    )
+    certificate = made(execute("prepare_certificate", every), "ReleaseCertificate")
     report = services.current_values_of([certificate])[certificate.pk]["report"]
     assert [test["value"] for test in report["tests"]] == [98.7, 98.6, 99.8, 0.54]
     assert report["investigations"][0]["plan"] == plan
     assert report["lot"]["revision"] == pinned["lot_revision"]
     assert report["lot"]["lot_number"] == pinned["lot_number"]
+    assert [row["lot_number"] for row in report["lot"]["renumbered"]] == ["Renamed after testing"]
     assert report["investigations"][0]["revision"] == investigation.revision
     # What the certificate states: the issuer, and each criterion's final result.
     coa = services.current_values_of([certificate])[certificate.pk]["coa"]
@@ -417,6 +425,11 @@ def exercise_qc() -> None:
         "grade": "USP",
     }
     assert "intended_use" not in coa
+    lot.refresh_from_db()
+    assert (coa["lot"]["lot_number"], coa["lot"]["revision"]) == (
+        "Renamed after testing",
+        lot.revision,
+    )
     assert coa["specification"]["context"] == "Release"
     assert "investigations" not in coa
 
@@ -563,8 +576,9 @@ def exercise_qc() -> None:
     assert held[certificate.pk]["report"] == report
 
     # The lot's retest date comes due. Its next cycle is a new case after the issued one,
-    # which keeps its certificate and takes no more tests. Shelf-life testing of the same
-    # lot is its own specification context, with its own cycle 1.
+    # which keeps its certificate and takes no more tests. A specification serving for
+    # shelf life only isn't one a lot is released against; one serving for both is, in
+    # its own context, with its own cycle 1.
     retest = made(
         execute(
             "open_release",
@@ -580,23 +594,26 @@ def exercise_qc() -> None:
     assert cycles[case.pk]["sealed"] is True
     with pytest.raises(ValueError, match="later release cycle follows"):
         execute("record_test", inputs, **params(drying, 0.2))
-    shelf_life = make(
-        SPEC + "SpecificationSchedule", material=str(material.entry_id), context="Shelf life"
-    )
     with pytest.raises(Invalid, match="in that context"):
         make(SPEC + "SpecificationSchedule", material=str(material.entry_id))
-    shelf_version = make(
-        SPEC + "SpecificationVersion", schedule=str(shelf_life.pk), **specification
-    )
-    sign("admin", shelf_version, "approved", field="approval")
-    execute("publish_version", {"schedule": [shelf_life.pk], "version": [shelf_version.pk]})
-    stability = made(
-        execute(
-            "open_release",
-            {"lot": [lot.pk], "schedule": [shelf_life.pk]},
-            testing_on=today.isoformat(),
-        ),
-        "ReleaseCase",
-    )
-    pinned = services.current_values_of([stability])[stability.pk]
-    assert (pinned["context"], pinned["cycle"]) == ("Shelf life", 1)
+    for context, serves in (
+        ("Shelf life", "shelf_life"),
+        ("USP monograph", "release_and_shelf_life"),
+    ):
+        other = make(
+            SPEC + "SpecificationSchedule",
+            material=str(material.entry_id),
+            context=context,
+            serves=serves,
+        )
+        other_version = make(SPEC + "SpecificationVersion", schedule=str(other.pk), **specification)
+        sign("admin", other_version, "approved", field="approval")
+        execute("publish_version", {"schedule": [other.pk], "version": [other_version.pk]})
+        against = {"lot": [lot.pk], "schedule": [other.pk]}
+        if serves == "shelf_life":
+            with pytest.raises(ValueError, match="serves for release"):
+                execute("open_release", against, testing_on=today.isoformat())
+            continue
+        both = made(execute("open_release", against, testing_on=today.isoformat()), "ReleaseCase")
+        pinned = services.current_values_of([both])[both.pk]
+        assert (pinned["context"], pinned["cycle"]) == ("USP monograph", 1)

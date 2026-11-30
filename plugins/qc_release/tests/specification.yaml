@@ -9,7 +9,7 @@ inputs:
     - type: iki/lots.GenericLot
       values: { unit: mg, of: 00000000-0000-7000-8003-000000000005, lot_number: SYNTHETIC-NACL-01 }
   schedule:
-    - values: { grade: USP }
+    - values: { grade: USP, serves: release }
       included:
         material:
           - type: iki/core.Sequence
@@ -72,7 +72,7 @@ inputs:
     - type: iki/lots.GenericLot
       values: { unit: mg, of: 00000000-0000-7000-8003-000000000004, lot_number: SYNTHETIC-NACL-01 }
   schedule:
-    - values: {}
+    - values: { serves: release }
       included:
         material:
           - type: iki/core.Sequence
@@ -87,3 +87,32 @@ inputs:
               criteria:
                 - { test: synthetic check, method: synthetic method, unit: arbitrary, upper: "1" }
 expect: { error: effective }
+---
+apiVersion: iki/v1
+kind: ActionTest
+name: refuse_a_specification_serving_for_shelf_life_only
+description: >-
+  A lot is tested for release against its release acceptance criteria, never against a
+  specification whose criteria serve for shelf life only (ICH Q6A §2.2).
+action: open_release
+params: { testing_on: 2024-12-31 }
+inputs:
+  lot:
+    - type: iki/lots.GenericLot
+      values: { unit: mg, of: 00000000-0000-7000-8003-000000000004, lot_number: SYNTHETIC-NACL-01 }
+  schedule:
+    - values: { context: Shelf life, serves: shelf_life }
+      included:
+        material:
+          - type: iki/core.Sequence
+            values: { name: Sodium chloride }
+        versions:
+          - values:
+              schedule: 00000000-0000-7000-8003-000000000002
+              version: synthetic-first
+              effective_from: 2024-01-01
+              approval: approved
+              source: Synthetic method fixture
+              criteria:
+                - { test: synthetic check, method: synthetic method, unit: arbitrary, upper: "1" }
+expect: { error: serves for release }

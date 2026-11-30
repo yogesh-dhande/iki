@@ -1,6 +1,6 @@
 # 0319. Stability is tested against its shelf-life specification
 
-- Status: Accepted
+- Status: Accepted (refined by [0327](0327-release-and-stability-evidence-agrees-with-what-was-tested.md): a schedule says whether its criteria serve for release, shelf life or both)
 - Date: 2026-11-28
 - Refines: [0192](0192-lot-release-testing-pins-a-specification-and-issues-a-signed-certificate.md)
   (specifications are `iki/qc`'s, and a stability study pins one too),
