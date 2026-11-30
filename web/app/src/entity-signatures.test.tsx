@@ -146,6 +146,7 @@ const GIVEN: Schemas["SignatureOut"] = {
   carried_by: null,
   document: "{}",
   signature: "x",
+  evidence: [],
 };
 
 function lot(overrides: Partial<Schemas["EntityOut"]> = {}): Schemas["EntityOut"] {
@@ -186,6 +187,7 @@ function lot(overrides: Partial<Schemas["EntityOut"]> = {}): Schemas["EntityOut"
           allowed: true,
           why_not: null,
           signatures: [REVIEW, APPROVAL],
+          evidence: [],
         },
       ],
     },
@@ -299,6 +301,77 @@ describe("a record's signatures", () => {
       return_to: "/entities/LOT-000001/",
     });
     expect(sent?.headers.get("If-Match")).toBe('"2"');
+  });
+
+  it("names the records a state is signed on, each opening in a new tab", async () => {
+    // A lot released on the certificate of analysis issued for it (ADR 0333): its
+    // signature names the certificate at its revision, and the dialog opens it.
+    onLot([
+      {
+        ...GIVEN,
+        evidence: [
+          {
+            name: "certificate",
+            label: "Certificate of analysis",
+            records: [
+              { hrid: "COA-000002", type: "iki/qc_release.CertificateOfAnalysis", revision: 3 },
+            ],
+            unseen: 0,
+          },
+        ],
+      },
+    ]);
+    const signed = lot();
+    const change = signed.can.sign[0];
+    if (!change) throw new Error("The lot has a signed state.");
+    answer("GET /api/v1/entities/LOT-000001", {
+      ...signed,
+      can: {
+        ...signed.can,
+        sign: [
+          {
+            ...change,
+            evidence: [
+              {
+                name: "certificate",
+                label: "Certificate of analysis",
+                description: null,
+                records: [
+                  {
+                    id: "00000000-0000-7000-8000-00000000c0a2",
+                    hrid: "COA-000002",
+                    title: "Certificate of analysis · COA-000002",
+                    type: "iki/qc_release.CertificateOfAnalysis",
+                    type_label: "Certificate of analysis",
+                    revision: 3,
+                    final: true,
+                  },
+                ],
+                unseen: 1,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const { user } = await renderApp("/entities/LOT-000001/");
+    const section = await screen.findByRole("region", { name: "Signatures" });
+    expect(section).toHaveTextContent(
+      "on this revision and on the records below, as they are now.",
+    );
+    expect(within(section).getByText("On its certificate of analysis:")).toBeInTheDocument();
+    await user.click(within(section).getByRole("button", { name: "Sign: QA approval" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Sign LOT-000001: QA approval" });
+    expect(dialog).toHaveTextContent(
+      "for setting its status to Approved, on these records as they are now:",
+    );
+    const link = within(dialog).getByRole("link", {
+      name: "Certificate of analysis · COA-000002 (opens in a new tab)",
+    });
+    expect(link).toHaveAttribute("href", "/entities/COA-000002/");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(dialog).toHaveTextContent("Certificate of analysis, revision 3, final");
+    expect(dialog).toHaveTextContent("Iki also found 1 record in a project you can’t open.");
   });
 
   it("waits for whether it's a first signature before it can be signed", async () => {

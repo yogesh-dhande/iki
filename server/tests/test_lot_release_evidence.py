@@ -7,6 +7,7 @@ import dataclasses
 import datetime as dt
 import hashlib
 import importlib
+import json
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -37,6 +38,8 @@ from iki_server.org.services import Refused
 from iki_server.runs import catalog, queue, results
 from iki_server.runs import services as runs
 from iki_server.runs.models import ActionRun, EffectKind, Job, RunEffect
+from iki_server.signatures import services as signing
+from iki_server.signatures.models import Signature
 from iki_spec.compute import Binding
 
 __all__ = ["database"]
@@ -256,6 +259,8 @@ def exercise() -> None:
     coa_file = lab.attach(
         qc, "DS-24-0117 certificate of analysis.pdf", b"%PDF-1.7 DS-24-0117", "application/pdf"
     )
+    # Released on the certificate of analysis issued for it here (ADR 0333): no printed
+    # copy of it is attached.
     lot = lab.make(
         qc,
         "iki/lots.GenericLot",
@@ -264,7 +269,6 @@ def exercise() -> None:
         lot_number="DS-24-0117",
         source="made",
         made_by=str(world.users["runner"].pk),
-        certificates=[str(coa_file.pk)],
     )
     schedule = lab.schedule(qc, mab, approver="admin")
 
@@ -348,9 +352,13 @@ def exercise() -> None:
     original = lab.made(first, "ReleaseTest")
     investigation = lab.made(first, "ReleaseOOSInvestigation")
     assert services.current_values_of([investigation])[investigation.pk]["lot"] == lot.pk
+    # It has no certificate of analysis yet, issued or attached: that's said first, as
+    # iki/lots' own guards are checked before those qc_release adds (ADR 0320).
     why = refused(world, "admin", lot)
-    assert f"Still open: {investigation.hrid}." in why, why
-    assert "sign their decisions, before releasing it" in why
+    assert why == (
+        "Issue its certificate of analysis in Iki and sign it, or attach its supplier's, "
+        "before releasing it."
+    ), why
 
     lab.conclude(
         qc,
@@ -363,9 +371,10 @@ def exercise() -> None:
         "ReleaseTest",
     )
     ph = lab.made(lab.test(qc, case, 1, 6.0), "ReleaseTest")
-    # Concluded, but there's no certificate yet.
+    # Concluded, but there's no certificate yet: iki/lots says so, and the retested lot
+    # above, with a file attached, shows qc_release's guard naming the cycle it's missing.
     why = refused(world, "admin", lot)
-    assert f"None is issued yet for {case.hrid}." in why, why
+    assert "Issue its certificate of analysis in Iki and sign it" in why, why
 
     coa = lab.certify(qc, case, [original, repeat, ph], [investigation])
     issued = services.current_values_of([coa])[coa.pk]
@@ -375,10 +384,85 @@ def exercise() -> None:
     assert "case" not in issued
     why = refused(world, "admin", lot)
     assert f"Still in review: {coa.hrid}." in why, why
+    # A certificate still in review isn't one it's released on, and it has no other.
+    assert "Issue its certificate of analysis in Iki and sign it, or attach its supplier's" in why
+    shown = Api(world.browser("admin")).get(f"/entities/{lot.pk}").json()
+    (release,) = [c for c in shown["can"]["sign"] if c["to"] == "released"]
+    assert release["evidence"] == [
+        {
+            "name": "certificate",
+            "label": "Certificate of analysis",
+            "description": "The certificates of analysis issued for it in Iki, finally signed.",
+            "records": [],
+            "unseen": 0,
+        }
+    ]
 
     lab.sign("runner", coa, "signed_off")
+    coa.refresh_from_db()
+    # Lot QA's signing page names the certificate it's released on, at its revision, final.
+    shown = Api(world.browser("admin")).get(f"/entities/{lot.pk}").json()
+    (release,) = [c for c in shown["can"]["sign"] if c["to"] == "released"]
+    ((certificate,),) = [e["records"] for e in release["evidence"]]
+    assert {k: certificate[k] for k in ("id", "hrid", "revision", "final")} == {
+        "id": str(coa.pk),
+        "hrid": coa.hrid,
+        "revision": coa.revision,
+        "final": True,
+    }
     lab.sign("admin", lot, "released", field="disposition")
     assert lapses(world, "admin", lot) == []
+    # Its signature names the certificate at the revision it was released on, and the
+    # SHA-256 of what that revision states; checked again, it still holds it.
+    released = Signature.objects.get(entity=lot, state="released")
+    pinned = json.loads(released.document)["evidence"]
+    assert pinned == {
+        "certificate": {
+            "label": "Certificate of analysis",
+            "records": [
+                {
+                    "id": str(coa.pk),
+                    "type": PREFIX + "CertificateOfAnalysis",
+                    "hrid": coa.hrid,
+                    "revision": coa.revision,
+                    "entry_revision": None,
+                    "content_sha256": hashlib.sha256(
+                        signing.canonical_content(coa, coa.revision, None).encode()
+                    ).hexdigest(),
+                }
+            ],
+            "unseen": 0,
+        }
+    }
+    checks = {c.name: c for c in signing.verify(released)}
+    assert checks["evidence"].ok, checks["evidence"].detail
+    assert checks["evidence"].detail == (
+        f"{coa.hrid}’s revision {coa.revision} still holds what it was signed on."
+    )
+    listed = Api(world.browser("viewer")).get(f"/entities/{lot.pk}/signatures").json()
+    assert [s["evidence"] for s in listed["signatures"]] == [
+        [
+            {
+                "name": "certificate",
+                "label": "Certificate of analysis",
+                "records": [
+                    {
+                        "hrid": coa.hrid,
+                        "type": PREFIX + "CertificateOfAnalysis",
+                        "revision": coa.revision,
+                    }
+                ],
+                "unseen": 0,
+            }
+        ]
+    ]
+    # Were the certificate's kept revision changed outside Iki, the check says so.
+    with mock.patch.object(signing, "canonical_content", return_value="{}"):
+        tampered = {c.name: c for c in signing.verify(released)}["evidence"]
+    assert not tampered.ok
+    assert tampered.detail == (
+        f"{coa.hrid}’s revision {coa.revision} no longer holds what it was signed on."
+    )
 
     # The lot's retest date comes due early: a new release cycle opens on the released lot.
     # It isn't released on that cycle's certificate yet, so QA is told.

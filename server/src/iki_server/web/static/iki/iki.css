@@ -418,6 +418,26 @@ input:focus-visible {
   padding: 0.25rem 1rem;
 }
 
+/* The records a signed state is set on (ADR 0333): each label, then its records. */
+.signed-on {
+  margin: 0 0 1rem;
+}
+
+.signed-on dt {
+  font-weight: 600;
+}
+
+.signed-on dd {
+  margin: 0 0 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.signed-on ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
 .code {
   background: var(--surface-2);
   border-radius: 8px;

@@ -3,7 +3,10 @@ kind: EntityType
 name: CertificateOfAnalysis
 label: Certificate of analysis
 label_plural: Certificates of analysis
-schema_version: 3
+# Its lot and the lot's revision it states, as iki/lots reads a certificate issued in Iki
+# (ADR 0333): Lot QA releases the lot on it, with no printed copy attached.
+extends: iki/lots.IssuedCertificate
+schema_version: 4
 hrid: { prefix: COA }
 description: >-
   What the lab issues to a lot's recipient: the issuer, the material's name and grade, the
@@ -30,25 +33,6 @@ fields:
     required: true
     immutable: true
     description: The signed certificate record it was issued from.
-  lot:
-    type: ref
-    to: iki/lots.Lot
-    computed: true
-    immutable: true
-    indexed: true
-    description: >-
-      The lot it certifies, which Lot QA releases on it (ADR 0320). It names its release
-      case through its certificate record only, so what's sent names nothing of the
-      evidence.
-  lot_revision:
-    type: int
-    label: Lot revision
-    min: 1
-    computed: true
-    immutable: true
-    description: >-
-      The revision of the lot it states: the lot is released on it only while its values
-      are still as they were then.
   coa:
     type: json
     label: Certificate

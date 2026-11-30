@@ -42,6 +42,7 @@ pytestmark = pytest.mark.django_db
 __all__ = ["world"]  # a fixture, from test_runs
 
 LOT = "acme/protein.Lot"
+SAMPLE = "acme/protein.Sample"
 
 
 # --- The world: an identity provider, people with accounts there, a certification -------------
@@ -549,6 +550,88 @@ def test_signing_signs_the_revision_its_signer_read(lab: World) -> None:
     assert done.status == Status.FAILED
     assert "changed while you were signing in" in done.message
     assert not Signature.objects.exists()
+
+
+def test_a_signature_names_the_records_its_state_is_set_on(lab: World) -> None:
+    """A signed state's evidence (ADR 0333): QA releases the lot on its retained samples.
+    The signing page names each, at its revision; the signature names each, with the
+    SHA-256 of what that revision holds, and is made only on what its signer was shown."""
+    ref = lot(lab)["id"]
+    signed(lab, "editor", ref, "in_review")
+    signed(lab, "admin", ref, "approved")
+    signed(lab, "viewer", ref, "approved")
+    editor = lab.users["editor"]
+
+    def sample(values: dict[str, Any]) -> Entity:
+        made = entity_services.create(editor, SAMPLE, lab.project, values)
+        return Entity.objects.get(pk=made.entity.pk)
+
+    retained = sample({"label": "LOT A retained 1", "lot": ref})
+    gone = sample({"label": "LOT A spilled", "lot": ref})
+    entity_services.set_archived(editor, gone, True, reason="Spilled before it was stored")
+    (samples,) = offered(lab, "viewer", ref)["released"]["evidence"]
+    # An archived one isn't among them: its `where` leaves it out.
+    assert samples == {
+        "name": "samples",
+        "label": "Retained samples",
+        "description": None,
+        "records": [
+            {
+                "id": str(retained.pk),
+                "hrid": retained.hrid,
+                "title": retained.hrid,
+                "type": SAMPLE,
+                "type_label": "Sample",
+                "revision": 1,
+                # A sample has no review to be final in.
+                "final": None,
+            }
+        ],
+        "unseen": 0,
+    }
+    # Another is retained while QA signs in again: it isn't signed on what they were shown.
+    signing = begin(lab, "viewer", ref, "released", reason="Batch record complete")
+    another = sample({"label": "LOT A retained 2", "lot": ref})
+    done = services.finish(signing, evidence(lab, "viewer"))
+    assert done.status == Status.FAILED
+    assert "the records it's signed on, changed while you were signing in" in done.message
+    done = signed(lab, "viewer", ref, "released", reason="Batch record complete")
+    assert done.signature is not None
+    document = json.loads(done.signature.document)
+    assert document["evidence"] == {
+        "samples": {
+            "label": "Retained samples",
+            "records": [
+                {
+                    "id": str(e.pk),
+                    "type": SAMPLE,
+                    "hrid": e.hrid,
+                    "revision": 1,
+                    "entry_revision": None,
+                    "content_sha256": proof.sha256(services.canonical_content(e, 1, None)),
+                }
+                for e in (retained, another)
+            ],
+            "unseen": 0,
+        }
+    }
+    (released,) = [s for s in standing(lab, ref) if s["change"]["to"] == "released"]
+    assert released["evidence"] == [
+        {
+            "name": "samples",
+            "label": "Retained samples",
+            "records": [
+                {"hrid": e.hrid, "type": SAMPLE, "revision": 1} for e in (retained, another)
+            ],
+            "unseen": 0,
+        }
+    ]
+    assert released["verification"]["valid"], released["verification"]
+    (check,) = [c for c in released["verification"]["checks"] if c["name"] == "evidence"]
+    assert check["detail"] == (
+        f"{retained.hrid}’s revision 1 and {another.hrid}’s revision 1 still hold what it "
+        "was signed on."
+    )
 
 
 # --- Who can't sign -----------------------------------------------------------------------------

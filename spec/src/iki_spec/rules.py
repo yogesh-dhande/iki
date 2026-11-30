@@ -32,6 +32,7 @@ from iki_spec.model import (
     Guard,
     ReferredBy,
     Rule,
+    State,
     in_entry,
     lab_role_name,
 )
@@ -807,6 +808,13 @@ class _Rules:
                     )
                     checked_states[state_name] = replace(state, guards=checked)
                 changed[name] = replace(f, states=checked_states)
+        for name, f in entity_type.fields.items():
+            if f.type != "state":
+                continue
+            for state_name, state in f.states.items():
+                if state.evidence:
+                    path = ("fields", name, "states", state_name, "evidence")
+                    self.evidence(state, referrers, source, path)
         review = entity_type.review
         if (
             review is not None
@@ -1606,6 +1614,50 @@ class _Rules:
                 guard, reads=tuple(r for r in found.get(name, ()) if r in fields), referrers=sets
             )
         return out
+
+    def evidence(
+        self, state: State, referrers: Mapping[str, Any], source: Document, path: Path
+    ) -> None:
+        """A state's evidence (ADR 0333) is what its signatures are given on, so it's a
+        signed state's; each is of one of its type's ``referred_by`` sets, and its
+        ``where`` is a condition on the set's member."""
+        if not state.signatures:
+            self.add(
+                "evidence-unsigned",
+                f"`{state.name}` is set without signatures, and its evidence is what each "
+                "signature setting it names.",
+                source,
+                path,
+                key=True,
+                hint="Give the state its `signatures`, or leave `evidence` out.",
+            )
+        sets = (referrers.get("fields") or {}) if referrers else {}
+        for name, wanted in state.evidence.items():
+            at: Path = (*path, name)
+            found = sets.get(wanted.referrers)
+            if found is None:
+                self.add(
+                    "evidence-referrers-undeclared",
+                    f"`{wanted.referrers}` isn't one of its type's `referred_by` sets"
+                    + (
+                        ": it has " + ", ".join(f"`{n}`" for n in sorted(sets)) + "."
+                        if sets
+                        else ": it has none."
+                    ),
+                    source,
+                    (*at, "referrers"),
+                    hint="Declare the set under `referred_by` on the type, or name one it has.",
+                )
+                continue
+            if wanted.where is not None:
+                variables = {
+                    "member": found["items"],
+                    "now": dict(_TIMESTAMP),
+                    "today": dict(_TIMESTAMP),
+                }
+                self.expressions(
+                    variables, [(name, wanted.where, CONDITION, (*at, "where"))], source
+                )
 
     def undeclared_referrers(
         self, guard: Guard, declared: set[str], source: Document, at: Path

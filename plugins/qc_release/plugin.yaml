@@ -1,7 +1,7 @@
 apiVersion: iki/v1
 kind: Plugin
 name: iki/qc_release
-version: 0.17.0
+version: 0.18.0
 title: QC release testing
 description: Lot release testing against effective-dated specifications, out-of-specification investigations and signed certificates of analysis.
 license: Apache-2.0
@@ -12,7 +12,7 @@ dependencies:
     types: { SpecificationSchedule: ">=4", SpecificationVersion: ">=5", OOSInvestigation: ">=2" }
     groups: { TestResult: 2 }
   iki/lots:
-    types: { Lot: ">=2" }
+    types: { Lot: ">=2", IssuedCertificate: ">=1" }
   iki/plate_assays:
     # An endpoint kept in mol/L, beside the unit it was entered in (ADR 0316).
     types: { AssayResult: ">=5" }

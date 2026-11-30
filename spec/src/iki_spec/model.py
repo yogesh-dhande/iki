@@ -41,6 +41,7 @@ __all__ = [
     "EntityType",
     "Environment",
     "EventSelector",
+    "Evidence",
     "Exclusion",
     "Extension",
     "Field",
@@ -513,6 +514,9 @@ class State:
     maker: Maker | None = None
     #: Whom its signer must not be (ADR 0301), compiled into its ``independent`` guard.
     independent_of: tuple[Exclusion, ...] = ()
+    #: The records its signatures are given on, by name (ADR 0333): each signature names
+    #: them, each at its revision with the SHA-256 of its content then.
+    evidence: dict[str, Evidence] = field(default_factory=dict)
 
     @classmethod
     def from_manifest(cls, name: str, data: dict[str, Any], *, plugin: str) -> State:
@@ -540,6 +544,39 @@ class State:
             },
             maker=Maker.read(data.get("maker")),
             independent_of=Exclusion.read_all(data.get("independent_of")),
+            evidence={
+                n: Evidence.from_manifest(n, e)
+                for n, e in (data.get("evidence") or {}).items()
+                if isinstance(e, dict)
+            },
+        )
+
+
+@dataclass(frozen=True)
+class Evidence:
+    """Records a state is set on (ADR 0333): the members of one of its type's
+    ``referred_by`` sets that ``where`` is true of, such as the certificate of analysis a
+    lot is released on. Each signature setting the state names each of them that its
+    signer can open, at the revision it's in, with the SHA-256 of its content then, and
+    counts the others; the signing page shows them, and opens each."""
+
+    name: str
+    label: str
+    #: The ``referred_by`` set it's of (ADR 0320).
+    referrers: str
+    #: CEL over each of the set's members (``member``, as a guard reads it): only those it's
+    #: true of are evidence.
+    where: str | None = None
+    description: str | None = None
+
+    @classmethod
+    def from_manifest(cls, name: str, data: dict[str, Any]) -> Evidence:
+        return cls(
+            name=name,
+            label=data.get("label") or name.replace("_", " ").capitalize(),
+            referrers=str(data.get("referrers") or ""),
+            where=data.get("where"),
+            description=data.get("description"),
         )
 
 
@@ -2821,6 +2858,7 @@ def parse_duration(text: str) -> int:
 
 _DATACLASSES = (
     Amount,
+    Evidence,
     StockCatalogue,
     StockOrders,
     StockLots,
@@ -2946,6 +2984,7 @@ def _to_json(value: Any) -> Any:  # noqa: ANN401 - walks dataclasses of JSON-sha
             )
             and not (isinstance(value, EntityType) and f.name == "review" and value.review is None)
             and not (isinstance(value, EntityType) and f.name == "holds" and value.holds is None)
+            and not (isinstance(value, State) and f.name == "evidence" and not value.evidence)
             and not (isinstance(value, Field) and f.name == "procedure" and not value.procedure)
             and not (isinstance(value, Field) and f.name == "group" and value.group is None)
             and not (isinstance(value, Field) and f.name == "made_by" and value.made_by is None)
@@ -3503,6 +3542,10 @@ def _field(data: dict[str, Any]) -> Field:
                         # ...or declared independence (ADR 0301).
                         "maker": Maker(**st["maker"]) if st.get("maker") else None,
                         "independent_of": _exclusions(st.get("independent_of")),
+                        # ...or evidence (ADR 0333).
+                        "evidence": {
+                            k: Evidence(**v) for k, v in (st.get("evidence") or {}).items()
+                        },
                     }
                 )
                 for n, st in (data.get("states") or {}).items()

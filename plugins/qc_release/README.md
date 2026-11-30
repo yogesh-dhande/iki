@@ -3,8 +3,9 @@
 Open a release case on a physical lot, evaluate its results against the specification in
 force, and issue a certificate of analysis with Iki electronic signatures. The case keeps
 the specification and lot revisions, every original result, every repeat, and every signed
-investigation. The lot's existing Disposition and Certificates of analysis fields are where
-Lot QA records a decision and keeps its supporting documents, including supplier certificates.
+investigation. Lot QA releases the lot on the issued certificate of analysis itself, which
+its signature names at its signed revision. The lot's Certificates of analysis field keeps
+supporting documents, such as a supplier's certificate.
 
 ## Set up a project
 
@@ -155,10 +156,13 @@ a case was tested under. `iki/qc`'s `successor_effective_dates` setting says how
    QA issues a regulated one. That signature is its own.
    Use **Export** on the issued certificate to download it as signed HTML or
    machine-readable JSON, which is what the lab sends. A recipient can check the
-   signature against the file they hold, and any edit fails that check. The HTML can be
-   printed to PDF and attached to the lot alongside any supplier certificates. The
-   certificate record names the certificate by its SHA-256 inside Iki only. Lot QA signs
-   the lot's disposition through its existing workflow.
+   signature against the file they hold, and any edit fails that check. The certificate
+   record names the certificate by its SHA-256 inside Iki only.
+7. Lot QA releases the lot on the issued certificate, with no printed copy attached
+   ([ADR 0333](../../docs/adr/0333-a-signed-state-names-the-records-it-is-set-on.md)).
+   Signing for its **Released** disposition lists the final certificates issued for it,
+   each opening in a new tab. QA's signature names each, at its signed revision, with the
+   SHA-256 of what that revision states, and **Check signatures** checks it still holds it.
 
 ## When QA may release the lot
 

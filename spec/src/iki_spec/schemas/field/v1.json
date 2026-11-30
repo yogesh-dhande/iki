@@ -1173,6 +1173,41 @@
         },
         "independent_of": {
           "$ref": "https://ikisci.org/schemas/review-procedure/v1#/$defs/independentOf"
+        },
+        "evidence": {
+          "description": "The records a signed state is set on (ADR 0333), by name, such as the certificate of analysis a lot is released on: each the members of one of the type's `referred_by` sets that `where` is true of. Each signature names each of them, at the revision it's in with the SHA-256 of its content then, and the signing page opens each.",
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 5,
+          "propertyNames": {
+            "$ref": "#/$defs/fieldName"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/evidence"
+          }
+        }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "required": ["label", "referrers"],
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "$ref": "#/$defs/label"
+        },
+        "description": {
+          "$ref": "#/$defs/description"
+        },
+        "referrers": {
+          "description": "The `referred_by` set (ADR 0320) whose members it is.",
+          "$ref": "#/$defs/fieldName"
+        },
+        "where": {
+          "description": "CEL over each of the set's members, as `member` (as a guard reads one in `referrers`): only those it's true of are evidence, such as `member.final && !member.archived`.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
         }
       }
     },

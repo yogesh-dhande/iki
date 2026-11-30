@@ -1,0 +1,33 @@
+# yaml-language-server: $schema=https://ikisci.org/schemas/manifest/v1
+#
+# A certificate of analysis issued in Iki for a lot (ADR 0333): Lot QA releases a lot on
+# it as on a supplier's certificate attached to the lot, without a printed copy. The plugin
+# issuing one, such as iki/qc_release, extends this type, says what it states and how it's
+# signed, and fills in the lot it certifies and the lot's revision it states.
+apiVersion: iki/v1
+kind: EntityType
+name: IssuedCertificate
+label: Issued certificate of analysis
+label_plural: Issued certificates of analysis
+abstract: true
+schema_version: 1
+description: >-
+  A certificate of analysis issued in Iki for a lot, signed as its issuing plugin says:
+  what Lot QA releases the lot on, as on a supplier's certificate attached to it.
+fields:
+  lot:
+    type: ref
+    to: Lot
+    computed: true
+    immutable: true
+    indexed: true
+    description: The lot it certifies, which Lot QA releases on it.
+  lot_revision:
+    type: int
+    label: Lot revision
+    min: 1
+    computed: true
+    immutable: true
+    description: >-
+      The revision of the lot it states: the lot is released on it only while its values
+      are still as they were then.

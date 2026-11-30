@@ -1185,10 +1185,10 @@
                 },
                 {
                   "name": "has_a_certificate",
-                  "description": "QA releases a lot on its certificate of analysis.",
-                  "check": "size(record.certificates) > 0",
+                  "description": "QA releases a lot on its certificate of analysis: one issued for it in Iki, finally signed, or a file attached to it, such as its supplier's.",
+                  "check": "size(record.certificates) > 0 || referrers.issued_certificates.exists(c, c.final && !c.archived)",
                   "when": null,
-                  "message": "Attach its certificate of analysis before releasing it.",
+                  "message": "Issue its certificate of analysis in Iki and sign it, or attach its supplier's, before releasing it{{ referrers.issued_certificates.exists(c, !c.final && !c.archived) ? \". Still in review: \" : \"\" }}{{ referrers.issued_certificates.filter(c, !c.final && !c.archived) }}.",
                   "standing": false,
                   "added_by": null
                 },

@@ -10,7 +10,7 @@
 
 import { unwrap, type Schemas, isStale } from "@ikisci/sdk";
 import { keepPreviousData, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useRouterState, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useRouterState, useSearch } from "@tanstack/react-router";
 import { useEffect, useId, useState } from "react";
 
 import { fieldErrors, iki, meQuery, problemOf, useApiMutation } from "../api";
@@ -173,6 +173,52 @@ export function EntitySignatures({ entity, signing }: { entity: Entity; signing?
   );
 }
 
+/** How many records, in projects whoever reads it can't open, beside those it names. */
+function unseenText(count: number): string {
+  return count === 1
+    ? "Iki also found 1 record in a project you can’t open."
+    : `Iki also found ${String(count)} records in projects you can’t open.`;
+}
+
+/**
+ * The records a state is set on (ADR 0333), such as the certificate of analysis a lot is
+ * released on: each signature names each, at its revision. Each opens in a new tab, so
+ * whoever signs can read it and come back to sign.
+ */
+function SignedOn({ change }: { change: SignCan }) {
+  if (!change.evidence.length) return null;
+  return (
+    <dl className="signed-on">
+      {change.evidence.map((each) => (
+        <div key={each.name}>
+          <dt>{each.label}</dt>
+          <dd>
+            {each.records.length ? (
+              <ul>
+                {each.records.map((r) => (
+                  <li key={r.id}>
+                    <Link to="/entities/$ref/" params={{ ref: r.hrid }} target="_blank">
+                      {r.title.includes(r.hrid) ? r.title : `${r.hrid} · ${r.title}`}{" "}
+                      <span className="visually-hidden">(opens in a new tab)</span>
+                    </Link>{" "}
+                    <span className="muted">
+                      {r.type_label}, revision {r.revision}
+                      {r.final === null ? "" : r.final ? ", final" : ", not final"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : each.unseen ? null : (
+              <span className="muted">None</span>
+            )}
+            {each.unseen ? <span className="muted">{unseenText(each.unseen)}</span> : null}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 function Wanted({ change, onSign }: { change: SignCan; onSign: (slot: Slot) => void }) {
   const id = useId();
   const count = change.signatures.length;
@@ -184,9 +230,11 @@ function Wanted({ change, onSign }: { change: SignCan; onSign: (slot: Slot) => v
       <p className="muted">
         It’s set to {change.to_label} once{" "}
         {count === 1 ? "this signature is" : `these ${String(count)} signatures are`} given, each by
-        someone who signs in again, on this revision. A change to the record before then sets them
-        aside.
+        someone who signs in again, on this revision
+        {change.evidence.length ? " and on the records below, as they are now" : ""}. A change to
+        the record before then sets them aside.
       </p>
+      <SignedOn change={change} />
       <ul className="rows" aria-label={`Signatures for ${change.to_label}`}>
         {change.signatures.map((slot) => {
           const why = `${id}-${String(slot.index)}-why`;
@@ -245,6 +293,25 @@ function Given({ signature, onWithdraw }: { signature: Signature; onWithdraw: ()
           {signature.change.to_label}
           {signature.reason ? ` · Reason: ${signature.reason}` : ""}
         </span>
+        {signature.evidence.map((each) => (
+          <span key={each.name} className="row-meta">
+            On its {each.label.toLowerCase()}:{" "}
+            {each.records.length
+              ? each.records.map((r, i) => (
+                  <span key={r.hrid}>
+                    {i ? ", " : ""}
+                    <Link to="/entities/$ref/" params={{ ref: r.hrid }}>
+                      {r.hrid}
+                    </Link>{" "}
+                    revision {r.revision}
+                  </span>
+                ))
+              : each.unseen
+                ? null
+                : "none"}
+            {each.unseen ? ` ${unseenText(each.unseen)}` : ""}
+          </span>
+        ))}
         <span className="row-meta">
           <Badge muted={signature.status !== "carried"}>{STATUS[signature.status]}</Badge>{" "}
           {signature.status_detail}
@@ -400,8 +467,10 @@ function SignDialog({
       {!slot.allowed && slot.why_not ? <p role="alert">{slot.why_not}</p> : null}
       <p>
         You sign revision {read.revision} of {entity.hrid} as it is now, for setting its{" "}
-        {change.field_label.toLowerCase()} to {change.to_label}.
+        {change.field_label.toLowerCase()} to {change.to_label}
+        {change.evidence.length ? ", on these records as they are now:" : "."}
       </p>
+      <SignedOn change={change} />
       {read.entry ? <p>Shared registry facts at revision {read.entry.revision}.</p> : null}
       <blockquote className="statement">
         <p>
