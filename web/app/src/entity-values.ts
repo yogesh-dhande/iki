@@ -16,9 +16,12 @@ export interface Picked {
   id: string;
   hrid: string;
   title: string;
-  /** In a picker's list, the project whose record it is, where two share its ID: one
-   * registry entry's records in two projects, each named as its project names it. */
+  /** In a picker's list, the project whose record it is, where two share its ID (one
+   * registry entry's records in two projects, each named as its project names it), or
+   * where it's another project's than the form's. */
   project?: string;
+  /** In a project's form, a record outside the project: a run's input it would add there. */
+  elsewhere?: boolean;
   /** Editing this reopened record requires the operator’s reason. */
   editReasonRequired?: boolean;
   /** A file still uploading: the form waits for it. */
@@ -428,6 +431,31 @@ function encodeWith(field: FieldDef, draft: Draft, schema: PropertySchema): Enco
     default:
       return ok(draft);
   }
+}
+
+/** What drafts have chosen, wherever it is in them (a list's, a row's): records, people and
+ * files. */
+export function pickedIn(drafts: Iterable<Draft>): Picked[] {
+  const out: Picked[] = [];
+  const visit = (draft: Draft) => {
+    if (draft === null || typeof draft === "string") return;
+    if (Array.isArray(draft)) draft.forEach(visit);
+    else if ("cells" in draft) Object.values(draft.cells).forEach(visit);
+    else if ("title" in draft) out.push(draft);
+  };
+  for (const draft of drafts) visit(draft);
+  return out;
+}
+
+/** The files drafts hold: each one still uploading, and each uploaded, by name. */
+export function filesIn(drafts: Iterable<Draft>): { uploading: string[]; uploaded: string[] } {
+  const picked = pickedIn(drafts);
+  return {
+    uploading: picked.filter((p) => p.uploading).map((p) => p.title),
+    uploaded: picked
+      .filter((p) => !p.uploading && p.id && p.size !== undefined)
+      .map((p) => p.title),
+  };
 }
 
 /** A row (ADR 0137) as the API takes it: each field's value, a blank one left out. */

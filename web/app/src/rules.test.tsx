@@ -18,6 +18,7 @@ import {
   KINASE,
   nth,
   PROTEIN,
+  PROTEIN_ID,
   renderApp,
 } from "./entity-fixtures";
 import { filterable, searchWords } from "./filters";
@@ -100,6 +101,13 @@ const LOT: Schemas["EntityTypeOut"] = {
     field({ name: "purity", label: "Purity", type: "float", plugin: "acme/lab" }),
     field({ name: "made_on", label: "Made on", type: "date", plugin: "acme/lab" }),
     field({ name: "expires_on", label: "Expires on", type: "date", plugin: "acme/lab" }),
+    field({
+      name: "protein",
+      label: "Protein",
+      type: "ref",
+      to: ["iki/protein.Protein"],
+      plugin: "acme/lab",
+    }),
   ],
   rules: [
     rule({
@@ -118,6 +126,15 @@ const LOT: Schemas["EntityTypeOut"] = {
       message: "It expires on {{ record.expires_on }}, before it's made.",
       fields: ["expires_on"],
       reads: ["expires_on", "made_on"],
+    }),
+    rule({
+      name: "protein_reviewed",
+      label: "Biosafety reviews a BSL-2 protein's lot",
+      check: 'record.protein.hazard != "bsl2"',
+      message: "{{ record.protein.hrid }} is BSL-2: biosafety reviews a lot of it.",
+      fields: ["protein"],
+      reads: ["protein"],
+      hold: { reviewed_by: ["acme/lab:qa"] },
     }),
     rule({
       name: "one_per_name",
@@ -211,24 +228,121 @@ describe("rules in forms", () => {
     });
   });
 
-  it("asks for a hold reason when Iki says a rule it couldn't check here holds it", async () => {
+  /** Iki's answer to a save of values a rule the form can't check holds (one reading what
+   * a reference names): refused without a hold reason, saved with one. */
+  function holdsUnlessWhy(saved: unknown) {
+    return (call: { body: unknown }) =>
+      (call.body as { hold_reason?: string }).hold_reason
+        ? saved
+        : problem(422, "hold_reason_required", "Its values break rules that hold it for review.", [
+            {
+              pointer: "#/values/protein",
+              detail: "PRT-000001 is BSL-2: biosafety reviews a lot of it.",
+              rule: "protein_reviewed",
+              hold: true,
+            } as { pointer: string; detail: string },
+          ]);
+  }
+
+  it("saves a new record anyway, held, when Iki says a rule it couldn't check here holds it", async () => {
     onLab();
     answer(
       "POST /api/v1/entities",
-      problem(422, "hold_reason_required", "Its values break rules that hold it for review.", [
-        {
-          pointer: "#/values/name",
-          detail: "Its protein is BSL-3.",
-          rule: "protein_not_bsl3",
-          hold: true,
-        } as { pointer: string; detail: string },
-      ]),
+      holdsUnlessWhy(respond(201, { ...lot(), reused: false, registered: false })),
     );
+    answer("GET /api/v1/entities", page([entity()]));
     const { user } = await renderApp("/projects/kinase-atlas/entities/new/?type=acme/lab.Lot");
     await user.type(screen.getByRole("textbox", { name: /^Name/ }), "Lot 9");
+    await user.type(screen.getByRole("combobox", { name: /^Protein/ }), "PRT-000001");
+    await user.click(await screen.findByRole("option", { name: /PRT-000001/ }));
     await user.click(screen.getByRole("button", { name: "Create lot" }));
-    expect(await screen.findByText("Its protein is BSL-3.")).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "Why save it anyway" })).toBeInTheDocument();
+    expect(
+      await screen.findByText("PRT-000001 is BSL-2: biosafety reviews a lot of it."),
+    ).toBeInTheDocument();
+    // What's asked for takes focus, rather than the reference, which isn't wrong: a picker
+    // given focus would open its list over the form.
+    const why = await screen.findByRole("textbox", { name: "Why save it anyway" });
+    await waitFor(() => {
+      expect(why).toHaveFocus();
+    });
+    expect(screen.getByRole("combobox", { name: /^Protein/ })).not.toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    expect(
+      screen.getByText(
+        "It breaks “Biosafety reviews a BSL-2 protein's lot”, which holds it for review.",
+        { exact: false },
+      ),
+    ).toBeInTheDocument();
+    // Asked for again, it's still the same values: the box and why stay.
+    await user.click(screen.getByRole("button", { name: "Create lot" }));
+    expect(
+      await screen.findByText("Say why it’s saved though it breaks these rules."),
+    ).toBeInTheDocument();
+    expect(calls("POST", "/api/v1/entities")).toHaveLength(1);
+
+    await user.type(why, "Biosafety approved this lot: BSC-2026-117.");
+    await user.click(screen.getByRole("button", { name: "Create lot" }));
+    await waitFor(() => {
+      expect(calls("POST", "/api/v1/entities")).toHaveLength(2);
+    });
+    expect(calls("POST", "/api/v1/entities")[1]?.body).toMatchObject({
+      values: { name: "Lot 9", protein: PROTEIN_ID },
+      hold_reason: "Biosafety approved this lot: BSC-2026-117.",
+    });
+    // Saved, held: the form gives way to its page.
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Create lot" })).not.toBeInTheDocument();
+    });
+  });
+
+  it("asks again once the values Iki held change, keeping the reason typed", async () => {
+    onLab();
+    answer(
+      "POST /api/v1/entities",
+      holdsUnlessWhy(respond(201, { ...lot(), reused: false, registered: false })),
+    );
+    const { user } = await renderApp("/projects/kinase-atlas/entities/new/?type=acme/lab.Lot");
+    const name = screen.getByRole("textbox", { name: /^Name/ });
+    await user.type(name, "Lot 9");
+    await user.click(screen.getByRole("button", { name: "Create lot" }));
+    await user.type(
+      await screen.findByRole("textbox", { name: "Why save it anyway" }),
+      "Biosafety approved it.",
+    );
+    // What Iki held was "Lot 9": a reason given for it isn't sent with other values.
+    await user.type(name, "b");
+    await waitFor(() => {
+      expect(screen.queryByRole("textbox", { name: "Why save it anyway" })).not.toBeInTheDocument();
+    });
+    await user.click(screen.getByRole("button", { name: "Create lot" }));
+    await waitFor(() => {
+      expect(calls("POST", "/api/v1/entities")).toHaveLength(2);
+    });
+    expect(calls("POST", "/api/v1/entities")[1]?.body).not.toHaveProperty("hold_reason");
+    expect(await screen.findByRole("textbox", { name: "Why save it anyway" })).toHaveValue(
+      "Biosafety approved it.",
+    );
+  });
+
+  it("saves an edit anyway, held, when Iki says a rule it couldn't check here holds it", async () => {
+    onLab();
+    answer(`PATCH /api/v1/entities/${LOT_ID}`, holdsUnlessWhy(lot({ revision: 3 })));
+    const { user } = await renderApp("/entities/LOT-000001/edit");
+    await user.type(await screen.findByRole("textbox", { name: /^Name/ }), "b");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    const why = await screen.findByRole("textbox", { name: "Why save it anyway" });
+    await user.type(why, "Biosafety approved this lot: BSC-2026-117.");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(calls("PATCH", `/api/v1/entities/${LOT_ID}`)).toHaveLength(2);
+    });
+    expect(calls("PATCH", `/api/v1/entities/${LOT_ID}`)[1]?.body).toMatchObject({
+      values: { name: "Lot 7b" },
+      hold_reason: "Biosafety approved this lot: BSC-2026-117.",
+    });
+    expect(await screen.findByText("Saved revision 3 of LOT-000001.")).toBeInTheDocument();
   });
 
   it("checks only the rules an edit's changes read", async () => {
@@ -652,7 +766,7 @@ describe("finding what rules caught", () => {
     const fields = filterable(LOT);
     const held = fields.find((f) => f.name === "held");
     const breaks = fields.find((f) => f.name === "breaks");
-    expect(held?.values).toEqual(["purity_in_specification"]);
+    expect(held?.values).toEqual(["purity_in_specification", "protein_reviewed"]);
     // The database's own rules can't be broken by what's saved.
     expect(breaks?.values).toEqual(["expires_after_made"]);
     // Without a type, by any rule.

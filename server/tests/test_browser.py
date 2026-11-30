@@ -2331,6 +2331,56 @@ def test_uploading_a_file_into_a_file_field(open_as: Any, world: World, tasks: S
     assert_clean(page)
 
 
+def test_a_run_waits_for_its_file_to_upload_and_says_so(
+    open_as: Any, world: World, tasks: Server
+) -> None:
+    """Start run waits for the file it's given to finish uploading, as GitHub's commit waits
+    for its upload: unavailable, saying why beside it, and telling screen readers when it
+    can go."""
+    from iki_server.files.models import File
+    from iki_server.runs.models import ActionRun
+
+    page: Page = open_as(
+        "admin", "/projects/kinase-atlas/runs/new/?action=acme/protein.import_proteins"
+    )
+    page.get_by_role("heading", level=2, name="Run an action").wait_for()
+    # Iki's check of the upload is held, so it's still uploading while the test looks.
+    held: list[Any] = []
+    page.route(re.compile(r"/api/v1/uploads/[^/]+/complete$"), lambda route: held.append(route))
+    page.get_by_role("group", name="File", exact=True).get_by_label(
+        "Upload a file"
+    ).set_input_files(
+        {"name": "abl1.fasta", "mimeType": "", "buffer": b">sp|P00519|ABL1_HUMAN\nMLEICLKLVG\n"}
+    )
+    start = page.get_by_role("button", name="Start run")
+    deadline = time.monotonic() + 30
+    while not held and time.monotonic() < deadline:
+        page.wait_for_timeout(50)
+    assert held
+    expect(start).to_have_attribute("aria-disabled", "true")
+    expect(start).to_have_accessible_description("Waiting for abl1.fasta to finish uploading.")
+    # Pressed anyway (aria-disabled keeps it focusable, so Playwright won't press it unforced).
+    start.click(force=True)
+    page.wait_for_timeout(300)
+    expect(page.get_by_text("Check the highlighted fields.")).to_have_count(0)
+    assert not ActionRun.objects.exists()
+    assert_clean(page)
+
+    for route in held:
+        route.continue_()
+    page.unroute(re.compile(r"/api/v1/uploads/[^/]+/complete$"))
+    expect(page.get_by_role("status").filter(has_text="abl1.fasta has uploaded")).to_have_text(
+        "abl1.fasta has uploaded: you can start the run now."
+    )
+    expect(start).not_to_have_attribute("aria-disabled", "true")
+    assert_clean(page)
+    start.click()
+    page.wait_for_url(re.compile(r"/runs/RUN-\d+/$"))
+    run = ActionRun.objects.get()
+    assert run.params == {"file": str(File.objects.get(name="abl1.fasta").pk)}
+    page.context.close()
+
+
 def test_exporting_a_collection_and_downloading_its_bundle(
     open_as: Any, world: World, tasks: Server, tmp_path: Path
 ) -> None:
@@ -4361,6 +4411,103 @@ def test_one_id_in_two_projects_each_with_its_own_record(open_as: Any, world: Wo
     assert_clean(viewer)
 
 
+def test_a_runs_picker_offers_the_projects_own_record_first(open_as: Any, world: World) -> None:
+    """One registry entry's records in two projects (ADR 0115): a run's picker lists its
+    project's own first, then the other project's under its own heading, each saying whose
+    it is; the box says whose the chosen one is, and the run reads that one."""
+    from iki_server.entities import services as entities
+    from iki_server.runs.models import ActionRun
+
+    admin = world.users["admin"]
+    antigens = Project.objects.create(team=world.team, name="Antigens")
+    ProjectMembership.objects.create(project=antigens, user=admin, role=ProjectRole.EDITOR)
+    # The other project's is older, so it comes first in a search of every project.
+    theirs: Any = entities.create(
+        admin, "acme/protein.Protein", antigens, {"sequence": "MKVLAAGG", "name": "ABL1 antigen"}
+    ).entity
+    ours: Any = entities.create(
+        admin, "acme/protein.Protein", world.project, {"sequence": "MKVLAAGG", "name": "ABL1"}
+    ).entity
+    hrid = ours.hrid
+    assert theirs.hrid == hrid
+
+    page: Page = open_as(
+        "admin", "/projects/kinase-atlas/runs/new/?action=acme/protein.compute_properties"
+    )
+    picker = page.get_by_role("combobox", name="Protein", exact=True)
+    picker.fill(hrid)
+    here = page.get_by_role("group", name="In this project")
+    expect(here.get_by_role("option")).to_have_text([f"ABL1 {hrid} · Kinase Atlas"])
+    elsewhere = page.get_by_role("group", name="In other projects")
+    expect(elsewhere.get_by_role("option")).to_have_text([f"ABL1 antigen {hrid} · Antigens"])
+    here.get_by_role("option").click()
+    expect(picker).to_have_value(f"ABL1 ({hrid} · Kinase Atlas)")
+    assert_clean(page)
+    page.get_by_role("button", name="Start run").click()
+    page.wait_for_url(re.compile(r"/runs/RUN-\d+/$"))
+    [read] = ActionRun.objects.get().inputs.all()
+    assert read.entity_id == ours.pk
+    assert_clean(page)
+    page.context.close()
+
+
+def test_a_service_that_cant_take_a_request_yet_says_so_before_its_sent(
+    open_as: Any, world: World
+) -> None:
+    """A request is pinned to its service's choice of how its deliverables are reviewed as
+    it's sent (ADR 0305): a service that takes it but hasn't chosen is shown as not ready
+    in the chooser, saying what's missing and who sets it up, and its Admins see it beside
+    what it takes, with where to choose."""
+    from iki_server.entities import requests
+    from iki_server.entities import services as entities
+    from iki_server.reviews import choices
+
+    seq = "acme/protein.SequencingRequest"
+    admin = world.users["admin"]
+    ready = Project.objects.create(team=world.team, name="Genomics Core", description="Short reads")
+    waiting = Project.objects.create(team=world.team, name="Long-read Core")
+    for core in (ready, waiting):
+        ProjectMembership.objects.create(project=core, user=admin, role=ProjectRole.ADMIN)
+        requests.set_intake(core, types=[seq], from_registry=True, sources=[], by=admin)
+    choices.choose(
+        admin,
+        project=ready,
+        type_name=seq,
+        procedure="acme/protein.two_person@1",
+        flow="two_person",
+        binding={"analyst": "acme/protein.analyst", "checker": "acme/protein.qa"},
+    )
+    made = entities.create(
+        world.users["editor"], seq, world.project, {"title": "CEY652 whole-genome library"}
+    )
+    hrid = Entity.objects.get(pk=made.entity.pk).hrid
+    why = (
+        "It hasn't chosen how the deliverables of its sequencing requests are reviewed, so it "
+        "can't take them yet. Its Admins choose in Project settings → Starters."
+    )
+
+    page: Page = open_as("editor", f"/entities/{hrid}/")
+    page.get_by_role("button", name="Send to a service…").click()
+    dialog = page.get_by_role("alertdialog", name=f"Send {hrid} to a service")
+    expect(dialog.get_by_role("radio", name="Genomics Core: Short reads")).to_be_checked()
+    unready = dialog.get_by_role("radio", name=f"Long-read Core: not ready yet. {why}")
+    expect(unready).to_be_disabled()
+    assert_clean(page)
+    page.context.close()
+
+    page = open_as("admin", f"/projects/{waiting.slug}/settings/")
+    heading = page.get_by_role("heading", name="Requests it takes")
+    note = page.locator("section", has=heading).get_by_role("note")
+    expect(note).to_contain_text(
+        "It can’t take sequencing requests yet: no one has chosen how their deliverables are "
+        "reviewed, so a request sent to it is refused."
+    )
+    assert_clean(page)
+    note.get_by_role("link", name="Choose from a starter").click()
+    page.wait_for_url(re.compile(rf"/projects/{waiting.slug}/settings/starters/$"))
+    page.context.close()
+
+
 def test_a_registrar_supersedes_an_entry_and_a_project_moves_its_record(
     open_as: Any, world: World
 ) -> None:
@@ -5056,6 +5203,77 @@ def test_a_rule_holds_a_record_and_someone_else_reviews_it(open_as: Any, world: 
     heading.wait_for(state="detached")
     assert_clean(page)
     page.context.close()
+
+
+def test_a_rule_only_iki_checks_holds_what_the_form_saves_anyway(
+    open_as: Any, world: World
+) -> None:
+    """A rule that reads what a reference names (ADR 0127) is checked at the save alone, so
+    the form learns it holds the values from Iki's answer: it asks why, and the same values
+    saved with why are kept as they are and held, a new record's and an edit's."""
+    from iki_server.entities import services as entities
+
+    _lab_roles(world, editor=("analyst",))
+    toxin = Entity.objects.get(
+        pk=entities.create(
+            world.users["admin"],
+            "acme/protein.Protein",
+            world.project,
+            {"sequence": "MKTLLLTLVVVTIVCLDLGYTRKCLNTPLPLIYKTCPEG", "hazard": "bsl2"},
+        ).entity.pk
+    )
+    earlier = Entity.objects.get(
+        pk=entities.create(world.users["editor"], BATCH, world.project, {"name": "L-8"}).entity.pk
+    )
+    why_text = "Biosafety committee approved this prep: BSC-2026-117."
+
+    def saved_anyway(page: Page, button: str) -> None:
+        picker = page.get_by_role("combobox", name="Protein (optional)", exact=True)
+        picker.fill(toxin.hrid)
+        page.get_by_role("option", name=re.compile(toxin.hrid)).click()
+        page.get_by_role("button", name=button).click()
+        # What it asks for takes focus: not the reference, which isn't wrong, and whose list
+        # would open over the form.
+        why = page.get_by_role("textbox", name=re.compile("^Why save it anyway"))
+        expect(why).to_be_focused()
+        assert picker.get_attribute("aria-invalid") != "true"
+        page.get_by_text(
+            "It breaks “Biosafety reviews a BSL-2 protein's batch”, which holds it for review."
+        ).wait_for()
+        page.get_by_text(f"{toxin.hrid} is BSL-2: biosafety reviews a batch of it.").wait_for()
+        # The refusal the form learns the hold from is expected.
+        PAGE_ERRORS[page][:] = [e for e in PAGE_ERRORS[page] if "status of 422" not in e]
+        assert_clean(page)
+        why.fill(why_text)
+        page.get_by_role("button", name=button).click()
+        heading = page.get_by_role("heading", name="Held for review")
+        heading.wait_for()
+        held = page.locator("section", has=heading)
+        held.get_by_text("Biosafety reviews a BSL-2 protein's batch", exact=True).wait_for()
+        held.get_by_text(f"“{why_text}”", exact=False).wait_for()
+        assert_clean(page)
+
+    page: Page = open_as("editor", f"/projects/kinase-atlas/entities/new/?type={BATCH}")
+    page.get_by_role("heading", level=2, name="New batch").wait_for()
+    page.get_by_role("textbox", name="Name", exact=True).fill("L-9")
+    saved_anyway(page, "Create batch")
+    made = Entity.objects.exclude(pk=earlier.pk).get(type=BATCH)
+    assert page.url.split("?")[0].endswith(f"/entities/{made.hrid}/")
+    page.context.close()
+
+    page = open_as("editor", f"/entities/{earlier.hrid}/edit")
+    page.get_by_role("textbox", name="Name", exact=True).wait_for()
+    saved_anyway(page, "Save changes")
+    page.wait_for_url(re.compile(rf"/entities/{earlier.hrid}/"))
+    page.context.close()
+
+    # Kept as they were given, and held, with why: both. A reference names the protein's
+    # registry entry (ADR 0115).
+    for record in (made, earlier):
+        named = entities.current_values_of([record])[record.pk]["protein"]
+        assert str(named) == str(toxin.entry_id or toxin.pk)
+        [hold] = record.holds.all()
+        assert (hold.rule, hold.reason) == ("biosafety_reviewed", why_text)
 
 
 def test_the_grid_finds_what_rules_caught_and_says_why(open_as: Any, world: World) -> None:

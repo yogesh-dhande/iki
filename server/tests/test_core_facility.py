@@ -531,6 +531,17 @@ def _qc_tube_delivery(world: World, asking: Project, api: Api) -> None:
     with pytest.raises(pins.ProcedureNotChosen, match="hasn't chosen how the deliverables"):
         requests.submit(world.users[REQUESTER], qc, elsewhere, expected_revision=qc.revision)
     assert requests.of(qc) is None and pins.pin_of(qc) is None
+    # Which those asking are told before they send, in the chooser, and its Admins beside
+    # what it takes: what's missing, and who sets it up.
+    offered = api.every(f"/projects/{asking.pk}/services", type=REQUEST)
+    [unready] = [s for s in offered if s["project"]["id"] == str(elsewhere.pk)]
+    assert (unready["available"], unready["unavailable_reason"]) == (
+        False,
+        "It hasn't chosen how the deliverables of its requests are reviewed, so it can't take "
+        "them yet. Its Admins choose in Project settings → Starters.",
+    )
+    intake = Api(world.browser("admin")).get(f"/projects/{elsewhere.pk}/intake").json()
+    assert intake["not_ready"] == [{"name": REQUEST, "label": "Request"}]
     # Its choice fits the deliverables it returns, which follow the request's procedure,
     # whoever chooses it: neither the service nor the deployment can choose Record only.
     unfit = (
@@ -563,6 +574,13 @@ def _qc_tube_delivery(world: World, asking: Project, api: Api) -> None:
         by=world.users["admin"],
     )
     _send(world, qc, REGULATED, receive_code="TRAINING-CEY652")
+    # Once it has chosen, it's ready.
+    [ready] = [
+        s
+        for s in api.every(f"/projects/{asking.pk}/services", type=REQUEST)
+        if s["project"]["id"] == str(world.project.pk)
+    ]
+    assert (ready["available"], ready["unavailable_reason"]) == (True, None)
     assert ProjectLink.objects.get(entity=tube, project=world.project).via_request_id == qc.pk
     assert not ProjectLink.objects.filter(entity=private_tube, project=world.project).exists()
 

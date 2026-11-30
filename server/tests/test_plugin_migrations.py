@@ -423,6 +423,9 @@ def test_fixture_plugins_migrate_forwards_and_back(migrated: Path, database: str
         "acme__protein_rankedassayrequest__history",
         "acme__protein_clientrank",
         "acme__protein_clientrank__history",
+        # A request whose review it opens (ADR 0305): pinned as it's sent.
+        "acme__protein_sequencingrequest",
+        "acme__protein_sequencingrequest__history",
         # Where material is kept, and the tubes it's kept in (ADR 0180).
         "acme__protein_freezer",
         "acme__protein_freezer__history",

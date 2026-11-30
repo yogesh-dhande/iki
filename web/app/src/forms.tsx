@@ -13,6 +13,8 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 
 import { fieldErrors, problemOf } from "./api";
+import { filesIn, type Draft } from "./entity-values";
+import { listed } from "./requests";
 import { CHECK_FIELDS, ErrorSummary, problemMessage } from "./ui";
 import { useKept } from "./steady";
 
@@ -62,4 +64,49 @@ export function useForm(error: unknown, pending = false) {
 /** The message when the value is blank. */
 export function required(value: string, message: string): string | false {
   return value.trim() === "" && message;
+}
+
+/**
+ * A form's submit waiting for the files it's still uploading, as GitHub's upload waits to
+ * be committed: `waiting` makes its button unavailable, `describedBy` names why, and `note`,
+ * put just after its buttons, says which files it's waiting for and, once they're up, tells
+ * screen readers it can go (`ready`: "start the run").
+ */
+export function useUploadWait(drafts: Iterable<Draft>, ready: string) {
+  const id = useId();
+  const { uploading, uploaded } = filesIn(drafts);
+  // What it last saw uploading, and what it said once they were up: worked out as the files
+  // change, while rendering, from what it saw before.
+  const key = JSON.stringify([uploading, uploaded]);
+  const [seen, setSeen] = useState({ key, uploading, said: "" });
+  if (seen.key !== key) {
+    const done = seen.uploading.filter((name) => uploaded.includes(name));
+    const verb = done.length === 1 ? "has" : "have";
+    setSeen({
+      key,
+      uploading,
+      said:
+        !uploading.length && done.length
+          ? `${listed(done)} ${verb} uploaded: you can ${ready} now.`
+          : "",
+    });
+  }
+  const said = seen.said;
+  return {
+    waiting: uploading.length > 0,
+    describedBy: uploading.length ? id : undefined,
+    note: (
+      <>
+        {uploading.length ? (
+          <p className="muted" id={id}>
+            Waiting for {listed(uploading)} to finish uploading.
+          </p>
+        ) : null}
+        {/* Polite, and there from the start, so it's heard when it changes. */}
+        <p className="visually-hidden" role="status">
+          {said}
+        </p>
+      </>
+    ),
+  };
 }

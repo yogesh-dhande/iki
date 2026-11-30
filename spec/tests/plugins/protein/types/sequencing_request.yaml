@@ -1,0 +1,19 @@
+apiVersion: iki/v1
+kind: EntityType
+name: SequencingRequest
+label: Sequencing request
+schema_version: 1
+description: >-
+  Libraries a project sends a sequencing core, whose deliverables the core reviews under the
+  procedure it chose: pinned as each is sent, so a core that hasn't chosen can't take them
+  (ADR 0305).
+hrid: { prefix: SQR }
+review: { opens: true }
+service:
+  request:
+    service_fields: [core_notes]
+fields:
+  title: { type: string, required: true, max_length: 200 }
+  core_notes: { type: text }
+display:
+  title: "{{ title }}"

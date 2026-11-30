@@ -12569,6 +12569,11 @@ export interface components {
              */
             from_registry: boolean;
             /**
+             * Not Ready
+             * @description Of `types`, those it can't take yet: no one has chosen how their deliverables are reviewed (ADR 0305), which its Admins choose in its Starters.
+             */
+            not_ready: components["schemas"]["RequestTypeRef"][];
+            /**
              * Projects
              * @description The projects that may send it these, besides the whole registry.
              */
@@ -20536,6 +20541,11 @@ export interface components {
         };
         /** ServiceOut */
         ServiceOut: {
+            /**
+             * Available
+             * @description It can take a request of `type` (any of them), or of a type it takes, now. A request sent to it otherwise is refused.
+             */
+            available: boolean;
             /** Description */
             description: string;
             project: components["schemas"]["ProjectRef"];
@@ -20544,6 +20554,11 @@ export interface components {
              * @description The request types it takes from the project asking.
              */
             types: components["schemas"]["RequestTypeRef"][];
+            /**
+             * Unavailable Reason
+             * @description Why it can't take one yet, and who sets it up; null when it can.
+             */
+            unavailable_reason: string | null;
         };
         /** ServicesFilters */
         ServicesFilters: {

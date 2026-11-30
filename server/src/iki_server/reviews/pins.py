@@ -52,6 +52,7 @@ __all__ = [
     "governing",
     "installed",
     "misfits",
+    "not_ready",
     "pin_of",
     "pin_sent",
     "review_of",
@@ -247,6 +248,20 @@ def at_send(type_name: str) -> bool:
         found is not None
         and found[1].opens
         and registry.effective(type_name).service.request is not None
+    )
+
+
+def not_ready(service: Project, type_name: str) -> str | None:
+    """Why ``service`` can't take ``type_name``'s requests yet, for whoever would send it
+    one: requests are pinned as they're sent, from the service's choice of how their
+    deliverables are reviewed (ADR 0305), and it hasn't chosen. None when it can."""
+    if not at_send(type_name) or chosen(service, type_name) is not None:
+        return None
+    t = registry.types()[type_name]
+    return (
+        f"It hasn't chosen how the deliverables of its {(t.label_plural or t.label).lower()} "
+        "are reviewed, so it can't take them yet. Its Admins choose in Project settings → "
+        "Starters."
     )
 
 

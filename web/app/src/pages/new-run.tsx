@@ -30,11 +30,12 @@ import {
   encode,
   initialDraft,
   isBlank,
+  pickedIn,
   type Draft,
   type Schemaed,
   NO_RULES,
 } from "../entity-values";
-import { useForm } from "../forms";
+import { useForm, useUploadWait } from "../forms";
 import { usePageTitle } from "../layout";
 import { consentFor, SendsOutside, useSending } from "../outside-apis";
 import {
@@ -297,7 +298,17 @@ function Chooser({
   );
 }
 
-function Given({ entities, error }: { entities: Entity[]; error: string | undefined }) {
+/** The records a run is opened for, each by its ID, with whose it is where it's another
+ * project's record shared with this one. */
+function Given({
+  entities,
+  error,
+  project,
+}: {
+  entities: Entity[];
+  error: string | undefined;
+  project: Project;
+}) {
   const shown = entities.slice(0, 8);
   return (
     <>
@@ -309,6 +320,9 @@ function Given({ entities, error }: { entities: Entity[]; error: string | undefi
               {e.hrid}
             </Link>
             {e.title !== e.hrid ? <span className="muted"> {e.title}</span> : null}
+            {e.owner_project && e.owner_project.id !== project.id ? (
+              <span className="muted"> · {e.owner_project.name}</span>
+            ) : null}
           </li>
         ))}
       </ul>
@@ -439,11 +453,16 @@ function RunForm({
     [RUNS],
   );
   const form = useForm(launch.error, launch.isPending);
+  const uploads = useUploadWait(
+    Object.values(drafts),
+    batch ? `start the ${String(entities.length)} runs` : "start the run",
+  );
   // A launch refused for inputs from other projects, to send again adding them.
-  const [outside, setOutside] = useState<{ body: Launch; hrids: string[] } | null>(null);
+  const [outside, setOutside] = useState<{ body: Launch; records: string[] } | null>(null);
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (uploads.waiting) return;
     const errors: Record<string, string> = {};
     const inputs: Record<string, string | string[]> = {};
     for (const input of others) {
@@ -495,7 +514,23 @@ function RunForm({
       onError: (error) => {
         const problem = problemOf(error);
         if (problem.code === "inputs_outside_project") {
-          setOutside({ body, hrids: problem.entities.map((e) => e.hrid) });
+          // Each by whose it is, where the form knows: one entry's records share its ID.
+          const whose = new Map<string, string>();
+          for (const e of entities) {
+            if (e.owner_project && e.owner_project.id !== project.id) {
+              whose.set(e.id, e.owner_project.name);
+            }
+          }
+          for (const picked of pickedIn(Object.values(drafts))) {
+            if (picked.project) whose.set(picked.id, picked.project);
+          }
+          setOutside({
+            body,
+            records: problem.entities.map((e) => {
+              const from = whose.get(e.id);
+              return from ? `${e.hrid} (${from})` : e.hrid;
+            }),
+          });
         }
       },
       onSuccess: ({ runs, batch: made }) => {
@@ -601,6 +636,7 @@ function RunForm({
           ) : null}
           <Given
             entities={entities}
+            project={project}
             error={form.errors[`inputs/${each.name}`] ?? form.errors["entities"]}
           />
         </fieldset>
@@ -693,7 +729,8 @@ function RunForm({
           variant="primary"
           busy={launch.isPending}
           busyText="Starting…"
-          disabled={sending.blocked}
+          disabled={sending.blocked || uploads.waiting}
+          describedBy={uploads.describedBy}
         >
           {batch ? `Start ${String(entities.length)} runs` : "Start run"}
         </Button>
@@ -705,6 +742,7 @@ function RunForm({
           Cancel
         </Link>
       </div>
+      {uploads.note}
       <ConfirmDialog
         isOpen={outside !== null}
         title={`Add to ${project.name}?`}
@@ -724,10 +762,12 @@ function RunForm({
         }}
       >
         <p>
-          {listed(outside?.hrids ?? [])} {(outside?.hrids.length ?? 0) > 1 ? "are" : "is"} in other
-          projects. A run reads only what’s in its project, so{" "}
-          {(outside?.hrids.length ?? 0) > 1 ? "they’ll" : "it’ll"} be added to {project.name} first,
-          and its members will be able to read {(outside?.hrids.length ?? 0) > 1 ? "them" : "it"}.
+          {listed(outside?.records ?? [])}{" "}
+          {(outside?.records.length ?? 0) > 1 ? "are in other projects" : "is in another project"}.
+          A run reads only what’s in its project, so{" "}
+          {(outside?.records.length ?? 0) > 1 ? "they’ll" : "it’ll"} be added to {project.name}{" "}
+          first, and its members will be able to read{" "}
+          {(outside?.records.length ?? 0) > 1 ? "them" : "it"}.
         </p>
         <p>Adding is recorded in each project’s audit log.</p>
       </ConfirmDialog>

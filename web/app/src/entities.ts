@@ -197,28 +197,46 @@ export function savedSearchesQuery(projectId: string) {
   });
 }
 
+/** A picker's answer: the records found, and which of them are outside the form's project. */
+export interface PickerFound {
+  entities: Entity[];
+  /** IDs of those not in the form's project: choosing one adds it there (a run's input), or
+   * names another project's record (a reference). Empty with no project. */
+  elsewhere: ReadonlySet<string>;
+}
+
 /** Entities a reference may name, for a picker: by HRID or the text in their title, of any
- * one of its types (ADR 0136), or any entity for none or `iki/core.Entity`. No placeholder:
- * until the answer for `q` comes, a picker shows none, never another text's answer, which
- * would change under someone choosing from it. */
-export function pickerQuery(types: readonly string[], q: string) {
+ * one of its types (ADR 0136), or any entity for none or `iki/core.Entity`. In a project's
+ * form (`project`, its ID), the project's records come first, then other projects' the
+ * reader can see, as one registry entry's records share its ID (ADR 0115) and a run reads
+ * only its project's. No placeholder: until the answer for `q` comes, a picker shows none,
+ * never another text's answer, which would change under someone choosing from it. */
+export function pickerQuery(types: readonly string[], q: string, project = "") {
   const named = types.includes("iki/core.Entity") ? [] : [...types];
   return queryOptions({
-    queryKey: [...ENTITIES, "picker", named.join(" "), q.trim()],
-    queryFn: async ({ signal }) =>
-      unwrap(
-        await iki.GET("/api/v1/entities", {
-          params: {
-            query: {
-              limit: 20,
-              archived: false,
-              ...(named.length ? { type: named } : {}),
-              ...(q.trim() ? { q: q.trim() } : {}),
+    queryKey: [...ENTITIES, "picker", named.join(" "), q.trim(), project],
+    queryFn: async ({ signal }): Promise<PickerFound> => {
+      const find = async (scope: string) =>
+        unwrap(
+          await iki.GET("/api/v1/entities", {
+            params: {
+              query: {
+                limit: 20,
+                archived: false,
+                ...(named.length ? { type: named } : {}),
+                ...(q.trim() ? { q: q.trim() } : {}),
+                ...(scope ? { project: scope } : {}),
+              },
             },
-          },
-          signal,
-        }),
-      ).items,
+            signal,
+          }),
+        ).items;
+      if (!project) return { entities: await find(""), elsewhere: new Set() };
+      const [here, everywhere] = await Promise.all([find(project), find("")]);
+      const mine = new Set(here.map((e) => e.id));
+      const others = everywhere.filter((e) => !mine.has(e.id));
+      return { entities: [...here, ...others], elsewhere: new Set(others.map((e) => e.id)) };
+    },
     staleTime: 30_000,
   });
 }

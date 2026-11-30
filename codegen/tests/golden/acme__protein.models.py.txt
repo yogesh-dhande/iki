@@ -3249,3 +3249,89 @@ class SecondaryAntibody_Entry_History(models.Model):
 
     class Meta:
         db_table = 'acme__protein_secondaryantibody__entry__history'
+
+
+class SequencingRequest(Entity):
+    """Sequencing request (acme/protein.SequencingRequest), schema version 1. Libraries a project sends a sequencing core, whose deliverables the core reviews under the procedure it chose: pinned as each is sent, so a core that hasn't chosen can't take them (ADR 0305)."""
+
+    IKI_TYPE = 'acme/protein.SequencingRequest'
+
+    entity = models.OneToOneField(
+        Entity,
+        models.PROTECT,
+        parent_link=True,
+        primary_key=True,
+        db_column='entity_id',
+        related_name='+',
+    )
+    title = models.CharField(max_length=200)
+    core_notes = models.TextField(null=True)
+    review_procedure = models.CharField(max_length=160, null=True, db_index=True)
+    review_flow = models.CharField(max_length=50, null=True, db_index=True)
+
+    class Meta:
+        db_table = 'acme__protein_sequencingrequest'
+        constraints = [
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('title'), 1),
+                name='acme__protein_sequencingrequest__title__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=~Q(title__regex='[\\r\\n]'),
+                name='acme__protein_sequencingrequest__title__one_line',
+            ),
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('core_notes'), 1),
+                name='acme__protein_sequencingrequest__core_notes__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('review_procedure'), 1),
+                name='acme__protein_sequencingrequest__review_procedure__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=~Q(review_procedure__regex='[\\r\\n]'),
+                name='acme__protein_sequencingrequest__review_procedure__one_line',
+            ),
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('review_flow'), 1),
+                name='acme__protein_sequencingrequest__review_flow__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=~Q(review_flow__regex='[\\r\\n]'),
+                name='acme__protein_sequencingrequest__review_flow__one_line',
+            ),
+        ]
+        indexes = [
+            GinIndex(
+                SearchVector(Left('core_notes', 100000), config='simple'),
+                name='core_notes_fts_232631245097e65',
+            ),
+            GinIndex(
+                fields=['review_procedure'],
+                opclasses=['gin_trgm_ops'],
+                name='review_pro_trgm_7f81ca5b89ad7c',
+            ),
+            GinIndex(
+                fields=['review_flow'],
+                opclasses=['gin_trgm_ops'],
+                name='review_flo_trgm_8c78982704dcff',
+            ),
+        ]
+
+
+class SequencingRequest_History(models.Model):
+    """The history of acme__protein_sequencingrequest: its values at each revision of each entity."""
+
+    IKI_HISTORY_OF = 'SequencingRequest'
+    APPEND_ONLY = True
+
+    pk = models.CompositePrimaryKey('entity_id', 'revision')
+    entity_id = models.UUIDField()
+    revision = models.PositiveIntegerField()
+    title = models.TextField(null=True)
+    core_notes = models.TextField(null=True)
+    review_procedure = models.TextField(null=True)
+    review_flow = models.TextField(null=True)
+
+    class Meta:
+        db_table = 'acme__protein_sequencingrequest__history'

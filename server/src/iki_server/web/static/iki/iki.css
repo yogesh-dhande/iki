@@ -3410,6 +3410,27 @@ textarea:disabled {
   font-weight: 600;
 }
 
+/* A list in parts (a project's records, then other projects'): each under its heading. */
+.listbox-section,
+.listbox-group {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.listbox-heading {
+  display: block;
+  padding: 0.5rem 0.75rem 0.25rem;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.listbox-section + .listbox-section {
+  margin-top: 0.25rem;
+  border-top: 1px solid var(--border);
+}
+
 .listbox-empty {
   margin: 0;
   padding: 0.5rem 0.75rem;

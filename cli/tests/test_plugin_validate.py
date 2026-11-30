@@ -30,7 +30,7 @@ def test_valid_plugins_pass(capsys: pytest.CaptureFixture[str]) -> None:
     assert code == 0
     # Its samples draw by purpose, a provisional key: a lab plugin is told (ADR 0293).
     assert capsys.readouterr().out.endswith(
-        "✓ acme/protein 3.0.0 is valid: 30 entity types, 0 extensions, 0 settings, 12 actions, "
+        "✓ acme/protein 3.0.0 is valid: 31 entity types, 0 extensions, 0 settings, 12 actions, "
         "1 environment, 6 workflows, 10 triggers, 2 components, 0 writers, with 1 warning.\n"
     )
 

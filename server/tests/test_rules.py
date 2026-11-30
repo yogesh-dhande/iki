@@ -211,9 +211,9 @@ def test_a_rule_over_a_list_it_cant_read_all_of_isnt_worked_out(world: World) ->
         "“None of its proteins is BSL-3” couldn’t be checked: proteins refers to 1 record it "
         "can’t read, so it isn’t worked out on the rest.",
     )
-    [[broken]] = checking.broken(BATCH, [checking.Saving({"name": "L-1", "protein": safe[1]}.get)])
-    assert broken.rule.key == "protein_not_bsl3"
-    assert "protein refers to 1 record it can’t read" in broken.message
+    [found] = checking.broken(BATCH, [checking.Saving({"name": "L-1", "protein": safe[1]}.get)])
+    assert sorted(b.rule.key for b in found) == ["biosafety_reviewed", "protein_not_bsl3"]
+    assert all("protein refers to 1 record it can’t read" in b.message for b in found)
 
 
 def purged(entity_id: uuid.UUID | str) -> None:
@@ -290,6 +290,39 @@ def test_breaking_a_rule_that_holds_asks_why_then_saves_and_holds_it(world: Worl
     assert event.data["rule"] == "purity_in_specification"
     told = Notification.objects.filter(kind="rules.held")
     assert {n.recipient.email for n in told} == {"admin@example.com", "viewer@example.com"}
+
+
+def test_a_rule_that_holds_reads_what_a_reference_refers_to(world: World) -> None:
+    """A rule that holds may read what a reference names, which forms can't check as it's
+    typed: a new record and an edit are refused until saved with why, then held."""
+    api = api_as(world, "editor")
+    prt = protein(api, world.project)
+    entity_services.fill_entry(
+        world.users["editor"],
+        shape("acme/protein.Protein"),
+        Entity.objects.get(pk=prt["entry"]["id"]),
+        {"hazard": "bsl2"},
+        project=world.project,
+    )
+    body = problem(batch(world, {"protein": prt["id"]}), 422, "hold_reason_required")
+    assert errors(body) == [("#/values/protein", "biosafety_reviewed", True)]
+    assert (
+        body["errors"][0]["detail"] == f"{prt['hrid']} is BSL-2: biosafety reviews a batch of it."
+    )
+    why = "Biosafety committee approved this prep: BSC-2026-117."
+    [hold] = made(world, {"protein": prt["id"]}, hold_reason=why)["holds"]
+    assert (hold["rule"], hold["reason"]) == ("biosafety_reviewed", why)
+
+    earlier = made(world, {"name": "L-2"})
+    body = problem(
+        change(world, earlier["id"], {"protein": prt["id"]}), 422, "hold_reason_required"
+    )
+    assert errors(body) == [("#/values/protein", "biosafety_reviewed", True)]
+    saved = change(world, earlier["id"], {"protein": prt["id"]}, hold_reason=why)
+    assert saved.status_code == 200, saved.content
+    assert [(h["rule"], h["reason"]) for h in saved.json()["holds"]] == [
+        ("biosafety_reviewed", why)
+    ]
 
 
 def test_a_refusing_rule_isnt_saved_by_a_reason(world: World) -> None:
@@ -1367,7 +1400,8 @@ def test_a_search_by_rule_names_one_of_its_types(world: World) -> None:
     assert refused({"field": "held", "op": "eq", "value": "expires_after_made"}) == [
         (
             "#/where/value",
-            "isn't a rule that holds them for review: Batches have `purity_in_specification`.",
+            "isn't a rule that holds them for review: Batches have `purity_in_specification` "
+            "or `biosafety_reviewed`.",
         )
     ]
     assert refused({"field": "breaks", "op": "in", "value": ["expires_after_made", "nope"]}) == [

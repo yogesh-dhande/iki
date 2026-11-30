@@ -41,6 +41,7 @@ from iki_server.entities.values import Invalid
 from iki_server.org import permissions
 from iki_server.org.models import Project
 from iki_server.org.permissions import Action
+from iki_server.reviews import pins
 
 router = Router(tags=["requests"])
 
@@ -63,6 +64,10 @@ class IntakeOut(Schema):
     projects: list[ProjectRef] = Field(
         description="The projects that may send it these, besides the whole registry."
     )
+    not_ready: list[RequestTypeRef] = Field(
+        description="Of `types`, those it can't take yet: no one has chosen how their "
+        "deliverables are reviewed (ADR 0305), which its Admins choose in its Starters."
+    )
 
 
 class IntakeIn(Schema):
@@ -78,6 +83,13 @@ class ServiceOut(Schema):
     description: str
     types: list[RequestTypeRef] = Field(
         description="The request types it takes from the project asking."
+    )
+    available: bool = Field(
+        description="It can take a request of `type` (any of them), or of a type it takes, "
+        "now. A request sent to it otherwise is refused."
+    )
+    unavailable_reason: str | None = Field(
+        description="Why it can't take one yet, and who sets it up; null when it can."
     )
 
 
@@ -132,11 +144,12 @@ def _type_ref(name: str) -> dict[str, str]:
     return {"name": name, "label": (found.label if found else "") or name}
 
 
-def _intake_out(found: requests.IntakeSettings, me: User) -> dict[str, Any]:
+def _intake_out(project: Project, found: requests.IntakeSettings) -> dict[str, Any]:
     return {
         "types": [_type_ref(t) for t in found.types],
         "from_registry": found.from_registry,
         "projects": found.sources,
+        "not_ready": [_type_ref(t) for t in found.types if pins.not_ready(project, t)],
     }
 
 
@@ -149,7 +162,7 @@ def get_intake(request: HttpRequest, project_id: UUID) -> dict[str, Any]:
     """The request types it accepts, and who from (ADR 0132). Its members can read it."""
     me = caller(request)
     found = project(me, project_id, Action.PROJECT_READ)
-    return _intake_out(requests.intake_of(found), me)
+    return _intake_out(found, requests.intake_of(found))
 
 
 @router.put(
@@ -185,7 +198,7 @@ def put_intake(request: HttpRequest, project_id: UUID, payload: IntakeIn) -> dic
         )
     except Invalid as error:
         raise _invalid(error) from None
-    return _intake_out(saved, me)
+    return _intake_out(found, saved)
 
 
 def _invalid(error: Invalid) -> Problem:
@@ -221,11 +234,16 @@ def list_services(
     out = []
     for service in found["items"]:
         intake = requests.intake_of(service)
+        # What it can't take yet, of what's asked about or else of what it takes: a
+        # requester is told before sending, not by the refusal (ADR 0305).
+        why = [pins.not_ready(service, t) for t in wanted or intake.types] or [None]
         out.append(
             {
                 "project": service,
                 "description": service.description,
                 "types": [_type_ref(t) for t in intake.types if not wanted or t in accepted],
+                "available": None in why,
+                "unavailable_reason": None if None in why else next(r for r in why if r),
             }
         )
     return {**found, "items": out}

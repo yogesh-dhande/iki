@@ -34,9 +34,9 @@ import {
   inSentence,
   pickerQuery,
   typeLabel,
-  type Entity,
   type EntityType,
   type FieldDef,
+  type PickerFound,
 } from "./entities";
 import {
   emptyDraft,
@@ -468,10 +468,18 @@ function EnumInput({ field, draft, onChange, error, note, disabled, itemLabel }:
   );
 }
 
+/** A record as its picker's box shows it once it's chosen: whose it is beside its ID,
+ * where the list said, so what the form will send is plain. */
 function pickedLabel(picked: Picked): string {
-  return picked.title && picked.title !== picked.hrid
-    ? `${picked.title} (${picked.hrid})`
-    : picked.hrid;
+  const id = picked.project ? `${picked.hrid} · ${picked.project}` : picked.hrid;
+  return picked.title && picked.title !== picked.hrid ? `${picked.title} (${id})` : id;
+}
+
+const HERE = "In this project";
+
+/** Which part of a project's picker a record is listed in. */
+function refSection(item: Picked): string {
+  return item.elsewhere ? "In other projects" : HERE;
 }
 
 /** "a protein", "a protein or a DNA sequence", "a protein, a conjugate or a compound". */
@@ -492,17 +500,23 @@ function refOption(item: Picked) {
 }
 
 /** A picker's answer as its options: each record that shares its ID with another (one
- * registry entry's records in several projects) says whose it is. */
-function pickable(found: readonly Entity[]): Picked[] {
+ * registry entry's records in several projects), or that's outside the form's project,
+ * says whose it is. */
+function pickable({ entities, elsewhere }: PickerFound): Picked[] {
   const shared = new Map<string, number>();
-  for (const e of found) shared.set(e.hrid, (shared.get(e.hrid) ?? 0) + 1);
-  return found.map((e) => ({
-    id: e.id,
-    hrid: e.hrid,
-    title: e.title,
-    ...(!e.locked && e.can.edit_reason_required ? { editReasonRequired: true } : {}),
-    ...((shared.get(e.hrid) ?? 0) > 1 && e.owner_project ? { project: e.owner_project.name } : {}),
-  }));
+  for (const e of entities) shared.set(e.hrid, (shared.get(e.hrid) ?? 0) + 1);
+  return entities.map((e) => {
+    const outside = elsewhere.has(e.id);
+    const named = outside || (shared.get(e.hrid) ?? 0) > 1;
+    return {
+      id: e.id,
+      hrid: e.hrid,
+      title: e.title,
+      ...(!e.locked && e.can.edit_reason_required ? { editReasonRequired: true } : {}),
+      ...(named && e.owner_project ? { project: e.owner_project.name } : {}),
+      ...(outside ? { elsewhere: true } : {}),
+    };
+  });
 }
 
 /** A reference: to a lab list's option, a dropdown of the list (ADR 0270); to a record, a
@@ -528,6 +542,7 @@ function RecordRefInput({
   note,
   disabled,
   itemLabel,
+  projectId,
 }: InputProps) {
   const label = itemLabel ?? field.label;
   return (
@@ -542,12 +557,14 @@ function RecordRefInput({
       required={field.required}
       disabled={disabled}
       hiddenLabel={itemLabel !== undefined}
+      projectId={projectId}
     />
   );
 }
 
 /** A record search: a reference's, or a record chosen outside a form (what a draw went
- * into, say). */
+ * into, say). In a project's form (`projectId`), the project's records are listed first,
+ * then other projects', each under its heading and each saying whose it is. */
 export function RecordPicker({
   label,
   to = [],
@@ -559,6 +576,7 @@ export function RecordPicker({
   required,
   disabled,
   hiddenLabel,
+  projectId = "",
 }: {
   label: string;
   /** The types it finds records of: any entity's, with none. */
@@ -571,6 +589,7 @@ export function RecordPicker({
   required?: boolean | undefined;
   disabled?: boolean | undefined;
   hiddenLabel?: boolean | undefined;
+  projectId?: string | undefined;
 }) {
   const target =
     !to.length || to.includes("iki/core.Entity")
@@ -586,9 +605,11 @@ export function RecordPicker({
       hiddenLabel={hiddenLabel}
       value={value}
       onChange={onChange}
-      find={{ query: (typed) => ({ ...pickerQuery(to, typed), select: pickable }) }}
+      find={{ query: (typed) => ({ ...pickerQuery(to, typed, projectId), select: pickable }) }}
       textOf={pickedLabel}
       render={refOption}
+      sectionOf={projectId ? refSection : undefined}
+      firstSection={HERE}
       emptyText={nothingMatches}
     />
   );
