@@ -43,7 +43,7 @@ from uuid import UUID
 import structlog
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Q, QuerySet
 from django.utils import timezone
 
 from iki_server.accounts.models import User
@@ -77,6 +77,7 @@ __all__ = [
     "enable",
     "entry_changed",
     "in_project",
+    "lock_disabled",
     "moved",
     "of_type",
     "read_since",
@@ -403,13 +404,7 @@ def _work_out(user: User | None, records: Sequence[Entity], calc: Calculation, w
     projects = {r.owner_project_id for r in records if r.owner_project_id is not None}
     # Check the setting before locking flags, as enabling does. A concurrent edit either
     # joins the catch-up or sees the enabled setting and starts the calculation itself.
-    settings = (
-        ProjectCalculation.objects.select_for_update(no_key=True, of=("self",))
-        .filter(project_id__in=projects, action=calc.name)
-        .select_related("project")
-        .order_by("project_id")
-    )
-    off = {row.project_id: row for row in settings if not row.enabled}
+    off = {row.project_id: row for row in lock_disabled(projects, [calc.name])}
     Recalculation.objects.bulk_create(
         [Recalculation(entity=r, action=calc.name) for r in records], ignore_conflicts=True
     )
@@ -667,6 +662,18 @@ def read_since(run: ActionRun, calc: Calculation) -> str | None:
 
 
 # --- Turning off and on ------------------------------------------------------------------------
+
+
+def lock_disabled(
+    projects: Collection[UUID], actions: Collection[str]
+) -> QuerySet[ProjectCalculation]:
+    """Settings that can cause flags, locked before those flags are written."""
+    return (
+        ProjectCalculation.objects.select_for_update(no_key=True, of=("self",))
+        .filter(project_id__in=projects, action__in=actions, enabled=False)
+        .select_related("project")
+        .order_by("action", "project_id")
+    )
 
 
 def in_project(project: Project) -> dict[str, ProjectCalculation]:

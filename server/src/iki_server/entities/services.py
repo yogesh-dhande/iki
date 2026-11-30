@@ -765,6 +765,9 @@ def recheck_holders(
             kept[why].append(record.pk)
         elif names:
             groups[names].append(record)
+    # Re-enabling a calculation holds its setting while it queues waiting records.
+    projects = {r.owner_project_id for r in records if r.owner_project_id is not None}
+    list(calculations.lock_disabled(projects, [c.name for c in found]))
     Recalculation.objects.bulk_create(
         [Recalculation(entity_id=r.pk, action=c.name) for r in records for c in found],
         ignore_conflicts=True,
