@@ -28,20 +28,20 @@ reports `Already applied`, setup is complete. A service that takes requests also
 applies `iki/requests.delivery_review`, which chooses how what it delivers is
 reviewed: it can't receive a request until it has.
 
-The experiment-review starter sets how a project's experiment records are
-signed: `author_signed`, `research` or `regulated_qc`. Author sign-off needs
-only an author:
+`iki/experiments.experiment_review` sets how a project's new experiment
+records are signed: `author_signed`, `research` or `regulated_qc`. Author
+sign-off needs only an author:
 
 ```sh
-iki starter preview experiment-review --version 1.0.0 --flow author_signed \
-  --project "$PROJECT" \
+iki starter preview iki/experiments.experiment_review --version 1.0.0 \
+  --flow author_signed --project "$PROJECT" \
   --role "iki/experiments.author=$AUTHOR"
 ```
 
-A plugin's own starter (`kind: Starter`) is named by its qualified name, and
-its flows are its procedure's. It binds each part of the procedure to a lab
-role, the shared `iki/lab_roles` one unless it says otherwise; `--slot` has
-another declared role play a part:
+A starter (`kind: Starter`) is named by its qualified name, and its flows are
+its procedure's. It binds each part of the procedure to a lab role, the shared
+`iki/lab_roles` one unless it says otherwise; `--slot` has another declared
+role play a part:
 
 ```sh
 iki starter preview acme/hplc.purity_review --version 1.0.0 --flow regulated_qc \

@@ -2,7 +2,7 @@
 apiVersion: iki/v1
 kind: Plugin
 name: iki/plasmid
-version: 0.9.0
+version: 0.10.0
 title: Plasmids and vectors
 description: >-
   Plasmids and vectors by the sequence that is each one, circular or linear, with what the
@@ -15,7 +15,6 @@ description: >-
 license: Apache-2.0
 iki: ">=0.1"
 homepage: https://ikisci.org/plugins/plasmid
-starters: { plasmid-prep-verification: "1.0.0" }
 dependencies:
   iki/dna:
     types:
@@ -23,17 +22,6 @@ dependencies:
       Primer: ">=3"
   # Its preps extend Lot, and Lot QA releases their verifications (ADR 0317).
   iki/lots: { types: { Lot: ">=5" } }
-settings:
-  verification_flow:
-    type: enum
-    label: Plasmid verification review
-    values: [research, regulated_qc]
-    default: research
-    description: >-
-      Research requires a single reviewer signature. Regulated QC requires signed submission,
-      independent review and QA release. The deployment's default for projects that haven't
-      chosen one with the Plasmid prep verification starter. Each verification keeps the
-      choice in force when it was recorded.
 roles:
   verification_analyst:
     label: Verification analyst

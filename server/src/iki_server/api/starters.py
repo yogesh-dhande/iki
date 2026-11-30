@@ -1,4 +1,4 @@
-"""The installed starters and their project-specific setup (ADRs 0198 and 0247)."""
+"""The installed starters and their project-specific setup (ADRs 0198, 0302 and 0303)."""
 
 from datetime import datetime
 from typing import Any, Literal
@@ -13,7 +13,7 @@ from iki_server.api.pagination import PageParams, page_sorted
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page
 from iki_server.org.permissions import Action
-from iki_server.setup import declared_starters, starters
+from iki_server.setup import starters
 
 router = Router(tags=["starters"])
 
@@ -32,11 +32,7 @@ class StarterFlowOut(Schema):
     result_type: str = Field(
         description="Qualified result type whose states this flow's records pass through."
     )
-    states: list[str] | None = Field(
-        default=None,
-        description="The result type's states in this flow, where its one state field has a "
-        "route per flow. Null: all of them.",
-    )
+    states: list[str] = Field(description="The states this flow's records pass through, in order.")
     required_roles: list[str] = Field(description="Qualified lab roles needed to run this flow.")
     independent_roles: list[str] = Field(
         description="Required roles whose signatures must come from different people: each "
@@ -44,11 +40,11 @@ class StarterFlowOut(Schema):
     )
     summary: str = Field(description="What the flow asks of people, in a sentence or two.")
     steps: list[StarterStepOut] = Field(
-        description="For a plugin's starter: each state a record must be moved to, after "
-        "the first, with the slots whose roles may set it.",
+        description="Each state a record must be moved to, after the first, with the slots "
+        "whose roles may set it.",
     )
     apart: list[list[str]] = Field(
-        description="For a plugin's starter: the pairs of `steps` whose people must differ, "
+        description="The pairs of `steps` whose people must differ, "
         "as the procedure's `independent_of` says (ADR 0301). The people chosen must be "
         "able to sign every step with each pair apart.",
     )
@@ -93,14 +89,11 @@ class StarterChoiceOut(Schema):
 
 
 class StarterOut(Schema):
-    id: str = Field(
-        description="A plugin's starter, qualified (`iki/plate_assays.dose_response`), "
-        "or one of the server's own recipes (`experiment-review`)."
-    )
+    id: str = Field(description="The starter, qualified (`iki/plate_assays.dose_response`).")
     version: str
     label: str
     description: str
-    procedure: str | None = Field(
+    procedure: str = Field(
         description="The review procedure it applies, as `plugin.name@version` (ADR 0303).",
     )
     suggested: str | None = Field(
@@ -116,16 +109,14 @@ class StarterOut(Schema):
     applied: AppliedStarterOut | None = Field(
         description="Current choice in the requested project, if applied there."
     )
-    slots: list[StarterSlotOut] = Field(
-        description="For a plugin's starter: the parts its flows have. None for a recipe."
-    )
+    slots: list[StarterSlotOut] = Field(description="The parts its flows have.")
     chosen: StarterChoiceOut | None = Field(
-        description="For a plugin's starter: the project's current choice for its type, "
+        description="The project's current choice for its type, "
         "whether this starter, another or `PUT /review-choices` made it. `applied` is set "
         "when this starter did."
     )
     default: StarterChoiceOut | None = Field(
-        description="For a plugin's starter: the deployment's default for its type, whoever "
+        description="The deployment's default for its type, whoever "
         "set it. It applies in every project that hasn't chosen."
     )
 
@@ -140,8 +131,8 @@ class StarterSetupIn(Schema):
     )
     slots: dict[str, str] = Field(
         default_factory=dict,
-        description="For a plugin's starter: each slot to the qualified lab role that plays "
-        "it in this project, where not the starter's (ADR 0304).",
+        description="Each slot to the qualified lab role that plays it in this project, "
+        "where not the starter's (ADR 0304).",
     )
 
 
@@ -190,10 +181,7 @@ class StarterSetupOut(Schema):
         description="Whether applying this choice would change anything (preview), or did (apply)."
     )
     role_assignments: dict[str, list[UUID]]
-    slots: dict[str, str] = Field(
-        default_factory=dict,
-        description="For a plugin's starter: each slot to the lab role that plays it.",
-    )
+    slots: dict[str, str] = Field(description="Each slot to the lab role that plays it.")
     grants_to_add: dict[str, list[UUID]] = Field(
         description="Lab role grants missing when the setup was checked, by membership ID."
     )
@@ -224,21 +212,6 @@ def list_starters(request: HttpRequest, filters: Query[StarterFilters]) -> dict[
     return page_sorted(starters.list_starters(found), filters, by=("id",), key=lambda s: (s["id"],))
 
 
-def _recipe(starter: str, payload: StarterSetupIn) -> bool:
-    """Whether ``starter`` is one of the server's own recipes rather than a plugin's starter
-    (a qualified name), which alone has slots to bind (ADR 0304)."""
-    if "." in starter:
-        return False
-    if payload.slots:
-        raise Problem(
-            422,
-            "Only a plugin's starter has slots to bind: leave out `slots`.",
-            code="validation_failed",
-            errors=[{"pointer": "/slots", "detail": "This starter has no slots."}],
-        )
-    return True
-
-
 @router.post(
     "/starters/{path:name}/preview", response=StarterSetupOut, summary="Preview a starter choice"
 )
@@ -248,9 +221,7 @@ def preview_starter(request: HttpRequest, name: str, payload: StarterSetupIn) ->
     me = common.caller(request)
     project = common.project(me, payload.project, Action.PROJECT_MANAGE)
     args = (project, name, payload.version, payload.flow, payload.role_assignments)
-    if _recipe(name, payload):
-        return starters.preview(*args, by=me)
-    return declared_starters.preview(*args, by=me, slots=payload.slots)
+    return starters.preview(*args, by=me, slots=payload.slots)
 
 
 @router.post(
@@ -263,15 +234,13 @@ def apply_starter(request: HttpRequest, name: str, payload: StarterApplyIn) -> d
     If what applying does changed since the preview, as when another Admin removed a grant or
     applied it first, nothing changes and it answers 409 `starter_plan_changed` with `plan`,
     what applying would do now, for review (ADR 0207). Reapplying a setup that's in place
-    changes nothing. A plugin's starter is the project's choice for its type: new records
-    are pinned to it, and records already made keep their procedure (ADR 0302)."""
+    changes nothing. A starter is the project's choice for its type: new records are
+    pinned to it, and records already made keep their procedure (ADR 0302)."""
     me = common.caller(request)
     project = common.project(me, payload.project, Action.PROJECT_MANAGE)
     args = (project, name, payload.version, payload.flow, payload.role_assignments)
     try:
-        if _recipe(name, payload):
-            return starters.apply(*args, by=me, plan=payload.plan)
-        return declared_starters.apply(*args, by=me, plan=payload.plan, slots=payload.slots)
+        return starters.apply(*args, by=me, plan=payload.plan, slots=payload.slots)
     except starters.PlanChanged as changed:
         # The plan as a preview answers it, so applying it as given applies what it says.
         plan = StarterSetupOut.model_validate(changed.plan).model_dump(mode="json")
@@ -292,7 +261,7 @@ def set_default(request: HttpRequest, name: str, payload: StarterDefaultIn) -> d
     already made keep their procedure."""
     me = common.caller(request)
     common.require_scope(me, "write")
-    return declared_starters.set_default(
+    return starters.set_default(
         me, name, payload.version, payload.flow, slots=payload.slots, reason=payload.reason
     )
 
@@ -309,4 +278,4 @@ def clear_default(
     records until they do (409 `procedure_not_chosen`)."""
     me = common.caller(request)
     common.require_scope(me, "write")
-    return declared_starters.clear_default(me, name, reason=payload.reason)
+    return starters.clear_default(me, name, reason=payload.reason)

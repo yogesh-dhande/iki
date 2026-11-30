@@ -75,12 +75,12 @@ class _Offer:
 
 def _offered(governing: list[str]) -> Iterator[_Offer]:
     """Each flow an installed starter offers for one of the ``governing`` types."""
-    from iki_server.setup import declared_starters
+    from iki_server.setup import starters
 
-    for qualified, (starter, procedure) in sorted(declared_starters.declared().items()):
+    for qualified, (starter, procedure) in sorted(starters.declared().items()):
         if starter.governs not in governing:
             continue
-        bound = declared_starters.binding(starter, procedure)
+        bound = starters.binding(starter, procedure)
         for flow in starter.flows:
             yield _Offer(
                 procedure=starter.procedure,

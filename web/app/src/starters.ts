@@ -1,7 +1,8 @@
 /**
- * Starters (ADRs 0198 and 0240): versioned recipes a project's Admin applies to set an assay
- * service or a procedure such as lot release testing up, choosing its review flow and who
- * holds each lab role.
+ * Starters (ADR 0303): the installed plugins declare them, and a project's Admin applies one
+ * to choose the review procedure new records of a type follow there (ADR 0302), such as an
+ * assay's results or lot release testing: its review flow, the lab role that plays each of
+ * its parts, and who holds those roles.
  * This is their data and the checks a setup screen makes before asking Iki, which makes
  * the same ones.
  */
@@ -10,7 +11,6 @@ import { unwrap, type Schemas } from "@ikisci/sdk";
 import { queryOptions } from "@tanstack/react-query";
 
 import { everyPage, iki } from "./api";
-import type { FlowField } from "./flow";
 
 export type Starter = Schemas["StarterOut"];
 export type StarterFlow = Schemas["StarterFlowOut"];
@@ -113,44 +113,6 @@ export function eligible(
       m.user.active &&
       RANK[m.role] >= RANK[minimum],
   );
-}
-
-/** A flow's own route through its result type's states: all of them, unless the type has a
- * route per flow in one state field and the starter names this flow's (ADR 0240). Moves
- * between its states are kept; those leading elsewhere are dropped. */
-export function routeOf(
-  field: FlowField | undefined,
-  states: readonly string[] | null | undefined,
-): FlowField | undefined {
-  if (!field || !states) return field;
-  const kept = new Set(states);
-  return {
-    ...field,
-    // A correction that would return a record to another flow's state isn't this route's.
-    states: field.states
-      .filter((s) => kept.has(s.name))
-      .map((s) => (s.on_edit && !kept.has(s.on_edit) ? { ...s, on_edit: null } : s)),
-    transitions: field.transitions.filter((t) => kept.has(t.from) && kept.has(t.to)),
-  };
-}
-
-/**
- * Whether the people chosen for these roles can each sign a different step: for every
- * group of the roles, at least as many different people hold one of them as there are
- * roles in the group (Hall's condition, as Iki checks it). One person may hold several
- * roles, so long as that holds.
- */
-export function independentEnough(
-  roles: readonly string[],
-  chosen: Readonly<Record<string, readonly string[]>>,
-): boolean {
-  const count = roles.length;
-  for (let mask = 1; mask < 1 << count; mask += 1) {
-    const group = roles.filter((_, i) => mask & (1 << i));
-    const people = new Set(group.flatMap((r) => chosen[r] ?? []));
-    if (people.size < group.length) return false;
-  }
-  return true;
 }
 
 /** The installed lab roles a starter's slot may be played by. */

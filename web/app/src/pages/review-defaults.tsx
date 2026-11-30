@@ -34,7 +34,7 @@ import {
 
 export function ReviewDefaults() {
   usePageTitle("Review procedures");
-  const starters = useSuspenseQuery(deploymentStartersQuery).data.filter((s) => s.procedure);
+  const starters = useSuspenseQuery(deploymentStartersQuery).data;
   return (
     <>
       <PageHeader title="Review procedures" />

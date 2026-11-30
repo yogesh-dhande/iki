@@ -1,10 +1,9 @@
-"""Each project chooses its prep verification (ADR 0240), and its release testing,
-stability and omics results' review from their plugins' starters (ADR 0303).
+"""Each project chooses its prep verification, release testing, stability and omics
+results' review from their plugins' starters (ADR 0303).
 
-The recipe is checked against its plugin's own manifest. The installed plugins then show
-that a project's choice reaches its runs and records, that a Research project issues its
-certificate on one reviewer's sign-off, and that a release case opened under one choice
-finishes under it after the project changes.
+The installed plugins show that a project's choice reaches its records, that a Research
+project issues its certificate on one reviewer's sign-off, and that a release case opened
+under one choice finishes under it after the project changes.
 """
 
 import datetime as dt
@@ -20,14 +19,13 @@ import pytest
 from api_client import Api
 from django.db import transaction
 from django.utils import timezone
-from first_party_dependencies import FIRST_PARTY, PLUGINS, ROOT, build_order
+from first_party_dependencies import PLUGINS, ROOT, build_order
 from iki_test_plugins import run_output
 from org_world import build_world
 from scan_fixtures import clean_blob
 from test_plugin_migrations import database, django, iki, migrate, sync
 from test_signatures import ready, signed
 
-from iki_server.api.entities import _flow_field
 from iki_server.entities import services, states
 from iki_server.entities.models import Entity
 from iki_server.files.models import File
@@ -37,65 +35,17 @@ from iki_server.reviews import pins
 from iki_server.runs import catalog, queue, results
 from iki_server.runs import services as runs
 from iki_server.runs.models import ActionRun, EffectKind, Job, RunEffect
-from iki_server.setup import declared_starters, starters
+from iki_server.setup import starters
 from iki_server.signatures.services import verify
 from iki_spec.compute import Binding
-from iki_spec.validate import load_plugin
 
 __all__ = ["database"]
 
-PROCEDURES = (starters.PREP_VERIFICATION,)
 QC = "iki/qc_release."
 SPECIFICATIONS = "iki/qc."
 LAB = "iki/lab_roles."
 CORE = "iki/core.result_review@1"
-
-
-@pytest.mark.parametrize("recipe", PROCEDURES, ids=lambda r: r.id)
-def test_each_recipe_is_its_plugins_own(recipe: starters.Starter) -> None:
-    """Its setting, types and states are declared by the plugin that offers it, its roles
-    by that plugin or one it depends on, as lot QA releases a prep's verification (ADR
-    0317), and each flow asks for exactly the roles that sign its route."""
-    directory = PLUGINS / recipe.plugin.removeprefix("iki/")
-    loaded = load_plugin(directory, dependencies=list(FIRST_PARTY[directory]))
-    assert loaded.problems == [] and loaded.plugin is not None
-    plugin = loaded.plugin
-    assert plugin.recipes == {recipe.id: recipe.version}
-    assert set(plugin.settings[recipe.setting].values or ()) == set(recipe.flows)
-    declared = {
-        r.qualified_name
-        for d in (directory, *FIRST_PARTY[directory])
-        if (other := load_plugin(d, dependencies=list(FIRST_PARTY[d])).plugin) is not None
-        and (d == directory or other.name in plugin.dependencies)
-        for r in other.roles.values()
-    }
-    assert recipe.roles.keys() <= declared
-    assert recipe.pinned_by is not None and recipe.pinned_by in plugin.types
-    for flow, type_name in recipe.flows.items():
-        spec = plugin.types[type_name]
-        [field] = [_flow_field(f) for f in spec.fields.values() if f.type == "state"]
-        route = recipe.flow_states.get(flow) or [s["name"] for s in field["states"]]
-        assert set(route) <= {s["name"] for s in field["states"]}
-        signers = {
-            role
-            for state in field["states"]
-            if state["name"] in route
-            for signature in state["signatures"]
-            for role in signature["roles"]
-        }
-        required = set(recipe.required_roles[flow])
-        assert signers <= required, (flow, signers - required)
-        assert set(recipe.independent_roles.get(flow, ())) <= required
-        # Research is the simpler route: no analyst's submission, nothing to keep
-        # independent.
-        if flow == "research":
-            assert flow not in recipe.independent_roles
-            assert required < set(recipe.required_roles["regulated_qc"])
-            assert not [r for r in required if r.endswith("analyst")]
-        # Record only stays where records start: no state to sign, no one to name.
-        if flow == "record_only":
-            assert list(route) == [field["initial"]]
-            assert required == set() and flow not in recipe.independent_roles
+PLASMID = "iki/plasmid."
 
 
 def test_the_installed_procedures_follow_each_projects_choice(
@@ -133,36 +83,28 @@ def exercise_procedures() -> None:
     world = build_world()
     ready(world)
     project, editor, admin = world.project, world.users["editor"], world.users["admin"]
-    assert {r.id for r in PROCEDURES} <= starters.installed_starters().keys()
     member = {
         name: project.memberships.get(user=world.users[name]).pk
         for name in ("editor", "runner", "admin")
     }
 
-    def choose(recipe: starters.Starter, flow: str, roles: dict[str, list[str]]) -> None:
-        assignments = {role: [member[who] for who in people] for role, people in roles.items()}
-        args = (project, recipe.id, recipe.version, flow, assignments)
-        plan = starters.preview(*args, by=admin)
-        assert starters.apply(*args, by=admin, plan=plan["plan"])["changed"]
-
-    def setting(plugin: str, name: str, where: Project = project) -> Any:
-        action = next(a for a in catalog.actions().values() if a.plugin == plugin)
-        return runs.plugin_settings(action, where)[name]
-
     def adopt(qualified: str, flow: str, roles: dict[str, list[str]]) -> None:
+        """Applies the starter, with these people for each role: a shared lab role's name,
+        or a qualified one."""
         assignments = {
-            LAB + role: [member[who] for who in people] for role, people in roles.items()
+            (role if "." in role else LAB + role): [member[who] for who in people]
+            for role, people in roles.items()
         }
         args = (project, qualified, "1.0.0", flow, assignments)
-        plan = declared_starters.preview(*args, by=admin)
-        assert declared_starters.apply(*args, by=admin, plan=plan["plan"])["changed"]
+        plan = starters.preview(*args, by=admin)
+        assert starters.apply(*args, by=admin, plan=plan["plan"])["changed"]
 
     def pin(where: Project, kind: str) -> tuple[str, str] | None:
         chosen = pins.chosen(where, kind)
         return (chosen.procedure_id, chosen.flow) if chosen is not None else None
 
     # The deployment's default for release testing is the stricter flow, with its reason.
-    declared_starters.set_default(
+    starters.set_default(
         world.users["org_admin"],
         QC + "lot_release_testing",
         "1.0.0",
@@ -176,22 +118,23 @@ def exercise_procedures() -> None:
     ProjectMembership.objects.create(project=elsewhere, user=editor, role=ProjectRole.EDITOR)
     assert pin(elsewhere, QC + "ReleaseCase") == (CORE, "regulated_qc")
     assert pin(elsewhere, "iki/stability.Study") is None
-    assert setting("iki/plasmid", "verification_flow", elsewhere) == "research"
+    # Nor does a verification there: no plugin's default chooses for it.
+    assert pin(elsewhere, PLASMID + "PlasmidVerification") is None
 
     # This project's Admin chooses Research for all three. Each asks for its reviewer and
     # no analyst. Release testing's QA approves its specifications, in either flow.
     adopt(QC + "lot_release_testing", "research", {"reviewer": ["runner"], "qa": ["admin"]})
     adopt("iki/stability.stability_study", "research", {"reviewer": ["runner"]})
-    choose(
-        starters.PREP_VERIFICATION, "research", {"iki/plasmid.verification_reviewer": ["runner"]}
+    adopt(
+        PLASMID + "prep_verification", "research", {PLASMID + "verification_reviewer": ["runner"]}
     )
     granted = set(
         LabRoleGrant.objects.filter(membership__project=project).values_list("role", flat=True)
     )
-    assert granted == {LAB + "reviewer", LAB + "qa", "iki/plasmid.verification_reviewer"}
+    assert granted == {LAB + "reviewer", LAB + "qa", PLASMID + "verification_reviewer"}
     assert pin(project, QC + "ReleaseCase") == (CORE, "research")
     assert pin(project, "iki/stability.Study") == (CORE, "research")
-    assert setting("iki/plasmid", "verification_flow") == "research"
+    assert pin(project, PLASMID + "PlasmidVerification") == (CORE, "research")
 
     # Omics results follow their plugin's own starter (ADR 0303): core's result review.
     # Proteomics records its search results without sign-off: no one is named, nothing
@@ -213,7 +156,7 @@ def exercise_procedures() -> None:
         assert pins.chosen(elsewhere, kind) is None
     # Regulated QC still needs its three independent signers.
     with pytest.raises(Refused, match="different people"):
-        declared_starters.preview(
+        starters.preview(
             project,
             "iki/biologics_ms.ms_review",
             "1.0.0",

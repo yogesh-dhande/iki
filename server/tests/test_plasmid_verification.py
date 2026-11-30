@@ -1,4 +1,5 @@
-"""A physical prep's archived evidence and signed decision through the installed plugin."""
+"""A physical prep's archived evidence and signed decision through the installed plugin, under
+the review procedure its project chose when it was recorded (ADR 0302)."""
 
 import runpy
 import shutil
@@ -21,6 +22,7 @@ from iki_server.entities.models import Entity, Revision
 from iki_server.entities.values import shape, to_json
 from iki_server.files.models import Blob, File
 from iki_server.org.services import Refused
+from iki_server.reviews import choices, pins
 from iki_server.runs import calculations, catalog
 from iki_server.runs.models import ActionRun, Recalculation
 from iki_spec import rules as cel
@@ -29,6 +31,7 @@ __all__ = ["database"]
 
 PLASMID = PLUGINS / "plasmid"
 TYPE = "iki/plasmid.PlasmidVerification"
+CORE = "iki/core.result_review@1"
 
 
 def verification_archive() -> Any:
@@ -122,7 +125,6 @@ def test_a_whole_plasmid_verification_reads_its_alignments_verdict() -> None:
         "inputs": {"prep": [prep], "alignment": [alignment]},
         "params": {"outcome": "match"},
         "files": {"file": {"size": 100}},
-        "settings": {"verification_flow": "research"},
     }
     with pytest.raises(ValueError, match="Give a reason"):
         archive(run)
@@ -159,6 +161,18 @@ def exercise_review(blob: Blob) -> None:
     analyst = world.users["editor"]
     reviewer = world.users["admin"]
     archive = verification_archive()
+
+    def choose(flow: str) -> None:
+        """The project's Admin chooses how its new verifications are reviewed, as the Plasmid
+        prep verification starter binds its parts."""
+        choices.choose(
+            reviewer,
+            project=world.project,
+            type_name=TYPE,
+            procedure=CORE,
+            flow=flow,
+            binding={"analyst": analyst_role, "reviewer": reviewer_role, "qa": qa_role},
+        )
 
     def create(kind: str, values: dict[str, Any], *, by_run: bool = False) -> Entity:
         entity = services.create(analyst, kind, world.project, values, by_run=by_run).entity
@@ -311,7 +325,7 @@ def exercise_review(blob: Blob) -> None:
     }
     pinned_prep = snapshot(prep) | {"included": {"plasmid": [snapshot(plasmid)]}}
 
-    def values(flow: str, evidence: Entity | None, reason: str = "") -> dict[str, Any]:
+    def values(evidence: Entity | None, reason: str = "") -> dict[str, Any]:
         params = {"outcome": "match", "override_reason": reason}
         inputs = {"prep": [pinned_prep]}
         if evidence is None:
@@ -325,7 +339,6 @@ def exercise_review(blob: Blob) -> None:
             {
                 "inputs": inputs,
                 "params": params,
-                "settings": {"verification_flow": flow},
                 "files": files,
             }
         )
@@ -334,12 +347,12 @@ def exercise_review(blob: Blob) -> None:
         result: dict[str, Any] = record["values"]
         return result
 
-    research_values = values("research", None)
+    research_values = values(None)
     override_reason = "Independent review of the second report resolved the discrepancy."
-    qc_values = values("regulated_qc", alignment, override_reason)
+    qc_values = values(alignment, override_reason)
     assert research_values["report"] == str(report.pk)
-    assert research_values["review_flow"] == "research"
-    assert qc_values["review_flow"] == "regulated_qc"
+    # The action records the evidence; the server pins the review procedure.
+    assert not {"review_procedure", "review_flow"} & (research_values.keys() | qc_values.keys())
     assert qc_values["plasmid_record_id"] == str(plasmid.pk)
     assert qc_values["plasmid_revision"] == plasmid.revision
     assert qc_values["alignment_revision"] == alignment.revision
@@ -352,7 +365,7 @@ def exercise_review(blob: Blob) -> None:
     with pytest.raises(services.Invalid) as manual_verdict:
         create("iki/core.Alignment", imported | {"verdict": "matches"})
     assert "verdict" in manual_verdict.value.errors
-    assert values("research", create("iki/core.Alignment", imported))["outcome"] == "match"
+    assert values(create("iki/core.Alignment", imported))["outcome"] == "match"
 
     whole_type = "iki/plasmid_sequencing.WholePlasmidAlignment"
     consensus = File.objects.create(
@@ -431,25 +444,28 @@ def exercise_review(blob: Blob) -> None:
     create(whole_type, reads | {"read_set_revision": read_set.revision}, by_run=True)
 
     whole_alignment = create(whole_type, comparison, by_run=True)
+    bound = values(whole_alignment, override_reason)
+    # Until the project's Admin chooses how they're reviewed, or the deployment has a
+    # default, the project can't record verifications: no plugin default chooses for it.
+    assert pins.chosen(world.project, TYPE) is None
+    with pytest.raises(pins.ProcedureNotChosen, match="no review procedure in"):
+        create(TYPE, bound, by_run=True)
+    choose("regulated_qc")
     # Its verdict is the one classification the verification reads: a match over an
     # incomplete one needs a reason.
     with pytest.raises(services.Invalid, match="Give a reason"):
-        create(
-            TYPE,
-            values("research", whole_alignment, override_reason) | {"override_reason": None},
-            by_run=True,
-        )
+        create(TYPE, bound | {"override_reason": None}, by_run=True)
     with pytest.raises(ValueError, match="Give a reason"):
-        values("regulated_qc", whole_alignment)
-    bound = values("regulated_qc", whole_alignment, override_reason)
-    create(TYPE, bound, by_run=True)
+        values(whole_alignment)
+    made = create(TYPE, bound, by_run=True)
+    assert pins.pin_of(made) == pins.Pin(CORE, "regulated_qc")
     other_prep = create("iki/plasmid.PlasmidPrep", {"plasmid": str(plasmid.entry_id)})
     with pytest.raises(services.Invalid, match="different physical prep"):
         create(TYPE, bound | {"prep": str(other_prep.pk)}, by_run=True)
 
     # Sample attribution added after a run must not change the evidence revision it pinned.
     without_sample = create(whole_type, comparison | {"sample": None}, by_run=True)
-    before_attribution = values("research", without_sample, override_reason)
+    before_attribution = values(without_sample, override_reason)
     edit(without_sample, {"sample": str(other_prep.pk)})
     create(TYPE, before_attribution, by_run=True)
     without_sample.refresh_from_db()
@@ -483,14 +499,22 @@ def exercise_review(blob: Blob) -> None:
             create(TYPE, invalid, by_run=True)
     with pytest.raises(services.Invalid) as manual:
         create(TYPE, qc_values)
-    assert {"review_flow", "plasmid_record_id", "plasmid_revision"} <= manual.value.errors.keys()
+    assert {"plasmid_record_id", "plasmid_revision"} <= manual.value.errors.keys()
+    # No writer chooses its procedure, an action's run included: the server stamps it.
+    with pytest.raises(services.Invalid) as chosen_by_run:
+        create(TYPE, qc_values | {"review_flow": "research"}, by_run=True)
+    assert "review_flow" in chosen_by_run.value.errors
     with pytest.raises(services.Invalid) as unpinned:
         create(TYPE, {"prep": str(prep.pk), "plasmid": str(plasmid.entry_id), "outcome": "match"})
     assert "plasmid_revision" in unpinned.value.errors
 
-    research = create(TYPE, research_values, by_run=True)
     qc = create(TYPE, qc_values, by_run=True)
-    edit(research, {"reviewer": str(analyst.pk)})
+    choose("research")
+    research = create(TYPE, research_values, by_run=True)
+    # Each keeps the procedure it was recorded under, whatever the project chooses since.
+    assert pins.pin_of(qc) == pins.Pin(CORE, "regulated_qc")
+    assert pins.pin_of(research) == pins.Pin(CORE, "research")
+    edit(research, {"reviewer": str(reviewer.pk)})
     edit(qc, {"reviewer": str(reviewer.pk)})
     with pytest.raises(services.Invalid) as missing_reason:
         edit(qc, {"override_reason": None})
@@ -502,44 +526,51 @@ def exercise_review(blob: Blob) -> None:
         signed(world, who, str(record.pk), target, field="review", reason=reason)
         assert states.values_of(record)["review"] == target
 
-    def refused(who: str, record: Entity, target: str) -> None:
+    def refused(who: str, record: Entity, target: str, reason: str = "") -> None:
         with pytest.raises((PermissionDenied, Refused)):
-            begin(world, who, str(record.pk), target, field="review")
+            begin(world, who, str(record.pk), target, field="review", reason=reason)
 
     # Records saved before the override rule still attest the pinned evidence at signing.
     previous = [
         rule for rule in checking.checks_of(TYPE) if rule.name != "explain_alignment_override"
     ]
-    for flow, evidence, target in (
-        ("research", alignment, "signed_off"),
-        ("regulated_qc", whole_alignment, "submitted"),
+    # A research sign-off is the assigned reviewer's, who didn't record or edit it; a
+    # regulated submission is its analyst's.
+    for flow, evidence, target, signer in (
+        ("research", alignment, "signed_off", "admin"),
+        ("regulated_qc", whole_alignment, "submitted", "editor"),
     ):
-        unsigned = values(flow, evidence, override_reason) | {
+        choose(flow)
+        unsigned = values(evidence, override_reason) | {
             "override_reason": None,
-            "reviewer": str(analyst.pk),
+            "reviewer": str((reviewer if flow == "research" else analyst).pk),
         }
         with patch.object(checking, "checks_of", return_value=previous):
             contested = create(TYPE, unsigned, by_run=True)
         with pytest.raises(Refused, match="Give a reason"):
-            begin(world, "editor", str(contested.pk), target, field="review")
+            begin(world, signer, str(contested.pk), target, field="review")
         with pytest.raises(services.Invalid):
             edit(contested, {"override_reason": "  \t  "})
         edit(contested, {"override_reason": override_reason})
-        sign("editor", contested, target)
+        sign(signer, contested, target)
 
-    imported_review = create(
-        TYPE, values("research", create("iki/core.Alignment", imported)), by_run=True
-    )
-    edit(imported_review, {"reviewer": str(analyst.pk)})
-    sign("editor", imported_review, "signed_off")
+    choose("research")
+    imported_review = create(TYPE, values(create("iki/core.Alignment", imported)), by_run=True)
+    edit(imported_review, {"reviewer": str(reviewer.pk)})
+    sign("admin", imported_review, "signed_off")
 
     refused("editor", research, "submitted")
-    refused("admin", research, "signed_off")
-    sign("editor", research, "signed_off")
+    # Its recorder isn't independent of it, though assigned; nor is anyone not assigned.
+    edit(research, {"reviewer": str(analyst.pk)})
+    refused("editor", research, "signed_off")
+    edit(research, {"reviewer": str(reviewer.pk)})
+    refused("editor", research, "signed_off")
+    sign("admin", research, "signed_off")
     [signoff] = standing(world, str(research.pk))
-    assert signoff["meaning"] == "verification"
+    assert signoff["meaning"] == "review"
     assert signoff["verification"]["valid"]
 
+    choose("regulated_qc")
     self_review = create(TYPE, qc_values, by_run=True)
     edit(self_review, {"reviewer": str(analyst.pk)})
     sign("editor", self_review, "submitted")
@@ -553,18 +584,19 @@ def exercise_review(blob: Blob) -> None:
     sign("editor", qc, "submitted")
     refused("editor", qc, "reviewed")
     sign("admin", qc, "reviewed")
-    refused("editor", qc, "released")
-    refused("admin", qc, "released")
-    sign("viewer", qc, "released")
     signatures = standing(world, str(qc.pk))
-    assert sorted(item["meaning"] for item in signatures) == ["approval", "authorship", "review"]
+    assert sorted(item["meaning"] for item in signatures) == ["authorship", "review"]
     assert all(item["verification"]["valid"] for item in signatures)
 
-    sign("viewer", qc, "recorded", "Reopen the evidence for correction")
+    # Before its release, a reviewer returns it for correction: QA can't undo a review.
+    refused("viewer", qc, "recorded")
+    sign("admin", qc, "recorded", "Reopen the evidence for correction")
     edit(qc, {"outcome": "discrepancy", "override_reason": None}, correction=True)
     assert states.values_of(qc)["review"] == "recorded"
-    refused("admin", qc, "reviewed")
-    refused("viewer", qc, "released")
+    # Corrected, it's submitted again before anyone reviews or releases it.
+    again = "Corrected outcome: the alignment shows a discrepancy."
+    refused("admin", qc, "reviewed", again)
+    refused("viewer", qc, "released", again)
     edit(plasmid, {"description": "Source record amended"})
     edit(alignment, {"name": "Evidence record amended"})
     plasmid.refresh_from_db()
@@ -582,6 +614,12 @@ def exercise_review(blob: Blob) -> None:
         attested = services.values_at(qc, signature["revision"])
         assert attested["outcome"] == "match"
         assert attested["override_reason"] == override_reason
+    # The corrected outcome is signed again by three different people.
+    sign("editor", qc, "submitted", again)
+    sign("admin", qc, "reviewed", again)
+    refused("editor", qc, "released", again)
+    refused("admin", qc, "released", again)
+    sign("viewer", qc, "released", again)
 
     # The common alignment owns sample from this plugin's first migration.
     # Editing the subtype alone still reads the sample at the parent's last revision.

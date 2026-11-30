@@ -20,7 +20,6 @@ def capture() -> Any:
 
 def run(*results: dict[str, Any], **values: Any) -> dict[str, Any]:
     return {
-        "settings": {"review_flow": "research"},
         "run": {"id": "capture-run"},
         "inputs": {
             "experiment": [{"id": "experiment-id", "values": values}],
@@ -38,7 +37,6 @@ def test_pins_project_and_registry_independently(capture: Any) -> None:
         "entity": "experiment-id",
         "require_unchanged": True,
         "values": {
-            "review_flow": "research",
             "capture_id": "capture-run",
             "result_pins": [
                 {
@@ -71,42 +69,15 @@ def test_direct_attachment_clears_an_old_selection(capture: Any) -> None:
 
 
 @pytest.mark.parametrize("flow", ["author_signed", "research", "regulated_qc"])
-def test_pins_each_projects_flow(capture: Any, flow: str) -> None:
-    doc = run(observations=[{"observed_at": "2025-07-01T09:30:00Z", "note": "Synthetic"}])
-    doc["settings"] = {"review_flow": flow}
-    [update] = capture(doc)["updates"]["experiment"]
-    assert update["values"]["review_flow"] == flow
-
-
-def test_refuses_an_unknown_flow(capture: Any) -> None:
-    doc = run({"id": "a", "revision": 1})
-    doc["settings"] = {"review_flow": "two_person"}
-    with pytest.raises(ValueError, match="supported experiment review flow"):
-        capture(doc)
-
-
-@pytest.mark.parametrize("flow", ["author_signed", "research"])
-def test_a_record_captured_for_regulated_qc_finishes_that_review(
-    capture: Any, flow: str, capsys: pytest.CaptureFixture[str]
+def test_capture_keeps_the_procedure_the_experiment_was_created_under(
+    capture: Any, flow: str
 ) -> None:
-    """ADR 0240: a submission returned for correction isn't closed by a laxer flow the
-    project chose since."""
+    """ADR 0302: an experiment is pinned when it's created, and capturing evidence again,
+    under whatever the project has chosen since, doesn't re-pin it."""
     doc = run(
         observations=[{"observed_at": "2025-07-01T09:30:00Z", "note": "Synthetic"}],
-        review_flow="regulated_qc",
+        review_procedure="iki/experiments.experiment_review@1",
+        review_flow=flow,
     )
-    doc["settings"] = {"review_flow": flow}
     [update] = capture(doc)["updates"]["experiment"]
-    assert update["values"]["review_flow"] == "regulated_qc"
-    assert "stays in that review" in capsys.readouterr().out
-
-
-def test_a_record_not_captured_for_regulated_qc_follows_the_projects_flow(capture: Any) -> None:
-    doc = run(
-        observations=[{"observed_at": "2025-07-01T09:30:00Z", "note": "Synthetic"}],
-        review_flow="research",
-    )
-    doc["settings"] = {"review_flow": "regulated_qc"}
-    assert capture(doc)["updates"]["experiment"][0]["values"]["review_flow"] == "regulated_qc"
-    doc["settings"] = {"review_flow": "author_signed"}
-    assert capture(doc)["updates"]["experiment"][0]["values"]["review_flow"] == "author_signed"
+    assert update["values"].keys() == {"result_pins", "capture_id"}

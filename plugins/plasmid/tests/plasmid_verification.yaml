@@ -11,7 +11,6 @@ inputs:
           - values: { name: demonstration plasmid, sequence: 00000000-0000-7000-8003-000000000099 }
 params: { outcome: inconclusive, report: { $file: report } }
 files: { report: tests/data/verification-report.txt }
-settings: { verification_flow: regulated_qc }
 expect:
   output:
     creates:
@@ -23,7 +22,6 @@ expect:
           plasmid_revision: 1
           report: 00000000-0000-7000-8004-000000000001
           outcome: inconclusive
-          review_flow: regulated_qc
 ---
 apiVersion: iki/v1
 kind: ActionTest
@@ -50,7 +48,6 @@ expect:
           alignment: 00000000-0000-7000-8003-000000000003
           alignment_revision: 1
           outcome: inconclusive
-          review_flow: research
 ---
 apiVersion: iki/v1
 kind: ActionTest

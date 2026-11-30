@@ -34,15 +34,12 @@ def verification_input() -> dict[str, Any]:
             ],
         },
         "files": {uid(6): {"size": 30}, uid(7): {"size": 80}},
-        "settings": {"verification_flow": "regulated_qc"},
         "params": {"outcome": "discrepancy", "report": uid(7), "notes": "Synthetic fixture."},
     }
 
 
 def test_archive_both_evidence_sources(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run = verification_input()
-    # A client parameter cannot downgrade the installation's review procedure.
-    run["params"]["verification_flow"] = "research"
     source, target = tmp_path / "input.json", tmp_path / "output.json"
     source.write_text(json.dumps(run), encoding="utf-8")
     monkeypatch.setenv("IKI_INPUT", str(source))
@@ -63,7 +60,6 @@ def test_archive_both_evidence_sources(tmp_path: Path, monkeypatch: pytest.Monke
                 "report": uid(7),
                 "outcome": "discrepancy",
                 "notes": "Synthetic fixture.",
-                "review_flow": "regulated_qc",
             },
         }
     ]
@@ -89,15 +85,6 @@ def test_alignment_is_bound_to_its_physical_prep(sample: str | None) -> None:
     else:
         [verification] = archive(run)["creates"]
         assert verification["values"]["prep"] == uid(1)
-
-
-@pytest.mark.parametrize("mode", [None, "", "unknown"])
-def test_without_a_review_flow_the_project_is_told_where_to_choose_one(mode: str | None) -> None:
-    # The run's setting is the project's starter choice, or the deployment's default.
-    run = verification_input()
-    run["settings"] = {"verification_flow": mode}
-    with pytest.raises(ValueError, match="Choose this project's plasmid verification review"):
-        runpy.run_path(str(SCRIPT))["archive"](run)
 
 
 @pytest.mark.parametrize(

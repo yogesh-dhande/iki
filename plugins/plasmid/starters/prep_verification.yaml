@@ -1,0 +1,24 @@
+apiVersion: iki/v1
+kind: Starter
+name: prep_verification
+version: 1.0.0
+label: Plasmid prep verification
+description: >-
+  Choose how new verifications of physical plasmid preps are reviewed, and who submits,
+  reviews and releases them. Each verification keeps the choice it was recorded with.
+governs: PlasmidVerification
+procedure: iki/core.result_review@1
+flows: [research, regulated_qc]
+suggested: research
+summaries:
+  research: >-
+    The assigned reviewer, who didn't record or edit the verification, checks its evidence
+    against the plasmid revision and signs it off.
+  regulated_qc: >-
+    The analyst signs the evidence and outcome, the assigned reviewer signs an independent
+    review, and Lot QA signs the release: three different people, each signing in again.
+slots:
+  analyst: { minimum: editor, role: iki/plasmid.verification_analyst }
+  reviewer: { minimum: viewer, role: iki/plasmid.verification_reviewer }
+  # Lot QA releases a prep's verification, as it releases the prep (ADR 0317).
+  qa: { minimum: viewer, role: iki/lots.qa }

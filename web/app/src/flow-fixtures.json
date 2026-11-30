@@ -2100,387 +2100,533 @@
     {
       "type": "iki/experiments.Experiment",
       "label": "Experiment",
-      "fields": [
-        {
-          "name": "review",
-          "label": "Review",
-          "initial": "recorded",
-          "states": [
-            {
-              "name": "recorded",
-              "label": "Recorded",
-              "description": null,
-              "set_by": [
-                "iki/experiments.author",
-                "iki/experiments.reviewer",
-                "iki/experiments.qa"
-              ],
-              "locks": false,
-              "on_edit": null,
-              "holds_amount": false,
-              "reason": "required",
-              "guards": [
+      "fields": [],
+      "review": {
+        "field": "review",
+        "follows": null,
+        "on_send": false,
+        "flows": [
+          {
+            "procedure": "iki/experiments.experiment_review@1",
+            "procedure_label": "Experiment review",
+            "flow": "author_signed",
+            "label": "Author sign-off",
+            "summary": "The author captures the evidence and signs the record. A notebook entry or protocol is optional; one that's cited names its revision. For records the author's signature closes.",
+            "starter": "iki/experiments.experiment_review",
+            "suggested": false,
+            "chosen": false,
+            "default": false,
+            "pinned": false,
+            "field": {
+              "name": "review",
+              "label": "Review",
+              "initial": "recorded",
+              "states": [
                 {
-                  "name": "correctable",
-                  "description": null,
-                  "check": "state.from == \"submitted\" || state.from == \"reviewed\"",
-                  "when": null,
-                  "message": "Only a submission awaiting review or release can be returned for correction.",
-                  "standing": false,
-                  "added_by": null
+                  "name": "recorded",
+                  "label": "Recorded",
+                  "description": "The experiment is recorded and can be edited.",
+                  "set_by": [],
+                  "locks": false,
+                  "on_edit": null,
+                  "holds_amount": false,
+                  "reason": null,
+                  "guards": [],
+                  "signatures": []
+                },
+                {
+                  "name": "signed",
+                  "label": "Signed by author",
+                  "description": "Its author, who created or edited it, has signed it.",
+                  "set_by": ["iki/experiments.author"],
+                  "locks": true,
+                  "on_edit": null,
+                  "holds_amount": false,
+                  "reason": null,
+                  "guards": [
+                    {
+                      "name": "route",
+                      "description": null,
+                      "check": "state.from == \"recorded\"",
+                      "when": null,
+                      "message": "A record moves to Signed by author only from Recorded.",
+                      "standing": false,
+                      "added_by": null
+                    },
+                    {
+                      "name": "maker",
+                      "description": null,
+                      "check": "history.review[0].by == actor.person || edits.review.recorded.exists(e, e.by == actor.person)",
+                      "when": null,
+                      "message": "Only whoever created this record, or edited it since it was Recorded, can sign it.",
+                      "standing": false,
+                      "added_by": null
+                    },
+                    {
+                      "name": "closed",
+                      "description": null,
+                      "check": "size(edits.review.recorded) > 0 && \"capture_id\" in edits.review.recorded[size(edits.review.recorded) - 1].fields",
+                      "when": null,
+                      "message": "The experiment changed since its evidence was captured. Capture it again before signing.",
+                      "standing": false,
+                      "added_by": null
+                    },
+                    {
+                      "name": "evidence",
+                      "description": null,
+                      "check": "size(record.result_pins) > 0 || size(record.observations) > 0 || size(record.attachments) > 0",
+                      "when": null,
+                      "message": "Capture a result, record a dated observation or attach evidence before signing.",
+                      "standing": false,
+                      "added_by": null
+                    },
+                    {
+                      "name": "cited_exactly",
+                      "description": "A notebook entry or protocol isn't always needed, but one that's cited names its revision.",
+                      "check": "((record.eln_id == null && record.eln_url == null) || record.eln_revision != null) && (record.protocol_id == null || record.protocol_revision != null)",
+                      "when": null,
+                      "message": "Give the revision of the notebook entry or protocol this record cites.",
+                      "standing": false,
+                      "added_by": null
+                    }
+                  ],
+                  "signatures": [
+                    {
+                      "meaning": "authorship",
+                      "meaning_label": "Authorship",
+                      "verb": "Authored",
+                      "label": "Authorship",
+                      "statement": "I recorded this experiment and checked the evidence it cites.",
+                      "roles": ["iki/experiments.author"]
+                    }
+                  ]
                 }
               ],
-              "signatures": []
-            },
-            {
-              "name": "signed",
-              "label": "Signed by author",
-              "description": null,
-              "set_by": ["iki/experiments.author"],
-              "locks": true,
-              "on_edit": null,
-              "holds_amount": false,
-              "reason": null,
-              "guards": [
+              "transitions": [
                 {
-                  "name": "author_signed",
-                  "description": null,
-                  "check": "state.from == \"recorded\" && record.review_flow == \"author_signed\"",
-                  "when": null,
-                  "message": "Capture the evidence with the author sign-off flow before signing this record.",
-                  "standing": false,
-                  "added_by": null
-                },
-                {
-                  "name": "never_submitted",
-                  "description": "A record submitted for Regulated QC finishes that review (ADR 0240).",
-                  "check": "last.review.submitted == null",
-                  "when": null,
-                  "message": "It was submitted for Regulated QC review, so it finishes that review. Submit it again.",
-                  "standing": false,
-                  "added_by": null
-                },
-                {
-                  "name": "author",
-                  "description": "The authorship signature is the signer's own record, not a colleague's.",
-                  "check": "history.review[0].by == actor.person || edits.review.recorded.exists(e, e.by == actor.person)",
-                  "when": null,
-                  "message": "Only the person who created or edited this record signs it as its author.",
-                  "standing": false,
-                  "added_by": null
-                },
-                {
-                  "name": "closed",
-                  "description": null,
-                  "check": "size(edits.review.recorded) > 0 && \"capture_id\" in edits.review.recorded[size(edits.review.recorded) - 1].fields",
-                  "when": null,
-                  "message": "The experiment changed since its evidence was captured. Capture it again before signing.",
-                  "standing": false,
-                  "added_by": null
-                },
-                {
-                  "name": "cited_exactly",
-                  "description": "A notebook entry or protocol isn't needed, but one that's cited names its revision.",
-                  "check": "((record.eln_id == null && record.eln_url == null) || record.eln_revision != null) && (record.protocol_id == null || record.protocol_revision != null)",
-                  "when": null,
-                  "message": "Give the revision of the notebook entry or protocol this record cites.",
-                  "standing": false,
-                  "added_by": null
-                },
-                {
-                  "name": "evidence",
-                  "description": null,
-                  "check": "size(record.result_pins) > 0 || size(record.observations) > 0 || size(record.attachments) > 0",
-                  "when": null,
-                  "message": "Capture a result, record a dated observation or attach evidence before signing.",
-                  "standing": false,
-                  "added_by": null
-                }
-              ],
-              "signatures": [
-                {
-                  "meaning": "authorship",
-                  "meaning_label": "Authorship",
-                  "verb": "Authored",
-                  "label": "Authorship",
-                  "statement": "I recorded this experiment and checked the evidence it cites.",
-                  "roles": ["iki/experiments.author"]
+                  "from": "recorded",
+                  "to": "signed",
+                  "conditional": true
                 }
               ]
-            },
-            {
-              "name": "witnessed",
-              "label": "Witnessed",
-              "description": null,
-              "set_by": ["iki/experiments.reviewer"],
-              "locks": true,
-              "on_edit": null,
-              "holds_amount": false,
-              "reason": null,
-              "guards": [
+            }
+          },
+          {
+            "procedure": "iki/experiments.experiment_review@1",
+            "procedure_label": "Experiment review",
+            "flow": "research",
+            "label": "Research",
+            "summary": "The author records the notebook entry and protocol revisions, then a witness who didn't create or edit the record signs it.",
+            "starter": "iki/experiments.experiment_review",
+            "suggested": true,
+            "chosen": false,
+            "default": false,
+            "pinned": false,
+            "field": {
+              "name": "review",
+              "label": "Review",
+              "initial": "recorded",
+              "states": [
                 {
-                  "name": "research",
-                  "description": null,
-                  "check": "state.from == \"recorded\" && record.review_flow == \"research\"",
-                  "when": null,
-                  "message": "Capture the evidence with the research review flow before witnessing this record.",
-                  "standing": false,
-                  "added_by": null
+                  "name": "recorded",
+                  "label": "Recorded",
+                  "description": "The experiment is recorded and can be edited.",
+                  "set_by": [],
+                  "locks": false,
+                  "on_edit": null,
+                  "holds_amount": false,
+                  "reason": null,
+                  "guards": [],
+                  "signatures": []
                 },
                 {
-                  "name": "never_submitted",
-                  "description": "A record submitted for Regulated QC finishes that review (ADR 0240).",
-                  "check": "last.review.submitted == null",
-                  "when": null,
-                  "message": "It was submitted for Regulated QC review, so it finishes that review. Submit it again.",
-                  "standing": false,
-                  "added_by": null
-                },
-                {
-                  "name": "closed",
-                  "description": null,
-                  "check": "size(edits.review.recorded) > 0 && \"capture_id\" in edits.review.recorded[size(edits.review.recorded) - 1].fields",
-                  "when": null,
-                  "message": "The experiment changed since its evidence was captured. Capture it again before signing.",
-                  "standing": false,
-                  "added_by": null
-                },
-                {
-                  "name": "notebook",
-                  "description": null,
-                  "check": "(record.eln_id != null || record.eln_url != null) && record.eln_revision != null",
-                  "when": null,
-                  "message": "Record the ELN entry URL or ID and its exact revision.",
-                  "standing": false,
-                  "added_by": null
-                },
-                {
-                  "name": "protocol",
-                  "description": null,
-                  "check": "record.protocol_id != null && record.protocol_revision != null",
-                  "when": null,
-                  "message": "Identify the protocol followed and its revision.",
-                  "standing": false,
-                  "added_by": null
-                },
-                {
-                  "name": "evidence",
-                  "description": null,
-                  "check": "size(record.result_pins) > 0 || size(record.observations) > 0 || size(record.attachments) > 0",
-                  "when": null,
-                  "message": "Capture a result, record a dated observation or attach evidence before signing.",
-                  "standing": false,
-                  "added_by": null
-                },
-                {
-                  "name": "independent",
-                  "description": null,
-                  "check": "history.review[0].by != actor.person && edits.review.recorded.all(e, e.by != actor.person)",
-                  "when": null,
-                  "message": "The creator or a person who edited this record cannot witness it.",
-                  "standing": false,
-                  "added_by": null
+                  "name": "witnessed",
+                  "label": "Witnessed",
+                  "description": "A witness who didn't make or edit it has signed it.",
+                  "set_by": ["iki/experiments.reviewer"],
+                  "locks": true,
+                  "on_edit": null,
+                  "holds_amount": false,
+                  "reason": null,
+                  "guards": [
+                    {
+                      "name": "route",
+                      "description": null,
+                      "check": "state.from == \"recorded\"",
+                      "when": null,
+                      "message": "A record moves to Witnessed only from Recorded.",
+                      "standing": false,
+                      "added_by": null
+                    },
+                    {
+                      "name": "independent",
+                      "description": null,
+                      "check": "history.review[0].by != actor.person && edits.review.recorded.all(e, e.by != actor.person)",
+                      "when": null,
+                      "message": "It must be signed by someone other than whoever created the record and whoever changed it since it was Recorded.",
+                      "standing": false,
+                      "added_by": null
+                    },
+                    {
+                      "name": "closed",
+                      "description": null,
+                      "check": "size(edits.review.recorded) > 0 && \"capture_id\" in edits.review.recorded[size(edits.review.recorded) - 1].fields",
+                      "when": null,
+                      "message": "The experiment changed since its evidence was captured. Capture it again before signing.",
+                      "standing": false,
+                      "added_by": null
+                    },
+                    {
+                      "name": "evidence",
+                      "description": null,
+                      "check": "size(record.result_pins) > 0 || size(record.observations) > 0 || size(record.attachments) > 0",
+                      "when": null,
+                      "message": "Capture a result, record a dated observation or attach evidence before signing.",
+                      "standing": false,
+                      "added_by": null
+                    },
+                    {
+                      "name": "cited_exactly",
+                      "description": "A notebook entry or protocol isn't always needed, but one that's cited names its revision.",
+                      "check": "((record.eln_id == null && record.eln_url == null) || record.eln_revision != null) && (record.protocol_id == null || record.protocol_revision != null)",
+                      "when": null,
+                      "message": "Give the revision of the notebook entry or protocol this record cites.",
+                      "standing": false,
+                      "added_by": null
+                    },
+                    {
+                      "name": "notebook",
+                      "description": "Someone other than the author signs against the notebook entry's exact revision.",
+                      "check": "(record.eln_id != null || record.eln_url != null) && record.eln_revision != null",
+                      "when": null,
+                      "message": "Record the ELN entry URL or ID and its exact revision.",
+                      "standing": false,
+                      "added_by": null
+                    },
+                    {
+                      "name": "protocol",
+                      "description": null,
+                      "check": "record.protocol_id != null && record.protocol_revision != null",
+                      "when": null,
+                      "message": "Identify the protocol followed and its revision.",
+                      "standing": false,
+                      "added_by": null
+                    }
+                  ],
+                  "signatures": [
+                    {
+                      "meaning": "witness",
+                      "meaning_label": "Witness",
+                      "verb": "Witnessed",
+                      "label": "Witness",
+                      "statement": "I witnessed the experiment record and checked the cited notebook version and evidence.",
+                      "roles": ["iki/experiments.reviewer"]
+                    }
+                  ]
                 }
               ],
-              "signatures": [
+              "transitions": [
                 {
-                  "meaning": "witness",
-                  "meaning_label": "Witness",
-                  "verb": "Witnessed",
-                  "label": "Witness",
-                  "statement": "I witnessed the experiment record and checked the cited notebook version and evidence.",
-                  "roles": ["iki/experiments.reviewer"]
+                  "from": "recorded",
+                  "to": "witnessed",
+                  "conditional": true
                 }
               ]
-            },
-            {
-              "name": "submitted",
-              "label": "Submitted",
-              "description": null,
-              "set_by": ["iki/experiments.author"],
-              "locks": true,
-              "on_edit": null,
-              "holds_amount": false,
-              "reason": null,
-              "guards": [
+            }
+          },
+          {
+            "procedure": "iki/experiments.experiment_review@1",
+            "procedure_label": "Experiment review",
+            "flow": "regulated_qc",
+            "label": "Regulated QC",
+            "summary": "The author signs the submission, an independent reviewer signs the review, and QA signs the release: three different people, each signing in again. For GxP work.",
+            "starter": "iki/experiments.experiment_review",
+            "suggested": false,
+            "chosen": false,
+            "default": false,
+            "pinned": false,
+            "field": {
+              "name": "review",
+              "label": "Review",
+              "initial": "recorded",
+              "states": [
                 {
-                  "name": "regulated",
-                  "description": null,
-                  "check": "state.from == \"recorded\" && record.review_flow == \"regulated_qc\"",
-                  "when": null,
-                  "message": "Capture the evidence with the regulated QC flow before submitting this experiment.",
-                  "standing": false,
-                  "added_by": null
+                  "name": "recorded",
+                  "label": "Recorded",
+                  "description": "The experiment is recorded and can be edited.",
+                  "set_by": [
+                    "iki/experiments.author",
+                    "iki/experiments.reviewer",
+                    "iki/experiments.qa"
+                  ],
+                  "locks": false,
+                  "on_edit": null,
+                  "holds_amount": false,
+                  "reason": "required",
+                  "guards": [
+                    {
+                      "name": "route",
+                      "description": null,
+                      "check": "state.from in [\"submitted\", \"reviewed\"]",
+                      "when": null,
+                      "message": "A record moves to Recorded only from Submitted or Independently reviewed.",
+                      "standing": false,
+                      "added_by": null
+                    }
+                  ],
+                  "signatures": []
                 },
-                {
-                  "name": "closed",
-                  "description": null,
-                  "check": "size(edits.review.recorded) > 0 && \"capture_id\" in edits.review.recorded[size(edits.review.recorded) - 1].fields",
-                  "when": null,
-                  "message": "The experiment changed since its evidence was captured. Capture it again before signing.",
-                  "standing": false,
-                  "added_by": null
-                },
-                {
-                  "name": "notebook",
-                  "description": null,
-                  "check": "(record.eln_id != null || record.eln_url != null) && record.eln_revision != null",
-                  "when": null,
-                  "message": "Record the ELN entry URL or ID and its exact revision.",
-                  "standing": false,
-                  "added_by": null
-                },
-                {
-                  "name": "protocol",
-                  "description": null,
-                  "check": "record.protocol_id != null && record.protocol_revision != null",
-                  "when": null,
-                  "message": "Identify the protocol followed and its revision.",
-                  "standing": false,
-                  "added_by": null
-                },
-                {
-                  "name": "evidence",
-                  "description": null,
-                  "check": "size(record.result_pins) > 0 || size(record.observations) > 0 || size(record.attachments) > 0",
-                  "when": null,
-                  "message": "Capture a result, record a dated observation or attach evidence before signing.",
-                  "standing": false,
-                  "added_by": null
-                }
-              ],
-              "signatures": [
-                {
-                  "meaning": "authorship",
-                  "meaning_label": "Authorship",
-                  "verb": "Authored",
-                  "label": "Authorship",
-                  "statement": "I close this experiment on the stated notebook version and captured evidence.",
-                  "roles": ["iki/experiments.author"]
-                }
-              ]
-            },
-            {
-              "name": "reviewed",
-              "label": "Independently reviewed",
-              "description": null,
-              "set_by": ["iki/experiments.reviewer"],
-              "locks": true,
-              "on_edit": null,
-              "holds_amount": false,
-              "reason": null,
-              "guards": [
                 {
                   "name": "submitted",
-                  "description": null,
-                  "check": "state.from == \"submitted\"",
-                  "when": null,
-                  "message": "Review the experiment after the author signs the submission.",
-                  "standing": false,
-                  "added_by": null
+                  "label": "Submitted",
+                  "description": "Its author has signed it and submitted it for review.",
+                  "set_by": ["iki/experiments.author"],
+                  "locks": true,
+                  "on_edit": null,
+                  "holds_amount": false,
+                  "reason": null,
+                  "guards": [
+                    {
+                      "name": "route",
+                      "description": null,
+                      "check": "state.from == \"recorded\"",
+                      "when": null,
+                      "message": "A record moves to Submitted only from Recorded.",
+                      "standing": false,
+                      "added_by": null
+                    },
+                    {
+                      "name": "maker",
+                      "description": null,
+                      "check": "history.review[0].by == actor.person || edits.review.recorded.exists(e, e.by == actor.person)",
+                      "when": null,
+                      "message": "Only whoever created this record, or edited it since it was Recorded, can sign it.",
+                      "standing": false,
+                      "added_by": null
+                    },
+                    {
+                      "name": "closed",
+                      "description": null,
+                      "check": "size(edits.review.recorded) > 0 && \"capture_id\" in edits.review.recorded[size(edits.review.recorded) - 1].fields",
+                      "when": null,
+                      "message": "The experiment changed since its evidence was captured. Capture it again before signing.",
+                      "standing": false,
+                      "added_by": null
+                    },
+                    {
+                      "name": "evidence",
+                      "description": null,
+                      "check": "size(record.result_pins) > 0 || size(record.observations) > 0 || size(record.attachments) > 0",
+                      "when": null,
+                      "message": "Capture a result, record a dated observation or attach evidence before signing.",
+                      "standing": false,
+                      "added_by": null
+                    },
+                    {
+                      "name": "cited_exactly",
+                      "description": "A notebook entry or protocol isn't always needed, but one that's cited names its revision.",
+                      "check": "((record.eln_id == null && record.eln_url == null) || record.eln_revision != null) && (record.protocol_id == null || record.protocol_revision != null)",
+                      "when": null,
+                      "message": "Give the revision of the notebook entry or protocol this record cites.",
+                      "standing": false,
+                      "added_by": null
+                    },
+                    {
+                      "name": "notebook",
+                      "description": "Someone other than the author signs against the notebook entry's exact revision.",
+                      "check": "(record.eln_id != null || record.eln_url != null) && record.eln_revision != null",
+                      "when": null,
+                      "message": "Record the ELN entry URL or ID and its exact revision.",
+                      "standing": false,
+                      "added_by": null
+                    },
+                    {
+                      "name": "protocol",
+                      "description": null,
+                      "check": "record.protocol_id != null && record.protocol_revision != null",
+                      "when": null,
+                      "message": "Identify the protocol followed and its revision.",
+                      "standing": false,
+                      "added_by": null
+                    }
+                  ],
+                  "signatures": [
+                    {
+                      "meaning": "authorship",
+                      "meaning_label": "Authorship",
+                      "verb": "Authored",
+                      "label": "Authorship",
+                      "statement": "I close this experiment on the stated notebook version and captured evidence.",
+                      "roles": ["iki/experiments.author"]
+                    }
+                  ]
                 },
-                {
-                  "name": "independent",
-                  "description": null,
-                  "check": "history.review[0].by != actor.person && last.review.submitted.by != actor.person && edits.review.recorded.all(e, e.by != actor.person)",
-                  "when": null,
-                  "message": "Someone independent of the creator, submitter and current cycle's editors must review this experiment.",
-                  "standing": false,
-                  "added_by": null
-                }
-              ],
-              "signatures": [
-                {
-                  "meaning": "review",
-                  "meaning_label": "Review",
-                  "verb": "Reviewed",
-                  "label": "Review",
-                  "statement": "I reviewed this record and found it in order.",
-                  "roles": ["iki/experiments.reviewer"]
-                }
-              ]
-            },
-            {
-              "name": "released",
-              "label": "QA released",
-              "description": null,
-              "set_by": ["iki/experiments.qa"],
-              "locks": true,
-              "on_edit": null,
-              "holds_amount": false,
-              "reason": null,
-              "guards": [
                 {
                   "name": "reviewed",
-                  "description": null,
-                  "check": "state.from == \"reviewed\" && last.review.reviewed.from == \"submitted\"",
-                  "when": null,
-                  "message": "QA can release the experiment after independent review of the signed submission.",
-                  "standing": false,
-                  "added_by": null
+                  "label": "Independently reviewed",
+                  "description": "A reviewer independent of its author and submitter has signed the review.",
+                  "set_by": ["iki/experiments.reviewer"],
+                  "locks": true,
+                  "on_edit": null,
+                  "holds_amount": false,
+                  "reason": null,
+                  "guards": [
+                    {
+                      "name": "route",
+                      "description": null,
+                      "check": "state.from == \"submitted\"",
+                      "when": null,
+                      "message": "A record moves to Independently reviewed only from Submitted.",
+                      "standing": false,
+                      "added_by": null
+                    },
+                    {
+                      "name": "independent",
+                      "description": null,
+                      "check": "history.review[0].by != actor.person && edits.review.recorded.all(e, e.by != actor.person) && (last.review.submitted == null || last.review.submitted.by != actor.person)",
+                      "when": null,
+                      "message": "It must be signed by someone other than whoever created the record, whoever changed it since it was Recorded and whoever signed it Submitted.",
+                      "standing": false,
+                      "added_by": null
+                    },
+                    {
+                      "name": "closed",
+                      "description": null,
+                      "check": "size(edits.review.recorded) > 0 && \"capture_id\" in edits.review.recorded[size(edits.review.recorded) - 1].fields",
+                      "when": null,
+                      "message": "The experiment changed since its evidence was captured. Capture it again before signing.",
+                      "standing": false,
+                      "added_by": null
+                    },
+                    {
+                      "name": "evidence",
+                      "description": null,
+                      "check": "size(record.result_pins) > 0 || size(record.observations) > 0 || size(record.attachments) > 0",
+                      "when": null,
+                      "message": "Capture a result, record a dated observation or attach evidence before signing.",
+                      "standing": false,
+                      "added_by": null
+                    },
+                    {
+                      "name": "cited_exactly",
+                      "description": "A notebook entry or protocol isn't always needed, but one that's cited names its revision.",
+                      "check": "((record.eln_id == null && record.eln_url == null) || record.eln_revision != null) && (record.protocol_id == null || record.protocol_revision != null)",
+                      "when": null,
+                      "message": "Give the revision of the notebook entry or protocol this record cites.",
+                      "standing": false,
+                      "added_by": null
+                    }
+                  ],
+                  "signatures": [
+                    {
+                      "meaning": "review",
+                      "meaning_label": "Review",
+                      "verb": "Reviewed",
+                      "label": "Review",
+                      "statement": "I reviewed this record and found it in order.",
+                      "roles": ["iki/experiments.reviewer"]
+                    }
+                  ]
                 },
                 {
-                  "name": "independent",
-                  "description": null,
-                  "check": "history.review[0].by != actor.person && last.review.submitted.by != actor.person && last.review.reviewed.by != actor.person && edits.review.recorded.all(e, e.by != actor.person)",
-                  "when": null,
-                  "message": "QA release requires a person independent of the creator, submitter, reviewer and current cycle's editors.",
-                  "standing": false,
-                  "added_by": null
+                  "name": "released",
+                  "label": "QA released",
+                  "description": "QA, independent of everyone before, has released it.",
+                  "set_by": ["iki/experiments.qa"],
+                  "locks": true,
+                  "on_edit": null,
+                  "holds_amount": false,
+                  "reason": null,
+                  "guards": [
+                    {
+                      "name": "route",
+                      "description": null,
+                      "check": "state.from == \"reviewed\"",
+                      "when": null,
+                      "message": "A record moves to QA released only from Independently reviewed.",
+                      "standing": false,
+                      "added_by": null
+                    },
+                    {
+                      "name": "independent",
+                      "description": null,
+                      "check": "history.review[0].by != actor.person && edits.review.recorded.all(e, e.by != actor.person) && (last.review.submitted == null || last.review.submitted.by != actor.person) && (last.review.reviewed == null || last.review.reviewed.by != actor.person)",
+                      "when": null,
+                      "message": "It must be signed by someone other than whoever created the record, whoever changed it since it was Recorded and whoever signed it Submitted and Independently reviewed.",
+                      "standing": false,
+                      "added_by": null
+                    },
+                    {
+                      "name": "closed",
+                      "description": null,
+                      "check": "size(edits.review.recorded) > 0 && \"capture_id\" in edits.review.recorded[size(edits.review.recorded) - 1].fields",
+                      "when": null,
+                      "message": "The experiment changed since its evidence was captured. Capture it again before signing.",
+                      "standing": false,
+                      "added_by": null
+                    },
+                    {
+                      "name": "evidence",
+                      "description": null,
+                      "check": "size(record.result_pins) > 0 || size(record.observations) > 0 || size(record.attachments) > 0",
+                      "when": null,
+                      "message": "Capture a result, record a dated observation or attach evidence before signing.",
+                      "standing": false,
+                      "added_by": null
+                    },
+                    {
+                      "name": "cited_exactly",
+                      "description": "A notebook entry or protocol isn't always needed, but one that's cited names its revision.",
+                      "check": "((record.eln_id == null && record.eln_url == null) || record.eln_revision != null) && (record.protocol_id == null || record.protocol_revision != null)",
+                      "when": null,
+                      "message": "Give the revision of the notebook entry or protocol this record cites.",
+                      "standing": false,
+                      "added_by": null
+                    }
+                  ],
+                  "signatures": [
+                    {
+                      "meaning": "approval",
+                      "meaning_label": "Approval",
+                      "verb": "Approved",
+                      "label": "QA release",
+                      "statement": "I approve this record.",
+                      "roles": ["iki/experiments.qa"]
+                    }
+                  ]
                 }
               ],
-              "signatures": [
+              "transitions": [
                 {
-                  "meaning": "approval",
-                  "meaning_label": "Approval",
-                  "verb": "Approved",
-                  "label": "QA release",
-                  "statement": "I approve this record.",
-                  "roles": ["iki/experiments.qa"]
+                  "from": "submitted",
+                  "to": "recorded",
+                  "conditional": false
+                },
+                {
+                  "from": "reviewed",
+                  "to": "recorded",
+                  "conditional": false
+                },
+                {
+                  "from": "recorded",
+                  "to": "submitted",
+                  "conditional": true
+                },
+                {
+                  "from": "submitted",
+                  "to": "reviewed",
+                  "conditional": true
+                },
+                {
+                  "from": "reviewed",
+                  "to": "released",
+                  "conditional": true
                 }
               ]
             }
-          ],
-          "transitions": [
-            {
-              "from": "submitted",
-              "to": "recorded",
-              "conditional": false
-            },
-            {
-              "from": "reviewed",
-              "to": "recorded",
-              "conditional": false
-            },
-            {
-              "from": "recorded",
-              "to": "signed",
-              "conditional": true
-            },
-            {
-              "from": "recorded",
-              "to": "witnessed",
-              "conditional": true
-            },
-            {
-              "from": "recorded",
-              "to": "submitted",
-              "conditional": true
-            },
-            {
-              "from": "submitted",
-              "to": "reviewed",
-              "conditional": true
-            },
-            {
-              "from": "reviewed",
-              "to": "released",
-              "conditional": true
-            }
-          ]
-        }
-      ],
-      "review": null
+          }
+        ]
+      }
     },
     {
       "type": "iki/proteomics.ProteomicsResult",

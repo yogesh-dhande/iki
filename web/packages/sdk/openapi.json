@@ -35701,7 +35701,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "For a plugin's starter: each slot to the qualified lab role that plays it in this project, where not the starter's (ADR 0304).",
+            "description": "Each slot to the qualified lab role that plays it in this project, where not the starter's (ADR 0304).",
             "title": "Slots",
             "type": "object"
           },
@@ -35898,7 +35898,7 @@
       "StarterFlowOut": {
         "properties": {
           "apart": {
-            "description": "For a plugin's starter: the pairs of `steps` whose people must differ, as the procedure's `independent_of` says (ADR 0301). The people chosen must be able to sign every step with each pair apart.",
+            "description": "The pairs of `steps` whose people must differ, as the procedure's `independent_of` says (ADR 0301). The people chosen must be able to sign every step with each pair apart.",
             "items": {
               "items": {
                 "type": "string"
@@ -35938,22 +35938,15 @@
             "type": "string"
           },
           "states": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The result type's states in this flow, where its one state field has a route per flow. Null: all of them.",
-            "title": "States"
+            "description": "The states this flow's records pass through, in order.",
+            "items": {
+              "type": "string"
+            },
+            "title": "States",
+            "type": "array"
           },
           "steps": {
-            "description": "For a plugin's starter: each state a record must be moved to, after the first, with the slots whose roles may set it.",
+            "description": "Each state a record must be moved to, after the first, with the slots whose roles may set it.",
             "items": {
               "$ref": "#/components/schemas/StarterStepOut"
             },
@@ -35970,6 +35963,7 @@
           "id",
           "label",
           "result_type",
+          "states",
           "required_roles",
           "independent_roles",
           "summary",
@@ -36001,7 +35995,7 @@
                 "type": "null"
               }
             ],
-            "description": "For a plugin's starter: the project's current choice for its type, whether this starter, another or `PUT /review-choices` made it. `applied` is set when this starter did."
+            "description": "The project's current choice for its type, whether this starter, another or `PUT /review-choices` made it. `applied` is set when this starter did."
           },
           "default": {
             "anyOf": [
@@ -36012,7 +36006,7 @@
                 "type": "null"
               }
             ],
-            "description": "For a plugin's starter: the deployment's default for its type, whoever set it. It applies in every project that hasn't chosen."
+            "description": "The deployment's default for its type, whoever set it. It applies in every project that hasn't chosen."
           },
           "description": {
             "title": "Description",
@@ -36031,7 +36025,7 @@
             "type": "string"
           },
           "id": {
-            "description": "A plugin's starter, qualified (`iki/plate_assays.dose_response`), or one of the server's own recipes (`experiment-review`).",
+            "description": "The starter, qualified (`iki/plate_assays.dose_response`).",
             "title": "Id",
             "type": "string"
           },
@@ -36040,16 +36034,9 @@
             "type": "string"
           },
           "procedure": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "description": "The review procedure it applies, as `plugin.name@version` (ADR 0303).",
-            "title": "Procedure"
+            "title": "Procedure",
+            "type": "string"
           },
           "roles": {
             "items": {
@@ -36059,7 +36046,7 @@
             "type": "array"
           },
           "slots": {
-            "description": "For a plugin's starter: the parts its flows have. None for a recipe.",
+            "description": "The parts its flows have.",
             "items": {
               "$ref": "#/components/schemas/StarterSlotOut"
             },
@@ -36221,7 +36208,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "For a plugin's starter: each slot to the qualified lab role that plays it in this project, where not the starter's (ADR 0304).",
+            "description": "Each slot to the qualified lab role that plays it in this project, where not the starter's (ADR 0304).",
             "title": "Slots",
             "type": "object"
           },
@@ -36306,7 +36293,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "For a plugin's starter: each slot to the lab role that plays it.",
+            "description": "Each slot to the lab role that plays it.",
             "title": "Slots",
             "type": "object"
           },
@@ -36327,6 +36314,7 @@
           "result_type",
           "changed",
           "role_assignments",
+          "slots",
           "grants_to_add",
           "plan"
         ],
@@ -83294,7 +83282,7 @@
     },
     "/api/v1/starters/{name}/apply": {
       "post": {
-        "description": "Apply the reviewed flow and role grants to the project.\nIf what applying does changed since the preview, as when another Admin removed a grant or\napplied it first, nothing changes and it answers 409 `starter_plan_changed` with `plan`,\nwhat applying would do now, for review (ADR 0207). Reapplying a setup that's in place\nchanges nothing. A plugin's starter is the project's choice for its type: new records\nare pinned to it, and records already made keep their procedure (ADR 0302).",
+        "description": "Apply the reviewed flow and role grants to the project.\nIf what applying does changed since the preview, as when another Admin removed a grant or\napplied it first, nothing changes and it answers 409 `starter_plan_changed` with `plan`,\nwhat applying would do now, for review (ADR 0207). Reapplying a setup that's in place\nchanges nothing. A starter is the project's choice for its type: new records are\npinned to it, and records already made keep their procedure (ADR 0302).",
         "operationId": "iki_server_api_starters_apply_starter",
         "parameters": [
           {

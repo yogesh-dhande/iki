@@ -30,14 +30,19 @@ the request it runs. Leave **Booked for** empty to book the time for yourself.
   record's **Lineage** lists the bookings that name it, as far as the reader can
   read them.
 
-Set the deployment's `review_flow` to `research` or `regulated_qc` during
-setup. The scheduling action copies that choice onto each new appointment.
-Changing the setting applies to future appointments. The Research engineer
-signs the recorded work. In Regulated QC, the engineer signs submission, an
-independent person with `iki/equipment.reviewer` signs review, and a third
-person with `iki/equipment.qa` signs release. To correct a Submitted or
-Reviewed appointment, sign its return to Scheduled with a reason. Then edit
-the appointment and start its review again.
+A project's Admin chooses how its new appointments' evidence is signed under
+**Project settings → Starters → Equipment service**, and how its impact cases'
+dispositions are signed under **Calibration impacts**, and assigns the roles
+each needs; an Org Admin can set the deployment's default for projects that
+haven't chosen. Until one or the other is chosen, the project can't schedule
+service or open impact cases. Each appointment and case keeps the procedure
+and flow chosen when it was created, whatever is chosen later
+([ADR 0302](../../docs/adr/0302-a-project-chooses-each-types-review-procedure-and-the-server-pins-it.md)).
+In Research the engineer who performed the work signs it. In Regulated QC that
+engineer signs submission, an independent person with `iki/equipment.reviewer`
+signs review, and a third person with `iki/equipment.qa` signs release. To
+correct a Submitted or Reviewed appointment, sign its return to Scheduled with
+a reason. Then edit the appointment and start its review again.
 
 ## Service and use
 
@@ -118,16 +123,17 @@ calibration state.
    an affected result's own page, to review the results that need a
    disposition. A new case is pending review. Give each case a reasoned
    disposition of Unaffected, Repeat required or Invalidated. Research needs
-   a QA sign-off. Regulated QC uses engineer submission, independent review
-   and independent QA release. The case keeps the original result, its
-   signed revision and the failing report available for verification.
+   a sign-off by QA who didn't open or assess the case. Regulated QC uses
+   engineer submission, independent review and independent QA release. The
+   case keeps the original result, its signed revision and the failing report
+   available for verification.
 4. For a result measured on the instrument with no use recorded, such as a
    plate the bench logbook shows was read on it, Equipment QA runs **Open an
    impact case** from the failed service record. Select the affected result,
    give when it was measured and say why it was affected, citing the
    evidence. The case is marked as opened manually, with its opener and the
    reason, and follows the same disposition, signatures and independence as a
-   traced case: in Regulated QC its opener can neither review nor release it.
+   traced case: its opener can't sign it off, review it or release it.
    Only people with the Equipment QA role can open one.
 5. If a result had already been delivered, QA communicates the disposition
    to the recipient through its quality process. The scope of a trace is

@@ -23,13 +23,6 @@ def archive(run: dict[str, Any]) -> dict[str, Any]:
     alignments = run["inputs"].get("alignment", [])
     if not report and not alignments:
         raise ValueError("Select an alignment or an externally reviewed report for this prep.")
-    flow = run.get("settings", {}).get("verification_flow")
-    if flow not in {"research", "regulated_qc"}:
-        raise ValueError(
-            "Choose this project's plasmid verification review in Project settings → "
-            "Starters → Plasmid prep verification."
-        )
-
     # Registry-valued references hold an entry UUID. The included entity, independently
     # pinned by the server, identifies a project record and its revision at archival
     # launch. These IDs differ for registered types (ADRs 0105 and 0115).
@@ -39,7 +32,6 @@ def archive(run: dict[str, Any]) -> dict[str, Any]:
         "plasmid_record_id": plasmid["id"],
         "plasmid_revision": plasmid["revision"],
         "outcome": params["outcome"],
-        "review_flow": flow,
     }
     derived_from = [prep["id"]]
     if alignments:

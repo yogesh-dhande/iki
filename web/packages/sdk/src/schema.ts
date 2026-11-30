@@ -5261,8 +5261,8 @@ export interface paths {
          *     If what applying does changed since the preview, as when another Admin removed a grant or
          *     applied it first, nothing changes and it answers 409 `starter_plan_changed` with `plan`,
          *     what applying would do now, for review (ADR 0207). Reapplying a setup that's in place
-         *     changes nothing. A plugin's starter is the project's choice for its type: new records
-         *     are pinned to it, and records already made keep their procedure (ADR 0302).
+         *     changes nothing. A starter is the project's choice for its type: new records are
+         *     pinned to it, and records already made keep their procedure (ADR 0302).
          */
         post: operations["iki_server_api_starters_apply_starter"];
         delete?: never;
@@ -22154,7 +22154,7 @@ export interface components {
             };
             /**
              * Slots
-             * @description For a plugin's starter: each slot to the qualified lab role that plays it in this project, where not the starter's (ADR 0304).
+             * @description Each slot to the qualified lab role that plays it in this project, where not the starter's (ADR 0304).
              */
             slots?: {
                 [key: string]: string;
@@ -22252,7 +22252,7 @@ export interface components {
         StarterFlowOut: {
             /**
              * Apart
-             * @description For a plugin's starter: the pairs of `steps` whose people must differ, as the procedure's `independent_of` says (ADR 0301). The people chosen must be able to sign every step with each pair apart.
+             * @description The pairs of `steps` whose people must differ, as the procedure's `independent_of` says (ADR 0301). The people chosen must be able to sign every step with each pair apart.
              */
             apart: string[][];
             /** Id */
@@ -22276,12 +22276,12 @@ export interface components {
             result_type: string;
             /**
              * States
-             * @description The result type's states in this flow, where its one state field has a route per flow. Null: all of them.
+             * @description The states this flow's records pass through, in order.
              */
-            states?: string[] | null;
+            states: string[];
             /**
              * Steps
-             * @description For a plugin's starter: each state a record must be moved to, after the first, with the slots whose roles may set it.
+             * @description Each state a record must be moved to, after the first, with the slots whose roles may set it.
              */
             steps: components["schemas"]["StarterStepOut"][];
             /**
@@ -22294,9 +22294,9 @@ export interface components {
         StarterOut: {
             /** @description Current choice in the requested project, if applied there. */
             applied: components["schemas"]["AppliedStarterOut"] | null;
-            /** @description For a plugin's starter: the project's current choice for its type, whether this starter, another or `PUT /review-choices` made it. `applied` is set when this starter did. */
+            /** @description The project's current choice for its type, whether this starter, another or `PUT /review-choices` made it. `applied` is set when this starter did. */
             chosen: components["schemas"]["StarterChoiceOut"] | null;
-            /** @description For a plugin's starter: the deployment's default for its type, whoever set it. It applies in every project that hasn't chosen. */
+            /** @description The deployment's default for its type, whoever set it. It applies in every project that hasn't chosen. */
             default: components["schemas"]["StarterChoiceOut"] | null;
             /** Description */
             description: string;
@@ -22309,7 +22309,7 @@ export interface components {
             governs: string;
             /**
              * Id
-             * @description A plugin's starter, qualified (`iki/plate_assays.dose_response`), or one of the server's own recipes (`experiment-review`).
+             * @description The starter, qualified (`iki/plate_assays.dose_response`).
              */
             id: string;
             /** Label */
@@ -22318,12 +22318,12 @@ export interface components {
              * Procedure
              * @description The review procedure it applies, as `plugin.name@version` (ADR 0303).
              */
-            procedure: string | null;
+            procedure: string;
             /** Roles */
             roles: components["schemas"]["StarterRoleOut"][];
             /**
              * Slots
-             * @description For a plugin's starter: the parts its flows have. None for a recipe.
+             * @description The parts its flows have.
              */
             slots: components["schemas"]["StarterSlotOut"][];
             /**
@@ -22398,7 +22398,7 @@ export interface components {
             };
             /**
              * Slots
-             * @description For a plugin's starter: each slot to the qualified lab role that plays it in this project, where not the starter's (ADR 0304).
+             * @description Each slot to the qualified lab role that plays it in this project, where not the starter's (ADR 0304).
              */
             slots?: {
                 [key: string]: string;
@@ -22450,9 +22450,9 @@ export interface components {
             };
             /**
              * Slots
-             * @description For a plugin's starter: each slot to the lab role that plays it.
+             * @description Each slot to the lab role that plays it.
              */
-            slots?: {
+            slots: {
                 [key: string]: string;
             };
             /** Starter */

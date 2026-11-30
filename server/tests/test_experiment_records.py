@@ -1,4 +1,5 @@
-"""A witness signs the experiment's captured evidence, including the actual lot withdrawal."""
+"""A witness signs the experiment's captured evidence, including the actual lot withdrawal,
+under the review procedure its project chose when it was created (ADR 0302)."""
 
 import hashlib
 import json
@@ -34,10 +35,11 @@ from iki_server.files.models import File
 from iki_server.graph.models import Edge
 from iki_server.org.models import LabRoleGrant, Project, ProjectMembership, ProjectRole
 from iki_server.org.services import Refused
+from iki_server.reviews import choices
+from iki_server.reviews.models import Choice
 from iki_server.runs import catalog, queue, results
 from iki_server.runs import services as runs
 from iki_server.runs.models import ActionRun, Job, RunEffect
-from iki_server.setup.models import StarterApplication
 from iki_server.signatures.models import Signature, Status
 from iki_server.signatures.services import finish, verify
 from iki_spec.compute import Binding
@@ -47,6 +49,9 @@ __all__ = ["database"]
 EXPERIMENTS = PLUGINS / "experiments"
 LOTS = PLUGINS / "lots"
 PREFIX = "iki/experiments."
+PROCEDURE = "iki/experiments.experiment_review@1"
+#: The experiment review starter's binding: its own roles play the procedure's parts.
+BINDING = {"author": PREFIX + "author", "reviewer": PREFIX + "reviewer", "qa": PREFIX + "qa"}
 OBSERVED_AT = "2026-01-08T10:15:00Z"
 
 
@@ -59,11 +64,7 @@ def test_witnesses_sign_the_experiment_at_its_recorded_versions(
     assert built.returncode == 0, built.stdout + built.stderr
     migrate(build, database)
     sync(build, database)
-    # Each run sees its own build's selected review procedure.
     for flow in ("author_signed", "research", "regulated_qc"):
-        (build / "iki_plugin_iki__experiments" / "settings.json").write_text(
-            json.dumps({"review_flow": flow})
-        )
         exercised = django(
             build,
             database,
@@ -72,6 +73,23 @@ def test_witnesses_sign_the_experiment_at_its_recorded_versions(
             f"exercise({flow!r})",
         )
         assert exercised.returncode == 0, exercised.stdout + exercised.stderr
+
+
+def choose(world: World, flow: str, project: Project | None = None) -> Choice:
+    """The project's Admin chooses how its new experiments are signed."""
+    return choices.choose(
+        world.users["admin"],
+        project=project or world.project,
+        type_name=PREFIX + "Experiment",
+        procedure=PROCEDURE,
+        flow=flow,
+        binding=BINDING,
+    )
+
+
+def pinned(experiment: Entity) -> tuple[str, str]:
+    values = services.current_values(services.specific(experiment))
+    return values["review_procedure"], values["review_flow"]
 
 
 def capture(world: World, experiment: Entity, result: Entity, *, reason: str = "") -> None:
@@ -143,6 +161,12 @@ def denied_draws(world: World, lot: Entity, given: amounts.Given) -> None:
     visitor = world.users["outsider"]
     editor = world.users["editor"]
     ProjectMembership.objects.create(user=visitor, project=other, role=ProjectRole.EDITOR)
+    # Until its Admin chooses how they're signed, the project can't create experiments.
+    with pytest.raises(Refused, match="has no review procedure in Private experiment"):
+        services.create(visitor, PREFIX + "Experiment", other, {"title": "Private run"})
+    admin = world.users["admin"]
+    ProjectMembership.objects.create(user=admin, project=other, role=ProjectRole.ADMIN)
+    choose(world, "research", other)
     target = Entity.objects.get(
         pk=services.create(
             visitor, PREFIX + "Experiment", other, {"title": "Private run"}
@@ -298,6 +322,7 @@ def exercise(flow: str) -> None:
     world = build_world(flow + "-")
     ready(world)
     editor = world.users["editor"]
+    choose(world, flow)
     for who, held in {
         "editor": ("author", "reviewer", "qa"),
         "admin": ("reviewer", "qa"),
@@ -431,6 +456,14 @@ def exercise(flow: str) -> None:
         assert Signature.objects.filter(entity=experiment).count() == 1
         uncited(world, result)
     elif flow == "research":
+        # The project moves to author sign-off meanwhile. The record keeps the procedure it
+        # was created under, however often its evidence is captured again (ADR 0302): it
+        # still needs a witness, and its author can't close it alone.
+        choose(world, "author_signed")
+        capture(world, experiment, result)
+        assert pinned(experiment) == (PROCEDURE, "research")
+        with pytest.raises(Refused):
+            begin(world, "editor", ref, "signed", field="review")
         with pytest.raises(PermissionDenied):
             begin(world, "viewer", ref, "witnessed", field="review")
         with pytest.raises(Refused):
@@ -472,20 +505,12 @@ def exercise(flow: str) -> None:
         assert no_reason.status_code == 422, no_reason.content
         assert "after its lock was lifted" in no_reason.content.decode()
         # The project moves to author sign-off meanwhile: a submission returned for
-        # correction still finishes Regulated QC review (ADR 0240), never by its author alone.
-        StarterApplication.objects.create(
-            project=world.project,
-            starter="experiment-review",
-            version="1.0.0",
-            flow="author_signed",
-            applied_by=world.users["admin"],
-        )
+        # correction still finishes Regulated QC review (ADR 0302), never by its author alone.
+        choose(world, "author_signed")
         capture(
             world, experiment, result, reason="Recapture the evidence against corrected SOP 2.1"
         )
-        assert (
-            services.current_values(services.specific(experiment))["review_flow"] == "regulated_qc"
-        )
+        assert pinned(experiment) == (PROCEDURE, "regulated_qc")
         for other, who in (("signed", "editor"), ("witnessed", "admin")):
             with pytest.raises(Refused):
                 begin(world, who, ref, other, field="review")

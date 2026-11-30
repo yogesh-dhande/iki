@@ -329,19 +329,6 @@ def test_bad_plugin_manifests(tmp_path: Path) -> None:
     assert any("Constraints compare whole schema versions" in p.message for p in result.problems)
 
 
-def test_project_starters_pin_a_recipe_version_in_the_built_manifest(tmp_path: Path) -> None:
-    # An Iki plugin's: a lab plugin's starters are warned of (below).
-    iki = PLUGIN.replace("acme/lab", "iki/oligo")
-    result = make(tmp_path, TYPE, plugin=iki + 'starters: {dose-response: "1.0.0"}\n')
-    assert result.plugin is not None and not result.problems
-    assert plugin_from_dict(plugin_to_dict(result.plugin)).recipes == {"dose-response": "1.0.0"}
-    bad = make(tmp_path, TYPE, plugin=iki + 'starters: {dose-response: "latest"}\n')
-    assert codes(bad) == ["schema"]
-
-
-# --- Rules across the plugin ---------------------------------------------------------------------
-
-
 def test_plugins_are_named_in_a_namespace(tmp_path: Path) -> None:
     result = make(tmp_path, plugin=PLUGIN.replace("acme/lab", "lab"))
     assert only(result, "unqualified-name") == (
@@ -2430,15 +2417,11 @@ def test_lab_roles_need_a_name_and_a_label(tmp_path: Path, roles: str) -> None:
     assert codes(make(tmp_path, TYPE, PLUGIN + f"roles:\n  {roles}\n")) == ["schema"]
 
 
-def test_a_lab_plugins_starters_are_warned_of(tmp_path: Path) -> None:
-    """plugin.yaml's `starters` names recipes the server has (ADR 0198), and only Iki's own
-    plugins have any: a lab plugin's switch nothing on. Its own are `kind: Starter`."""
+def test_a_starter_is_a_manifest_of_its_own_not_a_key_of_plugin_yaml(tmp_path: Path) -> None:
+    """ADR 0303: to let a project choose how a type is reviewed, a plugin declares a
+    `kind: Starter` in `starters/`; plugin.yaml has no `starters`."""
     result = make(tmp_path, TYPE, PLUGIN + "starters:\n  buffer-release: 1.0.0\n")
-    assert result.ok
-    message = only(result, "unknown-starter")
-    assert "`buffer-release`" in message
-    assert result.problems[0].severity.value == "warning"
-    assert "`kind: Starter`" in (result.problems[0].hint or "")
+    assert codes(result) == ["schema"]
 
 
 def test_lab_roles_have_labels_of_their_own(tmp_path: Path) -> None:

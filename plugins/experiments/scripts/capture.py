@@ -14,19 +14,6 @@ def capture(run: dict[str, Any]) -> dict[str, Any]:
             "Select results, enter a dated observation or attach evidence before capture."
         )
 
-    # The project's experiment-review choice, or the deployment's, pinned when the run began.
-    flow = run["settings"]["review_flow"]
-    if flow not in {"author_signed", "research", "regulated_qc"}:
-        raise ValueError("Choose a supported experiment review flow in the plugin settings.")
-    if values.get("review_flow") == "regulated_qc" and flow != "regulated_qc":
-        # A record captured for Regulated QC finishes that review (ADR 0240, ADR 0247): it
-        # may carry a signed submission already, which no laxer flow may close.
-        print(
-            "It was captured for Regulated QC, so it stays in that review: the project's "
-            f"{flow.replace('_', ' ')} flow is for records not captured for it yet.",
-            flush=True,
-        )
-        flow = "regulated_qc"
     pins = []
     for result in results:
         record_id = result["id"]
@@ -48,7 +35,6 @@ def capture(run: dict[str, Any]) -> dict[str, Any]:
                     "require_unchanged": True,
                     "values": {
                         "result_pins": pins,
-                        "review_flow": flow,
                         "capture_id": run["run"]["id"],
                     },
                 }

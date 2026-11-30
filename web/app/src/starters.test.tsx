@@ -1,7 +1,8 @@
 /**
- * A project's starters (ADR 0198): choosing a review flow, drawn from the plugins' real
- * flows (flow-fixtures.json), and who holds each lab role;
- * previewing what applying changes; applying it. Against a fake API.
+ * A project's starters (ADR 0303): choosing a plugin's review flow, drawn from the plugins'
+ * real flows (flow-fixtures.json), the lab role that plays each of its parts and who holds
+ * it; previewing what applying changes; applying it. And the deployment's defaults (ADR
+ * 0302). Against a fake API.
  */
 
 import type { Schemas } from "@ikisci/sdk";
@@ -14,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { queryClient } from "./api";
 import fixtures from "./flow-fixtures.json";
 import { createAppRouter } from "./router";
-import { canStaff, eligible, independentEnough, routeOf, type Member } from "./starters";
+import { canStaff, eligible, type Member } from "./starters";
 import { answer, calls, ME, page, problem, project, sent, signedIn, TEAM } from "./test-server";
 
 const SERVICE = project({
@@ -22,58 +23,8 @@ const SERVICE = project({
   name: "Assay Core",
   slug: "assay-core",
 });
-/** A server recipe's (ADR 0198), each flow with a result type of its own: drawn as the plate
- * assay result's review is under core's flows of the same name. */
-const PLATE = "acme/plate_recipe.";
-const ASSAY = "iki/plate_assays.AssayResult";
-const [ANALYST, REVIEWER, QA] = [`${PLATE}analyst`, `${PLATE}reviewer`, `${PLATE}qa`];
-
-function starter(more: Partial<Schemas["StarterOut"]> = {}): Schemas["StarterOut"] {
-  return {
-    id: "dose-response",
-    version: "2.0.0",
-    label: "Dose-response plate assay",
-    description: "Choose the review flow for new dose-response fits and assign the assay roles.",
-    governs: "dose-response fits",
-    flows: [
-      {
-        id: "research",
-        label: "Research",
-        result_type: `${PLATE}ResearchResult`,
-        steps: [],
-        apart: [],
-        required_roles: [ANALYST, REVIEWER],
-        independent_roles: [],
-        summary:
-          "A result is recorded, then one reviewer signs it off. For discovery work, where one check is enough.",
-      },
-      {
-        id: "regulated_qc",
-        label: "Regulated QC",
-        result_type: `${PLATE}QCResult`,
-        steps: [],
-        apart: [],
-        required_roles: [ANALYST, REVIEWER, QA],
-        independent_roles: [ANALYST, REVIEWER, QA],
-        summary:
-          "The analyst signs the submission, an independent reviewer signs the review, and QA signs the release: three different people, each signing in again. For GxP and QC work.",
-      },
-    ],
-    roles: [
-      { id: ANALYST, label: "Assay analyst", minimum_project_role: "editor" },
-      { id: REVIEWER, label: "Assay reviewer", minimum_project_role: "viewer" },
-      { id: QA, label: "Assay QA", minimum_project_role: "viewer" },
-    ],
-    types: [],
-    applied: null,
-    procedure: null,
-    suggested: null,
-    slots: [],
-    chosen: null,
-    default: null,
-    ...more,
-  };
-}
+/** A lab's own lab role, which a starter's part can be bound to instead (ADR 0304). */
+const REVIEWER = "acme/assay_core.reviewer";
 
 function person(
   id: string,
@@ -107,7 +58,7 @@ function person(
   };
 }
 
-const ADA = person("m1", "Ada Lovelace", "editor", [ANALYST]);
+const ADA = person("m1", "Ada Lovelace", "editor");
 const BARBARA = person("m2", "Barbara McClintock", "editor");
 const CARL = person("m3", "Carl Woese", "viewer");
 const DOROTHY = person("m4", "Dorothy Hodgkin", "admin");
@@ -135,506 +86,12 @@ function withDefault(name: string, flow: string): Schemas["TypeFlowOut"] {
   };
 }
 
-/** A recipe flow's result type, with the plate assay result's review under that flow as
- * its own state field. */
-function recipeFlow(flow: string): Schemas["TypeFlowOut"] {
-  const field = flowOf(ASSAY).review?.flows.find((f) => f.flow === flow)?.field;
-  if (!field) throw new Error(flow);
-  // Its steps played by the recipe's own roles, as a recipe's are.
-  const own = JSON.parse(JSON.stringify(field).replaceAll("iki/lab_roles.", PLATE)) as typeof field;
-  return { type: `${PLATE}${flow}`, label: "Assay result", fields: [own], review: null };
-}
-
 /** The states a drawn flow lists, by label. */
 function stateNames(list: HTMLElement): string[] {
   return within(list)
     .getAllByRole("button")
     .map((b) => b.textContent.split(",")[0] ?? "");
 }
-
-function onStarters(
-  found: Schemas["StarterOut"] = starter(),
-  service: Schemas["ProjectOut"] = SERVICE,
-  members: Member[] = MEMBERS,
-): void {
-  signedIn();
-  answer("GET /api/v1/projects", ({ query }: { query: URLSearchParams }) =>
-    page(!query.has("slug") || query.get("slug") === service.slug ? [service] : []),
-  );
-  answer("GET /api/v1/starters", page([found]));
-  answer(`GET /api/v1/projects/${service.id}/members`, page(members));
-  answer(
-    "GET /api/v1/lab-roles",
-    page(
-      Object.entries({
-        ...fixtures.roles,
-        [ANALYST]: "Assay analyst",
-        [REVIEWER]: "Assay reviewer",
-        [QA]: "Assay QA",
-      }).map(([name, label]) => ({
-        name,
-        label,
-        description: null,
-        plugin: name.slice(0, name.indexOf(".")),
-        uses: [],
-      })),
-    ),
-  );
-  answer(`GET /api/v1/entity-types/${PLATE}ResearchResult/flow`, recipeFlow("research"));
-  answer(`GET /api/v1/entity-types/${PLATE}QCResult/flow`, recipeFlow("regulated_qc"));
-  answer(
-    "GET /api/v1/entity-types/iki/experiments.Experiment/flow",
-    flowOf("iki/experiments.Experiment"),
-  );
-}
-
-async function renderApp(path: string) {
-  const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
-  render(
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>,
-  );
-  await screen.findByRole("heading", { level: 1 });
-  return { router, user: userEvent.setup() };
-}
-
-async function setupCard(): Promise<HTMLElement> {
-  return screen.findByRole("region", { name: "Dose-response plate assay" });
-}
-
-describe("who can do what", () => {
-  it("offers a lab role to people with a membership of their own and a high enough role", () => {
-    expect(eligible(MEMBERS, "editor").map((m) => m.id)).toEqual(["m1", "m2", "m4"]);
-    expect(eligible(MEMBERS, "viewer").map((m) => m.id)).toEqual(["m1", "m2", "m3", "m4"]);
-  });
-
-  it("needs a different signer for each step, though one person may hold several roles", () => {
-    const roles = [ANALYST, REVIEWER, QA];
-    expect(independentEnough(roles, { [ANALYST]: ["a"], [REVIEWER]: ["b"], [QA]: ["c"] })).toBe(
-      true,
-    );
-    expect(independentEnough(roles, { [ANALYST]: ["a"], [REVIEWER]: ["a"], [QA]: ["c"] })).toBe(
-      false,
-    );
-    // Ada may review or release, so long as someone else can do the one she doesn't.
-    expect(
-      independentEnough(roles, { [ANALYST]: ["b"], [REVIEWER]: ["a", "c"], [QA]: ["a"] }),
-    ).toBe(true);
-    expect(
-      independentEnough(roles, { [ANALYST]: ["a", "b"], [REVIEWER]: ["a", "b"], [QA]: ["b"] }),
-    ).toBe(false);
-  });
-
-  it("draws only a flow's own route through a type that has one per flow", () => {
-    // An experiment has a route for each of three flows (ADR 0247).
-    const experiment = flowOf("iki/experiments.Experiment").fields[0];
-    const signed = routeOf(experiment, ["recorded", "signed"]);
-    expect(signed?.states.map((s) => s.name)).toEqual(["recorded", "signed"]);
-    expect(signed?.transitions.map((t) => `${t.from}>${t.to}`)).toEqual(["recorded>signed"]);
-    const regulated = routeOf(experiment, ["recorded", "submitted", "reviewed", "released"]);
-    expect(regulated?.states.map((s) => s.name)).not.toContain("witnessed");
-    expect(routeOf(experiment, null)).toBe(experiment);
-    // No state's correction leads off the route.
-    const kept = new Set(regulated?.states.map((s) => s.name));
-    expect(regulated?.states.every((s) => !s.on_edit || kept.has(s.on_edit))).toBe(true);
-  });
-
-  it("draws Record only as a result that stays recorded, with no one to sign", () => {
-    const review = flowOf("iki/proteomics.ProteomicsResult").review;
-    const recorded = review?.flows.find((f) => f.flow === "record_only")?.field;
-    expect(recorded?.states.map((s) => s.name)).toEqual(["recorded"]);
-    expect(recorded?.transitions).toEqual([]);
-    expect(recorded?.states.flatMap((s) => s.signatures)).toEqual([]);
-  });
-});
-
-const EXPERIMENT = "iki/experiments.";
-const [AUTHOR, WITNESS, EXPERIMENT_QA] = [
-  `${EXPERIMENT}author`,
-  `${EXPERIMENT}reviewer`,
-  `${EXPERIMENT}qa`,
-];
-
-/** The experiment-review starter as the server lists it: every flow's records are experiments. */
-function experimentReview(): Schemas["StarterOut"] {
-  const flow = (
-    id: Schemas["StarterFlowOut"]["id"],
-    label: string,
-    required: string[],
-    independent: string[],
-    states: string[],
-  ): Schemas["StarterFlowOut"] => ({
-    id,
-    label,
-    result_type: `${EXPERIMENT}Experiment`,
-    steps: [],
-    apart: [],
-    required_roles: required,
-    independent_roles: independent,
-    summary: `${label}, in a sentence.`,
-    states,
-  });
-  return {
-    procedure: null,
-    suggested: null,
-    slots: [],
-    chosen: null,
-    default: null,
-    id: "experiment-review",
-    version: "1.0.0",
-    label: "Experiment review",
-    description: "Choose how experiment records are signed in this project and assign the roles.",
-    governs: "experiment captures",
-    flows: [
-      flow("author_signed", "Author sign-off", [AUTHOR], [], ["recorded", "signed"]),
-      flow("research", "Research", [AUTHOR, WITNESS], [AUTHOR, WITNESS], ["recorded", "witnessed"]),
-      flow(
-        "regulated_qc",
-        "Regulated QC",
-        [AUTHOR, WITNESS, EXPERIMENT_QA],
-        [AUTHOR, WITNESS, EXPERIMENT_QA],
-        ["recorded", "submitted", "reviewed", "released"],
-      ),
-    ],
-    roles: [
-      { id: AUTHOR, label: "Experiment author", minimum_project_role: "editor" },
-      { id: WITNESS, label: "Experiment reviewer", minimum_project_role: "viewer" },
-      { id: EXPERIMENT_QA, label: "Experiment QA", minimum_project_role: "viewer" },
-    ],
-    types: [`${EXPERIMENT}Experiment`],
-    applied: null,
-  };
-}
-
-describe("a project's starters", () => {
-  it("draws only the states of the experiment flow chosen, and checks its signers", async () => {
-    onStarters(experimentReview());
-    const { user } = await renderApp("/projects/assay-core/settings/starters/");
-    const card = await screen.findByRole("region", { name: "Experiment review" });
-    const flows = within(card).getByRole("group", { name: "Review flow" });
-    expect(
-      within(flows).getByRole("radio", { name: /^Author sign-off: Author sign-off, in a/ }),
-    ).toBeChecked();
-    const states = await within(card).findByRole("list", { name: "Review’s states" });
-    await waitFor(() => {
-      expect(
-        within(states)
-          .getAllByRole("button")
-          .map((b) => b.textContent),
-      ).toEqual([
-        "Recorded, where records start. Set by Experiment author, Experiment reviewer or Experiment QA",
-        "Signed by author, locks it. Set by Experiment author, signed: Authorship",
-      ]);
-    });
-    // Only an author is asked for, and one person is enough.
-    expect(within(card).queryByRole("group", { name: "Experiment reviewer" })).toBeNull();
-
-    await user.click(within(flows).getByRole("radio", { name: /^Research/ }));
-    await waitFor(() => {
-      expect(
-        within(within(card).getByRole("list", { name: "Review’s states" }))
-          .getAllByRole("button")
-          .map((b) => b.textContent.split(",")[0]),
-      ).toEqual(["Recorded", "Witnessed"]);
-    });
-    // The witness signs independently of the author: one person can't be both.
-    const authors = within(card).getByRole("group", { name: "Experiment author" });
-    const witnesses = within(card).getByRole("group", { name: "Experiment reviewer" });
-    await user.click(within(authors).getByRole("checkbox", { name: "Barbara McClintock" }));
-    await user.click(within(witnesses).getByRole("checkbox", { name: "Barbara McClintock" }));
-    await user.click(within(card).getByRole("button", { name: "Preview" }));
-    expect(within(card).getByRole("alert")).toHaveTextContent(
-      "Choose 2 different people for Experiment author and Experiment reviewer",
-    );
-    expect(calls("POST")).toHaveLength(0);
-  });
-
-  it("draws each flow, checks the choice, previews what changes, then applies it", async () => {
-    onStarters();
-    const { user } = await renderApp("/projects/assay-core/settings/starters/");
-    const card = await setupCard();
-    // Not applied here yet: Research first, drawn.
-    expect(within(card).getByText("Not applied here")).toBeInTheDocument();
-    const flows = within(card).getByRole("group", { name: "Review flow" });
-    expect(
-      within(flows).getByRole("radio", { name: /^Research: A result is recorded/ }),
-    ).toBeChecked();
-    expect(await within(card).findByRole("list", { name: "Review’s states" })).toHaveTextContent(
-      "Signed off",
-    );
-    await user.click(within(flows).getByRole("radio", { name: /^Regulated QC/ }));
-    const states = await within(card).findByRole("list", { name: "Review’s states" });
-    await waitFor(() => {
-      expect(
-        within(states)
-          .getAllByRole("button")
-          .map((b) => b.textContent),
-      ).toEqual([
-        "Recorded, where records start. Set by Assay analyst, Assay reviewer or Assay QA",
-        "Submitted, locks it. Set by Assay analyst, signed: Authorship",
-        "Independently reviewed, locks it. Set by Assay reviewer, signed: Review",
-        "QA released, locks it. Set by Assay QA, signed: QA release (Approval)",
-      ]);
-    });
-
-    // An analyst is an Editor or more, with their own membership; whoever holds a role
-    // already is chosen for it.
-    const analysts = within(card).getByRole("group", { name: "Assay analyst" });
-    expect(
-      within(analysts)
-        .getAllByRole("checkbox")
-        .map((c) => c.closest(".choice")?.querySelector("label")?.textContent),
-    ).toEqual(["Ada Lovelace", "Barbara McClintock", "Dorothy Hodgkin"]);
-    expect(
-      within(card).getByRole("checkbox", {
-        name: "Ada Lovelace",
-        description: /holds Assay analyst already/,
-      }),
-    ).toBeChecked();
-    const reviewers = within(card).getByRole("group", { name: "Assay reviewer" });
-    expect(within(reviewers).getByRole("checkbox", { name: "Carl Woese" })).toBeInTheDocument();
-    const qa = within(card).getByRole("group", { name: "Assay QA" });
-
-    // One person for all three signatures: refused before asking Iki.
-    await user.click(within(analysts).getByRole("checkbox", { name: "Ada Lovelace" }));
-    await user.click(within(analysts).getByRole("checkbox", { name: "Barbara McClintock" }));
-    await user.click(within(reviewers).getByRole("checkbox", { name: "Barbara McClintock" }));
-    await user.click(within(qa).getByRole("checkbox", { name: "Barbara McClintock" }));
-    await user.click(within(card).getByRole("button", { name: "Preview" }));
-    expect(within(card).getByRole("alert")).toHaveTextContent(
-      "Choose 3 different people for Assay analyst, Assay reviewer and Assay QA",
-    );
-    expect(calls("POST")).toHaveLength(0);
-
-    await user.click(within(reviewers).getByRole("checkbox", { name: "Barbara McClintock" }));
-    await user.click(within(reviewers).getByRole("checkbox", { name: "Carl Woese" }));
-    await user.click(within(qa).getByRole("checkbox", { name: "Barbara McClintock" }));
-    await user.click(within(qa).getByRole("checkbox", { name: "Dorothy Hodgkin" }));
-    const plan = {
-      starter: "dose-response",
-      version: "2.0.0",
-      project: SERVICE.id,
-      flow: "regulated_qc",
-      result_type: `${PLATE}QCResult`,
-      changed: true,
-      role_assignments: {},
-      grants_to_add: { [ANALYST]: ["m2"], [REVIEWER]: ["m3"], [QA]: ["m4"] },
-      plan: "a1".repeat(32),
-    };
-    answer("POST /api/v1/starters/dose-response/preview", plan);
-    await user.click(within(card).getByRole("button", { name: "Preview" }));
-    const preview = await within(card).findByRole("status", { name: "What applying will do" });
-    expect(calls("POST", "/api/v1/starters/dose-response/preview")[0]?.body).toEqual({
-      project: SERVICE.id,
-      version: "2.0.0",
-      flow: "regulated_qc",
-      role_assignments: {
-        [ANALYST]: ["m2"],
-        [REVIEWER]: ["m3"],
-        [QA]: ["m4"],
-      },
-    });
-    expect(
-      within(preview)
-        .getAllByRole("listitem")
-        .map((i) => i.textContent),
-    ).toEqual([
-      "New results follow the Regulated QC flow.",
-      "Barbara McClintock becomes Assay analyst.",
-      "Carl Woese becomes Assay reviewer.",
-      "Dorothy Hodgkin becomes Assay QA.",
-    ]);
-
-    answer("POST /api/v1/starters/dose-response/apply", plan);
-    await user.click(within(card).getByRole("button", { name: "Apply" }));
-    expect(
-      await screen.findByText("Applied Dose-response plate assay with the Regulated QC flow."),
-    ).toBeInTheDocument();
-    // It applies the plan previewed, as Iki identified it.
-    expect(calls("POST", "/api/v1/starters/dose-response/apply")[0]?.body).toEqual({
-      ...(calls("POST", "/api/v1/starters/dose-response/preview")[0]?.body as object),
-      plan: plan.plan,
-    });
-  });
-
-  it("applies nothing that changed since its preview, and shows what applying does now", async () => {
-    onStarters(starter({ applied: { version: "2.0.0", flow: "regulated_qc" } }));
-    const { user } = await renderApp("/projects/assay-core/settings/starters/");
-    const card = await setupCard();
-    await user.click(within(card).getByRole("radio", { name: /^Research/ }));
-    const analysts = within(card).getByRole("group", { name: "Assay analyst" });
-    await user.click(within(analysts).getByRole("checkbox", { name: "Dorothy Hodgkin" }));
-    const reviewers = within(card).getByRole("group", { name: "Assay reviewer" });
-    await user.click(within(reviewers).getByRole("checkbox", { name: "Carl Woese" }));
-    const reviewed = {
-      starter: "dose-response",
-      version: "2.0.0",
-      project: SERVICE.id,
-      flow: "research" as const,
-      result_type: `${PLATE}ResearchResult`,
-      changed: true,
-      role_assignments: {},
-      grants_to_add: {},
-      plan: "b2".repeat(32),
-    };
-    answer("POST /api/v1/starters/dose-response/preview", reviewed);
-    await user.click(within(card).getByRole("button", { name: "Preview" }));
-    const shown = await within(card).findByRole("status", { name: "What applying will do" });
-    expect(
-      within(shown)
-        .getAllByRole("listitem")
-        .map((i) => i.textContent),
-    ).toEqual(["New results follow the Research flow."]);
-    // Meanwhile another Admin revoked Carl Woese's reviewer grant: the switch now adds it back.
-    const now = { ...reviewed, grants_to_add: { [REVIEWER]: ["m3"] }, plan: "c3".repeat(32) };
-    answer(
-      "POST /api/v1/starters/dose-response/apply",
-      problem(
-        409,
-        "starter_plan_changed",
-        "What applying does changed since it was previewed.",
-        undefined,
-        { plan: now },
-      ),
-    );
-    await user.click(within(card).getByRole("button", { name: "Apply" }));
-    const note = await within(card).findByRole("alert");
-    expect(note).toHaveTextContent("What applying does changed while you were looking at it.");
-    expect(note).toHaveTextContent("Applying now also: Carl Woese becomes Assay reviewer.");
-    expect(note).toHaveTextContent("If it’s still what you want, apply it.");
-    const again = within(card).getByRole("status", { name: "What applying will do" });
-    expect(
-      within(again)
-        .getAllByRole("listitem")
-        .map((i) => i.textContent),
-    ).toEqual(["New results follow the Research flow.", "Carl Woese becomes Assay reviewer."]);
-    expect(screen.queryByText(/^Applied Dose-response/)).not.toBeInTheDocument();
-    // Applying again applies what's shown now.
-    answer("POST /api/v1/starters/dose-response/apply", now);
-    await user.click(within(card).getByRole("button", { name: "Apply" }));
-    expect(
-      await screen.findByText("Applied Dose-response plate assay with the Research flow."),
-    ).toBeInTheDocument();
-    const sent = calls("POST", "/api/v1/starters/dose-response/apply").map(
-      (c) => (c.body as { plan: string }).plan,
-    );
-    expect(sent).toEqual([reviewed.plan, now.plan]);
-    expect(within(card).queryByRole("alert")).not.toBeInTheDocument();
-  });
-
-  it("asks again after any change to what was previewed, and shows what Iki refuses", async () => {
-    onStarters(starter({ applied: { version: "2.0.0", flow: "research" } }));
-    const { user } = await renderApp("/projects/assay-core/settings/starters/");
-    const card = await setupCard();
-    // Switching flow says what happens to records mid-flow.
-    await user.click(within(card).getByRole("radio", { name: /^Regulated QC/ }));
-    expect(within(card).getByRole("note")).toHaveTextContent(
-      "New dose-response fits will use the Regulated QC flow. Existing ones keep their current review and signature requirements",
-    );
-    const analysts = within(card).getByRole("group", { name: "Assay analyst" });
-    await user.click(within(analysts).getByRole("checkbox", { name: "Dorothy Hodgkin" }));
-    const reviewers = within(card).getByRole("group", { name: "Assay reviewer" });
-    await user.click(within(reviewers).getByRole("checkbox", { name: "Carl Woese" }));
-    const qa = within(card).getByRole("group", { name: "Assay QA" });
-    await user.click(within(qa).getByRole("checkbox", { name: "Barbara McClintock" }));
-    answer("POST /api/v1/starters/dose-response/preview", {
-      starter: "dose-response",
-      version: "2.0.0",
-      project: SERVICE.id,
-      flow: "regulated_qc",
-      result_type: `${PLATE}QCResult`,
-      changed: true,
-      role_assignments: {},
-      grants_to_add: { [QA]: ["m2"] },
-      plan: "d4".repeat(32),
-    });
-    await user.click(within(card).getByRole("button", { name: "Preview" }));
-    const preview = await within(card).findByRole("status", { name: "What applying will do" });
-    expect(preview).toHaveTextContent("Barbara McClintock becomes Assay QA.");
-    expect(within(card).getByRole("button", { name: "Apply" })).toBeInTheDocument();
-
-    // A change to what was previewed needs another look before it's applied.
-    await user.click(within(qa).getByRole("checkbox", { name: "Barbara McClintock" }));
-    await user.click(within(qa).getByRole("checkbox", { name: "Ada Lovelace" }));
-    expect(
-      within(card).queryByRole("status", { name: "What applying will do" }),
-    ).not.toBeInTheDocument();
-    answer(
-      "POST /api/v1/starters/dose-response/preview",
-      problem(
-        409,
-        "refused",
-        "Choose active people with a direct membership in the assay project.",
-      ),
-    );
-    await user.click(within(card).getByRole("button", { name: "Preview" }));
-    expect(
-      await within(card).findByText(
-        "Choose active people with a direct membership in the assay project.",
-      ),
-    ).toBeInTheDocument();
-    expect(calls("POST", "/api/v1/starters/dose-response/apply")).toHaveLength(0);
-  });
-
-  it("shows an already applied configuration and prevents a redundant apply", async () => {
-    onStarters(starter({ applied: { version: "2.0.0", flow: "research" } }), SERVICE, [
-      ADA,
-      person(CARL.id, "Carl Woese", "viewer", [REVIEWER]),
-    ]);
-    const { user } = await renderApp("/projects/assay-core/settings/starters/");
-    const card = await setupCard();
-    const reviewers = within(card).getByRole("group", { name: "Assay reviewer" });
-    expect(within(reviewers).getByRole("checkbox", { name: "Carl Woese" })).toBeChecked();
-    answer("POST /api/v1/starters/dose-response/preview", {
-      starter: "dose-response",
-      version: "2.0.0",
-      project: SERVICE.id,
-      flow: "research",
-      result_type: `${PLATE}ResearchResult`,
-      changed: false,
-      role_assignments: { [ANALYST]: [ADA.id], [REVIEWER]: [CARL.id] },
-      grants_to_add: {},
-      plan: "e5".repeat(32),
-    });
-    await user.click(within(card).getByRole("button", { name: "Preview" }));
-    const plan = await within(card).findByRole("status", { name: "What applying will do" });
-    expect(plan).toHaveTextContent("This starter is already configured with these choices.");
-    const apply = within(card).getByRole("button", { name: "Apply" });
-    expect(apply).toHaveAttribute("aria-disabled", "true");
-    await user.click(apply);
-    expect(calls("POST", "/api/v1/starters/dose-response/apply")).toHaveLength(0);
-  });
-
-  it("shows its members what's installed and applied, without the controls", async () => {
-    const member = {
-      ...SERVICE,
-      my_role: "viewer" as const,
-      can: { ...SERVICE.can, manage: false, edit: false },
-    };
-    onStarters(starter({ applied: { version: "2.0.0", flow: "research" } }), member);
-    await renderApp("/projects/assay-core/settings/starters/");
-    const card = await setupCard();
-    expect(
-      within(card).getByText("Only the project’s Admins set it up. These are its review flows."),
-    ).toBeInTheDocument();
-    expect(within(card).queryByRole("button", { name: "Preview" })).not.toBeInTheDocument();
-    await waitFor(() => {
-      expect(within(card).getAllByRole("list", { name: "Review’s states" })).toHaveLength(2);
-    });
-    expect(within(card).queryByRole("checkbox")).not.toBeInTheDocument();
-    expect(within(card).queryByRole("radio")).not.toBeInTheDocument();
-  });
-
-  it("is linked from the project's settings, with what's applied", async () => {
-    onStarters(starter({ applied: { version: "2.0.0", flow: "regulated_qc" } }));
-    const { user } = await renderApp("/projects/assay-core/settings/");
-    const list = await screen.findByRole("list", { name: "Starters" });
-    expect(within(list).getByText("Applied: Regulated QC")).toBeInTheDocument();
-    await user.click(screen.getByRole("link", { name: "Set it up from a starter" }));
-    expect(await setupCard()).toBeInTheDocument();
-  });
-});
 
 const SHARED = "iki/lab_roles.";
 const [LAB_ANALYST, LAB_REVIEWER, LAB_QA] = [
@@ -716,6 +173,63 @@ function procedureStarter(more: Partial<Schemas["StarterOut"]> = {}): Schemas["S
   };
 }
 
+function onStarters(
+  found: Schemas["StarterOut"] = procedureStarter(),
+  service: Schemas["ProjectOut"] = SERVICE,
+  members: Member[] = MEMBERS,
+): void {
+  signedIn();
+  answer("GET /api/v1/projects", ({ query }: { query: URLSearchParams }) =>
+    page(!query.has("slug") || query.get("slug") === service.slug ? [service] : []),
+  );
+  answer("GET /api/v1/starters", page([found]));
+  answer(`GET /api/v1/projects/${service.id}/members`, page(members));
+  answer(
+    "GET /api/v1/lab-roles",
+    page(
+      Object.entries({ ...fixtures.roles, [REVIEWER]: "Assay reviewer" }).map(([name, label]) => ({
+        name,
+        label,
+        description: null,
+        plugin: name.slice(0, name.indexOf(".")),
+        uses: [],
+      })),
+    ),
+  );
+  // Its flows as the server compiles them for the type in this project (ADR 0306).
+  answer(`GET /api/v1/entity-types/${SEARCH_RESULT}/flow`, withDefault(SEARCH_RESULT, "research"));
+}
+
+async function renderApp(path: string) {
+  const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole("heading", { level: 1 });
+  return { router, user: userEvent.setup() };
+}
+
+async function starterCard(): Promise<HTMLElement> {
+  return screen.findByRole("region", { name: "Proteomics search results" });
+}
+
+describe("who can do what", () => {
+  it("offers a lab role to people with a membership of their own and a high enough role", () => {
+    expect(eligible(MEMBERS, "editor").map((m) => m.id)).toEqual(["m1", "m2", "m4"]);
+    expect(eligible(MEMBERS, "viewer").map((m) => m.id)).toEqual(["m1", "m2", "m3", "m4"]);
+  });
+
+  it("draws Record only as a result that stays recorded, with no one to sign", () => {
+    const review = flowOf("iki/proteomics.ProteomicsResult").review;
+    const recorded = review?.flows.find((f) => f.flow === "record_only")?.field;
+    expect(recorded?.states.map((s) => s.name)).toEqual(["recorded"]);
+    expect(recorded?.transitions).toEqual([]);
+    expect(recorded?.states.flatMap((s) => s.signatures)).toEqual([]);
+  });
+});
+
 describe("a plugin's starter", () => {
   it("lets a project record results without sign-off, naming no one", async () => {
     const found = procedureStarter();
@@ -737,12 +251,8 @@ describe("a plugin's starter", () => {
         },
       ],
     });
-    answer(
-      `GET /api/v1/entity-types/${SEARCH_RESULT}/flow`,
-      withDefault(SEARCH_RESULT, "research"),
-    );
     const { user } = await renderApp("/projects/assay-core/settings/starters/");
-    const card = await screen.findByRole("region", { name: "Proteomics search results" });
+    const card = await starterCard();
     const flows = within(card).getByRole("group", { name: "Review flow" });
     await user.click(within(flows).getByRole("radio", { name: /^Record only: .*no one signs it/ }));
     expect(stateNames(await within(card).findByRole("list", { name: "Review’s states" }))).toEqual([
@@ -809,13 +319,8 @@ describe("a plugin's starter", () => {
         },
       }),
     );
-    // Its flows as the server compiles them for the type in this project (ADR 0306).
-    answer(
-      `GET /api/v1/entity-types/${SEARCH_RESULT}/flow`,
-      withDefault(SEARCH_RESULT, "research"),
-    );
     const { user } = await renderApp("/projects/assay-core/settings/starters/");
-    const card = await screen.findByRole("region", { name: "Proteomics search results" });
+    const card = await starterCard();
     expect(within(card).getByText("Deployment default: Research")).toBeInTheDocument();
     expect(stateNames(await within(card).findByRole("list", { name: "Review’s states" }))).toEqual([
       "Recorded",
@@ -886,12 +391,368 @@ describe("a plugin's starter", () => {
       "New proteomics results follow the Regulated QC flow, replacing the project’s current choice.",
     );
   });
-});
 
+  it("previews what applying changes, then applies the plan previewed", async () => {
+    const ada = person(ADA.id, "Ada Lovelace", "editor", [LAB_ANALYST]);
+    onStarters(procedureStarter(), SERVICE, [ada, BARBARA, CARL, DOROTHY, AGENT, LEFT, TEAM_GRANT]);
+    const { user } = await renderApp("/projects/assay-core/settings/starters/");
+    const card = await starterCard();
+    expect(within(card).getByText("Not applied here")).toBeInTheDocument();
+    await user.click(within(card).getByRole("radio", { name: /^Regulated QC/ }));
+
+    // An analyst is an Editor or more, with their own membership; whoever holds a role
+    // already is chosen for it.
+    const analysts = within(card).getByRole("group", { name: "Members who hold Analyst" });
+    expect(
+      within(analysts)
+        .getAllByRole("checkbox")
+        .map((c) => c.closest(".choice")?.querySelector("label")?.textContent),
+    ).toEqual(["Ada Lovelace", "Barbara McClintock", "Dorothy Hodgkin"]);
+    expect(
+      within(analysts).getByRole("checkbox", {
+        name: "Ada Lovelace",
+        description: /holds Analyst already/,
+      }),
+    ).toBeChecked();
+    const reviewers = within(card).getByRole("group", { name: "Members who hold Reviewer" });
+    await user.click(within(reviewers).getByRole("checkbox", { name: "Carl Woese" }));
+    const qa = within(card).getByRole("group", { name: "Members who hold Sample and result QA" });
+    await user.click(within(qa).getByRole("checkbox", { name: "Dorothy Hodgkin" }));
+    const plan = {
+      starter: SEARCH_REVIEW,
+      version: "1.0.0",
+      project: SERVICE.id,
+      flow: "regulated_qc",
+      result_type: SEARCH_RESULT,
+      changed: true,
+      role_assignments: {},
+      slots: {},
+      grants_to_add: { [LAB_REVIEWER]: ["m3"], [LAB_QA]: ["m4"] },
+      plan: "a1".repeat(32),
+      replaces: null,
+    };
+    answer(`POST /api/v1/starters/${SEARCH_REVIEW}/preview`, plan);
+    await user.click(within(card).getByRole("button", { name: "Preview" }));
+    const preview = await within(card).findByRole("status", { name: "What applying will do" });
+    expect(calls("POST", `/api/v1/starters/${SEARCH_REVIEW}/preview`)[0]?.body).toEqual({
+      project: SERVICE.id,
+      version: "1.0.0",
+      flow: "regulated_qc",
+      role_assignments: { [LAB_ANALYST]: ["m1"], [LAB_REVIEWER]: ["m3"], [LAB_QA]: ["m4"] },
+      slots: {},
+    });
+    expect(
+      within(preview)
+        .getAllByRole("listitem")
+        .map((i) => i.textContent),
+    ).toEqual([
+      "New proteomics results follow the Regulated QC flow.",
+      "Carl Woese becomes Reviewer.",
+      "Dorothy Hodgkin becomes Sample and result QA.",
+    ]);
+
+    answer(`POST /api/v1/starters/${SEARCH_REVIEW}/apply`, plan);
+    await user.click(within(card).getByRole("button", { name: "Apply" }));
+    expect(
+      await screen.findByText("Applied Proteomics search results with the Regulated QC flow."),
+    ).toBeInTheDocument();
+    // It applies the plan previewed, as Iki identified it.
+    expect(calls("POST", `/api/v1/starters/${SEARCH_REVIEW}/apply`)[0]?.body).toEqual({
+      ...(calls("POST", `/api/v1/starters/${SEARCH_REVIEW}/preview`)[0]?.body as object),
+      plan: plan.plan,
+    });
+  });
+
+  it("applies nothing that changed since its preview, and shows what applying does now", async () => {
+    onStarters(procedureStarter({ applied: { version: "1.0.0", flow: "regulated_qc" } }));
+    const { user } = await renderApp("/projects/assay-core/settings/starters/");
+    const card = await starterCard();
+    await user.click(within(card).getByRole("radio", { name: /^Research/ }));
+    const reviewers = within(card).getByRole("group", { name: "Members who hold Reviewer" });
+    await user.click(within(reviewers).getByRole("checkbox", { name: "Carl Woese" }));
+    const reviewed = {
+      starter: SEARCH_REVIEW,
+      version: "1.0.0",
+      project: SERVICE.id,
+      flow: "research",
+      result_type: SEARCH_RESULT,
+      changed: true,
+      role_assignments: {},
+      slots: {},
+      grants_to_add: {},
+      plan: "b2".repeat(32),
+      replaces: null,
+    };
+    answer(`POST /api/v1/starters/${SEARCH_REVIEW}/preview`, reviewed);
+    await user.click(within(card).getByRole("button", { name: "Preview" }));
+    const shown = await within(card).findByRole("status", { name: "What applying will do" });
+    expect(
+      within(shown)
+        .getAllByRole("listitem")
+        .map((i) => i.textContent),
+    ).toEqual(["New proteomics results follow the Research flow."]);
+    // Meanwhile another Admin revoked Carl Woese's reviewer grant: the switch now adds it back.
+    const now = { ...reviewed, grants_to_add: { [LAB_REVIEWER]: ["m3"] }, plan: "c3".repeat(32) };
+    answer(
+      `POST /api/v1/starters/${SEARCH_REVIEW}/apply`,
+      problem(
+        409,
+        "starter_plan_changed",
+        "What applying does changed since it was previewed.",
+        undefined,
+        { plan: now },
+      ),
+    );
+    await user.click(within(card).getByRole("button", { name: "Apply" }));
+    const note = await within(card).findByRole("alert");
+    expect(note).toHaveTextContent("What applying does changed while you were looking at it.");
+    expect(note).toHaveTextContent("Applying now also: Carl Woese becomes Reviewer.");
+    expect(note).toHaveTextContent("If it’s still what you want, apply it.");
+    const again = within(card).getByRole("status", { name: "What applying will do" });
+    expect(
+      within(again)
+        .getAllByRole("listitem")
+        .map((i) => i.textContent),
+    ).toEqual(["New proteomics results follow the Research flow.", "Carl Woese becomes Reviewer."]);
+    expect(screen.queryByText(/^Applied Proteomics/)).not.toBeInTheDocument();
+    // Applying again applies what's shown now.
+    answer(`POST /api/v1/starters/${SEARCH_REVIEW}/apply`, now);
+    await user.click(within(card).getByRole("button", { name: "Apply" }));
+    expect(
+      await screen.findByText("Applied Proteomics search results with the Research flow."),
+    ).toBeInTheDocument();
+    const plans = calls("POST", `/api/v1/starters/${SEARCH_REVIEW}/apply`).map(
+      (c) => (c.body as { plan: string }).plan,
+    );
+    expect(plans).toEqual([reviewed.plan, now.plan]);
+    expect(within(card).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("asks again after any change to what was previewed, and shows what Iki refuses", async () => {
+    onStarters(procedureStarter({ applied: { version: "1.0.0", flow: "research" } }));
+    const { user } = await renderApp("/projects/assay-core/settings/starters/");
+    const card = await starterCard();
+    // Switching flow says what happens to records already made.
+    await user.click(within(card).getByRole("radio", { name: /^Regulated QC/ }));
+    expect(within(card).getByRole("note")).toHaveTextContent(
+      "New proteomics results will use the Regulated QC flow. Existing ones keep the procedure they were made under.",
+    );
+    const analysts = within(card).getByRole("group", { name: "Members who hold Analyst" });
+    await user.click(within(analysts).getByRole("checkbox", { name: "Dorothy Hodgkin" }));
+    const reviewers = within(card).getByRole("group", { name: "Members who hold Reviewer" });
+    await user.click(within(reviewers).getByRole("checkbox", { name: "Carl Woese" }));
+    const qa = within(card).getByRole("group", { name: "Members who hold Sample and result QA" });
+    await user.click(within(qa).getByRole("checkbox", { name: "Barbara McClintock" }));
+    answer(`POST /api/v1/starters/${SEARCH_REVIEW}/preview`, {
+      starter: SEARCH_REVIEW,
+      version: "1.0.0",
+      project: SERVICE.id,
+      flow: "regulated_qc",
+      result_type: SEARCH_RESULT,
+      changed: true,
+      role_assignments: {},
+      slots: {},
+      grants_to_add: { [LAB_QA]: ["m2"] },
+      plan: "d4".repeat(32),
+      replaces: null,
+    });
+    await user.click(within(card).getByRole("button", { name: "Preview" }));
+    const preview = await within(card).findByRole("status", { name: "What applying will do" });
+    expect(preview).toHaveTextContent("Barbara McClintock becomes Sample and result QA.");
+    expect(within(card).getByRole("button", { name: "Apply" })).toBeInTheDocument();
+
+    // A change to what was previewed needs another look before it's applied.
+    await user.click(within(qa).getByRole("checkbox", { name: "Barbara McClintock" }));
+    await user.click(within(qa).getByRole("checkbox", { name: "Ada Lovelace" }));
+    expect(
+      within(card).queryByRole("status", { name: "What applying will do" }),
+    ).not.toBeInTheDocument();
+    answer(
+      `POST /api/v1/starters/${SEARCH_REVIEW}/preview`,
+      problem(409, "refused", "Choose active people with a direct membership in the project."),
+    );
+    await user.click(within(card).getByRole("button", { name: "Preview" }));
+    expect(
+      await within(card).findByText(
+        "Choose active people with a direct membership in the project.",
+      ),
+    ).toBeInTheDocument();
+    expect(calls("POST", `/api/v1/starters/${SEARCH_REVIEW}/apply`)).toHaveLength(0);
+  });
+
+  it("shows an already applied configuration and prevents a redundant apply", async () => {
+    onStarters(procedureStarter({ applied: { version: "1.0.0", flow: "research" } }), SERVICE, [
+      ADA,
+      person(CARL.id, "Carl Woese", "viewer", [LAB_REVIEWER]),
+    ]);
+    const { user } = await renderApp("/projects/assay-core/settings/starters/");
+    const card = await starterCard();
+    const reviewers = within(card).getByRole("group", { name: "Members who hold Reviewer" });
+    expect(within(reviewers).getByRole("checkbox", { name: "Carl Woese" })).toBeChecked();
+    answer(`POST /api/v1/starters/${SEARCH_REVIEW}/preview`, {
+      starter: SEARCH_REVIEW,
+      version: "1.0.0",
+      project: SERVICE.id,
+      flow: "research",
+      result_type: SEARCH_RESULT,
+      changed: false,
+      role_assignments: { [LAB_REVIEWER]: [CARL.id] },
+      slots: {},
+      grants_to_add: {},
+      plan: "e5".repeat(32),
+      replaces: null,
+    });
+    await user.click(within(card).getByRole("button", { name: "Preview" }));
+    expect(calls("POST", `/api/v1/starters/${SEARCH_REVIEW}/preview`)[0]?.body).toMatchObject({
+      role_assignments: { [LAB_REVIEWER]: [CARL.id] },
+    });
+    const plan = await within(card).findByRole("status", { name: "What applying will do" });
+    expect(plan).toHaveTextContent("This starter is already configured with these choices.");
+    const apply = within(card).getByRole("button", { name: "Apply" });
+    expect(apply).toHaveAttribute("aria-disabled", "true");
+    await user.click(apply);
+    expect(calls("POST", `/api/v1/starters/${SEARCH_REVIEW}/apply`)).toHaveLength(0);
+  });
+
+  it("draws each of the procedure's flows and asks only for the parts the flow chosen has", async () => {
+    // Experiment review's own procedure (ADR 0301), with a part for each of its signers.
+    const EXPERIMENT = "iki/experiments.Experiment";
+    const flow = (
+      id: string,
+      label: string,
+      steps: Schemas["StarterFlowOut"]["steps"],
+      apart: string[][] = [],
+    ): Schemas["StarterFlowOut"] => ({
+      id,
+      label,
+      result_type: EXPERIMENT,
+      states: ["recorded", ...steps.map((s) => s.state)],
+      required_roles: [],
+      independent_roles: [],
+      summary: `${label}, in a sentence.`,
+      steps,
+      apart,
+    });
+    const slot = (id: string, label: string, role: string, minimum: "viewer" | "editor") => ({
+      id,
+      label,
+      description: "",
+      role,
+      starter_role: role,
+      minimum_project_role: minimum,
+    });
+    onStarters({
+      ...procedureStarter(),
+      id: "iki/experiments.experiment_review",
+      label: "Experiment review",
+      description: "Choose how new experiment records are signed in this project.",
+      governs: "experiments",
+      procedure: "iki/experiments.experiment_review@1",
+      suggested: "research",
+      flows: [
+        flow("author_signed", "Author sign-off", [
+          { state: "signed", label: "Signed by author", slots: ["author"] },
+        ]),
+        flow("research", "Research", [
+          { state: "witnessed", label: "Witnessed", slots: ["reviewer"] },
+        ]),
+        flow(
+          "regulated_qc",
+          "Regulated QC",
+          [
+            { state: "submitted", label: "Submitted", slots: ["author"] },
+            { state: "reviewed", label: "Independently reviewed", slots: ["reviewer"] },
+            { state: "released", label: "QA released", slots: ["qa"] },
+          ],
+          REGULATED_STEPS.apart,
+        ),
+      ],
+      roles: [],
+      slots: [
+        slot("author", "Author", "iki/experiments.author", "editor"),
+        slot("reviewer", "Reviewer", "iki/experiments.reviewer", "viewer"),
+        slot("qa", "QA", "iki/experiments.qa", "viewer"),
+      ],
+      types: [EXPERIMENT],
+    });
+    answer(`GET /api/v1/entity-types/${EXPERIMENT}/flow`, withDefault(EXPERIMENT, "research"));
+    const { user } = await renderApp("/projects/assay-core/settings/starters/");
+    const card = await screen.findByRole("region", { name: "Experiment review" });
+    const flows = within(card).getByRole("group", { name: "Review flow" });
+    expect(within(flows).getByRole("radio", { name: /^Research \(suggested\)/ })).toBeChecked();
+    expect(stateNames(await within(card).findByRole("list", { name: "Review’s states" }))).toEqual([
+      "Recorded",
+      "Witnessed",
+    ]);
+    // Only a witness is asked for.
+    const parts = () =>
+      Array.from(card.querySelectorAll("fieldset.starter-slot > legend")).map((l) => l.textContent);
+    expect(parts()).toEqual(["Reviewer"]);
+
+    await user.click(within(flows).getByRole("radio", { name: /^Author sign-off/ }));
+    expect(stateNames(within(card).getByRole("list", { name: "Review’s states" }))).toEqual([
+      "Recorded",
+      "Signed by author",
+    ]);
+    expect(parts()).toEqual(["Author"]);
+    expect(
+      within(card).getByRole("group", { name: "Members who hold Experiment author" }),
+    ).toBeVisible();
+
+    await user.click(within(flows).getByRole("radio", { name: /^Regulated QC/ }));
+    expect(stateNames(within(card).getByRole("list", { name: "Review’s states" }))).toEqual([
+      "Recorded",
+      "Submitted",
+      "Independently reviewed",
+      "QA released",
+    ]);
+    expect(parts()).toEqual(["Author", "Reviewer", "QA"]);
+  });
+
+  it("shows its members what's installed and applied, without the controls", async () => {
+    const member = {
+      ...SERVICE,
+      my_role: "viewer" as const,
+      can: { ...SERVICE.can, manage: false, edit: false },
+    };
+    onStarters(procedureStarter({ applied: { version: "1.0.0", flow: "research" } }), member);
+    await renderApp("/projects/assay-core/settings/starters/");
+    const card = await starterCard();
+    expect(within(card).getByText("Applied: Research, version 1.0.0")).toBeInTheDocument();
+    expect(
+      within(card).getByText("Only the project’s Admins set it up. These are its review flows."),
+    ).toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Preview" })).not.toBeInTheDocument();
+    // Each flow, as the server compiles it for the type in this project.
+    await waitFor(() => {
+      expect(
+        within(card)
+          .getAllByRole("list", { name: "Review’s states" })
+          .map((list) => stateNames(list)),
+      ).toEqual([
+        ["Recorded", "Signed off"],
+        ["Recorded", "Submitted", "Independently reviewed", "QA released"],
+      ]);
+    });
+    const drawn = sent.find((c) => c.path === `/api/v1/entity-types/${SEARCH_RESULT}/flow`);
+    expect(drawn?.query.get("project")).toBe(SERVICE.id);
+    expect(within(card).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(card).queryByRole("radio")).not.toBeInTheDocument();
+  });
+
+  it("is linked from the project's settings, with what's applied", async () => {
+    onStarters(procedureStarter({ applied: { version: "1.0.0", flow: "regulated_qc" } }));
+    const { user } = await renderApp("/projects/assay-core/settings/");
+    const list = await screen.findByRole("list", { name: "Starters" });
+    expect(within(list).getByText("Applied: Regulated QC")).toBeInTheDocument();
+    await user.click(screen.getByRole("link", { name: "Set it up from a starter" }));
+    expect(await starterCard()).toBeInTheDocument();
+  });
+});
 describe("Admin → Review procedures", () => {
   it("sets a deployment default only with a reason, and clears it with one", async () => {
     signedIn({ can: { ...ME.can, manage_org: true } });
-    answer("GET /api/v1/starters", page([starter(), procedureStarter()]));
+    answer("GET /api/v1/starters", page([procedureStarter()]));
     answer(`GET /api/v1/entity-types/${SEARCH_RESULT}/flow`, flowOf(SEARCH_RESULT));
     const set: Schemas["StarterDefaultOut"] = {
       starter: SEARCH_REVIEW,
@@ -907,9 +768,7 @@ describe("Admin → Review procedures", () => {
     };
     answer(`POST /api/v1/starters/${SEARCH_REVIEW}/default`, set);
     const { user } = await renderApp("/admin/review-procedures/");
-    // Only a plugin's starter chooses a procedure: the server's own recipes aren't here.
-    expect(screen.queryByRole("region", { name: "Dose-response plate assay" })).toBeNull();
-    const card = await screen.findByRole("region", { name: "Proteomics search results" });
+    const card = await starterCard();
     expect(within(card).getByText("No default")).toBeInTheDocument();
     expect(card).toHaveTextContent(
       "Projects that haven’t chosen can’t create proteomics results until they do.",

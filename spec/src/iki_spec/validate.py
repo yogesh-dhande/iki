@@ -696,7 +696,6 @@ def _read(root: FilePath) -> _Loaded:
             f"{name}.{local}": FileFormat.read(f"{name}.{local}", spec, order)
             for order, (local, spec) in enumerate(data.get("formats", {}).items())
         },
-        recipes=dict(data.get("starters", {})),
         starters=found_starters,
         apis=apis.read_apis(name, data),
         writers=writer_manifest.read_writers(name, data, root),
@@ -1758,22 +1757,6 @@ class _Semantics:
                 source,
                 ("name",),
                 hint=f"Name it under your lab's or company's namespace, such as `acme/{short}`.",
-            )
-        if plugin.recipes and plugin.name not in naming.FIRST_PARTY:
-            # The manifest's `starters` names recipes the server has (ADR 0198); only Iki's
-            # own plugins' are in it, so another plugin's switch nothing on.
-            self.add(
-                "unknown-starter",
-                "Iki has no starter "
-                + ", ".join(f"`{s}`" for s in plugin.recipes)
-                + ": `starters` in plugin.yaml names Iki's own recipes, so this does nothing.",
-                source,
-                ("starters",),
-                key=True,
-                severity=Severity.WARNING,
-                hint="Leave `starters` off. To let a project choose how a type is reviewed, "
-                "declare a `kind: Starter` in `starters/` naming its review procedure "
-                "(ADR 0303).",
             )
         for dependency, constraints in plugin.dependencies.items():
             path: Path = ("dependencies", dependency)

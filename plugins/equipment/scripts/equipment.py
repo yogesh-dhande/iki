@@ -53,7 +53,6 @@ def schedule(run: Record) -> list[Record]:
                 "kind": run["params"]["kind"],
                 "due_on": run["params"]["due_on"],
                 "procedure": run["params"]["procedure"],
-                "review_flow": run["settings"]["review_flow"],
             },
         }
     ]
@@ -139,7 +138,6 @@ def record_use(run: Record) -> list[Record]:
                     "use": {"$create": "use"},
                     "result": result["id"],
                     "measurement_at": at,
-                    "review_flow": evidence["review_flow"],
                     "opened": "traced",
                 },
             }
@@ -228,7 +226,6 @@ def trace(run: Record) -> list[Record]:
                         "use": use["id"],
                         "result": use["values"]["result"],
                         "measurement_at": use["values"]["measurement_at"],
-                        "review_flow": values["review_flow"],
                         "opened": "traced",
                     },
                 }
@@ -288,7 +285,6 @@ def open_case(run: Record) -> list[Record]:
                 "failure_revision": failure["revision"],
                 "result": result["id"],
                 "measurement_at": reading_time.isoformat(),
-                "review_flow": values["review_flow"],
                 "opened": "manually",
                 "opened_by": opener,
                 "opened_reason": reason,

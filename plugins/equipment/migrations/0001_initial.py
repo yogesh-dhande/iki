@@ -45,13 +45,14 @@ class Migration(iki.Migration):
                 ('use', iki.UUIDField(db_column='use_id', null=True)),
                 ('result', iki.UUIDField(db_column='result_id', null=True)),
                 ('measurement_at', iki.DateTimeField(null=True)),
-                ('review_flow', iki.TextField(null=True)),
                 ('opened', iki.TextField(null=True)),
                 ('opened_by', iki.UUIDField(db_column='opened_by_id', null=True)),
                 ('opened_reason', iki.TextField(null=True)),
                 ('disposition', iki.TextField(null=True)),
                 ('reasoning', iki.TextField(null=True)),
                 ('review', iki.TextField(null=True)),
+                ('review_procedure', iki.TextField(null=True)),
+                ('review_flow', iki.TextField(null=True)),
             ],
             table='iki__equipment_calibrationimpact__history',
         ),
@@ -68,7 +69,6 @@ class Migration(iki.Migration):
                 ('kind', iki.TextField(null=True)),
                 ('due_on', iki.DateField(null=True)),
                 ('procedure', iki.TextField(null=True)),
-                ('review_flow', iki.TextField(null=True)),
                 ('performed_by', iki.UUIDField(db_column='performed_by_id', null=True)),
                 ('performed_at', iki.DateTimeField(null=True)),
                 ('outcome', iki.TextField(null=True)),
@@ -77,6 +77,8 @@ class Migration(iki.Migration):
                 ('report', iki.UUIDField(db_column='report_id', null=True)),
                 ('notes', iki.TextField(null=True)),
                 ('review', iki.TextField(null=True)),
+                ('review_procedure', iki.TextField(null=True)),
+                ('review_flow', iki.TextField(null=True)),
             ],
             table='iki__equipment_equipmentservice__history',
         ),
@@ -150,13 +152,14 @@ class Migration(iki.Migration):
                 ('kind', iki.TextField(db_index=True)),
                 ('due_on', iki.DateField(db_index=True)),
                 ('procedure', iki.CharField(max_length=240)),
-                ('review_flow', iki.TextField(null=True)),
                 ('performed_at', iki.DateTimeField(db_index=True, null=True)),
                 ('outcome', iki.TextField(db_index=True, null=True)),
                 ('valid_until', iki.DateTimeField(null=True)),
                 ('suspect_since', iki.DateTimeField(null=True)),
                 ('notes', iki.TextField(null=True)),
-                ('review', iki.StateField(db_comment='A state field (ADR 0125): one of scheduled, cancelled, signed_off, submitted, reviewed, released.', db_default='scheduled', locking=['cancelled', 'signed_off', 'submitted', 'reviewed', 'released'], states=['scheduled', 'cancelled', 'signed_off', 'submitted', 'reviewed', 'released'])),
+                ('review', iki.CharField(db_comment="A review state (ADR 0301): one of its pinned procedure flow's states.", max_length=50)),
+                ('review_procedure', iki.CharField(db_index=True, max_length=160, null=True)),
+                ('review_flow', iki.CharField(db_index=True, max_length=50, null=True)),
                 ('performed_by', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.USER)),
                 ('report', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.FILE)),
                 ('instrument', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__equipment.instrument')),
@@ -204,12 +207,13 @@ class Migration(iki.Migration):
                 ('key', iki.CharField(db_index=True, max_length=64, null=True)),
                 ('failure_revision', iki.BigIntegerField(null=True)),
                 ('measurement_at', iki.DateTimeField(db_index=True)),
-                ('review_flow', iki.TextField(null=True)),
                 ('opened', iki.TextField(db_index=True, null=True)),
                 ('opened_reason', iki.TextField(null=True)),
                 ('disposition', iki.TextField(null=True)),
                 ('reasoning', iki.TextField(null=True)),
-                ('review', iki.StateField(db_comment='A state field (ADR 0125): one of recorded, signed_off, submitted, reviewed, released.', db_default='recorded', locking=['signed_off', 'submitted', 'reviewed', 'released'], states=['recorded', 'signed_off', 'submitted', 'reviewed', 'released'])),
+                ('review', iki.CharField(db_comment="A review state (ADR 0301): one of its pinned procedure flow's states.", max_length=50)),
+                ('review_procedure', iki.CharField(db_index=True, max_length=160, null=True)),
+                ('review_flow', iki.CharField(db_index=True, max_length=50, null=True)),
                 ('opened_by', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.USER)),
                 ('result', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
                 ('failure', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__equipment.equipmentservice')),
@@ -279,6 +283,14 @@ class Migration(iki.Migration):
             model_name='equipmentservice',
             index=iki.GinIndex(iki.SearchVector(iki.Left('notes', 100000), config='simple'), name='notes_fts_401d70191f0e1649fa9d'),
         ),
+        iki.AddIndex(
+            model_name='equipmentservice',
+            index=iki.GinIndex(fields=['review_procedure'], name='review_pro_trgm_62758e89c19250', opclasses=['gin_trgm_ops']),
+        ),
+        iki.AddIndex(
+            model_name='equipmentservice',
+            index=iki.GinIndex(fields=['review_flow'], name='review_flo_trgm_9c74f8b0792033', opclasses=['gin_trgm_ops']),
+        ),
         iki.AddConstraint(
             model_name='equipmentservice',
             constraint=iki.CheckConstraint(condition=iki.Q(('kind__in', ['calibration', 'maintenance'])), name='iki__equipment_equipmentservice__kind__values'),
@@ -290,10 +302,6 @@ class Migration(iki.Migration):
         iki.AddConstraint(
             model_name='equipmentservice',
             constraint=iki.CheckConstraint(condition=iki.Q(('procedure__regex', '[\\r\\n]'), negated=True), name='iki__equipment_equipmentservice__procedure__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='equipmentservice',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review_flow__in', ['research', 'regulated_qc'])), name='iki__equipment_equipmentservice__review_flow__values'),
         ),
         iki.AddConstraint(
             model_name='equipmentservice',
@@ -309,7 +317,19 @@ class Migration(iki.Migration):
         ),
         iki.AddConstraint(
             model_name='equipmentservice',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review__in', ['scheduled', 'cancelled', 'signed_off', 'submitted', 'reviewed', 'released'])), name='iki__equipment_equipmentservice__review__known'),
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_procedure'), 1), name='iki__equipment_equipmentservice__review_procedure__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='equipmentservice',
+            constraint=iki.CheckConstraint(condition=iki.Q(('review_procedure__regex', '[\\r\\n]'), negated=True), name='iki__equipment_equipmentservice__review_procedure__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='equipmentservice',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_flow'), 1), name='iki__equipment_equipmentservice__review_flow__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='equipmentservice',
+            constraint=iki.CheckConstraint(condition=iki.Q(('review_flow__regex', '[\\r\\n]'), negated=True), name='iki__equipment_equipmentservice__review_flow__one_line'),
         ),
         iki.AddConstraint(
             model_name='booking',
@@ -367,6 +387,14 @@ class Migration(iki.Migration):
             model_name='calibrationimpact',
             index=iki.GinIndex(iki.SearchVector(iki.Left('reasoning', 100000), config='simple'), name='reasoning_fts_7333a5af30ddd2b6'),
         ),
+        iki.AddIndex(
+            model_name='calibrationimpact',
+            index=iki.GinIndex(fields=['review_procedure'], name='review_pro_trgm_e76a3c7e128b66', opclasses=['gin_trgm_ops']),
+        ),
+        iki.AddIndex(
+            model_name='calibrationimpact',
+            index=iki.GinIndex(fields=['review_flow'], name='review_flo_trgm_70a315d6de6cb3', opclasses=['gin_trgm_ops']),
+        ),
         iki.AddConstraint(
             model_name='calibrationimpact',
             constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('key'), 1), name='iki__equipment_calibrationimpact__key__not_empty'),
@@ -378,10 +406,6 @@ class Migration(iki.Migration):
         iki.AddConstraint(
             model_name='calibrationimpact',
             constraint=iki.CheckConstraint(condition=iki.Q(('failure_revision__gte', 1)), name='iki__equipment_calibrationimpact__failure_revision__min'),
-        ),
-        iki.AddConstraint(
-            model_name='calibrationimpact',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review_flow__in', ['research', 'regulated_qc'])), name='iki__equipment_calibrationimpact__review_flow__values'),
         ),
         iki.AddConstraint(
             model_name='calibrationimpact',
@@ -409,6 +433,18 @@ class Migration(iki.Migration):
         ),
         iki.AddConstraint(
             model_name='calibrationimpact',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review__in', ['recorded', 'signed_off', 'submitted', 'reviewed', 'released'])), name='iki__equipment_calibrationimpact__review__known'),
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_procedure'), 1), name='iki__equipment_calibrationimpact__review_procedure__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='calibrationimpact',
+            constraint=iki.CheckConstraint(condition=iki.Q(('review_procedure__regex', '[\\r\\n]'), negated=True), name='iki__equipment_calibrationimpact__review_procedure__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='calibrationimpact',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_flow'), 1), name='iki__equipment_calibrationimpact__review_flow__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='calibrationimpact',
+            constraint=iki.CheckConstraint(condition=iki.Q(('review_flow__regex', '[\\r\\n]'), negated=True), name='iki__equipment_calibrationimpact__review_flow__one_line'),
         ),
     ]

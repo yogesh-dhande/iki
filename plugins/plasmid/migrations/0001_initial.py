@@ -307,8 +307,9 @@ class Migration(iki.Migration):
                 ('override_reason', iki.TextField(null=True)),
                 ('notes', iki.TextField(null=True)),
                 ('reviewer', iki.UUIDField(db_column='reviewer_id', null=True)),
-                ('review_flow', iki.TextField(null=True)),
                 ('review', iki.TextField(null=True)),
+                ('review_procedure', iki.TextField(null=True)),
+                ('review_flow', iki.TextField(null=True)),
             ],
             table='iki__plasmid_plasmidverification__history',
         ),
@@ -572,8 +573,9 @@ class Migration(iki.Migration):
                 ('outcome', iki.TextField(db_index=True, null=True)),
                 ('override_reason', iki.CharField(max_length=1000, null=True)),
                 ('notes', iki.TextField(null=True)),
-                ('review_flow', iki.TextField(db_index=True, null=True)),
-                ('review', iki.StateField(db_comment='A state field (ADR 0125): one of recorded, signed_off, submitted, reviewed, released.', db_default='recorded', locking=['signed_off', 'submitted', 'reviewed', 'released'], states=['recorded', 'signed_off', 'submitted', 'reviewed', 'released'])),
+                ('review', iki.CharField(db_comment="A review state (ADR 0301): one of its pinned procedure flow's states.", max_length=50)),
+                ('review_procedure', iki.CharField(db_index=True, max_length=160, null=True)),
+                ('review_flow', iki.CharField(db_index=True, max_length=50, null=True)),
                 ('alignment', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__core.alignment')),
                 ('plasmid', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__plasmid.plasmid_entry')),
                 ('prep', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__plasmid.plasmidprep')),
@@ -1045,6 +1047,14 @@ class Migration(iki.Migration):
             model_name='plasmidverification',
             index=iki.GinIndex(iki.SearchVector(iki.Left('notes', 100000), config='simple'), name='notes_fts_c51cc5e6d123f0c4ccda'),
         ),
+        iki.AddIndex(
+            model_name='plasmidverification',
+            index=iki.GinIndex(fields=['review_procedure'], name='review_pro_trgm_09266b2f17d919', opclasses=['gin_trgm_ops']),
+        ),
+        iki.AddIndex(
+            model_name='plasmidverification',
+            index=iki.GinIndex(fields=['review_flow'], name='review_flo_trgm_9caff494f81e8a', opclasses=['gin_trgm_ops']),
+        ),
         iki.AddConstraint(
             model_name='plasmidverification',
             constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('plasmid_record_id'), 1), name='iki__plasmid_plasmidverification__plasmid_record_id__not_empty'),
@@ -1091,11 +1101,19 @@ class Migration(iki.Migration):
         ),
         iki.AddConstraint(
             model_name='plasmidverification',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review_flow__in', ['research', 'regulated_qc'])), name='iki__plasmid_plasmidverification__review_flow__values'),
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_procedure'), 1), name='iki__plasmid_plasmidverification__review_procedure__not_empty'),
         ),
         iki.AddConstraint(
             model_name='plasmidverification',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review__in', ['recorded', 'signed_off', 'submitted', 'reviewed', 'released'])), name='iki__plasmid_plasmidverification__review__known'),
+            constraint=iki.CheckConstraint(condition=iki.Q(('review_procedure__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmidverification__review_procedure__one_line'),
+        ),
+        iki.AddConstraint(
+            model_name='plasmidverification',
+            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_flow'), 1), name='iki__plasmid_plasmidverification__review_flow__not_empty'),
+        ),
+        iki.AddConstraint(
+            model_name='plasmidverification',
+            constraint=iki.CheckConstraint(condition=iki.Q(('review_flow__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmidverification__review_flow__one_line'),
         ),
         iki.AddConstraint(
             model_name='plasmidprep',

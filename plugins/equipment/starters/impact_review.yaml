@@ -1,0 +1,16 @@
+apiVersion: iki/v1
+kind: Starter
+name: impact_review
+version: 1.0.0
+label: Calibration impacts
+description: >-
+  Choose how the dispositions of results a failed calibration may have affected are signed,
+  and who assesses, reviews and releases them. Each case keeps the choice it was opened with.
+governs: CalibrationImpact
+procedure: iki/equipment.impact_review@1
+flows: [research, regulated_qc]
+suggested: research
+slots:
+  engineer: { minimum: editor }
+  reviewer: { minimum: viewer, role: iki/equipment.reviewer }
+  qa: { minimum: viewer, role: iki/equipment.qa }

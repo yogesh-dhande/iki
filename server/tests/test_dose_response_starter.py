@@ -57,7 +57,7 @@ from iki_server.reviews.models import Choice
 from iki_server.runs import catalog, queue, results
 from iki_server.runs import services as runs
 from iki_server.runs.models import ActionRun, Job
-from iki_server.setup import declared_starters
+from iki_server.setup import starters
 from iki_server.signatures.services import verify
 from iki_server.storage import receipts
 from iki_spec.compute import Binding
@@ -156,7 +156,7 @@ def configure_empty_project() -> None:
             patch.object(Choice, "save", side_effect=RuntimeError("failed to save")),
             pytest.raises(RuntimeError, match="failed to save"),
         ):
-            declared_starters.apply(
+            starters.apply(
                 project,
                 STARTER,
                 starter["version"],

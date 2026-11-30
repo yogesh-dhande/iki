@@ -4,12 +4,25 @@ kind: EntityType
 name: CalibrationImpact
 label: Calibration impact
 label_plural: Calibration impacts
-schema_version: 4
+schema_version: 5
 hrid: { prefix: EQI }
 description: >-
   A result that needs a separate disposition after a failed calibration. The signed original
   remains part of the evidence. A trace opens one for each result an instrument use puts in the
   failure's window; Equipment QA opens one, with a reason, for a result no use was recorded for.
+# Signed under the procedure its project chose when it was opened (ADR 0302).
+review:
+  needs:
+    final: [signed_off, released]
+    states: [submitted]
+    locks: signed
+  guards:
+    assessed:
+      on: [signed]
+      check: record.disposition != null && record.reasoning != null && size(record.reasoning) > 0
+      message: Record a reasoned disposition before signing.
+  statements:
+    signed_off: I sign off the impact on this result and the disposition.
 fields:
   key:
     { type: string, max_length: 64, computed: true, immutable: true, unique: true, indexed: true }
@@ -20,11 +33,6 @@ fields:
   use: { type: ref, to: InstrumentUse, immutable: true }
   result: { type: ref, to: iki/core.Entity, required: true, immutable: true }
   measurement_at: { type: datetime, required: true, immutable: true, indexed: true }
-  review_flow:
-    type: enum
-    values: [research, regulated_qc]
-    computed: true
-    immutable: true
   opened:
     type: enum
     values: [traced, manually]
@@ -53,75 +61,10 @@ fields:
     type: text
     max_length: 10000
     description: Evidence, rationale and any downstream action the disposition requires.
-  review:
-    type: state
-    initial: recorded
-    states:
-      recorded:
-        label: Recorded
-        set_by: [iki/lab_roles.engineer, reviewer, qa]
-        reason: required
-        guards:
-          correctable:
-            check: state.from in ["submitted", "reviewed"]
-            message: Return an impact awaiting review or release for correction.
-      signed_off:
-        label: Signed off
-        set_by: [qa]
-        locks: true
-        signatures:
-          [
-            {
-              meaning: approval,
-              statement: I sign off the impact on this result and the disposition.,
-            },
-          ]
-        guards:
-          assessed:
-            check: >-
-              state.from == "recorded" && record.review_flow == "research" &&
-              record.disposition != null && record.reasoning != null && size(record.reasoning) > 0
-            message: Record a reasoned disposition for the QA signer.
-      submitted:
-        label: Submitted
-        set_by: [iki/lab_roles.engineer]
-        locks: true
-        signatures: [{ meaning: authorship }]
-        guards:
-          assessed:
-            check: >-
-              state.from == "recorded" && record.review_flow == "regulated_qc" &&
-              record.disposition != null && record.reasoning != null && size(record.reasoning) > 0
-            message: Record a reasoned disposition for independent review.
-      reviewed:
-        label: Independently reviewed
-        set_by: [reviewer]
-        locks: true
-        signatures: [{ meaning: review }]
-        guards:
-          independent:
-            check: >-
-              state.from == "submitted" && history.review[0].by != actor.person &&
-              last.review.submitted.by != actor.person && edits.review.recorded.all(e, e.by != actor.person)
-            message: A reviewer independent of the creator, submitter and editors must sign.
-      released:
-        label: QA released
-        set_by: [qa]
-        locks: true
-        signatures: [{ meaning: approval, label: QA disposition }]
-        guards:
-          independent:
-            check: >-
-              state.from == "reviewed" && last.review.reviewed.from == "submitted" &&
-              history.review[0].by != actor.person && last.review.submitted.by != actor.person &&
-              last.review.reviewed.by != actor.person && edits.review.recorded.all(e, e.by != actor.person)
-            message: A QA signer independent of the review and assessment must release the disposition.
 rules:
   traced_by_action:
-    label: The case pins its source and review flow
-    check: >-
-      record.key != null && record.failure_revision != null && record.review_flow != null &&
-      record.opened != null
+    label: The case pins its source
+    check: record.key != null && record.failure_revision != null && record.opened != null
     message: >-
       Open impact cases with an action: the trace, or Open an impact case for a result no
       instrument use was recorded for.

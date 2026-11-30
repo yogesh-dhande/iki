@@ -1,12 +1,11 @@
 apiVersion: iki/v1
 kind: ActionTest
-name: scheduled_service_keeps_the_qc_flow
+name: schedule_a_calibration
 action: schedule_service
 description: A synthetic appointment with the archival NIST reference cited in the plugin guide.
 # Published optical reference, Table 1a: https://tsapps.nist.gov/srmext/certificates/archives/930e.pdf
 inputs:
   instrument: [{ values: { name: Demonstration spectrophotometer, service: in_service } }]
-settings: { review_flow: regulated_qc }
 params:
   kind: calibration
   due_on: "2026-01-05"
@@ -19,13 +18,12 @@ expect:
           instrument: 00000000-0000-7000-8003-000000000001
           kind: calibration
           due_on: "2026-01-05"
-          review_flow: regulated_qc
 ---
 apiVersion: iki/v1
 kind: ActionTest
-name: maintenance_uses_the_configured_research_flow
+name: schedule_maintenance
 action: schedule_service
-description: Synthetic preventive maintenance following the deployment's default flow.
+description: Synthetic preventive maintenance.
 inputs:
   instrument: [{ values: { name: Demonstration spectrophotometer, service: in_service } }]
 params: { kind: maintenance, due_on: "2026-01-05", procedure: Demonstration maintenance revision 1 }
@@ -33,7 +31,7 @@ expect:
   output:
     creates:
       - type: iki/equipment.EquipmentService
-        values: { kind: maintenance, due_on: "2026-01-05", review_flow: research }
+        values: { kind: maintenance, due_on: "2026-01-05" }
 ---
 apiVersion: iki/v1
 kind: ActionTest
@@ -106,7 +104,6 @@ inputs:
         kind: calibration
         outcome: out_of_tolerance
         review: signed_off
-        review_flow: regulated_qc
         suspect_since: "2026-01-08T10:00:00Z"
         performed_at: "2026-01-12T09:00:00Z"
 params: { measurement_at: "2026-01-13T10:00:00Z" }
@@ -132,7 +129,6 @@ expect:
           use: { $create: use }
           result: 00000000-0000-7000-8003-000000000002
           measurement_at: "2026-01-13T10:00:00+00:00"
-          review_flow: regulated_qc
           opened: traced
 ---
 apiVersion: iki/v1
@@ -178,7 +174,6 @@ inputs:
         kind: calibration
         outcome: out_of_tolerance
         review: signed_off
-        review_flow: research
         suspect_since: "2026-01-08T10:00:00Z"
         performed_at: "2026-01-12T09:00:00Z"
 params: { measurement_at: "2026-01-08T09:59:59Z" }
@@ -200,7 +195,6 @@ inputs:
         kind: calibration
         outcome: out_of_tolerance
         review: signed_off
-        review_flow: research
         suspect_since: "2026-01-08T10:00:00Z"
         performed_at: "2026-01-12T09:00:00Z"
     - values:
@@ -239,7 +233,6 @@ expect:
           failure_revision: 1
           use: 00000000-0000-7000-8003-000000000005
           result: 00000000-0000-7000-8003-000000000011
-          review_flow: research
       - type: iki/equipment.CalibrationImpact
         values:
           result: 00000000-0000-7000-8003-000000000012
@@ -259,7 +252,6 @@ inputs:
         kind: calibration
         outcome: out_of_tolerance
         review: released
-        review_flow: regulated_qc
         suspect_since: "2026-01-08T10:00:00Z"
         performed_at: "2026-01-12T09:00:00Z"
   uses:
@@ -294,7 +286,6 @@ expect:
           use: 00000000-0000-7000-8003-000000000004
           result: 00000000-0000-7000-8003-000000000010
           measurement_at: "2026-01-09T11:00:00Z"
-          review_flow: regulated_qc
           opened: traced
 ---
 apiVersion: iki/v1
@@ -311,7 +302,6 @@ inputs:
         kind: calibration
         outcome: out_of_tolerance
         review: released
-        review_flow: regulated_qc
         suspect_since: "2026-01-08T10:00:00Z"
         performed_at: "2026-01-12T09:00:00Z"
   result: [{ type: iki/core.Collection, values: { name: "Absorbance at 260 nm, plate 7" } }]
@@ -331,7 +321,6 @@ expect:
           failure_revision: 1
           result: 00000000-0000-7000-8003-000000000002
           measurement_at: "2026-01-09T11:15:00+00:00"
-          review_flow: regulated_qc
           opened: manually
           opened_by: 00000000-0000-7000-8005-000000000001
           opened_reason: The bench logbook shows plate 7 read on this reader; no use was recorded.
@@ -347,7 +336,6 @@ inputs:
         kind: calibration
         outcome: out_of_tolerance
         review: scheduled
-        review_flow: research
         suspect_since: "2026-01-08T10:00:00Z"
   result: [{ type: iki/core.Collection, values: { name: "Absorbance at 260 nm, plate 7" } }]
 params: { measurement_at: "2026-01-09T11:15:00Z", reason: Logbook entry 41. }
@@ -365,7 +353,6 @@ inputs:
         kind: calibration
         outcome: out_of_tolerance
         review: signed_off
-        review_flow: research
         suspect_since: "2026-01-08T10:00:00Z"
   result: [{ type: iki/core.Collection, values: { name: "Absorbance at 260 nm, plate 7" } }]
 params: { measurement_at: "2026-01-08T09:59:59Z", reason: Logbook entry 41. }

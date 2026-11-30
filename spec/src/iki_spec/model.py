@@ -2724,10 +2724,6 @@ class Plugin:
     components: dict[str, Component] = field(default_factory=dict)
     #: Its lab roles, by qualified name (``acme/qms.qa``), as declared.
     roles: dict[str, LabRole] = field(default_factory=dict)
-    #: Installed project starter recipes and their versions (ADR 0198).
-    #: The server's own project setup recipes it ships, by ID and version (ADR 0198).
-    #: Replaced by ``starters`` as its types move to review procedures.
-    recipes: dict[str, str] = field(default_factory=dict)
     #: The starters it declares, by qualified name (ADR 0303).
     starters: dict[str, Starter] = field(default_factory=dict)
     #: File formats this plugin owns, by qualified ID, in declaration order.
@@ -2970,9 +2966,7 @@ def _to_json(value: Any) -> Any:  # noqa: ANN401 - walks dataclasses of JSON-sha
                 and not getattr(value, f.name)
             )
             and not (
-                isinstance(value, Plugin)
-                and f.name in {"procedures", "recipes"}
-                and not getattr(value, f.name)
+                isinstance(value, Plugin) and f.name == "procedures" and not getattr(value, f.name)
             )
             and not (
                 f.name in {"customer_image_required", "iki_runtime", "iki_runtime_helm"}
@@ -3126,7 +3120,6 @@ def plugin_from_dict(data: dict[str, Any]) -> Plugin:
             "procedures": {k: _procedure(v) for k, v in (data.get("procedures") or {}).items()},
             # ...or starters (ADR 0303).
             "starters": {k: _starter(v) for k, v in (data.get("starters") or {}).items()},
-            "recipes": dict(data.get("recipes") or {}),
         }
     )
 
