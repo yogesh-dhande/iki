@@ -2399,9 +2399,29 @@ def test_exporting_a_collection_and_downloading_its_bundle(
         world.project,
         {"name": "Validated kinases", "members": [str(protein.pk)]},
     ).entity
+    # 100 collections changed since: more than one page of them, the latest first.
+    for n in range(1, 101):
+        entities.create(
+            world.users["admin"],
+            "iki/core.Collection",
+            world.project,
+            {"name": f"Screen plate {n}", "members": []},
+        )
     page = open_as("admin", "/projects/kinase-atlas/settings/")
     exporting = page.locator("section", has=page.get_by_role("heading", name="Export", exact=True))
-    exporting.get_by_role("combobox", name="Collection").select_option(kinases.hrid)
+    picker = exporting.get_by_role("combobox", name="Collection")
+    picker.click()
+    listed = page.get_by_role("listbox").get_by_role("option")
+    expect(listed).to_have_count(20)
+    expect(listed.first).to_contain_text("Screen plate 100")
+    expect(page.get_by_text("Showing the first 20. Type to narrow them.")).to_be_visible()
+    # The oldest, far past the first page, is found by what's typed.
+    picker.fill("kinases")
+    expect(listed).to_have_count(1)
+    listed.filter(has_text="Validated kinases").click()
+    expect(picker).to_have_value(f"Validated kinases ({kinases.hrid})")
+    # Checked once its list closes, as React Aria hides the rest of the page while it's open.
+    page.get_by_role("listbox").wait_for(state="hidden")
     exporting.get_by_role("textbox", name="Why").fill("For production")
     assert_clean(page)
     exporting.get_by_role("button", name="Export").click()

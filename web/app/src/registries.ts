@@ -7,7 +7,7 @@
 import { unwrap, type Schemas } from "@ikisci/sdk";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
-import { iki } from "./api";
+import { everyPage, iki } from "./api";
 import { ENTITIES } from "./entities";
 
 export type Registry = Schemas["RegistryOut"];
@@ -21,17 +21,20 @@ export const REGISTRIES = ["registries"] as const;
 /** Where Org Admins add registries, choose their teams and appoint their registrars. */
 export const REGISTRY_SETTINGS = "/admin/registries/";
 
-/** The registries the reader may see; with `team`, those its new projects may be in. */
+/** Every registry the reader may see; with `team`, every one its new projects may be in.
+ * Pickers choose from these, so none is left on a page they don't read. */
 export function registriesQuery(team?: string) {
   return queryOptions({
     queryKey: [...REGISTRIES, "list", team ?? null],
-    queryFn: async ({ signal }) =>
-      unwrap(
-        await iki.GET("/api/v1/registries", {
-          params: { query: { limit: 100, ...(team ? { team } : {}) } },
-          signal,
-        }),
-      ).items,
+    queryFn: ({ signal }) =>
+      everyPage(async (page) =>
+        unwrap(
+          await iki.GET("/api/v1/registries", {
+            params: { query: { ...page, ...(team ? { team } : {}) } },
+            signal,
+          }),
+        ),
+      ),
   });
 }
 

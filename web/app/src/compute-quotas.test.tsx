@@ -209,6 +209,33 @@ describe("Compute → Quotas", () => {
     expect(dialog.getByRole("radio", { name: /Cryo-EM screening/ })).toBeChecked();
   });
 
+  it("says when more projects match than it lists, till what's typed narrows them", async () => {
+    onQuotas([]);
+    const every = Array.from({ length: 30 }, (_, i) => ({
+      id: `00000000-0000-7000-8000-0000000001${String(i).padStart(2, "0")}`,
+      name: `Screen ${String(i + 1)}`,
+      team: "Structural biology",
+      team_id: null,
+    }));
+    answer("GET /api/v1/compute/quota-scopes", (r: { query: URLSearchParams }) => {
+      const q = (r.query.get("q") ?? "").toLowerCase();
+      const limit = Number(r.query.get("limit"));
+      const found = every.filter((p) => p.name.toLowerCase().includes(q));
+      return { items: found.slice(0, limit), next_cursor: found.length > limit ? "next" : null };
+    });
+    const { user } = await renderApp("/admin/compute/quotas/");
+    await card().findByText(/No quotas/);
+    await user.click(card().getByRole("button", { name: "Set a quota" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Set a quota" }));
+    await user.click(dialog.getByRole("radio", { name: /A project/ }));
+    expect(await dialog.findByText("Showing the first 20. Type to narrow them.")).toBeVisible();
+    expect(dialog.getAllByRole("radio", { name: /^Screen/ })).toHaveLength(20);
+    await user.type(dialog.getByRole("textbox", { name: /Find a project/ }), "screen 3");
+    expect(await dialog.findByRole("radio", { name: /Screen 30/ })).toBeVisible();
+    expect(dialog.getAllByRole("radio", { name: /^Screen/ })).toHaveLength(2);
+    expect(dialog.queryByText(/Type to narrow them/)).not.toBeInTheDocument();
+  });
+
   it("asks for a whole number", async () => {
     onQuotas([]);
     const { user } = await renderApp("/admin/compute/quotas/");

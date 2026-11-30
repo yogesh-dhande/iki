@@ -408,6 +408,37 @@ describe("choosing a reference as it's typed", () => {
 
   const shownText = () => screen.queryAllByRole("option").map((o) => o.textContent);
 
+  it("says when more records match than it lists, till what's typed narrows them", async () => {
+    onLab();
+    const many = Array.from({ length: 45 }, (_, i) =>
+      entity({
+        id: `00000000-0000-7000-8000-0000000c${String(i + 1).padStart(4, "0")}`,
+        hrid: `PRT-${String(i + 1).padStart(6, "0")}`,
+        values: { name: `Kinase ${String(i + 1)}` },
+      }),
+    );
+    answer("GET /api/v1/entities", (call: Sent) => {
+      const q = (call.query.get("q") ?? "").toLowerCase();
+      const limit = Number(call.query.get("limit"));
+      const found = many.filter((e) => !q || e.title.toLowerCase().includes(q));
+      const next = found.length > limit ? String(limit) : null;
+      return { items: found.slice(0, limit), next_cursor: next };
+    });
+    const { user } = await renderApp("/projects/kinase-atlas/entities/new/?type=lab.Sample");
+    const source = screen.getByRole("combobox", { name: /^Source/ });
+    await user.click(source);
+    await screen.findByRole("option", { name: /PRT-000020/ });
+    expect(screen.getAllByRole("option")).toHaveLength(20);
+    expect(screen.getByText("Showing the first 20. Type to narrow them.")).toBeInTheDocument();
+    await user.type(source, "kinase 4");
+    await screen.findByRole("option", { name: /Kinase 45/ });
+    expect(shownText()).toEqual([
+      "Kinase 4 PRT-000004",
+      ...Array.from({ length: 6 }, (_, i) => `Kinase ${String(40 + i)} PRT-0000${String(40 + i)}`),
+    ]);
+    expect(screen.queryByText(/Type to narrow them/)).not.toBeInTheDocument();
+  });
+
   it("says whose each record is where two projects' records share an ID", async () => {
     onLab();
     // One registry entry's records in two projects, each named as its project names it.

@@ -8,19 +8,20 @@ import { queryOptions, useQuery, type UseQueryResult } from "@tanstack/react-que
 import { useState, type ReactNode, type SubmitEvent } from "react";
 
 import { iki, problemOf, useApiMutation, type Project } from "../api";
-import { searchEntities, formatSize } from "../entities";
+import { ENTITIES, formatSize, searchEntities } from "../entities";
 import { required, useForm } from "../forms";
+import { SearchPicker, type Matches } from "../search-picker";
 import {
   Badge,
   Button,
   Loading,
   ProblemAlert,
   RelativeTime,
-  SelectField,
   TextField,
   Time,
   useMessages,
 } from "../ui";
+import { COLLECTION } from "./collections";
 
 type Export = Schemas["ExportOut"];
 
@@ -48,24 +49,68 @@ function exportsQuery(projectId: string) {
   });
 }
 
-function collectionsQuery(projectId: string) {
+/** A collection the Export card offers. */
+interface Offered {
+  id: string;
+  hrid: string;
+  title: string;
+}
+
+/** How many collections the picker lists for what's typed: the best matches. */
+const COLLECTIONS_SHOWN = 20;
+
+/**
+ * The project's collections whose ID or name has `typed` in it, the latest changed first:
+ * the first {@link COLLECTIONS_SHOWN}, and whether more match, for a picker that narrows as
+ * people type. Any of them is found, however many the project has; with nothing typed, the
+ * answer also says whether it has any. Its own collections only, of any collection type, as
+ * those are what an export of the project takes.
+ */
+function collectionsQuery(projectId: string, typed: string) {
+  const q = typed.trim();
   return queryOptions({
-    queryKey: ["entities", "collections", projectId],
-    queryFn: async ({ signal }) =>
-      unwrap(
+    queryKey: [...ENTITIES, "export-collections", projectId, q],
+    queryFn: async ({ signal }): Promise<Matches<Offered>> => {
+      const found = unwrap(
         await searchEntities(
           {
             project: projectId,
-            type: "iki/core.Collection",
-            exact_type: true,
+            type: COLLECTION,
+            exact_type: false,
             archived: false,
-            limit: 100,
+            limit: COLLECTIONS_SHOWN,
             sort: { field: "updated_at", descending: true },
+            ...(q ? { q } : {}),
           },
           signal,
         ),
-      ).items,
+      );
+      return {
+        items: found.items.map((e) => ({ id: e.id, hrid: e.hrid, title: e.title })),
+        more: Boolean(found.next_cursor),
+      };
+    },
+    staleTime: 30_000,
   });
+}
+
+/** A collection as the box shows it once it's chosen: "Validated kinases (COL-000001)". */
+function collectionText(c: Offered): string {
+  return c.title && c.title !== c.hrid ? `${c.title} (${c.hrid})` : c.hrid;
+}
+
+/** A collection as the picker lists it. */
+function collectionOption(c: Offered): ReactNode {
+  return (
+    <>
+      <span>{c.title || c.hrid}</span>
+      {c.title && c.title !== c.hrid ? <span className="muted"> {c.hrid}</span> : null}
+    </>
+  );
+}
+
+function noneMatch(typed: string): string {
+  return typed ? `No collection here matches “${typed}”.` : "None yet.";
 }
 
 function plural(count: number, one: string, many: string): string {
@@ -85,8 +130,9 @@ function holds(made: Export): string {
 export function Exports({ project }: { project: Project }) {
   const { say } = useMessages();
   const exports = useQuery(exportsQuery(project.id));
-  const collections = useQuery(collectionsQuery(project.id));
-  const [collection, setCollection] = useState("");
+  // With nothing typed, the picker's own first answer: whether there's any to export.
+  const collections = useQuery(collectionsQuery(project.id, ""));
+  const [collection, setCollection] = useState<Offered | null>(null);
   const [reason, setReason] = useState("");
   const start = useApiMutation(
     async (body: { collection: string; reason: string }) =>
@@ -103,16 +149,17 @@ export function Exports({ project }: { project: Project }) {
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const checks = {
-      collection: required(collection, "Choose the collection to export."),
+      collection: required(collection?.id ?? "", "Choose the collection to export."),
       reason: required(reason, "Say why you’re exporting it."),
     };
-    if (!form.validate(checks)) return;
+    if (!form.validate(checks) || !collection) return;
     start.mutate(
-      { collection, reason: reason.trim() },
+      // By its ID, which names it alone.
+      { collection: collection.id, reason: reason.trim() },
       {
         onSuccess: (made) => {
           setReason("");
-          setCollection("");
+          setCollection(null);
           say(`Exporting ${made.selection}. It’s listed below once it’s written.`);
         },
       },
@@ -124,7 +171,7 @@ export function Exports({ project }: { project: Project }) {
     picker = <ProblemAlert problem={problemOf(collections.error)} />;
   } else if (!collections.data) {
     picker = <Loading label="Finding its collections…" />;
-  } else if (collections.data.length === 0) {
+  } else if (collections.data.items.length === 0) {
     picker = (
       <p className="muted">
         Make a collection of what you want to send first: from a search, or by adding entities to
@@ -136,19 +183,17 @@ export function Exports({ project }: { project: Project }) {
       <>
         {form.alert}
         <form {...form.props} onSubmit={submit}>
-          <SelectField
+          <SearchPicker
             label="Collection"
+            required
             value={collection}
             onChange={setCollection}
-            options={[
-              { value: "", label: "Choose one…" },
-              ...collections.data.map((c) => ({
-                value: c.hrid,
-                label: `${c.title} (${c.hrid})`,
-              })),
-            ]}
+            find={{ query: (typed) => collectionsQuery(project.id, typed) }}
+            textOf={collectionText}
+            render={collectionOption}
+            emptyText={noneMatch}
             error={form.errors["collection"]}
-            help="Its members go with it, with what they refer to in this project. For a collection kept by a search, what the search finds for you now."
+            help="Type its ID or name to find it. Its members go with it, with what they refer to in this project. For a collection kept by a search, what the search finds for you now."
           />
           <TextField
             label="Why"

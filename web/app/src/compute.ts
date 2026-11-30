@@ -172,18 +172,26 @@ export const quotasQuery = queryOptions({
 /** How many teams or projects a picker of them lists: the best matches for what's typed. */
 const SCOPES_SHOWN = 20;
 
+export type QuotaScope = Schemas["QuotaScopeOut"];
+
+/** A scope picker's answer: the first that match, and whether more do. */
+export interface FoundScopes {
+  items: QuotaScope[];
+  more: boolean;
+}
+
 /**
  * Teams or projects to set a quota on or give a self-hosted worker to, any of them, by part
  * of the name; projects only of `teams`, when given. The first {@link SCOPES_SHOWN} that
- * match, for a picker that narrows as people type. No placeholder: until the answer for
- * `search` comes, none are listed, never another search's, which would change under someone
- * choosing from them.
+ * match, and whether more do, for a picker that narrows as people type and says when there
+ * are more to narrow. No placeholder: until the answer for `search` comes, none are listed,
+ * never another search's, which would change under someone choosing from them.
  */
 export function quotaScopesQuery(kind: QuotaScopeKind, search: string, teams: string[] = []) {
   return queryOptions({
     queryKey: [...COMPUTE, "quota-scopes", kind, search.trim(), teams],
-    queryFn: async ({ signal }) =>
-      unwrap(
+    queryFn: async ({ signal }): Promise<FoundScopes> => {
+      const found = unwrap(
         await iki.GET("/api/v1/compute/quota-scopes", {
           params: {
             query: {
@@ -195,7 +203,9 @@ export function quotaScopesQuery(kind: QuotaScopeKind, search: string, teams: st
           },
           signal,
         }),
-      ).items,
+      );
+      return { items: found.items, more: Boolean(found.next_cursor) };
+    },
     staleTime: 30_000,
   });
 }

@@ -27,6 +27,7 @@ import {
 } from "../compute";
 import { formatSize } from "../entities";
 import { required, useForm } from "../forms";
+import { narrowText } from "../lab-lists";
 import { usePageTitle } from "../layout";
 import {
   Button,
@@ -453,19 +454,26 @@ function AccountDialog({
                   <Loading label="Loading projects…" />
                 ) : projects.isError ? (
                   <ProblemAlert problem={problemOf(projects.error)} />
-                ) : projects.data.length ? (
-                  <RadioField
-                    label="Project"
-                    value={picked}
-                    onChange={setPicked}
-                    error={form.errors["project"]}
-                    help="One that has an account here already gets this one instead."
-                    options={projects.data.map((p) => ({
-                      value: p.id,
-                      label: p.name,
-                      ...(p.team ? { description: `${p.team} team` } : {}),
-                    }))}
-                  />
+                ) : projects.data.items.length ? (
+                  <>
+                    <RadioField
+                      label="Project"
+                      value={picked}
+                      onChange={setPicked}
+                      error={form.errors["project"]}
+                      help="One that has an account here already gets this one instead."
+                      options={projects.data.items.map((p) => ({
+                        value: p.id,
+                        label: p.name,
+                        ...(p.team ? { description: `${p.team} team` } : {}),
+                      }))}
+                    />
+                    {projects.data.more ? (
+                      <p className="muted" role="status">
+                        {narrowText(projects.data.items.length)}
+                      </p>
+                    ) : null}
+                  </>
                 ) : (
                   <p className="muted" role="status">
                     No projects{term.trim() ? ` with “${term.trim()}” in the name` : ""}.
