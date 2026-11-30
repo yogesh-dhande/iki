@@ -20,6 +20,8 @@ make dev-sso         # set up sign-in through Keycloak (bob becomes the admin)
 make dev-e2e         # seed and check the running product cluster
 make dev-product-ci  # headless product cluster, science seed and restore check
 make dev-ci          # headless fixture cluster, science and integration checks, then restore
+make dev-slurm       # connect a Slurm cluster in a container, as a lab admin would
+make dev-slurm-down  # disconnect and stop it
 make dev-down        # delete the cluster
 ```
 
@@ -147,6 +149,67 @@ It doesn't need the kind cluster. The image is linux/amd64, because
 Apptainer ships no Arm packages, so on an Arm Mac it runs emulated, and
 more slowly. It runs privileged, for Apptainer's mounts. CI runs it on every
 change to code.
+
+### Connected to the dev cluster
+
+`make dev-slurm` connects the same cluster, `hpc1`, to the running dev cluster
+(`make dev-up`, or what `make dev-ci` left), the way a lab connects its own, and
+leaves it running for trying it and for QC. Run it again at any time; it does
+only what isn't done. [`slurm/up.sh`](slurm/up.sh):
+
+1. **The deployment adds the cluster.** Templates live in compute.yaml, which
+   the web app shows and doesn't edit (ADR 0133). The dev images are built again
+   with [`slurm/compute.yaml`](slurm/compute.yaml) composed in by
+   [`config.py`](config.py): a Slurm template, `hpc1-batch` (partition `batch`,
+   default account `rd-shared`), and the protein plugin's MAFFT environment bound
+   to it in place of its pod template. `make dev-slurm` writes 1 to
+   `build/dev/slurm/enabled`, which the Tiltfile reads, so a running Tilt
+   rebuilds; otherwise it runs `tilt ci`.
+2. **The cluster starts**, in the container `iki-dev-slurm`, which is its own
+   login node. It reaches Iki as a lab's machines do, from outside the
+   Kubernetes cluster, at the addresses the deployment gives workers
+   (`iki-web.iki.svc:8000`, and `seaweedfs.iki.svc:8333` in signed URLs).
+   Those names resolve to your machine (`--add-host …:host-gateway`), whose
+   port-forwards are the dev cluster's front door: Tilt's, or the script's own
+   while Tilt isn't running. Nothing changes in the cluster's NetworkPolicies.
+   The template names no egress proxy, which serves only pods in the kind
+   cluster, so actions that reach the internet don't run on `hpc1`.
+3. **A Compute admin connects it**, through the API the admin pages call,
+   signed in as bob through Keycloak: a Container registration token for `hpc1`,
+   expiring in a day (Compute → Workers). On the login node, as its `iki`
+   service account, `iki-worker register` takes the token, and the token is
+   revoked once it has done its job. `iki-worker start`, with
+   `IKI_SLURM_WORK_DIR=/scratch/iki`, then serves the cluster. The login node
+   gets the plugins' code from the dev worker image, since plugins built from
+   local directories aren't bundled for workers to fetch (ADR 0059).
+
+The org must be set up first (`make dev-sso` or `make dev-e2e`). Then
+`iki/protein.align_multiple` ("Align proteins with MAFFT") goes to the cluster:
+it waits in Slurm's queue, runs under Apptainer in its image, and its run's
+page shows its Slurm job. Admin → Compute → Slurm shows the cluster, its
+template and its worker; Compute admins can give projects their own Slurm
+account there (the cluster also has `rd-protein`).
+
+```console
+uv run python -m deploy.dev.slurm.connect check   # a run on hpc1, end to end, timed
+docker exec iki-dev-slurm tail -f /home/iki/iki-worker.log
+docker exec iki-dev-slurm squeue
+make dev-slurm-down                                # deregister, stop, rebuild without it
+```
+
+While the cluster is connected, `make dev-e2e` expects MAFFT's runs on it, and
+runs `connect check` as well. It reads `build/dev/slurm/enabled` unless
+`IKI_DEV_SLURM` is set. `make dev-ci` and `make dev-product-ci` always build
+without the cluster.
+
+On an Arm Mac the cluster runs under Rosetta, where Apptainer mounts images
+in the kernel (`slurm/start.sh`): programs on FUSE mounts don't start there.
+Small jobs are quick even so. Three globins aligned with MAFFT take about
+20 seconds from launch to result, 2 of them on the node. Pulling MAFFT's
+85 MB image first adds a few seconds. Rebuilding the dev images is what
+takes time: the first `make dev-slurm` on a cluster took about 9 minutes on
+an M-series Mac with 48 GB, building the cluster's image and worker too.
+Later runs take seconds.
 
 ## Security posture
 

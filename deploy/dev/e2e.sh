@@ -29,6 +29,11 @@ forward() { # forward <target> <local-port> <remote-port>
   fail "port-forward to $1 did not come up"
 }
 
+# `make dev-slurm` connects a Slurm cluster in a container and binds MAFFT's environment
+# to it; then the checks expect its runs there, and run one more through it. CI doesn't.
+IKI_DEV_SLURM=${IKI_DEV_SLURM:-$(cat "$here/../../build/dev/slurm/enabled" 2>/dev/null || echo 0)}
+export IKI_DEV_SLURM
+
 locks=("$here/plugins.lock.yaml")
 sso_args=(--check)
 case ${IKI_DEV_FIXTURES:-0} in
@@ -318,6 +323,14 @@ pass "Keycloak serves the iki realm (issuer $issuer)"
 # The real wizard and Keycloak's real login page, driven like a browser.
 uv run --directory "$here/../.." --quiet python -m deploy.dev.sso "${sso_args[@]}" \
   --iki-port 18000 --keycloak-port 18080 --mailpit-port 18025 --webhook-port 18090 --web "pod/$web_pod"
+
+# --- Slurm (make dev-slurm) ----------------------------------------------------------
+if [[ "$IKI_DEV_SLURM" == 1 ]]; then
+  docker exec iki-dev-slurm scontrol ping >/dev/null 2>&1 ||
+    fail "the dev cluster binds MAFFT to the Slurm cluster, which isn't running: run make dev-slurm"
+  uv run --directory "$here/../.." --quiet python -m deploy.dev.slurm.connect \
+    --iki-port 18000 --keycloak-port 18080 check
+fi
 
 # --- SeaweedFS (S3) ---------------------------------------------------------------
 anon=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18333/)

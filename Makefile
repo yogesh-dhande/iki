@@ -248,6 +248,7 @@ dev-product-ci: ## Run the same end-to-end and restore checks with only product 
 #: Where a failed run keeps the cluster's logs and events (deploy/dev/collect-logs.sh): its own
 #: directory under build/dev/ci-logs unless given, printed at the end of the run's output.
 DEV_CI_LOGS ?=
+dev-ci dev-product-ci: export IKI_DEV_SLURM := 0
 dev-ci dev-product-ci:
 	deploy/dev/up.sh && tilt ci --timeout $(DEV_CI_TIMEOUT) && deploy/dev/e2e.sh && \
 	  deploy/dev/restore-test.sh || { rc=$$?; \
@@ -269,7 +270,15 @@ dev-restore-test: ## Back the dev database up, restore it into a new one, and ch
 dev-creds: ## Print the generated dev credentials
 	@deploy/dev/creds.sh
 
+.PHONY: dev-slurm dev-slurm-down
+dev-slurm: ## Connect a Slurm cluster in a container to the running dev cluster, as a lab admin would (deploy/dev/slurm)
+	deploy/dev/slurm/up.sh
+
+dev-slurm-down: ## Disconnect and stop it, and rebuild the dev images without its template
+	deploy/dev/slurm/down.sh
+
 .PHONY: dev-down
 dev-down: ## Delete the kind cluster and everything in it
+	-deploy/dev/slurm/down.sh --no-redeploy
 	-tilt down
 	kind delete cluster --name iki

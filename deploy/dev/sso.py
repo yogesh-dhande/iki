@@ -20,6 +20,7 @@ import html
 import http.cookiejar
 import json
 import math
+import os
 import re
 import secrets
 import struct
@@ -6882,8 +6883,10 @@ def aligned_many(
     (attempt,) = every(alice, f"/runs/{run['id']}/attempts")
     if attempt["environment_build"] != ALIGNMENT_TOOLS.rpartition("@")[2]:
         fail(f"{run['hrid']} didn't run in the alignment-tools image: {attempt}")
-    if attempt["template"] != "container-alignments":
-        fail(f"{run['hrid']} didn't run on the alignments' template: {attempt}")
+    # `make dev-slurm` binds the environment to the container Slurm cluster's template.
+    template = "hpc1-batch" if os.environ.get("IKI_DEV_SLURM") == "1" else "container-alignments"
+    if attempt["template"] != template:
+        fail(f"{run['hrid']} didn't run on the alignments' template, {template}: {attempt}")
     created = [e for e in run.get("effects") or [] if e["kind"] == "created"]
     if [e["type"] for e in created] != ["iki/core.Alignment"]:
         fail(f"{run['hrid']} created {created}, not one iki/core.Alignment")
