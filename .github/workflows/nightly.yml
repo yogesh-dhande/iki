@@ -98,7 +98,8 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: nightly-${{ matrix.kind }}-${{ matrix.shard }}
+          # Retries upload new evidence without replacing a previous attempt's report.
+          name: nightly-${{ github.run_attempt }}-${{ matrix.kind }}-${{ matrix.shard }}
           path: ${{ runner.temp }}/nightly/
           if-no-files-found: ignore
           retention-days: 7
@@ -121,12 +122,12 @@ jobs:
         if: needs.tests.result == 'failure'
         continue-on-error: true # A runner or setup failure can leave no report.
         with:
-          pattern: nightly-*
+          pattern: nightly-${{ github.run_attempt }}-*
           path: ${{ runner.temp }}/nightly-reports
       - name: Update the nightly issue
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RESULT: ${{ needs.tests.result }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
         run: scripts/ci/report-nightly.sh "$RUNNER_TEMP/nightly-reports"
