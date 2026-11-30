@@ -4411,6 +4411,46 @@ def test_one_id_in_two_projects_each_with_its_own_record(open_as: Any, world: Wo
     assert_clean(viewer)
 
 
+def test_a_runs_picker_offers_the_projects_own_record_first(open_as: Any, world: World) -> None:
+    """One registry entry's records in two projects (ADR 0115): a run's picker lists its
+    project's own first, then the other project's under its own heading, each saying whose
+    it is; the box says whose the chosen one is, and the run reads that one."""
+    from iki_server.entities import services as entities
+    from iki_server.runs.models import ActionRun
+
+    admin = world.users["admin"]
+    antigens = Project.objects.create(team=world.team, name="Antigens")
+    ProjectMembership.objects.create(project=antigens, user=admin, role=ProjectRole.EDITOR)
+    # The other project's is older, so it comes first in a search of every project.
+    theirs: Any = entities.create(
+        admin, "acme/protein.Protein", antigens, {"sequence": "MKVLAAGG", "name": "ABL1 antigen"}
+    ).entity
+    ours: Any = entities.create(
+        admin, "acme/protein.Protein", world.project, {"sequence": "MKVLAAGG", "name": "ABL1"}
+    ).entity
+    hrid = ours.hrid
+    assert theirs.hrid == hrid
+
+    page: Page = open_as(
+        "admin", "/projects/kinase-atlas/runs/new/?action=acme/protein.compute_properties"
+    )
+    picker = page.get_by_role("combobox", name="Protein", exact=True)
+    picker.fill(hrid)
+    here = page.get_by_role("group", name="In this project")
+    expect(here.get_by_role("option")).to_have_text([f"ABL1 {hrid} · Kinase Atlas"])
+    elsewhere = page.get_by_role("group", name="In other projects")
+    expect(elsewhere.get_by_role("option")).to_have_text([f"ABL1 antigen {hrid} · Antigens"])
+    here.get_by_role("option").click()
+    expect(picker).to_have_value(f"ABL1 ({hrid} · Kinase Atlas)")
+    assert_clean(page)
+    page.get_by_role("button", name="Start run").click()
+    page.wait_for_url(re.compile(r"/runs/RUN-\d+/$"))
+    [read] = ActionRun.objects.get().inputs.all()
+    assert read.entity_id == ours.pk
+    assert_clean(page)
+    page.context.close()
+
+
 def test_a_registrar_supersedes_an_entry_and_a_project_moves_its_record(
     open_as: Any, world: World
 ) -> None:

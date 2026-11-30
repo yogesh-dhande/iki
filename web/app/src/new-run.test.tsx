@@ -274,7 +274,7 @@ describe("starting a run", () => {
 
     const dialog = await screen.findByRole("alertdialog", { name: "Add to Kinase Atlas?" });
     expect(dialog).toHaveTextContent(
-      "PRT-000001 is in other projects. A run reads only what’s in its project, so it’ll be " +
+      "PRT-000001 is in another project. A run reads only what’s in its project, so it’ll be " +
         "added to Kinase Atlas first, and its members will be able to read it.",
     );
     await user.click(within(dialog).getByRole("button", { name: "Add and start run" }));
@@ -590,6 +590,52 @@ describe("starting a run", () => {
         limit: 100,
       },
     ]);
+  });
+
+  it("offers the project's own record first, and says whose another project's is", async () => {
+    // One registry entry's records: Kinase Atlas's, and another project's the person sees.
+    withTypes();
+    const atlas = project({ can: { ...KINASE.can, run: ["self_hosted", "backend"] } });
+    answer("GET /api/v1/projects", page([atlas]));
+    answer("GET /api/v1/actions", page([COMPUTE]));
+    const ours = entity({ values: { name: "ABL1 kinase" } });
+    const theirs = entity({
+      id: SECOND_ID,
+      values: { name: "Their ABL1" },
+      owner_project: { id: "00000000-0000-7000-8000-0000000000f2", name: "Atlas", slug: "atlas" },
+    });
+    answer("GET /api/v1/entities", (call: { query: URLSearchParams }) =>
+      page(call.query.get("project") === KINASE.id ? [ours] : [theirs, ours]),
+    );
+    answer(
+      `POST /api/v1/actions/${ACTION.name}/runs`,
+      (r: { body: { add_to_project: boolean } }) =>
+        r.body.add_to_project
+          ? run()
+          : problem(409, "inputs_outside_project", "PRT-000001 isn't in Kinase Atlas.", undefined, {
+              entities: [{ id: SECOND_ID, hrid: "PRT-000001", type: "iki/protein.Protein" }],
+            }),
+    );
+    const { user } = await renderApp(`/projects/kinase-atlas/runs/new/?action=${ACTION.name}`);
+    const picker = await screen.findByRole("combobox", { name: /^Protein/ });
+    await user.click(picker);
+    const here = await screen.findByRole("group", { name: "In this project" });
+    expect(within(here).getByRole("option")).toHaveTextContent(
+      "ABL1 kinase PRT-000001 · Kinase Atlas",
+    );
+    const elsewhere = screen.getByRole("group", { name: "In other projects" });
+    expect(within(elsewhere).getByRole("option")).toHaveTextContent(
+      "Their ABL1 PRT-000001 · Atlas",
+    );
+    // Chosen on purpose, it says whose it is, and that it's added to the project to run.
+    await user.click(within(elsewhere).getByRole("option"));
+    expect(picker).toHaveValue("Their ABL1 (PRT-000001 · Atlas)");
+    await user.click(screen.getByRole("button", { name: "Start run" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Add to Kinase Atlas?" });
+    expect(dialog).toHaveTextContent(
+      "PRT-000001 (Atlas) is in another project. A run reads only what’s in its project, so " +
+        "it’ll be added to Kinase Atlas first, and its members will be able to read it.",
+    );
   });
 
   it("looks in other projects for what this one doesn't hold, and never guesses", async () => {

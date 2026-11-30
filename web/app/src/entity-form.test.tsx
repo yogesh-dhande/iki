@@ -370,24 +370,27 @@ describe("choosing a reference as it's typed", () => {
   const ALL = [ABL1, ABL2, EGFR];
 
   /** Each search, but the first, is answered only when let go: `release(q)` sends what
-   * matches `q`, whenever the test says, in whatever order. */
+   * matches `q` (the project's records, and every project's), whenever the test says, in
+   * whatever order. */
   function holdSearches(): (q: string) => Promise<void> {
-    const waiting = new Map<string, () => void>();
+    const waiting = new Map<string, (() => void)[]>();
     answer("GET /api/v1/entities", (call: Sent) => {
       const q = call.query.get("q") ?? "";
       if (!q) return page(ALL);
       return new Promise((resolve) => {
-        waiting.set(q, () => {
+        const held = waiting.get(q) ?? [];
+        held.push(() => {
           resolve(page(ALL.filter((e) => e.title.toLowerCase().includes(q.toLowerCase()))));
         });
+        waiting.set(q, held);
       });
     });
     return async (q: string) => {
       await waitFor(() => {
-        expect(waiting.has(q)).toBe(true);
+        expect(waiting.get(q)).toHaveLength(2);
       });
       await act(async () => {
-        waiting.get(q)?.();
+        for (const go of waiting.get(q) ?? []) go();
         await Promise.resolve();
       });
     };
@@ -419,13 +422,44 @@ describe("choosing a reference as it's typed", () => {
       hrid: "PRT-000009",
       values: { name: "SYNPUC19CV" },
     });
-    answer("GET /api/v1/entities", page([theirs, mine, EGFR]));
+    // The project's own records, then every project's the reader sees, oldest first.
+    answer("GET /api/v1/entities", (call: Sent) =>
+      page(call.query.get("project") ? [mine, EGFR] : [theirs, mine, EGFR]),
+    );
+    const { user } = await renderApp("/projects/kinase-atlas/entities/new/?type=lab.Sample");
+    const source = screen.getByRole("combobox", { name: /^Source/ });
+    await user.click(source);
+    // The project's first, then other projects', each part under its heading.
+    const here = await screen.findByRole("group", { name: "In this project" });
+    expect(
+      within(here)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["SYNPUC19CV PRT-000009 · Kinase Atlas", "EGFR kinase PRT-000003"]);
+    const elsewhere = screen.getByRole("group", { name: "In other projects" });
+    expect(
+      within(elsewhere)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["pUC19 PRT-000009 · Vectors"]);
+    expect(calls("GET", "/api/v1/entities").some((c) => c.query.get("project") === KINASE.id)).toBe(
+      true,
+    );
+    // Chosen, the box says whose it is beside its ID: what the form sends is plain.
+    await user.click(within(elsewhere).getByRole("option"));
+    expect(source).toHaveValue("pUC19 (PRT-000009 · Vectors)");
+  });
+
+  it("lists a project's records without headings when they're all it finds", async () => {
+    onLab();
+    answer("GET /api/v1/entities", page(ALL));
     const { user } = await renderApp("/projects/kinase-atlas/entities/new/?type=lab.Sample");
     await user.click(screen.getByRole("combobox", { name: /^Source/ }));
     await screen.findByRole("option", { name: /EGFR kinase/ });
+    expect(screen.queryByRole("group", { name: "In this project" })).not.toBeInTheDocument();
     expect(shownText()).toEqual([
-      "pUC19 PRT-000009 · Vectors",
-      "SYNPUC19CV PRT-000009 · Kinase Atlas",
+      "ABL1 kinase PRT-000001",
+      "ABL2 kinase PRT-000002",
       "EGFR kinase PRT-000003",
     ]);
   });

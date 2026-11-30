@@ -29,10 +29,18 @@ import {
   DismissButton,
   useComboBox,
   useListBox,
+  useListBoxSection,
   useOption,
   type AriaListBoxOptions,
 } from "react-aria";
-import { Item, useComboBoxState, type ComboBoxState, type Key, type Node } from "react-stately";
+import {
+  Item,
+  Section,
+  useComboBoxState,
+  type ComboBoxState,
+  type Key,
+  type Node,
+} from "react-stately";
 
 import { narrowText, SHOWN_MATCHES } from "./lab-lists";
 
@@ -76,6 +84,47 @@ export interface SearchPickerProps<T extends Pickable, Q, K extends QueryKey> {
   render: (item: T) => ReactNode;
   /** What the list says when it has none: for what's typed, or with nothing typed (""). */
   emptyText: (typed: string) => string;
+  /** The heading of the part of the list one is in, for a list in parts (a project's
+   * records, then other projects'): each part under its heading, in the order they first
+   * come, once there's more than one part, or a part other than the first named here. */
+  sectionOf?: ((item: T) => string) | undefined;
+  /** The heading a list's own part has, which alone needs none: "In this project". */
+  firstSection?: string | undefined;
+}
+
+/** A part of a picker's list, under its heading. */
+interface Part<T> {
+  part: true;
+  id: string;
+  heading: string;
+  items: T[];
+}
+
+/** What a picker's list holds: its options, or its parts, each holding its options. */
+type Entry<T> = T | Part<T>;
+
+function isPart<T extends Pickable>(entry: Entry<T>): entry is Part<T> {
+  return "part" in entry;
+}
+
+/** A list's options in parts, by `sectionOf`, each part where its first option is; or none,
+ * where the list is one part and that part is `first`, which needs no heading. */
+function partsOf<T>(items: readonly T[], sectionOf: (item: T) => string, first?: string) {
+  const parts = new Map<string, T[]>();
+  for (const item of items) {
+    const heading = sectionOf(item);
+    const part = parts.get(heading);
+    if (part) part.push(item);
+    else parts.set(heading, [item]);
+  }
+  const headings = [...parts.keys()];
+  if (headings.length === 0 || (headings.length === 1 && headings[0] === first)) return null;
+  return headings.map((heading): Part<T> => ({
+    part: true,
+    id: heading,
+    heading,
+    items: parts.get(heading) ?? [],
+  }));
 }
 
 /** The text in a picker's box, and the value it was typed over. */
@@ -178,6 +227,8 @@ function PickerBox<T extends Pickable, Q, K extends QueryKey>({
   onChange,
   textOf,
   render,
+  sectionOf,
+  firstSection,
   text,
   setTyping,
   found,
@@ -187,12 +238,25 @@ function PickerBox<T extends Pickable, Q, K extends QueryKey>({
   const listBoxRef = useRef<HTMLUListElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const children = useCallback(
-    (item: T) => (
-      <Item key={item.id} textValue={textOf(item)}>
-        {render(item)}
-      </Item>
-    ),
+    (entry: Entry<T>) =>
+      isPart(entry) ? (
+        <Section key={entry.id} title={entry.heading} items={entry.items}>
+          {(item: T) => (
+            <Item key={item.id} textValue={textOf(item)}>
+              {render(item)}
+            </Item>
+          )}
+        </Section>
+      ) : (
+        <Item key={entry.id} textValue={textOf(entry)}>
+          {render(entry)}
+        </Item>
+      ),
     [textOf, render],
+  );
+  const entries: Entry<T>[] = useMemo(
+    () => (sectionOf ? partsOf(items, sectionOf, firstSection) : null) ?? items,
+    [items, sectionOf, firstSection],
   );
   const props = {
     label,
@@ -202,7 +266,7 @@ function PickerBox<T extends Pickable, Q, K extends QueryKey>({
     isRequired: required,
     isDisabled: disabled,
     validationBehavior: "aria" as const,
-    items,
+    items: entries,
     children,
     inputValue: text,
     onInputChange: (next: string) => {
@@ -220,7 +284,7 @@ function PickerBox<T extends Pickable, Q, K extends QueryKey>({
     menuTrigger: "focus" as const,
     allowsEmptyCollection: true,
   };
-  const state = useComboBoxState<T>(props);
+  const state = useComboBoxState<Entry<T>>(props);
   const { inputProps, listBoxProps, labelProps, descriptionProps, errorMessageProps } = useComboBox(
     { ...props, inputRef, listBoxRef, popoverRef },
     state,
@@ -398,10 +462,33 @@ function ListBox<T>({
   const { listBoxProps } = useListBox(props, state, listBoxRef);
   return (
     <ul {...listBoxProps} ref={listBoxRef} className="listbox">
-      {[...state.collection].map((item) => (
-        <Option key={item.key} item={item} state={state} />
-      ))}
+      {[...state.collection].map((item) =>
+        item.type === "section" ? (
+          <ListBoxSection key={item.key} section={item} state={state} />
+        ) : (
+          <Option key={item.key} item={item} state={state} />
+        ),
+      )}
     </ul>
+  );
+}
+
+/** A part of a list, under its heading, as WAI-ARIA's listbox groups options. */
+function ListBoxSection<T>({ section, state }: { section: Node<T>; state: ComboBoxState<T> }) {
+  const { itemProps, headingProps, groupProps } = useListBoxSection({
+    heading: section.rendered,
+  });
+  return (
+    <li {...itemProps} className="listbox-section">
+      <span {...headingProps} className="listbox-heading">
+        {section.rendered}
+      </span>
+      <ul {...groupProps} className="listbox-group">
+        {[...(state.collection.getChildren?.(section.key) ?? [])].map((item) => (
+          <Option key={item.key} item={item} state={state} />
+        ))}
+      </ul>
+    </li>
   );
 }
 
