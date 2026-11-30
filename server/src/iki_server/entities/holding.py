@@ -370,7 +370,7 @@ def _reason(reason: str, doing: str) -> str:
 
 def _locked(entity: Entity, expected_revision: int) -> tuple[Entity, HoldsSpec]:
     locked = (
-        Entity.objects.select_for_update(of=("self",))
+        Entity.objects.select_for_update(of=("self",), no_key=True)
         .select_related("owner_project")
         .get(pk=entity.pk)
     )

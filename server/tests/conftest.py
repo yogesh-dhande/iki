@@ -12,6 +12,7 @@ import pytest_django
 from browser_evidence import _browser_evidence as _browser_evidence
 from browser_evidence import report_browser_evidence
 from check_test_prerequisites import app_assets, populated
+from entity_lock_guard import locks_entities_for_update
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
@@ -792,3 +793,42 @@ def _close_worker_thread_connections() -> Iterator[None]:
             wrapper.close()
         finally:
             wrapper.dec_thread_sharing()
+
+
+@pytest.fixture(autouse=True)
+def _entity_locks_take_no_key() -> Iterator[None]:
+    """Refuses a statement locking entity rows ``FOR UPDATE``, on every connection a test
+    uses, its threads' too (ADR 0334): it would wait for, and deadlock with, a transaction
+    whose new records refer to them. Each such statement fails the test, though the code
+    running it catches the error."""
+    from django.db import connections
+    from django.db.backends.signals import connection_created
+
+    found: list[str] = []
+
+    def guard(execute: Any, sql: Any, params: Any, many: bool, context: Any) -> Any:
+        if isinstance(sql, str) and locks_entities_for_update(sql):
+            found.append(sql)
+            raise AssertionError(
+                f"Lock entities with select_for_update(no_key=True) (ADR 0334): {sql[:300]}"
+            )
+        return execute(sql, params, many, context)
+
+    guard.entity_lock_guard = True  # type: ignore[attr-defined]
+
+    def watch(sender: object, connection: Any, **kwargs: object) -> None:
+        # A thread's connection a past test watched keeps that test's guard: this one's.
+        connection.execute_wrappers[:] = [
+            w for w in connection.execute_wrappers if not hasattr(w, "entity_lock_guard")
+        ] + [guard]
+
+    watched = list(connections.all(initialized_only=True))
+    for wrapper in watched:
+        watch(None, wrapper)
+    connection_created.connect(watch, weak=False)
+    yield
+    connection_created.disconnect(watch)
+    for wrapper in {*watched, *connections.all(initialized_only=True)}:
+        if guard in wrapper.execute_wrappers:
+            wrapper.execute_wrappers.remove(guard)
+    assert not found, f"Entities locked FOR UPDATE (ADR 0334): {found}"

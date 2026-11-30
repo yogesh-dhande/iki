@@ -38,7 +38,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from django.db.models import F, Model
+from django.db.models import BooleanField, ExpressionWrapper, F, Model, Q
 from django.db.models.functions import Now
 
 from iki_server.audit.log import agent_data, current_agent, current_oauth_client, current_via
@@ -86,6 +86,7 @@ __all__ = [
     "curate_each",
     "evaluate",
     "is_quiet",
+    "lock_each",
     "lock_entry",
     "quietly",
     "set_value",
@@ -383,7 +384,20 @@ def lock_entry(entry_id: Any, changing: Iterable[str]) -> Entity:  # noqa: ANN40
     entry = Entity.objects.only("type").get(pk=entry_id)
     if breaches.rechecked(entry.type, set(changing)):
         breaches.lock_holders([entry_id])
-    return Entity.objects.select_for_update().get(pk=entry_id)
+    return Entity.objects.select_for_update(no_key=True).get(pk=entry_id)
+
+
+def lock_each(ids: Iterable[Any]) -> dict[Any, Entity]:
+    """Locks these entities, by ID, in the order every lock of an entity takes (ADR
+    0334): records first, then entries, as an edit of a record locks it before its entry
+    (ADR 0281), each in ID order. One that doesn't exist isn't there."""
+    entry = ExpressionWrapper(Q(registry__isnull=False), output_field=BooleanField())
+    return {
+        e.pk: e
+        for e in Entity.objects.select_for_update(no_key=True)
+        .filter(pk__in=set(ids))
+        .order_by(entry, "pk")
+    }
 
 
 def _reach_holders(plan: Plan, revision: Revision) -> None:

@@ -251,7 +251,7 @@ def check_holders(
     )
     if cleared_by:
         # Locked already, before the entry, by the change (lock_holders): kept so.
-        records = records.select_for_update(of=("self",))
+        records = records.select_for_update(of=("self",), no_key=True)
     by_type: dict[str, list[Entity]] = defaultdict(list)
     for record in records:
         if record.type in registry.types():
@@ -308,7 +308,7 @@ def lock_holders(entry_ids: Collection[Any]) -> None:
     clears their check results (:func:`rechecked`) locks them before the entry, as an
     edit of a record locks it before its entry: the two never deadlock."""
     list(
-        Entity.objects.select_for_update()
+        Entity.objects.select_for_update(no_key=True)
         .filter(entry_id__in=entry_ids, registry_id__isnull=True)
         .order_by("pk")
         .values_list("pk", flat=True)

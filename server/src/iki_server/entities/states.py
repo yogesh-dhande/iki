@@ -561,7 +561,7 @@ def set_state(
 
     with transaction.atomic():
         locked = (
-            Entity.objects.select_for_update(of=("self",))
+            Entity.objects.select_for_update(of=("self",), no_key=True)
             .select_related("owner_project")
             .get(pk=entity.pk)
         )

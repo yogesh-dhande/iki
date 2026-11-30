@@ -1121,7 +1121,7 @@ def update(
             given = set(values) & set(shape(entity.type).entry_fields())
             if given and breaches.rechecked(entity.type, given):
                 breaches.lock_holders([entity.entry_id])
-        locked = Entity.objects.select_for_update().get(pk=entity.pk)
+        locked = Entity.objects.select_for_update(no_key=True).get(pk=entity.pk)
         if locked.registry_id is not None:
             raise Refused(
                 f"{locked.hrid} is a registry entry: change a project's record of it, or ask "
@@ -1347,7 +1347,7 @@ def reworked(entity: Entity, values: Mapping[str, Any], reason: str) -> Revision
     plugin migration's values are (:class:`iki_server.plugins.operations.MigrateValues`).
     Only an unlocked record's: the database refuses a locked one's. Like a migration's,
     it tells no webhook and fires no trigger: the deploy's audit event counts them."""
-    locked = Entity.objects.select_for_update().get(pk=entity.pk)
+    locked = Entity.objects.select_for_update(no_key=True).get(pk=entity.pk)
     form = shape(locked.type)
     plan = pipeline.Plan(
         user=None,
@@ -1413,7 +1413,7 @@ def set_archived(
     """Archives or restores an entity. Archived entities keep their history and can't change.
     A registry entry isn't archived: its registrars supersede it (ADR 0115)."""
     with transaction.atomic():
-        locked = Entity.objects.select_for_update().get(pk=entity.pk)
+        locked = Entity.objects.select_for_update(no_key=True).get(pk=entity.pk)
         if locked.registry_id is not None:
             raise Refused(f"{locked.hrid} is a registry entry: archive a project's record of it.")
         if expected_revision is not None and locked.revision != expected_revision:

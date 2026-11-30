@@ -463,7 +463,7 @@ def save(
         ids = [r.entity for r in rows if r.entity is not None]
         locked = {
             e.pk: e
-            for e in Entity.objects.select_for_update(of=("self",))
+            for e in Entity.objects.select_for_update(of=("self",), no_key=True)
             .filter(pk__in=ids)
             .order_by("pk")
         }

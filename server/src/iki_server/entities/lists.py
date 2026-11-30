@@ -545,7 +545,7 @@ def reorder(
     with transaction.atomic():
         lock(registry_.pk, type_name)
         rows = list(
-            model._default_manager.select_for_update()
+            model._default_manager.select_for_update(no_key=True)
             .filter(registry_id=registry_.pk, type=type_name)
             .order_by(LIST_POSITION, LIST_CODE)
         )
@@ -619,7 +619,7 @@ def archive(
         raise Invalid({"reason": ["Say why: every project in the registry sees the change."]})
     with transaction.atomic():
         lock(registry_.pk, entity_type.qualified_name)
-        locked = Entity.objects.select_for_update().get(pk=entry.pk)
+        locked = Entity.objects.select_for_update(no_key=True).get(pk=entry.pk)
         if locked.purged_at is not None:
             raise Refused(services.purged(locked))
         if locked.revision != expected_revision:
@@ -684,7 +684,7 @@ def repoint(user: User, project: Project, entry: Entity, *, reason: str) -> list
         raise Refused(f"{entry.hrid} is another registry's option.")
     permissions.require(user, Action.PROJECT_EDIT, project)
     with transaction.atomic():
-        old = Entity.objects.select_for_update().get(pk=entry.pk)
+        old = Entity.objects.select_for_update(no_key=True).get(pk=entry.pk)
         if old.superseded_by_id is None:
             raise Refused(f"{old.hrid} wasn't superseded: there's nothing to move to.")
         new = Entity.objects.get(pk=old.superseded_by_id)

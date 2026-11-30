@@ -238,7 +238,9 @@ class MigrateValues(migrations.operations.base.Operation):
         rows = live.objects.using(alias)
         # Record edits lock the entity before touching any of its tables. Read each
         # part under the same lock so both the callback and its snapshot see that edit.
-        records = entities.filter(pk__in=rows.values("pk")).select_for_update().order_by("pk")
+        records = (
+            entities.filter(pk__in=rows.values("pk")).select_for_update(no_key=True).order_by("pk")
+        )
         for entity in records.iterator():
             row = rows.get(pk=entity.pk)
             # A callback may edit a JSON object in place before returning it.

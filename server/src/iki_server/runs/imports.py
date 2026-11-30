@@ -1217,7 +1217,7 @@ def _update_matches_of(
                 json.loads(t) if isinstance(t, str) else t
                 for t in (row.parts, row.origin, row.parents, row.made_with)
             )
-            entity = Entity.objects.select_for_update().get(pk=row.entity_id)
+            entity = Entity.objects.select_for_update(no_key=True).get(pk=row.entity_id)
             values = {n: v for fields in parts.values() for n, v in fields.items()}
             at = results.pointer("creates_file", line)
             saved = results.update_match(check, at, type_name, entity, values)
@@ -1927,7 +1927,8 @@ class _Filling:
             # Their records before them, as an edit locks its record before its entry.
             breaches.lock_holders(ids)
         locked = {
-            e.pk: e for e in Entity.objects.select_for_update().filter(pk__in=ids).order_by("pk")
+            e.pk: e
+            for e in Entity.objects.select_for_update(no_key=True).filter(pk__in=ids).order_by("pk")
         }
         current = entities.current_values_of(list(locked.values()))
         new: dict[uuid.UUID, dict[str, Any]] = {}

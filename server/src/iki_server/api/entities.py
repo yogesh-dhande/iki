@@ -3691,7 +3691,7 @@ def patch_entity(
     try:
         with transaction.atomic():
             # Locked for the whole request, so its steps can't interleave with another's.
-            locked = Entity.objects.select_for_update().get(pk=entity.pk)
+            locked = Entity.objects.select_for_update(no_key=True).get(pk=entity.pk)
             if locked.revision != expected:
                 raise services.Stale(locked.revision)
             if payload.archived is False:
