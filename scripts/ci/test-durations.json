@@ -2,59 +2,74 @@
   "3.12": {
     "plain": {
       "cli/tests/test_config_template.py": {
-        "seconds": 0.4,
+        "seconds": 0.6,
         "tests": 11
       },
       "cli/tests/test_deploy_build.py": {
-        "seconds": 289.6,
+        "seconds": 186.3,
         "tests": 35
       },
       "cli/tests/test_main.py": {
-        "seconds": 0.2,
+        "seconds": 0.1,
         "tests": 5
       },
       "cli/tests/test_mirrors.py": {
-        "seconds": 31.0,
+        "seconds": 37.9,
         "tests": 18
       },
       "cli/tests/test_plugin_build.py": {
-        "seconds": 6.2,
+        "seconds": 12.8,
         "tests": 3
       },
       "cli/tests/test_plugin_preflight.py": {
-        "seconds": 1.3,
+        "seconds": 2.1,
         "tests": 6
       },
       "cli/tests/test_plugin_skills.py": {
-        "seconds": 7.2,
+        "seconds": 10.1,
         "tests": 8
       },
       "cli/tests/test_plugin_test.py": {
-        "seconds": 65.6,
+        "seconds": 112.5,
         "tests": 20
       },
       "cli/tests/test_plugin_validate.py": {
-        "seconds": 408.4,
+        "cases": {
+          "test_checks_settings_values": 0.4,
+          "test_colors_when_asked": 3.5,
+          "test_each_problem_names_its_own_file": 3.9,
+          "test_github_annotations": 3.5,
+          "test_json_output": 3.4,
+          "test_plugin_alone_prints_its_help": 0.0,
+          "test_problems_show_where_and_how_to_fix_them": 3.4,
+          "test_problems_without_a_file": 0.0,
+          "test_the_dev_clusters_plugins_are_valid_together": 712.1,
+          "test_the_summary_counts_a_plugins_writers": 0.7,
+          "test_valid_plugins_pass": 3.3,
+          "test_validates_the_current_directory_by_default": 0.4,
+          "test_warnings_pass_unless_strict": 0.1
+        },
+        "seconds": 734.7,
         "tests": 13
       },
       "cli/tests/test_starter_cli.py": {
-        "seconds": 0.9,
+        "seconds": 1.4,
         "tests": 18
       },
       "cli/tests/test_upgrade_groups.py": {
-        "seconds": 0.1,
+        "seconds": 0.2,
         "tests": 1
       },
       "cli/tests/test_workers_bundle.py": {
-        "seconds": 37.4,
+        "seconds": 37.6,
         "tests": 34
       },
       "cli/tests/test_writer_commands.py": {
-        "seconds": 2.2,
+        "seconds": 3.0,
         "tests": 4
       },
       "codegen/tests/test_codegen.py": {
-        "seconds": 15.6,
+        "seconds": 8.5,
         "tests": 21
       },
       "deploy/aws/tests/test_aws_cost.py": {
@@ -70,11 +85,11 @@
         "tests": 9
       },
       "deploy/aws/tests/test_aws_live_helpers.py": {
-        "seconds": 0.1,
+        "seconds": 0.2,
         "tests": 6
       },
       "deploy/dev/tests/test_plugin_profiles.py": {
-        "seconds": 0.5,
+        "seconds": 0.8,
         "tests": 5
       },
       "deploy/dev/tests/test_run_pod.py": {
@@ -86,11 +101,11 @@
         "tests": 2
       },
       "deploy/dev/tests/test_worker_reference.py": {
-        "seconds": 0.1,
+        "seconds": 0.2,
         "tests": 2
       },
       "deploy/gcp/tests/test_gcp_cost.py": {
-        "seconds": 0.2,
+        "seconds": 0.3,
         "tests": 3
       },
       "deploy/gcp/tests/test_gcp_live.py": {
@@ -98,27 +113,27 @@
         "tests": 12
       },
       "deploy/gcp/tests/test_gcp_live_helpers.py": {
-        "seconds": 14.2,
+        "seconds": 25.4,
         "tests": 79
       },
       "deploy/helm/iki/tests/test_chart.py": {
-        "seconds": 73.0,
+        "seconds": 62.8,
         "tests": 165
       },
       "deploy/live/test_iki_live.py": {
-        "seconds": 2.6,
+        "seconds": 2.9,
         "tests": 24
       },
       "deploy/live/test_live_runs.py": {
-        "seconds": 1.3,
+        "seconds": 2.3,
         "tests": 28
       },
       "docs/tests/test_links.py": {
-        "seconds": 0.5,
+        "seconds": 0.8,
         "tests": 4
       },
       "docs/tests/test_release_owner.py": {
-        "seconds": 3.2,
+        "seconds": 3.7,
         "tests": 1
       },
       "docs/tests/test_tm_citations.py": {
@@ -134,11 +149,11 @@
         "tests": 8
       },
       "plugins/plasmid_sequencing/tests/test_whole_plasmid.py": {
-        "seconds": 48.9,
+        "seconds": 59.8,
         "tests": 52
       },
       "plugins/plate_assays/tests/test_assay_workflow.py": {
-        "seconds": 0.1,
+        "seconds": 0.2,
         "tests": 8
       },
       "plugins/plate_assays/tests/test_four_pl.py": {
@@ -146,19 +161,19 @@
         "tests": 17
       },
       "plugins/plate_assays/tests/test_reader.py": {
-        "seconds": 0.1,
+        "seconds": 0.4,
         "tests": 30
       },
       "plugins/proteomics/tests/test_search_reports.py": {
-        "seconds": 3.7,
+        "seconds": 2.4,
         "tests": 36
       },
       "plugins/qc/tests/test_specification_actions.py": {
-        "seconds": 0.7,
+        "seconds": 0.2,
         "tests": 14
       },
       "plugins/qc_release/tests/test_release_actions.py": {
-        "seconds": 0.6,
+        "seconds": 0.3,
         "tests": 52
       },
       "plugins/reagents/tests/test_replenishment.py": {
@@ -166,7 +181,7 @@
         "tests": 12
       },
       "plugins/sequencing/tests/test_fastq.py": {
-        "seconds": 0.2,
+        "seconds": 0.1,
         "tests": 19
       },
       "plugins/sequencing_analysis/tests/test_report_selection.py": {
@@ -174,27 +189,27 @@
         "tests": 15
       },
       "scripts/ci/tests/test_browser_coverage.py": {
-        "seconds": 20.0,
+        "seconds": 16.1,
         "tests": 13
       },
       "scripts/ci/tests/test_browser_trace_vm.py": {
-        "seconds": 2.3,
+        "seconds": 2.9,
         "tests": 2
       },
       "scripts/ci/tests/test_check_imports.py": {
-        "seconds": 0.3,
+        "seconds": 0.2,
         "tests": 2
       },
       "scripts/ci/tests/test_docker_apt_retries.py": {
-        "seconds": 0.1,
+        "seconds": 0.3,
         "tests": 22
       },
       "scripts/ci/tests/test_gate_artifacts.py": {
-        "seconds": 4.8,
+        "seconds": 3.1,
         "tests": 27
       },
       "scripts/ci/tests/test_gate_skips.py": {
-        "seconds": 22.9,
+        "seconds": 22.6,
         "tests": 9
       },
       "scripts/ci/tests/test_git_hooks.py": {
@@ -206,20 +221,20 @@
         "tests": 5
       },
       "scripts/ci/tests/test_plugin_examples.py": {
-        "seconds": 45.8,
+        "seconds": 44.8,
         "tests": 1
       },
       "scripts/ci/tests/test_server_image.py": {
-        "seconds": 2.5,
+        "seconds": 3.1,
         "tests": 30
       },
       "scripts/ci/tests/test_server_wasm_verification.py": {
-        "seconds": 1.3,
+        "seconds": 1.4,
         "tests": 39
       },
       "scripts/ci/tests/test_shards.py": {
-        "seconds": 13.9,
-        "tests": 18
+        "seconds": 13.2,
+        "tests": 24
       },
       "scripts/ci/tests/test_standalone_wasm_build.py": {
         "seconds": 0.2,
@@ -230,131 +245,131 @@
         "tests": 29
       },
       "sdk/python/tests/test_client.py": {
-        "seconds": 0.9,
+        "seconds": 1.4,
         "tests": 88
       },
       "sdk/python/tests/test_spreadsheets.py": {
-        "seconds": 0.1,
+        "seconds": 0.2,
         "tests": 13
       },
       "server/tests/test_accounts.py": {
-        "seconds": 271.2,
+        "seconds": 15.5,
         "tests": 15
       },
       "server/tests/test_admin_area.py": {
-        "seconds": 23.2,
+        "seconds": 15.6,
         "tests": 41
       },
       "server/tests/test_agents.py": {
-        "seconds": 288.1,
+        "seconds": 12.9,
         "tests": 12
       },
       "server/tests/test_amounts.py": {
-        "seconds": 30.7,
+        "seconds": 30.9,
         "tests": 21
       },
       "server/tests/test_antibody_isotype.py": {
-        "seconds": 59.1,
+        "seconds": 34.7,
         "tests": 105
       },
       "server/tests/test_antibody_liabilities.py": {
-        "seconds": 3.0,
+        "seconds": 4.6,
         "tests": 23
       },
       "server/tests/test_antibody_numbering.py": {
-        "seconds": 8.1,
+        "seconds": 5.2,
         "tests": 53
       },
       "server/tests/test_antibody_structure.py": {
-        "seconds": 6.5,
-        "tests": 8
-      },
-      "server/tests/test_api.py": {
-        "seconds": 416.2,
-        "tests": 51
-      },
-      "server/tests/test_api_access.py": {
-        "seconds": 2538.1,
-        "tests": 4946
-      },
-      "server/tests/test_api_entities.py": {
-        "seconds": 402.8,
-        "tests": 27
-      },
-      "server/tests/test_api_idor.py": {
-        "seconds": 785.5,
-        "tests": 226
-      },
-      "server/tests/test_api_preflight.py": {
-        "seconds": 9.5,
-        "tests": 10
-      },
-      "server/tests/test_apps.py": {
-        "seconds": 31.6,
-        "tests": 24
-      },
-      "server/tests/test_assignments.py": {
-        "seconds": 46.0,
-        "tests": 19
-      },
-      "server/tests/test_atomic_weights.py": {
-        "seconds": 3.2,
-        "tests": 24
-      },
-      "server/tests/test_audit.py": {
-        "seconds": 9.9,
-        "tests": 41
-      },
-      "server/tests/test_audit_trail.py": {
-        "seconds": 8.5,
-        "tests": 8
-      },
-      "server/tests/test_bulk_imports.py": {
-        "seconds": 110.0,
-        "tests": 37
-      },
-      "server/tests/test_bundle_exports.py": {
-        "seconds": 268.7,
-        "tests": 9
-      },
-      "server/tests/test_bundle_hrid_reservations.py": {
-        "seconds": 11.9,
-        "tests": 6
-      },
-      "server/tests/test_bundle_imports.py": {
-        "seconds": 82.2,
-        "tests": 43
-      },
-      "server/tests/test_bundle_plan_files.py": {
-        "seconds": 13.3,
-        "tests": 13
-      },
-      "server/tests/test_bundle_plan_members.py": {
-        "seconds": 4.3,
-        "tests": 2
-      },
-      "server/tests/test_bundle_vendor_codes.py": {
-        "seconds": 5.8,
-        "tests": 3
-      },
-      "server/tests/test_bundles.py": {
-        "seconds": 16.3,
-        "tests": 9
-      },
-      "server/tests/test_calculations.py": {
         "seconds": 12.9,
         "tests": 8
       },
+      "server/tests/test_api.py": {
+        "seconds": 46.2,
+        "tests": 51
+      },
+      "server/tests/test_api_access.py": {
+        "seconds": 2126.5,
+        "tests": 4946
+      },
+      "server/tests/test_api_entities.py": {
+        "seconds": 29.1,
+        "tests": 27
+      },
+      "server/tests/test_api_idor.py": {
+        "seconds": 1093.1,
+        "tests": 226
+      },
+      "server/tests/test_api_preflight.py": {
+        "seconds": 11.5,
+        "tests": 10
+      },
+      "server/tests/test_apps.py": {
+        "seconds": 38.7,
+        "tests": 24
+      },
+      "server/tests/test_assignments.py": {
+        "seconds": 54.7,
+        "tests": 19
+      },
+      "server/tests/test_atomic_weights.py": {
+        "seconds": 3.1,
+        "tests": 24
+      },
+      "server/tests/test_audit.py": {
+        "seconds": 15.8,
+        "tests": 41
+      },
+      "server/tests/test_audit_trail.py": {
+        "seconds": 7.3,
+        "tests": 8
+      },
+      "server/tests/test_bulk_imports.py": {
+        "seconds": 92.3,
+        "tests": 37
+      },
+      "server/tests/test_bundle_exports.py": {
+        "seconds": 13.6,
+        "tests": 9
+      },
+      "server/tests/test_bundle_hrid_reservations.py": {
+        "seconds": 13.6,
+        "tests": 6
+      },
+      "server/tests/test_bundle_imports.py": {
+        "seconds": 96.9,
+        "tests": 43
+      },
+      "server/tests/test_bundle_plan_files.py": {
+        "seconds": 19.4,
+        "tests": 13
+      },
+      "server/tests/test_bundle_plan_members.py": {
+        "seconds": 4.1,
+        "tests": 2
+      },
+      "server/tests/test_bundle_vendor_codes.py": {
+        "seconds": 4.4,
+        "tests": 3
+      },
+      "server/tests/test_bundles.py": {
+        "seconds": 15.3,
+        "tests": 9
+      },
+      "server/tests/test_calculations.py": {
+        "seconds": 13.1,
+        "tests": 8
+      },
       "server/tests/test_cell_check_review.py": {
-        "seconds": 2.2,
+        "seconds": 1.8,
         "tests": 36
       },
       "server/tests/test_cell_line_banking.py": {
-        "seconds": 153.6,
+        "seconds": 133.9,
         "tests": 1
       },
       "server/tests/test_check_restore.py": {
-        "seconds": 11.8,
+        "seconds": 10.3,
         "tests": 11
       },
       "server/tests/test_click_stability.py": {
@@ -362,27 +377,27 @@
         "tests": 3
       },
       "server/tests/test_collections.py": {
-        "seconds": 36.0,
+        "seconds": 35.1,
         "tests": 12
       },
       "server/tests/test_complex_bond_sources.py": {
-        "seconds": 6.2,
+        "seconds": 9.0,
         "tests": 3
       },
       "server/tests/test_complex_composition.py": {
-        "seconds": 0.3,
+        "seconds": 0.5,
         "tests": 22
       },
       "server/tests/test_complex_parts.py": {
-        "seconds": 234.7,
+        "seconds": 171.6,
         "tests": 1
       },
       "server/tests/test_component_places.py": {
-        "seconds": 47.9,
+        "seconds": 47.3,
         "tests": 20
       },
       "server/tests/test_components.py": {
-        "seconds": 0.4,
+        "seconds": 0.8,
         "tests": 9
       },
       "server/tests/test_compound_files.py": {
@@ -390,7 +405,7 @@
         "tests": 9
       },
       "server/tests/test_compute_overview.py": {
-        "seconds": 4.9,
+        "seconds": 8.0,
         "tests": 6
       },
       "server/tests/test_computed_fields.py": {
@@ -398,67 +413,77 @@
         "tests": 8
       },
       "server/tests/test_consensus.py": {
-        "seconds": 4.4,
+        "seconds": 3.7,
         "tests": 28
       },
       "server/tests/test_construct_review.py": {
-        "seconds": 352.4,
+        "cases": {
+          "test_moving_to_a_corrected_backbone_clears_the_plans_comparison": 251.3,
+          "test_selected_construct_review_checks_current_evidence_and_notifies_its_subscribers": 258.8
+        },
+        "seconds": 510.2,
         "tests": 2
       },
       "server/tests/test_container_tier.py": {
-        "seconds": 269.9,
+        "seconds": 41.6,
         "tests": 23
       },
       "server/tests/test_core.py": {
-        "seconds": 1.0,
+        "seconds": 1.6,
         "tests": 12
       },
       "server/tests/test_core_facility.py": {
-        "seconds": 511.8,
+        "cases": {
+          "test_a_core_keeps_its_work_and_returns_each_kind_of_deliverable": 138.9,
+          "test_returned_sample_covers_its_draw[plain-tube]": 134.2,
+          "test_returned_sample_covers_its_draw[qc-nested-aliquot]": 123.4,
+          "test_returned_sample_covers_its_draw[research-lot]": 125.5
+        },
+        "seconds": 522.1,
         "tests": 4
       },
       "server/tests/test_core_plugin.py": {
-        "seconds": 1.6,
+        "seconds": 1.7,
         "tests": 2
       },
       "server/tests/test_count_observation_history.py": {
-        "seconds": 44.0,
+        "seconds": 37.7,
         "tests": 17
       },
       "server/tests/test_count_resolution_notes.py": {
-        "seconds": 26.8,
+        "seconds": 20.1,
         "tests": 7
       },
       "server/tests/test_count_scan_identity.py": {
-        "seconds": 31.2,
+        "seconds": 32.9,
         "tests": 6
       },
       "server/tests/test_count_unregistered_slots.py": {
-        "seconds": 23.9,
+        "seconds": 14.9,
         "tests": 8
       },
       "server/tests/test_csp_report.py": {
-        "seconds": 0.5,
+        "seconds": 0.9,
         "tests": 5
       },
       "server/tests/test_db_pool.py": {
-        "seconds": 14.1,
+        "seconds": 16.3,
         "tests": 3
       },
       "server/tests/test_declared_notifications.py": {
-        "seconds": 41.9,
+        "seconds": 68.2,
         "tests": 21
       },
       "server/tests/test_declared_starters.py": {
-        "seconds": 2.6,
+        "seconds": 4.7,
         "tests": 5
       },
       "server/tests/test_delegated_lab_roles.py": {
-        "seconds": 4.7,
+        "seconds": 7.7,
         "tests": 2
       },
       "server/tests/test_delegation.py": {
-        "seconds": 13.9,
+        "seconds": 21.4,
         "tests": 18
       },
       "server/tests/test_deprecation.py": {
@@ -466,23 +491,23 @@
         "tests": 5
       },
       "server/tests/test_detached_plugins.py": {
-        "seconds": 10.7,
+        "seconds": 10.6,
         "tests": 13
       },
       "server/tests/test_dev_seed_evidence.py": {
-        "seconds": 0.5,
+        "seconds": 0.4,
         "tests": 2
       },
       "server/tests/test_dna_actions.py": {
-        "seconds": 15.7,
+        "seconds": 21.8,
         "tests": 91
       },
       "server/tests/test_dna_alignment.py": {
-        "seconds": 5.8,
+        "seconds": 4.7,
         "tests": 24
       },
       "server/tests/test_dna_codon_optimization.py": {
-        "seconds": 35.0,
+        "seconds": 60.5,
         "tests": 52
       },
       "server/tests/test_dna_guides.py": {
@@ -490,7 +515,7 @@
         "tests": 28
       },
       "server/tests/test_dna_mutations.py": {
-        "seconds": 0.1,
+        "seconds": 0.2,
         "tests": 14
       },
       "server/tests/test_dna_primers.py": {
@@ -502,63 +527,87 @@
         "tests": 33
       },
       "server/tests/test_dna_snapgene.py": {
-        "seconds": 34.5,
+        "seconds": 20.5,
         "tests": 27
       },
       "server/tests/test_dose_response_starter.py": {
-        "seconds": 365.8,
+        "cases": {
+          "test_configure_the_assay_with_only_its_declared_dependencies": 118.0,
+          "test_explicit_tutorial_delivers_both_signed_fits_in_each_flow": 249.0,
+          "test_tutorial_plate_preserves_the_deposited_activity_values": 0.0
+        },
+        "seconds": 366.9,
         "tests": 3
       },
       "server/tests/test_draw_scan_identity.py": {
-        "seconds": 5.9,
+        "seconds": 6.9,
         "tests": 3
       },
       "server/tests/test_ec2.py": {
-        "seconds": 3.8,
+        "seconds": 3.2,
         "tests": 11
       },
       "server/tests/test_edit_returns.py": {
-        "seconds": 13.8,
+        "seconds": 16.9,
         "tests": 4
       },
       "server/tests/test_egress.py": {
-        "seconds": 9.8,
+        "seconds": 16.8,
         "tests": 14
       },
       "server/tests/test_entered_units.py": {
-        "seconds": 4.8,
+        "seconds": 3.7,
         "tests": 8
       },
       "server/tests/test_entities.py": {
-        "seconds": 0.3,
+        "seconds": 0.2,
         "tests": 10
       },
       "server/tests/test_entity_core.py": {
-        "seconds": 8.7,
+        "seconds": 6.8,
         "tests": 15
       },
       "server/tests/test_entity_counts.py": {
-        "seconds": 11.6,
+        "seconds": 8.7,
         "tests": 9
       },
       "server/tests/test_entity_exports.py": {
-        "seconds": 14.6,
+        "seconds": 9.0,
         "tests": 11
       },
+      "server/tests/test_entity_locks.py": {
+        "seconds": 8.4,
+        "tests": 4
+      },
       "server/tests/test_equipment.py": {
-        "seconds": 500.6,
+        "cases": {
+          "test_a_trace_says_what_interval_it_reviewed": 0.0,
+          "test_a_use_no_calibration_covers_names_its_own_and_says_why": 0.0,
+          "test_cancel_only_unperformed_appointments[regulated_qc]": 0.0,
+          "test_cancel_only_unperformed_appointments[research]": 0.0,
+          "test_failed_calibrations_trace_signed_measurements[equipment]": 120.9,
+          "test_failed_calibrations_trace_signed_measurements[facility-policy]": 122.2,
+          "test_only_the_engineer_who_performed_the_service_can_sign": 0.8,
+          "test_qa_opens_a_case_for_a_result_no_use_was_recorded_for[regulated_qc]": 100.9,
+          "test_qa_opens_a_case_for_a_result_no_use_was_recorded_for[research]": 101.8,
+          "test_regulated_review_and_qa_release_require_independent_signers[CalibrationImpact-values1]": 0.0,
+          "test_regulated_review_and_qa_release_require_independent_signers[EquipmentService-values0]": 0.0,
+          "test_research_impact_needs_a_reasoned_disposition_signed_by_independent_qa": 0.0,
+          "test_validity_at_measurement_uses_the_selected_instrument_and_final_calibration": 0.8
+        },
+        "seconds": 447.5,
         "tests": 13
       },
       "server/tests/test_equipment_bookings.py": {
-        "seconds": 125.4,
+        "seconds": 175.0,
         "tests": 1
       },
       "server/tests/test_example_models.py": {
-        "seconds": 10.6,
+        "seconds": 8.2,
         "tests": 10
       },
       "server/tests/test_experiment_records.py": {
-        "seconds": 171.6,
+        "seconds": 196.1,
         "tests": 1
       },
       "server/tests/test_expressions.py": {
@@ -566,27 +615,27 @@
         "tests": 6
       },
       "server/tests/test_facility_services.py": {
-        "seconds": 206.7,
+        "seconds": 200.8,
         "tests": 1
       },
       "server/tests/test_field_groups.py": {
-        "seconds": 0.9,
+        "seconds": 1.2,
         "tests": 3
       },
       "server/tests/test_file_acquired.py": {
-        "seconds": 5.8,
+        "seconds": 9.8,
         "tests": 154
       },
       "server/tests/test_file_fields.py": {
-        "seconds": 2.4,
+        "seconds": 3.8,
         "tests": 8
       },
       "server/tests/test_file_metadata.py": {
-        "seconds": 2.2,
+        "seconds": 3.1,
         "tests": 76
       },
       "server/tests/test_file_scan_ingestion.py": {
-        "seconds": 10.8,
+        "seconds": 12.3,
         "tests": 16
       },
       "server/tests/test_file_scan_state.py": {
@@ -594,19 +643,61 @@
         "tests": 7
       },
       "server/tests/test_file_scanner.py": {
-        "seconds": 0.2,
+        "seconds": 0.3,
         "tests": 23
       },
       "server/tests/test_files.py": {
-        "seconds": 25.9,
+        "seconds": 26.1,
         "tests": 34
       },
       "server/tests/test_files_gcs.py": {
-        "seconds": 18.0,
+        "seconds": 18.7,
         "tests": 7
       },
       "server/tests/test_first_party_plugins.py": {
-        "seconds": 1458.2,
+        "cases": {
+          "test_a_linear_plasmid_is_one_molecule_from_either_strand_and_not_from_another_origin": 162.7,
+          "test_a_plasmid_is_found_from_any_origin_and_on_either_strand": 90.6,
+          "test_a_primer_is_an_oligonucleotide": 128.9,
+          "test_an_oligonucleotide_is_its_canonical_helm": 108.2,
+          "test_first_party_fixtures_include_declared_dependencies_in_build_order": 0.6,
+          "test_it_is_valid_and_its_migrations_are_current[antibody]": 19.4,
+          "test_it_is_valid_and_its_migrations_are_current[antibody_3d]": 18.5,
+          "test_it_is_valid_and_its_migrations_are_current[antibody_rearrangements]": 26.2,
+          "test_it_is_valid_and_its_migrations_are_current[biologics_ms]": 31.3,
+          "test_it_is_valid_and_its_migrations_are_current[cell_lines]": 10.2,
+          "test_it_is_valid_and_its_migrations_are_current[complex]": 19.3,
+          "test_it_is_valid_and_its_migrations_are_current[conjugate]": 28.8,
+          "test_it_is_valid_and_its_migrations_are_current[dna]": 9.8,
+          "test_it_is_valid_and_its_migrations_are_current[equipment]": 9.9,
+          "test_it_is_valid_and_its_migrations_are_current[experiments]": 9.4,
+          "test_it_is_valid_and_its_migrations_are_current[inventory]": 9.4,
+          "test_it_is_valid_and_its_migrations_are_current[lab_roles]": 2.6,
+          "test_it_is_valid_and_its_migrations_are_current[lots]": 10.1,
+          "test_it_is_valid_and_its_migrations_are_current[mouse_strains]": 9.9,
+          "test_it_is_valid_and_its_migrations_are_current[oligo]": 11.0,
+          "test_it_is_valid_and_its_migrations_are_current[plasmid]": 17.5,
+          "test_it_is_valid_and_its_migrations_are_current[plasmid_sequencing]": 23.0,
+          "test_it_is_valid_and_its_migrations_are_current[plate_assays]": 10.9,
+          "test_it_is_valid_and_its_migrations_are_current[plugin-template]": 2.6,
+          "test_it_is_valid_and_its_migrations_are_current[polymer]": 12.7,
+          "test_it_is_valid_and_its_migrations_are_current[protein]": 16.9,
+          "test_it_is_valid_and_its_migrations_are_current[proteomics]": 19.2,
+          "test_it_is_valid_and_its_migrations_are_current[qc]": 9.6,
+          "test_it_is_valid_and_its_migrations_are_current[qc_release]": 15.5,
+          "test_it_is_valid_and_its_migrations_are_current[reagents]": 10.7,
+          "test_it_is_valid_and_its_migrations_are_current[requests]": 9.8,
+          "test_it_is_valid_and_its_migrations_are_current[samples]": 10.4,
+          "test_it_is_valid_and_its_migrations_are_current[sequencing]": 9.5,
+          "test_it_is_valid_and_its_migrations_are_current[sequencing_analysis]": 9.8,
+          "test_it_is_valid_and_its_migrations_are_current[small_molecule]": 7.6,
+          "test_it_is_valid_and_its_migrations_are_current[stability]": 12.1,
+          "test_it_is_valid_and_its_migrations_are_current[strains]": 21.1,
+          "test_lab_stock_lot_inherits_its_material_declaration": 1.1,
+          "test_one_molecule_in_several_databases_records_keeps_each_projects_accession": 140.3,
+          "test_they_migrate_forwards_and_back_and_store_entities": 447.0
+        },
+        "seconds": 1524.1,
         "tests": 40
       },
       "server/tests/test_first_party_reviews.py": {
@@ -614,83 +705,86 @@
         "tests": 13
       },
       "server/tests/test_first_party_uninstall.py": {
-        "seconds": 1255.4,
+        "cases": {
+          "test_all_first_party_migrations_reverse_after_sync": 1836.5
+        },
+        "seconds": 1836.5,
         "tests": 1
       },
       "server/tests/test_flow_fixtures.py": {
-        "seconds": 14.6,
+        "seconds": 14.4,
         "tests": 1
       },
       "server/tests/test_gce.py": {
-        "seconds": 1.1,
+        "seconds": 2.1,
         "tests": 32
       },
       "server/tests/test_graph.py": {
-        "seconds": 344.6,
+        "seconds": 81.7,
         "tests": 24
       },
       "server/tests/test_graph_plans.py": {
-        "seconds": 38.8,
+        "seconds": 20.7,
         "tests": 2
       },
       "server/tests/test_guards.py": {
-        "seconds": 103.5,
+        "seconds": 153.4,
         "tests": 16
       },
       "server/tests/test_health.py": {
-        "seconds": 0.6,
+        "seconds": 0.9,
         "tests": 9
       },
       "server/tests/test_helm.py": {
-        "seconds": 0.5,
+        "seconds": 0.4,
         "tests": 3
       },
       "server/tests/test_hrid_draws.py": {
-        "seconds": 6.5,
+        "seconds": 7.4,
         "tests": 2
       },
       "server/tests/test_hrid_prefix_moves.py": {
-        "seconds": 1.1,
+        "seconds": 1.6,
         "tests": 2
       },
       "server/tests/test_http_redirects.py": {
-        "seconds": 0.8,
+        "seconds": 1.4,
         "tests": 72
       },
       "server/tests/test_instrument_intake.py": {
-        "seconds": 225.6,
+        "seconds": 286.5,
         "tests": 2
       },
       "server/tests/test_inventory_layouts.py": {
-        "seconds": 146.9,
+        "seconds": 136.7,
         "tests": 1
       },
       "server/tests/test_lab_roles.py": {
-        "seconds": 11.6,
+        "seconds": 13.7,
         "tests": 13
       },
       "server/tests/test_legal_holds.py": {
-        "seconds": 1.6,
+        "seconds": 2.4,
         "tests": 6
       },
       "server/tests/test_lims_connector_example.py": {
-        "seconds": 29.5,
+        "seconds": 29.2,
         "tests": 2
       },
       "server/tests/test_list_bundles.py": {
-        "seconds": 3.8,
+        "seconds": 2.8,
         "tests": 2
       },
       "server/tests/test_lists.py": {
-        "seconds": 41.9,
+        "seconds": 49.7,
         "tests": 32
       },
       "server/tests/test_lock_scope.py": {
-        "seconds": 3.3,
-        "tests": 2
+        "seconds": 7.5,
+        "tests": 4
       },
       "server/tests/test_logging.py": {
-        "seconds": 0.5,
+        "seconds": 0.6,
         "tests": 10
       },
       "server/tests/test_lot_calculations.py": {
@@ -698,11 +792,59 @@
         "tests": 1
       },
       "server/tests/test_lot_release_evidence.py": {
-        "seconds": 206.2,
+        "cases": {
+          "test_a_lot_is_released_on_its_final_certificate": 326.3
+        },
+        "seconds": 326.3,
         "tests": 1
       },
       "server/tests/test_lots.py": {
-        "seconds": 650.3,
+        "cases": {
+          "test_a_batch_of_lots_each_gets_its_own": 0.1,
+          "test_a_concentration_follows_its_reading_not_an_older_one": 0.0,
+          "test_a_dar_follows_its_distribution_unless_its_measured_another_way": 0.0,
+          "test_a_distribution_is_of_what_its_method_separates[None-chains6-False]": 0.0,
+          "test_a_distribution_is_of_what_its_method_separates[None-chains7-True]": 0.0,
+          "test_a_distribution_is_of_what_its_method_separates[hic-chains0-True]": 0.0,
+          "test_a_distribution_is_of_what_its_method_separates[hic-chains4-False]": 0.0,
+          "test_a_distribution_is_of_what_its_method_separates[lc_ms_intact-chains1-True]": 0.0,
+          "test_a_distribution_is_of_what_its_method_separates[lc_ms_reduced-chains3-True]": 0.0,
+          "test_a_distribution_is_of_what_its_method_separates[rp_hplc_reduced-chains2-True]": 0.0,
+          "test_a_distribution_is_of_what_its_method_separates[rp_hplc_reduced-chains5-False]": 0.0,
+          "test_a_distribution_without_area_has_no_dar": 0.1,
+          "test_a_lot_fills_a_tube_labeled_with_that_lot": 159.7,
+          "test_a_lot_is_released_as_it_is_by_someone_else_and_stays_what_it_is": 371.0,
+          "test_a_lots_methods_are_the_labs_own_lists[iki/lots.GenericLot-fields4]": 0.0,
+          "test_a_lots_methods_are_the_labs_own_lists[iki/oligo.OligoLot-fields3]": 0.0,
+          "test_a_lots_methods_are_the_labs_own_lists[iki/plasmid.PlasmidPrep-fields1]": 0.0,
+          "test_a_lots_methods_are_the_labs_own_lists[iki/polymer.PolymerLot-fields2]": 0.0,
+          "test_a_lots_methods_are_the_labs_own_lists[iki/protein.BiologicLot-fields0]": 0.0,
+          "test_a_mass_is_compared_with_its_tolerance_as_its_specification_gives_it": 0.0,
+          "test_a_polymer_lots_dispersity_is_its_mw_over_its_mn_to_three_places": 0.0,
+          "test_a_polymer_lots_mn_and_mw_are_each_by_a_method_that_gives_it": 0.0,
+          "test_a_proteins_cystines_take_their_hydrogens_off_as_a_complexs_do": 0.0,
+          "test_a_reduced_dar_counts_the_chains_its_conjugate_has": 0.0,
+          "test_a_stock_keeper_makes_research_material_available_without_qa": 156.9,
+          "test_a_zero_path_or_coefficient_gives_nothing[oligo-values4-the \\u03b5260 it gives is 0]": 0.0,
+          "test_a_zero_path_or_coefficient_gives_nothing[plasmid-values0-path length is 0 cm]": 0.0,
+          "test_a_zero_path_or_coefficient_gives_nothing[plasmid-values1-it has no path length]": 0.0,
+          "test_a_zero_path_or_coefficient_gives_nothing[protein-values2-path length is 0 cm]": 0.0,
+          "test_a_zero_path_or_coefficient_gives_nothing[protein-values3-its measured \\u03b5280 is 0 mL/(mg\\xb7cm)]": 0.0,
+          "test_an_iggs_reduced_dar_is_twice_each_chains_mean": 0.0,
+          "test_an_intact_dar_is_the_mean_load_by_area[rows0-3.2906]": 0.0,
+          "test_an_intact_dar_is_the_mean_load_by_area[rows1-3.428]": 0.0,
+          "test_an_oligo_lots_mass_is_checked_against_its_named_specification": 0.0,
+          "test_each_kind_of_lot_works_out_its_values_when_its_recorded_and_measured": 0.0,
+          "test_every_kind_of_lot_is_a_lot_with_its_own_amount": 0.0,
+          "test_iki_works_out_a_concentration_only_for_a_method_it_implements": 0.0,
+          "test_lots_of_any_entity_keep_their_amounts_rules_and_disposition": 347.7,
+          "test_mass_tolerance_has_no_unstated_margin[1000.1000005]": 0.0,
+          "test_mass_tolerance_has_no_unstated_margin[999.8999995]": 0.0,
+          "test_run_logs_keep_a_whole_numbers_zeros": 0.0,
+          "test_the_lots_rule_and_its_run_agree_on_a_mass_at_its_tolerance": 0.0,
+          "test_what_a_calculation_or_rule_reads_of_a_method_is_fixed": 0.0
+        },
+        "seconds": 1036.0,
         "tests": 43
       },
       "server/tests/test_made_fields.py": {
@@ -710,23 +852,33 @@
         "tests": 2
       },
       "server/tests/test_makings.py": {
-        "seconds": 26.4,
+        "seconds": 36.6,
         "tests": 18
       },
       "server/tests/test_mcp.py": {
-        "seconds": 135.9,
+        "seconds": 105.2,
         "tests": 30
       },
       "server/tests/test_mcp_exports.py": {
-        "seconds": 5.6,
+        "seconds": 4.2,
         "tests": 1
       },
       "server/tests/test_mcp_files.py": {
-        "seconds": 29.3,
+        "seconds": 37.7,
         "tests": 4
       },
       "server/tests/test_melting_temperatures.py": {
-        "seconds": 259.2,
+        "cases": {
+          "test_a_binding_site_is_two_molecules_even_for_a_palindrome": 20.3,
+          "test_a_mismatched_site_is_unchanged": 20.2,
+          "test_every_module_gives_the_one_sodium_temperature[iki_wasm]": 124.8,
+          "test_every_module_gives_the_one_sodium_temperature[oligo-checks]": 0.0,
+          "test_every_module_gives_the_one_sodium_temperature[oligo-measurement]": 0.0,
+          "test_every_module_gives_the_one_sodium_temperature[plasmid-tools]": 126.4,
+          "test_the_oligos_include_the_palindromes_where_conventions_part": 0.5,
+          "test_the_primer_checks_buffer_temperature_is_unchanged": 74.2
+        },
+        "seconds": 366.4,
         "tests": 8
       },
       "server/tests/test_migration_anchors.py": {
@@ -734,39 +886,73 @@
         "tests": 7
       },
       "server/tests/test_mouse_strains.py": {
-        "seconds": 107.3,
+        "seconds": 153.1,
         "tests": 1
       },
       "server/tests/test_narrowings.py": {
-        "seconds": 5.2,
+        "seconds": 6.7,
         "tests": 5
       },
       "server/tests/test_notifications.py": {
-        "seconds": 6.3,
+        "seconds": 10.5,
         "tests": 31
       },
       "server/tests/test_oauth.py": {
-        "seconds": 31.7,
+        "seconds": 47.9,
         "tests": 50
       },
       "server/tests/test_oidc_discovery.py": {
-        "seconds": 6.2,
+        "seconds": 6.5,
         "tests": 18
       },
       "server/tests/test_oligo_chemistry.py": {
-        "seconds": 10.7,
+        "seconds": 13.2,
         "tests": 91
       },
       "server/tests/test_org.py": {
-        "seconds": 697.5,
+        "cases": {
+          "test_a_deactivated_admin_doesnt_count_as_the_other_admin": 0.1,
+          "test_a_placeholder_says_how_it_becomes_someones_account[False]": 0.1,
+          "test_a_placeholder_says_how_it_becomes_someones_account[True]": 0.1,
+          "test_a_team_with_admin_role_counts_as_another_admin": 0.1,
+          "test_admins_add_teams_change_roles_and_remove_people": 0.3,
+          "test_archived_projects_are_read_only_until_restored": 0.3,
+          "test_archived_teams_are_offered_to_no_one_for_new_projects": 0.2,
+          "test_changes_are_audited": 0.1,
+          "test_deactivating_someone_signs_them_out_everywhere": 0.3,
+          "test_inactive_people_get_no_new_roles": 0.1,
+          "test_members_see_the_member_list_read_only": 0.2,
+          "test_nobody_deactivates_themselves_or_the_last_org_admin": 0.2,
+          "test_only_team_members_can_create_projects": 0.2,
+          "test_org_admin_to_project_in_a_few_steps": 3.1,
+          "test_org_admins_can_recover_orphaned_projects": 0.2,
+          "test_org_admins_grant_and_revoke_org_roles": 0.2,
+          "test_org_admins_joining_a_project_is_audited_as_self_granted": 0.2,
+          "test_org_admins_see_projects_but_not_their_data_until_they_join": 0.2,
+          "test_people_link_only_for_org_admins": 0.4,
+          "test_people_page_lists_everyone_with_roles": 0.2,
+          "test_project_memberships_are_for_exactly_one_person_or_team": 0.1,
+          "test_project_names_are_unique_per_team_and_slugs_everywhere": 0.1,
+          "test_refused_changes_leave_no_audit_event": 0.1,
+          "test_renames_record_what_changed": 0.1,
+          "test_role_changes_record_the_previous_role": 0.1,
+          "test_team_forms_say_how_someone_new_gets_an_account[False]": 4.2,
+          "test_team_forms_say_how_someone_new_gets_an_account[True]": 4.2,
+          "test_teams_with_projects_cant_be_deleted": 0.1,
+          "test_the_first_admin_from_before_org_roles_becomes_an_org_admin": 721.0,
+          "test_the_last_admin_cant_leave_or_step_down": 0.2,
+          "test_the_last_org_admin_cant_step_down": 0.2,
+          "test_unknown_and_deactivated_people_cant_be_added": 0.2
+        },
+        "seconds": 737.6,
         "tests": 32
       },
       "server/tests/test_org_access.py": {
-        "seconds": 745.6,
+        "seconds": 290.1,
         "tests": 968
       },
       "server/tests/test_outside_apis.py": {
-        "seconds": 398.9,
+        "seconds": 32.9,
         "tests": 16
       },
       "server/tests/test_package.py": {
@@ -774,27 +960,27 @@
         "tests": 1
       },
       "server/tests/test_page_header.py": {
-        "seconds": 2.2,
+        "seconds": 2.5,
         "tests": 11
       },
       "server/tests/test_permissions.py": {
-        "seconds": 82.4,
+        "seconds": 63.3,
         "tests": 727
       },
       "server/tests/test_plasmid_annotation.py": {
-        "seconds": 38.4,
+        "seconds": 60.4,
         "tests": 54
       },
       "server/tests/test_plasmid_cloning.py": {
-        "seconds": 30.4,
+        "seconds": 30.1,
         "tests": 51
       },
       "server/tests/test_plasmid_orfs.py": {
-        "seconds": 1.0,
+        "seconds": 1.6,
         "tests": 11
       },
       "server/tests/test_plasmid_parity.py": {
-        "seconds": 6.2,
+        "seconds": 9.1,
         "tests": 426
       },
       "server/tests/test_plasmid_pcr.py": {
@@ -802,39 +988,131 @@
         "tests": 16
       },
       "server/tests/test_plasmid_verification.py": {
-        "seconds": 424.7,
+        "cases": {
+          "test_a_whole_plasmid_verification_reads_its_alignments_verdict": 0.0,
+          "test_marked_plasmid_samples_upgrade_from_the_initial_schema": 240.0,
+          "test_pinned_subtype_fields_stay_with_their_own_evidence": 0.0,
+          "test_prep_evidence_is_pinned_and_signed_under_its_recorded_flow": 168.0
+        },
+        "seconds": 408.1,
         "tests": 4
       },
       "server/tests/test_plasmid_verification_action.py": {
-        "seconds": 0.5,
+        "seconds": 0.7,
         "tests": 15
       },
       "server/tests/test_plate_assay_methods.py": {
-        "seconds": 1.1,
+        "seconds": 1.6,
         "tests": 1
       },
       "server/tests/test_plate_import.py": {
-        "seconds": 142.5,
+        "seconds": 118.0,
         "tests": 1
       },
       "server/tests/test_plate_review.py": {
-        "seconds": 125.8,
+        "seconds": 123.7,
         "tests": 1
       },
       "server/tests/test_plugin_exports.py": {
-        "seconds": 42.8,
+        "seconds": 57.8,
         "tests": 20
       },
       "server/tests/test_plugin_migrations.py": {
-        "seconds": 7244.1,
+        "cases": {
+          "test_a_deployment_built_from_its_lockfile": 236.6,
+          "test_a_field_cant_become_or_stop_being_a_state_field[before0-after0-is a state field]": 4.7,
+          "test_a_field_cant_become_or_stop_being_a_state_field[before1-after1-would become a state field]": 3.8,
+          "test_a_manifest_default_is_enough_for_a_new_field": 128.4,
+          "test_a_purged_plugin_is_dropped_once_its_purge_is_due": 121.7,
+          "test_a_removed_fields_values_and_changes_are_read_back_at_earlier_revisions": 102.0,
+          "test_a_removed_state_field_moves_its_records_states": 157.0,
+          "test_a_renamed_state_field_keeps_its_locks": 116.8,
+          "test_a_reverse_backfill_records_the_value_it_restores": 54.3,
+          "test_a_rollback_that_loses_a_value_fails": 122.4,
+          "test_a_state_that_locks_locks_the_records_in_it": 111.7,
+          "test_a_type_that_changes_needs_a_higher_schema_version": 5.1,
+          "test_a_type_whose_only_people_are_in_rows_loads": 124.2,
+          "test_after_cannot_explain_an_unrecorded_fill": 65.9,
+          "test_an_analyst_role_reads_only_the_views": 67.8,
+          "test_an_empty_history_table_keeps_its_guard_throughout_a_migration": 130.3,
+          "test_an_upgrade_adds_a_field_to_a_list_of_rows": 121.2,
+          "test_an_upgrade_adds_a_list_of_rows": 115.1,
+          "test_an_upgrade_keeps_each_revisions_values_as_its_migrations_say": 128.2,
+          "test_an_upgrade_keeps_the_samples_and_rolls_back": 92.1,
+          "test_an_upgrade_needs_a_commit_and_a_database": 4.2,
+          "test_an_upgrade_removes_lists_of_rows_and_references": 143.5,
+          "test_an_upgrade_renames_a_list_of_rows": 122.8,
+          "test_an_upgrade_that_cant_be_rolled_back_fails_unless_its_one_way": 143.4,
+          "test_an_upgrade_that_loses_a_revisions_values_fails": 112.8,
+          "test_changes_keep_history": 112.1,
+          "test_changes_that_would_lose_history_are_refused[change0-message0]": 3.5,
+          "test_changes_that_would_lose_history_are_refused[change1-message1]": 6.5,
+          "test_changes_that_would_lose_history_are_refused[change2-error: `mass` of acme/lab.Sample can't change from g to m: they measure different things.]": 4.9,
+          "test_check_fails_when_manifests_change": 3.6,
+          "test_deploy_preserves_and_attributes_migrated_values[append]": 135.3,
+          "test_deploy_preserves_and_attributes_migrated_values[both]": 102.4,
+          "test_deploy_preserves_and_attributes_migrated_values[existing]": 87.6,
+          "test_deploy_preserves_and_attributes_migrated_values[history]": 138.1,
+          "test_deploy_preserves_and_attributes_migrated_values[new]": 94.9,
+          "test_deploy_preserves_and_attributes_migrated_values[recorded]": 99.3,
+          "test_deploy_preserves_and_attributes_migrated_values[reverse]": 149.3,
+          "test_deploy_preserves_the_history_table_of_an_inherited_field": 102.9,
+          "test_deploy_requires_matching_live_and_history_renames_in_both_directions": 103.5,
+          "test_fixture_plugins_migrate_forwards_and_back": 447.0,
+          "test_generated_models_store_entities": 193.5,
+          "test_history_is_append_only_for_every_role": 80.1,
+          "test_how_a_field_is_shown_isnt_a_new_schema": 118.6,
+          "test_indexing_a_field_adds_search_indexes_after_pg_trgm": 97.0,
+          "test_lab_defined_material_and_aliquot_fields": 164.9,
+          "test_makemigrations_needs_dependencies": 13.9,
+          "test_makemigrations_writes_to_the_plugin": 4.7,
+          "test_migrations_are_named_after_what_changed": 3.5,
+          "test_migrations_change_columns_under_the_views_and_sync_makes_them_again": 161.1,
+          "test_renaming_a_type_renames_its_entities": 118.1,
+          "test_reversing_an_added_field_only_drops_its_column_guards": 115.7,
+          "test_revisions_follow_field_names_through_upgrade_and_rollback": 109.6,
+          "test_state_fields_migrate_and_a_removed_state_moves_its_records": 118.2,
+          "test_sync_makes_hrids_identities_views_and_comments": 174.0,
+          "test_the_database_enforces_field_rules": 223.1,
+          "test_two_namespaces_plugins_of_one_name_install_side_by_side": 93.6,
+          "test_types_cant_be_deleted": 4.2,
+          "test_upgrade_checks_the_value_of_a_recorded_fill": 284.2,
+          "test_upgrade_uses_complete_fixtures_with_included_references[False]": 91.5,
+          "test_upgrade_uses_complete_fixtures_with_included_references[True]": 79.6
+        },
+        "seconds": 6376.3,
         "tests": 60
       },
       "server/tests/test_plugin_migrations_deploy.py": {
-        "seconds": 2554.9,
+        "cases": {
+          "test_a_database_a_newer_iki_migrated_is_refused": 125.4,
+          "test_a_deploy_that_fails_halfway_leaves_the_guards_as_they_were": 146.6,
+          "test_a_migration_can_change_a_guarded_column[drop]": 150.2,
+          "test_a_migration_can_change_a_guarded_column[rename]": 144.9,
+          "test_a_migration_can_change_a_guarded_column[type]": 116.8,
+          "test_a_migration_can_drop_a_reference_to_several_types": 128.1,
+          "test_a_plugin_made_for_another_iki_is_refused": 13.7,
+          "test_a_plugin_migration_that_needs_a_newer_iki_is_refused_naming_both": 13.8,
+          "test_a_rollback_can_change_a_guarded_column_back": 110.5,
+          "test_a_rollback_that_would_lose_data_changes_nothing": 141.4,
+          "test_an_identity_change_is_refused_on_a_type_with_entries_until_its_migrated": 142.8,
+          "test_applied_migrations_cant_change": 125.4,
+          "test_deploy_needs_the_current_manifest_when_plugin_migrations_are_applied": 135.2,
+          "test_deploy_requires_review_before_adding_a_rule_existing_records_break": 163.8,
+          "test_deploying_an_older_build_reverses_what_it_lacks": 160.5,
+          "test_irreversible_migrations_block_a_rollback": 130.2,
+          "test_mixed_preflight_refusal_identifies_partial_checks_and_exact_counts": 0.4,
+          "test_no_write_skips_a_guard_while_a_deploy_migrates[rebuild]": 141.0,
+          "test_no_write_skips_a_guard_while_a_deploy_migrates[rename]": 148.0,
+          "test_plugins_cant_simply_disappear": 125.5,
+          "test_rollback_reads_a_replacement_state_without_reversing_its_retained_tables": 149.5,
+          "test_the_app_can_only_read_the_kept_copies": 0.3
+        },
+        "seconds": 2513.9,
         "tests": 22
       },
       "server/tests/test_plugin_purge.py": {
-        "seconds": 9.3,
+        "seconds": 14.0,
         "tests": 8
       },
       "server/tests/test_polymer_notation.py": {
@@ -842,7 +1120,7 @@
         "tests": 22
       },
       "server/tests/test_preflight.py": {
-        "seconds": 1.5,
+        "seconds": 2.1,
         "tests": 4
       },
       "server/tests/test_preflight_arrays.py": {
@@ -850,27 +1128,27 @@
         "tests": 2
       },
       "server/tests/test_preflight_candidate.py": {
-        "seconds": 5.0,
+        "seconds": 5.7,
         "tests": 23
       },
       "server/tests/test_preflight_projection.py": {
-        "seconds": 0.1,
+        "seconds": 0.2,
         "tests": 9
       },
       "server/tests/test_preflight_records.py": {
-        "seconds": 5.1,
+        "seconds": 4.0,
         "tests": 2
       },
       "server/tests/test_preflight_relations.py": {
-        "seconds": 8.3,
+        "seconds": 9.9,
         "tests": 8
       },
       "server/tests/test_preflight_rules.py": {
-        "seconds": 0.8,
+        "seconds": 1.1,
         "tests": 4
       },
       "server/tests/test_preflight_scale.py": {
-        "seconds": 310.8,
+        "seconds": 28.6,
         "tests": 1
       },
       "server/tests/test_preflight_sql.py": {
@@ -878,67 +1156,67 @@
         "tests": 3
       },
       "server/tests/test_preflight_sql_fields.py": {
-        "seconds": 2.6,
+        "seconds": 2.1,
         "tests": 5
       },
       "server/tests/test_preflight_values.py": {
-        "seconds": 1.8,
+        "seconds": 2.8,
         "tests": 9
       },
       "server/tests/test_principals.py": {
-        "seconds": 4.7,
+        "seconds": 6.0,
         "tests": 118
       },
       "server/tests/test_problems.py": {
-        "seconds": 29.1,
+        "seconds": 26.8,
         "tests": 12
       },
       "server/tests/test_project_files.py": {
-        "seconds": 63.9,
+        "seconds": 103.2,
         "tests": 38
       },
       "server/tests/test_project_sharing.py": {
-        "seconds": 5.6,
+        "seconds": 10.1,
         "tests": 7
       },
       "server/tests/test_protein_actions.py": {
-        "seconds": 7.5,
+        "seconds": 9.8,
         "tests": 60
       },
       "server/tests/test_protein_multiple_alignment.py": {
-        "seconds": 1.5,
+        "seconds": 1.8,
         "tests": 13
       },
       "server/tests/test_protein_reads.py": {
-        "seconds": 10.5,
+        "seconds": 11.0,
         "tests": 41
       },
       "server/tests/test_protein_secondary_structure.py": {
-        "seconds": 1.3,
+        "seconds": 1.1,
         "tests": 9
       },
       "server/tests/test_protein_structures.py": {
-        "seconds": 5.2,
+        "seconds": 7.5,
         "tests": 50
       },
       "server/tests/test_protein_workflow_example.py": {
-        "seconds": 197.1,
+        "seconds": 217.6,
         "tests": 1
       },
       "server/tests/test_provisioning.py": {
-        "seconds": 49.1,
+        "seconds": 63.9,
         "tests": 41
       },
       "server/tests/test_qc_release_workflow.py": {
-        "seconds": 232.4,
+        "seconds": 223.1,
         "tests": 1
       },
       "server/tests/test_quarantine_api.py": {
-        "seconds": 5.1,
+        "seconds": 6.6,
         "tests": 6
       },
       "server/tests/test_quotas.py": {
-        "seconds": 6.8,
+        "seconds": 10.7,
         "tests": 5
       },
       "server/tests/test_ratelimit.py": {
@@ -946,83 +1224,91 @@
         "tests": 6
       },
       "server/tests/test_reagent_stock.py": {
-        "seconds": 356.2,
+        "cases": {
+          "test_a_critical_reagents_lots_are_only_released_by_lot_qa": 124.9,
+          "test_an_hourly_pass_over_a_large_catalogue_takes_as_many_queries_as_a_small_one": 127.5,
+          "test_supplier_receipts_keep_the_order_inventory_and_storage_consistent": 141.2
+        },
+        "seconds": 393.6,
         "tests": 3
       },
       "server/tests/test_realtime.py": {
-        "seconds": 367.9,
+        "seconds": 91.7,
         "tests": 27
       },
       "server/tests/test_receipt_conflicts.py": {
-        "seconds": 9.7,
+        "seconds": 16.0,
         "tests": 3
       },
       "server/tests/test_receipt_observation_history.py": {
-        "seconds": 102.4,
+        "seconds": 118.1,
         "tests": 31
       },
       "server/tests/test_receipt_reviewed_placement.py": {
-        "seconds": 58.4,
+        "seconds": 37.9,
         "tests": 8
       },
       "server/tests/test_receipt_scan_identity.py": {
-        "seconds": 29.2,
+        "seconds": 43.4,
         "tests": 8
       },
       "server/tests/test_reconciliation_audit.py": {
-        "seconds": 4.6,
+        "seconds": 6.9,
         "tests": 1
       },
       "server/tests/test_record_exports.py": {
-        "seconds": 35.9,
+        "seconds": 57.1,
         "tests": 27
       },
       "server/tests/test_record_holds.py": {
-        "seconds": 119.5,
+        "seconds": 146.4,
         "tests": 1
       },
       "server/tests/test_reference_types.py": {
-        "seconds": 11.1,
+        "seconds": 7.4,
         "tests": 6
       },
       "server/tests/test_registrations.py": {
-        "seconds": 7.9,
+        "seconds": 9.7,
         "tests": 9
       },
       "server/tests/test_registries.py": {
-        "seconds": 51.0,
+        "seconds": 48.2,
         "tests": 22
       },
       "server/tests/test_relabelled_since_signing.py": {
-        "seconds": 21.4,
+        "seconds": 18.0,
         "tests": 5
       },
       "server/tests/test_request_deliverables.py": {
-        "seconds": 0.6,
+        "seconds": 0.7,
         "tests": 10
       },
       "server/tests/test_request_ordering.py": {
-        "seconds": 28.4,
+        "seconds": 44.4,
         "tests": 9
       },
       "server/tests/test_requests.py": {
-        "seconds": 171.3,
+        "seconds": 184.9,
         "tests": 44
       },
       "server/tests/test_reserved_vendor_codes.py": {
-        "seconds": 371.4,
+        "seconds": 3.3,
         "tests": 1
       },
       "server/tests/test_review_flows.py": {
-        "seconds": 1.4,
+        "seconds": 2.6,
         "tests": 5
       },
       "server/tests/test_review_pins.py": {
-        "seconds": 24.2,
+        "seconds": 26.2,
         "tests": 15
       },
       "server/tests/test_review_procedures.py": {
-        "seconds": 395.1,
+        "cases": {
+          "test_the_installed_procedures_follow_each_projects_choice": 532.8
+        },
+        "seconds": 532.8,
         "tests": 1
       },
       "server/tests/test_row_ids.py": {
@@ -1030,91 +1316,91 @@
         "tests": 6
       },
       "server/tests/test_rows.py": {
-        "seconds": 53.1,
+        "seconds": 46.1,
         "tests": 15
       },
       "server/tests/test_rules.py": {
-        "seconds": 156.1,
+        "seconds": 170.3,
         "tests": 50
       },
       "server/tests/test_run_approvals.py": {
-        "seconds": 10.5,
+        "seconds": 12.4,
         "tests": 8
       },
       "server/tests/test_run_artifacts.py": {
-        "seconds": 19.7,
+        "seconds": 31.5,
         "tests": 12
       },
       "server/tests/test_run_batches.py": {
-        "seconds": 85.1,
+        "seconds": 79.9,
         "tests": 26
       },
       "server/tests/test_run_budgets.py": {
-        "seconds": 12.7,
+        "seconds": 21.5,
         "tests": 11
       },
       "server/tests/test_run_checkpoints.py": {
-        "seconds": 29.1,
+        "seconds": 21.7,
         "tests": 14
       },
       "server/tests/test_run_costs.py": {
-        "seconds": 21.2,
+        "seconds": 38.3,
         "tests": 14
       },
       "server/tests/test_run_imports.py": {
-        "seconds": 48.8,
+        "seconds": 77.1,
         "tests": 27
       },
       "server/tests/test_run_inclusions.py": {
-        "seconds": 58.4,
+        "seconds": 91.7,
         "tests": 18
       },
       "server/tests/test_run_live.py": {
-        "seconds": 8.9,
+        "seconds": 8.3,
         "tests": 5
       },
       "server/tests/test_run_projects.py": {
-        "seconds": 14.8,
+        "seconds": 11.8,
         "tests": 8
       },
       "server/tests/test_run_results.py": {
-        "seconds": 364.7,
+        "seconds": 61.0,
         "tests": 31
       },
       "server/tests/test_run_reuse.py": {
-        "seconds": 44.5,
-        "tests": 23
+        "seconds": 84.0,
+        "tests": 24
       },
       "server/tests/test_run_secrets.py": {
-        "seconds": 2.1,
+        "seconds": 4.5,
         "tests": 5
       },
       "server/tests/test_run_settings.py": {
-        "seconds": 0.9,
+        "seconds": 0.8,
         "tests": 2
       },
       "server/tests/test_runs.py": {
-        "seconds": 21.0,
+        "seconds": 29.0,
         "tests": 24
       },
       "server/tests/test_saml.py": {
-        "seconds": 407.2,
+        "seconds": 31.1,
         "tests": 30
       },
       "server/tests/test_sample_retesting.py": {
-        "seconds": 114.8,
+        "seconds": 112.3,
         "tests": 1
       },
       "server/tests/test_saved_searches.py": {
-        "seconds": 4.4,
+        "seconds": 7.1,
         "tests": 9
       },
       "server/tests/test_scale_files.py": {
-        "seconds": 26.2,
+        "seconds": 22.0,
         "tests": 2
       },
       "server/tests/test_scale_grid.py": {
-        "seconds": 38.5,
+        "seconds": 54.2,
         "tests": 2
       },
       "server/tests/test_scale_import.py": {
@@ -1126,99 +1412,107 @@
         "tests": 2
       },
       "server/tests/test_scan_consumers.py": {
-        "seconds": 5.7,
+        "seconds": 4.3,
         "tests": 7
       },
       "server/tests/test_scan_gates.py": {
-        "seconds": 7.5,
+        "seconds": 6.5,
         "tests": 10
       },
       "server/tests/test_scan_recovery.py": {
-        "seconds": 1.7,
+        "seconds": 2.4,
         "tests": 3
       },
       "server/tests/test_scan_waits.py": {
-        "seconds": 19.2,
+        "seconds": 18.8,
         "tests": 13
       },
       "server/tests/test_scim.py": {
-        "seconds": 11.9,
+        "seconds": 7.0,
         "tests": 41
       },
       "server/tests/test_sdk.py": {
-        "seconds": 124.6,
+        "seconds": 159.9,
         "tests": 12
       },
       "server/tests/test_search.py": {
-        "seconds": 76.8,
+        "seconds": 54.3,
         "tests": 35
       },
       "server/tests/test_search_everything.py": {
-        "seconds": 33.9,
+        "seconds": 36.4,
         "tests": 19
       },
       "server/tests/test_search_exports.py": {
-        "seconds": 21.9,
+        "seconds": 24.7,
         "tests": 33
       },
       "server/tests/test_search_motifs.py": {
-        "seconds": 10.7,
+        "seconds": 8.5,
         "tests": 15
       },
       "server/tests/test_self_hosted.py": {
-        "seconds": 24.0,
+        "seconds": 32.1,
         "tests": 18
       },
       "server/tests/test_sequence_files.py": {
-        "seconds": 18.5,
+        "seconds": 18.6,
         "tests": 30
       },
       "server/tests/test_server_e2e.py": {
-        "seconds": 7.2,
+        "seconds": 8.2,
         "tests": 1
       },
       "server/tests/test_service_accounts.py": {
-        "seconds": 2.2,
+        "seconds": 3.6,
         "tests": 13
       },
       "server/tests/test_settings.py": {
-        "seconds": 75.8,
+        "seconds": 79.6,
         "tests": 47
       },
       "server/tests/test_setup_builds.py": {
-        "seconds": 66.4,
+        "seconds": 51.1,
         "tests": 30
       },
       "server/tests/test_setup_storage.py": {
-        "seconds": 0.9,
+        "seconds": 0.8,
         "tests": 6
       },
       "server/tests/test_setup_wizard.py": {
-        "seconds": 17.3,
+        "seconds": 17.0,
         "tests": 20
       },
       "server/tests/test_sheet_edits.py": {
-        "seconds": 39.7,
+        "seconds": 49.8,
         "tests": 19
       },
       "server/tests/test_signature_bundles.py": {
-        "seconds": 32.6,
+        "seconds": 29.5,
         "tests": 18
       },
       "server/tests/test_signature_migrations.py": {
-        "seconds": 765.5,
+        "cases": {
+          "test_a_restored_signed_entry_keeps_its_reversal_after_a_state_field_rename": 204.4,
+          "test_a_signature_survives_its_type_renamed": 108.8,
+          "test_a_signature_survives_migrations_that_rename_and_convert_what_it_signed": 135.4,
+          "test_a_signature_survives_moving_its_record_to_the_replacement_entry": 101.0,
+          "test_a_signed_revision_reads_under_the_old_field_name_after_rollback": 108.6,
+          "test_signing_checks_the_registry_entry_revision_the_signer_read": 97.4
+        },
+        "seconds": 755.5,
         "tests": 6
       },
       "server/tests/test_signatures.py": {
-        "seconds": 56.8,
-        "tests": 41
+        "seconds": 79.8,
+        "tests": 42
       },
       "server/tests/test_signed_report_exports.py": {
-        "seconds": 175.4,
+        "seconds": 205.4,
         "tests": 2
       },
       "server/tests/test_slurm.py": {
-        "seconds": 20.6,
+        "seconds": 34.1,
         "tests": 18
       },
       "server/tests/test_slurm_e2e.py": {
@@ -1226,159 +1520,159 @@
         "tests": 8
       },
       "server/tests/test_small_molecule_actions.py": {
-        "seconds": 40.0,
+        "seconds": 33.9,
         "tests": 83
       },
       "server/tests/test_spreadsheet_imports.py": {
-        "seconds": 94.4,
+        "seconds": 136.6,
         "tests": 37
       },
       "server/tests/test_spreadsheet_reading.py": {
-        "seconds": 1.0,
+        "seconds": 0.6,
         "tests": 42
       },
       "server/tests/test_spreadsheet_revisions.py": {
-        "seconds": 25.5,
+        "seconds": 37.7,
         "tests": 10
       },
       "server/tests/test_stability.py": {
-        "seconds": 224.0,
+        "seconds": 227.5,
         "tests": 14
       },
       "server/tests/test_starter_api.py": {
-        "seconds": 3.0,
+        "seconds": 3.2,
         "tests": 7
       },
       "server/tests/test_starter_applications.py": {
-        "seconds": 3.2,
+        "seconds": 4.3,
         "tests": 8
       },
       "server/tests/test_states.py": {
-        "seconds": 58.4,
+        "seconds": 86.5,
         "tests": 21
       },
       "server/tests/test_stock_alerts.py": {
-        "seconds": 20.3,
+        "seconds": 21.7,
         "tests": 5
       },
       "server/tests/test_storage.py": {
-        "seconds": 80.6,
+        "seconds": 137.2,
         "tests": 28
       },
       "server/tests/test_storage_confirmation_identity.py": {
-        "seconds": 297.5,
+        "seconds": 76.6,
         "tests": 11
       },
       "server/tests/test_storage_contract.py": {
-        "seconds": 3.2,
+        "seconds": 2.9,
         "tests": 15
       },
       "server/tests/test_storage_label_geometry.py": {
-        "seconds": 3.2,
+        "seconds": 1.9,
         "tests": 19
       },
       "server/tests/test_storage_observation_api.py": {
-        "seconds": 6.9,
+        "seconds": 7.4,
         "tests": 2
       },
       "server/tests/test_storage_observations.py": {
-        "seconds": 6.5,
+        "seconds": 7.1,
         "tests": 5
       },
       "server/tests/test_storage_scan_identity.py": {
-        "seconds": 7.0,
+        "seconds": 7.1,
         "tests": 7
       },
       "server/tests/test_storage_scan_preview.py": {
-        "seconds": 51.4,
+        "seconds": 45.1,
         "tests": 9
       },
       "server/tests/test_strains.py": {
-        "seconds": 191.2,
+        "seconds": 172.3,
         "tests": 1
       },
       "server/tests/test_tasks.py": {
-        "seconds": 14.7,
+        "seconds": 10.7,
         "tests": 23
       },
       "server/tests/test_telemetry.py": {
-        "seconds": 0.6,
+        "seconds": 0.3,
         "tests": 7
       },
       "server/tests/test_test_services.py": {
-        "seconds": 0.1,
+        "seconds": 0.2,
         "tests": 2
       },
       "server/tests/test_token_reach.py": {
-        "seconds": 168.8,
+        "seconds": 249.3,
         "tests": 388
       },
       "server/tests/test_triggers.py": {
-        "seconds": 44.9,
+        "seconds": 64.7,
         "tests": 33
       },
       "server/tests/test_typed_results.py": {
-        "seconds": 161.8,
+        "seconds": 162.5,
         "tests": 52
       },
       "server/tests/test_unique_fields.py": {
-        "seconds": 11.2,
+        "seconds": 18.4,
         "tests": 17
       },
       "server/tests/test_vendor_barcode_database.py": {
-        "seconds": 3.4,
+        "seconds": 6.2,
         "tests": 3
       },
       "server/tests/test_viewers.py": {
-        "seconds": 0.4,
+        "seconds": 0.5,
         "tests": 8
       },
       "server/tests/test_views.py": {
-        "seconds": 19.3,
+        "seconds": 24.4,
         "tests": 9
       },
       "server/tests/test_vm_tier.py": {
-        "seconds": 258.0,
+        "seconds": 24.1,
         "tests": 15
       },
       "server/tests/test_vm_tier_gce.py": {
-        "seconds": 17.6,
+        "seconds": 25.3,
         "tests": 17
       },
       "server/tests/test_vm_volumes.py": {
-        "seconds": 15.4,
+        "seconds": 22.5,
         "tests": 18
       },
       "server/tests/test_vm_volumes_gce.py": {
-        "seconds": 7.9,
+        "seconds": 10.7,
         "tests": 11
       },
       "server/tests/test_wait_for_database.py": {
-        "seconds": 3.3,
+        "seconds": 5.8,
         "tests": 3
       },
       "server/tests/test_web_app.py": {
-        "seconds": 15.0,
+        "seconds": 23.2,
         "tests": 64
       },
       "server/tests/test_web_security.py": {
-        "seconds": 372.7,
+        "seconds": 11.7,
         "tests": 32
       },
       "server/tests/test_web_stylesheets.py": {
-        "seconds": 0.1,
+        "seconds": 0.0,
         "tests": 2
       },
       "server/tests/test_webhooks.py": {
-        "seconds": 23.6,
+        "seconds": 27.0,
         "tests": 79
       },
       "server/tests/test_worker_bundles.py": {
-        "seconds": 46.6,
+        "seconds": 40.1,
         "tests": 12
       },
       "server/tests/test_worker_idor.py": {
-        "seconds": 30.0,
+        "seconds": 51.1,
         "tests": 16
       },
       "server/tests/test_worker_updates.py": {
@@ -1386,27 +1680,27 @@
         "tests": 10
       },
       "server/tests/test_workers.py": {
-        "seconds": 45.6,
+        "seconds": 71.0,
         "tests": 37
       },
       "server/tests/test_workflows.py": {
-        "seconds": 82.0,
+        "seconds": 108.3,
         "tests": 35
       },
       "server/tests/test_write_pipeline.py": {
-        "seconds": 11.8,
+        "seconds": 10.4,
         "tests": 4
       },
       "spec/tests/test_action_helper.py": {
-        "seconds": 0.4,
+        "seconds": 0.6,
         "tests": 21
       },
       "spec/tests/test_action_tests.py": {
-        "seconds": 34.5,
+        "seconds": 62.5,
         "tests": 17
       },
       "spec/tests/test_actions.py": {
-        "seconds": 48.6,
+        "seconds": 57.9,
         "tests": 121
       },
       "spec/tests/test_build_backend.py": {
@@ -1418,31 +1712,31 @@
         "tests": 5
       },
       "spec/tests/test_builtin.py": {
-        "seconds": 0.8,
+        "seconds": 1.5,
         "tests": 5
       },
       "spec/tests/test_calculations.py": {
-        "seconds": 4.5,
+        "seconds": 6.6,
         "tests": 25
       },
       "spec/tests/test_components.py": {
-        "seconds": 8.0,
+        "seconds": 9.2,
         "tests": 26
       },
       "spec/tests/test_compute.py": {
-        "seconds": 5.5,
+        "seconds": 10.3,
         "tests": 66
       },
       "spec/tests/test_computed.py": {
-        "seconds": 2.0,
+        "seconds": 1.1,
         "tests": 13
       },
       "spec/tests/test_cron.py": {
-        "seconds": 0.2,
+        "seconds": 0.3,
         "tests": 21
       },
       "spec/tests/test_dependency_actions.py": {
-        "seconds": 0.8,
+        "seconds": 1.0,
         "tests": 8
       },
       "spec/tests/test_dna_annotation.py": {
@@ -1450,7 +1744,7 @@
         "tests": 1
       },
       "spec/tests/test_effective.py": {
-        "seconds": 2.1,
+        "seconds": 1.8,
         "tests": 7
       },
       "spec/tests/test_exports.py": {
@@ -1458,55 +1752,55 @@
         "tests": 12
       },
       "spec/tests/test_features.py": {
-        "seconds": 3.2,
+        "seconds": 2.2,
         "tests": 25
       },
       "spec/tests/test_field_groups.py": {
-        "seconds": 2.8,
+        "seconds": 3.2,
         "tests": 10
       },
       "spec/tests/test_file_format_reference.py": {
-        "seconds": 30.8,
+        "seconds": 49.2,
         "tests": 1
       },
       "spec/tests/test_file_formats.py": {
-        "seconds": 1.0,
+        "seconds": 1.9,
         "tests": 14
       },
       "spec/tests/test_first_party.py": {
-        "seconds": 1.2,
+        "seconds": 2.3,
         "tests": 3
       },
       "spec/tests/test_globs.py": {
-        "seconds": 0.2,
+        "seconds": 0.1,
         "tests": 28
       },
       "spec/tests/test_hrid_prefixes.py": {
-        "seconds": 4.1,
+        "seconds": 3.7,
         "tests": 17
       },
       "spec/tests/test_identity.py": {
-        "seconds": 0.1,
+        "seconds": 0.2,
         "tests": 23
       },
       "spec/tests/test_lists.py": {
-        "seconds": 2.4,
+        "seconds": 2.3,
         "tests": 36
       },
       "spec/tests/test_lockfile.py": {
-        "seconds": 1.2,
+        "seconds": 0.6,
         "tests": 77
       },
       "spec/tests/test_migration_api.py": {
-        "seconds": 0.1,
+        "seconds": 0.2,
         "tests": 16
       },
       "spec/tests/test_motifs.py": {
-        "seconds": 0.1,
+        "seconds": 0.2,
         "tests": 23
       },
       "spec/tests/test_oligo_measurement.py": {
-        "seconds": 0.1,
+        "seconds": 0.2,
         "tests": 20
       },
       "spec/tests/test_package.py": {
@@ -1514,19 +1808,19 @@
         "tests": 1
       },
       "spec/tests/test_plugin_runtime.py": {
-        "seconds": 24.7,
+        "seconds": 39.5,
         "tests": 41
       },
       "spec/tests/test_procedures.py": {
-        "seconds": 2.4,
+        "seconds": 1.6,
         "tests": 31
       },
       "spec/tests/test_readme.py": {
-        "seconds": 0.6,
+        "seconds": 0.7,
         "tests": 15
       },
       "spec/tests/test_referred_by.py": {
-        "seconds": 1.1,
+        "seconds": 1.2,
         "tests": 10
       },
       "spec/tests/test_releases.py": {
@@ -1534,47 +1828,51 @@
         "tests": 20
       },
       "spec/tests/test_repository_identity.py": {
-        "seconds": 0.1,
+        "seconds": 0.2,
         "tests": 23
       },
       "spec/tests/test_rules.py": {
-        "seconds": 2.0,
+        "seconds": 4.2,
         "tests": 29
       },
       "spec/tests/test_run_roles.py": {
-        "seconds": 1.1,
+        "seconds": 0.7,
         "tests": 5
       },
       "spec/tests/test_starters.py": {
-        "seconds": 0.6,
+        "seconds": 0.7,
         "tests": 13
+      },
+      "spec/tests/test_state_evidence.py": {
+        "seconds": 0.3,
+        "tests": 4
       },
       "spec/tests/test_titles.py": {
         "seconds": 4.3,
         "tests": 16
       },
       "spec/tests/test_triggers.py": {
-        "seconds": 13.9,
+        "seconds": 10.8,
         "tests": 72
       },
       "spec/tests/test_units.py": {
-        "seconds": 1.3,
+        "seconds": 2.1,
         "tests": 164
       },
       "spec/tests/test_validate.py": {
-        "seconds": 52.5,
+        "seconds": 86.5,
         "tests": 383
       },
       "spec/tests/test_viewers.py": {
-        "seconds": 3.2,
+        "seconds": 5.2,
         "tests": 12
       },
       "spec/tests/test_wasm_image.py": {
-        "seconds": 3.5,
+        "seconds": 5.4,
         "tests": 12
       },
       "spec/tests/test_workflows.py": {
-        "seconds": 15.9,
+        "seconds": 28.2,
         "tests": 59
       },
       "spec/tests/test_writer_abi.py": {
@@ -1582,7 +1880,7 @@
         "tests": 8
       },
       "spec/tests/test_writer_sandbox.py": {
-        "seconds": 10.2,
+        "seconds": 12.2,
         "tests": 46
       },
       "spec/tests/test_writers.py": {
@@ -1598,7 +1896,7 @@
   "3.14": {
     "browser": {
       "server/tests/test_biologics_ms_component.py": {
-        "seconds": 13.0,
+        "seconds": 13.3,
         "tests": 9
       },
       "server/tests/test_booking_calendar.py": {
@@ -1606,11 +1904,11 @@
         "tests": 15
       },
       "server/tests/test_browser.py": {
-        "seconds": 4907.6,
-        "tests": 400
+        "seconds": 2911.9,
+        "tests": 266
       },
       "server/tests/test_browser_artifacts.py": {
-        "seconds": 23.8,
+        "seconds": 33.9,
         "tests": 4
       },
       "server/tests/test_browser_compute_images.py": {
@@ -1618,7 +1916,7 @@
         "tests": 12
       },
       "server/tests/test_browser_exfiltration.py": {
-        "seconds": 123.3,
+        "seconds": 139.3,
         "tests": 9
       },
       "server/tests/test_browser_feedback.py": {
@@ -1626,11 +1924,46 @@
         "tests": 12
       },
       "server/tests/test_browser_files.py": {
-        "seconds": 357.8,
+        "cases": {
+          "test_a_late_record_response_cannot_start_a_watch_when_leaving_for_a_file[chromium]": 26.2,
+          "test_a_late_record_response_cannot_start_a_watch_when_leaving_for_a_file[firefox]": 16.7,
+          "test_a_late_record_response_cannot_start_a_watch_when_leaving_for_a_file[webkit]": 12.9,
+          "test_choosing_a_file_for_an_entity_form_with_the_picker[chromium-dark]": 25.1,
+          "test_choosing_a_file_for_an_entity_form_with_the_picker[chromium-light]": 14.4,
+          "test_choosing_a_file_for_an_entity_form_with_the_picker[firefox-dark]": 8.9,
+          "test_choosing_a_file_for_an_entity_form_with_the_picker[firefox-light]": 8.5,
+          "test_choosing_a_file_for_an_entity_form_with_the_picker[webkit-dark]": 8.4,
+          "test_choosing_a_file_for_an_entity_form_with_the_picker[webkit-light]": 8.5,
+          "test_finding_a_projects_files_by_name_format_and_acquisition[chromium-dark]": 9.1,
+          "test_finding_a_projects_files_by_name_format_and_acquisition[chromium-light]": 19.0,
+          "test_finding_a_projects_files_by_name_format_and_acquisition[firefox-dark]": 11.3,
+          "test_finding_a_projects_files_by_name_format_and_acquisition[firefox-light]": 31.5,
+          "test_finding_a_projects_files_by_name_format_and_acquisition[webkit-dark]": 9.3,
+          "test_finding_a_projects_files_by_name_format_and_acquisition[webkit-light]": 10.3,
+          "test_finding_files_by_the_instrument_and_operator_they_state[chromium-dark]": 33.0,
+          "test_finding_files_by_the_instrument_and_operator_they_state[chromium-light]": 11.8,
+          "test_finding_files_by_the_instrument_and_operator_they_state[firefox-dark]": 9.8,
+          "test_finding_files_by_the_instrument_and_operator_they_state[firefox-light]": 10.2,
+          "test_finding_files_by_the_instrument_and_operator_they_state[webkit-dark]": 9.9,
+          "test_finding_files_by_the_instrument_and_operator_they_state[webkit-light]": 9.1,
+          "test_uploading_files_to_a_project_saying_when_their_data_was_acquired[chromium-dark]": 33.2,
+          "test_uploading_files_to_a_project_saying_when_their_data_was_acquired[chromium-light]": 12.0,
+          "test_uploading_files_to_a_project_saying_when_their_data_was_acquired[firefox-dark]": 14.2,
+          "test_uploading_files_to_a_project_saying_when_their_data_was_acquired[firefox-light]": 11.8,
+          "test_uploading_files_to_a_project_saying_when_their_data_was_acquired[webkit-dark]": 16.2,
+          "test_uploading_files_to_a_project_saying_when_their_data_was_acquired[webkit-light]": 13.9,
+          "test_used_by_links_to_the_records_and_revisions_that_held_a_file[chromium-dark]": 9.7,
+          "test_used_by_links_to_the_records_and_revisions_that_held_a_file[chromium-light]": 9.7,
+          "test_used_by_links_to_the_records_and_revisions_that_held_a_file[firefox-dark]": 12.2,
+          "test_used_by_links_to_the_records_and_revisions_that_held_a_file[firefox-light]": 13.2,
+          "test_used_by_links_to_the_records_and_revisions_that_held_a_file[webkit-dark]": 11.7,
+          "test_used_by_links_to_the_records_and_revisions_that_held_a_file[webkit-light]": 11.3
+        },
+        "seconds": 473.3,
         "tests": 33
       },
       "server/tests/test_browser_holds.py": {
-        "seconds": 131.4,
+        "seconds": 109.5,
         "tests": 6
       },
       "server/tests/test_browser_lists.py": {
@@ -1638,11 +1971,11 @@
         "tests": 27
       },
       "server/tests/test_browser_overview.py": {
-        "seconds": 223.3,
+        "seconds": 260.9,
         "tests": 24
       },
       "server/tests/test_browser_plugin_exports.py": {
-        "seconds": 334.0,
+        "seconds": 101.3,
         "tests": 9
       },
       "server/tests/test_browser_previews.py": {
@@ -1650,59 +1983,67 @@
         "tests": 51
       },
       "server/tests/test_browser_quarantine.py": {
-        "seconds": 316.5,
+        "seconds": 128.0,
         "tests": 15
       },
       "server/tests/test_browser_reagent_stock.py": {
-        "seconds": 84.7,
+        "seconds": 90.7,
         "tests": 12
+      },
+      "server/tests/test_browser_reproductions.py": {
+        "seconds": 51.8,
+        "tests": 6
       },
       "server/tests/test_browser_scan_waits.py": {
         "seconds": 46.4,
         "tests": 6
       },
       "server/tests/test_browser_search.py": {
-        "seconds": 210.6,
+        "seconds": 230.0,
         "tests": 36
       },
       "server/tests/test_browser_sheet_edits.py": {
         "seconds": 207.4,
         "tests": 12
       },
+      "server/tests/test_browser_signed_on.py": {
+        "seconds": 97.5,
+        "tests": 6
+      },
       "server/tests/test_browser_spreadsheets.py": {
         "seconds": 639.5,
         "tests": 27
       },
       "server/tests/test_browser_storage.py": {
-        "seconds": 2658.3,
+        "seconds": 2161.0,
         "tests": 210
       },
       "server/tests/test_click_stability.py": {
-        "seconds": 20.0,
+        "seconds": 26.6,
         "tests": 33
       },
       "server/tests/test_complex_components.py": {
-        "seconds": 38.2,
-        "tests": 42
+        "seconds": 52.4,
+        "tests": 45
       },
       "server/tests/test_digest_gel.py": {
-        "seconds": 137.2,
+        "seconds": 91.3,
         "tests": 6
       },
       "server/tests/test_dna_components.py": {
-        "seconds": 40.6,
+        "seconds": 50.0,
         "tests": 40
       },
       "server/tests/test_dna_guide_components.py": {
-        "seconds": 49.4,
+        "seconds": 56.0,
         "tests": 49
       },
       "server/tests/test_dna_mutagenesis_components.py": {
-        "seconds": 45.0,
+        "seconds": 47.3,
         "tests": 43
       },
       "server/tests/test_dose_response_component.py": {
-        "seconds": 12.9,
+        "seconds": 15.2,
         "tests": 15
       },
       "server/tests/test_equipment_components.py": {
@@ -1714,23 +2055,23 @@
         "tests": 12
       },
       "server/tests/test_oligo_components.py": {
-        "seconds": 18.8,
+        "seconds": 26.3,
         "tests": 21
       },
       "server/tests/test_plasmid_components.py": {
-        "seconds": 56.9,
+        "seconds": 55.7,
         "tests": 76
       },
       "server/tests/test_plate_map_component.py": {
-        "seconds": 21.6,
+        "seconds": 21.7,
         "tests": 18
       },
       "server/tests/test_polymer_components.py": {
-        "seconds": 10.5,
+        "seconds": 10.2,
         "tests": 12
       },
       "server/tests/test_prep_verification_components.py": {
-        "seconds": 10.1,
+        "seconds": 9.8,
         "tests": 9
       },
       "server/tests/test_proteomics_component.py": {
@@ -1742,7 +2083,7 @@
         "tests": 57
       },
       "server/tests/test_science_rendering_engines.py": {
-        "seconds": 37.1,
+        "seconds": 35.3,
         "tests": 12
       },
       "server/tests/test_sequencing_analysis_component.py": {
@@ -1750,7 +2091,7 @@
         "tests": 6
       },
       "server/tests/test_sequencing_component.py": {
-        "seconds": 8.3,
+        "seconds": 7.6,
         "tests": 6
       },
       "server/tests/test_small_molecule_depiction.py": {
@@ -1762,7 +2103,7 @@
         "tests": 24
       },
       "server/tests/test_web_package_stories.py": {
-        "seconds": 94.5,
+        "seconds": 91.6,
         "tests": 96
       },
       "server/tests/test_whole_plasmid_component.py": {
@@ -1776,7 +2117,7 @@
         "tests": 11
       },
       "cli/tests/test_deploy_build.py": {
-        "seconds": 88.7,
+        "seconds": 75.3,
         "tests": 35
       },
       "cli/tests/test_main.py": {
@@ -1784,11 +2125,11 @@
         "tests": 5
       },
       "cli/tests/test_mirrors.py": {
-        "seconds": 14.0,
+        "seconds": 21.4,
         "tests": 18
       },
       "cli/tests/test_plugin_build.py": {
-        "seconds": 2.5,
+        "seconds": 1.8,
         "tests": 3
       },
       "cli/tests/test_plugin_preflight.py": {
@@ -1796,15 +2137,15 @@
         "tests": 6
       },
       "cli/tests/test_plugin_skills.py": {
-        "seconds": 6.6,
+        "seconds": 9.2,
         "tests": 8
       },
       "cli/tests/test_plugin_test.py": {
-        "seconds": 26.2,
+        "seconds": 43.0,
         "tests": 20
       },
       "cli/tests/test_plugin_validate.py": {
-        "seconds": 154.2,
+        "seconds": 116.7,
         "tests": 13
       },
       "cli/tests/test_starter_cli.py": {
@@ -1816,15 +2157,15 @@
         "tests": 1
       },
       "cli/tests/test_workers_bundle.py": {
-        "seconds": 14.0,
+        "seconds": 16.4,
         "tests": 34
       },
       "cli/tests/test_writer_commands.py": {
-        "seconds": 1.7,
+        "seconds": 2.0,
         "tests": 4
       },
       "codegen/tests/test_codegen.py": {
-        "seconds": 2.3,
+        "seconds": 2.2,
         "tests": 21
       },
       "deploy/aws/tests/test_aws_cost.py": {
@@ -1840,11 +2181,11 @@
         "tests": 9
       },
       "deploy/aws/tests/test_aws_live_helpers.py": {
-        "seconds": 0.1,
+        "seconds": 0.2,
         "tests": 6
       },
       "deploy/dev/tests/test_plugin_profiles.py": {
-        "seconds": 0.2,
+        "seconds": 0.1,
         "tests": 5
       },
       "deploy/dev/tests/test_run_pod.py": {
@@ -1860,7 +2201,7 @@
         "tests": 2
       },
       "deploy/gcp/tests/test_gcp_cost.py": {
-        "seconds": 0.3,
+        "seconds": 0.1,
         "tests": 3
       },
       "deploy/gcp/tests/test_gcp_live.py": {
@@ -1868,15 +2209,15 @@
         "tests": 12
       },
       "deploy/gcp/tests/test_gcp_live_helpers.py": {
-        "seconds": 15.0,
+        "seconds": 11.8,
         "tests": 79
       },
       "deploy/helm/iki/tests/test_chart.py": {
-        "seconds": 30.6,
+        "seconds": 29.4,
         "tests": 165
       },
       "deploy/live/test_iki_live.py": {
-        "seconds": 2.5,
+        "seconds": 2.6,
         "tests": 24
       },
       "deploy/live/test_live_runs.py": {
@@ -1884,11 +2225,11 @@
         "tests": 28
       },
       "docs/tests/test_links.py": {
-        "seconds": 0.4,
+        "seconds": 0.3,
         "tests": 4
       },
       "docs/tests/test_release_owner.py": {
-        "seconds": 2.8,
+        "seconds": 1.9,
         "tests": 1
       },
       "docs/tests/test_tm_citations.py": {
@@ -1904,11 +2245,11 @@
         "tests": 8
       },
       "plugins/plasmid_sequencing/tests/test_whole_plasmid.py": {
-        "seconds": 25.3,
+        "seconds": 19.3,
         "tests": 52
       },
       "plugins/plate_assays/tests/test_assay_workflow.py": {
-        "seconds": 0.0,
+        "seconds": 0.1,
         "tests": 8
       },
       "plugins/plate_assays/tests/test_four_pl.py": {
@@ -1920,15 +2261,15 @@
         "tests": 30
       },
       "plugins/proteomics/tests/test_search_reports.py": {
-        "seconds": 1.4,
+        "seconds": 1.1,
         "tests": 36
       },
       "plugins/qc/tests/test_specification_actions.py": {
-        "seconds": 0.0,
+        "seconds": 0.1,
         "tests": 14
       },
       "plugins/qc_release/tests/test_release_actions.py": {
-        "seconds": 0.1,
+        "seconds": 0.2,
         "tests": 52
       },
       "plugins/reagents/tests/test_replenishment.py": {
@@ -1944,11 +2285,11 @@
         "tests": 15
       },
       "scripts/ci/tests/test_browser_coverage.py": {
-        "seconds": 17.2,
+        "seconds": 24.4,
         "tests": 13
       },
       "scripts/ci/tests/test_browser_trace_vm.py": {
-        "seconds": 2.0,
+        "seconds": 2.3,
         "tests": 2
       },
       "scripts/ci/tests/test_check_imports.py": {
@@ -1956,15 +2297,15 @@
         "tests": 2
       },
       "scripts/ci/tests/test_docker_apt_retries.py": {
-        "seconds": 0.1,
+        "seconds": 0.0,
         "tests": 22
       },
       "scripts/ci/tests/test_gate_artifacts.py": {
-        "seconds": 4.1,
+        "seconds": 4.3,
         "tests": 27
       },
       "scripts/ci/tests/test_gate_skips.py": {
-        "seconds": 21.2,
+        "seconds": 19.7,
         "tests": 9
       },
       "scripts/ci/tests/test_git_hooks.py": {
@@ -1976,23 +2317,23 @@
         "tests": 5
       },
       "scripts/ci/tests/test_plugin_examples.py": {
-        "seconds": 47.4,
+        "seconds": 72.7,
         "tests": 1
       },
       "scripts/ci/tests/test_server_image.py": {
-        "seconds": 1.1,
+        "seconds": 1.8,
         "tests": 30
       },
       "scripts/ci/tests/test_server_wasm_verification.py": {
-        "seconds": 1.4,
+        "seconds": 1.5,
         "tests": 39
       },
       "scripts/ci/tests/test_shards.py": {
-        "seconds": 12.4,
-        "tests": 18
+        "seconds": 15.4,
+        "tests": 24
       },
       "scripts/ci/tests/test_standalone_wasm_build.py": {
-        "seconds": 0.1,
+        "seconds": 0.2,
         "tests": 4
       },
       "sdk/python/tests/test_auth.py": {
@@ -2000,7 +2341,7 @@
         "tests": 29
       },
       "sdk/python/tests/test_client.py": {
-        "seconds": 0.4,
+        "seconds": 0.5,
         "tests": 88
       },
       "sdk/python/tests/test_spreadsheets.py": {
@@ -2008,123 +2349,123 @@
         "tests": 13
       },
       "server/tests/test_accounts.py": {
-        "seconds": 178.0,
+        "seconds": 15.2,
         "tests": 15
       },
       "server/tests/test_admin_area.py": {
-        "seconds": 159.6,
+        "seconds": 8.8,
         "tests": 41
       },
       "server/tests/test_agents.py": {
-        "seconds": 182.7,
+        "seconds": 7.6,
         "tests": 12
       },
       "server/tests/test_amounts.py": {
-        "seconds": 18.3,
+        "seconds": 18.7,
         "tests": 21
       },
       "server/tests/test_antibody_isotype.py": {
-        "seconds": 32.8,
+        "seconds": 32.3,
         "tests": 105
       },
       "server/tests/test_antibody_liabilities.py": {
-        "seconds": 2.9,
+        "seconds": 4.0,
         "tests": 23
       },
       "server/tests/test_antibody_numbering.py": {
-        "seconds": 4.5,
+        "seconds": 6.4,
         "tests": 53
       },
       "server/tests/test_antibody_structure.py": {
-        "seconds": 2.1,
+        "seconds": 3.5,
         "tests": 8
       },
       "server/tests/test_api.py": {
-        "seconds": 185.0,
+        "seconds": 16.7,
         "tests": 51
       },
       "server/tests/test_api_access.py": {
-        "seconds": 1332.4,
+        "seconds": 1208.8,
         "tests": 4946
       },
       "server/tests/test_api_entities.py": {
-        "seconds": 17.5,
+        "seconds": 15.5,
         "tests": 27
       },
       "server/tests/test_api_idor.py": {
-        "seconds": 460.4,
+        "seconds": 465.5,
         "tests": 226
       },
       "server/tests/test_api_preflight.py": {
-        "seconds": 3.6,
+        "seconds": 5.1,
         "tests": 10
       },
       "server/tests/test_apps.py": {
-        "seconds": 16.4,
+        "seconds": 17.0,
         "tests": 24
       },
       "server/tests/test_assignments.py": {
-        "seconds": 21.8,
+        "seconds": 22.3,
         "tests": 19
       },
       "server/tests/test_atomic_weights.py": {
-        "seconds": 0.8,
+        "seconds": 0.9,
         "tests": 24
       },
       "server/tests/test_audit.py": {
-        "seconds": 5.9,
+        "seconds": 7.0,
         "tests": 41
       },
       "server/tests/test_audit_trail.py": {
-        "seconds": 3.8,
+        "seconds": 4.7,
         "tests": 8
       },
       "server/tests/test_bulk_imports.py": {
-        "seconds": 57.2,
+        "seconds": 58.3,
         "tests": 37
       },
       "server/tests/test_bundle_exports.py": {
-        "seconds": 8.4,
+        "seconds": 5.9,
         "tests": 9
       },
       "server/tests/test_bundle_hrid_reservations.py": {
-        "seconds": 5.7,
+        "seconds": 5.0,
         "tests": 6
       },
       "server/tests/test_bundle_imports.py": {
-        "seconds": 47.4,
+        "seconds": 47.9,
         "tests": 43
       },
       "server/tests/test_bundle_plan_files.py": {
-        "seconds": 7.5,
+        "seconds": 9.9,
         "tests": 13
       },
       "server/tests/test_bundle_plan_members.py": {
-        "seconds": 2.0,
+        "seconds": 1.8,
         "tests": 2
       },
       "server/tests/test_bundle_vendor_codes.py": {
-        "seconds": 3.2,
+        "seconds": 1.9,
         "tests": 3
       },
       "server/tests/test_bundles.py": {
-        "seconds": 6.8,
+        "seconds": 8.5,
         "tests": 9
       },
       "server/tests/test_calculations.py": {
-        "seconds": 7.8,
+        "seconds": 9.0,
         "tests": 8
       },
       "server/tests/test_cell_check_review.py": {
-        "seconds": 1.1,
+        "seconds": 0.8,
         "tests": 36
       },
       "server/tests/test_cell_line_banking.py": {
-        "seconds": 118.6,
+        "seconds": 112.6,
         "tests": 1
       },
       "server/tests/test_check_restore.py": {
-        "seconds": 4.5,
+        "seconds": 6.6,
         "tests": 11
       },
       "server/tests/test_click_stability.py": {
@@ -2132,11 +2473,11 @@
         "tests": 3
       },
       "server/tests/test_collections.py": {
-        "seconds": 15.4,
+        "seconds": 20.7,
         "tests": 12
       },
       "server/tests/test_complex_bond_sources.py": {
-        "seconds": 2.4,
+        "seconds": 1.8,
         "tests": 3
       },
       "server/tests/test_complex_composition.py": {
@@ -2144,11 +2485,11 @@
         "tests": 22
       },
       "server/tests/test_complex_parts.py": {
-        "seconds": 154.9,
+        "seconds": 155.9,
         "tests": 1
       },
       "server/tests/test_component_places.py": {
-        "seconds": 27.9,
+        "seconds": 50.1,
         "tests": 20
       },
       "server/tests/test_components.py": {
@@ -2160,51 +2501,61 @@
         "tests": 9
       },
       "server/tests/test_compute_overview.py": {
-        "seconds": 2.2,
+        "seconds": 4.0,
         "tests": 6
       },
       "server/tests/test_computed_fields.py": {
-        "seconds": 3.1,
+        "seconds": 3.4,
         "tests": 8
       },
       "server/tests/test_consensus.py": {
-        "seconds": 4.4,
+        "seconds": 3.5,
         "tests": 28
       },
       "server/tests/test_construct_review.py": {
-        "seconds": 396.2,
+        "cases": {
+          "test_moving_to_a_corrected_backbone_clears_the_plans_comparison": 164.4,
+          "test_selected_construct_review_checks_current_evidence_and_notifies_its_subscribers": 165.5
+        },
+        "seconds": 329.9,
         "tests": 2
       },
       "server/tests/test_container_tier.py": {
-        "seconds": 17.7,
+        "seconds": 23.7,
         "tests": 23
       },
       "server/tests/test_core.py": {
-        "seconds": 0.5,
+        "seconds": 0.4,
         "tests": 12
       },
       "server/tests/test_core_facility.py": {
-        "seconds": 477.1,
+        "cases": {
+          "test_a_core_keeps_its_work_and_returns_each_kind_of_deliverable": 109.3,
+          "test_returned_sample_covers_its_draw[plain-tube]": 107.0,
+          "test_returned_sample_covers_its_draw[qc-nested-aliquot]": 107.2,
+          "test_returned_sample_covers_its_draw[research-lot]": 111.0
+        },
+        "seconds": 434.6,
         "tests": 4
       },
       "server/tests/test_core_plugin.py": {
-        "seconds": 1.6,
+        "seconds": 1.4,
         "tests": 2
       },
       "server/tests/test_count_observation_history.py": {
-        "seconds": 22.4,
+        "seconds": 22.1,
         "tests": 17
       },
       "server/tests/test_count_resolution_notes.py": {
-        "seconds": 10.2,
+        "seconds": 10.7,
         "tests": 7
       },
       "server/tests/test_count_scan_identity.py": {
-        "seconds": 11.4,
+        "seconds": 10.2,
         "tests": 6
       },
       "server/tests/test_count_unregistered_slots.py": {
-        "seconds": 10.0,
+        "seconds": 8.0,
         "tests": 8
       },
       "server/tests/test_csp_report.py": {
@@ -2212,23 +2563,23 @@
         "tests": 5
       },
       "server/tests/test_db_pool.py": {
-        "seconds": 12.6,
+        "seconds": 15.8,
         "tests": 3
       },
       "server/tests/test_declared_notifications.py": {
-        "seconds": 23.5,
+        "seconds": 31.1,
         "tests": 21
       },
       "server/tests/test_declared_starters.py": {
-        "seconds": 1.4,
+        "seconds": 1.3,
         "tests": 5
       },
       "server/tests/test_delegated_lab_roles.py": {
-        "seconds": 3.0,
+        "seconds": 2.9,
         "tests": 2
       },
       "server/tests/test_delegation.py": {
-        "seconds": 13.7,
+        "seconds": 12.1,
         "tests": 18
       },
       "server/tests/test_deprecation.py": {
@@ -2236,7 +2587,7 @@
         "tests": 5
       },
       "server/tests/test_detached_plugins.py": {
-        "seconds": 3.9,
+        "seconds": 5.8,
         "tests": 13
       },
       "server/tests/test_dev_seed_evidence.py": {
@@ -2244,19 +2595,19 @@
         "tests": 2
       },
       "server/tests/test_dna_actions.py": {
-        "seconds": 14.9,
+        "seconds": 12.9,
         "tests": 91
       },
       "server/tests/test_dna_alignment.py": {
-        "seconds": 4.7,
+        "seconds": 6.5,
         "tests": 24
       },
       "server/tests/test_dna_codon_optimization.py": {
-        "seconds": 11.1,
+        "seconds": 10.3,
         "tests": 52
       },
       "server/tests/test_dna_guides.py": {
-        "seconds": 0.3,
+        "seconds": 0.9,
         "tests": 28
       },
       "server/tests/test_dna_mutations.py": {
@@ -2268,35 +2619,40 @@
         "tests": 38
       },
       "server/tests/test_dna_reads.py": {
-        "seconds": 7.0,
+        "seconds": 9.0,
         "tests": 33
       },
       "server/tests/test_dna_snapgene.py": {
-        "seconds": 24.8,
+        "seconds": 23.2,
         "tests": 27
       },
       "server/tests/test_dose_response_starter.py": {
-        "seconds": 419.4,
+        "cases": {
+          "test_configure_the_assay_with_only_its_declared_dependencies": 163.8,
+          "test_explicit_tutorial_delivers_both_signed_fits_in_each_flow": 359.3,
+          "test_tutorial_plate_preserves_the_deposited_activity_values": 0.0
+        },
+        "seconds": 523.1,
         "tests": 3
       },
       "server/tests/test_draw_scan_identity.py": {
-        "seconds": 2.3,
+        "seconds": 3.1,
         "tests": 3
       },
       "server/tests/test_ec2.py": {
-        "seconds": 1.4,
+        "seconds": 3.5,
         "tests": 11
       },
       "server/tests/test_edit_returns.py": {
-        "seconds": 5.3,
+        "seconds": 4.8,
         "tests": 4
       },
       "server/tests/test_egress.py": {
-        "seconds": 7.0,
+        "seconds": 6.5,
         "tests": 14
       },
       "server/tests/test_entered_units.py": {
-        "seconds": 1.9,
+        "seconds": 2.2,
         "tests": 8
       },
       "server/tests/test_entities.py": {
@@ -2308,27 +2664,46 @@
         "tests": 15
       },
       "server/tests/test_entity_counts.py": {
-        "seconds": 5.1,
+        "seconds": 4.9,
         "tests": 9
       },
       "server/tests/test_entity_exports.py": {
-        "seconds": 5.0,
+        "seconds": 8.1,
         "tests": 11
       },
+      "server/tests/test_entity_locks.py": {
+        "seconds": 7.4,
+        "tests": 4
+      },
       "server/tests/test_equipment.py": {
-        "seconds": 518.0,
+        "cases": {
+          "test_a_trace_says_what_interval_it_reviewed": 0.0,
+          "test_a_use_no_calibration_covers_names_its_own_and_says_why": 0.0,
+          "test_cancel_only_unperformed_appointments[regulated_qc]": 0.0,
+          "test_cancel_only_unperformed_appointments[research]": 0.0,
+          "test_failed_calibrations_trace_signed_measurements[equipment]": 130.5,
+          "test_failed_calibrations_trace_signed_measurements[facility-policy]": 123.6,
+          "test_only_the_engineer_who_performed_the_service_can_sign": 0.3,
+          "test_qa_opens_a_case_for_a_result_no_use_was_recorded_for[regulated_qc]": 112.8,
+          "test_qa_opens_a_case_for_a_result_no_use_was_recorded_for[research]": 111.7,
+          "test_regulated_review_and_qa_release_require_independent_signers[CalibrationImpact-values1]": 0.0,
+          "test_regulated_review_and_qa_release_require_independent_signers[EquipmentService-values0]": 0.0,
+          "test_research_impact_needs_a_reasoned_disposition_signed_by_independent_qa": 0.0,
+          "test_validity_at_measurement_uses_the_selected_instrument_and_final_calibration": 0.0
+        },
+        "seconds": 478.9,
         "tests": 13
       },
       "server/tests/test_equipment_bookings.py": {
-        "seconds": 131.3,
+        "seconds": 161.5,
         "tests": 1
       },
       "server/tests/test_example_models.py": {
-        "seconds": 5.7,
+        "seconds": 5.6,
         "tests": 10
       },
       "server/tests/test_experiment_records.py": {
-        "seconds": 184.9,
+        "seconds": 168.0,
         "tests": 1
       },
       "server/tests/test_expressions.py": {
@@ -2336,27 +2711,27 @@
         "tests": 6
       },
       "server/tests/test_facility_services.py": {
-        "seconds": 228.7,
+        "seconds": 220.7,
         "tests": 1
       },
       "server/tests/test_field_groups.py": {
-        "seconds": 0.3,
+        "seconds": 0.6,
         "tests": 3
       },
       "server/tests/test_file_acquired.py": {
-        "seconds": 2.1,
+        "seconds": 3.6,
         "tests": 154
       },
       "server/tests/test_file_fields.py": {
-        "seconds": 1.1,
+        "seconds": 2.8,
         "tests": 8
       },
       "server/tests/test_file_metadata.py": {
-        "seconds": 0.8,
+        "seconds": 1.0,
         "tests": 76
       },
       "server/tests/test_file_scan_ingestion.py": {
-        "seconds": 6.0,
+        "seconds": 9.0,
         "tests": 16
       },
       "server/tests/test_file_scan_state.py": {
@@ -2368,43 +2743,88 @@
         "tests": 23
       },
       "server/tests/test_files.py": {
-        "seconds": 20.0,
+        "seconds": 17.6,
         "tests": 34
       },
       "server/tests/test_files_gcs.py": {
-        "seconds": 17.4,
+        "seconds": 17.3,
         "tests": 7
       },
       "server/tests/test_first_party_plugins.py": {
-        "seconds": 1511.7,
+        "cases": {
+          "test_a_linear_plasmid_is_one_molecule_from_either_strand_and_not_from_another_origin": 220.5,
+          "test_a_plasmid_is_found_from_any_origin_and_on_either_strand": 119.3,
+          "test_a_primer_is_an_oligonucleotide": 174.8,
+          "test_an_oligonucleotide_is_its_canonical_helm": 159.3,
+          "test_first_party_fixtures_include_declared_dependencies_in_build_order": 0.3,
+          "test_it_is_valid_and_its_migrations_are_current[antibody]": 29.5,
+          "test_it_is_valid_and_its_migrations_are_current[antibody_3d]": 27.8,
+          "test_it_is_valid_and_its_migrations_are_current[antibody_rearrangements]": 39.5,
+          "test_it_is_valid_and_its_migrations_are_current[biologics_ms]": 46.9,
+          "test_it_is_valid_and_its_migrations_are_current[cell_lines]": 15.3,
+          "test_it_is_valid_and_its_migrations_are_current[complex]": 29.4,
+          "test_it_is_valid_and_its_migrations_are_current[conjugate]": 44.4,
+          "test_it_is_valid_and_its_migrations_are_current[dna]": 15.2,
+          "test_it_is_valid_and_its_migrations_are_current[equipment]": 13.4,
+          "test_it_is_valid_and_its_migrations_are_current[experiments]": 14.2,
+          "test_it_is_valid_and_its_migrations_are_current[inventory]": 13.7,
+          "test_it_is_valid_and_its_migrations_are_current[lab_roles]": 3.9,
+          "test_it_is_valid_and_its_migrations_are_current[lots]": 14.1,
+          "test_it_is_valid_and_its_migrations_are_current[mouse_strains]": 14.5,
+          "test_it_is_valid_and_its_migrations_are_current[oligo]": 16.2,
+          "test_it_is_valid_and_its_migrations_are_current[plasmid]": 26.6,
+          "test_it_is_valid_and_its_migrations_are_current[plasmid_sequencing]": 35.2,
+          "test_it_is_valid_and_its_migrations_are_current[plate_assays]": 16.0,
+          "test_it_is_valid_and_its_migrations_are_current[plugin-template]": 4.5,
+          "test_it_is_valid_and_its_migrations_are_current[polymer]": 18.3,
+          "test_it_is_valid_and_its_migrations_are_current[protein]": 25.0,
+          "test_it_is_valid_and_its_migrations_are_current[proteomics]": 35.2,
+          "test_it_is_valid_and_its_migrations_are_current[qc]": 13.0,
+          "test_it_is_valid_and_its_migrations_are_current[qc_release]": 22.6,
+          "test_it_is_valid_and_its_migrations_are_current[reagents]": 16.1,
+          "test_it_is_valid_and_its_migrations_are_current[requests]": 15.0,
+          "test_it_is_valid_and_its_migrations_are_current[samples]": 15.6,
+          "test_it_is_valid_and_its_migrations_are_current[sequencing]": 14.1,
+          "test_it_is_valid_and_its_migrations_are_current[sequencing_analysis]": 15.1,
+          "test_it_is_valid_and_its_migrations_are_current[small_molecule]": 11.0,
+          "test_it_is_valid_and_its_migrations_are_current[stability]": 18.0,
+          "test_it_is_valid_and_its_migrations_are_current[strains]": 31.0,
+          "test_lab_stock_lot_inherits_its_material_declaration": 1.6,
+          "test_one_molecule_in_several_databases_records_keeps_each_projects_accession": 173.2,
+          "test_they_migrate_forwards_and_back_and_store_entities": 583.8
+        },
+        "seconds": 2102.9,
         "tests": 40
       },
       "server/tests/test_first_party_reviews.py": {
-        "seconds": 0.8,
+        "seconds": 0.0,
         "tests": 13
       },
       "server/tests/test_first_party_uninstall.py": {
-        "seconds": 1449.6,
+        "cases": {
+          "test_all_first_party_migrations_reverse_after_sync": 1773.6
+        },
+        "seconds": 1773.6,
         "tests": 1
       },
       "server/tests/test_flow_fixtures.py": {
-        "seconds": 2.4,
+        "seconds": 5.5,
         "tests": 1
       },
       "server/tests/test_gce.py": {
-        "seconds": 0.7,
+        "seconds": 0.6,
         "tests": 32
       },
       "server/tests/test_graph.py": {
-        "seconds": 28.4,
+        "seconds": 41.9,
         "tests": 24
       },
       "server/tests/test_graph_plans.py": {
-        "seconds": 20.2,
+        "seconds": 21.9,
         "tests": 2
       },
       "server/tests/test_guards.py": {
-        "seconds": 54.3,
+        "seconds": 71.5,
         "tests": 16
       },
       "server/tests/test_health.py": {
@@ -2412,11 +2832,11 @@
         "tests": 9
       },
       "server/tests/test_helm.py": {
-        "seconds": 0.2,
+        "seconds": 0.3,
         "tests": 3
       },
       "server/tests/test_hrid_draws.py": {
-        "seconds": 5.5,
+        "seconds": 2.7,
         "tests": 2
       },
       "server/tests/test_hrid_prefix_moves.py": {
@@ -2424,40 +2844,40 @@
         "tests": 2
       },
       "server/tests/test_http_redirects.py": {
-        "seconds": 0.3,
+        "seconds": 0.4,
         "tests": 72
       },
       "server/tests/test_instrument_intake.py": {
-        "seconds": 208.5,
+        "seconds": 287.1,
         "tests": 2
       },
       "server/tests/test_inventory_layouts.py": {
-        "seconds": 109.7,
+        "seconds": 107.6,
         "tests": 1
       },
       "server/tests/test_lab_roles.py": {
-        "seconds": 5.6,
+        "seconds": 6.6,
         "tests": 13
       },
       "server/tests/test_legal_holds.py": {
-        "seconds": 0.9,
+        "seconds": 1.0,
         "tests": 6
       },
       "server/tests/test_lims_connector_example.py": {
-        "seconds": 20.4,
+        "seconds": 22.3,
         "tests": 2
       },
       "server/tests/test_list_bundles.py": {
-        "seconds": 1.1,
+        "seconds": 1.8,
         "tests": 2
       },
       "server/tests/test_lists.py": {
-        "seconds": 23.0,
+        "seconds": 35.8,
         "tests": 32
       },
       "server/tests/test_lock_scope.py": {
-        "seconds": 0.9,
-        "tests": 2
+        "seconds": 1.6,
+        "tests": 4
       },
       "server/tests/test_logging.py": {
         "seconds": 0.3,
@@ -2468,11 +2888,56 @@
         "tests": 1
       },
       "server/tests/test_lot_release_evidence.py": {
-        "seconds": 235.7,
+        "seconds": 195.0,
         "tests": 1
       },
       "server/tests/test_lots.py": {
-        "seconds": 745.6,
+        "cases": {
+          "test_a_batch_of_lots_each_gets_its_own": 0.0,
+          "test_a_concentration_follows_its_reading_not_an_older_one": 0.0,
+          "test_a_dar_follows_its_distribution_unless_its_measured_another_way": 0.0,
+          "test_a_distribution_is_of_what_its_method_separates[None-chains6-False]": 0.0,
+          "test_a_distribution_is_of_what_its_method_separates[None-chains7-True]": 0.0,
+          "test_a_distribution_is_of_what_its_method_separates[hic-chains0-True]": 0.0,
+          "test_a_distribution_is_of_what_its_method_separates[hic-chains4-False]": 0.0,
+          "test_a_distribution_is_of_what_its_method_separates[lc_ms_intact-chains1-True]": 0.0,
+          "test_a_distribution_is_of_what_its_method_separates[lc_ms_reduced-chains3-True]": 0.0,
+          "test_a_distribution_is_of_what_its_method_separates[rp_hplc_reduced-chains2-True]": 0.0,
+          "test_a_distribution_is_of_what_its_method_separates[rp_hplc_reduced-chains5-False]": 0.0,
+          "test_a_distribution_without_area_has_no_dar": 0.0,
+          "test_a_lot_fills_a_tube_labeled_with_that_lot": 97.1,
+          "test_a_lot_is_released_as_it_is_by_someone_else_and_stays_what_it_is": 221.7,
+          "test_a_lots_methods_are_the_labs_own_lists[iki/lots.GenericLot-fields4]": 0.0,
+          "test_a_lots_methods_are_the_labs_own_lists[iki/oligo.OligoLot-fields3]": 0.0,
+          "test_a_lots_methods_are_the_labs_own_lists[iki/plasmid.PlasmidPrep-fields1]": 0.0,
+          "test_a_lots_methods_are_the_labs_own_lists[iki/polymer.PolymerLot-fields2]": 0.0,
+          "test_a_lots_methods_are_the_labs_own_lists[iki/protein.BiologicLot-fields0]": 0.0,
+          "test_a_mass_is_compared_with_its_tolerance_as_its_specification_gives_it": 0.0,
+          "test_a_polymer_lots_dispersity_is_its_mw_over_its_mn_to_three_places": 0.0,
+          "test_a_polymer_lots_mn_and_mw_are_each_by_a_method_that_gives_it": 0.0,
+          "test_a_proteins_cystines_take_their_hydrogens_off_as_a_complexs_do": 0.0,
+          "test_a_reduced_dar_counts_the_chains_its_conjugate_has": 0.0,
+          "test_a_stock_keeper_makes_research_material_available_without_qa": 102.2,
+          "test_a_zero_path_or_coefficient_gives_nothing[oligo-values4-the \\u03b5260 it gives is 0]": 0.0,
+          "test_a_zero_path_or_coefficient_gives_nothing[plasmid-values0-path length is 0 cm]": 0.0,
+          "test_a_zero_path_or_coefficient_gives_nothing[plasmid-values1-it has no path length]": 0.0,
+          "test_a_zero_path_or_coefficient_gives_nothing[protein-values2-path length is 0 cm]": 0.0,
+          "test_a_zero_path_or_coefficient_gives_nothing[protein-values3-its measured \\u03b5280 is 0 mL/(mg\\xb7cm)]": 0.0,
+          "test_an_iggs_reduced_dar_is_twice_each_chains_mean": 0.0,
+          "test_an_intact_dar_is_the_mean_load_by_area[rows0-3.2906]": 0.0,
+          "test_an_intact_dar_is_the_mean_load_by_area[rows1-3.428]": 0.0,
+          "test_an_oligo_lots_mass_is_checked_against_its_named_specification": 0.0,
+          "test_each_kind_of_lot_works_out_its_values_when_its_recorded_and_measured": 0.0,
+          "test_every_kind_of_lot_is_a_lot_with_its_own_amount": 0.0,
+          "test_iki_works_out_a_concentration_only_for_a_method_it_implements": 0.0,
+          "test_lots_of_any_entity_keep_their_amounts_rules_and_disposition": 203.2,
+          "test_mass_tolerance_has_no_unstated_margin[1000.1000005]": 0.0,
+          "test_mass_tolerance_has_no_unstated_margin[999.8999995]": 0.0,
+          "test_run_logs_keep_a_whole_numbers_zeros": 0.0,
+          "test_the_lots_rule_and_its_run_agree_on_a_mass_at_its_tolerance": 0.0,
+          "test_what_a_calculation_or_rule_reads_of_a_method_is_fixed": 0.0
+        },
+        "seconds": 624.4,
         "tests": 43
       },
       "server/tests/test_made_fields.py": {
@@ -2480,35 +2945,35 @@
         "tests": 2
       },
       "server/tests/test_makings.py": {
-        "seconds": 14.6,
+        "seconds": 15.8,
         "tests": 18
       },
       "server/tests/test_mcp.py": {
-        "seconds": 73.4,
+        "seconds": 108.9,
         "tests": 30
       },
       "server/tests/test_mcp_exports.py": {
-        "seconds": 3.7,
+        "seconds": 3.4,
         "tests": 1
       },
       "server/tests/test_mcp_files.py": {
-        "seconds": 20.5,
+        "seconds": 18.2,
         "tests": 4
       },
       "server/tests/test_melting_temperatures.py": {
-        "seconds": 229.5,
+        "seconds": 223.1,
         "tests": 8
       },
       "server/tests/test_migration_anchors.py": {
-        "seconds": 0.4,
+        "seconds": 0.6,
         "tests": 7
       },
       "server/tests/test_mouse_strains.py": {
-        "seconds": 121.1,
+        "seconds": 150.6,
         "tests": 1
       },
       "server/tests/test_narrowings.py": {
-        "seconds": 2.0,
+        "seconds": 1.8,
         "tests": 5
       },
       "server/tests/test_notifications.py": {
@@ -2516,27 +2981,61 @@
         "tests": 31
       },
       "server/tests/test_oauth.py": {
-        "seconds": 17.2,
+        "seconds": 17.9,
         "tests": 50
       },
       "server/tests/test_oidc_discovery.py": {
-        "seconds": 7.3,
+        "seconds": 6.5,
         "tests": 18
       },
       "server/tests/test_oligo_chemistry.py": {
-        "seconds": 4.6,
+        "seconds": 4.3,
         "tests": 91
       },
       "server/tests/test_org.py": {
-        "seconds": 533.5,
+        "cases": {
+          "test_a_deactivated_admin_doesnt_count_as_the_other_admin": 0.1,
+          "test_a_placeholder_says_how_it_becomes_someones_account[False]": 0.1,
+          "test_a_placeholder_says_how_it_becomes_someones_account[True]": 0.1,
+          "test_a_team_with_admin_role_counts_as_another_admin": 0.1,
+          "test_admins_add_teams_change_roles_and_remove_people": 0.2,
+          "test_archived_projects_are_read_only_until_restored": 0.2,
+          "test_archived_teams_are_offered_to_no_one_for_new_projects": 0.2,
+          "test_changes_are_audited": 0.1,
+          "test_deactivating_someone_signs_them_out_everywhere": 0.2,
+          "test_inactive_people_get_no_new_roles": 0.1,
+          "test_members_see_the_member_list_read_only": 0.1,
+          "test_nobody_deactivates_themselves_or_the_last_org_admin": 0.1,
+          "test_only_team_members_can_create_projects": 0.1,
+          "test_org_admin_to_project_in_a_few_steps": 0.4,
+          "test_org_admins_can_recover_orphaned_projects": 0.1,
+          "test_org_admins_grant_and_revoke_org_roles": 0.1,
+          "test_org_admins_joining_a_project_is_audited_as_self_granted": 0.1,
+          "test_org_admins_see_projects_but_not_their_data_until_they_join": 0.1,
+          "test_people_link_only_for_org_admins": 0.1,
+          "test_people_page_lists_everyone_with_roles": 0.1,
+          "test_project_memberships_are_for_exactly_one_person_or_team": 0.1,
+          "test_project_names_are_unique_per_team_and_slugs_everywhere": 0.1,
+          "test_refused_changes_leave_no_audit_event": 0.1,
+          "test_renames_record_what_changed": 0.1,
+          "test_role_changes_record_the_previous_role": 0.1,
+          "test_team_forms_say_how_someone_new_gets_an_account[False]": 0.3,
+          "test_team_forms_say_how_someone_new_gets_an_account[True]": 0.2,
+          "test_teams_with_projects_cant_be_deleted": 0.1,
+          "test_the_first_admin_from_before_org_roles_becomes_an_org_admin": 501.5,
+          "test_the_last_admin_cant_leave_or_step_down": 0.1,
+          "test_the_last_org_admin_cant_step_down": 0.1,
+          "test_unknown_and_deactivated_people_cant_be_added": 0.1
+        },
+        "seconds": 505.2,
         "tests": 32
       },
       "server/tests/test_org_access.py": {
-        "seconds": 301.2,
+        "seconds": 177.2,
         "tests": 968
       },
       "server/tests/test_outside_apis.py": {
-        "seconds": 199.6,
+        "seconds": 18.5,
         "tests": 16
       },
       "server/tests/test_package.py": {
@@ -2544,19 +3043,19 @@
         "tests": 1
       },
       "server/tests/test_page_header.py": {
-        "seconds": 1.3,
+        "seconds": 1.5,
         "tests": 11
       },
       "server/tests/test_permissions.py": {
-        "seconds": 39.7,
+        "seconds": 56.5,
         "tests": 727
       },
       "server/tests/test_plasmid_annotation.py": {
-        "seconds": 25.4,
+        "seconds": 28.5,
         "tests": 54
       },
       "server/tests/test_plasmid_cloning.py": {
-        "seconds": 22.5,
+        "seconds": 29.1,
         "tests": 51
       },
       "server/tests/test_plasmid_orfs.py": {
@@ -2564,55 +3063,147 @@
         "tests": 11
       },
       "server/tests/test_plasmid_parity.py": {
-        "seconds": 4.6,
+        "seconds": 6.1,
         "tests": 426
       },
       "server/tests/test_plasmid_pcr.py": {
-        "seconds": 10.2,
+        "seconds": 13.6,
         "tests": 16
       },
       "server/tests/test_plasmid_verification.py": {
-        "seconds": 242.1,
+        "cases": {
+          "test_a_whole_plasmid_verification_reads_its_alignments_verdict": 0.0,
+          "test_marked_plasmid_samples_upgrade_from_the_initial_schema": 173.3,
+          "test_pinned_subtype_fields_stay_with_their_own_evidence": 0.0,
+          "test_prep_evidence_is_pinned_and_signed_under_its_recorded_flow": 183.0
+        },
+        "seconds": 356.3,
         "tests": 4
       },
       "server/tests/test_plasmid_verification_action.py": {
-        "seconds": 0.0,
+        "seconds": 0.1,
         "tests": 15
       },
       "server/tests/test_plate_assay_methods.py": {
-        "seconds": 0.4,
+        "seconds": 0.3,
         "tests": 1
       },
       "server/tests/test_plate_import.py": {
-        "seconds": 116.6,
+        "seconds": 171.1,
         "tests": 1
       },
       "server/tests/test_plate_review.py": {
-        "seconds": 123.1,
+        "seconds": 118.1,
         "tests": 1
       },
       "server/tests/test_plugin_exports.py": {
-        "seconds": 31.0,
+        "seconds": 43.1,
         "tests": 20
       },
       "server/tests/test_plugin_migrations.py": {
-        "seconds": 5794.6,
+        "cases": {
+          "test_a_deployment_built_from_its_lockfile": 169.3,
+          "test_a_field_cant_become_or_stop_being_a_state_field[before0-after0-is a state field]": 4.1,
+          "test_a_field_cant_become_or_stop_being_a_state_field[before1-after1-would become a state field]": 3.9,
+          "test_a_manifest_default_is_enough_for_a_new_field": 80.9,
+          "test_a_purged_plugin_is_dropped_once_its_purge_is_due": 152.4,
+          "test_a_removed_fields_values_and_changes_are_read_back_at_earlier_revisions": 94.3,
+          "test_a_removed_state_field_moves_its_records_states": 113.5,
+          "test_a_renamed_state_field_keeps_its_locks": 92.7,
+          "test_a_reverse_backfill_records_the_value_it_restores": 89.5,
+          "test_a_rollback_that_loses_a_value_fails": 82.4,
+          "test_a_state_that_locks_locks_the_records_in_it": 91.0,
+          "test_a_type_that_changes_needs_a_higher_schema_version": 5.8,
+          "test_a_type_whose_only_people_are_in_rows_loads": 63.7,
+          "test_after_cannot_explain_an_unrecorded_fill": 76.6,
+          "test_an_analyst_role_reads_only_the_views": 95.8,
+          "test_an_empty_history_table_keeps_its_guard_throughout_a_migration": 98.0,
+          "test_an_upgrade_adds_a_field_to_a_list_of_rows": 103.2,
+          "test_an_upgrade_adds_a_list_of_rows": 119.1,
+          "test_an_upgrade_keeps_each_revisions_values_as_its_migrations_say": 82.8,
+          "test_an_upgrade_keeps_the_samples_and_rolls_back": 76.5,
+          "test_an_upgrade_needs_a_commit_and_a_database": 4.4,
+          "test_an_upgrade_removes_lists_of_rows_and_references": 110.6,
+          "test_an_upgrade_renames_a_list_of_rows": 102.5,
+          "test_an_upgrade_that_cant_be_rolled_back_fails_unless_its_one_way": 162.2,
+          "test_an_upgrade_that_loses_a_revisions_values_fails": 79.9,
+          "test_changes_keep_history": 80.5,
+          "test_changes_that_would_lose_history_are_refused[change0-message0]": 3.9,
+          "test_changes_that_would_lose_history_are_refused[change1-message1]": 4.0,
+          "test_changes_that_would_lose_history_are_refused[change2-error: `mass` of acme/lab.Sample can't change from g to m: they measure different things.]": 3.9,
+          "test_check_fails_when_manifests_change": 4.1,
+          "test_deploy_preserves_and_attributes_migrated_values[append]": 95.3,
+          "test_deploy_preserves_and_attributes_migrated_values[both]": 89.7,
+          "test_deploy_preserves_and_attributes_migrated_values[existing]": 98.5,
+          "test_deploy_preserves_and_attributes_migrated_values[history]": 93.7,
+          "test_deploy_preserves_and_attributes_migrated_values[new]": 86.9,
+          "test_deploy_preserves_and_attributes_migrated_values[recorded]": 110.5,
+          "test_deploy_preserves_and_attributes_migrated_values[reverse]": 110.3,
+          "test_deploy_preserves_the_history_table_of_an_inherited_field": 89.1,
+          "test_deploy_requires_matching_live_and_history_renames_in_both_directions": 110.3,
+          "test_fixture_plugins_migrate_forwards_and_back": 328.9,
+          "test_generated_models_store_entities": 159.1,
+          "test_history_is_append_only_for_every_role": 88.9,
+          "test_how_a_field_is_shown_isnt_a_new_schema": 82.7,
+          "test_indexing_a_field_adds_search_indexes_after_pg_trgm": 79.3,
+          "test_lab_defined_material_and_aliquot_fields": 168.6,
+          "test_makemigrations_needs_dependencies": 8.1,
+          "test_makemigrations_writes_to_the_plugin": 4.0,
+          "test_migrations_are_named_after_what_changed": 4.1,
+          "test_migrations_change_columns_under_the_views_and_sync_makes_them_again": 123.1,
+          "test_renaming_a_type_renames_its_entities": 98.8,
+          "test_reversing_an_added_field_only_drops_its_column_guards": 103.3,
+          "test_revisions_follow_field_names_through_upgrade_and_rollback": 123.0,
+          "test_state_fields_migrate_and_a_removed_state_moves_its_records": 101.5,
+          "test_sync_makes_hrids_identities_views_and_comments": 193.7,
+          "test_the_database_enforces_field_rules": 150.9,
+          "test_two_namespaces_plugins_of_one_name_install_side_by_side": 81.0,
+          "test_types_cant_be_deleted": 3.8,
+          "test_upgrade_checks_the_value_of_a_recorded_fill": 179.8,
+          "test_upgrade_uses_complete_fixtures_with_included_references[False]": 79.8,
+          "test_upgrade_uses_complete_fixtures_with_included_references[True]": 86.9
+        },
+        "seconds": 5384.7,
         "tests": 60
       },
       "server/tests/test_plugin_migrations_deploy.py": {
-        "seconds": 1840.7,
+        "cases": {
+          "test_a_database_a_newer_iki_migrated_is_refused": 130.0,
+          "test_a_deploy_that_fails_halfway_leaves_the_guards_as_they_were": 152.4,
+          "test_a_migration_can_change_a_guarded_column[drop]": 154.4,
+          "test_a_migration_can_change_a_guarded_column[rename]": 138.5,
+          "test_a_migration_can_change_a_guarded_column[type]": 117.1,
+          "test_a_migration_can_drop_a_reference_to_several_types": 136.2,
+          "test_a_plugin_made_for_another_iki_is_refused": 13.5,
+          "test_a_plugin_migration_that_needs_a_newer_iki_is_refused_naming_both": 13.8,
+          "test_a_rollback_can_change_a_guarded_column_back": 109.3,
+          "test_a_rollback_that_would_lose_data_changes_nothing": 140.3,
+          "test_an_identity_change_is_refused_on_a_type_with_entries_until_its_migrated": 143.7,
+          "test_applied_migrations_cant_change": 128.0,
+          "test_deploy_needs_the_current_manifest_when_plugin_migrations_are_applied": 143.5,
+          "test_deploy_requires_review_before_adding_a_rule_existing_records_break": 159.8,
+          "test_deploying_an_older_build_reverses_what_it_lacks": 169.0,
+          "test_irreversible_migrations_block_a_rollback": 139.0,
+          "test_mixed_preflight_refusal_identifies_partial_checks_and_exact_counts": 0.0,
+          "test_no_write_skips_a_guard_while_a_deploy_migrates[rebuild]": 145.4,
+          "test_no_write_skips_a_guard_while_a_deploy_migrates[rename]": 132.8,
+          "test_plugins_cant_simply_disappear": 132.8,
+          "test_rollback_reads_a_replacement_state_without_reversing_its_retained_tables": 160.0,
+          "test_the_app_can_only_read_the_kept_copies": 0.0
+        },
+        "seconds": 2559.6,
         "tests": 22
       },
       "server/tests/test_plugin_purge.py": {
-        "seconds": 5.3,
+        "seconds": 7.1,
         "tests": 8
       },
       "server/tests/test_polymer_notation.py": {
-        "seconds": 0.3,
+        "seconds": 0.2,
         "tests": 22
       },
       "server/tests/test_preflight.py": {
-        "seconds": 1.0,
+        "seconds": 1.5,
         "tests": 4
       },
       "server/tests/test_preflight_arrays.py": {
@@ -2620,7 +3211,7 @@
         "tests": 2
       },
       "server/tests/test_preflight_candidate.py": {
-        "seconds": 2.0,
+        "seconds": 3.1,
         "tests": 23
       },
       "server/tests/test_preflight_projection.py": {
@@ -2628,27 +3219,27 @@
         "tests": 9
       },
       "server/tests/test_preflight_records.py": {
-        "seconds": 2.4,
+        "seconds": 2.5,
         "tests": 2
       },
       "server/tests/test_preflight_relations.py": {
-        "seconds": 4.1,
+        "seconds": 3.7,
         "tests": 8
       },
       "server/tests/test_preflight_rules.py": {
-        "seconds": 0.4,
+        "seconds": 1.7,
         "tests": 4
       },
       "server/tests/test_preflight_scale.py": {
-        "seconds": 17.3,
+        "seconds": 16.1,
         "tests": 1
       },
       "server/tests/test_preflight_sql.py": {
-        "seconds": 1.8,
+        "seconds": 1.2,
         "tests": 3
       },
       "server/tests/test_preflight_sql_fields.py": {
-        "seconds": 1.2,
+        "seconds": 1.1,
         "tests": 5
       },
       "server/tests/test_preflight_values.py": {
@@ -2656,59 +3247,59 @@
         "tests": 9
       },
       "server/tests/test_principals.py": {
-        "seconds": 168.6,
+        "seconds": 4.7,
         "tests": 118
       },
       "server/tests/test_problems.py": {
-        "seconds": 11.6,
+        "seconds": 18.8,
         "tests": 12
       },
       "server/tests/test_project_files.py": {
-        "seconds": 40.6,
+        "seconds": 42.2,
         "tests": 38
       },
       "server/tests/test_project_sharing.py": {
-        "seconds": 3.1,
+        "seconds": 3.8,
         "tests": 7
       },
       "server/tests/test_protein_actions.py": {
-        "seconds": 7.3,
+        "seconds": 6.5,
         "tests": 60
       },
       "server/tests/test_protein_multiple_alignment.py": {
-        "seconds": 1.1,
+        "seconds": 1.6,
         "tests": 13
       },
       "server/tests/test_protein_reads.py": {
-        "seconds": 7.5,
+        "seconds": 10.4,
         "tests": 41
       },
       "server/tests/test_protein_secondary_structure.py": {
-        "seconds": 1.2,
+        "seconds": 1.6,
         "tests": 9
       },
       "server/tests/test_protein_structures.py": {
-        "seconds": 4.9,
+        "seconds": 6.8,
         "tests": 50
       },
       "server/tests/test_protein_workflow_example.py": {
-        "seconds": 141.6,
+        "seconds": 151.9,
         "tests": 1
       },
       "server/tests/test_provisioning.py": {
-        "seconds": 35.7,
+        "seconds": 33.1,
         "tests": 41
       },
       "server/tests/test_qc_release_workflow.py": {
-        "seconds": 171.6,
+        "seconds": 173.3,
         "tests": 1
       },
       "server/tests/test_quarantine_api.py": {
-        "seconds": 167.4,
+        "seconds": 3.8,
         "tests": 6
       },
       "server/tests/test_quotas.py": {
-        "seconds": 3.9,
+        "seconds": 5.9,
         "tests": 5
       },
       "server/tests/test_ratelimit.py": {
@@ -2716,83 +3307,91 @@
         "tests": 6
       },
       "server/tests/test_reagent_stock.py": {
-        "seconds": 374.9,
+        "cases": {
+          "test_a_critical_reagents_lots_are_only_released_by_lot_qa": 116.7,
+          "test_an_hourly_pass_over_a_large_catalogue_takes_as_many_queries_as_a_small_one": 113.6,
+          "test_supplier_receipts_keep_the_order_inventory_and_storage_consistent": 117.5
+        },
+        "seconds": 347.8,
         "tests": 3
       },
       "server/tests/test_realtime.py": {
-        "seconds": 58.7,
+        "seconds": 43.9,
         "tests": 27
       },
       "server/tests/test_receipt_conflicts.py": {
-        "seconds": 7.7,
+        "seconds": 5.8,
         "tests": 3
       },
       "server/tests/test_receipt_observation_history.py": {
-        "seconds": 52.7,
+        "seconds": 54.9,
         "tests": 31
       },
       "server/tests/test_receipt_reviewed_placement.py": {
-        "seconds": 20.3,
+        "seconds": 21.6,
         "tests": 8
       },
       "server/tests/test_receipt_scan_identity.py": {
-        "seconds": 15.3,
+        "seconds": 23.3,
         "tests": 8
       },
       "server/tests/test_reconciliation_audit.py": {
-        "seconds": 173.8,
+        "seconds": 3.2,
         "tests": 1
       },
       "server/tests/test_record_exports.py": {
-        "seconds": 26.7,
+        "seconds": 25.9,
         "tests": 27
       },
       "server/tests/test_record_holds.py": {
-        "seconds": 72.3,
+        "seconds": 93.5,
         "tests": 1
       },
       "server/tests/test_reference_types.py": {
-        "seconds": 5.5,
+        "seconds": 4.8,
         "tests": 6
       },
       "server/tests/test_registrations.py": {
-        "seconds": 5.5,
+        "seconds": 4.0,
         "tests": 9
       },
       "server/tests/test_registries.py": {
-        "seconds": 25.1,
+        "seconds": 26.4,
         "tests": 22
       },
       "server/tests/test_relabelled_since_signing.py": {
-        "seconds": 9.7,
+        "seconds": 8.0,
         "tests": 5
       },
       "server/tests/test_request_deliverables.py": {
-        "seconds": 1.4,
+        "seconds": 0.4,
         "tests": 10
       },
       "server/tests/test_request_ordering.py": {
-        "seconds": 15.1,
+        "seconds": 13.3,
         "tests": 9
       },
       "server/tests/test_requests.py": {
-        "seconds": 59.0,
+        "seconds": 85.3,
         "tests": 44
       },
       "server/tests/test_reserved_vendor_codes.py": {
-        "seconds": 167.5,
+        "seconds": 1.0,
         "tests": 1
       },
       "server/tests/test_review_flows.py": {
-        "seconds": 0.9,
+        "seconds": 1.3,
         "tests": 5
       },
       "server/tests/test_review_pins.py": {
-        "seconds": 9.8,
+        "seconds": 10.7,
         "tests": 15
       },
       "server/tests/test_review_procedures.py": {
-        "seconds": 407.4,
+        "cases": {
+          "test_the_installed_procedures_follow_each_projects_choice": 388.6
+        },
+        "seconds": 388.6,
         "tests": 1
       },
       "server/tests/test_row_ids.py": {
@@ -2800,23 +3399,23 @@
         "tests": 6
       },
       "server/tests/test_rows.py": {
-        "seconds": 21.4,
+        "seconds": 22.2,
         "tests": 15
       },
       "server/tests/test_rules.py": {
-        "seconds": 58.6,
+        "seconds": 57.5,
         "tests": 50
       },
       "server/tests/test_run_approvals.py": {
-        "seconds": 7.0,
+        "seconds": 8.6,
         "tests": 8
       },
       "server/tests/test_run_artifacts.py": {
-        "seconds": 12.0,
+        "seconds": 12.5,
         "tests": 12
       },
       "server/tests/test_run_batches.py": {
-        "seconds": 49.1,
+        "seconds": 52.5,
         "tests": 26
       },
       "server/tests/test_run_budgets.py": {
@@ -2824,67 +3423,67 @@
         "tests": 11
       },
       "server/tests/test_run_checkpoints.py": {
-        "seconds": 14.5,
+        "seconds": 17.8,
         "tests": 14
       },
       "server/tests/test_run_costs.py": {
-        "seconds": 11.0,
+        "seconds": 11.7,
         "tests": 14
       },
       "server/tests/test_run_imports.py": {
-        "seconds": 30.9,
+        "seconds": 30.6,
         "tests": 27
       },
       "server/tests/test_run_inclusions.py": {
-        "seconds": 36.4,
+        "seconds": 44.2,
         "tests": 18
       },
       "server/tests/test_run_live.py": {
-        "seconds": 4.9,
+        "seconds": 4.8,
         "tests": 5
       },
       "server/tests/test_run_projects.py": {
-        "seconds": 5.6,
+        "seconds": 8.1,
         "tests": 8
       },
       "server/tests/test_run_results.py": {
-        "seconds": 34.1,
+        "seconds": 35.3,
         "tests": 31
       },
       "server/tests/test_run_reuse.py": {
-        "seconds": 26.3,
-        "tests": 23
+        "seconds": 37.1,
+        "tests": 24
       },
       "server/tests/test_run_secrets.py": {
         "seconds": 1.2,
         "tests": 5
       },
       "server/tests/test_run_settings.py": {
-        "seconds": 0.3,
+        "seconds": 0.6,
         "tests": 2
       },
       "server/tests/test_runs.py": {
-        "seconds": 9.9,
+        "seconds": 15.7,
         "tests": 24
       },
       "server/tests/test_saml.py": {
-        "seconds": 20.3,
+        "seconds": 23.5,
         "tests": 30
       },
       "server/tests/test_sample_retesting.py": {
-        "seconds": 125.8,
+        "seconds": 102.1,
         "tests": 1
       },
       "server/tests/test_saved_searches.py": {
-        "seconds": 2.8,
+        "seconds": 3.8,
         "tests": 9
       },
       "server/tests/test_scale_files.py": {
-        "seconds": 13.1,
+        "seconds": 13.5,
         "tests": 2
       },
       "server/tests/test_scale_grid.py": {
-        "seconds": 21.7,
+        "seconds": 29.4,
         "tests": 2
       },
       "server/tests/test_scale_import.py": {
@@ -2896,11 +3495,11 @@
         "tests": 2
       },
       "server/tests/test_scan_consumers.py": {
-        "seconds": 1.7,
+        "seconds": 2.5,
         "tests": 7
       },
       "server/tests/test_scan_gates.py": {
-        "seconds": 3.8,
+        "seconds": 3.6,
         "tests": 10
       },
       "server/tests/test_scan_recovery.py": {
@@ -2908,87 +3507,95 @@
         "tests": 3
       },
       "server/tests/test_scan_waits.py": {
-        "seconds": 12.3,
+        "seconds": 12.4,
         "tests": 13
       },
       "server/tests/test_scim.py": {
-        "seconds": 4.5,
+        "seconds": 4.7,
         "tests": 41
       },
       "server/tests/test_sdk.py": {
-        "seconds": 298.0,
+        "seconds": 114.9,
         "tests": 12
       },
       "server/tests/test_search.py": {
-        "seconds": 27.0,
+        "seconds": 26.8,
         "tests": 35
       },
       "server/tests/test_search_everything.py": {
-        "seconds": 17.9,
+        "seconds": 23.5,
         "tests": 19
       },
       "server/tests/test_search_exports.py": {
-        "seconds": 13.5,
+        "seconds": 13.2,
         "tests": 33
       },
       "server/tests/test_search_motifs.py": {
-        "seconds": 4.9,
+        "seconds": 6.4,
         "tests": 15
       },
       "server/tests/test_self_hosted.py": {
-        "seconds": 11.0,
+        "seconds": 11.4,
         "tests": 18
       },
       "server/tests/test_sequence_files.py": {
-        "seconds": 12.6,
+        "seconds": 12.3,
         "tests": 30
       },
       "server/tests/test_server_e2e.py": {
-        "seconds": 6.1,
+        "seconds": 5.8,
         "tests": 1
       },
       "server/tests/test_service_accounts.py": {
-        "seconds": 1.6,
+        "seconds": 1.5,
         "tests": 13
       },
       "server/tests/test_settings.py": {
-        "seconds": 58.3,
+        "seconds": 78.4,
         "tests": 47
       },
       "server/tests/test_setup_builds.py": {
-        "seconds": 26.4,
+        "seconds": 35.6,
         "tests": 30
       },
       "server/tests/test_setup_storage.py": {
-        "seconds": 0.6,
+        "seconds": 0.9,
         "tests": 6
       },
       "server/tests/test_setup_wizard.py": {
-        "seconds": 12.3,
+        "seconds": 12.5,
         "tests": 20
       },
       "server/tests/test_sheet_edits.py": {
-        "seconds": 11.2,
+        "seconds": 20.1,
         "tests": 19
       },
       "server/tests/test_signature_bundles.py": {
-        "seconds": 23.8,
+        "seconds": 20.8,
         "tests": 18
       },
       "server/tests/test_signature_migrations.py": {
-        "seconds": 773.5,
+        "cases": {
+          "test_a_restored_signed_entry_keeps_its_reversal_after_a_state_field_rename": 194.9,
+          "test_a_signature_survives_its_type_renamed": 119.6,
+          "test_a_signature_survives_migrations_that_rename_and_convert_what_it_signed": 138.3,
+          "test_a_signature_survives_moving_its_record_to_the_replacement_entry": 105.7,
+          "test_a_signed_revision_reads_under_the_old_field_name_after_rollback": 113.8,
+          "test_signing_checks_the_registry_entry_revision_the_signer_read": 96.7
+        },
+        "seconds": 769.0,
         "tests": 6
       },
       "server/tests/test_signatures.py": {
-        "seconds": 35.4,
-        "tests": 41
+        "seconds": 35.0,
+        "tests": 42
       },
       "server/tests/test_signed_report_exports.py": {
-        "seconds": 199.5,
+        "seconds": 199.0,
         "tests": 2
       },
       "server/tests/test_slurm.py": {
-        "seconds": 20.3,
+        "seconds": 14.9,
         "tests": 18
       },
       "server/tests/test_slurm_e2e.py": {
@@ -2996,11 +3603,11 @@
         "tests": 8
       },
       "server/tests/test_small_molecule_actions.py": {
-        "seconds": 35.3,
+        "seconds": 48.2,
         "tests": 83
       },
       "server/tests/test_spreadsheet_imports.py": {
-        "seconds": 52.1,
+        "seconds": 56.1,
         "tests": 37
       },
       "server/tests/test_spreadsheet_reading.py": {
@@ -3008,131 +3615,131 @@
         "tests": 42
       },
       "server/tests/test_spreadsheet_revisions.py": {
-        "seconds": 22.5,
+        "seconds": 18.9,
         "tests": 10
       },
       "server/tests/test_stability.py": {
-        "seconds": 242.4,
+        "seconds": 297.1,
         "tests": 14
       },
       "server/tests/test_starter_api.py": {
-        "seconds": 1.7,
+        "seconds": 2.1,
         "tests": 7
       },
       "server/tests/test_starter_applications.py": {
-        "seconds": 3.6,
+        "seconds": 2.0,
         "tests": 8
       },
       "server/tests/test_states.py": {
-        "seconds": 31.4,
+        "seconds": 28.5,
         "tests": 21
       },
       "server/tests/test_stock_alerts.py": {
-        "seconds": 10.0,
+        "seconds": 11.3,
         "tests": 5
       },
       "server/tests/test_storage.py": {
-        "seconds": 44.0,
+        "seconds": 60.3,
         "tests": 28
       },
       "server/tests/test_storage_confirmation_identity.py": {
-        "seconds": 22.0,
+        "seconds": 33.8,
         "tests": 11
       },
       "server/tests/test_storage_contract.py": {
-        "seconds": 4.4,
+        "seconds": 3.1,
         "tests": 15
       },
       "server/tests/test_storage_label_geometry.py": {
-        "seconds": 1.2,
+        "seconds": 1.7,
         "tests": 19
       },
       "server/tests/test_storage_observation_api.py": {
-        "seconds": 2.0,
+        "seconds": 2.2,
         "tests": 2
       },
       "server/tests/test_storage_observations.py": {
-        "seconds": 2.6,
+        "seconds": 3.8,
         "tests": 5
       },
       "server/tests/test_storage_scan_identity.py": {
-        "seconds": 5.5,
+        "seconds": 5.8,
         "tests": 7
       },
       "server/tests/test_storage_scan_preview.py": {
-        "seconds": 23.5,
+        "seconds": 32.8,
         "tests": 9
       },
       "server/tests/test_strains.py": {
-        "seconds": 194.7,
+        "seconds": 248.4,
         "tests": 1
       },
       "server/tests/test_tasks.py": {
-        "seconds": 10.3,
+        "seconds": 14.3,
         "tests": 23
       },
       "server/tests/test_telemetry.py": {
-        "seconds": 0.6,
+        "seconds": 0.3,
         "tests": 7
       },
       "server/tests/test_test_services.py": {
-        "seconds": 0.1,
+        "seconds": 0.0,
         "tests": 2
       },
       "server/tests/test_token_reach.py": {
-        "seconds": 318.4,
+        "seconds": 175.1,
         "tests": 388
       },
       "server/tests/test_triggers.py": {
-        "seconds": 189.1,
+        "seconds": 26.0,
         "tests": 33
       },
       "server/tests/test_typed_results.py": {
-        "seconds": 28.3,
+        "seconds": 46.6,
         "tests": 52
       },
       "server/tests/test_unique_fields.py": {
-        "seconds": 5.5,
+        "seconds": 7.4,
         "tests": 17
       },
       "server/tests/test_vendor_barcode_database.py": {
-        "seconds": 2.2,
+        "seconds": 3.0,
         "tests": 3
       },
       "server/tests/test_viewers.py": {
-        "seconds": 0.3,
+        "seconds": 0.2,
         "tests": 8
       },
       "server/tests/test_views.py": {
-        "seconds": 131.1,
+        "seconds": 11.1,
         "tests": 9
       },
       "server/tests/test_vm_tier.py": {
-        "seconds": 7.3,
+        "seconds": 8.6,
         "tests": 15
       },
       "server/tests/test_vm_tier_gce.py": {
-        "seconds": 8.1,
+        "seconds": 7.9,
         "tests": 17
       },
       "server/tests/test_vm_volumes.py": {
-        "seconds": 10.8,
+        "seconds": 11.8,
         "tests": 18
       },
       "server/tests/test_vm_volumes_gce.py": {
-        "seconds": 6.0,
+        "seconds": 6.7,
         "tests": 11
       },
       "server/tests/test_wait_for_database.py": {
-        "seconds": 2.7,
+        "seconds": 2.4,
         "tests": 3
       },
       "server/tests/test_web_app.py": {
-        "seconds": 175.8,
+        "seconds": 7.8,
         "tests": 64
       },
       "server/tests/test_web_security.py": {
-        "seconds": 6.9,
+        "seconds": 6.6,
         "tests": 32
       },
       "server/tests/test_web_stylesheets.py": {
@@ -3140,31 +3747,31 @@
         "tests": 2
       },
       "server/tests/test_webhooks.py": {
-        "seconds": 17.6,
+        "seconds": 26.2,
         "tests": 79
       },
       "server/tests/test_worker_bundles.py": {
-        "seconds": 12.1,
+        "seconds": 17.6,
         "tests": 12
       },
       "server/tests/test_worker_idor.py": {
-        "seconds": 17.3,
+        "seconds": 26.2,
         "tests": 16
       },
       "server/tests/test_worker_updates.py": {
-        "seconds": 1.8,
+        "seconds": 1.5,
         "tests": 10
       },
       "server/tests/test_workers.py": {
-        "seconds": 26.5,
+        "seconds": 28.0,
         "tests": 37
       },
       "server/tests/test_workflows.py": {
-        "seconds": 38.6,
+        "seconds": 38.5,
         "tests": 35
       },
       "server/tests/test_write_pipeline.py": {
-        "seconds": 3.7,
+        "seconds": 3.4,
         "tests": 4
       },
       "spec/tests/test_action_helper.py": {
@@ -3172,11 +3779,11 @@
         "tests": 21
       },
       "spec/tests/test_action_tests.py": {
-        "seconds": 11.9,
+        "seconds": 11.7,
         "tests": 17
       },
       "spec/tests/test_actions.py": {
-        "seconds": 11.6,
+        "seconds": 16.0,
         "tests": 121
       },
       "spec/tests/test_build_backend.py": {
@@ -3188,19 +3795,19 @@
         "tests": 5
       },
       "spec/tests/test_builtin.py": {
-        "seconds": 0.2,
+        "seconds": 0.3,
         "tests": 5
       },
       "spec/tests/test_calculations.py": {
-        "seconds": 1.4,
+        "seconds": 2.4,
         "tests": 25
       },
       "spec/tests/test_components.py": {
-        "seconds": 2.1,
+        "seconds": 1.4,
         "tests": 26
       },
       "spec/tests/test_compute.py": {
-        "seconds": 2.0,
+        "seconds": 3.0,
         "tests": 66
       },
       "spec/tests/test_computed.py": {
@@ -3208,11 +3815,11 @@
         "tests": 13
       },
       "spec/tests/test_cron.py": {
-        "seconds": 0.1,
+        "seconds": 0.0,
         "tests": 21
       },
       "spec/tests/test_dependency_actions.py": {
-        "seconds": 0.3,
+        "seconds": 0.5,
         "tests": 8
       },
       "spec/tests/test_dna_annotation.py": {
@@ -3220,11 +3827,11 @@
         "tests": 1
       },
       "spec/tests/test_effective.py": {
-        "seconds": 0.7,
+        "seconds": 1.1,
         "tests": 7
       },
       "spec/tests/test_exports.py": {
-        "seconds": 0.7,
+        "seconds": 0.6,
         "tests": 12
       },
       "spec/tests/test_features.py": {
@@ -3232,31 +3839,31 @@
         "tests": 25
       },
       "spec/tests/test_field_groups.py": {
-        "seconds": 0.6,
+        "seconds": 1.1,
         "tests": 10
       },
       "spec/tests/test_file_format_reference.py": {
-        "seconds": 25.3,
+        "seconds": 20.8,
         "tests": 1
       },
       "spec/tests/test_file_formats.py": {
-        "seconds": 0.4,
+        "seconds": 0.5,
         "tests": 14
       },
       "spec/tests/test_first_party.py": {
-        "seconds": 1.2,
+        "seconds": 1.1,
         "tests": 3
       },
       "spec/tests/test_globs.py": {
-        "seconds": 0.0,
+        "seconds": 0.1,
         "tests": 28
       },
       "spec/tests/test_hrid_prefixes.py": {
-        "seconds": 2.0,
+        "seconds": 1.7,
         "tests": 17
       },
       "spec/tests/test_identity.py": {
-        "seconds": 0.0,
+        "seconds": 0.1,
         "tests": 23
       },
       "spec/tests/test_lists.py": {
@@ -3264,11 +3871,11 @@
         "tests": 36
       },
       "spec/tests/test_lockfile.py": {
-        "seconds": 0.2,
+        "seconds": 0.4,
         "tests": 77
       },
       "spec/tests/test_migration_api.py": {
-        "seconds": 0.0,
+        "seconds": 0.1,
         "tests": 16
       },
       "spec/tests/test_motifs.py": {
@@ -3284,23 +3891,23 @@
         "tests": 1
       },
       "spec/tests/test_plugin_runtime.py": {
-        "seconds": 22.1,
+        "seconds": 20.7,
         "tests": 41
       },
       "spec/tests/test_procedures.py": {
-        "seconds": 0.6,
+        "seconds": 0.5,
         "tests": 31
       },
       "spec/tests/test_readme.py": {
-        "seconds": 0.4,
+        "seconds": 0.3,
         "tests": 15
       },
       "spec/tests/test_referred_by.py": {
-        "seconds": 0.4,
+        "seconds": 0.6,
         "tests": 10
       },
       "spec/tests/test_releases.py": {
-        "seconds": 0.1,
+        "seconds": 0.0,
         "tests": 20
       },
       "spec/tests/test_repository_identity.py": {
@@ -3308,7 +3915,7 @@
         "tests": 23
       },
       "spec/tests/test_rules.py": {
-        "seconds": 1.0,
+        "seconds": 0.7,
         "tests": 29
       },
       "spec/tests/test_run_roles.py": {
@@ -3319,44 +3926,48 @@
         "seconds": 0.2,
         "tests": 13
       },
+      "spec/tests/test_state_evidence.py": {
+        "seconds": 0.1,
+        "tests": 4
+      },
       "spec/tests/test_titles.py": {
-        "seconds": 0.7,
+        "seconds": 0.5,
         "tests": 16
       },
       "spec/tests/test_triggers.py": {
-        "seconds": 2.9,
+        "seconds": 2.4,
         "tests": 72
       },
       "spec/tests/test_units.py": {
-        "seconds": 2.5,
+        "seconds": 0.5,
         "tests": 164
       },
       "spec/tests/test_validate.py": {
-        "seconds": 17.7,
+        "seconds": 23.3,
         "tests": 383
       },
       "spec/tests/test_viewers.py": {
-        "seconds": 0.9,
+        "seconds": 1.4,
         "tests": 12
       },
       "spec/tests/test_wasm_image.py": {
-        "seconds": 3.4,
+        "seconds": 5.0,
         "tests": 12
       },
       "spec/tests/test_workflows.py": {
-        "seconds": 6.2,
+        "seconds": 4.5,
         "tests": 59
       },
       "spec/tests/test_writer_abi.py": {
-        "seconds": 0.2,
+        "seconds": 0.3,
         "tests": 8
       },
       "spec/tests/test_writer_sandbox.py": {
-        "seconds": 7.9,
+        "seconds": 10.8,
         "tests": 46
       },
       "spec/tests/test_writers.py": {
-        "seconds": 0.6,
+        "seconds": 0.9,
         "tests": 20
       },
       "spec/tests/test_yamlsource.py": {
@@ -3366,11 +3977,46 @@
     },
     "worker": {
       "server/tests/test_worker_e2e.py": {
-        "seconds": 713.0,
+        "seconds": 194.1,
         "tests": 19
       },
       "server/tests/test_worker_local.py": {
-        "seconds": 418.8,
+        "cases": {
+          "test_a_fixture_runs_with_its_files_and_its_result_files_are_described": 0.3,
+          "test_ci_runs_a_plugins_action_tests_wherever_the_loader_finds_them": 0.0,
+          "test_first_party_plugins_and_the_template_pass_their_action_tests[antibody]": 19.9,
+          "test_first_party_plugins_and_the_template_pass_their_action_tests[antibody_rearrangements]": 19.3,
+          "test_first_party_plugins_and_the_template_pass_their_action_tests[biologics_ms]": 23.5,
+          "test_first_party_plugins_and_the_template_pass_their_action_tests[cell_lines]": 5.6,
+          "test_first_party_plugins_and_the_template_pass_their_action_tests[complex]": 23.4,
+          "test_first_party_plugins_and_the_template_pass_their_action_tests[conjugate]": 23.7,
+          "test_first_party_plugins_and_the_template_pass_their_action_tests[dna]": 57.0,
+          "test_first_party_plugins_and_the_template_pass_their_action_tests[equipment]": 6.5,
+          "test_first_party_plugins_and_the_template_pass_their_action_tests[experiments]": 4.8,
+          "test_first_party_plugins_and_the_template_pass_their_action_tests[inventory]": 5.0,
+          "test_first_party_plugins_and_the_template_pass_their_action_tests[mouse_strains]": 5.0,
+          "test_first_party_plugins_and_the_template_pass_their_action_tests[oligo]": 91.1,
+          "test_first_party_plugins_and_the_template_pass_their_action_tests[plasmid]": 30.3,
+          "test_first_party_plugins_and_the_template_pass_their_action_tests[plasmid_sequencing]": 16.2,
+          "test_first_party_plugins_and_the_template_pass_their_action_tests[plate_assays]": 7.2,
+          "test_first_party_plugins_and_the_template_pass_their_action_tests[plugin-template]": 4.0,
+          "test_first_party_plugins_and_the_template_pass_their_action_tests[polymer]": 8.2,
+          "test_first_party_plugins_and_the_template_pass_their_action_tests[protein]": 20.2,
+          "test_first_party_plugins_and_the_template_pass_their_action_tests[proteomics]": 12.7,
+          "test_first_party_plugins_and_the_template_pass_their_action_tests[qc]": 5.1,
+          "test_first_party_plugins_and_the_template_pass_their_action_tests[qc_release]": 11.7,
+          "test_first_party_plugins_and_the_template_pass_their_action_tests[reagents]": 6.6,
+          "test_first_party_plugins_and_the_template_pass_their_action_tests[sequencing]": 4.8,
+          "test_first_party_plugins_and_the_template_pass_their_action_tests[sequencing_analysis]": 5.2,
+          "test_first_party_plugins_and_the_template_pass_their_action_tests[small_molecule]": 7.7,
+          "test_first_party_plugins_and_the_template_pass_their_action_tests[stability]": 9.4,
+          "test_first_party_plugins_and_the_template_pass_their_action_tests[strains]": 14.4,
+          "test_first_party_plugins_and_the_template_pass_their_action_tests[worker_execution]": 4.0,
+          "test_results_must_be_files_the_command_made": 0.6,
+          "test_the_command_sees_only_its_own_environment_and_is_stopped_at_its_timeout": 1.4,
+          "test_what_cant_be_run_is_a_usage_error": 0.0
+        },
+        "seconds": 455.0,
         "tests": 33
       }
     }

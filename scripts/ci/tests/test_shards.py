@@ -112,6 +112,29 @@ def test_a_file_over_half_a_shards_share_is_cut_into_balanced_pieces() -> None:
     assert planned.shards == plan(dict(reversed(kinds.items())), "plain", 4, durations).shards
 
 
+def test_a_shard_with_a_long_test_takes_others_once_the_rest_would_take_as_long() -> None:
+    kinds = {"long.py::test": "plain"} | {f"f{i}.py::test": "plain" for i in range(12)}
+    durations: dict[str, float | shard_summary.FileDuration] = {"long.py": 400.0}
+    durations |= {f"f{i}.py": 50.0 for i in range(12)}
+
+    # Counted by seconds alone, the long test's shard takes 400s and the other two 300s.
+    by_seconds = plan(kinds, "plain", 3, durations, workers=1)
+    assert sorted(by_seconds.load(s) for s in (1, 2, 3)) == [300.0, 300.0, 400.0]
+    # With 4 workers, the shard with the long test can't finish before 400s however little
+    # else it has; the others take 50s files until they'd take as long: 4 x 400s.
+    planned = plan(kinds, "plain", 3, durations, workers=4)
+    long_shard = planned.shards["long.py::test"]
+    assert planned.load(long_shard) == 400.0
+    assert sorted(planned.load(s) for s in (1, 2, 3) if s != long_shard) == [300.0, 300.0]
+    # Once the others would take longer than it, it takes its share.
+    more = kinds | {f"g{i}.py::test": "plain" for i in range(80)}
+    durations |= {f"g{i}.py": 50.0 for i in range(80)}
+    planned = plan(more, "plain", 3, durations, workers=4)
+    loads = sorted(planned.load(s) for s in (1, 2, 3))
+    assert planned.load(planned.shards["long.py::test"]) > 400.0
+    assert loads[-1] - loads[0] <= 50.0
+
+
 def test_a_files_tests_are_estimated_as_recorded_and_the_rest_share_what_is_left() -> None:
     recording: shard_summary.FileDuration = {
         "tests": 2,

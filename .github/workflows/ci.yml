@@ -195,11 +195,12 @@ jobs:
     needs: [changes, shard-durations]
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
-    # A guard against hangs, with room for the suite to grow: balanced, a plain shard takes
-    # about half an hour, 10 minutes of it setting up (collecting the suite, and each
-    # worker's test database). And, for the browsers, room for a slow Ubuntu mirror before
-    # their packages are cached: that install alone has taken 17 minutes.
-    timeout-minutes: 45
+    # A guard against hangs, with room for a slow runner: a plain shard spends about 7
+    # minutes before its first test (installing, then collecting the suite), and one test,
+    # test_first_party_uninstall.py's, takes up to 31 minutes on its own, so its shard takes
+    # about 40 however the rest are dealt out. And, for the browsers, room for a slow Ubuntu
+    # mirror before their packages are cached: that install alone has taken 17 minutes.
+    timeout-minutes: 60
     permissions:
       contents: read
     strategy:

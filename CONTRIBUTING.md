@@ -91,7 +91,8 @@ with the ones that run was planned with. `scripts/ci/test-durations.json` is a
 copy, used when main has none; refresh it from a main run's `test-durations`
 artifact now and then. A file stays in one shard unless it would take more
 than half a shard's share. Then it is cut into as few pieces as needed, balanced
-by its tests' recorded times. For a new file the planner estimates the cost from
+by its tests' recorded times. Shards are filled to finish at about the same
+time, and a shard can't finish before its longest test. For a new file the planner estimates the cost from
 nearby test files, broadening the comparison to a parent directory when there
 are few examples. When a measured file grows, the planner budgets for its additional
 cases using the original measured count. In a parallel plain shard, each worker starts its slowest

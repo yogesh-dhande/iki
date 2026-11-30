@@ -19,8 +19,10 @@ times of nearby measured files of the same kind.
 A file is kept whole where it can be, so its module-scoped fixtures (a server, a browser)
 start in one shard. One that would take more than half a shard's share is cut into as few
 pieces as get under that, balanced by its tests' recorded seconds. Then files and pieces are
-dealt out longest first to whichever shard has least so far. The same collection and
-durations give the same split in every shard, and in each of pytest-xdist's workers.
+dealt out longest first, each to the shard that would finish soonest with it: a shard takes
+its tests' seconds over its workers, or its longest test's, whichever is more. The same
+collection and durations give the same split in every shard, and in each of pytest-xdist's
+workers.
 
 With ``--shard-report DIR`` the shard writes what it planned and what it ran there;
 ``shard_summary.py`` checks across the shards that every test ran in exactly one. A
@@ -193,10 +195,38 @@ class Plan:
         return sum(s for n, s in self.seconds.items() if self.shards[n] == shard)
 
 
+def _deal(
+    pieces: Mapping[str, list[str]], seconds: Mapping[str, float], count: int, workers: int
+) -> dict[str, int]:
+    """Longest first, each piece to the shard that would finish soonest with it. A shard
+    takes its tests' seconds over its workers, or its longest test's, whichever is more:
+    one test runs in one worker, however many the shard has."""
+    total = {key: sum(seconds[n] for n in nodeids) for key, nodeids in pieces.items()}
+    longest = {
+        key: max((seconds[n] for n in nodeids), default=0.0) for key, nodeids in pieces.items()
+    }
+    sums = [0.0] * count
+    longs = [0.0] * count
+    shards: dict[str, int] = {}
+    for key in sorted(pieces, key=lambda k: (-total[k], k)):
+        best = min(
+            range(count),
+            key=lambda i: (max((sums[i] + total[key]) / workers, longs[i], longest[key]), i),
+        )
+        sums[best] += total[key]
+        longs[best] = max(longs[best], longest[key])
+        shards.update(dict.fromkeys(pieces[key], best + 1))
+    return shards
+
+
 def plan(
-    kinds: Mapping[str, str], kind: str, count: int, durations: Mapping[str, float | FileDuration]
+    kinds: Mapping[str, str],
+    kind: str,
+    count: int,
+    durations: Mapping[str, float | FileDuration],
+    workers: int = 1,
 ) -> Plan:
-    """Deals the tests of ``kind`` out to shards 1 to ``count``.
+    """Deals the tests of ``kind`` out to shards 1 to ``count``, each run by ``workers``.
 
     ``kinds`` maps every collected test to its kind; ``durations`` the seconds a file's
     tests of this kind took when they last ran.
@@ -210,30 +240,26 @@ def plan(
     seconds: dict[str, float] = {}
     pieces: dict[str, list[str]] = {}
     for f, nodeids in files.items():
-        if weight[f] <= limit or len(nodeids) == 1:
-            seconds.update(dict.fromkeys(nodeids, weight[f] / len(nodeids)))
-            pieces[f] = nodeids
-            continue
         cases = case_weights(nodeids, weight[f], durations.get(f))
         seconds.update(cases)
+        if weight[f] <= limit or len(nodeids) == 1:
+            pieces[f] = nodeids
+            continue
         parts = min(len(nodeids), math.ceil(sum(cases.values()) / limit))
         # A piece is named apart from every file: no file path has "::" in it.
         pieces.update((f"{f}::{i}", piece) for i, piece in enumerate(_least_first(cases, parts)))
-    loads = {key: sum(seconds[n] for n in nodeids) for key, nodeids in pieces.items()}
-    shards = {
-        nodeid: shard
-        for shard, keys in enumerate(_least_first(loads, count), start=1)
-        for key in keys
-        for nodeid in pieces[key]
-    }
-    return Plan(shards, seconds)
+    return Plan(_deal(pieces, seconds, count, workers), seconds)
 
 
 def assign(
-    kinds: Mapping[str, str], kind: str, count: int, durations: Mapping[str, float | FileDuration]
+    kinds: Mapping[str, str],
+    kind: str,
+    count: int,
+    durations: Mapping[str, float | FileDuration],
+    workers: int = 1,
 ) -> dict[str, int]:
     """The shard of each test of ``kind``: see :func:`plan`."""
-    return plan(kinds, kind, count, durations).shards
+    return plan(kinds, kind, count, durations, workers).shards
 
 
 def start_long_singletons_early(
@@ -355,7 +381,10 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     kinds = {item.nodeid: item_kind(item) for item in items}
     python = python_version()
     durations = recorded_durations(config.getoption("--shard-durations"), python, shard.kind)
-    planned = plan(kinds, shard.kind, shard.count, durations)
+    # Every process plans alike: pytest-xdist's workers each know how many there are, and
+    # without it the one process runs every test.
+    workercount = getattr(config, "workerinput", {}).get("workercount", 1)
+    planned = plan(kinds, shard.kind, shard.count, durations, workercount)
     shards = planned.shards
     keep = [item for item in items if shards.get(item.nodeid) == shard.index]
     workers = getattr(config, "workerinput", {}).get("shard_worksteal_workers")
