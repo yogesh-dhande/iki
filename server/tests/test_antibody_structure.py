@@ -24,7 +24,7 @@ SCRIPT = (
 )
 
 #: Stand-in torch: the script only sets its threads.
-TORCH = "def set_num_threads(n):\n    pass\n"
+TORCH = 'def set_num_threads(n):\n    print(f"torch threads: {n}")\n'
 
 #: Stand-in ImmuneBuilder: each builder records what it's asked, numbers each chain's
 #: residues from 1 (so CDR-H3, IMGT 105 to 117, is the heavy chain's residues 105 to 117
@@ -117,7 +117,7 @@ def antibody(form: str, heavy: dict[str, Any], light: dict[str, Any] | None) -> 
 
 
 def run(
-    tmp_path: Path, given: dict[str, Any], refuse: str = ""
+    tmp_path: Path, given: dict[str, Any], refuse: str = "", *, cpus: int = 1
 ) -> tuple[subprocess.CompletedProcess[str], dict[str, Any] | None, dict[str, Any] | None]:
     fake = tmp_path / "fake"
     (fake / "ImmuneBuilder").mkdir(parents=True, exist_ok=True)
@@ -131,6 +131,7 @@ def run(
         env={
             "PATH": os.environ["PATH"],
             "PYTHONPATH": str(fake),
+            "IKI_CPUS": str(cpus),
             "IKI_INPUT": str(tmp_path / "input.json"),
             "IKI_OUTPUT": str(tmp_path / "output.json"),
             "IKI_OUT_DIR": str(out),
@@ -236,21 +237,12 @@ def test_a_chain_immunebuilder_refuses_fails_the_run_saying_why(tmp_path: Path) 
     )
 
 
-def test_it_uses_as_many_threads_as_its_container_has_cpus(tmp_path: Path) -> None:
-    """A pod's CPU limit, not the machine's CPUs: more threads would only wait their turn."""
-    import importlib.util
+def test_structure_prediction_passes_its_cpu_allocation_to_pytorch(tmp_path: Path) -> None:
+    result, output, _ = run(tmp_path, antibody("igg", protein(1, HEAVY), protein(2, LIGHT)), cpus=1)
 
-    spec = importlib.util.spec_from_file_location("structure", SCRIPT)
-    assert spec is not None and spec.loader is not None
-    script = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(script)
-    quota = tmp_path / "cpu.max"
-    for written, cpus in (("150000 100000\n", 2), ("100000 100000\n", 1), ("50000 100000", 1)):
-        quota.write_text(written)
-        assert script.cpus(quota) == cpus
-    quota.write_text("max 100000\n")
-    assert script.cpus(quota) >= 1
-    assert script.cpus(tmp_path / "missing") >= 1
+    assert result.returncode == 0, result.stderr
+    assert output is not None
+    assert "torch threads: 1" in result.stdout
 
 
 def test_a_chain_of_two_binding_heads_isnt_modelled_as_one(tmp_path: Path) -> None:
