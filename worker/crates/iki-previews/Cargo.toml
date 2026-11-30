@@ -19,7 +19,7 @@ serde.workspace = true
 serde_json.workspace = true
 # mzML's XML, and its base64, zlib-compressed binary arrays.
 quick-xml = { version = "=0.42.0", default-features = false }
-base64 = { version = "=0.22.1", default-features = false, features = ["alloc"] }
+base64 = { version = "=0.23.1", default-features = false, features = ["alloc"] }
 # zlib and Deflate (mzML arrays, TIFF tiles), and TIFF's LZW.
 miniz_oxide = { version = "=0.9.1", default-features = false, features = ["with-alloc"] }
 weezl = { version = "=0.2.1", default-features = false, features = ["alloc"] }
