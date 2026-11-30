@@ -202,6 +202,8 @@ const SERVICES: Schemas["ServiceOut"][] = [
     project: ref(CORE),
     description: "Assays",
     types: [{ name: ASK.name, label: "Assay request" }],
+    available: true,
+    unavailable_reason: null,
   },
 ];
 
@@ -382,6 +384,58 @@ describe("a request's page", () => {
     const panel = await screen.findByRole("region", { name: "Request" });
     const why =
       "No service takes assay requests from Kinase Atlas yet. A service’s Admins choose what it takes, in its settings.";
+    await within(panel).findByText(why);
+    const send = within(panel).getByRole("button", { name: "Send to a service…" });
+    expect(send).toHaveAttribute("aria-disabled", "true");
+    expect(send).toHaveAccessibleDescription(why);
+  });
+
+  it("shows a service that can't take it yet as not ready, saying what's missing and who fixes it", async () => {
+    onRequest(request());
+    const unready =
+      "It hasn't chosen how the deliverables of its assay requests are reviewed, so it can't " +
+      "take them yet. Its Admins choose in Project settings → Starters.";
+    answer(
+      `GET /api/v1/projects/${KINASE.id}/services`,
+      page([
+        ...SERVICES,
+        {
+          project: ref(ELSEWHERE),
+          description: "",
+          types: [{ name: ASK.name, label: "Assay request" }],
+          available: false,
+          unavailable_reason: unready,
+        },
+      ]),
+    );
+    const { user } = await renderApp("/entities/ARQ-000001/");
+    const panel = await screen.findByRole("region", { name: "Request" });
+    const send = within(panel).getByRole("button", { name: "Send to a service…" });
+    await waitFor(() => {
+      expect(send).not.toHaveAttribute("aria-disabled");
+    });
+    await user.click(send);
+    const dialog = await screen.findByRole("alertdialog", { name: "Send ARQ-000001 to a service" });
+    // The one that can take it is chosen; the other says why it can't, and can't be chosen.
+    expect(within(dialog).getByRole("radio", { name: "Protein Core: Assays" })).toBeChecked();
+    const waiting = within(dialog).getByRole("radio", {
+      name: `Partner Lab: not ready yet. ${unready}`,
+    });
+    expect(waiting).toBeDisabled();
+  });
+
+  it("says why it can't be sent, when no service that takes it is ready", async () => {
+    onRequest(request());
+    const unready =
+      "It hasn't chosen how the deliverables of its assay requests are reviewed, so it can't " +
+      "take them yet. Its Admins choose in Project settings → Starters.";
+    answer(
+      `GET /api/v1/projects/${KINASE.id}/services`,
+      page([{ ...SERVICES[0], available: false, unavailable_reason: unready }]),
+    );
+    await renderApp("/entities/ARQ-000001/");
+    const panel = await screen.findByRole("region", { name: "Request" });
+    const why = `Protein Core isn’t ready yet. ${unready}`;
     await within(panel).findByText(why);
     const send = within(panel).getByRole("button", { name: "Send to a service…" });
     expect(send).toHaveAttribute("aria-disabled", "true");
@@ -581,7 +635,7 @@ describe("what a service takes", () => {
     seeing(found, KINASE, ELSEWHERE);
     answer(`GET /api/v1/projects/${CORE.id}/dashboard`, { app: null, set_by: null, set_at: null });
     answer(`GET /api/v1/projects/${CORE.id}/dashboard/choices`, page([]));
-    answer(`GET ${INTAKE}`, { types: [], from_registry: false, projects: [] });
+    answer(`GET ${INTAKE}`, { types: [], from_registry: false, projects: [], not_ready: [] });
   }
 
   it("its Admins choose, from projects in its registry", async () => {
@@ -626,6 +680,7 @@ describe("what a service takes", () => {
       types: [{ name: ASK.name, label: "Assay request" }],
       from_registry: false,
       projects: [ref(KINASE)],
+      not_ready: [],
     };
     answer(`PUT ${INTAKE}`, saved);
     answer(`GET ${INTAKE}`, saved);
@@ -635,12 +690,37 @@ describe("what a service takes", () => {
     ).toBeInTheDocument();
   });
 
+  it("says what it takes but can't take yet, and where its Admins set it up", async () => {
+    onCore();
+    answer(`GET ${INTAKE}`, {
+      types: [{ name: ASK.name, label: "Assay request" }],
+      from_registry: true,
+      projects: [],
+      not_ready: [{ name: ASK.name, label: "Assay request" }],
+    });
+    await renderApp("/projects/protein-core/settings/");
+    const card = (await screen.findByRole("heading", { name: "Requests it takes" })).closest(
+      "section",
+    );
+    if (!card) throw new Error("no card");
+    const note = await within(card).findByRole("note");
+    expect(note).toHaveTextContent(
+      "It can’t take assay requests yet: no one has chosen how their deliverables are " +
+        "reviewed, so a request sent to it is refused. Choose from a starter",
+    );
+    expect(within(note).getByRole("link", { name: "Choose from a starter" })).toHaveAttribute(
+      "href",
+      "/projects/protein-core/settings/starters/",
+    );
+  });
+
   it("its other members read", async () => {
     onCore({ ...CORE, my_role: "editor", can: { ...CORE.can, manage: false } });
     answer(`GET ${INTAKE}`, {
       types: [{ name: ASK.name, label: "Assay request" }],
       from_registry: true,
       projects: [],
+      not_ready: [],
     });
     await renderApp("/projects/protein-core/settings/");
     expect(
@@ -672,8 +752,9 @@ describe("a project's Requests tab", () => {
     types: [{ name: ASK.name, label: "Assay request" }],
     from_registry: true,
     projects: [],
+    not_ready: [],
   };
-  const NOTHING = { types: [], from_registry: false, projects: [] };
+  const NOTHING = { types: [], from_registry: false, projects: [], not_ready: [] };
 
   /** A project's two sides: what it takes, whom it sent to and who sent to it. */
   function on(

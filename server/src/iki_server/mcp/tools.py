@@ -1231,7 +1231,9 @@ def build() -> MCPServer:
         """The other projects that take requests from this one (ADR 0132): core facilities
         and other services, each with the request types it takes. A request type's records
         (describe_entity_type's `request`) are made in the asking project with
-        create_entity, then sent to one of these with submit_request."""
+        create_entity, then sent to one of these with submit_request. One whose `available`
+        is false can't take one yet: `unavailable_reason` says what's missing, and who sets
+        it up."""
         query: Query = {"type": type or [], "limit": limit, "cursor": cursor}
         return answer(
             await call("GET", path("/projects/{id}/services", id=str(project)), query=query)

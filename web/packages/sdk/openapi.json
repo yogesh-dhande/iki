@@ -13183,6 +13183,14 @@
             "title": "From Registry",
             "type": "boolean"
           },
+          "not_ready": {
+            "description": "Of `types`, those it can't take yet: no one has chosen how their deliverables are reviewed (ADR 0305), which its Admins choose in its Starters.",
+            "items": {
+              "$ref": "#/components/schemas/RequestTypeRef"
+            },
+            "title": "Not Ready",
+            "type": "array"
+          },
           "projects": {
             "description": "The projects that may send it these, besides the whole registry.",
             "items": {
@@ -13203,7 +13211,8 @@
         "required": [
           "types",
           "from_registry",
-          "projects"
+          "projects",
+          "not_ready"
         ],
         "title": "IntakeOut",
         "type": "object"
@@ -31821,6 +31830,11 @@
       },
       "ServiceOut": {
         "properties": {
+          "available": {
+            "description": "It can take a request of `type` (any of them), or of a type it takes, now. A request sent to it otherwise is refused.",
+            "title": "Available",
+            "type": "boolean"
+          },
           "description": {
             "title": "Description",
             "type": "string"
@@ -31835,12 +31849,26 @@
             },
             "title": "Types",
             "type": "array"
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it can't take one yet, and who sets it up; null when it can.",
+            "title": "Unavailable Reason"
           }
         },
         "required": [
           "project",
           "description",
-          "types"
+          "types",
+          "available",
+          "unavailable_reason"
         ],
         "title": "ServiceOut",
         "type": "object"

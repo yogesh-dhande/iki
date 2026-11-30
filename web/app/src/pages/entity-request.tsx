@@ -276,12 +276,17 @@ function Sending({
   const [open, setOpen] = useState(false);
   if (!owner) return null;
   if (services.error) return <ProblemAlert problem={problemOf(services.error)} />;
+  // A service that can't take it yet is shown as such, never offered: sent, it's refused.
+  const ready = services.data?.filter((s) => s.available) ?? [];
+  const waiting = services.data?.filter((s) => !s.available) ?? [];
   const why =
     project.data && !project.data.allow_sharing
       ? `${owner.name} doesn’t allow sharing its entities outside it, so it can’t send requests. Its Admins can allow it in its settings.`
       : services.data && !services.data.length
         ? `No service takes ${inSentence(type.label_plural)} from ${owner.name} yet. A service’s Admins choose what it takes, in its settings.`
-        : "";
+        : services.data && !ready.length
+          ? waiting.map((s) => `${s.project.name} isn’t ready yet. ${notReady(s)}`).join(" ")
+          : "";
   return (
     <>
       <div className="actions">
@@ -317,6 +322,11 @@ function Sending({
   );
 }
 
+/** Why a service can't take a request yet, in its words: "It hasn't chosen …". */
+function notReady(service: Service): string {
+  return service.unavailable_reason ?? "It can’t take requests yet.";
+}
+
 function SendDialog({
   entity,
   type,
@@ -334,9 +344,8 @@ function SendDialog({
 }) {
   const { say } = useMessages();
   const client = useQueryClient();
-  const [chosen, setChosen] = useState(
-    services.length === 1 ? (services[0]?.project.id ?? "") : "",
-  );
+  const ready = services.filter((s) => s.available);
+  const [chosen, setChosen] = useState(ready.length === 1 ? (ready[0]?.project.id ?? "") : "");
   const [reason, setReason] = useState("");
   const [missing, setMissing] = useState(false);
   const send = useApiMutation(
@@ -350,7 +359,7 @@ function SendDialog({
     // Its project has sent to one more service, maybe.
     [ENTITIES, sentToQuery(sides.asking_project?.id ?? "").queryKey],
   );
-  const service = services.find((s) => s.project.id === chosen);
+  const service = ready.find((s) => s.project.id === chosen);
   // What it sends is the revision the person opened this at, which they reviewed.
   const rev = useRevisioned(entity, { error: send.error, refresh: ENTITIES });
   return (
@@ -396,11 +405,17 @@ function SendDialog({
           setChosen(value);
           setMissing(false);
         }}
-        options={services.map((s) => ({
-          value: s.project.id,
-          label: s.project.name,
-          ...(s.description ? { description: s.description } : {}),
-        }))}
+        options={services.map((s) => {
+          const about = s.available
+            ? s.description
+            : `not ready yet. ${notReady(s)}${s.description ? ` ${s.description}` : ""}`;
+          return {
+            value: s.project.id,
+            label: s.project.name,
+            disabled: !s.available,
+            ...(about ? { description: about } : {}),
+          };
+        })}
         error={missing ? "Choose the service to send it to." : undefined}
       />
       <p>

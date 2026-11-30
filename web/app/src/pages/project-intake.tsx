@@ -109,8 +109,43 @@ export function Intake({ project }: { project: Project }) {
         request stays its asking project’s: {project.name} reads it and what it sends, and fills in
         the fields its type gives the service.
       </p>
+      {found.data?.not_ready.length && types.data ? (
+        <NotReady project={project} intake={found.data} types={types.data} />
+      ) : null}
       {body}
     </section>
+  );
+}
+
+/** What it takes but can't take yet, beside what it takes, as GitHub puts a branch's
+ * required checks beside its merge: what's missing, and where its Admins set it up. Those
+ * asking see it too, as their chooser shows it not ready (ADR 0305). */
+function NotReady({
+  project,
+  intake,
+  types,
+}: {
+  project: Project;
+  intake: IntakeSettings;
+  types: EntityType[];
+}) {
+  const labels = intake.not_ready.map((t) =>
+    inSentence(types.find((found) => found.name === t.name)?.label_plural ?? t.label),
+  );
+  return (
+    <div className="alert alert-warning" role="note">
+      <p>
+        It can’t take {listed(labels)} yet: no one has chosen how their deliverables are reviewed,
+        so a request sent to it is refused.{" "}
+        {project.can.manage && !project.archived ? (
+          <Link to="/projects/$slug/settings/starters/" params={{ slug: project.slug }}>
+            Choose from a starter
+          </Link>
+        ) : (
+          "Its Admins choose in its Starters."
+        )}
+      </p>
+    </div>
   );
 }
 

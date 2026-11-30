@@ -3010,6 +3010,8 @@ class IntakeIn(TypedDict):
 class IntakeOut(TypedDict):
     #: Every project in its registry may send it these. Otherwise only `projects`.
     from_registry: bool
+    #: Of `types`, those it can't take yet: no one has chosen how their deliverables are reviewed (ADR 0305), which its Admins choose in its Starters.
+    not_ready: list[RequestTypeRef]
     #: The projects that may send it these, besides the whole registry.
     projects: list[ProjectRef]
     #: The request types it accepts, and their subtypes. Empty: it takes none.
@@ -6974,10 +6976,14 @@ class ServiceAccountPatch(TypedDict):
 
 
 class ServiceOut(TypedDict):
+    #: It can take a request of `type` (any of them), or of a type it takes, now. A request sent to it otherwise is refused.
+    available: bool
     description: str
     project: ProjectRef
     #: The request types it takes from the project asking.
     types: list[RequestTypeRef]
+    #: Why it can't take one yet, and who sets it up; null when it can.
+    unavailable_reason: str | None
 
 
 class ServicesFilters(TypedDict):

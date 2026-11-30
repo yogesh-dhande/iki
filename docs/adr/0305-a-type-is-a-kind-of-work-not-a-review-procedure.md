@@ -45,7 +45,10 @@ for its type, since the service owns how its work is reviewed (ADR 0132). Its
 deliverables follow it. A service's own request and deliverable types (ADR 0235) stay:
 they carry what the service asks and returns, and either procedure can review them.
 A service that hasn't chosen can't receive a request: sending it is refused, 409
-`procedure_not_chosen`. A requested assay result is the service's own work, so it's
+`procedure_not_chosen`. Those asking are told before they send: the services a project
+may send to say whether each is `available`, and why not, so the chooser shows such a
+service as not ready rather than offering it; and the service's intake lists the types
+it takes but can't take yet, beside where its Admins choose. A requested assay result is the service's own work, so it's
 pinned at create by the service project's choice for assay results, as its other fits
 are, not by the request.
 

@@ -4451,6 +4451,63 @@ def test_a_runs_picker_offers_the_projects_own_record_first(open_as: Any, world:
     page.context.close()
 
 
+def test_a_service_that_cant_take_a_request_yet_says_so_before_its_sent(
+    open_as: Any, world: World
+) -> None:
+    """A request is pinned to its service's choice of how its deliverables are reviewed as
+    it's sent (ADR 0305): a service that takes it but hasn't chosen is shown as not ready
+    in the chooser, saying what's missing and who sets it up, and its Admins see it beside
+    what it takes, with where to choose."""
+    from iki_server.entities import requests
+    from iki_server.entities import services as entities
+    from iki_server.reviews import choices
+
+    seq = "acme/protein.SequencingRequest"
+    admin = world.users["admin"]
+    ready = Project.objects.create(team=world.team, name="Genomics Core", description="Short reads")
+    waiting = Project.objects.create(team=world.team, name="Long-read Core")
+    for core in (ready, waiting):
+        ProjectMembership.objects.create(project=core, user=admin, role=ProjectRole.ADMIN)
+        requests.set_intake(core, types=[seq], from_registry=True, sources=[], by=admin)
+    choices.choose(
+        admin,
+        project=ready,
+        type_name=seq,
+        procedure="acme/protein.two_person@1",
+        flow="two_person",
+        binding={"analyst": "acme/protein.analyst", "checker": "acme/protein.qa"},
+    )
+    made = entities.create(
+        world.users["editor"], seq, world.project, {"title": "CEY652 whole-genome library"}
+    )
+    hrid = Entity.objects.get(pk=made.entity.pk).hrid
+    why = (
+        "It hasn't chosen how the deliverables of its sequencing requests are reviewed, so it "
+        "can't take them yet. Its Admins choose in Project settings → Starters."
+    )
+
+    page: Page = open_as("editor", f"/entities/{hrid}/")
+    page.get_by_role("button", name="Send to a service…").click()
+    dialog = page.get_by_role("alertdialog", name=f"Send {hrid} to a service")
+    expect(dialog.get_by_role("radio", name="Genomics Core: Short reads")).to_be_checked()
+    unready = dialog.get_by_role("radio", name=f"Long-read Core: not ready yet. {why}")
+    expect(unready).to_be_disabled()
+    assert_clean(page)
+    page.context.close()
+
+    page = open_as("admin", f"/projects/{waiting.slug}/settings/")
+    heading = page.get_by_role("heading", name="Requests it takes")
+    note = page.locator("section", has=heading).get_by_role("note")
+    expect(note).to_contain_text(
+        "It can’t take sequencing requests yet: no one has chosen how their deliverables are "
+        "reviewed, so a request sent to it is refused."
+    )
+    assert_clean(page)
+    note.get_by_role("link", name="Choose from a starter").click()
+    page.wait_for_url(re.compile(rf"/projects/{waiting.slug}/settings/starters/$"))
+    page.context.close()
+
+
 def test_a_registrar_supersedes_an_entry_and_a_project_moves_its_record(
     open_as: Any, world: World
 ) -> None:

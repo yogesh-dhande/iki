@@ -210,6 +210,7 @@ def test_a_services_admins_choose_what_it_takes_and_from_whom(lab: Lab) -> None:
         "types": [],
         "from_registry": False,
         "projects": [],
+        "not_ready": [],
     }
     body = {"types": [ASK], "from_registry": False, "projects": [str(lab.world.project.pk)]}
     problem(lab.api("tech").put(path, body), 403, "forbidden")
@@ -231,6 +232,8 @@ def test_a_services_admins_choose_what_it_takes_and_from_whom(lab: Lab) -> None:
                 "slug": lab.world.project.slug,
             }
         ],
+        # An assay request isn't pinned as it's sent, so there's nothing to choose first.
+        "not_ready": [],
     }
     # Only request types, and never itself.
     wrong = {"types": [SAMPLE, "acme/protein.Nope"], "projects": [str(lab.core.pk)]}
@@ -305,6 +308,8 @@ def test_a_project_lists_the_services_it_may_send_to(lab: Lab) -> None:
         ("Protein Core", "Assays")
     ]
     assert listed[0]["types"] == [{"name": ASK, "label": "Assay request"}]
+    # Ready: an assay request isn't pinned as it's sent (ADR 0305), so it waits on nothing.
+    assert (listed[0]["available"], listed[0]["unavailable_reason"]) == (True, None)
     assert viewer.every(path, type=ASK) == listed
     assert viewer.every(path, type=SAMPLE) == []
     assert viewer.every(path, type="acme/protein.Nope") == []
