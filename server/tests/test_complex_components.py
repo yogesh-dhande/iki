@@ -310,7 +310,7 @@ def test_its_masses_with_its_disulfides_are_the_ones_its_run_says(
         "bonds": bonds,
     }
     chains = [
-        (A4, "insulin A chain", "GIVEQCCASVCSLYQLENYCN"),
+        (A4, "insulin A chain", "GIVEQCCTSICSLYQLENYCN"),
         (B4, "insulin B chain", "FVNQHLCGSHLVEALYLVCGERGFFYTPKA"),
     ]
     output = _compute_composition(
