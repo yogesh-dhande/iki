@@ -1174,47 +1174,6 @@ def test_an_import_checks_again_when_a_plugin_changes_before_its_written(
     assert len(body["effects"]) == 1
 
 
-def test_a_staged_import_checks_the_projects_flow_at_commit(
-    world: World, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # Use the fixture deployment's importer and its real worker/COPY path.
-    from test_starter_applications import RECIPE
-
-    from iki_server.setup import starters
-    from iki_server.setup.models import StarterApplication
-
-    assay = dataclasses.replace(
-        RECIPE,
-        result_base="acme/dna.Sequence",
-        flows={"research": "acme/protein.Protein", "regulated_qc": "acme/dna.DNASequence"},
-    )
-    monkeypatch.setattr(starters, "CATALOG", (assay,))
-    application = StarterApplication.objects.create(
-        project=world.project,
-        starter=assay.id,
-        version=assay.version,
-        flow="research",
-        applied_by=world.users["admin"],
-    )
-    run, _ = started(world, lambda file: lines(protein(KINASES[0], "K1", file)))
-    imported = RunImport.objects.get(run_id=run["id"])
-    finish = imports._finish
-
-    def switched(staged: RunImport) -> bool:
-        assert staged.staged == 1
-        application.flow = "regulated_qc"
-        application.save()
-        return finish(staged)
-
-    monkeypatch.setattr(imports, "_finish", switched)
-    body = finished(world, run)
-    assert body["status"] == "failed", body
-    assert "uses regulated_qc" in body["error"]["errors"][0]["detail"]
-    assert not Entity.objects.filter(type="acme/protein.Protein").exists()
-    imported.refresh_from_db()
-    assert imported.created == 0
-
-
 def test_webhooks_hear_of_an_import_once(world: World) -> None:
     from test_webhooks import make
 

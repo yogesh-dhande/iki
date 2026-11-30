@@ -117,15 +117,6 @@ def test_a_part_is_played_by_the_role_the_projects_admin_binds_it_to(world: Worl
     problem(api.post(f"/starters/{STARTER}/preview", unknown), 409, "refused")
 
 
-def test_a_recipe_has_no_slots_to_bind(world: World) -> None:
-    body = {**setup(world, "research"), "slots": {"reviewer": REVIEWER}}
-    problem(
-        api_as(world, "admin").post("/starters/plasmid-prep-verification/preview", body),
-        422,
-        "validation_failed",
-    )
-
-
 def test_an_org_admin_sets_the_deployments_default_with_a_reason(world: World) -> None:
     """ADR 0302: a project that hasn't chosen follows it; one that has keeps its own."""
     url = f"/starters/{STARTER}/default"

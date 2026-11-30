@@ -1,0 +1,16 @@
+apiVersion: iki/v1
+kind: Starter
+name: service_review
+version: 1.0.0
+label: Equipment service
+description: >-
+  Choose how new calibration and maintenance appointments' evidence is signed, and who
+  performs, reviews and releases it. Each appointment keeps the choice it was scheduled with.
+governs: EquipmentService
+procedure: iki/equipment.service_review@1
+flows: [research, regulated_qc]
+suggested: research
+slots:
+  engineer: { minimum: editor }
+  reviewer: { minimum: viewer, role: iki/equipment.reviewer }
+  qa: { minimum: viewer, role: iki/equipment.qa }

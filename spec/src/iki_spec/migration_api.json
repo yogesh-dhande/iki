@@ -22,7 +22,7 @@
         "iki_runs": "0058_trigger_firing_source",
         "iki_scim": "0001_initial",
         "iki_searches": "0002_searches_of_every_project",
-        "iki_setup": "0006_separate_starter_configuration",
+        "iki_setup": "0007_remove_starter_application",
         "iki_signatures": "0005_signing_terms",
         "iki_spreadsheets": "0005_import_headers",
         "iki_storage": "0007_receipt_and_movement_privacy",

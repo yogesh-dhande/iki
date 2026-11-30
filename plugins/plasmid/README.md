@@ -173,22 +173,25 @@ review history, including discrepancies and inconclusive results.
    of the comparison that produced it. These evidence references stay pinned
    through review.
 3. Assign a Verification reviewer in the project. A project's Admin chooses
-   the review path for new verifications in **Project settings → Starters →
-   Plasmid prep verification**, and assigns its roles there. A project that
-   hasn't chosen one uses the deployment's `verification_flow` setting. The
-   record keeps the flow in force when it was recorded, whatever the project
-   chooses later
-   ([ADR 0240](../../docs/adr/0240-a-project-chooses-its-release-stability-and-verification-review.md)).
+   the review procedure for new verifications in **Project settings → Starters
+   → Plasmid prep verification**, and assigns its roles there; an Org Admin
+   can set the deployment's default for projects that haven't chosen. Until
+   one or the other is chosen, the project can't record verifications. Each
+   verification keeps the procedure and flow chosen when it was recorded,
+   whatever is chosen later
+   ([ADR 0302](../../docs/adr/0302-a-project-chooses-each-types-review-procedure-and-the-server-pins-it.md)).
 
-| Flow                 | Signed transitions                                                                                                                    |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `research` (default) | From Recorded, the assigned reviewer signs off the outcome.                                                                           |
-| `regulated_qc`       | A Verification analyst signs submission, an independent assigned reviewer signs review, and an independent Lot QA signer releases it. |
+| Flow           | Signed transitions                                                                                                                    |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `research`     | From Recorded, the assigned reviewer, who didn't record or edit it, signs off the outcome.                                            |
+| `regulated_qc` | A Verification analyst signs submission, an independent assigned reviewer signs review, and an independent Lot QA signer releases it. |
 
-A correction to the outcome, notes or reviewer returns the result to Recorded
-for a new review. Record new evidence as another verification of the same
-prep. A prep can therefore have several reported observations, each with its
-own reference revision, file and decision.
+In Regulated QC, a Verification reviewer can return a submitted or reviewed
+verification to Recorded, with a reason, for correction and a new round of
+signatures. Record
+new evidence as another verification of the same prep. A prep can therefore
+have several reported observations, each with its own reference revision, file
+and decision.
 
 An `iki/plasmid.PlasmidPrep` (`PREP-000001`) extends `iki/lots.Lot`, kept in µg by
 ng/µL, with its prep method (`iki/plasmid.PlasmidPrepMethod`), kit, culture volume, its

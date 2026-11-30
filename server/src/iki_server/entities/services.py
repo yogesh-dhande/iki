@@ -90,7 +90,6 @@ from iki_server.entities.values import (
 from iki_server.org.models import Project, registry_of
 from iki_server.org.services import Refused
 from iki_server.reviews import pins
-from iki_server.setup import starter_flows
 from iki_spec.model import (
     ENTERED_UNIT,
     LIST_LABEL,
@@ -303,8 +302,6 @@ def create(
     with transaction.atomic(), _unique_values(), calculations.holding():
         if errors := requests.check_result(project, type_name, given, lock=True):
             raise Invalid(errors)
-        if refused := starter_flows.refused_create(project, [type_name]):
-            raise Invalid({"type": [refused]})
         saved = _create(
             user, form, project, values, given, reason, by_run, fills, checked, hold_reason
         )

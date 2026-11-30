@@ -32,8 +32,7 @@ def _slot_binding(value: str) -> tuple[str, str]:
 
 
 def _starter_path(starter: str, operation: str) -> str:
-    """A starter's route: a recipe's ID, or a plugin starter's qualified name, whose `/`
-    the route keeps (ADR 0303)."""
+    """A starter's route: its qualified name, whose `/` the route keeps (ADR 0303)."""
     parts = starter.split("/")
     if not starter or any(p in ("", ".", "..") for p in parts) or len(parts) > 2:
         raise ValueError("Expected a starter ID from 'iki starter list'.")
@@ -61,9 +60,9 @@ def add_commands(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]
         ("apply", "Apply the starter version and review flow to a project."),
         (
             "default",
-            "Make a plugin starter's flow the deployment's default for its type (Org Admin).",
+            "Make a starter's flow the deployment's default for its type (Org Admin).",
         ),
-        ("clear-default", "Clear the deployment's default for a plugin starter's type."),
+        ("clear-default", "Clear the deployment's default for a starter's type."),
     ):
         parser = commands.add_parser(name, help=description, description=description)
         parser.add_argument(
@@ -78,7 +77,7 @@ def add_commands(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]
             parser.add_argument(
                 "starter",
                 help="The installed starter's ID from 'iki starter list', such as "
-                "experiment-review or iki/plate_assays.dose_response.",
+                "iki/plate_assays.dose_response.",
             )
         if name in ("preview", "apply", "default"):
             parser.add_argument("--version", required=True, help="The starter version to apply.")
@@ -89,8 +88,7 @@ def add_commands(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]
                 type=_slot_binding,
                 action="append",
                 default=[],
-                help="A plugin starter's: have another lab role play one of its procedure's "
-                "parts. Repeat for more.",
+                help="Have another lab role play one of its procedure's parts. Repeat for more.",
             )
         if name in ("preview", "apply"):
             parser.add_argument(

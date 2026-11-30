@@ -5215,161 +5215,31 @@ def test_a_record_shows_where_it_is_in_its_flow(
     page.context.close()
 
 
-#: The flows a server recipe's results follow, a type per flow: drawn as a plate assay
-#: result's review is under core's flows of the same name (the app's flow-fixtures.json,
-#: which test_flow_fixtures keeps what the endpoint serves).
-FLOW_FIXTURES = Path(__file__).parents[2] / "web" / "app" / "src" / "flow-fixtures.json"
-PLATE = "acme/plate_recipe."
+#: The test installation's own plugin starter (ADR 0303): core's result review for its
+#: purity checks, played by its analyst, reviewer and QA roles.
+PURITY_STARTER = "acme/protein.purity_review"
+PURITY = "acme/protein.PurityCheck"
 
 
-def _starter_api(page: Page) -> dict[str, Any]:
-    """Answers the starter API as a deployment with a server recipe would (ADR 0198), for a
-    plugin this one's fixture plugins don't include. This stubs the API for the screen's sake
-    and is not its coverage: what the endpoints themselves do, including role grants,
-    is tested against the real server in test_starter_applications, test_starter_api and
-    test_dose_response_starter. Members, projects and everything else here are the real
-    server's. Like the server, it applies only the plan previewed (ADR 0207): a grant put in
-    ``held`` is one the member holds already, and taking it out changes the plan. Returns
-    what the page sent, and ``held``."""
-    import hashlib
-    import json
-
-    fixtures = json.loads(FLOW_FIXTURES.read_text())
-    roles = {
-        PLATE + "analyst": ("Assay analyst", "editor"),
-        PLATE + "reviewer": ("Assay reviewer", "viewer"),
-        PLATE + "qa": ("Assay QA", "viewer"),
-    }
-    flows = {"research": "ResearchResult", "regulated_qc": "QCResult"}
-    assay = next(t for t in fixtures["types"] if t["type"] == "iki/plate_assays.AssayResult")
-    summaries = {
-        "research": "A result is recorded, then one reviewer signs it off. For discovery work, "
-        "where one check is enough.",
-        "regulated_qc": "The analyst signs the submission, an independent reviewer signs the "
-        "review, and QA signs the release: three different people, each signing in again. "
-        "For GxP and QC work.",
-    }
-    state: dict[str, Any] = {"applied": None, "sent": [], "held": set()}
-
-    def starters() -> dict[str, Any]:
-        required = list(roles)
-        items = [
-            {
-                "id": "dose-response",
-                "version": "2.0.0",
-                "label": "Dose-response plate assay",
-                "description": "Choose the review flow for new dose-response fits and assign "
-                "the assay roles.",
-                "governs": "dose-response fits",
-                "flows": [
-                    {
-                        "id": flow,
-                        "label": "Research" if flow == "research" else "Regulated QC",
-                        "result_type": f"{PLATE}{base}",
-                        "required_roles": required if flow == "regulated_qc" else required[:2],
-                        "independent_roles": required if flow == "regulated_qc" else [],
-                        "summary": summaries[flow],
-                        "states": None,
-                    }
-                    for flow, base in flows.items()
-                ],
-                "roles": [
-                    {"id": r, "label": label, "minimum_project_role": minimum}
-                    for r, (label, minimum) in roles.items()
-                ],
-                "types": [],
-                "applied": state["applied"],
-            }
-        ]
-        return {"items": items, "next_cursor": None}
-
-    def flow_of(route: Any) -> None:
-        name = urllib.parse.unquote(route.request.url.split("/entity-types/")[1]).removesuffix(
-            "/flow"
-        )
-        flow = next(f for f, base in flows.items() if name == PLATE + base)
-        drawn = next(f["field"] for f in assay["review"]["flows"] if f["flow"] == flow)
-        # Its steps played by the recipe's own roles, as a recipe's are.
-        own = json.loads(json.dumps(drawn).replace("iki/lab_roles.", PLATE))
-        route.fulfill(json={"type": name, "label": "Assay result", "fields": [own], "review": None})
-
-    def lab_roles(route: Any) -> None:
-        served = route.fetch().json()
-        if served["next_cursor"] is None:
-            # The last page of the installed roles (ADR 0291) is where the starter's go.
-            served["items"] += [
-                {
-                    "name": r,
-                    "label": label,
-                    "description": None,
-                    "plugin": r[: r.index(".")],
-                    "uses": [],
-                }
-                for r, (label, _) in roles.items()
-            ]
-        route.fulfill(json=served)
-
-    def setup(route: Any) -> None:
-        sent = route.request.post_data_json
-        state["sent"].append((route.request.url.rsplit("/", 1)[1], sent))
-        applying = route.request.url.endswith("/apply")
-        reviewed = sent.get("plan")
-        body = {k: v for k, v in sent.items() if k != "plan"}
-        grants = {
-            role: missing
-            for role, members in body["role_assignments"].items()
-            if (missing := [m for m in members if (role, m) not in state["held"]])
-        }
-        applied = {"version": body["version"], "flow": body["flow"]}
-        plan = {
-            **body,
-            "starter": "dose-response",
-            "result_type": f"{PLATE}{flows[body['flow']]}",
-            "changed": applied != state["applied"] or bool(grants),
-            "grants_to_add": grants,
-        }
-        shown = {**plan, "before": state["applied"]}
-        plan["plan"] = hashlib.sha256(json.dumps(shown, sort_keys=True).encode()).hexdigest()
-        if applying and plan["changed"] and reviewed != plan["plan"]:
-            route.fulfill(
-                status=409,
-                content_type="application/problem+json",
-                json={
-                    "type": "about:blank",
-                    "title": "Conflict",
-                    "status": 409,
-                    "code": "starter_plan_changed",
-                    "detail": "What applying does changed since it was previewed. Review what "
-                    "it does now, then apply again.",
-                    "plan": plan,
-                },
-            )
-            return
-        if applying:
-            state["applied"] = applied
-            state["held"].update((role, member) for role, ids in grants.items() for member in ids)
-        route.fulfill(json=plan)
-
-    page.route(re.compile(r"/api/v1/starters(\?.*)?$"), lambda r: r.fulfill(json=starters()))
-    page.route(re.compile(r"/api/v1/entity-types/.*(?:Research|QC)Result/flow$"), flow_of)
-    page.route(re.compile(r"/api/v1/lab-roles(\?[^/]*)?$"), lab_roles)
-    page.route(re.compile(r"/api/v1/starters/dose-response/(preview|apply)$"), setup)
-    page.reload()
-    return state
+def _membership(world: World, who: str) -> ProjectMembership:
+    return world.project.memberships.get(user=world.users[who])
 
 
 @pytest.mark.parametrize("color_scheme", ["light", "dark"])
 def test_an_admin_sets_a_project_up_from_a_starter(
     open_as: Any, world: World, color_scheme: str
 ) -> None:
-    """An Admin previews the Regulated QC flow and assigns three independent signers.
-    The screen validates the grants and previews what applying them will change.
-    At 1440px and 390px, in both schemes (ADR 0198)."""
+    """An Admin chooses Regulated QC for the project's purity checks and three independent
+    signers. The screen checks they can sign independently, previews what applying them
+    changes, and applying makes the project's choice. At 1440px and 390px, in both schemes
+    (ADRs 0207 and 0303)."""
+    from iki_server.org.models import LabRoleGrant
+    from iki_server.reviews import pins
+
     page: Page = open_as("admin", "/projects/kinase-atlas/settings/", color_scheme)
     page.set_viewport_size({"width": 1440, "height": 900})
-    sent = _starter_api(page)
     page.get_by_role("link", name="Set it up from a starter").click()
-    card = page.get_by_role("region", name="Dose-response plate assay")
+    card = page.get_by_role("region", name="Purity checks")
     card.get_by_text("Not applied here").wait_for()
     card.get_by_role("radio", name=re.compile("^Regulated QC")).check()
     states = card.get_by_role("list", name="Review’s states", exact=True)
@@ -5377,26 +5247,30 @@ def test_an_admin_sets_a_project_up_from_a_starter(
     assert states.get_by_role("button").count() == 4
 
     # Who may hold each role: people of their own, active, with a high enough role.
-    analysts = card.get_by_role("group", name="Assay analyst")
+    analysts = card.get_by_role("group", name="Analyst", exact=True)
     assert analysts.get_by_role("checkbox").count() == 3  # Editor, Runner, Admin
-    reviewers = card.get_by_role("group", name="Assay reviewer")
+    reviewers = card.get_by_role("group", name="Reviewer", exact=True)
     assert reviewers.get_by_role("checkbox").count() == 5  # and Viewer, Mixed
-    qa = card.get_by_role("group", name="Assay QA")
+    qa = card.get_by_role("group", name="QA", exact=True)
     for group in (analysts, reviewers, qa):
-        group.get_by_role("checkbox", name="Editor").check()
+        group.get_by_role("checkbox", name=re.compile("^Editor")).check()
+    sent: list[str] = []
+    page.on("request", lambda r: sent.append(r.url) if "/starters/" in r.url else None)
     card.get_by_role("button", name="Preview").click()
-    card.get_by_role("alert").get_by_text(re.compile("^Choose 3 different people")).wait_for()
-    assert sent["sent"] == []
+    card.get_by_role("alert").get_by_text(re.compile("^Choose enough different people")).wait_for()
+    assert sent == []
     assert_clean(page)
 
-    reviewers.get_by_role("checkbox", name="Editor").uncheck()
-    reviewers.get_by_role("checkbox", name="Viewer").check()
-    qa.get_by_role("checkbox", name="Editor").uncheck()
-    qa.get_by_role("checkbox", name="Admin").check()
+    reviewers.get_by_role("checkbox", name=re.compile("^Editor")).uncheck()
+    reviewers.get_by_role("checkbox", name=re.compile("^Viewer")).check()
+    qa.get_by_role("checkbox", name=re.compile("^Editor")).uncheck()
+    qa.get_by_role("checkbox", name=re.compile("^Admin")).check()
     card.get_by_role("button", name="Preview").click()
     plan = card.get_by_role("status", name="What applying will do")
-    plan.get_by_text("Viewer becomes Assay reviewer.").wait_for()
-    plan.get_by_text("New results follow the Regulated QC flow.").wait_for()
+    plan.get_by_text("Viewer becomes Reviewer.").wait_for()
+    plan.get_by_text("New purity checks follow the Regulated QC flow.").wait_for()
+    # Previewing changes nothing.
+    assert pins.chosen(world.project, PURITY) is None
     assert_clean(page)
 
     page.set_viewport_size({"width": 390, "height": 844})
@@ -5404,14 +5278,25 @@ def test_an_admin_sets_a_project_up_from_a_starter(
     assert_clean(page)
 
     card.get_by_role("button", name="Apply").click()
-    page.get_by_text("Applied Dose-response plate assay with the Regulated QC flow.").wait_for()
-    card.get_by_text("Applied: Regulated QC, version 2.0.0").wait_for()
-    assert [what for what, _ in sent["sent"]] == ["preview", "apply"]
-    assert set(sent["sent"][0][1]) == {"project", "version", "flow", "role_assignments"}
-    assert set(sent["sent"][1][1]) == {*sent["sent"][0][1], "plan"}
-    assert sent["sent"][1][1]["role_assignments"][PLATE + "qa"] == [
-        str(world.project.memberships.get(user=world.users["admin"]).pk)
-    ]
+    page.get_by_text("Applied Purity checks with the Regulated QC flow.").wait_for()
+    card.get_by_text("Applied: Regulated QC, version 1.0.0").wait_for()
+    chosen = pins.chosen(world.project, PURITY)
+    assert chosen is not None
+    assert (chosen.procedure_id, chosen.flow, chosen.starter) == (
+        "iki/core.result_review@1",
+        "regulated_qc",
+        f"{PURITY_STARTER}@1.0.0",
+    )
+    granted = set(
+        LabRoleGrant.objects.filter(membership__project=world.project).values_list(
+            "membership__user__email", "role"
+        )
+    )
+    assert {
+        ("editor@example.com", "acme/protein.analyst"),
+        ("viewer@example.com", "acme/protein.reviewer"),
+        ("admin@example.com", "acme/protein.qa"),
+    } <= granted
     assert_clean(page)
     page.context.close()
 
@@ -5424,40 +5309,51 @@ def test_a_starter_whose_plan_changed_is_reviewed_again_before_it_applies(
     reviewer's grant after the preview, so applying would also grant it: nothing is applied,
     the screen says what changed and shows what applying does now, and applying that
     applies it. At 390px, in both schemes."""
+    from iki_server.org import permissions
+    from iki_server.org.models import LabRoleGrant
+    from iki_server.reviews import pins
+
+    reviewer = _membership(world, "viewer")
+    LabRoleGrant.objects.create(
+        membership=reviewer, role="acme/protein.reviewer", granted_by=world.users["admin"]
+    )
     page: Page = open_as("admin", "/projects/kinase-atlas/settings/starters/", color_scheme)
     page.set_viewport_size({"width": 390, "height": 844})
-    api = _starter_api(page)
-    reviewer = str(world.project.memberships.get(user=world.users["viewer"]).pk)
-    api["held"].add((PLATE + "reviewer", reviewer))
-    card = page.get_by_role("region", name="Dose-response plate assay")
+    card = page.get_by_role("region", name="Purity checks")
     card.get_by_text("Not applied here").wait_for()
     card.get_by_role("radio", name=re.compile("^Research")).check()
-    card.get_by_role("group", name="Assay analyst").get_by_role("checkbox", name="Editor").check()
-    card.get_by_role("group", name="Assay reviewer").get_by_role("checkbox", name="Viewer").check()
+    # Research asks only for its reviewer, whom the viewer already is.
+    reviewers = card.get_by_role("group", name="Reviewer", exact=True)
+    expect(reviewers.get_by_role("checkbox", name=re.compile("^Viewer"))).to_be_checked()
+    assert card.get_by_role("group", name="Analyst", exact=True).count() == 0
     card.get_by_role("button", name="Preview").click()
     plan = card.get_by_role("status", name="What applying will do")
-    plan.get_by_text("Editor becomes Assay analyst.").wait_for()
-    assert plan.get_by_text("Viewer becomes Assay reviewer.").count() == 0
+    plan.get_by_text("New purity checks follow the Research flow.").wait_for()
+    assert plan.get_by_text("Viewer becomes Reviewer.").count() == 0
 
-    api["held"].clear()  # another Admin revoked it
+    # Another Admin revokes it.
+    LabRoleGrant.objects.filter(membership=reviewer, role="acme/protein.reviewer").delete()
+    permissions.forget(world.users["viewer"])
     card.get_by_role("button", name="Apply").click()
     note = card.get_by_role("alert")
     note.get_by_text(
         "What applying does changed while you were looking at it.", exact=False
     ).wait_for()
-    note.get_by_text("Applying now also: Viewer becomes Assay reviewer.").wait_for()
-    plan.get_by_text("Viewer becomes Assay reviewer.").wait_for()
+    note.get_by_text("Applying now also: Viewer becomes Reviewer.").wait_for()
+    plan.get_by_text("Viewer becomes Reviewer.").wait_for()
     assert card.get_by_text("Not applied here").count() == 1
+    assert pins.chosen(world.project, PURITY) is None
     # Chromium and WebKit log the refusal, which the test expects, as a failed load.
     PAGE_ERRORS[page][:] = [e for e in PAGE_ERRORS[page] if "status of 409 (Conflict)" not in e]
     assert page.evaluate(NO_SIDEWAYS_SCROLL)
     assert_clean(page)
 
     card.get_by_role("button", name="Apply").click()
-    page.get_by_text("Applied Dose-response plate assay with the Research flow.").wait_for()
-    card.get_by_text("Applied: Research, version 2.0.0").wait_for()
-    applies = [body for what, body in api["sent"] if what == "apply"]
-    assert len(applies) == 2 and applies[0]["plan"] != applies[1]["plan"]
+    page.get_by_text("Applied Purity checks with the Research flow.").wait_for()
+    card.get_by_text("Applied: Research, version 1.0.0").wait_for()
+    chosen = pins.chosen(world.project, PURITY)
+    assert chosen is not None and chosen.flow == "research"
+    assert LabRoleGrant.objects.filter(membership=reviewer, role="acme/protein.reviewer").exists()
     assert note.count() == 0
     assert_clean(page)
     page.context.close()
@@ -5467,8 +5363,7 @@ def test_a_member_reads_a_project_s_starters(open_as: Any, world: World) -> None
     """A project's members read its starters and their flows, drawn, with what's applied,
     and no controls to change them."""
     page: Page = open_as("viewer", "/projects/kinase-atlas/settings/starters/")
-    _starter_api(page)
-    card = page.get_by_role("region", name="Dose-response plate assay")
+    card = page.get_by_role("region", name="Purity checks")
     card.get_by_text("Only the project’s Admins set it up. These are its review flows.").wait_for()
     flows = card.get_by_role("list", name="Review’s states", exact=True)
     flows.nth(1).wait_for()
@@ -5562,10 +5457,10 @@ def test_leaving_the_starters_as_they_arrive_leaves_no_error(open_as: Any) -> No
     error for it. Here the starters arrive just after the Admin heads elsewhere, and the
     card they draw would ask for the selected result type’s flow."""
     page: Page = open_as("admin", "/projects/kinase-atlas/settings/starters/")
-    result_flow = re.compile(r"/api/v1/entity-types/.*plate_recipe\.ResearchResult/flow$")
+    result_flow = re.compile(r"/api/v1/entity-types/.*PurityCheck/flow(\?|$)")
     with page.expect_request(result_flow):
-        _starter_api(page)
-    card = page.get_by_role("region", name="Dose-response plate assay")
+        page.reload()
+    card = page.get_by_role("region", name="Purity checks")
     card.wait_for()
     starters = re.compile(r"/api/v1/starters\?project=")
     elsewhere = re.compile(r"/account/apps/$")
@@ -5574,7 +5469,7 @@ def test_leaving_the_starters_as_they_arrive_leaves_no_error(open_as: Any) -> No
     def hold(name: str) -> Any:
         return lambda route: held.__setitem__(name, route)
 
-    # The starters wait for the test, ahead of the answers _starter_api gives.
+    # The starters wait for the test.
     page.route(starters, hold("starters"))
     with page.expect_request(starters):
         page.reload()

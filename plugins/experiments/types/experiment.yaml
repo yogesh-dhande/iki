@@ -1,10 +1,47 @@
 apiVersion: iki/v1
 kind: EntityType
 name: Experiment
-schema_version: 4
+schema_version: 5
 label: Experiment
 hrid: { prefix: EXP }
-description: A project record for an experiment, its evidence, any external notebook entry and the signatures the project's review flow asks for.
+description: A project record for an experiment, its evidence, any external notebook entry and the signatures the project's review procedure asks for.
+# Signed under the procedure the project chose when it was created (ADR 0302).
+review:
+  needs:
+    final: [signed, witnessed, released]
+    states: [submitted]
+    locks: signed
+  guards:
+    closed:
+      on: [signed]
+      check: >-
+        size(edits.review.recorded) > 0 &&
+        "capture_id" in edits.review.recorded[size(edits.review.recorded) - 1].fields
+      message: The experiment changed since its evidence was captured. Capture it again before signing.
+    evidence:
+      on: [signed]
+      check: size(record.result_pins) > 0 || size(record.observations) > 0 || size(record.attachments) > 0
+      message: Capture a result, record a dated observation or attach evidence before signing.
+    cited_exactly:
+      description: A notebook entry or protocol isn't always needed, but one that's cited names its revision.
+      on: [signed]
+      check: >-
+        ((record.eln_id == null && record.eln_url == null) || record.eln_revision != null) &&
+        (record.protocol_id == null || record.protocol_revision != null)
+      message: Give the revision of the notebook entry or protocol this record cites.
+    notebook:
+      description: Someone other than the author signs against the notebook entry's exact revision.
+      on: [witnessed, submitted]
+      check: (record.eln_id != null || record.eln_url != null) && record.eln_revision != null
+      message: Record the ELN entry URL or ID and its exact revision.
+    protocol:
+      on: [witnessed, submitted]
+      check: record.protocol_id != null && record.protocol_revision != null
+      message: Identify the protocol followed and its revision.
+  statements:
+    signed: I recorded this experiment and checked the evidence it cites.
+    witnessed: I witnessed the experiment record and checked the cited notebook version and evidence.
+    submitted: I close this experiment on the stated notebook version and captured evidence.
 # Iki adds `material_draws`, the ledger of what was drawn into it (ADR 0314).
 draws:
   received: true
@@ -88,142 +125,4 @@ fields:
     max_length: 36
     label: Evidence capture run
     description: The last run that captured the record for witnessing. A change to its content requires a fresh capture.
-  review_flow:
-    type: enum
-    label: Review flow
-    computed: true
-    values: [author_signed, research, regulated_qc]
-    description: The review flow captured with the evidence, the project's choice or the deployment's.
-  review:
-    type: state
-    initial: recorded
-    states:
-      recorded:
-        label: Recorded
-        set_by: [author, reviewer, qa]
-        reason: required
-        guards:
-          correctable:
-            check: state.from == "submitted" || state.from == "reviewed"
-            message: Only a submission awaiting review or release can be returned for correction.
-      signed:
-        label: Signed by author
-        set_by: [author]
-        locks: true
-        signatures:
-          - {
-              meaning: authorship,
-              statement: I recorded this experiment and checked the evidence it cites.,
-            }
-        guards:
-          author_signed:
-            check: state.from == "recorded" && record.review_flow == "author_signed"
-            message: Capture the evidence with the author sign-off flow before signing this record.
-          never_submitted:
-            description: A record submitted for Regulated QC finishes that review (ADR 0240).
-            check: last.review.submitted == null
-            message: It was submitted for Regulated QC review, so it finishes that review. Submit it again.
-          author:
-            description: The authorship signature is the signer's own record, not a colleague's.
-            check: history.review[0].by == actor.person || edits.review.recorded.exists(e, e.by == actor.person)
-            message: Only the person who created or edited this record signs it as its author.
-          closed:
-            check: >-
-              size(edits.review.recorded) > 0 &&
-              "capture_id" in edits.review.recorded[size(edits.review.recorded) - 1].fields
-            message: The experiment changed since its evidence was captured. Capture it again before signing.
-          cited_exactly:
-            description: A notebook entry or protocol isn't needed, but one that's cited names its revision.
-            check: >-
-              ((record.eln_id == null && record.eln_url == null) || record.eln_revision != null) &&
-              (record.protocol_id == null || record.protocol_revision != null)
-            message: Give the revision of the notebook entry or protocol this record cites.
-          evidence:
-            check: size(record.result_pins) > 0 || size(record.observations) > 0 || size(record.attachments) > 0
-            message: Capture a result, record a dated observation or attach evidence before signing.
-      witnessed:
-        label: Witnessed
-        set_by: [reviewer]
-        locks: true
-        signatures:
-          - {
-              meaning: witness,
-              statement: I witnessed the experiment record and checked the cited notebook version and evidence.,
-            }
-        guards:
-          research:
-            check: state.from == "recorded" && record.review_flow == "research"
-            message: Capture the evidence with the research review flow before witnessing this record.
-          never_submitted:
-            description: A record submitted for Regulated QC finishes that review (ADR 0240).
-            check: last.review.submitted == null
-            message: It was submitted for Regulated QC review, so it finishes that review. Submit it again.
-          closed:
-            check: >-
-              size(edits.review.recorded) > 0 &&
-              "capture_id" in edits.review.recorded[size(edits.review.recorded) - 1].fields
-            message: The experiment changed since its evidence was captured. Capture it again before signing.
-          notebook:
-            check: (record.eln_id != null || record.eln_url != null) && record.eln_revision != null
-            message: Record the ELN entry URL or ID and its exact revision.
-          protocol:
-            check: record.protocol_id != null && record.protocol_revision != null
-            message: Identify the protocol followed and its revision.
-          evidence:
-            check: size(record.result_pins) > 0 || size(record.observations) > 0 || size(record.attachments) > 0
-            message: Capture a result, record a dated observation or attach evidence before signing.
-          independent:
-            check: history.review[0].by != actor.person && edits.review.recorded.all(e, e.by != actor.person)
-            message: The creator or a person who edited this record cannot witness it.
-      submitted:
-        label: Submitted
-        set_by: [author]
-        locks: true
-        signatures:
-          - {
-              meaning: authorship,
-              statement: I close this experiment on the stated notebook version and captured evidence.,
-            }
-        guards:
-          regulated:
-            check: state.from == "recorded" && record.review_flow == "regulated_qc"
-            message: Capture the evidence with the regulated QC flow before submitting this experiment.
-          closed:
-            check: >-
-              size(edits.review.recorded) > 0 &&
-              "capture_id" in edits.review.recorded[size(edits.review.recorded) - 1].fields
-            message: The experiment changed since its evidence was captured. Capture it again before signing.
-          notebook:
-            check: (record.eln_id != null || record.eln_url != null) && record.eln_revision != null
-            message: Record the ELN entry URL or ID and its exact revision.
-          protocol:
-            check: record.protocol_id != null && record.protocol_revision != null
-            message: Identify the protocol followed and its revision.
-          evidence:
-            check: size(record.result_pins) > 0 || size(record.observations) > 0 || size(record.attachments) > 0
-            message: Capture a result, record a dated observation or attach evidence before signing.
-      reviewed:
-        label: Independently reviewed
-        set_by: [reviewer]
-        locks: true
-        signatures: [{ meaning: review }]
-        guards:
-          submitted:
-            check: state.from == "submitted"
-            message: Review the experiment after the author signs the submission.
-          independent:
-            check: history.review[0].by != actor.person && last.review.submitted.by != actor.person && edits.review.recorded.all(e, e.by != actor.person)
-            message: Someone independent of the creator, submitter and current cycle's editors must review this experiment.
-      released:
-        label: QA released
-        set_by: [qa]
-        locks: true
-        signatures: [{ meaning: approval, label: QA release }]
-        guards:
-          reviewed:
-            check: state.from == "reviewed" && last.review.reviewed.from == "submitted"
-            message: QA can release the experiment after independent review of the signed submission.
-          independent:
-            check: history.review[0].by != actor.person && last.review.submitted.by != actor.person && last.review.reviewed.by != actor.person && edits.review.recorded.all(e, e.by != actor.person)
-            message: QA release requires a person independent of the creator, submitter, reviewer and current cycle's editors.
 display: { title: "{{ title }}" }

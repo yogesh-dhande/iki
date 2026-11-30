@@ -14,7 +14,7 @@ import pytest
 from django.db import transaction
 from django.utils import timezone
 from first_party_dependencies import FIRST_PARTY, PLUGINS, ROOT, build_order
-from org_world import build_world
+from org_world import World, build_world
 from scan_fixtures import clean_blob
 from test_plugin_migrations import database, django, iki, migrate, sync
 from test_signatures import begin, ready, signed, standing
@@ -26,6 +26,7 @@ from iki_server.entities import registry, services, states
 from iki_server.entities.models import Entity
 from iki_server.files.models import File
 from iki_server.org.services import Refused
+from iki_server.reviews import choices
 from iki_server.runs import catalog, queue, results, triggers
 from iki_server.runs import services as runs
 from iki_server.runs.models import (
@@ -37,9 +38,9 @@ from iki_server.runs.models import (
     RunEffect,
     TriggerFiring,
 )
-from iki_spec import rules
+from iki_spec import procedures, rules
 from iki_spec.compute import Binding
-from iki_spec.model import EntityType, Plugin
+from iki_spec.model import Field, Plugin
 from iki_spec.validate import load_plugin
 
 __all__ = ["database"]
@@ -64,8 +65,36 @@ def equipment() -> Plugin:
     return loaded.plugin
 
 
+#: The procedure each reviewed type's starter applies (ADR 0303).
+PROCEDURES = {
+    "EquipmentService": PREFIX + "service_review@1",
+    "CalibrationImpact": PREFIX + "impact_review@1",
+}
+#: How the starters bind the procedures' parts.
+BINDING = {
+    "engineer": "iki/lab_roles.engineer",
+    "reviewer": PREFIX + "reviewer",
+    "qa": PREFIX + "qa",
+}
+ASSESSED = {
+    "disposition": "repeat_required",
+    "reasoning": "Synthetic check outside the lab's tolerance.",
+}
+
+
+def review(equipment: Plugin, type_name: str, flow: str) -> Field:
+    """The type's review field as a record pinned to ``flow`` of its starter's procedure has
+    it (ADR 0301)."""
+    entity_type = equipment.types[PREFIX + type_name]
+    assert entity_type.review is not None
+    procedure = equipment.procedures[PROCEDURES[type_name]]
+    return procedures.review_field(entity_type.review, procedure, flow, binding=BINDING)
+
+
 def allows(
-    entity_type: EntityType,
+    equipment: Plugin,
+    type_name: str,
+    flow: str,
     target: str,
     previous: str,
     actor: str,
@@ -73,7 +102,11 @@ def allows(
     *,
     editor: str | None = None,
 ) -> bool:
-    state = entity_type.fields["review"]
+    """Whether ``actor`` may move a record pinned to ``flow`` from ``previous`` to
+    ``target``: created by the scheduler, submitted by the engineer and reviewed by the
+    reviewer, and edited in its open state by ``editor``."""
+    entity_type = equipment.types[PREFIX + type_name]
+    state = review(equipment, type_name, flow)
     schema = rules.record_schema(entity_type.label, entity_type.fields, None)
     variables = rules.guard_variables(schema, {"review": state}, [], state)
     initial = state.initial
@@ -102,56 +135,113 @@ def allows(
 
 
 def test_only_the_engineer_who_performed_the_service_can_sign(equipment: Plugin) -> None:
-    service = equipment.types[PREFIX + "EquipmentService"]
-    research = SERVICED | {"review_flow": "research"}
-    qc = SERVICED | {"review_flow": "regulated_qc"}
-    assert allows(service, "signed_off", "scheduled", "engineer", research)
-    assert not allows(service, "signed_off", "scheduled", "another engineer", research)
-    assert not allows(service, "signed_off", "scheduled", "engineer", qc)
-    assert allows(service, "submitted", "scheduled", "engineer", qc)
-    assert not allows(service, "submitted", "scheduled", "engineer", research)
-    assert not allows(service, "submitted", "scheduled", "engineer", qc | {"report": None})
-    assert not allows(service, "scheduled", "signed_off", "engineer", research)
-    assert not allows(service, "scheduled", "released", "engineer", qc)
-
-
-def test_cancel_only_unperformed_appointments(equipment: Plugin) -> None:
-    service = equipment.types[PREFIX + "EquipmentService"]
-    planned = {"performed_at": None, "outcome": None, "report": None}
-    assert allows(service, "cancelled", "scheduled", "engineer", planned)
-    assert not allows(service, "cancelled", "scheduled", "engineer", SERVICED)
-    assert not allows(service, "cancelled", "released", "engineer", SERVICED)
-
-
-@pytest.mark.parametrize("type_name", ["EquipmentService", "CalibrationImpact"])
-def test_regulated_review_and_qa_release_require_independent_signers(
-    equipment: Plugin, type_name: str
-) -> None:
-    type_ = equipment.types[PREFIX + type_name]
-    values = {"review_flow": "regulated_qc"}
-    assert allows(type_, "reviewed", "submitted", "reviewer", values)
-    for person in ("scheduler", "engineer"):
-        assert not allows(type_, "reviewed", "submitted", person, values)
-        assert not allows(type_, "released", "reviewed", person, values)
-    assert not allows(type_, "reviewed", "submitted", "editor", values, editor="editor")
-    assert not allows(type_, "released", "reviewed", "reviewer", values)
-    assert not allows(type_, "released", "reviewed", "qa", values, editor="qa")
-    assert allows(type_, "released", "reviewed", "qa", values)
-    assert not allows(type_, "released", "submitted", "qa", values)
-
-
-def test_research_impact_needs_a_reasoned_disposition(equipment: Plugin) -> None:
-    impact = equipment.types[PREFIX + "CalibrationImpact"]
-    assessed = {
-        "review_flow": "research",
-        "disposition": "repeat_required",
-        "reasoning": "Synthetic check outside the lab's tolerance.",
-    }
-    assert allows(impact, "signed_off", "recorded", "qa", assessed)
-    assert not allows(impact, "signed_off", "recorded", "qa", assessed | {"reasoning": None})
-    assert not allows(
-        impact, "signed_off", "recorded", "qa", assessed | {"review_flow": "regulated_qc"}
+    service = "EquipmentService"
+    assert allows(
+        equipment,
+        service,
+        "research",
+        "signed_off",
+        "scheduled",
+        "engineer",
+        SERVICED,
+        editor="engineer",
     )
+    # Not a colleague who recorded it for them, nor the engineer if they didn't record it.
+    assert not allows(
+        equipment,
+        service,
+        "research",
+        "signed_off",
+        "scheduled",
+        "another engineer",
+        SERVICED,
+        editor="another engineer",
+    )
+    assert not allows(
+        equipment, service, "research", "signed_off", "scheduled", "engineer", SERVICED
+    )
+    assert allows(
+        equipment,
+        service,
+        "regulated_qc",
+        "submitted",
+        "scheduled",
+        "engineer",
+        SERVICED,
+        editor="engineer",
+    )
+    assert not allows(
+        equipment,
+        service,
+        "regulated_qc",
+        "submitted",
+        "scheduled",
+        "engineer",
+        SERVICED | {"report": None},
+        editor="engineer",
+    )
+    # Each flow has only its own states. A research service only starts Scheduled: no one
+    # sets it again, so a signed-off one isn't reopened; a released one isn't either.
+    research = review(equipment, service, "research").states
+    assert "submitted" not in research
+    assert "signed_off" not in review(equipment, service, "regulated_qc").states
+    assert research["scheduled"].set_by == ()
+    assert not allows(
+        equipment, service, "regulated_qc", "scheduled", "released", "engineer", SERVICED
+    )
+
+
+@pytest.mark.parametrize("flow", ["research", "regulated_qc"])
+def test_cancel_only_unperformed_appointments(equipment: Plugin, flow: str) -> None:
+    service = "EquipmentService"
+    planned = {"performed_at": None, "outcome": None, "report": None}
+    assert allows(equipment, service, flow, "cancelled", "scheduled", "engineer", planned)
+    assert not allows(equipment, service, flow, "cancelled", "scheduled", "engineer", SERVICED)
+    assert not allows(equipment, service, flow, "cancelled", "released", "engineer", SERVICED)
+
+
+@pytest.mark.parametrize(
+    ("type_name", "values"), [("EquipmentService", SERVICED), ("CalibrationImpact", ASSESSED)]
+)
+def test_regulated_review_and_qa_release_require_independent_signers(
+    equipment: Plugin, type_name: str, values: dict[str, Any]
+) -> None:
+    def may(target: str, previous: str, actor: str, *, editor: str | None = None) -> bool:
+        return allows(
+            equipment, type_name, "regulated_qc", target, previous, actor, values, editor=editor
+        )
+
+    assert may("reviewed", "submitted", "reviewer")
+    for person in ("scheduler", "engineer"):
+        assert not may("reviewed", "submitted", person)
+        assert not may("released", "reviewed", person)
+    assert not may("reviewed", "submitted", "editor", editor="editor")
+    assert not may("released", "reviewed", "reviewer")
+    assert not may("released", "reviewed", "qa", editor="qa")
+    assert may("released", "reviewed", "qa")
+    assert not may("released", "submitted", "qa")
+
+
+def test_research_impact_needs_a_reasoned_disposition_signed_by_independent_qa(
+    equipment: Plugin,
+) -> None:
+    def may(actor: str, values: dict[str, Any], *, editor: str | None = None) -> bool:
+        return allows(
+            equipment,
+            "CalibrationImpact",
+            "research",
+            "signed_off",
+            "recorded",
+            actor,
+            values,
+            editor=editor,
+        )
+
+    assert may("qa", ASSESSED)
+    assert not may("qa", ASSESSED | {"reasoning": None})
+    # QA who opened or assessed the case doesn't sign off its disposition.
+    assert not may("scheduler", ASSESSED)
+    assert not may("qa", ASSESSED, editor="qa")
 
 
 def test_validity_at_measurement_uses_the_selected_instrument_and_final_calibration(
@@ -288,11 +378,26 @@ def execute(run: ActionRun, plugin: Path) -> list[Entity]:
     return [effect.entity for effect in RunEffect.objects.filter(run=run, kind=EffectKind.CREATED)]
 
 
+def choose(world: World, flow: str) -> None:
+    """The project's Admin chooses how its new appointments and impact cases are signed, as
+    the equipment starters bind their parts."""
+    for type_name, procedure in PROCEDURES.items():
+        choices.choose(
+            world.users["admin"],
+            project=world.project,
+            type_name=PREFIX + type_name,
+            procedure=procedure,
+            flow=flow,
+            binding=BINDING,
+        )
+
+
 def exercise_trace(*, automatic: bool) -> None:
     world = build_world()
     ready(world)
     roles(world, editor=("iki/lab_roles.engineer", "iki/lab_roles.analyst"), admin=(PREFIX + "qa",))
     project, editor = world.project, world.users["editor"]
+    choose(world, "research")
     # The facility's trigger runs Equipment's own action (ADR 0298), in Equipment's
     # environment: the policy plugin has none.
     environment = PREFIX + "equipment-tools"
@@ -343,7 +448,6 @@ def exercise_trace(*, automatic: bool) -> None:
             kind="calibration",
             due_on=performed[:10],
             procedure="Synthetic optical check",
-            review_flow="research",
             performed_by=str(editor.pk),
             performed_at=performed,
             report=str(attachment.pk),
@@ -548,7 +652,6 @@ def test_a_trace_says_what_interval_it_reviewed(capsys: pytest.CaptureFixture[st
                 "instrument": instrument,
                 "kind": "calibration",
                 "review": "signed_off",
-                "review_flow": "research",
                 "performed_at": performed,
                 "outcome": outcome,
                 **values,
@@ -631,13 +734,13 @@ def exercise_manual_case(*, flow: str) -> None:
     world = build_world()
     ready(world)
     regulated = flow == "regulated_qc"
-    # The runner is Equipment QA, an equipment reviewer and the performing engineer; in
-    # regulated QC the editor reviews and the admin, a second QA, releases.
+    # The runner is Equipment QA, an equipment reviewer and the performing engineer; the
+    # editor reviews, and the admin, a second QA, signs off or releases.
     roles(
         world,
         runner=("iki/lab_roles.engineer", PREFIX + "qa", PREFIX + "reviewer"),
         editor=(PREFIX + "reviewer",),
-        admin=(PREFIX + "qa",) if regulated else (),
+        admin=(PREFIX + "qa",),
     )
     project, runner = world.project, world.users["runner"]
     catalog.compute().bindings[PREFIX + "equipment-tools"] = Binding(
@@ -656,21 +759,24 @@ def exercise_manual_case(*, flow: str) -> None:
         media_type="text/plain",
         project=project,
     )
-    failure = make(
-        PREFIX + "EquipmentService",
-        by_run=True,
-        instrument=str(instrument.pk),
-        kind="calibration",
-        due_on="2026-01-12",
-        procedure="Synthetic optical check",
-        review_flow=flow,
-        performed_by=str(runner.pk),
-        performed_at="2026-01-12T09:00:00Z",
-        report=str(report.pk),
-        outcome="out_of_tolerance",
-        suspect_since="2026-01-08T10:00:00Z",
-        notes="Review measurements since the last passing check.",
-    )
+    failed = {
+        "instrument": str(instrument.pk),
+        "kind": "calibration",
+        "due_on": "2026-01-12",
+        "procedure": "Synthetic optical check",
+        "performed_by": str(runner.pk),
+        "performed_at": "2026-01-12T09:00:00Z",
+        "report": str(report.pk),
+        "outcome": "out_of_tolerance",
+        "suspect_since": "2026-01-08T10:00:00Z",
+        "notes": "Review measurements since the last passing check.",
+    }
+    # Until the project's Admin chooses how they're signed, or the deployment has a
+    # default, it can't schedule service: no plugin default chooses for it.
+    with pytest.raises(Refused, match="Equipment service has no review procedure"):
+        make(PREFIX + "EquipmentService", by_run=True, **failed)
+    choose(world, flow)
+    failure = make(PREFIX + "EquipmentService", by_run=True, **failed)
     if regulated:
         signed(world, "runner", str(failure.pk), "submitted", field="review")
         signed(world, "editor", str(failure.pk), "reviewed", field="review")
@@ -691,15 +797,19 @@ def exercise_manual_case(*, flow: str) -> None:
             reuse_results=False,
         )
 
-    if not regulated:
-        # Only Equipment QA opens a case without a recorded use: the admin isn't QA here.
-        assert "Equipment QA" in refused(open_case("admin"))
+    # Only Equipment QA opens a case without a recorded use: the editor isn't QA.
+    assert "Equipment QA" in refused(open_case("editor"))
     [case] = execute(open_case("runner"), PLUGIN)
     opened = services.current_values(services.specific(case))
     assert (opened["opened"], opened["opened_by"], opened["use"]) == ("manually", runner.pk, None)
     assert opened["opened_reason"] == "Bench logbook, page 41: plate 7 read here."
     assert (opened["failure"], opened["failure_revision"]) == (failure.pk, failure.revision)
-    assert (opened["result"], opened["review_flow"]) == (plate.pk, flow)
+    assert opened["result"] == plate.pk
+    # It's pinned to the project's choice for impact cases, not copied from the failure.
+    assert (opened["review_procedure"], opened["review_flow"]) == (
+        PROCEDURES["CalibrationImpact"],
+        flow,
+    )
     # Who opened it, and when, the server records with the record.
     assert case.created_by_id == runner.pk and case.created_at is not None
 
@@ -712,7 +822,6 @@ def exercise_manual_case(*, flow: str) -> None:
         kind="calibration",
         due_on="2026-01-05",
         procedure="Synthetic optical check",
-        review_flow=flow,
         performed_by=str(runner.pk),
         performed_at="2026-01-05T09:00:00Z",
         report=str(report.pk),
@@ -778,14 +887,17 @@ def exercise_manual_case(*, flow: str) -> None:
     if regulated:
         signed(world, "runner", str(case.pk), "submitted", field="review")
         # Its opener, though an equipment reviewer and Equipment QA, can't review or release it.
-        with pytest.raises(Refused, match="reviewer independent of the creator"):
+        with pytest.raises(Refused, match="someone other than whoever created the record"):
             begin(world, "runner", str(case.pk), "reviewed", field="review")
         signed(world, "editor", str(case.pk), "reviewed", field="review")
-        with pytest.raises(Refused, match="QA signer independent of the review"):
+        with pytest.raises(Refused, match="someone other than whoever created the record"):
             begin(world, "runner", str(case.pk), "released", field="review")
         signed(world, "admin", str(case.pk), "released", field="review")
     else:
-        signed(world, "runner", str(case.pk), "signed_off", field="review")
+        # Its opener, though Equipment QA, doesn't sign off its disposition.
+        with pytest.raises(Refused, match="someone other than whoever created the record"):
+            begin(world, "runner", str(case.pk), "signed_off", field="review")
+        signed(world, "admin", str(case.pk), "signed_off", field="review")
     case.refresh_from_db()
     assert case.locked
     for signature in standing(world, str(case.pk)):

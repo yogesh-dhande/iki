@@ -7815,7 +7815,7 @@ class StarterApplyIn(TypedDict):
     project: str
     #: Each qualified lab role and the project membership IDs receiving it.
     role_assignments: dict[str, list[str]]
-    #: For a plugin's starter: each slot to the qualified lab role that plays it in this project, where not the starter's (ADR 0304).
+    #: Each slot to the qualified lab role that plays it in this project, where not the starter's (ADR 0304).
     slots: NotRequired[dict[str, str]]
     #: Installed starter version shown at setup.
     version: str
@@ -7863,7 +7863,7 @@ class StarterFilters(TypedDict):
 
 
 class StarterFlowOut(TypedDict):
-    #: For a plugin's starter: the pairs of `steps` whose people must differ, as the procedure's `independent_of` says (ADR 0301). The people chosen must be able to sign every step with each pair apart.
+    #: The pairs of `steps` whose people must differ, as the procedure's `independent_of` says (ADR 0301). The people chosen must be able to sign every step with each pair apart.
     apart: list[list[str]]
     id: str
     #: Required roles whose signatures must come from different people: each group of them needs at least as many people as it has roles.
@@ -7873,9 +7873,9 @@ class StarterFlowOut(TypedDict):
     required_roles: list[str]
     #: Qualified result type whose states this flow's records pass through.
     result_type: str
-    #: The result type's states in this flow, where its one state field has a route per flow. Null: all of them.
-    states: NotRequired[list[str] | None]
-    #: For a plugin's starter: each state a record must be moved to, after the first, with the slots whose roles may set it.
+    #: The states this flow's records pass through, in order.
+    states: list[str]
+    #: Each state a record must be moved to, after the first, with the slots whose roles may set it.
     steps: list[StarterStepOut]
     #: What the flow asks of people, in a sentence or two.
     summary: str
@@ -7884,21 +7884,21 @@ class StarterFlowOut(TypedDict):
 class StarterOut(TypedDict):
     #: Current choice in the requested project, if applied there.
     applied: AppliedStarterOut | None
-    #: For a plugin's starter: the project's current choice for its type, whether this starter, another or `PUT /review-choices` made it. `applied` is set when this starter did.
+    #: The project's current choice for its type, whether this starter, another or `PUT /review-choices` made it. `applied` is set when this starter did.
     chosen: StarterChoiceOut | None
-    #: For a plugin's starter: the deployment's default for its type, whoever set it. It applies in every project that hasn't chosen.
+    #: The deployment's default for its type, whoever set it. It applies in every project that hasn't chosen.
     default: StarterChoiceOut | None
     description: str
     flows: list[StarterFlowOut]
     #: The records the project's choice applies to from now on, such as `release cases`. Those already opened keep the flow they were opened with.
     governs: str
-    #: A plugin's starter, qualified (`iki/plate_assays.dose_response`), or one of the server's own recipes (`experiment-review`).
+    #: The starter, qualified (`iki/plate_assays.dose_response`).
     id: str
     label: str
     #: The review procedure it applies, as `plugin.name@version` (ADR 0303).
-    procedure: str | None
+    procedure: str
     roles: list[StarterRoleOut]
-    #: For a plugin's starter: the parts its flows have. None for a recipe.
+    #: The parts its flows have.
     slots: list[StarterSlotOut]
     #: The flow its plugin suggests, shown chosen at first.
     suggested: str | None
@@ -7939,7 +7939,7 @@ class StarterSetupIn(TypedDict):
     project: str
     #: Each qualified lab role and the project membership IDs receiving it.
     role_assignments: dict[str, list[str]]
-    #: For a plugin's starter: each slot to the qualified lab role that plays it in this project, where not the starter's (ADR 0304).
+    #: Each slot to the qualified lab role that plays it in this project, where not the starter's (ADR 0304).
     slots: NotRequired[dict[str, str]]
     #: Installed starter version shown at setup.
     version: str
@@ -7958,8 +7958,8 @@ class StarterSetupOut(TypedDict):
     replaces: NotRequired[dict[str, Any] | None]
     result_type: str
     role_assignments: dict[str, list[str]]
-    #: For a plugin's starter: each slot to the lab role that plays it.
-    slots: NotRequired[dict[str, str]]
+    #: Each slot to the lab role that plays it.
+    slots: dict[str, str]
     starter: str
     version: str
 

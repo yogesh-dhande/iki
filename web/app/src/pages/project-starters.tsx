@@ -1,9 +1,10 @@
 /**
- * A project's starters (ADRs 0198, 0240 and 0247): the recipes installed to set a service or
- * procedure up, such as an assay, lot release testing or experiment sign-off. Its Admins choose a review flow,
- * drawn as the flow its results follow (ADR 0199), and the members who hold each lab role.
- * They preview the changes before applying them. Its other members read what's installed
- * and what's applied.
+ * A project's starters (ADR 0303): the installed plugins declare them, and each chooses the
+ * review procedure new records of a type follow here (ADR 0302), such as an assay's results,
+ * lot release testing or experiment sign-off. Its Admins choose a review flow, drawn as the
+ * server compiles it for the type in this project (ADR 0306), the lab role that plays each of
+ * the procedure's parts, and the members who hold those roles (ADR 0304). They preview the
+ * changes before applying them. Its other members read what's installed and what's applied.
  */
 
 import { isApiError } from "@ikisci/sdk";
@@ -17,20 +18,16 @@ import { FlowDiagram, useRoleLabels } from "../flow-diagram";
 import { usePageTitle } from "../layout";
 import { useForm } from "../forms";
 import { StaleNote } from "../observations";
-import { listed } from "../requests";
 import {
   applyStarter,
   canStaff,
   eligible,
-  independentEnough,
   planChanges,
   previewStarter,
   STARTERS,
   startersQuery,
   type Member,
-  routeOf,
   type Starter,
-  type StarterFlow,
   type StarterPlan,
   type StarterSetup,
 } from "../starters";
@@ -73,11 +70,7 @@ export function ProjectStarters() {
       ) : null}
       {starters.data?.map((s) =>
         project.can.manage && !project.archived ? (
-          s.procedure ? (
-            <ProcedureStarterCard key={s.id} starter={s} project={project} />
-          ) : (
-            <StarterSetupCard key={s.id} starter={s} project={project} />
-          )
+          <ProcedureStarterCard key={s.id} starter={s} project={project} />
         ) : (
           <StarterCard key={s.id} starter={s} project={project} />
         ),
@@ -130,36 +123,15 @@ function StarterCard({ starter, project }: { starter: Starter; project: Project 
         <div className="starter-flow" key={flow.id}>
           <h3 className="starter-flow-title">{flow.label}</h3>
           <p>{flow.summary}</p>
-          <ResultFlow flow={flow} />
+          <ProcedureFlow starter={starter} flow={flow.id} project={project} />
         </div>
       ))}
     </section>
   );
 }
 
-/** The flow a starter's result type follows, drawn: only this flow's route, where the type
- * has one per flow (ADR 0240). */
-function ResultFlow({ flow: chosen }: { flow: StarterFlow }) {
-  const type = chosen.result_type;
-  const flow = useQuery(typeFlowQuery(type));
-  const roles = useRoleLabels();
-  const field = routeOf(flow.data?.fields[0], chosen.states);
-  if (flow.isPending) return <Loading label="Loading its flow" />;
-  if (!field) return null;
-  return (
-    <>
-      <FlowDiagram flow={field} roles={roles} words="hidden" />
-      <p className="starter-flow-more">
-        <Link to="/types/$/" params={{ _splat: type }}>
-          Every state and check of {flow.data?.label ?? type}
-        </Link>
-      </p>
-    </>
-  );
-}
-
-/** A plugin starter's flow, drawn as the server compiles it for the governed type in this
- * project (ADR 0306): its route, who sets each state and who must be someone else. */
+/** A starter's flow, drawn as the server compiles it for the governed type in this project
+ * (ADR 0306): its route, who sets each state and who must be someone else. */
 function ProcedureFlow({
   starter,
   flow: id,
@@ -196,267 +168,6 @@ function memberName(member: Member): string {
 }
 
 const PROJECT_ROLE = { viewer: "Viewer", editor: "Editor", runner: "Runner", admin: "Admin" };
-
-/** A starter as a project's Admin sets it up. */
-function StarterSetupCard({ starter, project }: { starter: Starter; project: Project }) {
-  const id = useId();
-  const { say } = useMessages();
-  const applied = starter.applied;
-  const members = useQuery(membersQuery(project.id));
-  const [flowId, setFlowId] = useState(
-    applied?.flow ?? starter.suggested ?? starter.flows[0]?.id ?? "research",
-  );
-  const flow = starter.flows.find((f) => f.id === flowId) ?? starter.flows[0];
-  // Who's chosen for each role: until the Admin chooses, whoever holds it already.
-  const [picked, setPicked] = useState<Record<string, string[]> | null>(null);
-  const [plan, setPlan] = useState<{ key: string; plan: StarterPlan } | null>(null);
-  // After a refused apply: how what applying does changed since it was previewed.
-  const [changes, setChanges] = useState<{ key: string; body: string }[] | null>(null);
-
-  const roleOf = (role: string) => starter.roles.find((r) => r.id === role);
-  const label = (role: string) => roleOf(role)?.label ?? role;
-  const held = useMemo(() => {
-    const out: Record<string, string[]> = {};
-    for (const role of starter.roles) {
-      out[role.id] = eligible(members.data ?? [], role.minimum_project_role)
-        .filter((m) => m.lab_roles.some((g) => g.role === role.id))
-        .map((m) => m.id);
-    }
-    return out;
-  }, [members.data, starter.roles]);
-  const chosen = picked ?? held;
-  const required = flow?.required_roles ?? [];
-  // The roles whose holders sign independently of each other, as the server checks them.
-  const signers = flow?.independent_roles ?? [];
-  const independent = independentEnough(signers, chosen);
-  const missing = required.filter((r) => !(chosen[r] ?? []).length);
-  const setup: StarterSetup = {
-    project: project.id,
-    version: starter.version,
-    flow: flow?.id ?? "research",
-    role_assignments: Object.fromEntries(required.map((r) => [r, [...(chosen[r] ?? [])].sort()])),
-  };
-  const key = JSON.stringify(setup);
-  const previewed = plan?.key === key ? plan.plan : null;
-
-  const preview = useApiMutation((s: StarterSetup) => previewStarter(starter.id, s), []);
-  // It applies the plan shown, as Iki identified it (ADR 0207).
-  const apply = useApiMutation(
-    ({ setup: s, plan: reviewed }: { setup: StarterSetup; plan: string }) =>
-      applyStarter(starter.id, s, reviewed),
-    [STARTERS, membersQuery(project.id).queryKey],
-  );
-  const problem =
-    (apply.error ?? preview.error) ? problemOf(apply.error ?? preview.error) : undefined;
-  const memberById = new Map((members.data ?? []).map((m) => [m.id, m]));
-  const nameOf = (member: string) => {
-    const found = memberById.get(member);
-    return found ? memberName(found) : "someone";
-  };
-
-  // What's missing is said when it's previewed, and stays till it's previewed again, as a
-  // form's errors do: a choice made meanwhile doesn't move the choices or Preview.
-  const form = useForm(null, preview.isPending || apply.isPending);
-
-  function submit(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const checks: Record<string, string | false> = {
-      independent:
-        !missing.length &&
-        !independent &&
-        `Choose ${String(signers.length)} different people for ${listed(signers.map(label))}: each signs a different step, and someone who signed one can’t sign the next. One person may hold several roles, so long as each step can have its own signer.`,
-    };
-    for (const role of required) {
-      checks[`role:${role}`] = !(chosen[role] ?? []).length && `Choose someone for ${label(role)}.`;
-    }
-    if (!form.validate(checks)) return;
-    if (!previewed) {
-      apply.reset();
-      setChanges(null);
-      preview.mutate(setup, {
-        onSuccess: (result) => {
-          setPlan({ key, plan: result });
-        },
-      });
-      return;
-    }
-    const shown = previewed;
-    setChanges(null);
-    apply.mutate(
-      { setup, plan: shown.plan },
-      {
-        onError: (error) => {
-          // What applying does changed: nothing was applied. Show it as it is now, and what
-          // changed, to review; applying again applies that.
-          const now = isApiError(error, "starter_plan_changed") ? error.problem.plan : undefined;
-          if (now) {
-            apply.reset();
-            setPlan({ key, plan: now });
-            setChanges(planChanges(shown, now, label, nameOf));
-          }
-        },
-        onSuccess: (result) => {
-          setPlan({
-            key,
-            plan: { ...result, changed: false, grants_to_add: {} },
-          });
-          say(
-            result.changed
-              ? `Applied ${starter.label} with the ${flow?.label ?? ""} flow.`
-              : `${starter.label} was already set up this way.`,
-          );
-        },
-      },
-    );
-  }
-
-  const people = (role: string) => {
-    const minimum = roleOf(role)?.minimum_project_role ?? "viewer";
-    return eligible(members.data ?? [], minimum);
-  };
-  return (
-    <section className="card card-wide starter" aria-labelledby={`${id}-title`}>
-      <div className="section-header">
-        <h2 className="section-title" id={`${id}-title`}>
-          {starter.label}
-        </h2>
-        <span className="tags">
-          <Badge muted>Version {starter.version}</Badge>
-          <Applied starter={starter} />
-        </span>
-      </div>
-      <p>{starter.description}</p>
-      <form {...form.props} onSubmit={submit}>
-        <RadioField
-          label="Review flow"
-          value={flow?.id ?? "research"}
-          onChange={(value) => {
-            setFlowId(value);
-          }}
-          options={starter.flows.map((f) => ({
-            value: f.id,
-            label: f.id === applied?.flow ? `${f.label} (applied now)` : f.label,
-            description: f.summary,
-          }))}
-        />
-        {flow ? (
-          <div className="starter-flow">
-            <h3 className="starter-flow-title">How a {flow.label} record moves</h3>
-            <ResultFlow flow={flow} />
-          </div>
-        ) : null}
-        {applied && flow && applied.flow !== flow.id ? (
-          <div className="alert alert-warning" role="note">
-            <p>
-              New {starter.governs} will use the {flow.label} flow. Existing ones keep their current
-              review and signature requirements.
-            </p>
-          </div>
-        ) : null}
-
-        <h3 className="starter-step">Who does what</h3>
-        {required.length ? (
-          <p className="field-help starter-help">
-            Choose members of {project.name} for each lab role. To add someone, open{" "}
-            <Link to="/projects/$slug/members/" params={{ slug: project.slug }}>
-              Members
-            </Link>
-            .
-          </p>
-        ) : (
-          <p className="field-help starter-help">
-            No one signs in {flow?.label ?? "this flow"}, so it grants no lab roles. Anyone who can
-            run the import records results.
-          </p>
-        )}
-        {members.isPending && required.length ? <Loading label="Loading members" /> : null}
-        {required.map((role) => {
-          const options = people(role);
-          const minimum = roleOf(role)?.minimum_project_role ?? "viewer";
-          return options.length ? (
-            <CheckboxesField
-              key={role}
-              label={label(role)}
-              literal={false}
-              value={chosen[role] ?? []}
-              onChange={(value) => {
-                setPicked({ ...chosen, [role]: value });
-              }}
-              help={`Needs ${PROJECT_ROLE[minimum]} or higher.`}
-              error={form.errors[`role:${role}`]}
-              options={options.map((m) => ({
-                value: m.id,
-                label: memberName(m),
-                description: [
-                  PROJECT_ROLE[m.role],
-                  m.lab_roles.some((g) => g.role === role) ? `holds ${label(role)} already` : "",
-                ]
-                  .filter(Boolean)
-                  .join(" · "),
-              }))}
-            />
-          ) : (
-            <div className="field" key={role}>
-              <p className="starter-role">{label(role)}</p>
-              <p className="field-error">
-                No one here can be {label(role)}: it needs a membership of their own as{" "}
-                {PROJECT_ROLE[minimum]} or higher.
-              </p>
-            </div>
-          );
-        })}
-        {form.errors["independent"] ? (
-          <p className="field-error" role="alert">
-            {form.errors["independent"]}
-          </p>
-        ) : null}
-
-        <ProblemAlert problem={problem} />
-        {previewed && changes ? (
-          <StaleNote
-            changes={changes}
-            what="What applying does"
-            again={
-              previewed.changed
-                ? "If it’s still what you want, apply it."
-                : "Nothing is left to apply."
-            }
-          />
-        ) : null}
-        {previewed ? (
-          <Plan
-            plan={previewed}
-            flowLabel={starter.flows.find((f) => f.id === previewed.flow)?.label ?? previewed.flow}
-            label={label}
-            memberName={nameOf}
-          />
-        ) : null}
-        <div className="actions">
-          <Button
-            type="submit"
-            variant="primary"
-            disabled={previewed !== null && !previewed.changed}
-            busy={preview.isPending || apply.isPending}
-            busyText={preview.isPending ? "Previewing…" : "Applying…"}
-          >
-            {previewed ? "Apply" : "Preview"}
-          </Button>
-          {previewed ? (
-            <Button
-              variant="quiet"
-              onClick={() => {
-                setPlan(null);
-                setChanges(null);
-              }}
-            >
-              Change it
-            </Button>
-          ) : null}
-        </div>
-      </form>
-    </section>
-  );
-}
 
 /**
  * A plugin's starter as a project's Admin applies it (ADRs 0302 to 0304): the review flow
@@ -780,13 +491,13 @@ function Plan({
   flowLabel,
   label,
   memberName,
-  governs = "results",
+  governs,
 }: {
   plan: StarterPlan;
   flowLabel: string;
   label: (role: string) => string;
   memberName: (membership: string) => string;
-  governs?: string;
+  governs: string;
 }) {
   const grants = Object.entries(plan.grants_to_add).flatMap(([role, ids]) =>
     ids.map((member) => `${memberName(member)} becomes ${label(role)}`),

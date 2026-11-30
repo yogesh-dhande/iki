@@ -34,14 +34,16 @@ or attach a rendition to the experiment. [Evidence and sign-off](../../docs/adr/
 
 ## Set up
 
-Choose each project's review flow under **Settings → Starters → Experiment
+Choose each project's review procedure under **Settings → Starters → Experiment
 review**: Author sign-off, Research or Regulated QC. Applying it grants the
 author, reviewer and QA lab roles the flow needs to the members you choose.
-Research and Regulated QC need different people for each signature.
-A project with no flow applied uses the plugin's `review_flow` deployment
-setting: `research` (default), `author_signed` or `regulated_qc`. Each record
-keeps the flow it was captured under, and signed records keep theirs when the
-project changes its flow.
-[Review flows per project](../../docs/adr/0247-a-project-chooses-how-its-experiments-are-signed.md)
+Research and Regulated QC need different people for each signature. An Org
+Admin can set the deployment's default for projects that haven't chosen.
+Until one or the other is chosen, the project can't create experiments.
+
+Each experiment is pinned to the procedure and flow chosen when it's created,
+and keeps them for its life: capturing its evidence again, or the project
+choosing differently later, doesn't change them.
+[Review procedures](../../docs/adr/0302-a-project-chooses-each-types-review-procedure-and-the-server-pins-it.md)
 
 Bind the plugin's backend environment to a worker for the capture action.

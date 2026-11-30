@@ -9,7 +9,7 @@
   core's result review, played by the shared lab roles, with no `review_flow` setting. A
   release case and a study are pinned as they're created, and their investigations,
   certificates and measurements follow them (ADR 0305). Plasmid prep verification is
-  still a recipe.
+  `iki/plasmid.prep_verification`'s, for core's result review ([0328](0328-experiments-equipment-and-verifications-are-signed-by-declared-procedures.md)).
 - Refines: [0198](0198-a-project-applies-a-versioned-assay-starter.md),
   [0223](0223-applying-an-assay-starter-configures-the-project.md),
   [0192](0192-lot-release-testing-pins-a-specification-and-issues-a-signed-certificate.md),

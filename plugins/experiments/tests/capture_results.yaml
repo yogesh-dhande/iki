@@ -3,7 +3,6 @@ kind: ActionTest
 name: capture_a_result_at_its_supplied_revision
 action: capture_results
 description: A synthetic measurement is captured as the project record the worker read.
-settings: { review_flow: regulated_qc }
 inputs:
   experiment: [{ values: { title: Synthetic experiment } }]
   results: [{ type: iki/core.Organism, values: {} }]
@@ -13,7 +12,6 @@ expect:
       experiment:
         - require_unchanged: true
           values:
-            review_flow: regulated_qc
             result_pins:
               - result: 00000000-0000-7000-8003-000000000002
                 record_id: 00000000-0000-7000-8003-000000000002
@@ -35,7 +33,7 @@ expect:
     updates:
       experiment:
         - require_unchanged: true
-          values: { review_flow: research, result_pins: [] }
+          values: { result_pins: [] }
 ---
 apiVersion: iki/v1
 kind: ActionTest
@@ -50,12 +48,13 @@ kind: ActionTest
 name: author_signed_record_without_a_notebook
 action: capture_results
 description: >-
-  A project that signs its own records captures a synthetic attachment-only record. No ELN
+  A record pinned to author sign-off captures a synthetic observation-only record. No ELN
   entry or protocol is needed for the author's sign-off.
-settings: { review_flow: author_signed }
 inputs:
   experiment:
     - values:
+        review_procedure: iki/experiments.experiment_review@1
+        review_flow: author_signed
         title: Synthetic gel image
         observations:
           - { observed_at: "2025-07-01T09:30:00Z", note: Synthetic band at the expected size. }
@@ -64,4 +63,4 @@ expect:
     updates:
       experiment:
         - require_unchanged: true
-          values: { review_flow: author_signed, result_pins: [] }
+          values: { result_pins: [] }

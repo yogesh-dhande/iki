@@ -1,17 +1,24 @@
-"""Recipes installed with active plugins configure projects (ADRs 0198, 0223, 0240, 0247)."""
+"""Starters plugins declare (``kind: Starter``, ADR 0303): a project's Admin applies one to
+choose a type's review procedure and flow (ADR 0302) and give the lab roles its slots
+are bound to (ADR 0304).
+
+Nothing here restates the procedure. The roles a flow requires are those bound to the
+slots its states name; who must be different people is read from its states' ``maker``
+and ``independent_of`` (:func:`iki_spec.procedures.staffing`), and the chosen people
+are checked to be able to fill every slot with those pairs apart.
+"""
+
+from __future__ import annotations
 
 import hashlib
 import json
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
-from functools import cache
-from itertools import combinations
+from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
 from django.db import transaction
-from django.http import Http404
 
 from iki_server.accounts.models import Kind, User
 from iki_server.audit import log as audit
@@ -20,248 +27,296 @@ from iki_server.org import lab_roles, permissions, services
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 from iki_server.org.permissions import Action
 from iki_server.org.services import Refused
-from iki_server.setup.models import StarterApplication
+from iki_server.reviews import choices, pins, sync
+from iki_server.reviews.models import Choice
+from iki_spec import procedures
+from iki_spec.model import ReviewProcedure, Starter
+
+__all__ = [
+    "PlanChanged",
+    "apply",
+    "binding",
+    "clear_default",
+    "declared",
+    "describe",
+    "list_starters",
+    "preview",
+    "set_default",
+]
+
+MINIMUM = {"viewer": ProjectRole.VIEWER, "editor": ProjectRole.EDITOR}
 
 
-@dataclass(frozen=True)
-class Starter:
-    id: str
-    version: str
-    label: str
-    description: str
-    plugin: str
-    setting: str
-    result_base: str
-    flows: dict[str, str]
-    roles: dict[str, ProjectRole]
-    required_roles: dict[str, tuple[str, ...]]
-    independent_roles: dict[str, tuple[str, ...]]
-    #: What the project's choice governs, as in "New plasmid verifications use Research".
-    governs: str = "results"
-    #: The type whose records pin the flow when they're opened (ADR 0240): they follow
-    #: their pinned flow, not the project's current choice. Without one, new results must
-    #: be the chosen flow's result type.
-    pinned_by: str | None = None
-    #: The states each flow's records pass through, where the result type has one route
-    #: per flow in a single state field. Without them, a flow is its result type's.
-    flow_states: dict[str, tuple[str, ...]] = field(default_factory=dict)
-    #: What each flow asks of people, where it differs from the general sentence for it.
-    summaries: dict[str, str] = field(default_factory=dict)
+class PlanChanged(Exception):  # noqa: N818 - what happened, as the API says it
+    """What applying would do isn't what was previewed (ADR 0207). Nothing was changed;
+    ``plan`` is what applying would do now, to review instead."""
 
-    def summary(self, flow: str) -> str:
-        return self.summaries.get(flow) or FLOW_SUMMARIES[flow]
-
-    @property
-    def types(self) -> tuple[str, ...]:
-        return (self.result_base, *self.flows.values())
+    def __init__(self, plan: dict[str, Any]) -> None:
+        super().__init__(
+            "What applying does changed since it was previewed. Review what it does now, "
+            "then apply again."
+        )
+        self.plan = plan
 
 
-FLOW_LABELS = {
-    "author_signed": "Author sign-off",
-    "research": "Research",
-    "regulated_qc": "Regulated QC",
-    "record_only": "Record only",
-}
-#: What a flow asks of people, in a sentence, unless a starter says it for its records.
-FLOW_SUMMARIES = {
-    "author_signed": "The author signs the record. For work the author's own signature closes.",
-    "research": "A result is recorded, then one reviewer signs it off. For discovery work, "
-    "where one check is enough.",
-    "regulated_qc": "The analyst signs the submission, an independent reviewer signs the "
-    "review, and QA signs the release: three different people, each signing in again. "
-    "For GxP and QC work.",
-    "record_only": "A result is kept as evidence, as it was recorded, and no one signs it. "
-    "For work whose review happens elsewhere, or not at all.",
-}
-
-# Prep verification pins its flow on the verification it opens (ADR 0240). A later choice
-# governs only verifications opened after it, and the ones in progress finish as they began.
-PLASMID = "iki/plasmid."
-VER_ANALYST, VER_REVIEWER = (PLASMID + r for r in ("verification_analyst", "verification_reviewer"))
-#: Lot QA releases a prep's verification, as it releases the prep (ADR 0317).
-LOT_QA = "iki/lots.qa"
-PREP_VERIFICATION = Starter(
-    id="plasmid-prep-verification",
-    version="1.0.0",
-    label="Plasmid prep verification",
-    description=(
-        "Choose how new verifications of physical plasmid preps are reviewed, and assign who "
-        "submits, reviews and releases them."
-    ),
-    plugin="iki/plasmid",
-    setting="verification_flow",
-    result_base=PLASMID + "PlasmidVerification",
-    flows={
-        "research": PLASMID + "PlasmidVerification",
-        "regulated_qc": PLASMID + "PlasmidVerification",
-    },
-    flow_states={
-        "research": ("recorded", "signed_off"),
-        "regulated_qc": ("recorded", "submitted", "reviewed", "released"),
-    },
-    roles={
-        VER_ANALYST: ProjectRole.EDITOR,
-        VER_REVIEWER: ProjectRole.VIEWER,
-        LOT_QA: ProjectRole.VIEWER,
-    },
-    required_roles={
-        "research": (VER_REVIEWER,),
-        "regulated_qc": (VER_ANALYST, VER_REVIEWER, LOT_QA),
-    },
-    independent_roles={"regulated_qc": (VER_ANALYST, VER_REVIEWER, LOT_QA)},
-    governs="plasmid verifications",
-    pinned_by=PLASMID + "PlasmidVerification",
-)
-EXPERIMENT = "iki/experiments."
-AUTHOR, WITNESS, EXPERIMENT_QA = (EXPERIMENT + r for r in ("author", "reviewer", "qa"))
-# Experiments are created by hand, so every flow's records are one type with a route per
-# flow. Each record pins its flow when its evidence is captured (ADR 0247).
-EXPERIMENT_REVIEW = Starter(
-    id="experiment-review",
-    version="1.0.0",
-    label="Experiment review",
-    description="Choose how experiment records are signed in this project and assign the roles.",
-    plugin="iki/experiments",
-    setting="review_flow",
-    result_base=EXPERIMENT + "Experiment",
-    flows={
-        "author_signed": EXPERIMENT + "Experiment",
-        "research": EXPERIMENT + "Experiment",
-        "regulated_qc": EXPERIMENT + "Experiment",
-    },
-    flow_states={
-        "author_signed": ("recorded", "signed"),
-        "research": ("recorded", "witnessed"),
-        "regulated_qc": ("recorded", "submitted", "reviewed", "released"),
-    },
-    roles={
-        AUTHOR: ProjectRole.EDITOR,
-        WITNESS: ProjectRole.VIEWER,
-        EXPERIMENT_QA: ProjectRole.VIEWER,
-    },
-    required_roles={
-        "author_signed": (AUTHOR,),
-        "research": (AUTHOR, WITNESS),
-        "regulated_qc": (AUTHOR, WITNESS, EXPERIMENT_QA),
-    },
-    independent_roles={
-        "research": (AUTHOR, WITNESS),
-        "regulated_qc": (AUTHOR, WITNESS, EXPERIMENT_QA),
-    },
-    summaries={
-        "author_signed": "The author captures the evidence and signs the record. A notebook "
-        "entry or protocol is optional; one that's cited names its revision. For records the "
-        "author's signature closes.",
-        "research": "The author records the notebook entry and protocol revisions, then a "
-        "witness who didn't create or edit the record signs it.",
-        "regulated_qc": "The author signs the submission, an independent reviewer signs the "
-        "review, and QA signs the release: three different people, each signing in again. "
-        "For GxP work.",
-    },
-    governs="experiment captures",
-    pinned_by=EXPERIMENT + "Experiment",
-)
-CATALOG = (
-    PREP_VERIFICATION,
-    EXPERIMENT_REVIEW,
-)
+def binding(
+    starter: Starter, procedure: ReviewProcedure, slots: Mapping[str, str] | None = None
+) -> dict[str, str]:
+    """Each of the procedure's slots, to the lab role that plays it (ADR 0304): as
+    ``slots`` choose, else as the starter binds it, else the ``iki/lab_roles`` role of its
+    name. Raises :class:`Refused` for a slot it hasn't or a role no plugin declares."""
+    bound = procedures.default_binding(procedure, lab_roles.declared())
+    for slot, given in starter.slots.items():
+        if given.role is not None:
+            bound[slot] = given.role
+    roles = lab_roles.declared()
+    for slot, role in (slots or {}).items():
+        if slot not in procedure.slots:
+            raise Refused(
+                f"{procedure.qualified_name} has no slot `{slot}`: it has "
+                + ", ".join(f"`{s}`" for s in procedure.slots)
+                + ".",
+                field="slots",
+            )
+        if role not in roles:
+            raise Refused(f"There's no lab role `{role}`.", field="slots")
+        bound[slot] = role
+    return bound
 
 
-@cache
-def installed_starters() -> dict[str, Starter]:
-    """Recognized recipe versions declared by this build, with their required types active."""
-    plugins = registry.plugins()
+def _staffing(starter: Starter, procedure: ReviewProcedure, flow: str) -> procedures.Staffing:
+    """Who ``flow`` needs for the starter's type: a derived record's only its last step."""
+    review = pins.review_of(starter.governs)
+    return procedures.staffing(procedure, flow, review[1] if review is not None else None)
+
+
+def _used(starter: Starter, procedure: ReviewProcedure) -> list[str]:
+    """The slots any of its flows needs someone for, in the procedure's order."""
+    used = {s for f in starter.flows for s in _staffing(starter, procedure, f).slots}
+    return [s for s in procedure.slots if s in used]
+
+
+def declared() -> dict[str, tuple[Starter, ReviewProcedure]]:
+    """The starters an active plugin declares whose type, procedure and roles are
+    installed, by qualified name."""
     types = registry.types()
     detached = registry.detached()
+    installed = sync.declared()
     roles = lab_roles.declared()
+    out: dict[str, tuple[Starter, ReviewProcedure]] = {}
+    for plugin in registry.plugins().values():
+        if plugin.name in detached:
+            continue
+        for qualified, starter in plugin.starters.items():
+            procedure = installed.get(starter.procedure)
+            governed = types.get(starter.governs)
+            if procedure is None or governed is None or governed.plugin in detached:
+                continue
+            bound = binding(starter, procedure)
+            if all(bound.get(s) in roles for s in _used(starter, procedure)):
+                out[qualified] = (starter, procedure)
+    return out
+
+
+def list_starters(project: Project | None = None) -> list[dict[str, Any]]:
+    """Every installed starter as ``GET /starters`` lists it, with the current choices for
+    its type in ``project``, if given."""
+    return [describe(starter, procedure, project) for starter, procedure in declared().values()]
+
+
+def _found(qualified: str) -> tuple[Starter, ReviewProcedure]:
+    from django.http import Http404
+
+    found = declared().get(qualified)
+    if found is None:
+        raise Http404("This starter is not installed.")
+    return found
+
+
+def _flow_out(
+    starter: Starter, procedure: ReviewProcedure, flow: str, bound: Mapping[str, str]
+) -> dict[str, Any]:
+    review = pins.review_of(starter.governs)
+    spec = review[1] if review is not None else None
+    plan = _staffing(starter, procedure, flow)
     return {
-        s.id: s
-        for s in CATALOG
-        if s.plugin in plugins
-        and plugins[s.plugin].recipes.get(s.id) == s.version
-        and s.setting in plugins[s.plugin].settings
-        and s.roles.keys() <= roles.keys()
-        and all(t in types and types[t].plugin not in detached for t in s.types)
+        "id": flow,
+        "label": procedure.flows[flow].label,
+        "result_type": starter.governs,
+        "states": list(procedures.route(procedure.flows[flow], spec)),
+        "required_roles": sorted({bound[s] for s in plan.slots}),
+        "independent_roles": sorted({bound[s] for s in plan.distinct_slots}),
+        "summary": starter.summaries.get(flow) or procedure.flows[flow].summary,
+        "steps": [
+            {"state": st, "label": procedure.states[st].label, "slots": list(slots)}
+            for st, slots in plan.steps.items()
+        ],
+        "apart": sorted(sorted(pair, key=list(plan.steps).index) for pair in plan.apart),
     }
 
 
-def effective_flow(project: Project, starter_id: str) -> str | None:
-    """The project's applied choice, also when an installed recipe version has changed."""
+def _made_by(choice: Choice | None, starter: Starter) -> bool:
+    return choice is not None and choice.starter.rpartition("@")[0] == starter.qualified_name
+
+
+def _current(project: Project | None, starter: Starter) -> Choice | None:
+    """The current choice for the starter's type in ``project`` (None: the deployment's
+    default), whichever starter or person made it."""
     return (
-        StarterApplication.objects.filter(project=project, starter=starter_id)
-        .values_list("flow", flat=True)
+        Choice.objects.filter(
+            project=project, entity_type=starter.governs, superseded_at__isnull=True
+        )
+        .select_related("chosen_by")
         .first()
     )
 
 
-def list_starters(project: Project | None = None) -> list[dict[str, Any]]:
-    from iki_server.setup import declared_starters
+def _choice_out(choice: Choice | None, starter: Starter) -> dict[str, Any] | None:
+    if choice is None:
+        return None
+    return {
+        "procedure": choice.procedure_id,
+        "flow": choice.flow,
+        "version": choice.starter.rpartition("@")[2] if _made_by(choice, starter) else None,
+        "slots": dict(choice.binding),
+        "chosen_by": choice.chosen_by.name or choice.chosen_by.email,
+        "chosen_at": choice.chosen_at,
+        "reason": choice.reason,
+    }
 
-    declared = [
-        declared_starters.describe(starter, procedure, project)
-        for starter, procedure in declared_starters.declared().values()
-    ]
-    return [*_recipes(project), *declared]
+
+def _plural(label: str) -> str:
+    """A type's plural label as a sentence has it: "proteomics results", but "QC samples"."""
+    return label if label[1:2].isupper() else label[:1].lower() + label[1:]
 
 
-def _recipes(project: Project | None) -> list[dict[str, Any]]:
-    current = (
-        {a.starter: a for a in StarterApplication.objects.filter(project=project)}
-        if project
-        else {}
-    )
+def describe(
+    starter: Starter, procedure: ReviewProcedure, project: Project | None
+) -> dict[str, Any]:
+    """The starter as ``GET /starters`` lists it, with the current choices for its type: the
+    project's and the deployment's default, whoever made them."""
     labels = lab_roles.labels()
-    return [
-        {
-            "id": s.id,
-            "version": s.version,
-            "label": s.label,
-            "description": s.description,
-            "governs": s.governs,
-            "flows": [
-                {
-                    "id": f,
-                    "label": FLOW_LABELS[f],
-                    "result_type": t,
-                    "states": list(s.flow_states[f]) if f in s.flow_states else None,
-                    "required_roles": list(s.required_roles[f]),
-                    "independent_roles": list(s.independent_roles.get(f, ())),
-                    "summary": s.summary(f),
-                    "steps": [],
-                    "apart": [],
-                }
-                for f, t in s.flows.items()
-            ],
-            "types": list(s.types),
-            "roles": [
-                {"id": r, "label": labels[r], "minimum_project_role": minimum.name.lower()}
-                for r, minimum in s.roles.items()
-            ],
-            "applied": {"version": a.version, "flow": a.flow} if (a := current.get(s.id)) else None,
-            "procedure": None,
-            "suggested": None,
-            "slots": [],
-            "chosen": None,
-            "default": None,
-        }
-        for s in installed_starters().values()
-    ]
+    ours = binding(starter, procedure)
+    chosen = _current(project, starter) if project is not None else None
+    applied = chosen if _made_by(chosen, starter) else None
+    default = _current(None, starter)
+    # Setup starts from the project's choice by it, else the deployment's default by it
+    # (ADR 0302), else as the starter binds its slots.
+    start = applied if applied is not None else default if _made_by(default, starter) else None
+    bound = {**ours, **(start.binding if start is not None else {})}
+    governed = registry.types()[starter.governs]
+    used = _used(starter, procedure)
+
+    def minimum(slot: str) -> str:
+        return starter.slots[slot].minimum if slot in starter.slots else "viewer"
+
+    # One row per role: a role playing two slots needs the higher of their minimums.
+    roles: dict[str, str] = {}
+    for slot in used:
+        role = bound[slot]
+        roles[role] = max(roles.get(role, "viewer"), minimum(slot), key=MINIMUM.__getitem__)
+    return {
+        "id": starter.qualified_name,
+        "version": starter.version,
+        "label": starter.label,
+        "description": starter.description or "",
+        "governs": _plural(governed.label_plural or governed.label + "s"),
+        "procedure": starter.procedure,
+        "suggested": starter.suggested,
+        "flows": [_flow_out(starter, procedure, f, bound) for f in starter.flows],
+        "types": [starter.governs],
+        "roles": [
+            {"id": role, "label": labels.get(role, role), "minimum_project_role": least}
+            for role, least in roles.items()
+        ],
+        "slots": [
+            {
+                "id": slot,
+                "label": procedure.slots[slot].label,
+                "description": procedure.slots[slot].description or "",
+                "role": bound[slot],
+                "starter_role": ours[slot],
+                "minimum_project_role": minimum(slot),
+            }
+            for slot in used
+        ],
+        "applied": {"version": applied.starter.rpartition("@")[2], "flow": applied.flow}
+        if applied is not None
+        else None,
+        "chosen": _choice_out(chosen, starter),
+        "default": _choice_out(default, starter),
+    }
+
+
+def set_default(
+    by: User,
+    qualified: str,
+    version: str,
+    flow: str,
+    *,
+    slots: Mapping[str, str] | None,
+    reason: str,
+) -> dict[str, Any]:
+    """The deployment's default for the starter's type (ADR 0302): an Org Admin's, with a
+    reason, for every project that hasn't chosen."""
+    permissions.require(by, Action.ORG_MANAGE)
+    starter, procedure = _found(qualified)
+    _version(starter, version)
+    if flow not in starter.flows:
+        raise Refused("Choose one of the starter's review flows.", field="flow")
+    choices.choose(
+        by,
+        project=None,
+        type_name=starter.governs,
+        procedure=starter.procedure,
+        flow=flow,
+        binding=binding(starter, procedure, slots),
+        reason=reason,
+        starter=f"{qualified}@{version}",
+    )
+    return {"starter": qualified, "default": _choice_out(_current(None, starter), starter)}
+
+
+def clear_default(by: User, qualified: str, *, reason: str) -> dict[str, Any]:
+    """Ends the deployment's default for the starter's type, whichever starter set it."""
+    permissions.require(by, Action.ORG_MANAGE)
+    starter, _ = _found(qualified)
+    choices.clear(by, project=None, type_name=starter.governs, reason=reason)
+    return {"starter": qualified, "default": None}
+
+
+def _version(starter: Starter, version: str) -> None:
+    if version != starter.version:
+        raise Refused(
+            f"The installed version of {starter.qualified_name} is {starter.version}. "
+            "Preview it before applying.",
+            field="version",
+        )
 
 
 RoleAssignments = Mapping[str, Sequence[UUID]]
-NUMBERS = {2: "two", 3: "three"}
 
 
 def _members(
-    project: Project, starter: Starter, flow: str, assignments: dict[str, set[UUID]]
+    project: Project,
+    starter: Starter,
+    procedure: ReviewProcedure,
+    flow: str,
+    assignments: dict[str, set[UUID]],
+    bound: Mapping[str, str],
 ) -> dict[UUID, ProjectMembership]:
+    plan = _staffing(starter, procedure, flow)
+    offered = {bound[s] for s in _used(starter, procedure)}
     for role in assignments:
-        if role not in starter.roles:
+        if role not in offered:
             raise Refused(f"{role} is not a role in this starter.", field="role_assignments")
-    for role in starter.required_roles[flow]:
-        if not assignments.get(role):
+    for state, slots in plan.steps.items():
+        if not any(assignments.get(bound[s]) for s in slots):
+            names = sorted({lab_roles.label(bound[s]) for s in slots})
             raise Refused(
-                f"Choose a project member for {lab_roles.label(role)}.", field="role_assignments"
+                f"Choose a project member for {' or '.join(names)}: they move records to "
+                f"{procedure.states[state].label}.",
+                field="role_assignments",
             )
     member_ids = {pk for group in assignments.values() for pk in group}
     memberships = (
@@ -277,11 +332,21 @@ def _members(
             "Choose active people with a direct membership in the project.",
             field="role_assignments",
         )
+    minimums = {
+        bound[s]: max(
+            (
+                MINIMUM[starter.slots[t].minimum]
+                for t in plan.slots
+                if bound[t] == bound[s] and t in starter.slots
+            ),
+            default=ProjectRole.VIEWER,
+        )
+        for s in plan.slots
+    }
     for role, group in assignments.items():
-        minimum = starter.roles[role]
+        minimum = minimums.get(role, ProjectRole.VIEWER)
         for key in group:
             member = memberships[key]
-            # A person's teams can also give them the project role this work needs.
             if (
                 member.role < minimum
                 and (permissions.project_role(member.user, project) or 0) < minimum
@@ -290,47 +355,27 @@ def _members(
                     f"{lab_roles.label(role)} requires {minimum.label} or higher.",
                     field="role_assignments",
                 )
-    # For these independent signatures, each group of roles needs at least as many distinct
-    # people as there are roles in the group (Hall's marriage theorem). Seven checks
-    # suffice for three roles however many members an administrator selects.
-    independent = starter.independent_roles.get(flow, ())
-    if any(
-        len(set().union(*(assignments[r] for r in group))) < count
-        for count in range(1, len(independent) + 1)
-        for group in combinations(independent, count)
-    ):
-        names = [lab_roles.label(r) for r in independent]
+    people = {
+        s: {memberships[k].user_id for k in assignments.get(bound[s], ())} for s in plan.slots
+    }
+    if not procedures.can_staff(plan, people):
+        apart = sorted({bound[s] for s in plan.distinct_slots})
+        names = [lab_roles.label(r) for r in apart]
         raise Refused(
-            f"Choose {NUMBERS.get(len(independent), str(len(independent)))} different people, "
-            f"one each for {', '.join(names[:-1])} and {names[-1]}: each signs independently "
-            "of the others.",
+            "Choose enough different people that "
+            + ", ".join(names[:-1])
+            + f" and {names[-1]} can each be someone else: "
+            + "the procedure has each sign independently of the others.",
             field="role_assignments",
         )
     return memberships
 
 
-class PlanChanged(Exception):  # noqa: N818 - what happened, as the API says it
-    """What applying would do isn't what was previewed (ADR 0207). Nothing was changed;
-    ``plan`` is what applying would do now, to review instead."""
-
-    def __init__(self, plan: dict[str, Any]) -> None:
-        super().__init__(
-            "What applying does changed since it was previewed. Review what it does now, "
-            "then apply again."
-        )
-        self.plan = plan
-
-
-def _identify(result: Mapping[str, Any], before: Mapping[str, str] | None) -> str:
-    """Names what applying does: the choice, what's set up already, and every change."""
-    shown = {**result, "before": before}
-    text = json.dumps(shown, sort_keys=True, separators=(",", ":"), default=str)
-    return hashlib.sha256(text.encode()).hexdigest()
-
-
 @dataclass
 class _Plan:
-    application: StarterApplication | None
+    starter: Starter
+    procedure: ReviewProcedure
+    current: Choice | None
     members: dict[UUID, ProjectMembership]
     grants: dict[UUID, set[str]]
     result: dict[str, Any]
@@ -338,28 +383,23 @@ class _Plan:
 
 def _plan(
     project: Project,
-    starter: str,
+    qualified: str,
     version: str,
     flow: str,
     role_assignments: RoleAssignments,
     by: User,
+    slots: Mapping[str, str] | None,
 ) -> _Plan:
     permissions.require(by, Action.PROJECT_MANAGE, project)
     if project.is_archived:
         raise Refused("Restore the project before applying a starter.", field="project")
-    recipe = installed_starters().get(starter)
-    if recipe is None:
-        raise Http404("This starter is not installed.")
-    if version != recipe.version:
-        raise Refused(
-            f"The installed version of {starter} is {recipe.version}. Preview it before applying.",
-            field="version",
-        )
-    if flow not in recipe.flows:
+    starter, procedure = _found(qualified)
+    _version(starter, version)
+    if flow not in starter.flows:
         raise Refused("Choose one of the starter's review flows.", field="flow")
-    current = StarterApplication.objects.filter(project=project, starter=starter).first()
+    bound = binding(starter, procedure, slots)
     selected = {role: set(ids) for role, ids in role_assignments.items()}
-    members = _members(project, recipe, flow, selected)
+    members = _members(project, starter, procedure, flow, selected, bound)
     held = {key: {g.role for g in m.lab_roles.all()} for key, m in members.items()}
     grants: dict[UUID, set[str]] = defaultdict(set)
     missing: dict[str, list[str]] = {}
@@ -370,79 +410,105 @@ def _plan(
             if role not in held[pk]:
                 grants[pk].add(role)
                 missing.setdefault(role, []).append(str(pk))
+    current = Choice.objects.filter(
+        project=project, entity_type=starter.governs, superseded_at__isnull=True
+    ).first()
+    stamp = f"{qualified}@{version}"
     result: dict[str, Any] = {
-        "starter": starter,
+        "starter": qualified,
         "version": version,
         "project": str(project.pk),
         "flow": flow,
-        "result_type": recipe.flows[flow],
+        "result_type": starter.governs,
         "changed": current is None
-        or current.version != version
+        or current.starter != stamp
         or current.flow != flow
+        or current.procedure_id != starter.procedure
+        or current.binding != bound
         or bool(grants),
         "role_assignments": assignments,
+        "slots": bound,
         "grants_to_add": missing,
+        "replaces": (
+            {
+                "procedure": current.procedure_id,
+                "flow": current.flow,
+                "starter": current.starter or None,
+            }
+            if current is not None and current.starter != stamp
+            else None
+        ),
     }
-    before = {"version": current.version, "flow": current.flow} if current is not None else None
-    result["plan"] = _identify(result, before)
-    return _Plan(current, members, grants, result)
+    before = (
+        {"starter": current.starter, "procedure": current.procedure_id, "flow": current.flow}
+        if current is not None
+        else None
+    )
+    text = json.dumps(
+        {**result, "before": before}, sort_keys=True, separators=(",", ":"), default=str
+    )
+    result["plan"] = hashlib.sha256(text.encode()).hexdigest()
+    return _Plan(starter, procedure, current, members, grants, result)
 
 
 def preview(
     project: Project,
-    starter: str,
+    qualified: str,
     version: str,
     flow: str,
     role_assignments: RoleAssignments,
     *,
     by: User,
+    slots: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
-    return _plan(project, starter, version, flow, role_assignments, by).result
+    return _plan(project, qualified, version, flow, role_assignments, by, slots).result
 
 
 @transaction.atomic
 def apply(
     project: Project,
-    starter: str,
+    qualified: str,
     version: str,
     flow: str,
     role_assignments: RoleAssignments,
     *,
     by: User,
     plan: str,
+    slots: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Applies the plan a preview returned, identified by its ``plan``. If what applying
-    does has changed since (another Admin changed a grant, or applied it first), raises
-    :class:`PlanChanged` before changing anything (ADR 0207). Applying a setup that's in
-    place already changes nothing, whatever the plan."""
-    # Role changes, other applications and new result records take this project's lock.
+    """Applies what a preview returned (ADR 0207): the project's choice of procedure and
+    flow for the starter's type, and the lab role grants its people need. Records already
+    made keep their procedure (ADR 0302)."""
     project = Project.objects.select_for_update().get(pk=project.pk)
     permissions.forget(by)
-    planned = _plan(project, starter, version, flow, role_assignments, by)
+    planned = _plan(project, qualified, version, flow, role_assignments, by, slots)
     result = planned.result
     if not result["changed"]:
         return result
     if result["plan"] != plan:
         raise PlanChanged(result)
-    current = planned.application
-    previous = {"version": current.version, "flow": current.flow} if current else None
     for key, roles in planned.grants.items():
         membership = planned.members[key]
         held = {g.role for g in membership.lab_roles.all()}
         services.set_lab_roles(membership, held | roles, by=by)
-    if current is None:
-        current = StarterApplication(project=project, starter=starter)
-    current.version, current.flow, current.applied_by = version, flow, by
-    current.save()
+    starter = planned.starter
+    choices.choose(
+        by,
+        project=project,
+        type_name=starter.governs,
+        procedure=starter.procedure,
+        flow=flow,
+        binding=result["slots"],
+        starter=f"{qualified}@{version}",
+    )
     audit.record(
         "starter.applied",
         actor=by,
         project=project,
-        target=current,
         data={
-            "starter": starter,
-            "before": previous,
-            "after": {"version": version, "flow": flow},
+            "starter": qualified,
+            "before": result["replaces"],
+            "after": {"version": version, "flow": flow, "procedure": starter.procedure},
             "role_assignments": result["role_assignments"],
             "grants_added": result["grants_to_add"],
             "plan": result["plan"],

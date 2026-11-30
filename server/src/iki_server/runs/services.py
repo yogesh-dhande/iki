@@ -74,7 +74,6 @@ from iki_server.runs.models import (
     WorkflowRun,
     operator_change_reason,
 )
-from iki_server.setup import starter_flows
 from iki_spec.model import Action, Updates, Workflow, action_from_dict
 from iki_spec.validate import value_problems
 
@@ -229,7 +228,7 @@ def launch(
             entities,
             values,
             setups.pin_for(action),
-            settings=plugin_settings(action, project),
+            settings=plugin_settings(action),
             reuse_results=reuse_results,
             pins=pins,
         )
@@ -324,7 +323,7 @@ def launch_each(
     with transaction.atomic():
         link_into_project(user, project, outside)
         volumes = setups.pin_for(action)
-        settings = plugin_settings(action, project)
+        settings = plugin_settings(action)
         made = [
             _made(
                 user,
@@ -458,18 +457,15 @@ def launch_labels(action: Action, given: Sequence[str]) -> list[str]:
     return workers.clean_labels(tuple(given))
 
 
-def plugin_settings(action: Action, project: Project) -> dict[str, Any]:
-    """Settings pinned for this run, including the project's selected starter flow."""
+def plugin_settings(action: Action) -> dict[str, Any]:
+    """The plugin's settings, pinned for this run."""
     if not registry.plugins()[action.plugin].settings:
         return {}
     try:
         values = registry.settings(action.plugin)
     except ImproperlyConfigured as error:
         raise Refused(f"{error} Until then, its actions can't run.") from None
-    return {
-        **{name: value for name, value in values.items() if value is not None},
-        **starter_flows.run_settings(project, action.plugin),
-    }
+    return {name: value for name, value in values.items() if value is not None}
 
 
 def _queue(

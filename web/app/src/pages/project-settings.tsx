@@ -135,7 +135,8 @@ function Details({ project }: { project: Project }) {
   );
 }
 
-/** The starters installed to set it up as a service (ADR 0198), and what's applied. */
+/** The starters its plugins declare to choose its review procedures (ADR 0303), and what's
+ * applied. */
 function Starters({ project }: { project: Project }) {
   const starters = useQuery(startersQuery(project.id)).data;
   if (!starters?.length) return null;

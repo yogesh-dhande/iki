@@ -99,6 +99,21 @@ def test_strain_identity_and_stock_to_data_lineage(tmp_path: Path, database: str
         assert "base" in edited.value.errors
 
         # Each physical isolate has its own label and evidence, even for the same design.
+        # The project's Admin chooses how its experiments are signed before any is recorded
+        # (ADR 0302), as the experiments starter binds the procedure's parts.
+        from iki_server.reviews import choices
+
+        lead = User.objects.create_user("strains-lead@example.org")
+        ProjectMembership.objects.create(project=project, user=lead, role=ProjectRole.ADMIN)
+        choices.choose(
+            lead, project=project, type_name="iki/experiments.Experiment",
+            procedure="iki/experiments.experiment_review@1", flow="research",
+            binding={
+                "author": "iki/experiments.author",
+                "reviewer": "iki/experiments.reviewer",
+                "qa": "iki/experiments.qa",
+            },
+        )
         notebook = make("iki/experiments.Experiment", title="Transformation log")
         report = File.objects.create(
             project=project, blob=blob, name="isolate-A.pdf", media_type="application/pdf",

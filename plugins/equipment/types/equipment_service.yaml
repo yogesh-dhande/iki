@@ -4,10 +4,34 @@ kind: EntityType
 name: EquipmentService
 label: Equipment service
 label_plural: Equipment service records
-schema_version: 3
+schema_version: 4
 hrid: { prefix: EQS }
 description: A planned calibration or maintenance appointment and the signed evidence of what happened.
 due: due_on
+# Signed under the procedure its project chose when it was scheduled (ADR 0302).
+review:
+  needs:
+    open: scheduled
+    final: [signed_off, released]
+    states: [cancelled, submitted]
+    locks: signed
+  guards:
+    performer:
+      description: The work's own engineer signs its evidence, not a colleague on their behalf.
+      on: [signed_off, submitted]
+      check: record.performed_by == actor.person
+      message: The engineer named as having performed the work signs it.
+    performed:
+      on: [signed]
+      check: record.performed_at != null && record.report != null && record.outcome != null
+      message: Record when the work was performed, its report and its outcome before signing.
+    unperformed:
+      on: [cancelled]
+      check: record.performed_at == null && record.outcome == null && record.report == null
+      message: Cancel a scheduled appointment before recording its findings.
+  statements:
+    signed_off: I performed the recorded work and attest to the reported outcome.
+    submitted: I performed the recorded work and submit the outcome for independent review.
 fields:
   instrument: { type: ref, to: Instrument, required: true, immutable: true }
   kind:
@@ -28,11 +52,6 @@ fields:
     max_length: 240
     required: true
     description: The local written procedure and revision that define the work and its acceptance criteria.
-  review_flow:
-    type: enum
-    values: [research, regulated_qc]
-    computed: true
-    immutable: true
   performed_by:
     type: person
     role: iki/lab_roles.engineer
@@ -73,98 +92,7 @@ fields:
     type: text
     max_length: 10000
     description: For an out-of-tolerance check, explain the suspected interval and the action taken at discovery.
-  review:
-    type: state
-    initial: scheduled
-    states:
-      scheduled:
-        label: Scheduled
-        set_by: [iki/lab_roles.engineer, reviewer, qa]
-        reason: required
-        guards:
-          correctable:
-            check: state.from in ["submitted", "reviewed"]
-            message: Return an appointment awaiting review or release for correction.
-      cancelled:
-        label: Cancelled
-        set_by: [iki/lab_roles.engineer]
-        locks: true
-        reason: required
-        guards:
-          unperformed:
-            check: >-
-              state.from == "scheduled" && record.performed_at == null &&
-              record.outcome == null && record.report == null
-            message: Cancel a scheduled appointment before recording its findings.
-      signed_off:
-        label: Signed off
-        set_by: [iki/lab_roles.engineer]
-        locks: true
-        signatures:
-          [
-            {
-              meaning: verification,
-              statement: I performed the recorded work and attest to the reported outcome.,
-            },
-          ]
-        guards:
-          signed_work:
-            check: >-
-              state.from == "scheduled" && record.review_flow == "research" &&
-              record.performed_by == actor.person && record.performed_at != null &&
-              record.report != null && record.outcome != null
-            message: The performing engineer signs the recorded Research service with its time, report and outcome.
-      submitted:
-        label: Submitted
-        set_by: [iki/lab_roles.engineer]
-        locks: true
-        signatures:
-          [
-            {
-              meaning: authorship,
-              statement: I performed the recorded work and submit the outcome for independent review.,
-            },
-          ]
-        guards:
-          submitted_work:
-            check: >-
-              state.from == "scheduled" && record.review_flow == "regulated_qc" &&
-              record.performed_by == actor.person && record.performed_at != null &&
-              record.report != null && record.outcome != null
-            message: The performing engineer submits the Regulated QC service with its time, report and outcome.
-      reviewed:
-        label: Independently reviewed
-        set_by: [reviewer]
-        locks: true
-        signatures: [{ meaning: review }]
-        guards:
-          submitted:
-            check: state.from == "submitted"
-            message: Review the signed engineer submission.
-          independent:
-            check: >-
-              history.review[0].by != actor.person && last.review.submitted.by != actor.person &&
-              edits.review.scheduled.all(e, e.by != actor.person)
-            message: The creator, performer and editors need an independent reviewer.
-      released:
-        label: QA released
-        set_by: [qa]
-        locks: true
-        signatures: [{ meaning: approval, label: QA release }]
-        guards:
-          reviewed:
-            check: state.from == "reviewed" && last.review.reviewed.from == "submitted"
-            message: Release an independently reviewed service record.
-          independent:
-            check: >-
-              history.review[0].by != actor.person && last.review.submitted.by != actor.person &&
-              last.review.reviewed.by != actor.person && edits.review.scheduled.all(e, e.by != actor.person)
-            message: The creator, performer, editors and reviewer need an independent QA signer.
 rules:
-  planned_with_flow:
-    label: Review flow recorded at scheduling
-    check: record.review_flow != null
-    message: Schedule this work with the Schedule service action.
   outcome_for_kind:
     label: Outcome matches the service
     when: record.outcome != null

@@ -1415,6 +1415,7 @@ def strain_stocks(
     again = created(alice, project, "iki/strains.TransformedStrain", identity)
     if not again["reused"] or again["id"] != strain["id"]:
         fail(f"Registering {strain['hrid']}'s base and plasmid again created another strain")
+    choose_experiment_review(alice, project)
     transformation = created(
         alice, project, "iki/experiments.Experiment", {"title": "Synthetic transformation"}
     )
@@ -1607,6 +1608,7 @@ def verify_prep(
     alignment: dict[str, Any],
 ) -> None:
     """Archive the synthetic prep's alignment, sign its discrepancy and open it from the prep."""
+    choose_verification_review(alice, project)
     run = launch(
         alice,
         project,
@@ -1644,8 +1646,10 @@ def verify_prep(
         or evidence.json()["values"]["aligned"] != alignment["values"]["aligned"]
     ):
         fail(f"{assessment['hrid']} could not reopen the recorded plasmid and alignment revisions")
-    give_lab_roles(alice, project, "iki/plasmid.verification_reviewer")
-    reviewer = api_call(alice, "GET", "/me").json()["id"]
+    # Research's sign-off is someone's who didn't record it (ADR 0301): Carol reviews. Not
+    # Bob: the booking calendar's check after this needs him outside the project.
+    carol = sign_in_as("carol")
+    reviewer = assign_reviewer(alice, carol, project, "iki/plasmid.verification_reviewer")
     path = f"/entities/{assessment['id']}"
     assigned = api_call(
         alice,
@@ -1656,7 +1660,7 @@ def verify_prep(
     )
     if assigned.status_code != 200:
         fail(f"assigning the reviewer answered {assigned.status_code}: {assigned.text[:300]}")
-    signed = signing(alice, assessment, "signed_off", "alice", field="review")
+    signed = signing(carol, assessment, "signed_off", "carol", field="review")
     if signed["status"] != "signed" or not signed["set"]:
         fail(f"signing the research assessment {assessment['hrid']} gave {signed}")
     tab = api_call(
@@ -2178,6 +2182,7 @@ def whole_plasmid(alice: requests.Session, project: dict[str, Any]) -> None:
         alice, project, "iki/plasmid.PlasmidVerification", "alignment", result["id"]
     )
     if not verifications:
+        choose_verification_review(alice, project)
         launched = launch(
             alice,
             project,
@@ -4284,10 +4289,35 @@ def give_lab_roles(alice: requests.Session, project: dict[str, Any], *roles: str
 
 #: Core's result review, whose slots the shared lab roles play (ADRs 0301, 0304).
 RESULT_REVIEW = "iki/core.result_review@1"
+EXPERIMENT_REVIEW = "iki/experiments.experiment_review@1"
+#: How the experiments starter binds its procedure's parts (ADR 0304).
+EXPERIMENT_ROLES = {
+    "author": "iki/experiments.author",
+    "reviewer": "iki/experiments.reviewer",
+    "qa": "iki/experiments.qa",
+}
+#: How the equipment starters bind their procedures' parts.
+EQUIPMENT_ROLES = {
+    "engineer": "iki/lab_roles.engineer",
+    "reviewer": "iki/equipment.reviewer",
+    "qa": "iki/equipment.qa",
+}
+#: How the plasmid's prep verification starter binds the result review's parts.
+VERIFICATION_ROLES = {
+    "analyst": "iki/plasmid.verification_analyst",
+    "reviewer": "iki/plasmid.verification_reviewer",
+    "qa": "iki/lots.qa",
+}
 
 
 def choose_review(
-    alice: requests.Session, project: dict[str, Any], kind: str, flow: str = "research"
+    alice: requests.Session,
+    project: dict[str, Any],
+    kind: str,
+    flow: str = "research",
+    *,
+    procedure: str = RESULT_REVIEW,
+    binding: dict[str, str] | None = None,
 ) -> None:
     """The project's choice of review for a reviewed type (ADR 0302), before any record
     of it is made: as its Admin applies the plugin's starter, without the walk through."""
@@ -4296,11 +4326,30 @@ def choose_review(
     if now.status_code != 200:
         fail(f"reading the review choice for {kind} answered HTTP {now.status_code}")
     chosen = now.json().get("project") or {}
-    if (chosen.get("procedure"), chosen.get("flow")) == (RESULT_REVIEW, flow):
+    if (chosen.get("procedure"), chosen.get("flow")) == (procedure, flow):
         return
-    made = api_call(alice, "PUT", path, {"procedure": RESULT_REVIEW, "flow": flow})
+    body: dict[str, Any] = {"procedure": procedure, "flow": flow}
+    if binding is not None:
+        body["binding"] = binding
+    made = api_call(alice, "PUT", path, body)
     if made.status_code != 200:
         fail(f"choosing {flow} for {kind} answered HTTP {made.status_code}: {made.text[:300]}")
+
+
+def choose_experiment_review(alice: requests.Session, project: dict[str, Any]) -> None:
+    """Research, the experiments starter's suggestion: a witness signs each experiment."""
+    choose_review(
+        alice,
+        project,
+        "iki/experiments.Experiment",
+        procedure=EXPERIMENT_REVIEW,
+        binding=EXPERIMENT_ROLES,
+    )
+
+
+def choose_verification_review(alice: requests.Session, project: dict[str, Any]) -> None:
+    """Research, the prep verification starter's suggestion: an assigned reviewer signs."""
+    choose_review(alice, project, "iki/plasmid.PlasmidVerification", binding=VERIFICATION_ROLES)
 
 
 def matching_records(
@@ -4839,6 +4888,7 @@ def reagent_stock(alice: requests.Session, project: dict[str, Any]) -> None:
         fail(f"{order['hrid']} still appears outstanding after both racks arrived")
     title = "Synthetic stock-use experiment"
     kind = "iki/experiments.Experiment"
+    choose_experiment_review(alice, project)
     experiments = matching_records(alice, project, kind, "title", title)
     experiment = (
         experiments[0]
@@ -4955,6 +5005,16 @@ def equipment_calibration(
     prefix = "iki/equipment."
     give_lab_roles(alice, project, "iki/lab_roles.engineer", prefix + "qa")
     engineer = api_call(alice, "GET", "/me").json()["id"]
+    # Research, as the equipment starters suggest: the engineer signs off their service, and
+    # Equipment QA other than whoever opened or assessed an impact case signs off its
+    # disposition. Bob is that QA.
+    for kind, procedure in (
+        ("EquipmentService", prefix + "service_review@1"),
+        ("CalibrationImpact", prefix + "impact_review@1"),
+    ):
+        choose_review(alice, project, prefix + kind, procedure=procedure, binding=EQUIPMENT_ROLES)
+    bob = sign_in_as("bob")
+    assign_reviewer(alice, bob, project, prefix + "qa")
     result = record(alice, measured["id"])
     instrument = created(
         alice, project, "iki/equipment.Instrument", {"name": "Example luminescence plate reader"}
@@ -5083,7 +5143,7 @@ def equipment_calibration(
             }
         },
     )
-    disposition = signing(alice, impact, "signed_off", "alice", field="review")
+    disposition = signing(bob, impact, "signed_off", "bob", field="review")
     original = record(alice, result["id"])
     proofs = api_call(alice, "GET", f"/entities/{result['id']}/signatures?verify=true").json()
     if (
