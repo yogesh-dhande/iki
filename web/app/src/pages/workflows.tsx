@@ -8,7 +8,7 @@ import { useInfiniteQuery, useQuery, useSuspenseQuery } from "@tanstack/react-qu
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useState, type SubmitEvent } from "react";
 
-import { iki, problemOf, useApiMutation, type Project } from "../api";
+import { iki, meQuery, problemOf, useApiMutation, type Project } from "../api";
 import { inSentence, typesQuery, type EntityType } from "../entities";
 import { FieldInput } from "../entity-inputs";
 import {
@@ -95,6 +95,32 @@ function progress(run: WorkflowRun): string {
   );
 }
 
+/** With no workflow installed: where one comes from. A workflow is a plugin's reviewed
+ * definition (ADR 0079), never drawn in the app, so it says who installs one and, to an
+ * Org Admin, where the installed plugins are. */
+function NoWorkflows() {
+  const me = useQuery(meQuery).data;
+  return (
+    <div className="empty">
+      <p>
+        No workflow is installed. A workflow runs several actions as one, each step once the steps
+        it takes from have succeeded. Workflows come from plugins, which define and review each one,
+        so they aren’t drawn here.
+      </p>
+      <p>
+        {me?.can.manage_org ? (
+          <>
+            To add one, install a plugin that has it: a reviewed change to this deployment’s plugin
+            lockfile. <a href="/admin/plugins/">See the installed plugins</a>
+          </>
+        ) : (
+          "An Org Admin adds one by installing a plugin that has it."
+        )}
+      </p>
+    </div>
+  );
+}
+
 // --- The project's workflow runs ----------------------------------------------------------
 
 export function ProjectWorkflows() {
@@ -110,6 +136,8 @@ export function ProjectWorkflows() {
         : false,
   });
   const items = runs.data?.pages.flatMap((p) => p.items) ?? [];
+  const workflows = useQuery(workflowsQuery).data;
+  const none = workflows?.length === 0;
   return (
     <>
       <div className="toolbar">
@@ -126,7 +154,7 @@ export function ProjectWorkflows() {
             });
           }}
         />
-        {project.can.run.length ? (
+        {project.can.run.length && !none ? (
           <Link
             to="/projects/$slug/automation/workflows/new/"
             params={{ slug: project.slug }}
@@ -138,7 +166,9 @@ export function ProjectWorkflows() {
       </div>
       {runs.isPending ? <Loading label="Loading workflow runs…" /> : null}
       {runs.error ? <ProblemAlert problem={problemOf(runs.error)} /> : null}
-      {runs.isSuccess && items.length === 0 ? (
+      {runs.isSuccess && items.length === 0 && !status && none ? (
+        <NoWorkflows />
+      ) : runs.isSuccess && items.length === 0 ? (
         <p className="muted empty">
           {status
             ? `No workflow runs are ${WORKFLOW_STATUS[status].toLowerCase()}.`
@@ -228,8 +258,10 @@ export function NewWorkflowRun() {
         In {project.name}: each step is a run you start, recorded with who started it and why, and
         what it makes belongs to {project.name}.
       </p>
-      {runnable.length === 0 ? (
-        <p className="empty">No workflow you can run here is installed.</p>
+      {workflows.length === 0 ? (
+        <NoWorkflows />
+      ) : runnable.length === 0 ? (
+        <p className="empty">None of the installed workflows can run here.</p>
       ) : (
         <SelectField
           label="Workflow"

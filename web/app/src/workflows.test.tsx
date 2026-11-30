@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import { KINASE, renderApp, withTypes } from "./entity-fixtures";
 import { ACTION, WEIGH_ACTION, WORKFLOW, workflowRun } from "./run-fixtures";
-import { answer, calls, page, project } from "./test-server";
+import { answer, calls, ME, page, project, signedIn } from "./test-server";
 import type { Schemas } from "@ikisci/sdk";
 
 const ON_MACHINES: Schemas["WorkflowOut"] = {
@@ -58,6 +58,38 @@ describe("a project's workflows", () => {
     await renderApp("/projects/kinase-atlas/automation/workflows/");
     expect(await screen.findByText(/No workflow runs yet/)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Run a workflow" })).not.toBeInTheDocument();
+  });
+
+  it("says workflows come from plugins when none is installed, and offers no dead end", async () => {
+    onProject();
+    answer("GET /api/v1/workflows", page([]));
+    answer("GET /api/v1/workflow-runs", page([]));
+    await renderApp("/projects/kinase-atlas/automation/workflows/");
+    expect(
+      await screen.findByText(/No workflow is installed\. .* Workflows come from plugins/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/aren’t drawn here/)).toBeInTheDocument();
+    expect(
+      screen.getByText("An Org Admin adds one by installing a plugin that has it."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Run a workflow" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "See the installed plugins" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("points an Org Admin to the installed plugins, from the run form too", async () => {
+    onProject();
+    signedIn({ can: { ...ME.can, manage_org: true } });
+    answer("GET /api/v1/workflows", page([]));
+    await renderApp("/projects/kinase-atlas/automation/workflows/new/");
+    expect(await screen.findByText(/No workflow is installed\./)).toBeInTheDocument();
+    expect(screen.getByText(/install a plugin that has it/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "See the installed plugins" })).toHaveAttribute(
+      "href",
+      "/admin/plugins/",
+    );
+    expect(screen.queryByRole("combobox", { name: "Workflow" })).not.toBeInTheDocument();
   });
 
   it("says which plugin a dependency's step is from", async () => {
