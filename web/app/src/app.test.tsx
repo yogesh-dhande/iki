@@ -794,7 +794,7 @@ describe("members", () => {
     const email = screen.getByRole("textbox", { name: "Email address" });
     await waitFor(() => {
       expect(email).toHaveAccessibleDescription(
-        expect.stringContaining("No one with that email address has signed in to Iki yet."),
+        /No one with that email address has signed in to Iki yet\./,
       );
     });
     expect(calls("PUT")).toEqual([]);
@@ -810,18 +810,16 @@ describe("members", () => {
     const { user } = await renderApp("/projects/kinase-atlas/members/");
     const email = screen.getByRole("textbox", { name: "Email address" });
     expect(email).toHaveAccessibleDescription(
-      expect.stringContaining("People can be added once your identity provider provisions them."),
+      /People can be added once your identity provider provisions them\./,
     );
     await user.type(email, "new@example.com");
     await user.click(screen.getByRole("button", { name: "Add person" }));
     await waitFor(() => {
       expect(email).toHaveAccessibleDescription(
-        expect.stringContaining(
-          "No one with that email address has an Iki account. Your identity provider provisions them: assign Iki to them there, then add them once it has.",
-        ),
+        /No one with that email address has an Iki account\. Your identity provider provisions them: assign Iki to them there, then add them once it has\./,
       );
     });
-    expect(email).not.toHaveAccessibleDescription(expect.stringContaining("signed in"));
+    expect(email).not.toHaveAccessibleDescription(/signed in/);
     expect(calls("PUT")).toEqual([]);
   });
 

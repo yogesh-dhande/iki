@@ -253,7 +253,9 @@ it("says plainly when a tube was already checked or its extra was removed, and r
   if (!restore) throw new Error("No way to restore it.");
   await user.click(restore);
   await why(user, "It was in the second bag", "Restore it");
-  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
   expect(calls("POST", `${api}/lines/${removed.id}/restore`).map(made)).toEqual([
     { "If-Match": '"1"', reason: "It was in the second bag" },
   ]);
@@ -311,7 +313,9 @@ it("asks why before changing a recorded outcome, and keeps the condition note se
     "Looked again under the lamp",
   );
   await user.click(confirm);
-  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
   expect(calls("PATCH").map(made)).toEqual([
     {
       outcome: "damaged",
@@ -340,7 +344,9 @@ it("clears an outcome only with a reason", async () => {
     "Wrong tube",
   );
   await user.click(dialog.getByRole("button", { name: "Clear it" }));
-  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
   expect(calls("PATCH").map(made)).toEqual([
     // The saved note isn't sent: left out, it stays.
     { outcome: null, "If-Match": '"1"', reason: "Wrong tube" },
@@ -392,7 +398,9 @@ it("shows who changed a line first, keeps the reason, and sends again only when 
     receipt: receipt(4, [{ ...theirs, outcome: "missing", revision: 3 }]),
   });
   await user.click(dialog.getByRole("button", { name: "Save the change" }));
-  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
   expect(calls("PATCH").map(made)).toEqual([
     { outcome: "missing", "If-Match": '"1"', reason: "Not in the box after all" },
     { outcome: "missing", "If-Match": '"2"', reason: "Not in the box after all" },
@@ -443,7 +451,9 @@ it("sends nothing from a line a refetch changed while its reason was asked, and 
     receipt: receipt(4, [{ ...theirs, outcome: "missing", revision: 3 }]),
   });
   await user.click(dialog.getByRole("button", { name: "Save the change" }));
-  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
   expect(calls("PATCH").map(made)).toEqual([
     { outcome: "missing", "If-Match": '"2"', reason: "Not in the box after all" },
   ]);
@@ -477,7 +487,9 @@ it("saves a first note on a checked line in one step, and asks why only to chang
     receipt: receipt(4, [{ ...first, revision: 3 }]),
   });
   await why(user, "It was the next tube’s", "Save the change");
-  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
   expect(calls("PATCH").map(made)).toEqual([
     { outcome: "matched", note: "Label smudged", "If-Match": '"1"' },
     { outcome: "matched", note: null, "If-Match": '"2"', reason: "It was the next tube’s" },

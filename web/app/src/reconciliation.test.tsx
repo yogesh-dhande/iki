@@ -171,8 +171,12 @@ it.each(["matched", "no_longer_found"] as const)(
     const remaining = finding === "matched" ? [current, checkedOut] : [checkedOut];
     answer(`PATCH ${endpoint}`, inventory(2, ...remaining));
     await user.click(dialog.getByRole("button", { name: "Clear it" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    await waitFor(() => expect(complete()).not.toHaveAttribute("aria-disabled", "true"));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(complete()).not.toHaveAttribute("aria-disabled", "true");
+    });
     expect(row.queryByRole("button", { name: "Clear previous decision" })).not.toBeInTheDocument();
     expect(calls("PATCH", endpoint).map(made)).toEqual([
       // Clearing a decision clears its note: none is sent.
@@ -268,7 +272,9 @@ it("sends nothing from a decision a refetch changed while its reason was asked, 
     inventory(3, { ...theirs, resolution: "kept", revision: 3 }),
   );
   await user.click(dialog.getByRole("button", { name: "Save the decision" }));
-  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
   expect(calls("PATCH").map(made)).toEqual([
     {
       "If-Match": '"2"',
@@ -604,7 +610,9 @@ it("asks why a scan replaces an empty position, and keeps the reason when it’s
     inventory(3, { ...empty, code: "LAB-000077", finding: "unexpected" }),
   );
   await user.click(dialog.getByRole("button", { name: "Record the new scan" }));
-  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
   expect(calls("POST", `${api}/scans`).map((c) => c.body)).toEqual([
     {
       scans: [{ position: "A3", code: "LAB-000077" }],
@@ -692,7 +700,9 @@ it("lists confirmed move and placement destinations and blocks completion during
   expect(calls("POST", `${api}/complete`)).toHaveLength(0);
   await finishScan();
   // The unchecked set is identical, but its earlier approval belonged to the old plan.
-  await waitFor(() => expect(checkbox()).not.toBeChecked());
+  await waitFor(() => {
+    expect(checkbox()).not.toBeChecked();
+  });
   expect(note()).toHaveValue("");
   expect(complete()).toHaveAttribute("aria-disabled", "true");
   await user.click(checkbox());
@@ -720,8 +730,12 @@ it("lists confirmed move and placement destinations and blocks completion during
   const hidden = screen.getByRole("button", { name: "Complete the reconciliation", hidden: true });
   expect(hidden).toHaveAttribute("aria-disabled", "true");
   await finishResolve();
-  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-  await waitFor(() => expect(checkbox()).not.toBeChecked());
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+  await waitFor(() => {
+    expect(checkbox()).not.toBeChecked();
+  });
   expect(calls("POST", `${api}/complete`)).toHaveLength(0);
   expect(note()).toHaveValue("");
   expect(complete()).toHaveAttribute("aria-disabled", "true");
@@ -960,7 +974,9 @@ it("moves only the named tube, with its reviewed version and a reason", async ()
   expect(why).toHaveFocus();
   // Not changing it leaves the choice where it was, and the count as it is.
   await user.click(dialog.getByRole("button", { name: "Don’t change it" }));
-  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
   expect(fromA2).toHaveFocus();
   expect(scans()).toHaveLength(1);
 
@@ -986,7 +1002,9 @@ it("moves only the named tube, with its reviewed version and a reason", async ()
   );
   answer(`POST ${api}/scans`, inventory(2, a1, { ...a2, found: "A3", revision: 2 }));
   await user.click(dialog.getByRole("button", { name: "Record the move" }));
-  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
   expect(screen.getByText("A3: BUFFER A, moved from A2.")).toBeVisible();
   const move = {
     scans: [{ position: "A3", code: LABEL, unregistered: { action: "move", line_id: a2.id } }],
@@ -1035,7 +1053,9 @@ it("reviews what's recorded where the moved tube lands, and asks there which tub
   ]);
   expect(dialog.getByRole("textbox", { name: "Why are you changing this?" })).toHaveValue(reason);
   await user.click(dialog.getByRole("button", { name: "Record the move" }));
-  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
   expect(scans()).toEqual([
     {
       scans: [{ position: "A3", code: LABEL }],
@@ -1097,7 +1117,9 @@ it("shows who changed the tube chosen as moved, and asks again", async () => {
   answer(`POST ${api}/scans`, inventory(3, a1, { ...reread, found: "A3", revision: 3 }));
   await user.click(again.getByRole("button", { name: /^The tube from A2/ }));
   await user.click(dialog.getByRole("button", { name: "Record the move" }));
-  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
   const move = (revision: number) => ({
     scans: [{ position: "A3", code: LABEL, unregistered: { action: "move", line_id: a2.id } }],
     reviewed_lines: [{ line_id: a2.id, revision: revision }],
