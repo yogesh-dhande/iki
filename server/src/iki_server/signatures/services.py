@@ -32,7 +32,8 @@ from django.db import transaction
 from django.db.models import F, Max, Q
 from django.utils import timezone
 
-from iki_server.accounts.models import IdentityProvider, User
+from iki_server.accounts import signing as assurance
+from iki_server.accounts.models import IdentityProvider, SigningAssurance, User
 from iki_server.audit import log
 from iki_server.audit.models import AuditEvent
 from iki_server.bundles import keys
@@ -46,6 +47,7 @@ from iki_server.org.models import Project
 from iki_server.org.permissions import Action
 from iki_server.org.services import Refused
 from iki_server.plugins.models import HistoryChange
+from iki_server.reviews import pins, readiness
 from iki_server.signatures import changes, proof, signing_keys
 from iki_server.signatures.changes import Change, roles_for
 from iki_server.signatures.entries import Reversal
@@ -86,6 +88,11 @@ class Stale(Exception):  # noqa: N818 - reads as "the revision was stale"
             super().__init__(f"It’s at revision {current} now.")
 
 
+VERIFIED_SECOND_FACTOR = tuple(
+    mode for mode in SigningAssurance if mode != SigningAssurance.RE_SIGN_IN
+)
+
+
 # --- Who may sign -------------------------------------------------------------------------------
 
 
@@ -119,7 +126,7 @@ def locked_out(user: User) -> bool:
 def identity(user: User) -> tuple[IdentityProvider, SocialAccount] | None:
     """The enabled identity provider, and who the person is there, if they've signed in
     through it."""
-    provider = IdentityProvider.objects.filter(is_enabled=True).first()
+    provider = assurance.active_provider()
     if provider is None:
         return None
     account = SocialAccount.objects.filter(user=user, provider=provider.provider_id).first()
@@ -295,6 +302,18 @@ def slots_of(user: User, signings: Sequence[Signable], *, cant: str | None) -> l
     pending: list[tuple[int, int, Signable, Mapping[int, Signature]]] = []
     # One of each signer, so what they hold in a project is read once for the page.
     signers: dict[Any, User] = {}
+    pinned = pins.pins_of({item.entity.pk: item.entity for item in signings}.values())
+    regulated = {
+        pk
+        for pk, pin in pinned.items()
+        if pin is not None
+        and readiness.needs_second_factor(pins.installed(pin.procedure), pin.flow)
+    }
+    signing_problem = (
+        assurance.SECOND_FACTOR_REQUIRED
+        if regulated and not assurance.requires_second_factor(assurance.active_provider())
+        else None
+    )
     for at, signing in enumerate(signings):
         entity, change = signing.entity, signing.change
         owner = requests.field_project(entity, change.field)
@@ -314,6 +333,12 @@ def slots_of(user: User, signings: Sequence[Signable], *, cant: str | None) -> l
                 or (change.reason == "required" and not document.get("reason"))
             ):
                 continue  # the plugin changed what it means since
+            auth = document.get("authentication") or {}
+            if entity.pk in regulated and auth.get("assurance") not in VERIFIED_SECOND_FACTOR:
+                lapsed[s.index] = (
+                    "This signature needs to be given again with a verified second factor."
+                )
+                continue
             if (
                 owner is not None
                 and _qualifies(signer, owner, roles_for(change, wanted))
@@ -363,6 +388,8 @@ def slots_of(user: User, signings: Sequence[Signable], *, cant: str | None) -> l
                 why = destination[0]
             elif cant is not None:
                 why = cant
+            elif entity.pk in regulated and signing_problem is not None:
+                why = signing_problem
             else:
                 # The change's guards and holds (ADRs 0127, 0128), with this signer acting:
                 # at each signature, so nobody signs a change they'd refuse, and again at
@@ -591,7 +618,16 @@ def begin(
         if problems:
             raise Invalid(problems)
         found_identity = identity(user)
-        assert found_identity is not None  # noqa: S101 - why_cant_sign checked it
+        if found_identity is None:
+            raise Refused(
+                "You haven’t signed in through the identity provider in use. Sign in again."
+            )
+        try:
+            policy = assurance.SigningPolicy.read(found_identity[0])
+        except ValueError:
+            raise Refused(
+                "Ask an Org Admin to check the identity provider’s signing settings."
+            ) from None
         signing = Signing.objects.create(
             user=user,
             session=_session_hash(session_key),
@@ -607,6 +643,7 @@ def begin(
             return_to=return_to[:2000],
             acknowledged=ACKNOWLEDGMENT if first else "",
             provider=found_identity[0],
+            policy_digest=_policy_digest(policy),
             expires_at=timezone.now() + SIGNING_TIME,
         )
         log.record(
@@ -655,6 +692,8 @@ class Evidence:
     methods: tuple[str, ...] = ()
     #: OIDC's ``acr``, or SAML's AuthnContextClassRef.
     context: str = ""
+    #: Microsoft Entra's ID token ``acrs`` claim.
+    entra_contexts: tuple[str, ...] = ()
 
 
 class Failure(Exception):  # noqa: N818 - reads as "a failure"
@@ -666,6 +705,34 @@ class Failure(Exception):  # noqa: N818 - reads as "a failure"
         self.message = message
         self.counts = counts
         super().__init__(message)
+
+
+def _policy_digest(policy: assurance.SigningPolicy) -> str:
+    return proof.sha256(proof.canonical([policy.mode, list(policy.contexts)]))
+
+
+def signing_policy(signing: Signing, provider: IdentityProvider) -> assurance.SigningPolicy:
+    if not provider.is_enabled:
+        raise Failure("provider", "That identity provider is no longer in use. Start again.")
+    try:
+        policy = assurance.SigningPolicy.read(provider)
+    except ValueError:
+        raise Failure(
+            "provider",
+            "Iki couldn’t check this sign-in. Ask an Org Admin to check the signing settings "
+            "for the identity provider.",
+        ) from None
+    if signing.policy_digest != _policy_digest(policy):
+        raise Failure("provider", "Signing settings changed. Start signing again.")
+    return policy
+
+
+def weak_signing() -> Failure:
+    return Failure(
+        "weak",
+        "Your sign-in didn’t show a second factor, so it didn’t sign. Try again with "
+        "your security key or authenticator. If you aren’t asked for one, contact an Org Admin.",
+    )
 
 
 def finish(signing: Signing, evidence: Evidence) -> Signing:
@@ -683,8 +750,15 @@ def finish(signing: Signing, evidence: Evidence) -> Signing:
                 raise Failure("finished", "This signing is already finished.", counts=True)
             if s.expires_at <= timezone.now():
                 raise Failure("expired", "It took too long: start signing again.")
-            _check_evidence(s, evidence)
-            _sign(s, evidence)
+            provider = IdentityProvider.objects.select_for_update(no_key=True).get(pk=s.provider_id)
+            policy = signing_policy(s, provider)
+            _check_evidence(s, provider, evidence)
+            context = policy.verified_context(
+                evidence.context, evidence.methods, evidence.entra_contexts
+            )
+            if context is None:
+                raise weak_signing()
+            _sign(s, replace(evidence, context=context), policy.mode)
             return s
     except Failure as failure:
         return fail(signing, failure)
@@ -740,9 +814,11 @@ def fail(signing: Signing, failure: Failure) -> Signing:
     return s
 
 
-def _check_evidence(s: Signing, evidence: Evidence) -> None:
+def _check_evidence(s: Signing, provider: IdentityProvider, evidence: Evidence) -> None:
     """That the person who signed in again is the one signing, and signed in just now."""
-    account = SocialAccount.objects.filter(user=s.user, provider=s.provider.provider_id).first()
+    if evidence.protocol != provider.protocol or evidence.issuer != provider.issuer:
+        raise Failure("invalid", "The answer came from another identity provider.", counts=True)
+    account = SocialAccount.objects.filter(user=s.user, provider=provider.provider_id).first()
     if account is None or account.uid != evidence.subject:
         raise Failure(
             "someone_else",
@@ -766,7 +842,7 @@ def _check_evidence(s: Signing, evidence: Evidence) -> None:
         )
 
 
-def _sign(s: Signing, evidence: Evidence) -> Signature:
+def _sign(s: Signing, evidence: Evidence, assurance_mode: SigningAssurance) -> Signature:
     """Checks it all again and signs, under the record's lock; the last of the signatures
     a change needs makes it."""
     if s.entry_revision is not None and not s.entry_revision_reviewed:
@@ -854,6 +930,7 @@ def _sign(s: Signing, evidence: Evidence) -> Signature:
             "authenticated_at": _instant(evidence.authenticated_at),
             "methods": list(evidence.methods),
             "context": evidence.context,
+            "assurance": assurance_mode,
         },
         "key": key.public,
     }
@@ -908,6 +985,7 @@ def _sign(s: Signing, evidence: Evidence) -> Signature:
             "content_sha256": document["record"]["content_sha256"],
             "authenticated_at": document["authentication"]["authenticated_at"],
             "protocol": evidence.protocol,
+            "assurance": assurance_mode,
             "reason": s.reason,
         },
     )
@@ -1237,8 +1315,6 @@ def attested(entity: Entity, number: int) -> Attested | None:
     last changed. None unless the revision stands signed or locked: its state was set by
     signing, a signature waits on it, or it's in a state that locks. A reversal or a
     correction that unlocks it leaves nothing attested until it's signed or locked again."""
-    from iki_server.reviews import pins
-
     fields = shape(entity.type).fields(removed=True)
     states_of = {n for n, f in fields.items() if f.type == "state"}
     rows = list(

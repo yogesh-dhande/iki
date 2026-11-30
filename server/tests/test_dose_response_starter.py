@@ -33,7 +33,7 @@ from org_world import World, build_world
 from test_files import run_tasks
 from test_oauth import signed_in_token
 from test_plugin_migrations import database, django, iki, migrate, sync
-from test_signatures import ready, signed
+from test_signatures import ready, second_factor_provider, signed
 
 from iki import Client
 from iki_server.accounts.models import User
@@ -210,7 +210,7 @@ def exercise() -> None:
     with TemporaryDirectory() as tmp, _tutorial_server() as url:
         for flow in ("research", "regulated_qc"):
             world = build_world(flow)
-            ready(world)
+            ready(world, second_factor_provider())
             TeamMembership.objects.create(team=world.team, user=world.users["admin"])
             _, tokens = signed_in_token(world, "admin", scope="read write", projects=None)
             assert set(tokens["scope"].split()) == {"read", "write"}

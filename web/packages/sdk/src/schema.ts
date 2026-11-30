@@ -13660,6 +13660,11 @@ export interface components {
              * @description The identity provider you sign in again at.
              */
             provider: string | null;
+            /**
+             * Requires Second Factor
+             * @description Iki requires second-factor evidence for your signing.
+             */
+            requires_second_factor: boolean;
             /** Why Not */
             why_not: string | null;
         };
@@ -16318,6 +16323,11 @@ export interface components {
             id: string;
             /** Label */
             label: string;
+            /**
+             * Readiness Problem
+             * @description What the deployment needs before this flow can be chosen.
+             */
+            readiness_problem?: string | null;
             /**
              * Route
              * @description Its states in order: the first is where records start.
@@ -21301,6 +21311,11 @@ export interface components {
         /** SignatureAuthenticationOut */
         SignatureAuthenticationOut: {
             /**
+             * Assurance
+             * @description The signing check Iki made. `re_sign_in` means Iki checked fresh sign-in only. The other modes verified second-factor evidence. Null for older signatures whose signed document did not record the check.
+             */
+            assurance: ("re_sign_in" | "oidc_acr" | "oidc_amr" | "entra_acrs" | "saml_context") | null;
+            /**
              * Authenticated At
              * Format: date-time
              * @description When they signed in again.
@@ -21308,7 +21323,7 @@ export interface components {
             authenticated_at: string;
             /**
              * Context
-             * @description OIDC's `acr`, or SAML's AuthnContextClassRef.
+             * @description OIDC's `acr`, the verified Entra `acrs` ID, or SAML's AuthnContextClassRef.
              */
             context: string;
             /** Issuer */
@@ -22425,6 +22440,11 @@ export interface components {
             independent_roles: string[];
             /** Label */
             label: string;
+            /**
+             * Readiness Problem
+             * @description What the deployment needs before this flow can be applied.
+             */
+            readiness_problem?: string | null;
             /**
              * Required Roles
              * @description Qualified lab roles needed to run this flow.

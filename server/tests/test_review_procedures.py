@@ -24,7 +24,7 @@ from iki_test_plugins import run_output
 from org_world import build_world
 from scan_fixtures import clean_blob
 from test_plugin_migrations import database, django, iki, migrate, sync
-from test_signatures import ready, signed
+from test_signatures import ready, second_factor_provider, signed
 
 from iki_server.entities import services, states
 from iki_server.entities.models import Entity
@@ -81,7 +81,7 @@ def exercise_procedures() -> None:
     actions = importlib.import_module("qc_release")
     specifications = importlib.import_module("qc")
     world = build_world()
-    ready(world)
+    ready(world, second_factor_provider())
     project, editor, admin = world.project, world.users["editor"], world.users["admin"]
     member = {
         name: project.memberships.get(user=world.users[name]).pk

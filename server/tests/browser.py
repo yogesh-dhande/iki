@@ -102,6 +102,7 @@ def complete_setup(
     claims: dict[str, Any],
     organization: str = "Example Bio",
     recover: bool = False,
+    signing: dict[str, str] | None = None,
 ) -> Response:
     """Runs the whole first-run wizard and returns the final response."""
     token = setup_link_token(*(["--recover"] if recover else []))
@@ -118,6 +119,7 @@ def complete_setup(
             "issuer": idp.issuer,
             "client_id": idp.client_id,
             "client_secret": idp.client_secret,
+            **(signing or {}),
         },
     )
     assert response.status_code == 302, response.content.decode()

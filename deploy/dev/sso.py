@@ -269,6 +269,16 @@ def submit(
     return session.post(action, data={**inputs, **(data or {})}, headers={"Origin": IKI})
 
 
+def totp(username: str) -> str:
+    """An RFC 6238 code from this dev user's generated authenticator seed."""
+    seed = base64.b32decode(secret("keycloak-dev-otp", f"IKI_DEV_OTP_{username.upper()}"))
+    counter = (int(time.time()) // 30).to_bytes(8, "big")
+    digest = hmac.digest(seed, counter, "sha1")
+    offset = digest[-1] & 15
+    value = int.from_bytes(digest[offset : offset + 4], "big") & 0x7FFFFFFF
+    return f"{value % 1_000_000:06d}"
+
+
 def keycloak_sign_in(
     session: requests.Session, response: requests.Response, username: str
 ) -> requests.Response:
@@ -282,6 +292,9 @@ def keycloak_sign_in(
     action, inputs = form(response, "kc-form-login")
     password = secret("keycloak-dev", "IKI_DEV_USER_PASSWORD")
     response = session.post(action, data={**inputs, "username": username, "password": password})
+    if response.url.startswith(ISSUER) and 'id="kc-otp-login-form"' in response.text:
+        action, inputs = form(response, "kc-otp-login-form")
+        response = session.post(action, data={**inputs, "otp": totp(username)})
     if response.url.startswith(ISSUER) and "SAMLResponse" in response.text:
         action, inputs = form(response)
         response = session.post(action, data=inputs)
@@ -319,6 +332,8 @@ def set_up(admin: str, protocol: str = "oidc") -> requests.Session:
             "issuer": ISSUER,
             "client_id": "iki-web",
             "client_secret": secret("keycloak-dev", "IKI_DEV_OIDC_CLIENT_SECRET"),
+            "signing_assurance": "oidc_acr",
+            "signing_contexts": "mfa",
         }
     response = submit(
         session,
@@ -1161,6 +1176,14 @@ def saml() -> None:
     set_up("bob")
 
 
+def browser_hosts(ports: tuple[int, int]) -> str:
+    iki_port, keycloak_port = ports
+    return (
+        f"--host-resolver-rules=MAP localhost:8000 127.0.0.1:{iki_port}, "
+        f"MAP keycloak.iki.localhost:8080 127.0.0.1:{keycloak_port}"
+    )
+
+
 def in_a_browser(user: str, ports: tuple[int, int]) -> None:
     """Chromium: sign in through Keycloak's page, then create a project in the web app.
 
@@ -1168,15 +1191,10 @@ def in_a_browser(user: str, ports: tuple[int, int]) -> None:
     """
     from playwright.sync_api import Error, sync_playwright
 
-    iki_port, keycloak_port = ports
-    rules = (
-        f"MAP localhost:8000 127.0.0.1:{iki_port}, "
-        f"MAP keycloak.iki.localhost:8080 127.0.0.1:{keycloak_port}"
-    )
     name = f"Browser {int(time.time())}"
     with sync_playwright() as playwright:
         try:
-            chromium = playwright.chromium.launch(args=[f"--host-resolver-rules={rules}"])
+            chromium = playwright.chromium.launch(args=[browser_hosts(ports)])
         except Error as error:
             fail(f"Chromium didn't start ({error}). Run: uv run playwright install chromium")
         page = chromium.new_page()
@@ -2773,7 +2791,40 @@ def assign_reviewer(
     return person
 
 
-def signatures(alice: requests.Session, project: dict[str, Any]) -> None:
+def sign_in_browser(hrid: str, username: str, ports: tuple[int, int]) -> None:
+    """Use the sign dialog and complete a real Keycloak step-up in Chromium."""
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as playwright:
+        chromium = playwright.chromium.launch(args=[browser_hosts(ports)])
+        page = chromium.new_page()
+        page.goto(f"{IKI}/entities/{hrid}/")
+        page.get_by_role("button", name="Continue with Keycloak").click()
+        page.locator("#username").fill(username)
+        password = secret("keycloak-dev", "IKI_DEV_USER_PASSWORD")
+        page.locator("#password").fill(password)
+        page.locator("#kc-login").click()
+        page.get_by_role("button", name="Sign: Authorship", exact=True).click()
+        dialog = page.get_by_role("alertdialog", name=f"Sign {hrid}: Authorship")
+        dialog.get_by_text(
+            "Iki requires a second factor for this signature", exact=False
+        ).wait_for()
+        agree = dialog.get_by_role("checkbox", name="I agree", exact=True)
+        if agree.count():
+            agree.check()
+        dialog.get_by_role("button", name="Sign in again to sign").click()
+        page.locator("#password").fill(password)
+        page.locator("#kc-login").click()
+        otp = page.locator("#kc-otp-login-form")
+        otp.locator("#otp").fill(totp(username))
+        otp.locator("#kc-login").click()
+        page.wait_for_url(re.compile(r"[?&]signing="))
+        page.get_by_text(f"You signed {hrid}. Its Status is In review now.").wait_for()
+        chromium.close()
+    ok(f"in Chromium, {username} signed {hrid} after entering a Keycloak authenticator code")
+
+
+def signatures(alice: requests.Session, project: dict[str, Any], ports: tuple[int, int]) -> None:
     """Electronic signatures (ADR 0126) against Keycloak: submitting a sample signs in again
     there (prompt=login, its auth_time checked, ADR 0124), sets its state, shows with it and
     verifies; signing in at Keycloak as someone else gives no signature."""
@@ -2842,12 +2893,13 @@ def signatures(alice: requests.Session, project: dict[str, Any]) -> None:
     if direct.status_code != 409 or direct.json().get("code") != "signatures_required":
         fail(f"setting {sample['hrid']} in_review directly answered HTTP {direct.status_code}")
     started = time.time()
-    done = signing(alice, sample, "in_review", "alice")
-    if done["status"] != "signed" or not done["set"] or done["state"] != "in_review":
-        fail(f"signing {sample['hrid']} at Keycloak gave {done}")
+    sign_in_browser(sample["hrid"], "alice", ports)
     listed = api_call(alice, "GET", f"/entities/{sample['id']}/signatures?verify=true").json()
     [signature] = listed["signatures"]
-    signed_in = datetime.fromisoformat(signature["authentication"]["authenticated_at"])
+    authentication = signature["authentication"]
+    if authentication["assurance"] != "oidc_acr" or authentication["context"] != "mfa":
+        fail(f"{sample['hrid']}'s signing evidence doesn't show the Keycloak step-up")
+    signed_in = datetime.fromisoformat(authentication["authenticated_at"])
     if signed_in.timestamp() < started - 60:
         fail(f"Keycloak's auth_time {signed_in} is from before signing began: no fresh sign-in")
     if not signature["verification"]["valid"]:
@@ -7559,7 +7611,9 @@ def budget_warns(project: dict[str, Any]) -> None:
         api_call(bob, "PUT", path, {"roles": roles})
 
 
-def product_scenarios(alice: requests.Session, project: dict[str, Any]) -> None:
+def product_scenarios(
+    alice: requests.Session, project: dict[str, Any], ports: tuple[int, int]
+) -> None:
     """Run the scientific checks for the product lock in the newly created Atlas project."""
     monomer_library(alice, project)
     dna_actions(alice, project)
@@ -7575,7 +7629,7 @@ def product_scenarios(alice: requests.Session, project: dict[str, Any]) -> None:
     lots(alice, project)
     mouse_stocks(alice, project)
     bookings(alice, project)
-    signatures(alice, project)
+    signatures(alice, project, ports)
     stability_study(alice, project)
     plate_assay(alice, project)
     reagent_stock(alice, project)
@@ -7620,7 +7674,7 @@ def main() -> None:
         webhooks(admin)
         certify_dev_signatures(admin)
         alice = sign_in_as("alice")
-        product_scenarios(alice, project)
+        product_scenarios(alice, project, (args.iki_port, args.keycloak_port))
         sys.stdout.write(
             kubectl(
                 "exec",

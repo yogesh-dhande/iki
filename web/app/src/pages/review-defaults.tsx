@@ -159,7 +159,7 @@ function DefaultCard({ starter }: { starter: Starter }) {
           options={starter.flows.map((f) => ({
             value: f.id,
             label: f.id === starter.suggested ? `${f.label} (suggested)` : f.label,
-            description: f.summary,
+            description: f.readiness_problem ? `${f.summary} ${f.readiness_problem}` : f.summary,
           }))}
         />
         {roleOptions.length > 1

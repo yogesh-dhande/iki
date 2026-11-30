@@ -1,8 +1,8 @@
 """Signing in again to sign, through the organization's identity provider (ADR 0124).
 
-Iki has no passwords (ADR 0023), so the identity provider checks who's signing, with
-whatever it asks for: a password and a second factor, a passkey. Each signature asks it
-to sign the person in again, however recently they did:
+Iki has no passwords (ADR 0023), so the identity provider checks who's signing.
+Each signature asks it to sign the person in again, however recently they did, and
+Iki checks the evidence required by the provider's signing policy:
 
 - **OpenID Connect**: an authorization request with ``prompt=login`` and ``max_age=0``,
   its own ``state``, ``nonce`` and PKCE verifier. The ID token's signature, issuer,
@@ -24,10 +24,12 @@ from __future__ import annotations
 import base64
 import datetime as dt
 import hashlib
+import json
 import secrets
 import time
 from typing import Any
 from urllib.parse import urlencode, urlsplit
+from xml.sax.saxutils import escape
 
 import requests
 import structlog
@@ -39,7 +41,6 @@ from allauth.socialaccount.providers.openid_connect.views import OpenIDConnectOA
 from allauth.socialaccount.providers.saml import views as saml_views
 from allauth.socialaccount.providers.saml.utils import build_saml_config, prepare_django_request
 from allauth.socialaccount.sessions import LoginSession
-from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.http import HttpRequest, HttpResponse
@@ -51,7 +52,8 @@ from onelogin.saml2.errors import OneLogin_Saml2_Error
 from onelogin.saml2.response import OneLogin_Saml2_Response
 from onelogin.saml2.utils import OneLogin_Saml2_Utils
 
-from iki_server.accounts.models import IdentityProvider
+from iki_server.accounts.models import IdentityProvider, SigningAssurance
+from iki_server.accounts.signing import SigningPolicy
 from iki_server.signatures import services
 from iki_server.signatures.models import Signing
 
@@ -115,17 +117,13 @@ def start(request: HttpRequest, signing_id: str) -> HttpResponse:
     if signing is None:
         return _gone(request)
     provider = signing.provider
-    if not provider.is_enabled:
-        return back(
-            services.fail(
-                signing,
-                services.Failure("provider", "That identity provider isn't the one in use now."),
-            )
-        )
     try:
+        policy = services.signing_policy(signing, provider)
         if provider.is_saml:
-            return _saml_start(request, signing, provider)
-        return _oidc_start(request, signing, provider)
+            return _saml_start(request, signing, provider, policy)
+        return _oidc_start(request, signing, provider, policy)
+    except services.Failure as failure:
+        return back(services.fail(signing, failure))
     except (requests.RequestException, OneLogin_Saml2_Error, KeyError, ValueError) as error:
         logger.warning("signing_start_failed", error=type(error).__name__)
         return back(
@@ -145,7 +143,9 @@ def _adapter(request: HttpRequest, provider: IdentityProvider) -> OpenIDConnectO
     return OpenIDConnectOAuth2Adapter(request, provider.provider_id)
 
 
-def _oidc_start(request: HttpRequest, signing: Signing, provider: IdentityProvider) -> HttpResponse:
+def _oidc_start(
+    request: HttpRequest, signing: Signing, provider: IdentityProvider, policy: SigningPolicy
+) -> HttpResponse:
     adapter = _adapter(request, provider)
     app = adapter.get_provider().app
     config = adapter.openid_config
@@ -167,12 +167,23 @@ def _oidc_start(request: HttpRequest, signing: Signing, provider: IdentityProvid
         "max_age": "0",
         "login_hint": signing.user.email,
     }
-    if settings.IKI_SIGNING_AUTHN_CONTEXTS:
-        params["acr_values"] = " ".join(settings.IKI_SIGNING_AUTHN_CONTEXTS)
+    if policy.mode == SigningAssurance.OIDC_ACR:
+        params["acr_values"] = " ".join(policy.contexts)
+    elif policy.mode == SigningAssurance.OIDC_AMR:
+        params["claims"] = json.dumps({"id_token": {"amr": {"essential": True}}})
+    elif policy.mode == SigningAssurance.ENTRA_ACRS:
+        params["claims"] = json.dumps(
+            {"id_token": {"acrs": {"essential": True, "value": policy.contexts[0]}}}
+        )
     _keep(
         request,
         state,
-        {"signing": str(signing.pk), "protocol": "oidc", "nonce": nonce, "verifier": verifier},
+        {
+            "signing": str(signing.pk),
+            "protocol": "oidc",
+            "nonce": nonce,
+            "verifier": verifier,
+        },
     )
     return redirect(f"{config['authorization_endpoint']}?{urlencode(params)}")
 
@@ -181,7 +192,11 @@ def oidc_callback(request: HttpRequest, provider_id: str) -> HttpResponse:
     """The provider's redirect back: a signing's, if its ``state`` is one this session
     waits for, else a sign-in's, for allauth."""
     state = request.GET.get("state", "")
-    if state and state in _waiting(request) and request.user.is_authenticated:
+    if (
+        state
+        and _waiting(request).get(state, {}).get("protocol") == "oidc"
+        and request.user.is_authenticated
+    ):
         entry = _take(request, state)
         assert entry is not None  # noqa: S101 - just checked
         return _oidc_finish(request, provider_id, entry)
@@ -193,14 +208,19 @@ def _oidc_finish(request: HttpRequest, provider_id: str, entry: dict[str, Any]) 
     if signing is None:
         return _gone(request)
     try:
-        evidence = _oidc_evidence(request, signing, provider_id, entry)
+        policy = services.signing_policy(signing, signing.provider)
+        evidence = _oidc_evidence(request, signing, provider_id, entry, policy)
     except services.Failure as failure:
         return back(services.fail(signing, failure))
     return back(services.finish(signing, evidence))
 
 
 def _oidc_evidence(
-    request: HttpRequest, signing: Signing, provider_id: str, entry: dict[str, Any]
+    request: HttpRequest,
+    signing: Signing,
+    provider_id: str,
+    entry: dict[str, Any],
+    policy: SigningPolicy,
 ) -> services.Evidence:
     provider = signing.provider
     if provider.provider_id != provider_id or provider.is_saml:
@@ -209,6 +229,12 @@ def _oidc_evidence(
         )
     error = request.GET.get("error", "")
     if error:
+        if policy.requires_second_factor and error in {
+            "insufficient_claims",
+            "unmet_authentication_requirements",
+            "acr_not_satisfied",
+        }:
+            raise services.weak_signing()
         if error in CANCELLED:
             raise services.Failure("cancelled", "You didn't sign in again, so it didn't sign.")
         raise services.Failure(
@@ -270,24 +296,28 @@ def _oidc_evidence(
             "The identity provider didn't say when you signed in (auth_time), so Iki can't "
             "tell you signed in again. An Org Admin should have it sent.",
         )
-    context = str(claims.get("acr") or "")
-    wanted = settings.IKI_SIGNING_AUTHN_CONTEXTS
-    if wanted and context not in wanted:
+    try:
+        authenticated_at = dt.datetime.fromtimestamp(auth_time, dt.UTC)
+    except (OSError, OverflowError, ValueError):
         raise services.Failure(
-            "weak",
-            "The identity provider signed you in without the authentication signing needs ("
-            + ", ".join(wanted)
-            + ").",
-        )
-    methods = claims.get("amr")
+            "invalid", "The identity provider sent an invalid sign-in time.", counts=True
+        ) from None
+    context = claims.get("acr")
     return services.Evidence(
         protocol="oidc",
         issuer=str(claims.get("iss", "")),
         subject=str(claims.get("sub", "")),
-        authenticated_at=dt.datetime.fromtimestamp(auth_time, dt.UTC),
-        methods=tuple(str(m) for m in methods) if isinstance(methods, list) else (),
-        context=context,
+        authenticated_at=authenticated_at,
+        methods=_claim_strings(claims.get("amr")),
+        context=context if isinstance(context, str) else "",
+        entra_contexts=_claim_strings(claims.get("acrs")),
     )
+
+
+def _claim_strings(value: Any) -> tuple[str, ...]:  # noqa: ANN401 - untrusted JSON claim
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        return tuple(value)
+    return ()
 
 
 def _signing(request: HttpRequest, entry: dict[str, Any]) -> Signing | None:
@@ -323,23 +353,33 @@ class _Auth(OneLogin_Saml2_Auth):  # type: ignore[misc]
         self.authn_instant = response.get_authn_instant()
 
 
-def _saml_config(request: HttpRequest, provider: IdentityProvider) -> dict[str, Any]:
+def _saml_config(
+    request: HttpRequest, provider: IdentityProvider, policy: SigningPolicy
+) -> dict[str, Any]:
     app = provider.to_social_app()
     config: dict[str, Any] = build_saml_config(request, app.settings, app.client_id)
-    if settings.IKI_SIGNING_AUTHN_CONTEXTS:
-        config["security"]["requestedAuthnContext"] = list(settings.IKI_SIGNING_AUTHN_CONTEXTS)
+    if policy.mode == SigningAssurance.SAML_CONTEXT:
+        config["security"]["requestedAuthnContext"] = [escape(c) for c in policy.contexts]
         config["security"]["requestedAuthnContextComparison"] = "exact"
+    else:
+        config["security"]["requestedAuthnContext"] = False
     return config
 
 
-def _saml_start(request: HttpRequest, signing: Signing, provider: IdentityProvider) -> HttpResponse:
-    auth = _Auth(prepare_django_request(request), _saml_config(request, provider))
+def _saml_start(
+    request: HttpRequest, signing: Signing, provider: IdentityProvider, policy: SigningPolicy
+) -> HttpResponse:
+    auth = _Auth(prepare_django_request(request), _saml_config(request, provider, policy))
     state = secrets.token_urlsafe(32)
     url = auth.login(return_to=state, force_authn=True)
     _keep(
         request,
         state,
-        {"signing": str(signing.pk), "protocol": "saml", "request_id": auth.get_last_request_id()},
+        {
+            "signing": str(signing.pk),
+            "protocol": "saml",
+            "request_id": auth.get_last_request_id(),
+        },
     )
     return redirect(url)
 
@@ -366,21 +406,22 @@ def _saml_finish(request: HttpRequest, posted: HttpRequest, entry: dict[str, Any
     if signing is None:
         return _gone(request)
     try:
-        evidence = _saml_evidence(posted, signing, entry)
+        policy = services.signing_policy(signing, signing.provider)
+        evidence = _saml_evidence(posted, signing, entry, policy)
     except services.Failure as failure:
         return back(services.fail(signing, failure))
     return back(services.finish(signing, evidence))
 
 
 def _saml_evidence(
-    posted: HttpRequest, signing: Signing, entry: dict[str, Any]
+    posted: HttpRequest, signing: Signing, entry: dict[str, Any], policy: SigningPolicy
 ) -> services.Evidence:
     provider = signing.provider
     if not provider.is_saml:
         raise services.Failure(
             "invalid", "The answer came from another identity provider.", counts=True
         )
-    auth = _Auth(prepare_django_request(posted), _saml_config(posted, provider))
+    auth = _Auth(prepare_django_request(posted), _saml_config(posted, provider, policy))
     try:
         auth.process_response(request_id=entry.get("request_id"))
     except (OneLogin_Saml2_Error, ValueError):
@@ -401,20 +442,12 @@ def _saml_evidence(
             "The identity provider didn't say when you signed in (AuthnInstant), so Iki can't "
             "tell you signed in again.",
         )
-    contexts = [str(c) for c in auth.get_last_authn_contexts() or ()]
-    wanted = settings.IKI_SIGNING_AUTHN_CONTEXTS
-    if wanted and not set(contexts) & set(wanted):
-        raise services.Failure(
-            "weak",
-            "The identity provider signed you in without the authentication signing needs ("
-            + ", ".join(wanted)
-            + ").",
-        )
+    contexts: list[str | None] = auth.get_last_authn_contexts() or []
     social = provider.to_social_app().get_provider(posted)
     return services.Evidence(
         protocol="saml",
         issuer=provider.issuer,
         subject=str(social.extract_uid(auth)),
         authenticated_at=dt.datetime.fromtimestamp(auth.authn_instant, dt.UTC),
-        context=contexts[0] if contexts else "",
+        context=contexts[0] if len(contexts) == 1 and isinstance(contexts[0], str) else "",
     )

@@ -11,8 +11,9 @@ from django.db import transaction
 from django.http import HttpRequest
 from django.utils import timezone
 
-from iki_server.accounts.models import IdentityProvider
+from iki_server.accounts.models import IdentityProvider, SigningAssurance
 from iki_server.accounts.session_policy import SETUP_SESSION_KEY
+from iki_server.accounts.signing import SigningPolicy
 from iki_server.setup.models import SetupToken, hash_token
 
 SESSION_KEY = SETUP_SESSION_KEY
@@ -24,6 +25,7 @@ class SetupGrant:
     token: SetupToken
     #: The provider being configured in the wizard, if any yet.
     identity_provider_id: str | None
+    signing_policy: SigningPolicy | None = None
 
     @property
     def recovery(self) -> bool:
@@ -87,19 +89,33 @@ def _load(request: HttpRequest) -> SetupGrant | None:
     ):
         session.pop(SESSION_KEY, None)
         return None
-    return SetupGrant(token=record, identity_provider_id=data.get("identity_provider"))
+    mode = data.get("signing_assurance")
+    policy = (
+        SigningPolicy(SigningAssurance(mode), tuple(data.get("signing_contexts", ())))
+        if mode
+        else None
+    )
+    return SetupGrant(
+        token=record, identity_provider_id=data.get("identity_provider"), signing_policy=policy
+    )
 
 
-def set_identity_provider(request: HttpRequest, provider: IdentityProvider) -> None:
+def set_identity_provider(
+    request: HttpRequest, provider: IdentityProvider, policy: SigningPolicy
+) -> None:
     grant = current(request)
     if grant is None:
         raise PermissionError("no setup grant")
     request.session[SESSION_KEY] = {
         "token": str(grant.token.pk),
         "identity_provider": str(provider.pk),
+        "signing_assurance": policy.mode,
+        "signing_contexts": policy.contexts,
     }
     setattr(
-        request, _CACHE_ATTR, SetupGrant(token=grant.token, identity_provider_id=str(provider.pk))
+        request,
+        _CACHE_ATTR,
+        SetupGrant(token=grant.token, identity_provider_id=str(provider.pk), signing_policy=policy),
     )
 
 

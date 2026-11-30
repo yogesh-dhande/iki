@@ -137,6 +137,7 @@ const GIVEN: Schemas["SignatureOut"] = {
     subject: "uid-1",
     authenticated_at: "2026-11-18T14:03:20Z",
     methods: ["pwd", "otp"],
+    assurance: "oidc_amr",
     context: "",
   },
   deployment: "iki.example.com",
@@ -209,6 +210,7 @@ function onLot(signatures: Schemas["SignatureOut"][] = []): void {
     acknowledgment:
       "My electronic signature is the legally binding equivalent of my handwritten signature.",
     provider: "Acme SSO",
+    requires_second_factor: false,
     locked: false,
   });
 }
@@ -389,6 +391,7 @@ describe("a record's signatures", () => {
               acknowledged: false,
               acknowledgment: "My electronic signature is legally binding.",
               provider: "Acme SSO",
+              requires_second_factor: false,
               locked: false,
             });
           };
@@ -420,6 +423,7 @@ describe("a record's signatures", () => {
       acknowledged: true,
       acknowledgment: "",
       provider: "Acme SSO",
+      requires_second_factor: false,
       locked: false,
     });
     const route = `/api/v1/entities/${LOT_ID}/signatures`;

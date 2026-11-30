@@ -75,6 +75,7 @@ class AuthnRequest:
     acs_url: str
     relay_state: str
     force_authn: bool = False
+    contexts: tuple[str, ...] = ()
 
 
 @dataclass
@@ -133,6 +134,12 @@ class FakeSamlIdP:
             acs_url=root.get("AssertionConsumerServiceURL", ""),
             relay_state=query.get("RelayState", ""),
             force_authn=root.get("ForceAuthn") == "true",
+            contexts=tuple(
+                node.text or ""
+                for node in root.findall(
+                    f"./{{*}}RequestedAuthnContext/{{{SAML}}}AuthnContextClassRef"
+                )
+            ),
         )
 
     def respond(

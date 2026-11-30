@@ -6,7 +6,7 @@
       "migration": "0001_iki_0_1",
       "after": {
         "iki__core": "0008_complex_composition_note",
-        "iki_accounts": "0005_placeholders",
+        "iki_accounts": "0006_signing_assurance",
         "iki_amounts": "0005_amount_revision",
         "iki_audit": "0006_via_calculation",
         "iki_bundles": "0008_hrid_advance_counter",
@@ -23,7 +23,7 @@
         "iki_scim": "0001_initial",
         "iki_searches": "0002_searches_of_every_project",
         "iki_setup": "0007_remove_starter_application",
-        "iki_signatures": "0005_signing_terms",
+        "iki_signatures": "0006_signing_policy_digest",
         "iki_spreadsheets": "0005_import_headers",
         "iki_storage": "0007_receipt_and_movement_privacy",
         "iki_tasks": "0001_task_queue",

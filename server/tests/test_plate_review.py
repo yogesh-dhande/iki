@@ -12,7 +12,7 @@ from org_world import World, build_world
 from scan_fixtures import clean_blob
 from service_reviews import CORE, REQUEST, serve
 from test_plugin_migrations import database, django, iki, migrate, sync
-from test_signatures import begin, evidence, ready, signed
+from test_signatures import begin, evidence, ready, second_factor_provider, signed
 
 from iki_server.entities import requests, services, states
 from iki_server.entities.models import Entity, ProjectLink, Revision
@@ -106,7 +106,7 @@ def _sign(world: World, who: str, record: Entity, to: str, reason: str = "") -> 
 def exercise_reviews() -> None:
     world = build_world()
     _check_drawn_flows(world)
-    ready(world)
+    ready(world, second_factor_provider())
     for principal, held in {
         "editor": ("analyst", "reviewer", "qa"),
         "admin": ("reviewer", "qa"),

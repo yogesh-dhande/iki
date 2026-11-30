@@ -506,9 +506,12 @@ function SignDialog({
         />
       ) : null}
       <p className="muted">
-        Next, {mine?.provider ?? "your identity provider"} asks you to sign in again, with your
-        password and second factor: that sign-in is your signature. It’s kept with your name, the
-        date and time, and what it means, and can’t be changed or taken off the record.
+        Next, {mine?.provider ?? "your identity provider"} asks you to sign in again.
+        {mine?.requires_second_factor
+          ? " Iki requires a second factor for this signature."
+          : ""}{" "}
+        That sign-in is your signature. It’s kept with your name, the date and time, and what it
+        means, and can’t be changed or taken off the record.
       </p>
     </ConfirmDialog>
   );

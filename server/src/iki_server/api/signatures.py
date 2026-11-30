@@ -20,7 +20,8 @@ from django.http import HttpRequest, HttpResponse
 from django.urls import reverse
 from ninja import Field, Query, Router, Schema, Status
 
-from iki_server.accounts.models import User
+from iki_server.accounts.models import SigningAssurance, User
+from iki_server.accounts.signing import requires_second_factor
 from iki_server.api import preconditions
 from iki_server.api.common import caller, person, require
 from iki_server.api.entities import _find
@@ -50,13 +51,25 @@ class SignedChangeOut(Schema):
     to_label: str
 
 
+AuthenticationAssurance = Literal[
+    "re_sign_in", "oidc_acr", "oidc_amr", "entra_acrs", "saml_context"
+]
+
+
 class SignatureAuthenticationOut(Schema):
     protocol: Literal["oidc", "saml"]
     issuer: str
     subject: str = Field(description="Who the identity provider says signed in again.")
     authenticated_at: datetime = Field(description="When they signed in again.")
     methods: list[str] = Field(description="How, as the provider says (OIDC's `amr`).")
-    context: str = Field(description="OIDC's `acr`, or SAML's AuthnContextClassRef.")
+    context: str = Field(
+        description="OIDC's `acr`, the verified Entra `acrs` ID, or SAML's AuthnContextClassRef."
+    )
+    assurance: AuthenticationAssurance | None = Field(
+        description="The signing check Iki made. `re_sign_in` means Iki checked fresh sign-in "
+        "only. The other modes verified second-factor evidence. Null for older signatures "
+        "whose signed document did not record the check."
+    )
 
 
 class SignatureCheckOut(Schema):
@@ -216,6 +229,9 @@ class MySigningOut(Schema):
     acknowledged: bool = Field(description="You agreed to `acknowledgment` already.")
     acknowledgment: str
     provider: str | None = Field(description="The identity provider you sign in again at.")
+    requires_second_factor: bool = Field(
+        description="Iki requires second-factor evidence for your signing."
+    )
     locked: bool = Field(description="Failed attempts locked your signing.")
 
 
@@ -335,6 +351,7 @@ def _out(user: User, signatures: list[Signature], *, verify: bool = False) -> li
         signer = document.get("signer") or {}
         moved = document.get("change") or {}
         auth = document.get("authentication") or {}
+        assurance_mode = auth.get("assurance")
         state = standing[s.pk]
         item: dict[str, Any] = {
             "id": s.pk,
@@ -370,6 +387,7 @@ def _out(user: User, signatures: list[Signature], *, verify: bool = False) -> li
                 "authenticated_at": auth.get("authenticated_at") or s.signed_at,
                 "methods": auth.get("methods", []),
                 "context": auth.get("context", ""),
+                "assurance": assurance_mode if assurance_mode in SigningAssurance.values else None,
             },
             "deployment": s.deployment,
             "key": s.key,
@@ -632,6 +650,7 @@ def my_signing(request: HttpRequest) -> dict[str, Any]:
         "acknowledged": services.acknowledged(me),
         "acknowledgment": services.ACKNOWLEDGMENT,
         "provider": found[0].display_name if found else None,
+        "requires_second_factor": requires_second_factor(found[0] if found else None),
         "locked": services.locked_out(me),
     }
 

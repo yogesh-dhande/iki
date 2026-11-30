@@ -13,7 +13,7 @@ from django.core.exceptions import PermissionDenied
 from first_party_dependencies import FIRST_PARTY, PLUGINS, ROOT, build_order, withs
 from org_world import build_world
 from test_plugin_migrations import database, git, iki, migrate, orm, sync, upgrade
-from test_signatures import begin, ready, signed, standing
+from test_signatures import begin, ready, second_factor_provider, signed, standing
 from test_states import roles
 
 from iki_server.audit.models import AuditEvent
@@ -148,7 +148,7 @@ def snapshot(entity: Entity) -> dict[str, Any]:
 
 def exercise_review(blob: Blob) -> None:
     world = build_world()
-    ready(world)
+    ready(world, second_factor_provider())
     analyst_role = "iki/plasmid.verification_analyst"
     reviewer_role = "iki/plasmid.verification_reviewer"
     qa_role = "iki/lots.qa"

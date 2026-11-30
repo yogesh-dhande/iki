@@ -85,6 +85,7 @@ const APPROVAL: Schemas["SignatureOut"] = {
     subject: "uid-2",
     authenticated_at: "2026-11-19T15:59:50Z",
     methods: ["pwd", "otp"],
+    assurance: "oidc_amr",
     context: "",
   },
   deployment: "iki.example.com",

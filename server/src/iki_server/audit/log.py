@@ -37,6 +37,7 @@ ACTIONS: dict[str, str] = {
     "setup.link_created": "Created a setup link",
     "setup.completed": "Finished setup",
     "identity_provider.enabled": "Turned on an identity provider",
+    "identity_provider.signing_assurance_changed": "Changed signing assurance",
     "user.signed_in": "Signed in",
     "user.signed_out": "Signed out",
     "user.sign_in_refused": "Sign-in refused",

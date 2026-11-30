@@ -21,7 +21,7 @@ from iki_server.entities import registry
 from iki_server.org import lab_roles, permissions
 from iki_server.org.permissions import Action
 from iki_server.org.services import Refused
-from iki_server.reviews import pins, sync
+from iki_server.reviews import pins, readiness, sync
 from iki_server.reviews.models import Choice, Procedure
 from iki_spec import procedures
 from iki_spec.model import ReviewProcedure, ReviewSpec
@@ -143,6 +143,8 @@ def choose(
         raise Refused(" ".join(misfits), field="procedure")
     bound = _binding(found, binding)
     with transaction.atomic():
+        if problem := readiness.signing_problem(found, flow, lock=True):
+            raise Refused(problem, field="flow")
         previous = (
             Choice.objects.select_for_update()
             .filter(project=project, entity_type=type_name, superseded_at__isnull=True)

@@ -131,6 +131,11 @@ CoreDNS rewrite that points the name at the Keycloak Service. Chrome and
 Firefox resolve `*.localhost` on their own; if your browser doesn't (some
 Safari versions), add `127.0.0.1 keycloak.iki.localhost` to `/etc/hosts`.
 
+The dev realm asks for a password and an authenticator code when signing.
+After `make dev-up`, run `make dev-sso` to save this signing policy in Iki.
+`make dev-creds` shows each account's TOTP seed. Add the seed to an
+authenticator using SHA-1, six digits and a 30-second period.
+
 ## Working on the web app
 
 `make web-dev` serves the React app with instant reloads at

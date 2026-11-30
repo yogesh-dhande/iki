@@ -9,6 +9,10 @@ Iki            http://localhost:8000
 Keycloak       http://keycloak.iki.localhost:8080   admin / $(get keycloak-dev KC_BOOTSTRAP_ADMIN_PASSWORD)
   issuer       http://keycloak.iki.localhost:8080/realms/iki
   realm "iki"  users alice, bob, carol  password $(get keycloak-dev IKI_DEV_USER_PASSWORD)
+  authenticator seeds (TOTP, SHA-1, 6 digits, 30 seconds)
+    alice      $(get keycloak-dev-otp IKI_DEV_OTP_ALICE)
+    bob        $(get keycloak-dev-otp IKI_DEV_OTP_BOB)
+    carol      $(get keycloak-dev-otp IKI_DEV_OTP_CAROL)
   client       iki-web                 secret   $(get keycloak-dev IKI_DEV_OIDC_CLIENT_SECRET)
 Grafana        http://localhost:3300   admin / $(get grafana-dev admin-password)
 S3 (SeaweedFS) http://localhost:8333   bucket iki

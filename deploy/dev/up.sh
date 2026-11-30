@@ -23,7 +23,7 @@ case "$fixtures" in
   *) die "IKI_DEV_FIXTURES must be 0 (product) or 1 (CI fixtures)." ;;
 esac
 
-for tool in docker kind kubectl helm tilt openssl; do
+for tool in docker kind kubectl helm tilt openssl python3; do
   command -v "$tool" >/dev/null || die "$tool is not installed (see deploy/dev/README.md)"
 done
 docker info >/dev/null 2>&1 || die "Docker is not running"
@@ -126,6 +126,12 @@ ensure_secret keycloak-dev \
   --from-literal=KC_BOOTSTRAP_ADMIN_PASSWORD="$(rand 24 24)" \
   --from-literal=IKI_DEV_OIDC_CLIENT_SECRET="$(rand 32 32)" \
   --from-literal=IKI_DEV_USER_PASSWORD="$(rand 18 18)"
+# Store one independently generated base32 TOTP seed per development account.
+otp_seed() { python3 -c 'import base64, secrets; print(base64.b32encode(secrets.token_bytes(20)).decode())'; }
+ensure_secret keycloak-dev-otp \
+  --from-literal=IKI_DEV_OTP_ALICE="$(otp_seed)" \
+  --from-literal=IKI_DEV_OTP_BOB="$(otp_seed)" \
+  --from-literal=IKI_DEV_OTP_CAROL="$(otp_seed)"
 ensure_secret grafana-dev --from-literal=admin-password="$(rand 24 24)"
 if ! kc -n "$NAMESPACE" get secret seaweedfs-s3 >/dev/null 2>&1; then
   access_key="iki$(rand 24 17)"

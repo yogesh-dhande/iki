@@ -1,7 +1,7 @@
 {% extends "web/admin_base.html" %}
 {% block title %}Electronic signatures{% endblock %}
 {% block content %}
-<p class="muted">People sign records in Iki by signing in again at the identity provider, with their password and second factor. Each signature shows its signer’s name, the date and time, and what it means, and is bound to the revision it signs: anything changed afterwards, even in the database, fails its check (21 CFR Part 11).</p>
+<p class="muted">People sign records in Iki by signing in again at the identity provider{% if requires_second_factor %}. Iki requires a second factor for signing{% endif %}. Each signature shows its signer’s name, the date and time, and what it means, and is bound to the revision it signs: anything changed afterwards, even in the database, fails its check (21 CFR Part 11).</p>
 <div class="columns">
   <section aria-labelledby="certification-title">
     <h2 class="section-title" id="certification-title">Certification to the FDA</h2>

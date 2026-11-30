@@ -27,7 +27,7 @@ from iki_server.org import lab_roles, permissions, services
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 from iki_server.org.permissions import Action
 from iki_server.org.services import Refused
-from iki_server.reviews import choices, pins, sync
+from iki_server.reviews import choices, pins, readiness, sync
 from iki_server.reviews.models import Choice
 from iki_spec import procedures
 from iki_spec.model import ReviewProcedure, Starter
@@ -147,6 +147,7 @@ def _flow_out(
         "required_roles": sorted({bound[s] for s in plan.slots}),
         "independent_roles": sorted({bound[s] for s in plan.distinct_slots}),
         "summary": starter.summaries.get(flow) or procedure.flows[flow].summary,
+        "readiness_problem": readiness.signing_problem(procedure, flow),
         "steps": [
             {"state": st, "label": procedure.states[st].label, "slots": list(slots)}
             for st, slots in plan.steps.items()
@@ -397,6 +398,8 @@ def _plan(
     _version(starter, version)
     if flow not in starter.flows:
         raise Refused("Choose one of the starter's review flows.", field="flow")
+    if problem := readiness.signing_problem(procedure, flow):
+        raise Refused(problem, field="flow")
     bound = binding(starter, procedure, slots)
     selected = {role: set(ids) for role, ids in role_assignments.items()}
     members = _members(project, starter, procedure, flow, selected, bound)

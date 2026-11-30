@@ -22,6 +22,59 @@ data:
       "loginWithEmailAllowed": true,
       "duplicateEmailsAllowed": false,
       "bruteForceProtected": true,
+      "browserFlow": "Iki browser with step-up",
+      "attributes": { "acr.loa.map": "{\"mfa\":2}" },
+      "otpPolicyType": "totp",
+      "otpPolicyAlgorithm": "HmacSHA1",
+      "otpPolicyDigits": 6,
+      "otpPolicyPeriod": 30,
+      "otpPolicyCodeReusable": true,
+      "authenticatorConfig": [
+        { "alias": "Iki password level", "config": { "loa-condition-level": "1", "loa-max-age": "36000" } },
+        { "alias": "Iki OTP level", "config": { "loa-condition-level": "2", "loa-max-age": "0" } }
+      ],
+      "authenticationFlows": [
+        {
+          "alias": "Iki browser with step-up",
+          "providerId": "basic-flow",
+          "topLevel": true,
+          "builtIn": false,
+          "authenticationExecutions": [
+            { "authenticator": "auth-cookie", "requirement": "ALTERNATIVE", "priority": 10 },
+            { "flowAlias": "Iki credentials", "authenticatorFlow": true, "requirement": "ALTERNATIVE", "priority": 20 }
+          ]
+        },
+        {
+          "alias": "Iki credentials",
+          "providerId": "basic-flow",
+          "topLevel": false,
+          "builtIn": false,
+          "authenticationExecutions": [
+            { "flowAlias": "Iki password", "authenticatorFlow": true, "requirement": "CONDITIONAL", "priority": 10 },
+            { "flowAlias": "Iki password and OTP", "authenticatorFlow": true, "requirement": "CONDITIONAL", "priority": 20 }
+          ]
+        },
+        {
+          "alias": "Iki password",
+          "providerId": "basic-flow",
+          "topLevel": false,
+          "builtIn": false,
+          "authenticationExecutions": [
+            { "authenticator": "conditional-level-of-authentication", "authenticatorConfig": "Iki password level", "requirement": "REQUIRED", "priority": 10 },
+            { "authenticator": "auth-username-password-form", "requirement": "REQUIRED", "priority": 20 }
+          ]
+        },
+        {
+          "alias": "Iki password and OTP",
+          "providerId": "basic-flow",
+          "topLevel": false,
+          "builtIn": false,
+          "authenticationExecutions": [
+            { "authenticator": "conditional-level-of-authentication", "authenticatorConfig": "Iki OTP level", "requirement": "REQUIRED", "priority": 10 },
+            { "authenticator": "auth-otp-form", "requirement": "REQUIRED", "priority": 20 }
+          ]
+        }
+      ],
       "smtpServer": {
         "host": "mailpit.iki.svc",
         "port": "1025",
@@ -100,7 +153,13 @@ data:
           "emailVerified": true,
           "enabled": true,
           "credentials": [
-            { "type": "password", "value": "${IKI_DEV_USER_PASSWORD}", "temporary": false }
+            { "type": "password", "value": "${IKI_DEV_USER_PASSWORD}", "temporary": false },
+            {
+              "type": "otp",
+              "userLabel": "Iki development authenticator",
+              "secretData": "{\"value\":\"${IKI_DEV_OTP_ALICE}\"}",
+              "credentialData": "{\"subType\":\"totp\",\"digits\":6,\"counter\":0,\"period\":30,\"algorithm\":\"HmacSHA1\",\"secretEncoding\":\"BASE32\"}"
+            }
           ]
         },
         {
@@ -112,7 +171,13 @@ data:
           "emailVerified": true,
           "enabled": true,
           "credentials": [
-            { "type": "password", "value": "${IKI_DEV_USER_PASSWORD}", "temporary": false }
+            { "type": "password", "value": "${IKI_DEV_USER_PASSWORD}", "temporary": false },
+            {
+              "type": "otp",
+              "userLabel": "Iki development authenticator",
+              "secretData": "{\"value\":\"${IKI_DEV_OTP_BOB}\"}",
+              "credentialData": "{\"subType\":\"totp\",\"digits\":6,\"counter\":0,\"period\":30,\"algorithm\":\"HmacSHA1\",\"secretEncoding\":\"BASE32\"}"
+            }
           ]
         },
         {
@@ -124,7 +189,13 @@ data:
           "emailVerified": true,
           "enabled": true,
           "credentials": [
-            { "type": "password", "value": "${IKI_DEV_USER_PASSWORD}", "temporary": false }
+            { "type": "password", "value": "${IKI_DEV_USER_PASSWORD}", "temporary": false },
+            {
+              "type": "otp",
+              "userLabel": "Iki development authenticator",
+              "secretData": "{\"value\":\"${IKI_DEV_OTP_CAROL}\"}",
+              "credentialData": "{\"subType\":\"totp\",\"digits\":6,\"counter\":0,\"period\":30,\"algorithm\":\"HmacSHA1\",\"secretEncoding\":\"BASE32\"}"
+            }
           ]
         }
       ]
@@ -147,7 +218,7 @@ spec:
       annotations:
         # Keycloak imports the realm only on start. Bump this when the realm
         # above changes, so applying the manifests restarts Keycloak.
-        iki.dev/realm-revision: "5"
+        iki.dev/realm-revision: "6"
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
@@ -171,6 +242,7 @@ spec:
             - { name: JAVA_OPTS_KC_HEAP, value: "-XX:MaxRAMPercentage=70" }
           envFrom:
             - secretRef: { name: keycloak-dev }
+            - secretRef: { name: keycloak-dev-otp }
           ports:
             - { name: http, containerPort: 8080 }
             - { name: management, containerPort: 9000 }

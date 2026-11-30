@@ -3,13 +3,17 @@
 from datetime import timedelta
 
 from django.contrib import messages
+from django.db import transaction
 from django.db.models import Count
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 
-from iki_server.accounts.models import IdentityProvider, Kind, User
+from iki_server.accounts.models import Kind, User
+from iki_server.accounts.signing import SigningPolicy, active_provider
+from iki_server.accounts.signing_forms import SigningAssuranceForm
+from iki_server.audit import log as audit
 from iki_server.org import permissions
 from iki_server.org import services as org_services
 from iki_server.org.models import Team
@@ -42,7 +46,45 @@ def sign_in_settings(request: HttpRequest) -> HttpResponse:
             if tokens.revoke(by=me):
                 messages.success(request, "Revoked the SCIM token. Provisioning is off.")
             return redirect(request.path)
-    provider = IdentityProvider.objects.filter(is_enabled=True).first()
+    provider = active_provider()
+    signing_form = None
+    if provider is not None:
+        change = request.method == "POST" and request.POST.get("action") == "save_signing_assurance"
+        signing_form = SigningAssuranceForm(
+            request.POST if change else None,
+            protocol=provider.protocol,
+            provider=provider,
+            require_reason=True,
+        )
+        if change and signing_form.is_valid():
+            with transaction.atomic():
+                active = active_provider(lock=True)
+                if active is not None and str(active.pk) == request.POST.get("provider"):
+                    policy: SigningPolicy = signing_form.cleaned_data["policy"]
+                    before = {"mode": active.signing_assurance, "contexts": active.signing_contexts}
+                    after = {"mode": policy.mode, "contexts": list(policy.contexts)}
+                    if before != after:
+                        active.signing_assurance = policy.mode
+                        active.signing_contexts = list(policy.contexts)
+                        active.save(
+                            update_fields=["signing_assurance", "signing_contexts", "updated_at"]
+                        )
+                        audit.record(
+                            "identity_provider.signing_assurance_changed",
+                            actor=me,
+                            target=active,
+                            data={
+                                "before": before,
+                                "after": after,
+                                "reason": signing_form.cleaned_data["signing_reason"],
+                            },
+                        )
+                    messages.success(request, "Saved signing assurance.")
+                    return redirect(request.path)
+            messages.error(
+                request, "The identity provider changed. Review its settings and try again."
+            )
+            return redirect(request.path)
     expires = provider.saml_certificate_expires_at if provider else None
     groups = ScimGroup.objects.select_related("team").annotate(size=Count("memberships"))
     return render(
@@ -50,6 +92,7 @@ def sign_in_settings(request: HttpRequest) -> HttpResponse:
         "scim/settings.html",
         {
             "provider": provider,
+            "signing_form": signing_form,
             "certificate_expiring": expires is not None
             and expires - timezone.now() < CERTIFICATE_WARNING,
             "token": tokens.live(),
@@ -62,6 +105,7 @@ def sign_in_settings(request: HttpRequest) -> HttpResponse:
                 kind=Kind.PERSON, provisioned_at__isnull=True, is_active=True
             ).count(),
         },
+        status=400 if signing_form is not None and signing_form.errors else 200,
     )
 
 

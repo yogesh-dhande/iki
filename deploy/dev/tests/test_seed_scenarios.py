@@ -34,11 +34,23 @@ def test_check_runs_product_then_selected_fixtures(
     ]
     for name in steps:
         monkeypatch.setattr(sso, name, getattr(seed, name))
-    monkeypatch.setattr(sys, "argv", ["sso.py", "--check", *(["--fixtures"] if fixtures else [])])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "sso.py",
+            "--check",
+            "--iki-port",
+            "18000",
+            "--keycloak-port",
+            "18080",
+            *(["--fixtures"] if fixtures else []),
+        ],
+    )
     sso.main()
 
     alice = seed.sign_in_as.return_value
-    seed.product_scenarios.assert_called_once_with(alice, project)
+    seed.product_scenarios.assert_called_once_with(alice, project, (18000, 18080))
     seed.kubectl.assert_called_once()
     command = seed.kubectl.call_args
     assert f"IKI_SEED_PROJECT={project['id']}" in command.args

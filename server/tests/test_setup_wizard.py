@@ -10,6 +10,7 @@ from django.utils import timezone
 from fake_idp import FakeIdP
 
 from iki_server.accounts.models import IdentityProvider, User
+from iki_server.audit.models import AuditEvent
 from iki_server.org.models import OrgRole, OrgRoleAssignment
 from iki_server.setup.models import Installation, SetupToken
 
@@ -55,6 +56,23 @@ def test_wizard_configures_sso_and_makes_the_first_person_to_sign_in_admin(
     assert path_of(client.get("/setup/organization/")) == "/setup/"
     # PKCE: the token request carried a verifier the provider checked.
     assert fake_idp.token_requests[-1]["code_verifier"]
+
+
+def test_the_wizard_enables_the_provider_with_its_signing_policy(
+    client: Browser, fake_idp: FakeIdP
+) -> None:
+    response = complete_setup(
+        client,
+        fake_idp,
+        ADMIN,
+        signing={"signing_assurance": "oidc_acr", "signing_contexts": "mfa"},
+    )
+    assert path_of(response) == "/setup/done/"
+    found = IdentityProvider.objects.get(is_enabled=True)
+    assert (found.signing_assurance, found.signing_contexts) == ("oidc_acr", ["mfa"])
+    enabled = AuditEvent.objects.get(action="identity_provider.enabled")
+    assert enabled.data["signing_assurance"] == "oidc_acr"
+    assert enabled.data["signing_contexts"] == ["mfa"]
 
 
 def test_people_sign_in_after_setup_without_becoming_admins(

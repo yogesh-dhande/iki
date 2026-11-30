@@ -39,6 +39,9 @@ class StarterFlowOut(Schema):
         "group of them needs at least as many people as it has roles."
     )
     summary: str = Field(description="What the flow asks of people, in a sentence or two.")
+    readiness_problem: str | None = Field(
+        default=None, description="What the deployment needs before this flow can be applied."
+    )
     steps: list[StarterStepOut] = Field(
         description="Each state a record must be moved to, after the first, with the slots "
         "whose roles may set it.",
