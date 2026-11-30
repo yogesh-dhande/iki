@@ -6,11 +6,11 @@
  * the last word.
  */
 
+import { isApiError, type Schemas } from "@ikisci/sdk";
 import { useEffect, useState } from "react";
 
 import { expressionRenderer } from "./apps";
 import type { EntityType, FieldDef } from "./entities";
-import type { Schemas } from "@ikisci/sdk";
 
 export type Rule = Schemas["RuleOut"];
 
@@ -175,4 +175,48 @@ export function breakErrors(found: RuleBreak[]): Record<string, string> {
     }
   }
   return out;
+}
+
+/** The rules Iki said hold values the form couldn't check (`hold_reason_required`), such as
+ * one reading what a reference names, as the form says the rules it checks. */
+export function heldBy(type: EntityType, error: unknown): RuleBreak[] {
+  if (!isApiError(error, "hold_reason_required")) return [];
+  const labels = new Map((type.rules ?? []).map((r) => [r.name, r.label]));
+  return error.problem.errors
+    .filter((e) => e.hold && e.rule)
+    .map((e) => {
+      const rule = e.rule ?? "";
+      const field = e.pointer?.match(/^#\/values\/([^/]+)/)?.[1];
+      return {
+        rule,
+        label: labels.get(rule) ?? "",
+        message: e.detail,
+        hold: true,
+        fields: field ? [field] : [],
+      };
+    });
+}
+
+/**
+ * What a form says a save breaks: the rules it checks as it's typed, and those Iki held the
+ * values it was last sent for. Iki's answer stands for exactly the values it was given: a
+ * reason typed for them is sent only with them, so a change asks Iki again (ADR 0127).
+ * `sent` is what a save would send now; `answered` takes a save's error, with what it sent.
+ */
+export function useHeldBreaks(
+  type: EntityType,
+  found: RuleBreak[],
+  sent: unknown,
+): { found: RuleBreak[]; answered: (error: unknown, sent: unknown) => void } {
+  const [held, setHeld] = useState<{ sent: string; breaks: RuleBreak[] } | null>(null);
+  const now = JSON.stringify(sent);
+  const extra = held?.sent === now ? held.breaks : [];
+  const seen = new Set(found.map((b) => b.rule));
+  return {
+    found: [...found, ...extra.filter((b) => !seen.has(b.rule))],
+    answered: (error, values) => {
+      const breaks = heldBy(type, error);
+      if (breaks.length) setHeld({ sent: JSON.stringify(values), breaks });
+    },
+  };
 }

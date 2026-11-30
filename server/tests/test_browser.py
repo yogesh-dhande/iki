@@ -5058,6 +5058,74 @@ def test_a_rule_holds_a_record_and_someone_else_reviews_it(open_as: Any, world: 
     page.context.close()
 
 
+def test_a_rule_only_iki_checks_holds_what_the_form_saves_anyway(
+    open_as: Any, world: World
+) -> None:
+    """A rule that reads what a reference names (ADR 0127) is checked at the save alone, so
+    the form learns it holds the values from Iki's answer: it asks why, and the same values
+    saved with why are kept as they are and held, a new record's and an edit's."""
+    from iki_server.entities import services as entities
+
+    _lab_roles(world, editor=("analyst",))
+    toxin = Entity.objects.get(
+        pk=entities.create(
+            world.users["admin"],
+            "acme/protein.Protein",
+            world.project,
+            {"sequence": "MKTLLLTLVVVTIVCLDLGYTRKCLNTPLPLIYKTCPEG", "hazard": "bsl2"},
+        ).entity.pk
+    )
+    earlier = Entity.objects.get(
+        pk=entities.create(world.users["editor"], BATCH, world.project, {"name": "L-8"}).entity.pk
+    )
+    why_text = "Biosafety committee approved this prep: BSC-2026-117."
+
+    def saved_anyway(page: Page, button: str) -> None:
+        picker = page.get_by_role("combobox", name="Protein (optional)", exact=True)
+        picker.fill(toxin.hrid)
+        page.get_by_role("option", name=re.compile(toxin.hrid)).click()
+        page.get_by_role("button", name=button).click()
+        why = page.get_by_role("textbox", name=re.compile("^Why save it anyway"))
+        why.wait_for()
+        page.get_by_text(
+            "It breaks “Biosafety reviews a BSL-2 protein's batch”, which holds it for review."
+        ).wait_for()
+        page.get_by_text(f"{toxin.hrid} is BSL-2: biosafety reviews a batch of it.").wait_for()
+        # The refusal the form learns the hold from is expected.
+        PAGE_ERRORS[page][:] = [e for e in PAGE_ERRORS[page] if "status of 422" not in e]
+        assert_clean(page)
+        why.fill(why_text)
+        page.get_by_role("button", name=button).click()
+        heading = page.get_by_role("heading", name="Held for review")
+        heading.wait_for()
+        held = page.locator("section", has=heading)
+        held.get_by_text("Biosafety reviews a BSL-2 protein's batch", exact=True).wait_for()
+        held.get_by_text(f"“{why_text}”", exact=False).wait_for()
+        assert_clean(page)
+
+    page: Page = open_as("editor", f"/projects/kinase-atlas/entities/new/?type={BATCH}")
+    page.get_by_role("heading", level=2, name="New batch").wait_for()
+    page.get_by_role("textbox", name="Name", exact=True).fill("L-9")
+    saved_anyway(page, "Create batch")
+    made = Entity.objects.exclude(pk=earlier.pk).get(type=BATCH)
+    assert page.url.split("?")[0].endswith(f"/entities/{made.hrid}/")
+    page.context.close()
+
+    page = open_as("editor", f"/entities/{earlier.hrid}/edit")
+    page.get_by_role("textbox", name="Name", exact=True).wait_for()
+    saved_anyway(page, "Save changes")
+    page.wait_for_url(re.compile(rf"/entities/{earlier.hrid}/"))
+    page.context.close()
+
+    # Kept as they were given, and held, with why: both. A reference names the protein's
+    # registry entry (ADR 0115).
+    for record in (made, earlier):
+        named = entities.current_values_of([record])[record.pk]["protein"]
+        assert str(named) == str(toxin.entry_id or toxin.pk)
+        [hold] = record.holds.all()
+        assert (hold.rule, hold.reason) == ("biosafety_reviewed", why_text)
+
+
 def test_the_grid_finds_what_rules_caught_and_says_why(open_as: Any, world: World) -> None:
     """Search filters for what rules caught (ADR 0135): `is:held` in the search box, and a
     rule's filter in the panel, with the Rules column saying which caught each record."""

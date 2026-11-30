@@ -1367,7 +1367,8 @@ def test_a_search_by_rule_names_one_of_its_types(world: World) -> None:
     assert refused({"field": "held", "op": "eq", "value": "expires_after_made"}) == [
         (
             "#/where/value",
-            "isn't a rule that holds them for review: Batches have `purity_in_specification`.",
+            "isn't a rule that holds them for review: Batches have `purity_in_specification` "
+            "or `biosafety_reviewed`.",
         )
     ]
     assert refused({"field": "breaks", "op": "in", "value": ["expires_after_made", "nope"]}) == [

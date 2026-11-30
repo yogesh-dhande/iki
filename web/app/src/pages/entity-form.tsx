@@ -20,7 +20,7 @@
  *   first; the save goes to the record without asking.
  */
 
-import { ApiError, unwrap, isStale } from "@ikisci/sdk";
+import { unwrap, isStale } from "@ikisci/sdk";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useState, type ReactNode, type SubmitEvent } from "react";
@@ -69,7 +69,7 @@ import { createdMessage } from "../registries";
 import { fieldLabels, isServiceField, listed, writableFields } from "../requests";
 import { useRevisioned, type IfMatch } from "../revisioned";
 
-import { breakErrors, useRuleBreaks, type RuleBreak } from "../rules";
+import { breakErrors, useHeldBreaks, useRuleBreaks, type RuleBreak } from "../rules";
 
 import { AppPreview } from "./app-preview";
 import { useProject } from "../project";
@@ -263,11 +263,19 @@ function typedValues(type: EntityType, drafts: Drafts): Record<string, unknown> 
   return encodeAll(type, formFields(type), drafts).values;
 }
 
-/** Whether a save needs a hold reason: the rules it breaks hold records, or the server
- * said so. */
-function needsHold(found: RuleBreak[], error: unknown): boolean {
-  if (error instanceof ApiError && error.problem.code === "hold_reason_required") return true;
+/** Whether a save needs a hold reason: every rule it breaks, as the form checks them or as
+ * Iki said of these values, holds records. */
+function needsHold(found: RuleBreak[]): boolean {
   return found.length > 0 && found.every((b) => b.hold);
+}
+
+/** What a new record's save sends: blank fields left out, so the type's defaults apply. */
+function givenValues(type: EntityType, fields: FieldDef[], drafts: Drafts) {
+  const { values, errors } = encodeAll(type, fields, drafts);
+  const given = Object.fromEntries(
+    Object.entries(values).filter(([, v]) => v !== null && !(Array.isArray(v) && !v.length)),
+  );
+  return { given, errors };
 }
 
 /** The checks a save makes of the rules it breaks: those that refuse it, by field, and a
@@ -291,7 +299,7 @@ function HoldReason({
   onChange: (value: string) => void;
   error: string | undefined;
 }) {
-  const labels = [...new Set(found.filter((b) => b.hold).map((b) => `“${b.label}”`))];
+  const labels = [...new Set(found.filter((b) => b.hold && b.label).map((b) => `“${b.label}”`))];
   return (
     <div className="alert alert-warning" role="note">
       <p>
@@ -436,48 +444,53 @@ function NewEntityForm({ type, types }: { type: EntityType; types: EntityType[] 
   );
   const [reason, setReason] = useState("");
   const [holdReason, setHoldReason] = useState("");
-  const found = useRuleBreaks(type, typedValues(type, drafts));
+  // A new request is its project's alone: the service's fields wait until it's sent.
+  const fields = writableFields(type);
+  const { given, errors: invalid } = givenValues(type, fields, drafts);
+  const held = useHeldBreaks(type, useRuleBreaks(type, typedValues(type, drafts)), given);
+  const found = held.found;
 
+  // What's sent is passed in, as the person pressed it: never read from a render after.
   const create = useApiMutation(
-    async (values: Record<string, unknown>) =>
+    async (sent: { values: Record<string, unknown>; holdReason: string | null }) =>
       unwrap(
         await iki.POST("/api/v1/entities", {
           body: {
             type: type.name,
             project: project.id,
-            values,
+            values: sent.values,
             reason: reason.trim(),
-            ...(hold ? { hold_reason: holdReason.trim() } : {}),
+            ...(sent.holdReason !== null ? { hold_reason: sent.holdReason } : {}),
           },
         }),
       ),
     [ENTITIES],
   );
-  const hold = needsHold(found, create.error);
+  const hold = needsHold(found);
   const form = useForm(create.error, create.isPending);
   const label = inSentence(type.label);
   const registers = type.identity.length > 0;
-  // A new request is its project's alone: the service's fields wait until it's sent.
-  const fields = writableFields(type);
 
   function send() {
-    const { values, errors } = encodeAll(type, fields, drafts);
-    if (!form.validate({ ...ruleChecks(found, hold, holdReason), ...errors })) return;
-    // Blank fields are left out, so the type's defaults apply.
-    const given = Object.fromEntries(
-      Object.entries(values).filter(([, v]) => v !== null && !(Array.isArray(v) && !v.length)),
-    );
-    create.mutate(given, {
-      onSuccess: (made) => {
-        void navigate({
-          to: "/entities/$ref/",
-          params: { ref: made.hrid },
-          search: recordSearch(made, project.slug),
-        }).then(() => {
-          say(createdMessage(made, project));
-        });
+    if (!form.validate({ ...ruleChecks(found, hold, holdReason), ...invalid })) return;
+    const values = given;
+    create.mutate(
+      { values, holdReason: hold ? holdReason.trim() : null },
+      {
+        onError: (error) => {
+          held.answered(error, values);
+        },
+        onSuccess: (made) => {
+          void navigate({
+            to: "/entities/$ref/",
+            params: { ref: made.hrid },
+            search: recordSearch(made, project.slug),
+          }).then(() => {
+            say(createdMessage(made, project));
+          });
+        },
       },
-    });
+    );
   }
 
   return (
@@ -677,15 +690,16 @@ function EditEntityForm({
   const [holdReason, setHoldReason] = useState("");
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const [unchanged, setUnchanged] = useState(false);
+  // What's sent is passed in, as the person pressed it: never read from a render after.
   const save = useApiMutation(
-    async ({ values, header }: { values: Record<string, unknown>; header: IfMatch }) =>
+    async (sent: { values: Record<string, unknown>; holdReason: string | null; header: IfMatch }) =>
       unwrap(
         await iki.PATCH("/api/v1/entities/{ref}", {
-          params: { path: { ref: opened.id }, header },
+          params: { path: { ref: opened.id }, header: sent.header },
           body: {
-            values,
+            values: sent.values,
             reason: reason.trim(),
-            ...(hold ? { hold_reason: holdReason.trim() } : {}),
+            ...(sent.holdReason !== null ? { hold_reason: sent.holdReason } : {}),
           },
         }),
       ),
@@ -754,18 +768,21 @@ function EditEntityForm({
     proposed[r.field] = r.to;
     changedNames.add(r.field);
   }
-  const found = useRuleBreaks(type, proposed, changedNames);
+  const encoded = encodeAll(type, changed, drafts);
+  const held = useHeldBreaks(type, useRuleBreaks(type, proposed, changedNames), encoded.values);
+  const found = held.found;
   // Leaving with changes unsaved asks first; the save's own navigation doesn't.
   const leave = useLeaveGuard(changed.length > 0);
 
-  const hold = needsHold(found, save.error);
+  const hold = needsHold(found);
   const form = useForm(isStale(save.error) ? null : save.error, save.isPending);
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canSave) return;
     setUnchanged(false);
-    const { values, errors } = encodeAll(type, changed, drafts);
+    const values = encoded.values;
+    const errors = { ...encoded.errors };
     if (!reason.trim()) {
       if (clearing) errors["reason"] = "Give a reason for clearing this flag.";
       else if (returns.length || (changed.length > 0 && base.entity.can.edit_reason_required))
@@ -779,8 +796,11 @@ function EditEntityForm({
     rev.submit((header) => {
       setConflict(null);
       save.mutate(
-        { values, header },
+        { values, header, holdReason: hold ? holdReason.trim() : null },
         {
+          onError: (error) => {
+            held.answered(error, values);
+          },
           onSuccess: (saved) => {
             const search = recordSearch(saved);
             client.setQueryData(entityQuery(saved.hrid, search.project).queryKey, saved);

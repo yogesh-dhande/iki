@@ -126,6 +126,14 @@ rules:
     check: record.protein.hazard != "bsl3"
     message: "{{ record.protein.hrid }} is BSL-3: batches aren't made of it here."
     fields: [protein]
+  # A rule that reads what a reference names: Iki checks it at the save, and a form learns
+  # of it from the answer, as it can't check it as it's typed.
+  biosafety_reviewed:
+    label: Biosafety reviews a BSL-2 protein's batch
+    check: record.protein.hazard != "bsl2"
+    message: "{{ record.protein.hrid }} is BSL-2: biosafety reviews a batch of it."
+    fields: [protein]
+    hold: { reviewed_by: [qa] }
   proteins_not_bsl3:
     label: None of its proteins is BSL-3
     check: '!record.proteins.exists(p, p.hazard == "bsl3")'

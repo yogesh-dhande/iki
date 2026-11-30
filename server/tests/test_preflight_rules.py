@@ -79,7 +79,11 @@ def test_check_reads_a_field_that_changes_on_its_referenced_type() -> None:
 
     assert not rechecked(new_fields)
     fills = replace(old_fields["hazard"], required=True, has_default=True, default="none")
-    assert rechecked({**new_fields, "hazard": fills}) == {"protein_not_bsl3", "proteins_not_bsl3"}
+    assert rechecked({**new_fields, "hazard": fills}) == {
+        "protein_not_bsl3",
+        "biosafety_reviewed",
+        "proteins_not_bsl3",
+    }
 
 
 def test_cel_rechecks_only_fields_with_changed_values() -> None:
