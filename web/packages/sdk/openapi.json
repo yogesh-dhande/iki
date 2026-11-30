@@ -10793,6 +10793,17 @@
             "title": "Id",
             "type": "string"
           },
+          "lifted": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HoldLiftedOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "If that hold has been lifted since: who lifted it, when, and at which revision. Null while it's still in place. Lifting it doesn't lift this one."
+          },
           "reason": {
             "description": "Why it's on hold, as whoever held it said.",
             "title": "Reason",
@@ -11444,6 +11455,38 @@
           "reason"
         ],
         "title": "HoldIn",
+        "type": "object"
+      },
+      "HoldLiftedOut": {
+        "description": "The lifting of the hold a derived hold extends (ADR 0321).",
+        "properties": {
+          "lifted_at": {
+            "format": "date-time",
+            "title": "Lifted At",
+            "type": "string"
+          },
+          "lifted_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "description": "The record's revision that lifted it.",
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "lifted_by",
+          "lifted_at"
+        ],
+        "title": "HoldLiftedOut",
         "type": "object"
       },
       "HoldOccurrenceOut": {

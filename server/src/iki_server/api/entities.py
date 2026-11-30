@@ -1212,6 +1212,14 @@ class HoldOccurrenceOut(Schema):
     )
 
 
+class HoldLiftedOut(Schema):
+    """The lifting of the hold a derived hold extends (ADR 0321)."""
+
+    revision: int = Field(description="The record's revision that lifted it.")
+    lifted_by: UserOut | None
+    lifted_at: datetime
+
+
 class HeldBecauseOut(Schema):
     """The hold a derived hold extends (ADR 0321): the record it was made from, as the
     revision it names had it, and who put that on hold."""
@@ -1224,6 +1232,11 @@ class HeldBecauseOut(Schema):
     held_as_label: str | None = Field(description="What people call that role, such as QA.")
     held_by: UserOut | None = Field(description="Who put it on hold.")
     held_at: datetime | None
+    lifted: HoldLiftedOut | None = Field(
+        None,
+        description="If that hold has been lifted since: who lifted it, when, and at which "
+        "revision. Null while it's still in place. Lifting it doesn't lift this one.",
+    )
 
 
 class OnHoldOut(Schema):
@@ -2609,6 +2622,15 @@ def _on_hold_out(
             "held_as_label": lab_roles.label(source.held_as) if source.held_as else None,
             "held_by": source.by,
             "held_at": source.at,
+            "lifted": (
+                {
+                    "revision": source.lifted.revision,
+                    "lifted_by": source.lifted.by,
+                    "lifted_at": source.lifted.at,
+                }
+                if source.lifted is not None
+                else None
+            ),
         }
     _, lifting = lifters(entity, values)
     return {

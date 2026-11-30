@@ -68,16 +68,28 @@ function heldBy(hold: OnHold) {
 }
 
 /** Why a derived hold is held: “Held because TUB-000123 is on hold (QA: its reason), put
- * on hold by Dana Lee.” The record it extends, the role that hold was set as, and why. */
+ * on hold by Dana Lee.” The record it extends, the role that hold was set as, and why; and,
+ * once that hold is lifted, that it was, when and by whom, as this one stays until it's
+ * lifted too. */
 function HeldBecause({ because }: { because: NonNullable<OnHold["because"]> }) {
+  const lifted = because.lifted;
   return (
     <p>
       Held because{" "}
       <Link to="/entities/$ref/" params={{ ref: because.id }}>
         {because.hrid}
       </Link>{" "}
-      is on hold ({because.held_as_label ?? "no role"}: “{because.reason}”)
+      {lifted ? "was" : "is"} on hold ({because.held_as_label ?? "no role"}: “{because.reason}”)
       {because.held_by ? `, put on hold by ${personName(because.held_by)}` : ""}.
+      {lifted ? (
+        <>
+          {" "}
+          That hold was lifted
+          {lifted.lifted_by ? ` by ${personName(lifted.lifted_by)}` : ""},{" "}
+          <RelativeTime value={lifted.lifted_at} /> (revision {lifted.revision}); this one stays
+          until it’s lifted too.
+        </>
+      ) : null}
     </p>
   );
 }

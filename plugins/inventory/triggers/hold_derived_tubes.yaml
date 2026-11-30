@@ -4,8 +4,10 @@ name: hold_derived_tubes
 label: Hold all stock derived from withdrawn stock
 description: >-
   When a container goes on hold, holds every container in the project split or
-  transferred from it, up to ten steps on, each held because the source is and lifted
-  as its hold is. Off until a project admin turns it on; its holds are theirs.
+  transferred from it, up to ten steps on, each held because the source is. Each stays
+  held until it's lifted on its own, by the roles that lift the source's hold: lifting
+  the source's lifts none of them. Off until a project admin turns it on; its holds are
+  theirs.
 on: changed
 type: Container
 field: on_hold

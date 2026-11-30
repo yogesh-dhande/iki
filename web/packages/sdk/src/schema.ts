@@ -11331,6 +11331,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** @description If that hold has been lifted since: who lifted it, when, and at which revision. Null while it's still in place. Lifting it doesn't lift this one. */
+            lifted?: components["schemas"]["HoldLiftedOut"] | null;
             /**
              * Reason
              * @description Why it's on hold, as whoever held it said.
@@ -11651,6 +11653,23 @@ export interface components {
              * @description The lab role you hold it as, qualified, of `can.hold.set_as`: needed when you hold more than one. It says who lifts the hold.
              */
             role?: string | null;
+        };
+        /**
+         * HoldLiftedOut
+         * @description The lifting of the hold a derived hold extends (ADR 0321).
+         */
+        HoldLiftedOut: {
+            /**
+             * Lifted At
+             * Format: date-time
+             */
+            lifted_at: string;
+            lifted_by: components["schemas"]["UserOut"] | null;
+            /**
+             * Revision
+             * @description The record's revision that lifted it.
+             */
+            revision: number;
         };
         /**
          * HoldOccurrenceOut

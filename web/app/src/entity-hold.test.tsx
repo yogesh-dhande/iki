@@ -208,6 +208,37 @@ describe("a record's hold", () => {
     expect(banner).toHaveTextContent("Lifted by QA.");
   });
 
+  it("says when the hold a derived hold extends was lifted, and that this one stays", async () => {
+    const SAM = { ...DANA, id: "00000000-0000-7000-8000-00000000a203", name: "Sam Achebe" };
+    onVial(
+      vial(
+        hold({
+          via: "run",
+          reason: `Held because TUB-000101 is on hold (QA: ${EXCURSION})`,
+          because: {
+            id: "00000000-0000-7000-8000-00000000d300",
+            hrid: "TUB-000101",
+            revision: 5,
+            reason: EXCURSION,
+            held_as: QA.name,
+            held_as_label: QA.label,
+            held_by: DANA,
+            held_at: "2026-11-27T07:30:00Z",
+            lifted: { revision: 7, lifted_by: SAM, lifted_at: "2026-11-28T09:00:00Z" },
+          },
+        }),
+        can(),
+      ),
+    );
+    await renderApp("/entities/TUB-000123/");
+    const banner = await screen.findByRole("region", { name: "On hold" });
+    expect(banner).toHaveTextContent(
+      `Held because TUB-000101 was on hold (QA: “${EXCURSION}”), put on hold by Dana Okafor. That hold was lifted by Sam Achebe,`,
+    );
+    expect(banner).toHaveTextContent("(revision 7); this one stays until it’s lifted too.");
+    expect(banner).not.toHaveTextContent("is on hold");
+  });
+
   it("is lifted by QA with a reason, from the revision they read", async () => {
     onVial(vial(hold(), can({ lift: true, set_why_not: "It's on hold already." })));
     answer(LIFT, vial(null, can({ set: true, set_as: [QA] }), { revision: 4 }));
