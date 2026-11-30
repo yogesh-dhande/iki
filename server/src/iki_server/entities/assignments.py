@@ -912,7 +912,7 @@ def take(user: User, entity: Entity, name: str, *, expected_revision: int, reaso
         )
     if _can_withdraw(entity.type):
         # Keep the request standing stable through the assignment write.
-        entity = Entity.objects.select_for_update().get(pk=entity.pk)
+        entity = Entity.objects.select_for_update(no_key=True).get(pk=entity.pk)
     why = states.locked_why(entity, doing="be taken")
     if why:
         raise Refused(why)
@@ -1012,7 +1012,7 @@ def reassign(
             for e in access.visible(user)
             .filter(pk__in=expected_revisions)
             .select_related("owner_project")
-            .select_for_update(of=("self",))
+            .select_for_update(of=("self",), no_key=True)
             .order_by("pk")
         }
         if missing := expected_revisions.keys() - found.keys():

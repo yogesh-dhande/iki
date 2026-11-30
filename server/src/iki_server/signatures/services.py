@@ -522,7 +522,7 @@ def begin(
         raise PermissionDenied(cant)
     with transaction.atomic():
         locked = (
-            Entity.objects.select_for_update(of=("self",))
+            Entity.objects.select_for_update(of=("self",), no_key=True)
             .select_related("owner_project")
             .get(pk=entity.pk)
         )
@@ -760,7 +760,7 @@ def _sign(s: Signing, evidence: Evidence) -> Signature:
     user = s.user
     seen = history_seen()
     locked = (
-        Entity.objects.select_for_update(of=("self",))
+        Entity.objects.select_for_update(of=("self",), no_key=True)
         .select_related("owner_project")
         .get(pk=s.entity_id)
     )
@@ -1092,7 +1092,9 @@ def withdraw(user: User, signature: Signature, reason: str) -> Withdrawal:
     """The signer takes back their signature, while the change waits for others."""
     reason = reason.strip()
     with transaction.atomic():
-        locked = Entity.objects.select_for_update(of=("self",)).get(pk=signature.entity_id)
+        locked = Entity.objects.select_for_update(of=("self",), no_key=True).get(
+            pk=signature.entity_id
+        )
         if signature.signer_id != user.pk:
             raise PermissionDenied("Only its signer withdraws a signature.")
         if permissions.token_limits(user) is not None:

@@ -364,7 +364,7 @@ def review(
     with transaction.atomic():
         lock_rule_deploy(shared=True)
         locked = (
-            Entity.objects.select_for_update(of=("self",))
+            Entity.objects.select_for_update(of=("self",), no_key=True)
             .select_related("owner_project")
             .get(pk=entity.pk)
         )

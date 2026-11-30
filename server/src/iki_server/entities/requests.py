@@ -434,7 +434,7 @@ def submit(
 
     with transaction.atomic():
         locked = (
-            Entity.objects.select_for_update(of=("self",))
+            Entity.objects.select_for_update(of=("self",), no_key=True)
             .select_related("owner_project", "owner_project__team")
             .get(pk=entity.pk)
         )
@@ -844,7 +844,7 @@ def check_result(
         return {}
     sent = Request.objects.filter(entity_id=given[spec.of]).select_related("entity")
     if lock:
-        sent = sent.select_for_update(of=("entity",))
+        sent = sent.select_for_update(of=("entity",), no_key=True)
     found = sent.first()
     if found is not None and found.service_id == project.pk:
         from iki_server.entities import states
@@ -893,7 +893,7 @@ def released(user: User | None, locked: Entity, field: str, state: str, revision
         return
     request = (
         Request.objects.select_related("entity__owner_project", "service")
-        .select_for_update(of=("entity",))
+        .select_for_update(of=("entity",), no_key=True)
         .filter(entity_id=value, service_id=locked.owner_project_id)
         .first()
     )

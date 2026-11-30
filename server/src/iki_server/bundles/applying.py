@@ -737,7 +737,7 @@ class _Writer:
         form = shape(line["type"])
         values = self._remap(form, _typed(form, _current(line)))
         revisions = sorted(line["revisions"], key=lambda r: int(r["number"]))
-        instance = form.model._default_manager.select_for_update().get(pk=line["id"])
+        instance = form.model._default_manager.select_for_update(no_key=True).get(pk=line["id"])
         had = instance.revision
         if instance.released_review_revision is not None:
             raise reading.BundleError(f"{instance.hrid} has been released and cannot be changed.")

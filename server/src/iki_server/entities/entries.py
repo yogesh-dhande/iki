@@ -350,8 +350,9 @@ def supersede(
     with transaction.atomic():
         if listed:
             lists.lock(entry.registry_id, entry.type)
-        locked = Entity.objects.select_for_update().get(pk=entry.pk)
-        other = Entity.objects.select_for_update().get(pk=replacement.pk)
+        # Two registrars replacing each with the other lock them in the same order.
+        both = pipeline.lock_each([entry.pk, replacement.pk])
+        locked, other = both[entry.pk], both[replacement.pk]
         if locked.revision != expected_revision:
             raise services.Stale(locked.revision)
         if locked.superseded_by_id is not None:
@@ -479,7 +480,7 @@ def supersede_as(
         # The identity's lock first, then the entry's, as registering it takes them: a
         # registration of it waits, then finds the new entry.
         services.lock_identity(registry.types()[entry.type], entry.registry_id, entry.identity_hash)
-        locked = Entity.objects.select_for_update().get(pk=entry.pk)
+        locked = Entity.objects.select_for_update(no_key=True).get(pk=entry.pk)
         if locked.revision != expected_revision:
             raise services.Stale(locked.revision)
         if locked.superseded_by_id is not None:
@@ -717,7 +718,7 @@ def move(
     if not said:
         raise Invalid({"reason": ["Say why the record is being moved."]})
     with transaction.atomic():
-        locked = Entity.objects.select_for_update().get(pk=record.pk)
+        locked = Entity.objects.select_for_update(no_key=True).get(pk=record.pk)
         if locked.revision != expected_revision:
             raise services.Stale(locked.revision)
         if locked.entry_id is None:
@@ -1036,7 +1037,7 @@ def _repoint_one(
     """One record's references to ``old`` naming ``new``, in one save through
     :func:`services.update`, as every save is: a rule it would break refuses the move, a
     rule that holds holds the record with the move's reason."""
-    locked = Entity.objects.select_for_update().get(pk=pk)
+    locked = Entity.objects.select_for_update(no_key=True).get(pk=pk)
     rows = services.Rows.of(services.specific(locked))
     was, now = str(old.pk), str(new.pk)
     values: dict[str, Any] = {}

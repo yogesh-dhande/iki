@@ -236,7 +236,7 @@ def _tombstone_batch(scheduled: PluginPurge) -> int:
         batch = list(
             entities_of(scheduled.plugin)
             .filter(purged_at__isnull=True)
-            .select_for_update(skip_locked=True)
+            .select_for_update(skip_locked=True, no_key=True)
             .order_by("pk")[:BATCH]
         )
         if not batch:

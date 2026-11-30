@@ -641,12 +641,10 @@ def read_since(run: ActionRun, calc: Calculation) -> str | None:
         pins.append((evidence.entity_id, evidence.revision, fields))
         if evidence.entity.entry_id and evidence.entry_revision is not None:
             pins.append((evidence.entity.entry_id, evidence.entry_revision, fields))
-    entities = {
-        e.pk: e
-        for e in Entity.objects.select_for_update(no_key=True)
-        .filter(pk__in={p[0] for p in pins})
-        .order_by("pk")
-    }
+    from iki_server.entities import pipeline
+
+    # Its records before their entries, as writing its results locks them (ADR 0334).
+    entities = pipeline.lock_each(p[0] for p in pins)
     for entity_id, revision, fields in pins:
         entity = entities.get(entity_id)
         if entity is None or entity.revision == revision:

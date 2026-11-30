@@ -449,7 +449,7 @@ def _set_holds(check: Check, held: list[_Hold]) -> list[RunEffect]:
         source = sources.get(hold.source)
         if source is None:
             ((source_id, read),) = check.inputs[hold.source].items()
-            source = Entity.objects.select_for_update().get(pk=source_id)
+            source = Entity.objects.select_for_update(no_key=True).get(pk=source_id)
             if source.revision != read:
                 raise Rejected(
                     "conflict",
@@ -459,7 +459,7 @@ def _set_holds(check: Check, held: list[_Hold]) -> list[RunEffect]:
             if not holding.is_held(source):
                 raise Rejected("conflict", f"{source.hrid} isn't on hold any more.")
             sources[hold.source] = source
-        entity = Entity.objects.select_for_update().get(pk=hold.entity)
+        entity = Entity.objects.select_for_update(no_key=True).get(pk=hold.entity)
         if holding.is_held(entity):
             continue
         try:
@@ -759,7 +759,7 @@ def _write_updates(check: Check, updates: list[_Update]) -> list[RunEffect]:
     effects = []
     user = check.run.requested_by
     for update in updates:
-        entity = Entity.objects.select_for_update().get(pk=update.entity)
+        entity = Entity.objects.select_for_update(no_key=True).get(pk=update.entity)
         if not access.can_edit(user, entity, acting_in=check.run.project):
             raise Rejected(
                 "not_allowed", f"{user.name} can no longer edit {entity.hrid}, which it updates."
@@ -912,7 +912,7 @@ def same_entity(run: ActionRun, type_name: str, values: Mapping[str, Any]) -> En
         registry_id=registry_of(run.project), identity_hash=digest
     ).values("pk")
     return (
-        Entity.objects.select_for_update()
+        Entity.objects.select_for_update(no_key=True)
         .filter(owner_project=run.project, entry__in=entries, archived_at__isnull=True)
         .order_by("created_at", "pk")
         .first()
@@ -936,7 +936,7 @@ def _external_record(
     """Lock the project's own matched record, or claim its registration if still unassigned."""
     run = check.run
     found = unique.owned(run.project, *key)
-    match = Entity.objects.select_for_update().filter(pk__in=found).first()
+    match = Entity.objects.select_for_update(no_key=True).filter(pk__in=found).first()
     target = match if match is not None else same_entity(run, create.type, values)
     if target is None or _repeated_target(check, create, target.pk):
         return None
