@@ -306,6 +306,10 @@ def test_a_reproduction_runs_it_again_exactly_and_writes_nothing(world: World) -
         "differences": [],
         "more_differences": 0,
         "environment_build": {"original": BUILT, "reproduced": BUILT},
+        "compared": ["creates", "creates_file", "updates", "metrics"],
+        "not_compared": ["#/creates/*/origin/retrieved_at", "#/messages"],
+        "fetched_again": [],
+        "more_fetched_again": 0,
     }
     # It wrote nothing.
     assert body["effects"] == []
@@ -340,6 +344,68 @@ def test_a_reproduction_says_where_its_results_differ(world: World) -> None:
     assert (
         Entity.objects.filter(type="acme/protein.Protein", owner_project__isnull=False).count() == 2
     )
+
+
+def fetched(file_id: str, at: str, *, version: str = "L09137.2") -> list[dict[str, Any]]:
+    """The kinases as a fetch from NCBI makes them: each origin says when it was fetched."""
+    return [
+        {
+            **c,
+            "values": dict(c["values"]),
+            "origin": origin(
+                file_id,
+                c["values"]["name"],
+                source="NCBI Nucleotide",
+                version=version,
+                retrieved_at=at,
+            ),
+        }
+        for c in KINASES
+    ]
+
+
+def test_a_record_fetched_again_reproduces_whenever_it_was_fetched(world: World) -> None:
+    # A run fetching a versioned record from its source fetches it again when it's
+    # reproduced, at another time. What it fetched is compared; when isn't, and the
+    # comparison says it fetched each record again, when, and what it compared.
+    file_id = stored(world)
+    first = importing(world, file_id).json()
+    worker_ = pod(world, name="pod-fetch")
+    job = worker_.lease().json()
+    then = "2026-11-30T05:24:14Z"
+    document = output(creates=fetched(file_id, then), metrics={"records": 2})
+    assert done(worker_, job, document)["run_status"] == "succeeded"
+    again = reproduce(world, first).json()
+    job = worker_.lease().json()
+    now = "2026-11-30T05:24:26Z"
+    document = output(creates=fetched(file_id, now), metrics={"records": 2})
+    assert done(worker_, job, document)["run_status"] == "succeeded"
+    reproduction = seen(world, again)["reproduction"]
+    assert (reproduction["matches"], reproduction["differences"]) == (True, [])
+    assert reproduction["not_compared"] == ["#/creates/*/origin/retrieved_at", "#/messages"]
+    assert reproduction["fetched_again"] == [
+        {
+            "pointer": f"#/creates/{n}/origin/retrieved_at",
+            "source": "NCBI Nucleotide",
+            "record": "L09137.2",
+            "original": then,
+            "reproduced": now,
+        }
+        for n in (0, 1)
+    ]
+    # Another version of the record is another result, whenever it was fetched.
+    again = reproduce(world, first).json()
+    job = worker_.lease().json()
+    changed = fetched(file_id, now, version="L09137.3")
+    assert done(worker_, job, output(creates=changed, metrics={"records": 2}))["run_status"] == (
+        "succeeded"
+    )
+    reproduction = seen(world, again)["reproduction"]
+    assert reproduction["matches"] is False
+    assert [d["pointer"] for d in reproduction["differences"]] == [
+        "#/creates/0/origin/version",
+        "#/creates/1/origin/version",
+    ]
 
 
 def test_a_comparison_shows_record_values_to_their_current_readers(world: World) -> None:

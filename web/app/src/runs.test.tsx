@@ -1193,6 +1193,10 @@ describe("a run's page", () => {
         differences: [],
         more_differences: 0,
         environment_build: builds,
+        compared: ["creates", "creates_file", "updates", "metrics"],
+        not_compared: ["#/creates/*/origin/retrieved_at", "#/messages"],
+        fetched_again: [],
+        more_fetched_again: 0,
       };
       onRun(
         () =>
@@ -1214,6 +1218,52 @@ describe("a run's page", () => {
       );
     });
 
+    it("says what a reproduction compared, and the records it fetched again", async () => {
+      // A fetch of a versioned record, done again: when it was fetched isn't compared.
+      const reproduction: Schemas["RunOut"]["reproduction"] = {
+        matches: true,
+        differences: [],
+        more_differences: 0,
+        environment_build: { original: "sha256:b", reproduced: "sha256:b" },
+        compared: ["creates", "creates_file", "updates", "metrics"],
+        not_compared: ["#/creates/*/origin/retrieved_at", "#/messages"],
+        fetched_again: [
+          {
+            pointer: "#/creates/0/origin/retrieved_at",
+            source: "NCBI Nucleotide",
+            record: "L09137.2",
+            original: "2026-11-30T05:24:14Z",
+            reproduced: "2026-11-30T05:24:26Z",
+          },
+        ],
+        more_fetched_again: 0,
+      };
+      onRun(
+        () =>
+          run({
+            ...done,
+            reproduces: { ...original, id: AGAIN, hrid: "RUN-000000" },
+            reproduction,
+          }),
+        () => [attempt({ state: "succeeded" })],
+      );
+      withLog(
+        () => "",
+        () => true,
+      );
+      await renderApp("/runs/RUN-000001/");
+      const note = (await screen.findByText("Reproduced")).closest(".alert");
+      expect(note).toHaveTextContent(
+        "Compared: the records it creates and updates, the files it makes by their content, " +
+          "and its metrics. Not compared: its messages, and when it fetched each record from " +
+          "its source.",
+      );
+      expect(note).toHaveTextContent("It fetched 1 record from its source again:");
+      expect(note).toHaveTextContent(
+        /NCBI Nucleotide L09137\.2 at \d+ Nov 2026, \d\d:\d\d:26 \S+, where RUN-000000 fetched it at \d+ Nov 2026, \d\d:\d\d:14/,
+      );
+    });
+
     it("lists a reproduction's differences", async () => {
       onRun(
         () =>
@@ -1228,6 +1278,10 @@ describe("a run's page", () => {
               ],
               more_differences: 3,
               environment_build: { original: "sha256:b", reproduced: "sha256:c" },
+              compared: ["creates", "creates_file", "updates", "metrics"],
+              not_compared: ["#/creates/*/origin/retrieved_at", "#/messages"],
+              fetched_again: [],
+              more_fetched_again: 0,
             },
           }),
         () => [attempt({ state: "succeeded" })],

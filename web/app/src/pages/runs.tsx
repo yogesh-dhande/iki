@@ -718,6 +718,7 @@ function ReproductionNote({ run }: { run: Run }) {
       <div className="alert alert-success" role="status">
         <p className="alert-title">Reproduced</p>
         <p>Its results are the same as {original}’s, in the same environment build.</p>
+        <Compared result={result} original={run.reproduces?.hrid} />
       </div>
     );
   }
@@ -751,7 +752,57 @@ function ReproductionNote({ run }: { run: Run }) {
           now.
         </p>
       ) : null}
+      <Compared result={result} original={run.reproduces?.hrid} />
     </div>
+  );
+}
+
+const fetchedAt = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  timeZoneName: "short",
+});
+
+/** What a reproduction compared, what it didn't, and the records it fetched again from
+ * their sources: when each was fetched isn't compared, and what was fetched is. */
+function Compared({
+  result,
+  original = "the original",
+}: {
+  result: NonNullable<Run["reproduction"]>;
+  original?: string | undefined;
+}) {
+  const fetched = result.fetched_again;
+  const more = result.more_fetched_again;
+  const at = (value: string | null) => (value ? fetchedAt.format(new Date(value)) : "never");
+  return (
+    <>
+      <p className="muted">
+        Compared: the records it creates and updates, the files it makes by their content, and its
+        metrics. Not compared: its messages, and when it fetched each record from its source.
+      </p>
+      {fetched.length ? (
+        <>
+          <p className="muted">
+            It fetched {counted(fetched.length + more, "record", "records")} from{" "}
+            {fetched.length + more === 1 ? "its source" : "their sources"} again:
+          </p>
+          <ul className="run-differences muted">
+            {fetched.map((f) => (
+              <li key={f.pointer}>
+                {[f.source, f.record].filter(Boolean).join(" ") || <code>{f.pointer}</code>} at{" "}
+                {at(f.reproduced)}, where {original} fetched it at {at(f.original)}
+              </li>
+            ))}
+            {more ? <li>and {counted(more, "more record", "more records")}</li> : null}
+          </ul>
+        </>
+      ) : null}
+    </>
   );
 }
 

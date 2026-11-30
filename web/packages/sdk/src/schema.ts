@@ -10097,6 +10097,34 @@ export interface components {
             /** Sample */
             sample?: string | null;
         };
+        /** FetchedAgainOut */
+        FetchedAgainOut: {
+            /**
+             * Original
+             * @description When the original run fetched it.
+             */
+            original: string | null;
+            /**
+             * Pointer
+             * @description Where in the output, as a JSON pointer.
+             */
+            pointer: string;
+            /**
+             * Record
+             * @description The record: its version, or its identifier.
+             */
+            record: string | null;
+            /**
+             * Reproduced
+             * @description When the reproduction fetched it.
+             */
+            reproduced: string | null;
+            /**
+             * Source
+             * @description The database it was fetched from.
+             */
+            source: string | null;
+        };
         /** FieldOut */
         FieldOut: {
             /**
@@ -18242,11 +18270,21 @@ export interface components {
         /** ReproductionOut */
         ReproductionOut: {
             /**
+             * Compared
+             * @description The parts of their outputs compared: `creates`, `creates_file`, `updates` and `metrics`.
+             */
+            compared: string[];
+            /**
              * Differences
              * @description The first 20 places they differ.
              */
             differences: components["schemas"]["DifferenceOut"][];
             environment_build: components["schemas"]["BuildsOut"];
+            /**
+             * Fetched Again
+             * @description The first 20 records both fetched from their sources at different times: what was fetched is compared, and when isn't.
+             */
+            fetched_again: components["schemas"]["FetchedAgainOut"][];
             /**
              * Matches
              * @description Its results are the same as the original's, in the same environment build.
@@ -18257,6 +18295,16 @@ export interface components {
              * @description How many more places they differ.
              */
             more_differences: number;
+            /**
+             * More Fetched Again
+             * @description How many more records were.
+             */
+            more_fetched_again: number;
+            /**
+             * Not Compared
+             * @description What isn't, as JSON pointers with `*` for any key: its messages, and when each record it created was fetched from its source.
+             */
+            not_compared: string[];
         };
         /**
          * RequestOut

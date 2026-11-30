@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-12
+- Amended: 2026-11-30 — when a record was fetched isn't compared (see Amendment)
 - Refines: [0042](0042-action-runs-and-jobs.md),
   [0047](0047-workers-run-only-the-code-a-run-was-launched-with.md)
 
@@ -119,3 +120,28 @@ differences.
   Reproduce exactly shows the difference.
 - Floating-point results that vary across GPUs show up as differences. That's
   the truth about the run, and why its environment build is recorded too.
+
+## Amendment. When a record was fetched isn't compared
+
+A run that fetches a record from a public database says when it fetched it, in each
+create's `origin.retrieved_at`. Its reproduction fetches the record again, at another
+time, so two fetches of the same versioned record, NCBI Nucleotide's L09137.2 say, were
+marked **Didn't reproduce** for that alone.
+
+When it was fetched is provenance, not a result. A reproduction compares what was fetched
+(the record's version, its SHA-256, and the values made from it) and not when.
+`reproduction` now also says:
+
+- `compared`: the parts of the outputs compared (`creates`, `creates_file`, `updates`,
+  `metrics`);
+- `not_compared`: what isn't, as JSON pointers with `*` for any key:
+  `#/creates/*/origin/retrieved_at` and `#/messages`;
+- `fetched_again`: the first 20 records both runs created at the same place in their
+  outputs and fetched at different times, each with its source, its version (or ID) and
+  both times, and how many more there are.
+
+The run page says what was compared and what wasn't, and lists each record fetched again
+with both times, whether the results match or not. Another version of the record is
+another result: a source that revised it since shows as a difference in
+`origin.version`, whenever it was fetched. A comparison recorded before this says it
+compared everything but messages, as it did.

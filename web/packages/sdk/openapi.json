@@ -8018,6 +8018,72 @@
         "title": "FacetParams",
         "type": "object"
       },
+      "FetchedAgainOut": {
+        "properties": {
+          "original": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the original run fetched it.",
+            "title": "Original"
+          },
+          "pointer": {
+            "description": "Where in the output, as a JSON pointer.",
+            "title": "Pointer",
+            "type": "string"
+          },
+          "record": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The record: its version, or its identifier.",
+            "title": "Record"
+          },
+          "reproduced": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the reproduction fetched it.",
+            "title": "Reproduced"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The database it was fetched from.",
+            "title": "Source"
+          }
+        },
+        "required": [
+          "pointer",
+          "source",
+          "record",
+          "original",
+          "reproduced"
+        ],
+        "title": "FetchedAgainOut",
+        "type": "object"
+      },
       "FieldOut": {
         "properties": {
           "assignment": {
@@ -26876,6 +26942,14 @@
       },
       "ReproductionOut": {
         "properties": {
+          "compared": {
+            "description": "The parts of their outputs compared: `creates`, `creates_file`, `updates` and `metrics`.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Compared",
+            "type": "array"
+          },
           "differences": {
             "description": "The first 20 places they differ.",
             "items": {
@@ -26887,6 +26961,14 @@
           "environment_build": {
             "$ref": "#/components/schemas/BuildsOut"
           },
+          "fetched_again": {
+            "description": "The first 20 records both fetched from their sources at different times: what was fetched is compared, and when isn't.",
+            "items": {
+              "$ref": "#/components/schemas/FetchedAgainOut"
+            },
+            "title": "Fetched Again",
+            "type": "array"
+          },
           "matches": {
             "description": "Its results are the same as the original's, in the same environment build.",
             "title": "Matches",
@@ -26896,13 +26978,30 @@
             "description": "How many more places they differ.",
             "title": "More Differences",
             "type": "integer"
+          },
+          "more_fetched_again": {
+            "description": "How many more records were.",
+            "title": "More Fetched Again",
+            "type": "integer"
+          },
+          "not_compared": {
+            "description": "What isn't, as JSON pointers with `*` for any key: its messages, and when each record it created was fetched from its source.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Not Compared",
+            "type": "array"
           }
         },
         "required": [
           "matches",
           "differences",
           "more_differences",
-          "environment_build"
+          "environment_build",
+          "compared",
+          "not_compared",
+          "fetched_again",
+          "more_fetched_again"
         ],
         "title": "ReproductionOut",
         "type": "object"
