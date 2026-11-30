@@ -39,6 +39,15 @@ fields:
     computed: { cel: 'record.name + " until " + string(record.use_by)' }
   starts_at: { type: datetime }
   ends_at: { type: datetime }
+  # What was seen during its run, each at its time: editing one never moves another's.
+  readings:
+    type: list
+    max_items: 50
+    items:
+      type: row
+      fields:
+        at: { type: datetime, required: true, label: Read at }
+        note: { type: string, max_length: 200 }
   status:
     type: state
     initial: in_testing

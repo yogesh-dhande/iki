@@ -381,6 +381,34 @@ def test_a_date_and_time_needs_its_time_zone() -> None:
     assert read(SEEN, "2026-03-01T09:30+01:00") == "2026-03-01T09:30:00+01:00"
 
 
+def test_a_time_the_clocks_showed_twice_or_never_is_never_guessed() -> None:
+    zone = {"time_zone": "America/Los_Angeles"}
+    # 01:30 happened twice on 1 November 2026, as Los Angeles' clocks went back. How the
+    # sheet is written can't say which, so it isn't a cell that reads two ways by locale.
+    assert wrong(SEEN, "2026-11-01T01:30", **zone) == (
+        "happens twice in America/Los_Angeles on 1 November 2026, as the clocks went back. "
+        "Write which with its offset: 2026-11-01T01:30-07:00 for the first, or "
+        "2026-11-01T01:30-08:00 for the second."
+    )
+    assert not isinstance(_error(SEEN, "2026-11-01T01:30", **zone), cells.Ambiguous)
+    assert "happens twice" in wrong(SEEN, dt.datetime(2026, 11, 1, 1, 30), **zone)  # noqa: DTZ001 - as a workbook holds it
+    assert read(SEEN, "2026-11-01T01:30-08:00", **zone) == "2026-11-01T01:30:00-08:00"
+    # 02:30 never happened on 8 March 2026: the clocks went from 02:00 to 03:00.
+    assert wrong(SEEN, "2026-03-08T02:30", **zone) == (
+        "doesn't happen in America/Los_Angeles on 8 March 2026: the clocks went forward. "
+        "Write the time the clocks showed."
+    )
+    assert not isinstance(_error(SEEN, "2026-03-08T02:30", **zone), cells.Ambiguous)
+    assert read(SEEN, "2026-03-08T03:30", **zone) == "2026-03-08T03:30:00-07:00"
+    assert read(SEEN, "2026-11-01T02:30", **zone) == "2026-11-01T02:30:00-08:00"
+
+
+def _error(f: Field, value: Any, **options: Any) -> ValueError:
+    with pytest.raises(ValueError, match=r".") as error:
+        read(f, value, **options)
+    return error.value
+
+
 def test_a_reference_is_found_later_by_what_the_cell_says() -> None:
     assert read(Field("protein", "ref", to=("acme/protein.Protein",)), " ABL1 ") == Reference(
         "ABL1"

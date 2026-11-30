@@ -9,7 +9,27 @@ import { OTHER_UNIT, type QuantityDraft } from "@ikisci/science/quantity-input";
 
 export { OTHER_UNIT, type QuantityDraft } from "@ikisci/science/quantity-input";
 
-import { enteredUnit, inSentence, type Entity, type EntityType, type FieldDef } from "./entities";
+import {
+  enteredUnit,
+  formatDate,
+  inSentence,
+  type Entity,
+  type EntityType,
+  type FieldDef,
+} from "./entities";
+import {
+  browserZone,
+  clockChange,
+  instantsAt,
+  isoText,
+  offsetAt,
+  offsetText,
+  readInstant,
+  readWall,
+  wallText,
+  type Instant,
+  type WallTime,
+} from "./time-zone";
 
 /** A referenced entity, as a picker shows it; or a person, with their email in `hrid`. */
 export interface Picked {
@@ -46,7 +66,23 @@ export interface RowDraft {
   cells: Record<string, Draft>;
 }
 
-export type Draft = string | QuantityDraft | Picked | RowDraft | null | Draft[];
+/**
+ * A date and time, as the browser's clocks show it (ADR 0035). One read from a value keeps
+ * that value, which is sent back exactly as it was while what's typed still shows it: an
+ * edit to something else never moves it, nor rounds its fraction of a second.
+ */
+export interface DateTimeDraft {
+  /** As a `datetime-local` input has it: "2026-11-01T01:30", seconds and a fraction where
+   * given. */
+  wall: string;
+  /** Where the clocks go back and `wall` happens twice, which: its offset from UTC in
+   * minutes, as chosen (or as the value read had it). */
+  offset?: number | undefined;
+  /** The value it was read from, and how it showed then. */
+  stored?: { value: string; wall: string; offset: number; fraction: string } | undefined;
+}
+
+export type Draft = string | QuantityDraft | Picked | RowDraft | DateTimeDraft | null | Draft[];
 
 /** The fields people fill in: actions set computed ones. */
 /** What a form's fields are checked against: an entity type's values, or an action's params. */
@@ -77,17 +113,31 @@ function isRow(draft: Draft): draft is RowDraft {
   return draft !== null && typeof draft === "object" && "cells" in draft;
 }
 
+function isDateTime(draft: Draft): draft is DateTimeDraft {
+  return draft !== null && typeof draft === "object" && "wall" in draft;
+}
+
 // --- JSON → draft -----------------------------------------------------------------
 
-/** "2026-03-01T09:30:00Z" → "2026-03-01T09:30" in the browser's time zone. */
-export function localDateTime(iso: string): string {
-  const date = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const seconds = date.getSeconds() ? `:${pad(date.getSeconds())}` : "";
-  return (
-    `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
-    `T${pad(date.getHours())}:${pad(date.getMinutes())}${seconds}`
-  );
+/** A stored time ("2026-03-01T09:30:00Z") as a draft: shown in the browser's time zone,
+ * and kept, to be sent back as it is unless it's changed. */
+export function dateTimeDraft(value: string): DateTimeDraft {
+  const read = readInstant(value);
+  if (!read) return { wall: value, stored: { value, wall: value, offset: 0, fraction: "" } };
+  const wall = wallText(read.ms);
+  const offset = offsetAt(read.ms);
+  return { wall, offset, stored: { value, wall, offset, fraction: read.fraction } };
+}
+
+/** The draft once its time is typed as `wall`: which of two instants it is, where the
+ * clocks go back, is asked again, unless it's back to the value it was read from. */
+export function typedDateTime(draft: DateTimeDraft | null, wall: string): DateTimeDraft {
+  const stored = draft?.stored;
+  return {
+    wall,
+    offset: wall === stored?.wall ? stored.offset : undefined,
+    ...(stored ? { stored } : {}),
+  };
 }
 
 /** The unit a quantity is typed in at first: the one people read it in. */
@@ -102,6 +152,7 @@ export function emptyDraft(field: FieldDef): Draft {
   }
   if (field.type === "quantity") return { number: "", unit: defaultUnit(field), other: "" };
   if (field.type === "ref" || field.type === "file" || field.type === "person") return null;
+  if (field.type === "datetime") return { wall: "" };
   return "";
 }
 
@@ -203,7 +254,7 @@ export function toDraft(
     case "bool":
       return value === true ? "true" : "false";
     case "datetime":
-      return localDateTime(value as string);
+      return dateTimeDraft(value as string);
     case "json":
       return JSON.stringify(value, null, 2);
     default:
@@ -325,6 +376,7 @@ export function isBlank(field: FieldDef, draft: Draft): boolean {
     return rowFields(field).every((c) => isBlank(c, draft.cells[c.name] ?? null));
   }
   if (typeof draft === "string") return draft.trim() === "";
+  if (isDateTime(draft)) return draft.wall.trim() === "";
   if ("number" in draft) return draft.number.trim() === "";
   return false;
 }
@@ -410,11 +462,8 @@ function encodeWith(field: FieldDef, draft: Draft, schema: PropertySchema): Enco
       return /^\d{4}-\d{2}-\d{2}$/.test(draft as string)
         ? ok(draft)
         : fail("Enter a date, such as 2026-03-01.");
-    case "datetime": {
-      const date = new Date(draft as string);
-      if (Number.isNaN(date.getTime())) return fail("Enter a date and time.");
-      return ok(date.toISOString());
-    }
+    case "datetime":
+      return encodeDateTime(draft as DateTimeDraft);
     case "ref":
     case "person":
       return ok((draft as Picked).id);
@@ -433,12 +482,105 @@ function encodeWith(field: FieldDef, draft: Draft, schema: PropertySchema): Enco
   }
 }
 
+/** What a typed time reads as: the instant it names; the two it could be, where the clocks
+ * go back, to choose from; or why it's none. */
+export type WallReading =
+  | { kind: "blank" }
+  | { kind: "invalid"; message: string }
+  | { kind: "one"; wall: WallTime; instant: Instant }
+  | { kind: "two"; wall: WallTime; instants: [Instant, Instant]; message: string; clock: string }
+  | { kind: "none"; message: string };
+
+function clockOf(wall: WallTime): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(wall.hour)}:${pad(wall.minute)}${wall.second ? `:${pad(wall.second)}` : ""}`;
+}
+
+function dayOf(wall: WallTime): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return formatDate(`${String(wall.year).padStart(4, "0")}-${pad(wall.month)}-${pad(wall.day)}`);
+}
+
+export function readDateTime(draft: DateTimeDraft): WallReading {
+  if (!draft.wall.trim()) return { kind: "blank" };
+  const wall = readWall(draft.wall);
+  if (!wall) return { kind: "invalid", message: "Enter a date and time." };
+  const found = instantsAt(wall);
+  const change = clockChange(wall);
+  const zone = browserZone();
+  const clock = clockOf(wall);
+  const [first, second] = found;
+  if (first && !second) return { kind: "one", wall, instant: first };
+  if (first && second) {
+    const how = change ? `: the clocks go back from ${change.from} to ${change.to}` : "";
+    return {
+      kind: "two",
+      wall,
+      instants: [first, second],
+      clock,
+      message: `${clock} happens twice on ${dayOf(wall)} in ${zone}${how}. Choose which.`,
+    };
+  }
+  const how = change ? `: the clocks go forward from ${change.from} to ${change.to}` : "";
+  return {
+    kind: "none",
+    message:
+      `${clock} doesn’t happen on ${dayOf(wall)} in ${zone}${how}. ` +
+      "Enter the time the clocks showed.",
+  };
+}
+
+/** One of the two instants a time names where the clocks go back, as a choice says it:
+ * "01:30 at UTC-07:00 (08:30 UTC), before the clocks go back". */
+export function instantChoice(clock: string, instant: Instant, first: boolean): string {
+  const utc = new Date(instant.ms).toISOString().slice(11, 16);
+  const when = first ? "before the clocks go back" : "after the clocks go back";
+  return `${clock} at ${offsetText(instant.offset)} (${utc} UTC), ${when}`;
+}
+
+/**
+ * A time as the API takes it. One read from a value, and not changed, is that value, byte
+ * for byte. A changed one is the instant typed, to the fraction of a second typed; where
+ * the seconds weren't changed, to the fraction the value had, which can be finer than an
+ * input shows. A time the clocks show twice needs its choice; one they never show is
+ * refused.
+ */
+export function encodeDateTime(draft: DateTimeDraft): Encoded {
+  const stored = draft.stored;
+  if (draft.wall.trim() === stored?.wall && draft.offset === stored.offset) {
+    return ok(stored.value);
+  }
+  const reading = readDateTime(draft);
+  switch (reading.kind) {
+    case "blank":
+      return ok(null);
+    case "invalid":
+    case "none":
+      return fail(reading.message);
+    default:
+  }
+  let instant: Instant;
+  if (reading.kind === "two") {
+    const chosen = reading.instants.find((i) => i.offset === draft.offset);
+    if (!chosen) return fail(reading.message);
+    instant = chosen;
+  } else {
+    instant = reading.instant;
+  }
+  const seconds = (text: string) => text.trim().slice(16);
+  const fraction =
+    stored && seconds(draft.wall) === seconds(stored.wall)
+      ? stored.fraction
+      : reading.wall.fraction;
+  return ok(isoText(instant.ms, fraction));
+}
+
 /** What drafts have chosen, wherever it is in them (a list's, a row's): records, people and
  * files. */
 export function pickedIn(drafts: Iterable<Draft>): Picked[] {
   const out: Picked[] = [];
   const visit = (draft: Draft) => {
-    if (draft === null || typeof draft === "string") return;
+    if (draft === null || typeof draft === "string" || isDateTime(draft)) return;
     if (Array.isArray(draft)) draft.forEach(visit);
     else if ("cells" in draft) Object.values(draft.cells).forEach(visit);
     else if ("title" in draft) out.push(draft);

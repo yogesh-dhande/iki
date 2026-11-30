@@ -12,12 +12,12 @@ import type { Schemas } from "@ikisci/sdk";
 
 import type { EntityType, FieldDef } from "./entities";
 import {
+  dateTimeDraft,
   defaultUnit,
   emptyDraft,
   encodeValue,
   isBlank,
   itemField,
-  localDateTime,
   type Draft,
   type Encoded,
   type Picked,
@@ -464,7 +464,7 @@ function draftOf(field: FieldDef, value: unknown): Draft {
     case "bool":
       return value === true ? "true" : value === false ? "false" : "";
     case "datetime":
-      return typeof value === "string" ? localDateTime(value) : "";
+      return typeof value === "string" ? dateTimeDraft(value) : emptyDraft(field);
     default:
       return typeof value === "string" || typeof value === "number" ? String(value) : "";
   }

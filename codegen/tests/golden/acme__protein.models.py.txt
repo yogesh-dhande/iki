@@ -505,6 +505,7 @@ class Batch_History(models.Model):
     use_by_label = models.TextField(null=True)
     starts_at = models.DateTimeField(null=True)
     ends_at = models.DateTimeField(null=True)
+    readings = models.JSONField(null=True)
     status = models.TextField(null=True)
     custody = models.TextField(null=True)
     on_hold = models.BooleanField(null=True)
@@ -533,6 +534,35 @@ class Batch_proteins(models.Model):
             models.CheckConstraint(
                 condition=Q(position__lt=1000),
                 name='acme__protein_batch__proteins__position__max_items',
+            ),
+        ]
+
+
+class Batch_readings(models.Model):
+    """The items of acme/protein.Batch.readings, in order."""
+
+    IKI_LIST_OF = ('Batch', 'readings')
+
+    pk = models.CompositePrimaryKey('entity', 'position')
+    entity = models.ForeignKey('Batch', models.CASCADE, db_column='entity_id', related_name='+')
+    position = models.PositiveIntegerField()
+    at = models.DateTimeField()
+    note = models.CharField(max_length=200, null=True)
+
+    class Meta:
+        db_table = 'acme__protein_batch__readings'
+        constraints = [
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('note'), 1),
+                name='acme__protein_batch__readings__note__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=~Q(note__regex='[\\r\\n]'),
+                name='acme__protein_batch__readings__note__one_line',
+            ),
+            models.CheckConstraint(
+                condition=Q(position__lt=50),
+                name='acme__protein_batch__readings__position__max_items',
             ),
         ]
 

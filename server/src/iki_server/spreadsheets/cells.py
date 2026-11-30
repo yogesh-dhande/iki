@@ -582,8 +582,40 @@ def _datetime(column: Column, value: Cell) -> dt.datetime:
             raise ValueError(
                 "has no time zone: give the column's, or write it in the cell (+01:00)."
             )
-        moment = moment.replace(tzinfo=zoneinfo.ZoneInfo(column.time_zone))
+        moment = _zoned(moment, column.time_zone)
     return moment
+
+
+def _zoned(moment: dt.datetime, name: str) -> dt.datetime:
+    """A time the clocks showed in time zone ``name``, as the instant it was. Where the clocks
+    went back it names two, and where they went forward none: neither is guessed (ADR 0035).
+    The cell says which with its offset, or is refused. It isn't :class:`Ambiguous`: how the
+    sheet is written can't say which."""
+    zone = zoneinfo.ZoneInfo(name)
+    first, second = moment.replace(tzinfo=zone, fold=0), moment.replace(tzinfo=zone, fold=1)
+    if first.utcoffset() == second.utcoffset():
+        return first
+    day = f"{moment.day} {moment:%B %Y}"
+    if first.astimezone(dt.UTC).astimezone(zone).replace(tzinfo=None, fold=0) != moment:
+        raise ValueError(
+            f"doesn't happen in {name} on {day}: the clocks went forward. Write the time the "
+            "clocks showed."
+        )
+    shown = moment.isoformat(timespec="minutes" if not moment.second else "auto")
+    raise ValueError(
+        f"happens twice in {name} on {day}, as the clocks went back. Write which with its "
+        f"offset: {shown}{_offset(first)} for the first, or {shown}{_offset(second)} for the "
+        "second."
+    )
+
+
+def _offset(moment: dt.datetime) -> str:
+    """``moment``'s offset from UTC as ISO 8601 writes it: ``-07:00``."""
+    offset = moment.utcoffset()
+    assert offset is not None  # noqa: S101 - a zoned time
+    minutes = int(offset.total_seconds()) // 60
+    sign = "-" if minutes < 0 else "+"
+    return f"{sign}{abs(minutes) // 60:02d}:{abs(minutes) % 60:02d}"
 
 
 def is_time_zone(name: str) -> bool:

@@ -7,7 +7,7 @@ import type { Schemas } from "@ikisci/sdk";
 import { focusManager } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   entity,
@@ -1383,5 +1383,161 @@ describe("a purged plugin's data", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.getByText("ab".repeat(32))).toBeInTheDocument();
+  });
+});
+
+describe("times in an edit", () => {
+  const EXPERIMENT_ID = "00000000-0000-7000-8000-00000000e001";
+  const observedAt = field({
+    name: "observed_at",
+    label: "Observed at",
+    type: "datetime",
+    required: true,
+  });
+  const note = field({ name: "note", label: "Note", type: "text", required: true });
+  const EXPERIMENT: Schemas["EntityTypeOut"] = {
+    ...SAMPLE,
+    name: "lab.Experiment",
+    label: "Experiment",
+    label_plural: "Experiments",
+    hrid_prefix: "EXP",
+    values_schema: {
+      properties: {
+        name: { type: "string", minLength: 1, title: "Name" },
+        started_at: { anyOf: [{ type: "string", format: "date-time" }, { type: "null" }] },
+        observations: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              observed_at: { type: "string", format: "date-time" },
+              note: { type: "string", minLength: 1 },
+            },
+          },
+        },
+      },
+    },
+    fields: [
+      field({ name: "name", label: "Name", type: "string", required: true }),
+      field({ name: "started_at", label: "Started at", type: "datetime" }),
+      {
+        ...field({ name: "observations", label: "Observations", type: "list", items: "row" }),
+        row: { fields: [observedAt, note], identity: [], by: null, closed: false, roles: [] },
+      },
+    ],
+  };
+  // Stored by an instrument to the microsecond, and at the second of two 01:30s as Los
+  // Angeles' clocks went back.
+  const STARTED = "2026-10-15T12:34:56.789123Z";
+  const OBSERVATIONS = [
+    { observed_at: "2026-11-01T09:30:00Z", note: "clear" },
+    { observed_at: "2026-10-15T12:34:56.789000Z", note: "turbid" },
+  ];
+
+  let was: string | undefined;
+  beforeEach(() => {
+    was = process.env["TZ"];
+    process.env["TZ"] = "America/Los_Angeles";
+  });
+  afterEach(() => {
+    if (was === undefined) delete process.env["TZ"];
+    else process.env["TZ"] = was;
+  });
+
+  function onExperiment(): void {
+    signedIn();
+    answer("GET /api/v1/entity-types", page([PROTEIN, EXPERIMENT]));
+    answer("GET /api/v1/projects", page([KINASE]));
+    const current = entity({
+      id: EXPERIMENT_ID,
+      hrid: "EXP-000001",
+      type: "lab.Experiment",
+      values: { name: "Buffer screen", started_at: STARTED, observations: OBSERVATIONS },
+    });
+    answer("GET /api/v1/entities/EXP-000001", current);
+    answer("GET /api/v1/entities/EXP-000001/provenance", {});
+    answer("GET /api/v1/entities/EXP-000001/projects", page([]));
+    answer("GET /api/v1/entities", page([]));
+    answer("PATCH /api/v1/entities/" + EXPERIMENT_ID, { ...current, revision: 3 });
+  }
+
+  it("sends every row's time as it was stored when only a note changes", async () => {
+    onExperiment();
+    const { user } = await renderApp("/entities/EXP-000001/edit/");
+    const first = screen.getByRole("group", { name: "Observations, row 1" });
+    // The second of the two 01:30s is shown as the one it is.
+    expect(within(first).getByLabelText("Observed at")).toHaveValue("2026-11-01T01:30");
+    expect(
+      within(first).getByRole("radio", {
+        name: "01:30 at UTC-08:00 (09:30 UTC), after the clocks go back",
+      }),
+    ).toBeChecked();
+    const notes = within(first).getByRole("textbox", { name: "Note" });
+    await user.clear(notes);
+    await user.type(notes, "amber precipitate");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await screen.findByText("Saved revision 3 of EXP-000001.");
+    expect(calls("PATCH")[0]?.body).toEqual({
+      values: {
+        observations: [
+          { observed_at: "2026-11-01T09:30:00Z", note: "amber precipitate" },
+          { observed_at: "2026-10-15T12:34:56.789000Z", note: "turbid" },
+        ],
+      },
+      reason: "",
+    });
+  });
+
+  it("leaves a time out of what it sends when only another field changes", async () => {
+    onExperiment();
+    const { user } = await renderApp("/entities/EXP-000001/edit/");
+    expect(screen.getByLabelText(/^Started at/)).toHaveValue("2026-10-15T05:34:56.789");
+    const name = screen.getByRole("textbox", { name: "Name" });
+    await user.clear(name);
+    await user.type(name, "Buffer screen 2");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await screen.findByText("Saved revision 3 of EXP-000001.");
+    expect(calls("PATCH")[0]?.body).toEqual({ values: { name: "Buffer screen 2" }, reason: "" });
+  });
+
+  it("asks which a time is where the clocks show it twice, and sends the one chosen", async () => {
+    onExperiment();
+    const { user } = await renderApp("/entities/EXP-000001/edit/");
+    const started = screen.getByLabelText(/^Started at/);
+    await user.clear(started);
+    await user.type(started, "2026-11-01T01:30");
+    const which = screen.getByRole("group", {
+      name:
+        "01:30 happens twice on 1 Nov 2026 in America/Los_Angeles: the clocks go back from " +
+        "02:00 to 01:00. Which 01:30 is started at?",
+    });
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(
+      await screen.findByText(/01:30 happens twice on 1 Nov 2026 .* Choose which\./),
+    ).toBeInTheDocument();
+    expect(calls("PATCH")).toEqual([]);
+    await user.click(
+      within(which).getByRole("radio", {
+        name: "01:30 at UTC-07:00 (08:30 UTC), before the clocks go back",
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await screen.findByText("Saved revision 3 of EXP-000001.");
+    expect(calls("PATCH")[0]?.body).toEqual({
+      values: { started_at: "2026-11-01T08:30:00Z" },
+      reason: "",
+    });
+  });
+
+  it("says at once that a time the clocks never showed doesn't happen", async () => {
+    onExperiment();
+    const { user } = await renderApp("/entities/EXP-000001/edit/");
+    const started = screen.getByLabelText(/^Started at/);
+    await user.clear(started);
+    await user.type(started, "2026-03-08T02:30");
+    expect(started).toHaveAccessibleDescription(
+      /02:30 doesn’t happen on 8 Mar 2026 in America\/Los_Angeles: the clocks go forward from 02:00 to 03:00\./,
+    );
+    expect(started).toHaveAttribute("aria-invalid", "true");
   });
 });
