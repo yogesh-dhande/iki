@@ -9,12 +9,22 @@ from pathlib import Path
 import pytest
 import pytest_shards
 import shard_summary
-from pytest_shards import assign, file_weights, kind_of
+from pytest_shards import assign, case_weights, file_weights, kind_of, plan
 
 CI = Path(__file__).parents[1]
 
 SUITE = {
     "pytest.ini": "[pytest]\nmarkers =\n  built_web_app: x\n  wasm: x\n  worker_e2e: x\n",
+    # A worker's test database, standing in: set up once, by its first test that needs it.
+    "conftest.py": (
+        "import time, pytest\n"
+        "@pytest.fixture(scope='session')\n"
+        "def database():\n"
+        "    time.sleep(0.5)\n"
+        "@pytest.fixture(scope='session')\n"
+        "def migrated(request):\n"
+        "    request.getfixturevalue('database')\n"
+    ),
     "test_mixed.py": (
         "import pytest\n"
         "@pytest.mark.parametrize('n', range(4))\n"
@@ -30,7 +40,7 @@ SUITE = {
         "def test_two(): pass\n"
     ),
     "test_worker.py": "import pytest\npytestmark = pytest.mark.worker_e2e\ndef test_runs(): pass\n",
-    "test_more.py": "def test_a(): pass\ndef test_b(): pass\n",
+    "test_more.py": "def test_a(migrated): pass\ndef test_b(): pass\n",
     "test_last.py": "import pytest\n@pytest.mark.skip\ndef test_skipped(): pass\n",
 }
 
@@ -60,9 +70,11 @@ def test_a_test_s_kind_is_the_setup_it_needs() -> None:
 
 
 def test_shards_take_whole_files_longest_first() -> None:
-    kinds = {f"{f}::test_{i}": "plain" for f in ("a.py", "b.py", "c.py", "d.py") for i in range(3)}
-    kinds["e.py::test_0"] = "browser"
-    durations = {"a.py": 100.0, "b.py": 60.0, "c.py": 50.0, "d.py": 10.0}
+    files = ("a.py", "b.py", "c.py", "d.py", "e.py", "f.py")
+    kinds = {f"{f}::test_{i}": "plain" for f in files for i in range(3)}
+    kinds["g.py::test_0"] = "browser"
+    # 100s in all, 50s a shard: no file is over half of that.
+    durations = dict(zip(files, (25.0, 20.0, 20.0, 15.0, 10.0, 10.0), strict=True))
 
     shards = assign(kinds, "plain", 2, durations)
 
@@ -70,17 +82,85 @@ def test_shards_take_whole_files_longest_first() -> None:
     by_file = {n.split("::")[0]: s for n, s in shards.items()}
     for nodeid, shard in shards.items():
         assert by_file[nodeid.split("::")[0]] == shard
-    # a (100) | b, c, d (120): longest first, each to the shard with least so far.
-    assert by_file == {"a.py": 1, "b.py": 2, "c.py": 2, "d.py": 1}
+    # a, d, e (50) | b, c, f (50): longest first, each to the shard with least so far.
+    assert by_file == {"a.py": 1, "b.py": 2, "c.py": 2, "d.py": 1, "e.py": 1, "f.py": 2}
+
+
+def test_a_file_over_half_a_shards_share_is_cut_into_balanced_pieces() -> None:
+    times = (40.0, 30.0, 30.0, 20.0, 20.0, 20.0, 10.0, 10.0, 10.0, 10.0)
+    cases = {f"t{i}": seconds for i, seconds in enumerate(times)}
+    durations: dict[str, float | shard_summary.FileDuration] = {
+        "big.py": {"tests": 10, "seconds": 200.0, "cases": cases},
+        **{f"{f}.py": 25.0 for f in "abcd"},
+        "one.py": 60.0,
+    }
+    kinds = {f"big.py::{case}": "plain" for case in cases}
+    kinds |= {f"{f}.py::test_{i}": "plain" for f in "abcd" for i in range(2)}
+    kinds["one.py::test"] = "plain"
+
+    planned = plan(kinds, "plain", 4, durations)
+
+    # 360s in all, 90s a shard: big.py (200s) goes in as few pieces as are each under half
+    # that, 45s, balanced by its tests' times; one test can't be cut, however long.
+    assert planned.seconds["big.py::t0"] == 40.0
+    assert len({planned.shards[f"big.py::{c}"] for c in cases}) >= 3
+    for f in ("a.py", "b.py", "c.py", "d.py"):
+        assert planned.shards[f"{f}::test_0"] == planned.shards[f"{f}::test_1"]
+    loads = [planned.load(s) for s in range(1, 5)]
+    assert sum(loads) == 360.0
+    assert max(loads) <= 1.2 * sum(loads) / 4
+    assert planned.shards == plan(dict(reversed(kinds.items())), "plain", 4, durations).shards
+
+
+def test_a_shard_with_a_long_test_takes_others_once_the_rest_would_take_as_long() -> None:
+    kinds = {"long.py::test": "plain"} | {f"f{i}.py::test": "plain" for i in range(12)}
+    durations: dict[str, float | shard_summary.FileDuration] = {"long.py": 400.0}
+    durations |= {f"f{i}.py": 50.0 for i in range(12)}
+
+    # Counted by seconds alone, the long test's shard takes 400s and the other two 300s.
+    by_seconds = plan(kinds, "plain", 3, durations, workers=1)
+    assert sorted(by_seconds.load(s) for s in (1, 2, 3)) == [300.0, 300.0, 400.0]
+    # With 4 workers, the shard with the long test can't finish before 400s however little
+    # else it has; the others take 50s files until they'd take as long: 4 x 400s.
+    planned = plan(kinds, "plain", 3, durations, workers=4)
+    long_shard = planned.shards["long.py::test"]
+    assert planned.load(long_shard) == 400.0
+    assert sorted(planned.load(s) for s in (1, 2, 3) if s != long_shard) == [300.0, 300.0]
+    # Once the others would take longer than it, it takes its share.
+    more = kinds | {f"g{i}.py::test": "plain" for i in range(80)}
+    durations |= {f"g{i}.py": 50.0 for i in range(80)}
+    planned = plan(more, "plain", 3, durations, workers=4)
+    loads = sorted(planned.load(s) for s in (1, 2, 3))
+    assert planned.load(planned.shards["long.py::test"]) > 400.0
+    assert loads[-1] - loads[0] <= 50.0
+
+
+def test_a_files_tests_are_estimated_as_recorded_and_the_rest_share_what_is_left() -> None:
+    recording: shard_summary.FileDuration = {
+        "tests": 2,
+        "seconds": 60.0,
+        "cases": {"a": 40.0, "b": 20.0, "gone": 5.0},
+    }
+    nodeids = ["f.py::a", "f.py::b", "f.py::c[1]", "f.py::c[2]"]
+    assert case_weights(nodeids, 100.0, recording) == {
+        "f.py::a": 40.0,
+        "f.py::b": 20.0,
+        "f.py::c[1]": 20.0,
+        "f.py::c[2]": 20.0,
+    }
+    # Nothing left for the new ones: they take the recorded tests' mean.
+    assert case_weights(nodeids, 50.0, recording)["f.py::c[1]"] == 30.0
+    # None recorded: an equal share each.
+    assert case_weights(nodeids, 100.0, 80.0) == dict.fromkeys(nodeids, 25.0)
 
 
 def test_a_single_recorded_file_can_supply_the_rate_for_an_unknown_file() -> None:
     kinds = {f"new.py::test_{i}": "plain" for i in range(10)}
     kinds |= {"old.py::test_0": "plain", "old.py::test_1": "plain"}
-    # 2 tests in 50s: 25s each, so new.py's 10 count 250s and go first.
-    shards = assign(kinds, "plain", 2, {"old.py": 50.0, "gone.py": 999.0})
-    assert shards["new.py::test_0"] == 1
-    assert shards["old.py::test_0"] == 2
+    # 2 tests in 50s: 25s each, so new.py's 10 count 250s.
+    planned = plan(kinds, "plain", 2, {"old.py": 50.0, "gone.py": 999.0})
+    assert planned.seconds["new.py::test_0"] == 25.0
+    assert planned.load(1) + planned.load(2) == 300.0
 
 
 def test_a_new_file_uses_nearby_files_for_its_floor_and_test_rate() -> None:
@@ -145,6 +225,7 @@ def test_additional_cases_use_the_measured_count_and_rate_or_a_faster_files_peer
         )
     )
     recordings = pytest_shards.recorded_durations(path, "3.12", "plain")
+    assert "cases" not in recordings["slow.py"]  # type: ignore[operator]
     counts = {"slow.py": 5, "fast.py": 7, "medium.py": 8, "another.py": 10, "legacy.py": 4}
 
     # Slow's own measured rate is 10s/test. Fast's original cases rounded to zero;
@@ -157,6 +238,17 @@ def test_additional_cases_use_the_measured_count_and_rate_or_a_faster_files_peer
         "legacy.py": 8.0,
     }
     assert file_weights({"fast.py": 5}, recordings) == {"fast.py": 1.0}
+
+
+def test_recorded_tests_are_read_with_their_file(tmp_path: Path) -> None:
+    path = tmp_path / "times.json"
+    long = {"tests": 2, "seconds": 9.0, "cases": {"test_a": 5.0, "test_b[x]": 4.0}}
+    path.write_text(json.dumps({"3.12": {"plain": {"long.py": long}}}))
+    assert pytest_shards.recorded_durations(path, "3.12", "plain") == {"long.py": long}
+    long["cases"] = {"test_a": -1.0}
+    path.write_text(json.dumps({"3.12": {"plain": {"long.py": long}}}))
+    with pytest.raises(ValueError, match=r"long\.py::test_a needs finite nonnegative seconds"):
+        pytest_shards.recorded_durations(path, "3.12", "plain")
 
 
 def test_without_recordings_shards_balance_test_counts() -> None:
@@ -241,6 +333,44 @@ def _run_shards(tmp_path: Path, shards: list[str]) -> Path:
     return reports
 
 
+def test_durations_from_outside_the_suite_leave_its_rootdir_and_ini_alone(
+    tmp_path: Path,
+) -> None:
+    suite = tmp_path / "suite"
+    suite.mkdir()
+    for name, text in SUITE.items():
+        (suite / name).write_text(text, encoding="utf-8")
+    durations = tmp_path / "durations.json"
+    durations.write_text(json.dumps({pytest_shards.python_version(): {"plain": {}}}))
+    done = subprocess.run(  # noqa: S603 - fixed argv
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-p",
+            "no:cacheprovider",
+            "-p",
+            "pytest_shards",
+            "--shard",
+            "plain:1/1",
+            f"--shard-durations={durations}",
+        ],
+        cwd=suite,
+        env={
+            "PATH": os.environ["PATH"],
+            "PYTHONPATH": str(CI),
+            "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert f"rootdir: {suite}" in done.stdout
+    assert "configfile: pytest.ini" in done.stdout
+
+
 def test_every_test_runs_in_exactly_one_shard(tmp_path: Path) -> None:
     reports = _run_shards(tmp_path, ["plain:1/2", "plain:2/2", "worker:1/1", "browser:1/1"])
 
@@ -252,11 +382,18 @@ def test_every_test_runs_in_exactly_one_shard(tmp_path: Path) -> None:
     by_shard = {r.label.split(" ", 2)[2]: {n.split("::")[0] for n in r.seconds} for r in loaded}
     assert by_shard["worker 1/1"] == {"test_worker.py"}
     assert by_shard["browser 1/1"] == {"test_pages.py"}
-    # A file's plain tests stay together, in one of the plain shards.
+    # Unmeasured, every test counts the same: test_mixed.py has 5 of the 8 plain tests, more
+    # than half a shard's share, so it's cut in pieces. The others stay whole.
     assert {"test_mixed.py", "test_more.py", "test_last.py"} == (
         by_shard["plain 1/2"] | by_shard["plain 2/2"]
     )
-    assert not by_shard["plain 1/2"] & by_shard["plain 2/2"]
+    assert by_shard["plain 1/2"] & by_shard["plain 2/2"] == {"test_mixed.py"}
+    # The session's fixtures set up the worker, not the test that first needed them.
+    more = next(r for r in loaded if "test_more.py::test_a" in r.seconds)
+    assert more.seconds["test_more.py::test_a"] < 0.5
+    assert sum(more.session_setup.values()) >= 0.5
+    assert list(more.session_setup) == ["gw0"] or list(more.session_setup) == ["gw1"]
+    assert more.planned == {1: 4.0, 2: 4.0}
 
     out = tmp_path / "durations.json"
     summary = tmp_path / "summary.md"
@@ -282,6 +419,67 @@ def test_every_test_runs_in_exactly_one_shard(tmp_path: Path) -> None:
     assert recorded[python]["plain"]["test_mixed.py"]["seconds"] >= 0.0
     assert pytest_shards.recorded_durations(out, python, "worker") == recorded[python]["worker"]
     assert f"Python {python} browser 1/1" in summary.read_text(encoding="utf-8")
+
+
+def _report(
+    python: str, kind: str, shard: int, count: int, seconds: dict[str, float]
+) -> shard_summary.Report:
+    return shard_summary.Report(
+        name=f"{python}-{kind}-{shard}",
+        python=python,
+        kind=kind,
+        shard=shard,
+        count=count,
+        kinds=dict.fromkeys(seconds, kind),
+        shards=dict.fromkeys(seconds, shard),
+        seconds=seconds,
+        planned={},
+        session_setup={},
+    )
+
+
+def test_long_files_with_few_tests_record_each_and_times_are_averaged_with_the_last() -> None:
+    long = {f"long.py::test_{i}": 100.0 + i for i in range(4)}
+    many = {f"many.py::test_{i}": 2.0 for i in range(300)}
+    short = {"short.py::test": 1.0, "short.py::other": 3.0}
+    reports = [_report("3.12", "plain", 1, 1, long | many | short)]
+
+    fresh = shard_summary.durations(reports)["3.12"]["plain"]
+    assert fresh["long.py"] == {
+        "tests": 4,
+        "seconds": 406.0,
+        "cases": {"test_0": 100.0, "test_1": 101.0, "test_2": 102.0, "test_3": 103.0},
+    }
+    assert fresh["many.py"] == {"tests": 300, "seconds": 600.0}
+    assert fresh["short.py"] == {"tests": 2, "seconds": 4.0}
+
+    previous: shard_summary.Recorded = {
+        "3.12": {
+            "plain": {
+                "long.py": {"tests": 4, "seconds": 206.0, "cases": {"test_0": 50.0}},
+                # A different count: the file changed, so only this run's time counts.
+                "short.py": {"tests": 3, "seconds": 400.0},
+            }
+        }
+    }
+    averaged = shard_summary.durations(reports, previous)["3.12"]["plain"]
+    assert averaged["long.py"]["seconds"] == 306.0
+    assert averaged["long.py"]["cases"]["test_0"] == 75.0
+    assert averaged["long.py"]["cases"]["test_3"] == 103.0
+    assert averaged["short.py"] == fresh["short.py"]
+
+
+def test_a_shard_much_longer_than_its_kinds_mean_is_a_warning() -> None:
+    reports = [
+        _report("3.12", "plain", 1, 3, {"a.py::t": 130.0}),
+        _report("3.12", "plain", 2, 3, {"b.py::t": 90.0}),
+        _report("3.12", "plain", 3, 3, {"c.py::t": 80.0}),
+        _report("3.14", "plain", 1, 2, {"a.py::t": 110.0}),
+        _report("3.14", "plain", 2, 2, {"b.py::t": 90.0}),
+    ]
+    assert shard_summary.uneven(reports) == [
+        "Python 3.12 plain 1/3 took 2.2 min of tests, 30% over the mean of its kind's shards"
+    ]
 
 
 def _workflow(

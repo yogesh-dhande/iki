@@ -12,9 +12,13 @@ there twice, or shards that disagree about the suite, all fail here.
 The shards expected are the workflow's, read from the job's matrix, not learned from the
 reports: so a version, a kind or a shard whose reports all went missing fails too.
 
-``--durations`` writes the seconds each file's tests took, the file ``pytest_shards.py``
-balances shards by: copy it to ``scripts/ci/test-durations.json`` when the shards drift
-apart. Only the standard library, so it runs on any Python 3.12 or later.
+``--durations`` writes the seconds each file's tests took, which ``pytest_shards.py``
+balances the next run's shards by; with ``--previous``, the durations this run was planned
+with, each time is the mean of the two, so one slow runner doesn't move the next plan far.
+A long file with few tests also records each test's seconds, for cutting it into pieces.
+CI keeps the newest a main run writes; ``scripts/ci/test-durations.json`` is a copy for
+when it has none. A kind whose shards took unevenly long gets a warning, with the table.
+Only the standard library, so it runs on any Python 3.12 or later.
 """
 
 from __future__ import annotations
@@ -27,15 +31,22 @@ import sys
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 PLAN = "plan.json"
 RAN = "ran.json"
+#: A file whose tests took at least this long, and that has no more than ``CASES_UP_TO``
+#: of them, records each test's seconds: a few long tests can't be split evenly by count.
+CASES_FROM = 300.0
+CASES_UP_TO = 200
+#: A shard more than this much over its kind's mean gets a warning.
+UNEVEN = 0.2
 
 
 class FileDuration(TypedDict):
     tests: int
     seconds: float
+    cases: NotRequired[dict[str, float]]
 
 
 @dataclass(frozen=True)
@@ -51,6 +62,10 @@ class Report:
     shards: dict[str, int]
     #: The tests this shard ran, and the seconds each took.
     seconds: dict[str, float]
+    #: The seconds each shard of the kind was planned to take, all workers together.
+    planned: dict[int, float]
+    #: The seconds each worker's session-scoped fixtures took to set up.
+    session_setup: dict[str, float]
 
     @property
     def label(self) -> str:
@@ -82,6 +97,8 @@ def load(directory: Path) -> tuple[list[Report], list[str]]:
                 kinds=plan["kinds"],
                 shards=plan["shards"],
                 seconds=ran["seconds"],
+                planned={int(k): v for k, v in plan.get("planned", {}).items()},
+                session_setup=ran.get("session_setup", {}),
             )
         )
     if not reports and not errors:
@@ -200,37 +217,84 @@ def check(reports: list[Report]) -> list[str]:
     return errors
 
 
-def durations(reports: list[Report]) -> dict[str, dict[str, dict[str, FileDuration]]]:
-    """How many tests each file ran and their total seconds, by Python version and kind."""
-    times: dict[str, dict[str, dict[str, list[float]]]] = defaultdict(
-        lambda: defaultdict(lambda: defaultdict(list))
+Durations = dict[str, dict[str, dict[str, FileDuration]]]
+#: As read back: an older file may hold a file's seconds alone.
+Recorded = dict[str, dict[str, dict[str, FileDuration | float]]]
+
+
+def durations(reports: list[Report], previous: Recorded | None = None) -> Durations:
+    """How many tests each file ran and their total seconds, by Python version and kind;
+    with ``previous``, the mean with its time for a file that ran as many tests then."""
+    times: dict[str, dict[str, dict[str, dict[str, float]]]] = defaultdict(
+        lambda: defaultdict(lambda: defaultdict(dict))
     )
     for report in reports:
         for nodeid, seconds in report.seconds.items():
-            times[report.python][report.kind][nodeid.split("::", 1)[0]].append(seconds)
-    return {
-        python: {
-            kind: {
-                f: FileDuration(tests=len(observed), seconds=round(sum(observed), 1))
-                for f, observed in sorted(files.items())
+            f, case = nodeid.split("::", 1) if "::" in nodeid else (nodeid, nodeid)
+            times[report.python][report.kind][f][case] = seconds
+    previous = previous or {}
+    result: Durations = {}
+    for python, kinds in sorted(times.items()):
+        for kind, files in sorted(kinds.items()):
+            before = previous.get(python, {}).get(kind, {})
+            result.setdefault(python, {})[kind] = {
+                f: _recording(cases, before.get(f)) for f, cases in sorted(files.items())
             }
-            for kind, files in sorted(kinds.items())
+    return result
+
+
+def _recording(cases: dict[str, float], before: FileDuration | float | None) -> FileDuration:
+    seconds = sum(cases.values())
+    earlier: dict[str, float] = {}
+    if isinstance(before, dict) and before["tests"] == len(cases):
+        seconds = (seconds + before["seconds"]) / 2
+        earlier = before.get("cases", {})
+    recording = FileDuration(tests=len(cases), seconds=round(seconds, 1))
+    if seconds >= CASES_FROM and len(cases) <= CASES_UP_TO:
+        recording["cases"] = {
+            case: round((s + float(earlier[case])) / 2 if case in earlier else s, 1)
+            for case, s in sorted(cases.items())
         }
-        for python, kinds in sorted(times.items())
-    }
+    return recording
+
+
+def uneven(reports: list[Report]) -> list[str]:
+    """Shards that took more than ``UNEVEN`` longer than their kind's mean."""
+    groups: dict[tuple[str, str], list[Report]] = defaultdict(list)
+    for report in reports:
+        groups[report.python, report.kind].append(report)
+    warnings: list[str] = []
+    for (python, kind), group in sorted(groups.items()):
+        took = {r.shard: sum(r.seconds.values()) for r in group}
+        mean = sum(took.values()) / len(took)
+        warnings.extend(
+            f"Python {python} {kind} {shard}/{len(group)} took {seconds / 60:.1f} min of tests,"
+            f" {seconds / mean - 1:.0%} over the mean of its kind's shards"
+            for shard, seconds in sorted(took.items())
+            if mean and seconds > (1 + UNEVEN) * mean
+        )
+    return warnings
 
 
 def markdown(reports: list[Report]) -> str:
     lines = [
         "### Python test shards",
         "",
-        "| Shard | Files | Tests | Test time (all workers) |",
-        "| --- | ---: | ---: | ---: |",
+        "Planned and ran: test time, all workers together. Setup: the longest a worker's",
+        "session-scoped fixtures (its test database) took, before its first test.",
+        "",
+        "| Shard | Files | Tests | Planned | Ran | Setup |",
+        "| --- | ---: | ---: | ---: | ---: | ---: |",
     ]
     for r in sorted(reports, key=lambda r: (r.python, r.kind, r.shard)):
         files = {n.split("::", 1)[0] for n in r.seconds}
+        planned = f"{r.planned[r.shard] / 60:.1f} min" if r.shard in r.planned else ""
         minutes = sum(r.seconds.values()) / 60
-        lines.append(f"| {r.label} | {len(files)} | {len(r.seconds)} | {minutes:.1f} min |")
+        setup = max(r.session_setup.values(), default=0.0) / 60
+        lines.append(
+            f"| {r.label} | {len(files)} | {len(r.seconds)} | {planned} | {minutes:.1f} min"
+            f" | {setup:.1f} min |"
+        )
     return "\n".join(lines) + "\n"
 
 
@@ -248,6 +312,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--job", default="python-tests", help="its job that runs them")
     parser.add_argument("--durations", type=Path, help="write each file's recorded seconds here")
+    parser.add_argument(
+        "--previous", type=Path, help="the durations this run was planned with, to average with"
+    )
     parser.add_argument("--markdown", type=Path, help="append a table of the shards here")
     args = parser.parse_args(argv)
     reports, errors = load(args.reports)
@@ -257,15 +324,19 @@ def main(argv: list[str] | None = None) -> int:
         errors.append(str(unread))
     errors += check(reports)
     if args.durations:
+        previous = json.loads(args.previous.read_text(encoding="utf-8")) if args.previous else None
         args.durations.write_text(
-            json.dumps(durations(reports), indent=2, sort_keys=True) + "\n", encoding="utf-8"
+            json.dumps(durations(reports, previous), indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
         )
     if args.markdown:
         with args.markdown.open("a", encoding="utf-8") as out:
             out.write(markdown(reports))
-    prefix = "::error::" if os.environ.get("GITHUB_ACTIONS") else "error: "
+    actions = bool(os.environ.get("GITHUB_ACTIONS"))
+    for warning in uneven(reports):
+        sys.stderr.write(f"{'::warning::' if actions else 'warning: '}{warning}\n")
     for error in errors:
-        sys.stderr.write(f"{prefix}{error}\n")
+        sys.stderr.write(f"{'::error::' if actions else 'error: '}{error}\n")
     if errors:
         return 1
     tests = sum(len(r.seconds) for r in reports)
