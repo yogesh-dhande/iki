@@ -1,0 +1,30 @@
+# The container Slurm cluster `hpc1` (this directory's image), as a deployment adds its
+# lab's cluster: a Slurm template, and an environment bound to it. `make dev-slurm`
+# builds the dev cluster's images with it (deploy/dev/config.py); `make dev-slurm-down`
+# builds them without it again.
+apiVersion: iki/v1
+kind: ComputeTemplate
+name: hpc1-batch
+provisioner: slurm
+# The most one job may ask for. The cluster's one node is the container, which has
+# Docker's CPUs and memory; each job asks for what its action needs.
+capacity: { cpu: 4, memory: 8Gi }
+slurm:
+  cluster: hpc1
+  partition: batch
+  # The account projects are charged to unless a Compute admin sets one under
+  # Compute → Slurm. The cluster also has rd-protein (start.sh).
+  account: rd-shared
+  # The partition's MaxTime (slurm.conf).
+  max_walltime: 1d
+  # No egress_proxy_url: the dev egress proxy serves only the kind cluster, so actions
+  # that reach the internet don't run here.
+price: { per_cpu_hour: 0.02, per_memory_gib_hour: 0.001, currency: USD }
+limits: { max_concurrent: 2 }
+---
+# The protein plugin's MAFFT (iki/protein.align_multiple) runs on the cluster, in its
+# image under Apptainer, instead of in a pod of its own (compute.yaml's binding).
+apiVersion: iki/v1
+kind: EnvironmentBinding
+environment: iki/protein.alignment-tools
+templates: [{ template: hpc1-batch }]

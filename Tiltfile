@@ -11,10 +11,21 @@ fixtures = os.getenv('IKI_DEV_FIXTURES', '0')
 if fixtures not in ['0', '1']:
     fail('IKI_DEV_FIXTURES must be 0 (product) or 1 (CI fixtures).')
 
+# `make dev-slurm` writes 1 here, and `make dev-slurm-down` 0: the images are built with
+# the container Slurm cluster's template and binding (deploy/dev/slurm/compute.yaml), or
+# without. Tilt reads the file again when it changes, and rebuilds. IKI_DEV_SLURM, if set,
+# says instead (`make dev-ci` sets 0).
+slurm = os.getenv('IKI_DEV_SLURM') or str(read_file('build/dev/slurm/enabled', '0')).strip()
+if slurm not in ['0', '1']:
+    fail('build/dev/slurm/enabled must say 0 or 1.')
+
 plugin_deps = [
-    'deploy/dev/build-plugins.sh', 'deploy/dev/plugins.lock.yaml',
+    'deploy/dev/build-plugins.sh', 'deploy/dev/config.py', 'deploy/dev/plugins.lock.yaml',
     'deploy/dev/compute.yaml', 'deploy/dev/settings', 'plugins',
 ]
+if slurm == '1':
+    plugin_deps.append('deploy/dev/slurm/compute.yaml')
+overlays = 'IKI_DEV_FIXTURES=' + fixtures + ' IKI_DEV_SLURM=' + slurm
 chart_values = ['deploy/dev/values-dev.yaml']
 if fixtures == '1':
     plugin_deps += ['deploy/dev/fixtures', 'examples/plugins/hosted_models', 'examples/plugins/lims_connector', 'examples/plugins/liquid_handling']
@@ -103,7 +114,7 @@ k8s_resource(
 # the way a deployment builds its own image.
 custom_build(
     'iki-server',
-    'IKI_DEV_FIXTURES=' + fixtures + ' deploy/dev/build-server.sh $EXPECTED_REF',
+    overlays + ' deploy/dev/build-server.sh $EXPECTED_REF',
     deps=plugin_deps + [
         'pyproject.toml', 'uv.lock', 'LICENSE', 'NOTICE', 'server', 'cli', 'codegen',
         'spec/pyproject.toml', 'spec/README.md', 'spec/LICENSE', 'spec/NOTICE', 'spec/backend',
@@ -139,7 +150,7 @@ custom_build(
 # The worker image, then the dev cluster's plugins and their environments on top.
 custom_build(
     'iki-worker',
-    'IKI_DEV_FIXTURES=' + fixtures + ' deploy/dev/build-worker.sh $EXPECTED_REF',
+    overlays + ' deploy/dev/build-worker.sh $EXPECTED_REF',
     deps=plugin_deps + [
         'worker/Cargo.toml', 'worker/Cargo.lock', 'worker/rust-toolchain.toml',
         'worker/crates', 'worker/.cargo', 'worker/Dockerfile', 'deploy/worker.Dockerfile',

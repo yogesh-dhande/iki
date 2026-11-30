@@ -15,6 +15,14 @@ wait_for() {
   exit 1
 }
 
+# Under Rosetta (Docker on Apple silicon), a program on a FUSE mount fails to start
+# ("invalid argument"), and Apptainer's setuid mode mounts images with squashfuse unless
+# it may mount squashfs in the kernel. Let it there: this cluster is for development.
+if grep -q '^model name.*VirtualApple' /proc/cpuinfo &&
+  ! grep -q '^allow setuid-mount squashfs' /etc/apptainer/apptainer.conf; then
+  echo 'allow setuid-mount squashfs = yes' >>/etc/apptainer/apptainer.conf
+fi
+
 # The node, as this container is: every Slurm command reads it with slurm.conf.
 slurmd -C | head -n 1 | sed 's/$/ State=UNKNOWN/' >/etc/slurm/nodes.conf
 
@@ -33,10 +41,13 @@ mysql -e "CREATE DATABASE IF NOT EXISTS slurm_acct_db;
 /usr/sbin/slurmdbd
 wait_for slurmdbd sacctmgr -n list cluster
 
-# The cluster, and the accounts Iki's service account may charge.
-sacctmgr -i add cluster hpc1 >/dev/null
-sacctmgr -i add account rd-shared,rd-protein Cluster=hpc1 >/dev/null
-sacctmgr -i add user iki Account=rd-shared,rd-protein DefaultAccount=rd-shared >/dev/null
+# The cluster, and the accounts Iki's service account may charge: once, so the
+# container can be started again (make dev-slurm).
+if ! sacctmgr -n -P list user iki | grep -q .; then
+  sacctmgr -i add cluster hpc1 >/dev/null
+  sacctmgr -i add account rd-shared,rd-protein Cluster=hpc1 >/dev/null
+  sacctmgr -i add user iki Account=rd-shared,rd-protein DefaultAccount=rd-shared >/dev/null
+fi
 
 /usr/sbin/slurmctld
 wait_for slurmctld scontrol ping
