@@ -1,6 +1,6 @@
 # 0018. Collaboration and the in-app assistant stay out of core
 
-- Status: Accepted (amended 2026-11-22: no assistant of Iki's own)
+- Status: Accepted (amended 2026-11-22: no assistant of Iki's own; amended 2026-11-30: comments and mentions are part of core)
 - Date: 2026-11-09
 
 ## Context
@@ -14,8 +14,8 @@ that can add types, UI and actions (ADR 0006).
 
 ## Decision
 
-- **Collaboration** (comments, tags, notes, watch) is not part of core. It's
-  planned as a future plugin (`collab`).
+- **Comments and mentions are part of core** (amended 2026-11-30, see below).
+  Tags and free-form notes are not; they're left to plugins.
 - **Iki builds no assistant of its own,** in core or as a plugin. People
   bring the agent they already use, such as Claude, and connect it through
   the MCP server (ADR 0013). It acts with the same checks, approvals and
@@ -42,3 +42,26 @@ that can add types, UI and actions (ADR 0006).
   the app; someone without an agent of their own has none.
 - Negative: the hooks must be designed now, before their main consumers
   exist, so some may need revision later.
+
+## Amendment, 2026-11-30: comments and mentions are part of core
+
+Iki is becoming the lab's notebook (roadmap 62t–62ab), not only the records
+beside another ELN. In a notebook, comments are part of review. When QA asks
+why a value is out of range on an observation and the scientist answers, that
+exchange belongs to the record of the review: it must say who wrote it and when,
+stay pinned to the revision discussed, never edit signed content, and appear in
+the record's audit trail and its inspection copy (62z). A comment must be
+exactly as visible as what it's on. A plugin could only do this by reaching
+into core's permissions, revision pinning, search, export and audit, or by
+copying their rules, which is where leaks happen. Watching records and
+notifications, listed above as collaboration, are already in core.
+
+- Comments and mentions are core (roadmap 62aa): a thread on any record, an
+  entry section or an observation, pinned to a revision, mentioning people who
+  are notified, resolved and reopened.
+- There is no setting to turn them off. A lab that doesn't want them doesn't
+  use them; GitHub, Slack and Benchling don't offer one either.
+- Tags and free-form notes stay outside core. The hooks above remain for
+  plugins.
+- The reasons for keeping core small still hold for everything else: a feature
+  joins core only when its rules can't be kept right outside it.
