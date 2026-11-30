@@ -352,7 +352,7 @@ def test_it_runs_on_the_oldest_python_an_image_may_bring() -> None:
         )
         if name
     }
-    assert imported <= {"__future__", "json", "os", "re", "sys", "pathlib", "typing"}
+    assert imported <= {"__future__", "contextlib", "json", "os", "re", "sys", "pathlib", "typing"}
 
 
 def test_every_published_version_keeps_its_digest() -> None:
