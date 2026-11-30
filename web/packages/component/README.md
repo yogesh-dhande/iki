@@ -31,7 +31,10 @@ Iki sets three properties on the element, each again whenever it changes:
   actions it offers that the person viewing it may run on the entity now.
 - `entity`: on an entity's tab, or in an app's panel that names one, that
   entity, as the person viewing it may read it: its `values`, the entities
-  they name in `refs` and the people they name in `people`, by ID.
+  they name in `refs` and the people they name in `people`, by ID. Its
+  `needs_recalculation` lists the calculations it waits for, each with the
+  run working it out, or why none is, and `turned_off` while it's turned
+  off in the entity's project.
 - `entities`: for a component that declares `entities` in its manifest,
   what fills its place, a page at a time: `items` (each with `id`, `hrid`,
   `title`, `type`, `revision`, `project`, the fields it reads in `values`

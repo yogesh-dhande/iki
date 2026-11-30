@@ -17405,6 +17405,11 @@ export interface components {
             /** @description The run working it out again, while one is. */
             run: components["schemas"]["RecalculationRunOut"] | null;
             /**
+             * Turned Off
+             * @description While the calculation is turned off in the record's project now: why, as the project Admin who turned it off said. Null while it's on there, whatever `why` said when the record was flagged.
+             */
+            turned_off?: string | null;
+            /**
              * Why
              * @description Why no run is working it out, if none could start: the calculation is off in the project, or whoever made the change can't run it there. Someone who can runs it.
              */

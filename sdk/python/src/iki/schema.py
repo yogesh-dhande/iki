@@ -5533,6 +5533,8 @@ class RecalculationOut(TypedDict):
     label: str
     #: The run working it out again, while one is.
     run: RecalculationRunOut | None
+    #: While the calculation is turned off in the record's project now: why, as the project Admin who turned it off said. Null while it's on there, whatever `why` said when the record was flagged.
+    turned_off: NotRequired[str | None]
     #: Why no run is working it out, if none could start: the calculation is off in the project, or whoever made the change can't run it there. Someone who can runs it.
     why: str
 

@@ -1278,6 +1278,7 @@ def test_a_holders_new_fact_clears_what_another_projects_check_read_of_it(
             "label": COMPUTE_LABEL,
             "run": None,
             "why": "It's archived, so it keeps its result until it's restored and checked again.",
+            "turned_off": None,
         }
     ]
 

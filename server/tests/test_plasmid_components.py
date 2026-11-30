@@ -470,9 +470,10 @@ def test_a_plasmid_not_annotated_yet_says_how_and_offers_its_annotation(
     page.goto(f"{frame_server}/frame/{MODULE}#{urllib.parse.quote(json.dumps(entity))}")
     status = page.get_by_role("status")
     status.wait_for(timeout=30_000)
+    # It never promises a run: the project may have the calculation turned off.
     assert status.text_content() == (
         "Its map isn't drawn yet: it's drawn once the plasmid is annotated from the library, "
-        "by Annotate a plasmid from the library. Iki runs it on each plasmid a project gets."
+        "by Annotate a plasmid from the library."
     )
     run = page.get_by_role("button", name="Run annotation")
     assert run.count() == 0
@@ -486,6 +487,82 @@ def test_a_plasmid_not_annotated_yet_says_how_and_offers_its_annotation(
     page.keyboard.press("Enter")
     assert page.evaluate("window.ran") == [ANNOTATE, ANNOTATE]
     context.close()
+
+
+def _waiting(run: dict[str, str] | None, turned_off: str | None) -> dict[str, Any]:
+    """A plasmid in Kinase Atlas whose annotation waits (ADR 0310), as its API says."""
+    return {
+        "hrid": "PLS-000003",
+        "values": {"length": 4361},
+        "owner_project": {"id": "p1", "name": "Kinase Atlas", "slug": "kinase-atlas"},
+        "needs_recalculation": [
+            {
+                "calculation": ANNOTATE,
+                "label": "Annotate a plasmid from the library",
+                "run": run,
+                "why": "",
+                "turned_off": turned_off,
+            }
+        ],
+    }
+
+
+def _empty_status(browser: Browser, frame_server: str, entity: dict[str, Any]) -> tuple[Page, str]:
+    page = watch(browser.new_context().new_page())
+    page.goto(f"{frame_server}/frame/{MODULE}#{urllib.parse.quote(json.dumps(entity))}")
+    status = page.get_by_role("status")
+    status.wait_for(timeout=30_000)
+    return page, status.text_content() or ""
+
+
+def test_a_plasmid_whose_annotation_is_turned_off_says_so_and_who_turns_it_on(
+    browser: Browser, frame_server: str
+) -> None:
+    # pBR322 (J01749.1) in a project whose Admin turned annotation off: the map says why,
+    # offers the manual run where the person may start it, and names who turns it back on.
+    entity = _waiting(None, "Annotating from the LIMS during the migration.")
+    page, text = _empty_status(browser, frame_server, entity)
+    off = (
+        "Its map isn't drawn yet: it's drawn once the plasmid is annotated from the library. "
+        "Annotate a plasmid from the library is turned off in Kinase Atlas: Annotating from "
+        "the LIMS during the migration. "
+    )
+    turn_on = " A project Admin can turn it back on in Automation → Triggers."
+    assert text == (
+        off + "Someone who can run Annotate a plasmid from the library in Kinase Atlas can "
+        "annotate this one." + turn_on
+    )
+    assert "Iki runs it" not in text
+    _place(page, [ANNOTATE])
+    status = page.get_by_role("status")
+    assert status.text_content() == off + "Run annotation annotates this one." + turn_on
+    page.get_by_role("button", name="Run annotation").click()
+    assert page.evaluate("window.ran") == [ANNOTATE]
+    page.context.close()
+
+
+def test_a_plasmid_being_annotated_names_its_run(browser: Browser, frame_server: str) -> None:
+    run = {"id": "r1", "hrid": "RUN-000217", "status": "running"}
+    page, text = _empty_status(browser, frame_server, _waiting(run, None))
+    assert text == (
+        "Its map isn't drawn yet: it's drawn once the plasmid is annotated from the library, "
+        "which RUN-000217 is doing now."
+    )
+    page.context.close()
+
+
+def test_a_plasmid_flagged_while_annotation_was_off_says_nothing_of_it_once_on(
+    browser: Browser, frame_server: str
+) -> None:
+    # Turned on again since, the flag's old reason isn't repeated: the map says how it's drawn.
+    entity = _waiting(None, None)
+    entity["needs_recalculation"][0]["why"] = "It's turned off in Kinase Atlas: the migration."
+    page, text = _empty_status(browser, frame_server, entity)
+    assert text == (
+        "Its map isn't drawn yet: it's drawn once the plasmid is annotated from the library, "
+        "by Annotate a plasmid from the library."
+    )
+    page.context.close()
 
 
 def test_an_annotated_plasmid_offers_no_annotation(browser: Browser, frame_server: str) -> None:
