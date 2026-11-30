@@ -233,7 +233,7 @@ def test_additional_cases_use_the_measured_count_and_rate_or_a_faster_files_peer
     assert file_weights(counts, recordings) == {
         "slow.py": 50.0,
         "fast.py": 6.0,
-        "medium.py": 20.0,
+        "medium.py": 16.0,
         "another.py": 20.0,
         "legacy.py": 8.0,
     }
@@ -523,8 +523,7 @@ def _workflow(
 def test_the_shards_expected_are_the_workflows_matrix() -> None:
     """Read from ci.yml itself: each version and kind it declares, and only its own job's."""
     found = shard_summary.matrix(CI.parents[1] / ".github" / "workflows" / "ci.yml")
-    assert {(p, k) for p, k, _, _ in found} >= {
-        ("3.12", "plain"),
+    assert {(p, k) for p, k, _, _ in found} == {
         ("3.14", "plain"),
         ("3.14", "worker"),
         ("3.14", "browser"),

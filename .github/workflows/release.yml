@@ -22,7 +22,8 @@ name: Release
 # Run it manually (workflow_dispatch) for a dry run: everything is built,
 # signed and verified, but nothing is published.
 #
-# Before anything builds, a tag must have passed the live cloud tests: a passing
+# Before anything builds, a tag needs a passing Nightly at the exact commit and
+# passing live cloud tests: a passing
 # run on each cloud, recorded in deploy/live-runs.json, of a commit the tag
 # descends from with nothing they test changed since (deploy/live/live_runs.py).
 # A dry run reports what's missing but goes on.

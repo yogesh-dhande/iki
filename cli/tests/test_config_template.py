@@ -167,6 +167,7 @@ def test_without_the_token_git_is_given_no_password(tmp_path: Path) -> None:
 def test_build_uses_production_policy_and_configured_mirrors(tmp_path: Path) -> None:
     run_build_job(tmp_path, {})
     args = (tmp_path / "answers" / "build-arguments").read_text().splitlines()
+    assert args[:2] == ["--python", "3.14"]
     assert args[args.index("deploy") : args.index("--output")] == [
         "deploy",
         "build",

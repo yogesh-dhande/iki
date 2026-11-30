@@ -10,7 +10,7 @@ name: Publish images
 #   - verified in the same run, so a broken signature fails the workflow.
 #
 # main publishes :main and :sha-<commit>; tags vX.Y.Z publish :X.Y.Z and :X.Y,
-# once the live cloud tests have passed for the tag (release.yml's gate, the same).
+# once Nightly has passed at the exact commit and the live cloud tests cover the tag.
 
 on:
   push:
