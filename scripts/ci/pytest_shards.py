@@ -317,7 +317,10 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         metavar="FILE",
         type=Path,
         default=DURATIONS,
-        help="The recorded seconds to balance shards by (default: %(default)s).",
+        help=(
+            "The recorded seconds to balance shards by (default: %(default)s). Give it as"
+            " --shard-durations=FILE: pytest finds its ini before this plugin's options."
+        ),
     )
     group.addoption(
         "--shard-report",

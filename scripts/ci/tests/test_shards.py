@@ -310,6 +310,44 @@ def _run_shards(tmp_path: Path, shards: list[str]) -> Path:
     return reports
 
 
+def test_durations_from_outside_the_suite_leave_its_rootdir_and_ini_alone(
+    tmp_path: Path,
+) -> None:
+    suite = tmp_path / "suite"
+    suite.mkdir()
+    for name, text in SUITE.items():
+        (suite / name).write_text(text, encoding="utf-8")
+    durations = tmp_path / "durations.json"
+    durations.write_text(json.dumps({pytest_shards.python_version(): {"plain": {}}}))
+    done = subprocess.run(  # noqa: S603 - fixed argv
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-p",
+            "no:cacheprovider",
+            "-p",
+            "pytest_shards",
+            "--shard",
+            "plain:1/1",
+            f"--shard-durations={durations}",
+        ],
+        cwd=suite,
+        env={
+            "PATH": os.environ["PATH"],
+            "PYTHONPATH": str(CI),
+            "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert f"rootdir: {suite}" in done.stdout
+    assert "configfile: pytest.ini" in done.stdout
+
+
 def test_every_test_runs_in_exactly_one_shard(tmp_path: Path) -> None:
     reports = _run_shards(tmp_path, ["plain:1/2", "plain:2/2", "worker:1/1", "browser:1/1"])
 

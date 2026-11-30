@@ -330,8 +330,10 @@ jobs:
           PYTEST_ADDOPTS: ${{ matrix.kind == 'plain' && '-v' || '' }}
           IKI_BROWSER_ARTIFACTS: ${{ runner.temp }}/browser-failures/${{ github.run_id }}/${{ github.run_attempt }}
         run: |
+          # One word, --shard-durations=FILE: pytest reads its ini before it loads the
+          # plugin that knows the option, and would take a separate FILE for a test path.
           uv run --no-sync pytest -p pytest_shards --shard "$SHARD" \
-            --shard-durations "$RUNNER_TEMP/shard-durations/test-durations.json" \
+            --shard-durations="$RUNNER_TEMP/shard-durations/test-durations.json" \
             --shard-report "$RUNNER_TEMP/shard" \
             -n auto --dist worksteal --cov --cov-report=
           # This shard's coverage, which the summary combines with the others'.
