@@ -355,6 +355,10 @@ export function Value({
         </span>
       );
     }
+    case "date":
+    case "datetime":
+      // Marked up as a time, with the value as it's kept, for whatever reads the page.
+      return <time dateTime={value as string}>{valueText(field, value, entity, values)}</time>;
     case "text":
       return <span className="preserve-lines">{value as string}</span>;
     case "json": {

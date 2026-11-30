@@ -554,12 +554,27 @@ export function formatDate(value: string): string {
   });
 }
 
+// A time as people read it, in their own time zone and saying which: "1 Mar 2026, 09:30
+// GMT". Spelled out part by part: `dateStyle` and `timeStyle` can't be given with
+// `timeZoneName`, and every browser throws a TypeError if they are.
+const DATE_TIME: Intl.DateTimeFormatOptions = {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+  timeZoneName: "short",
+};
+const TO_THE_MINUTE = new Intl.DateTimeFormat("en-GB", DATE_TIME);
+const TO_THE_SECOND = new Intl.DateTimeFormat("en-GB", { ...DATE_TIME, second: "2-digit" });
+
+/** A datetime value as people read it: to the second when it was given to the second. A
+ * value that isn't a time reads as it is. */
 export function formatDateTime(value: string): string {
-  return new Date(value).toLocaleString("en-GB", {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZoneName: "short",
-  });
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return (date.getUTCSeconds() === 0 ? TO_THE_MINUTE : TO_THE_SECOND).format(date);
 }
 
 const SIZE_UNITS = ["KiB", "MiB", "GiB", "TiB"] as const;
