@@ -96,6 +96,13 @@ class Migration(iki.Migration):
                 ('read_2', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.FILE)),
             ],
             table='iki__sequencing_readset',
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('lane'), 1), name='iki__sequencing_readset__lane__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('lane__regex', '[\\r\\n]'), negated=True), name='iki__sequencing_readset__lane__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('run_accession'), 1), name='iki__sequencing_readset__run_accession__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('run_accession__regex', '[\\r\\n]'), negated=True), name='iki__sequencing_readset__run_accession__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('run_accession__regex', '^(?:^(SRR|ERR|DRR)[0-9]+$)$')), name='iki__sequencing_readset__run_accession__pattern'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -113,6 +120,21 @@ class Migration(iki.Migration):
                 ('read_set', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__sequencing.readset')),
             ],
             table='iki__sequencing_fastqsummary',
+            indexes=[
+                iki.GinIndex(iki.SearchVector(iki.Left('notes', 100000), config='simple'), name='notes_fts_0bf24ff0d026a9700054'),
+                iki.GinIndex(fields=['review_procedure'], name='review_pro_trgm_38acb12c1f70c6', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(fields=['review_flow'], name='review_flo_trgm_b4841b98f98eea', opclasses=['gin_trgm_ops']),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('read_set_revision__gte', 1)), name='iki__sequencing_fastqsummary__read_set_revision__min'),
+                iki.CheckConstraint(condition=iki.Q(('library_revision__gte', 1)), name='iki__sequencing_fastqsummary__library_revision__min'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('notes'), 1), name='iki__sequencing_fastqsummary__notes__not_empty'),
+                iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('notes'), 3000), name='iki__sequencing_fastqsummary__notes__max_length'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_procedure'), 1), name='iki__sequencing_fastqsummary__review_procedure__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('review_procedure__regex', '[\\r\\n]'), negated=True), name='iki__sequencing_fastqsummary__review_procedure__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_flow'), 1), name='iki__sequencing_fastqsummary__review_flow__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('review_flow__regex', '[\\r\\n]'), negated=True), name='iki__sequencing_fastqsummary__review_flow__one_line'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -126,6 +148,20 @@ class Migration(iki.Migration):
                 ('sample', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
             ],
             table='iki__sequencing_sequencinglibrary',
+            indexes=[
+                iki.GinIndex(iki.SearchVector(iki.Left('preparation', 100000), config='simple'), name='preparatio_fts_ea31f1803dc9d90'),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__sequencing_sequencinglibrary__name__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__sequencing_sequencinglibrary__name__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('strategy'), 1), name='iki__sequencing_sequencinglibrary__strategy__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('strategy__regex', '[\\r\\n]'), negated=True), name='iki__sequencing_sequencinglibrary__strategy__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('preparation'), 1), name='iki__sequencing_sequencinglibrary__preparation__not_empty'),
+                iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('preparation'), 2000), name='iki__sequencing_sequencinglibrary__preparation__max_length'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('sample_accession'), 1), name='iki__sequencing_sequencinglibrary__sample_accession__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('sample_accession__regex', '[\\r\\n]'), negated=True), name='iki__sequencing_sequencinglibrary__sample_accession__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('sample_accession__regex', '^(?:^(SAMN|SAMEA|SAMD)[0-9]+$)$')), name='iki__sequencing_sequencinglibrary__sample_accession__pattern'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.AddField(
@@ -167,113 +203,8 @@ class Migration(iki.Migration):
                 ('item', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.FILE)),
             ],
             table='iki__sequencing_fastqsummary__files',
-        ),
-        iki.AddIndex(
-            model_name='fastqsummary',
-            index=iki.GinIndex(iki.SearchVector(iki.Left('notes', 100000), config='simple'), name='notes_fts_0bf24ff0d026a9700054'),
-        ),
-        iki.AddIndex(
-            model_name='fastqsummary',
-            index=iki.GinIndex(fields=['review_procedure'], name='review_pro_trgm_38acb12c1f70c6', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddIndex(
-            model_name='fastqsummary',
-            index=iki.GinIndex(fields=['review_flow'], name='review_flo_trgm_b4841b98f98eea', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddConstraint(
-            model_name='fastqsummary',
-            constraint=iki.CheckConstraint(condition=iki.Q(('read_set_revision__gte', 1)), name='iki__sequencing_fastqsummary__read_set_revision__min'),
-        ),
-        iki.AddConstraint(
-            model_name='fastqsummary',
-            constraint=iki.CheckConstraint(condition=iki.Q(('library_revision__gte', 1)), name='iki__sequencing_fastqsummary__library_revision__min'),
-        ),
-        iki.AddConstraint(
-            model_name='fastqsummary',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('notes'), 1), name='iki__sequencing_fastqsummary__notes__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='fastqsummary',
-            constraint=iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('notes'), 3000), name='iki__sequencing_fastqsummary__notes__max_length'),
-        ),
-        iki.AddConstraint(
-            model_name='fastqsummary',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_procedure'), 1), name='iki__sequencing_fastqsummary__review_procedure__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='fastqsummary',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review_procedure__regex', '[\\r\\n]'), negated=True), name='iki__sequencing_fastqsummary__review_procedure__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='fastqsummary',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_flow'), 1), name='iki__sequencing_fastqsummary__review_flow__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='fastqsummary',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review_flow__regex', '[\\r\\n]'), negated=True), name='iki__sequencing_fastqsummary__review_flow__one_line'),
-        ),
-        iki.AddIndex(
-            model_name='sequencinglibrary',
-            index=iki.GinIndex(iki.SearchVector(iki.Left('preparation', 100000), config='simple'), name='preparatio_fts_ea31f1803dc9d90'),
-        ),
-        iki.AddConstraint(
-            model_name='sequencinglibrary',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__sequencing_sequencinglibrary__name__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='sequencinglibrary',
-            constraint=iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__sequencing_sequencinglibrary__name__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='sequencinglibrary',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('strategy'), 1), name='iki__sequencing_sequencinglibrary__strategy__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='sequencinglibrary',
-            constraint=iki.CheckConstraint(condition=iki.Q(('strategy__regex', '[\\r\\n]'), negated=True), name='iki__sequencing_sequencinglibrary__strategy__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='sequencinglibrary',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('preparation'), 1), name='iki__sequencing_sequencinglibrary__preparation__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='sequencinglibrary',
-            constraint=iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('preparation'), 2000), name='iki__sequencing_sequencinglibrary__preparation__max_length'),
-        ),
-        iki.AddConstraint(
-            model_name='sequencinglibrary',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('sample_accession'), 1), name='iki__sequencing_sequencinglibrary__sample_accession__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='sequencinglibrary',
-            constraint=iki.CheckConstraint(condition=iki.Q(('sample_accession__regex', '[\\r\\n]'), negated=True), name='iki__sequencing_sequencinglibrary__sample_accession__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='sequencinglibrary',
-            constraint=iki.CheckConstraint(condition=iki.Q(('sample_accession__regex', '^(?:^(SAMN|SAMEA|SAMD)[0-9]+$)$')), name='iki__sequencing_sequencinglibrary__sample_accession__pattern'),
-        ),
-        iki.AddConstraint(
-            model_name='readset',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('lane'), 1), name='iki__sequencing_readset__lane__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='readset',
-            constraint=iki.CheckConstraint(condition=iki.Q(('lane__regex', '[\\r\\n]'), negated=True), name='iki__sequencing_readset__lane__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='readset',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('run_accession'), 1), name='iki__sequencing_readset__run_accession__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='readset',
-            constraint=iki.CheckConstraint(condition=iki.Q(('run_accession__regex', '[\\r\\n]'), negated=True), name='iki__sequencing_readset__run_accession__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='readset',
-            constraint=iki.CheckConstraint(condition=iki.Q(('run_accession__regex', '^(?:^(SRR|ERR|DRR)[0-9]+$)$')), name='iki__sequencing_readset__run_accession__pattern'),
-        ),
-        iki.AddConstraint(
-            model_name='fastqsummary_files',
-            constraint=iki.CheckConstraint(condition=iki.Q(('position__lt', 2)), name='iki__sequencing_fastqsummary__files__position__max_items'),
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('position__lt', 2)), name='iki__sequencing_fastqsummary__files__position__max_items'),
+            ],
         ),
     ]

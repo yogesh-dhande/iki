@@ -25,6 +25,15 @@ class Migration(iki.Migration):
                 ('source', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
             ],
             table='iki__samples_sample',
+            indexes=[
+                iki.GinIndex(iki.SearchVector(iki.Left('notes', 100000), config='simple'), name='notes_fts_dfb83e3eeffb0e445d90'),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('run'), 1), name='iki__samples_sample__run__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('run__regex', '[\\r\\n]'), negated=True), name='iki__samples_sample__run__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('run__regex', '^(?:^RUN-[0-9]+$)$')), name='iki__samples_sample__run__pattern'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('notes'), 1), name='iki__samples_sample__notes__not_empty'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -83,6 +92,9 @@ class Migration(iki.Migration):
                 ('analyst', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.USER)),
             ],
             table='iki__samples_plainsample',
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('status__in', ['pending', 'received', 'in_testing', 'done', 'retesting'])), name='iki__samples_plainsample__status__known'),
+            ],
             bases=('iki__samples.sample',),
         ),
         iki.CreateModel(
@@ -94,6 +106,9 @@ class Migration(iki.Migration):
                 ('reviewer', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.USER)),
             ],
             table='iki__samples_reviewedsample',
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('status__in', ['pending', 'received', 'in_testing', 'in_review', 'reviewed', 'retesting'])), name='iki__samples_reviewedsample__status__known'),
+            ],
             bases=('iki__samples.sample',),
         ),
         iki.CreateModel(
@@ -118,33 +133,5 @@ class Migration(iki.Migration):
                 iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('notes'), 1), name='iki__samples_sample__measurements__notes__not_empty'),
                 iki.CheckConstraint(condition=iki.Q(('position__lt', 200)), name='iki__samples_sample__measurements__position__max_items'),
             ],
-        ),
-        iki.AddIndex(
-            model_name='sample',
-            index=iki.GinIndex(iki.SearchVector(iki.Left('notes', 100000), config='simple'), name='notes_fts_dfb83e3eeffb0e445d90'),
-        ),
-        iki.AddConstraint(
-            model_name='sample',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('run'), 1), name='iki__samples_sample__run__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='sample',
-            constraint=iki.CheckConstraint(condition=iki.Q(('run__regex', '[\\r\\n]'), negated=True), name='iki__samples_sample__run__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='sample',
-            constraint=iki.CheckConstraint(condition=iki.Q(('run__regex', '^(?:^RUN-[0-9]+$)$')), name='iki__samples_sample__run__pattern'),
-        ),
-        iki.AddConstraint(
-            model_name='sample',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('notes'), 1), name='iki__samples_sample__notes__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='plainsample',
-            constraint=iki.CheckConstraint(condition=iki.Q(('status__in', ['pending', 'received', 'in_testing', 'done', 'retesting'])), name='iki__samples_plainsample__status__known'),
-        ),
-        iki.AddConstraint(
-            model_name='reviewedsample',
-            constraint=iki.CheckConstraint(condition=iki.Q(('status__in', ['pending', 'received', 'in_testing', 'in_review', 'reviewed', 'retesting'])), name='iki__samples_reviewedsample__status__known'),
         ),
     ]

@@ -32,6 +32,28 @@ class Migration(iki.Migration):
                 ('product', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__dna.dnasequence_entry')),
             ],
             table='iki__plasmid_assembly',
+            indexes=[
+                iki.GinIndex(fields=['name'], name='name_trgm_fd4ee3026c04bc56cb6f', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(iki.SearchVector(iki.Left('description', 100000), config='simple'), name='descriptio_fts_0c824d08c04a999'),
+                iki.GinIndex(iki.SearchVector(iki.Left('verification_note', 100000), config='simple'), name='verificati_fts_b75bc03955994b3'),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__plasmid_assembly__name__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_assembly__name__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('description'), 1), name='iki__plasmid_assembly__description__not_empty'),
+                iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('description'), 10000), name='iki__plasmid_assembly__description__max_length'),
+                iki.CheckConstraint(condition=iki.Q(('method__in', ['digest', 'restriction_ligation', 'golden_gate', 'gibson', 'gateway_lr', 'gateway_bp', 'topo'])), name='iki__plasmid_assembly__method__values'),
+                iki.CheckConstraint(condition=iki.IsPlainList('enzymes'), name='iki__plasmid_assembly__enzymes__plain_list'),
+                iki.CheckConstraint(condition=iki.Q(('enzymes__len__lte', 6)), name='iki__plasmid_assembly__enzymes__max_items'),
+                iki.CheckConstraint(condition=iki.AllLengthsBetween('enzymes', 1, None), name='iki__plasmid_assembly__enzymes__item_length'),
+                iki.CheckConstraint(condition=iki.NoneMatch('enzymes', '[\\r\\n]'), name='iki__plasmid_assembly__enzymes__item_one_line'),
+                iki.CheckConstraint(condition=iki.AllMatch('enzymes', '^(?:^[A-Za-z][A-Za-z0-9.-]{1,19}$)$'), name='iki__plasmid_assembly__enzymes__item_pattern'),
+                iki.CheckConstraint(condition=iki.Q(('simulated_length__gt', float('-inf')), ('simulated_length__lt', float('inf'))), name='iki__plasmid_assembly__simulated_length__finite'),
+                iki.CheckConstraint(condition=iki.Q(('simulated_length__gte', 0)), name='iki__plasmid_assembly__simulated_length__min'),
+                iki.CheckConstraint(condition=iki.Q(('simulated_topology__in', ['circular', 'linear'])), name='iki__plasmid_assembly__simulated_topology__values'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('verification_note'), 1), name='iki__plasmid_assembly__verification_note__not_empty'),
+                iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('verification_note'), 10000), name='iki__plasmid_assembly__verification_note__max_length'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -130,6 +152,13 @@ class Migration(iki.Migration):
                 ('sequence', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__dna.dnasequence_entry')),
             ],
             table='iki__plasmid_plasmid__entry',
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('length__gt', float('-inf')), ('length__lt', float('inf'))), name='iki__plasmid_plasmid__entry__length__finite'),
+                iki.CheckConstraint(condition=iki.Q(('length__gte', 0)), name='iki__plasmid_plasmid__entry__length__min'),
+                iki.CheckConstraint(condition=iki.Q(('topology__in', ['circular', 'linear'])), name='iki__plasmid_plasmid__entry__topology__values'),
+                iki.CheckConstraint(condition=iki.Q(('copy_number__in', ['high', 'low', 'single'])), name='iki__plasmid_plasmid__entry__copy_number__values'),
+                iki.CheckConstraint(condition=iki.Q(('biosafety_level__in', ['bsl1', 'bsl2', 'bsl3', 'bsl4'])), name='iki__plasmid_plasmid__entry__biosafety_level__values'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -436,6 +465,24 @@ class Migration(iki.Migration):
                 ('template', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__dna.dnasequence_entry')),
             ],
             table='iki__plasmid_pcr',
+            indexes=[
+                iki.GinIndex(fields=['name'], name='name_trgm_573973cfdbb190175389', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(iki.SearchVector(iki.Left('description', 100000), config='simple'), name='descriptio_fts_b1fecb8a2fbe7b9'),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__plasmid_pcr__name__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_pcr__name__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('description'), 1), name='iki__plasmid_pcr__description__not_empty'),
+                iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('description'), 10000), name='iki__plasmid_pcr__description__max_length'),
+                iki.CheckConstraint(condition=iki.Q(('product_length__gt', float('-inf')), ('product_length__lt', float('inf'))), name='iki__plasmid_pcr__product_length__finite'),
+                iki.CheckConstraint(condition=iki.Q(('product_length__gte', 0)), name='iki__plasmid_pcr__product_length__min'),
+                iki.CheckConstraint(condition=iki.Q(('forward_melting_temperature__gt', float('-inf')), ('forward_melting_temperature__lt', float('inf'))), name='iki__plasmid_pcr__forward_melting_temperature__finite'),
+                iki.CheckConstraint(condition=iki.Q(('reverse_melting_temperature__gt', float('-inf')), ('reverse_melting_temperature__lt', float('inf'))), name='iki__plasmid_pcr__reverse_melting_temperature__finite'),
+                iki.CheckConstraint(condition=iki.Q(('primer_dimer_free_energy__gt', float('-inf')), ('primer_dimer_free_energy__lt', float('inf'))), name='iki__plasmid_pcr__primer_dimer_free_energy__finite'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('tm_method'), 1), name='iki__plasmid_pcr__tm_method__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('tm_method__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_pcr__tm_method__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('products_found__gte', 0)), name='iki__plasmid_pcr__products_found__min'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -471,6 +518,65 @@ class Migration(iki.Migration):
                 ('source_assembly', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__plasmid.assembly')),
             ],
             table='iki__plasmid_plasmid',
+            indexes=[
+                iki.GinIndex(fields=['name'], name='name_trgm_97bd27f7581f90e029ea', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(iki.SearchVector(iki.Left('description', 100000), config='simple'), name='descriptio_fts_56ab66de191bf01'),
+                iki.GinIndex(fields=['addgene_id'], name='addgene_id_trgm_50ba19ff5df619', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(fields=['catalog_number'], name='catalog_nu_trgm_541f14ea6d435b', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(fields=['mta_reference'], name='mta_refere_trgm_552acddd07b19c', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(iki.SearchVector(iki.Left('mta_restrictions', 100000), config='simple'), name='mta_restri_fts_f86d8aa2a0adf96'),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__plasmid_plasmid__name__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmid__name__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('description'), 1), name='iki__plasmid_plasmid__description__not_empty'),
+                iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('description'), 10000), name='iki__plasmid_plasmid__description__max_length'),
+                iki.CheckConstraint(condition=iki.IsPlainList('replication_origins'), name='iki__plasmid_plasmid__replication_origins__plain_list'),
+                iki.CheckConstraint(condition=iki.Q(('replication_origins__len__lte', 10)), name='iki__plasmid_plasmid__replication_origins__max_items'),
+                iki.CheckConstraint(condition=iki.AllLengthsBetween('replication_origins', 1, None), name='iki__plasmid_plasmid__replication_origins__item_length'),
+                iki.CheckConstraint(condition=iki.NoneMatch('replication_origins', '[\\r\\n]'), name='iki__plasmid_plasmid__replication_origins__item_one_line'),
+                iki.CheckConstraint(condition=iki.AllMatch('replication_origins', "^(?:^[A-Za-z0-9][A-Za-z0-9 ()./+'-]{0,59}$)$"), name='iki__plasmid_plasmid__replication_origins__item_pattern'),
+                iki.CheckConstraint(condition=iki.IsPlainList('bacterial_resistance'), name='iki__plasmid_plasmid__bacterial_resistance__plain_list'),
+                iki.CheckConstraint(condition=iki.Q(('bacterial_resistance__len__lte', 8)), name='iki__plasmid_plasmid__bacterial_resistance__max_items'),
+                iki.CheckConstraint(condition=iki.Q(('bacterial_resistance__contained_by', ['ampicillin', 'kanamycin', 'chloramphenicol', 'tetracycline', 'spectinomycin', 'streptomycin', 'gentamicin', 'zeocin'])), name='iki__plasmid_plasmid__bacterial_resistance__item_values'),
+                iki.CheckConstraint(condition=iki.IsPlainList('selection_markers'), name='iki__plasmid_plasmid__selection_markers__plain_list'),
+                iki.CheckConstraint(condition=iki.Q(('selection_markers__len__lte', 8)), name='iki__plasmid_plasmid__selection_markers__max_items'),
+                iki.CheckConstraint(condition=iki.Q(('selection_markers__contained_by', ['neomycin_g418', 'puromycin', 'hygromycin', 'blasticidin', 'zeocin', 'ura3', 'leu2', 'his3', 'trp1', 'lys2', 'ade2', 'dhfr', 'gs'])), name='iki__plasmid_plasmid__selection_markers__item_values'),
+                iki.CheckConstraint(condition=iki.IsPlainList('promoters'), name='iki__plasmid_plasmid__promoters__plain_list'),
+                iki.CheckConstraint(condition=iki.Q(('promoters__len__lte', 12)), name='iki__plasmid_plasmid__promoters__max_items'),
+                iki.CheckConstraint(condition=iki.AllLengthsBetween('promoters', 1, None), name='iki__plasmid_plasmid__promoters__item_length'),
+                iki.CheckConstraint(condition=iki.NoneMatch('promoters', '[\\r\\n]'), name='iki__plasmid_plasmid__promoters__item_one_line'),
+                iki.CheckConstraint(condition=iki.AllMatch('promoters', "^(?:^[A-Za-z0-9][A-Za-z0-9 ()./+'-]{0,59}$)$"), name='iki__plasmid_plasmid__promoters__item_pattern'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('orfs_found_with'), 1), name='iki__plasmid_plasmid__orfs_found_with__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('orfs_found_with__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmid__orfs_found_with__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('primer_binding_sites_found_with'), 1), name='iki__plasmid_plasmid__primer_binding_sites_found_wi__b2260627c7'),
+                iki.CheckConstraint(condition=iki.Q(('primer_binding_sites_found_with__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmid__primer_binding_sites_found_with__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('annotated_with'), 1), name='iki__plasmid_plasmid__annotated_with__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('annotated_with__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmid__annotated_with__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('source__in', ['in_house', 'addgene', 'vendor', 'collaborator', 'other'])), name='iki__plasmid_plasmid__source__values'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('addgene_id'), 1), name='iki__plasmid_plasmid__addgene_id__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('addgene_id__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmid__addgene_id__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('addgene_id__regex', '^(?:^[1-9][0-9]{0,6}$)$')), name='iki__plasmid_plasmid__addgene_id__pattern'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('vendor'), 1), name='iki__plasmid_plasmid__vendor__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('vendor__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmid__vendor__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('catalog_number'), 1), name='iki__plasmid_plasmid__catalog_number__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('catalog_number__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmid__catalog_number__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('depositor'), 1), name='iki__plasmid_plasmid__depositor__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('depositor__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmid__depositor__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('growth_strain'), 1), name='iki__plasmid_plasmid__growth_strain__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('growth_strain__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmid__growth_strain__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('growth_temperature__gt', float('-inf')), ('growth_temperature__lt', float('inf'))), name='iki__plasmid_plasmid__growth_temperature__finite'),
+                iki.CheckConstraint(condition=iki.Q(('growth_temperature__gte', 0)), name='iki__plasmid_plasmid__growth_temperature__min'),
+                iki.CheckConstraint(condition=iki.Q(('growth_temperature__lte', 50)), name='iki__plasmid_plasmid__growth_temperature__max'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('mta_reference'), 1), name='iki__plasmid_plasmid__mta_reference__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('mta_reference__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmid__mta_reference__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('mta_provider'), 1), name='iki__plasmid_plasmid__mta_provider__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('mta_provider__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmid__mta_provider__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('mta_restrictions'), 1), name='iki__plasmid_plasmid__mta_restrictions__not_empty'),
+                iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('mta_restrictions'), 5000), name='iki__plasmid_plasmid__mta_restrictions__max_length'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('biosafety_approval'), 1), name='iki__plasmid_plasmid__biosafety_approval__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('biosafety_approval__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmid__biosafety_approval__one_line'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -481,6 +587,9 @@ class Migration(iki.Migration):
                 ('position', iki.PositiveIntegerField()),
             ],
             table='iki__plasmid_plasmid__entry__hosts',
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('position__lt', 20)), name='iki__plasmid_plasmid__entry__hosts__position__max_items'),
+            ],
         ),
         iki.CreateModel(
             name='PlasmidHost_Entry',
@@ -561,6 +670,32 @@ class Migration(iki.Migration):
                 ('method', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__plasmid.plasmidprepmethod_entry')),
             ],
             table='iki__plasmid_plasmidprep',
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('scale__in', ['miniprep', 'midiprep', 'maxiprep', 'megaprep', 'gigaprep'])), name='iki__plasmid_plasmidprep__scale__values'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('kit'), 1), name='iki__plasmid_plasmidprep__kit__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('kit__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmidprep__kit__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('culture_volume__gt', float('-inf')), ('culture_volume__lt', float('inf'))), name='iki__plasmid_plasmidprep__culture_volume__finite'),
+                iki.CheckConstraint(condition=iki.Q(('culture_volume__gte', 0)), name='iki__plasmid_plasmidprep__culture_volume__min'),
+                iki.CheckConstraint(condition=iki.Q(('a260__gt', float('-inf')), ('a260__lt', float('inf'))), name='iki__plasmid_plasmidprep__a260__finite'),
+                iki.CheckConstraint(condition=iki.Q(('a260__gte', 0)), name='iki__plasmid_plasmidprep__a260__min'),
+                iki.CheckConstraint(condition=iki.Q(('path_length__gt', float('-inf')), ('path_length__lt', float('inf'))), name='iki__plasmid_plasmidprep__path_length__finite'),
+                iki.CheckConstraint(condition=iki.Q(('path_length__gte', 0)), name='iki__plasmid_plasmidprep__path_length__min'),
+                iki.CheckConstraint(condition=iki.Q(('dilution_factor__gt', float('-inf')), ('dilution_factor__lt', float('inf'))), name='iki__plasmid_plasmidprep__dilution_factor__finite'),
+                iki.CheckConstraint(condition=iki.Q(('dilution_factor__gte', 1)), name='iki__plasmid_plasmidprep__dilution_factor__min'),
+                iki.CheckConstraint(condition=iki.Q(('concentration__gt', float('-inf')), ('concentration__lt', float('inf'))), name='iki__plasmid_plasmidprep__concentration__finite'),
+                iki.CheckConstraint(condition=iki.Q(('concentration__gte', 0)), name='iki__plasmid_plasmidprep__concentration__min'),
+                iki.CheckConstraint(condition=iki.Q(('a260_concentration__gt', float('-inf')), ('a260_concentration__lt', float('inf'))), name='iki__plasmid_plasmidprep__a260_concentration__finite'),
+                iki.CheckConstraint(condition=iki.Q(('a260_concentration__gte', 0)), name='iki__plasmid_plasmidprep__a260_concentration__min'),
+                iki.CheckConstraint(condition=iki.Q(('a260_a280__gt', float('-inf')), ('a260_a280__lt', float('inf'))), name='iki__plasmid_plasmidprep__a260_a280__finite'),
+                iki.CheckConstraint(condition=iki.Q(('a260_a280__gte', 0)), name='iki__plasmid_plasmidprep__a260_a280__min'),
+                iki.CheckConstraint(condition=iki.Q(('a260_a230__gt', float('-inf')), ('a260_a230__lt', float('inf'))), name='iki__plasmid_plasmidprep__a260_a230__finite'),
+                iki.CheckConstraint(condition=iki.Q(('a260_a230__gte', 0)), name='iki__plasmid_plasmidprep__a260_a230__min'),
+                iki.CheckConstraint(condition=iki.Q(('supercoiled__gt', float('-inf')), ('supercoiled__lt', float('inf'))), name='iki__plasmid_plasmidprep__supercoiled__finite'),
+                iki.CheckConstraint(condition=iki.Q(('supercoiled__gte', 0)), name='iki__plasmid_plasmidprep__supercoiled__min'),
+                iki.CheckConstraint(condition=iki.Q(('supercoiled__lte', 100)), name='iki__plasmid_plasmidprep__supercoiled__max'),
+                iki.CheckConstraint(condition=iki.Q(('endotoxin__gt', float('-inf')), ('endotoxin__lt', float('inf'))), name='iki__plasmid_plasmidprep__endotoxin__finite'),
+                iki.CheckConstraint(condition=iki.Q(('endotoxin__gte', 0)), name='iki__plasmid_plasmidprep__endotoxin__min'),
+            ],
             bases=('iki__lots.lot',),
         ),
         iki.CreateModel(
@@ -583,6 +718,28 @@ class Migration(iki.Migration):
                 ('reviewer', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.USER)),
             ],
             table='iki__plasmid_plasmidverification',
+            indexes=[
+                iki.GinIndex(iki.SearchVector(iki.Left('notes', 100000), config='simple'), name='notes_fts_c51cc5e6d123f0c4ccda'),
+                iki.GinIndex(fields=['review_procedure'], name='review_pro_trgm_09266b2f17d919', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(fields=['review_flow'], name='review_flo_trgm_9caff494f81e8a', opclasses=['gin_trgm_ops']),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('plasmid_record_id'), 1), name='iki__plasmid_plasmidverification__plasmid_record_id__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('plasmid_record_id__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmidverification__plasmid_record_id__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('plasmid_record_id__regex', '^(?:^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$)$')), name='iki__plasmid_plasmidverification__plasmid_record_id__pattern'),
+                iki.CheckConstraint(condition=iki.Q(('plasmid_revision__gte', 1)), name='iki__plasmid_plasmidverification__plasmid_revision__min'),
+                iki.CheckConstraint(condition=iki.Q(('alignment_revision__gte', 1)), name='iki__plasmid_plasmidverification__alignment_revision__min'),
+                iki.CheckConstraint(condition=iki.Q(('outcome__in', ['match', 'discrepancy', 'inconclusive'])), name='iki__plasmid_plasmidverification__outcome__values'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('override_reason'), 1), name='iki__plasmid_plasmidverification__override_reason__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('override_reason__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmidverification__override_reason__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('override_reason__regex', '^(?:\\s*\\S.*)$')), name='iki__plasmid_plasmidverification__override_reason__pattern'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('notes'), 1), name='iki__plasmid_plasmidverification__notes__not_empty'),
+                iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('notes'), 10000), name='iki__plasmid_plasmidverification__notes__max_length'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_procedure'), 1), name='iki__plasmid_plasmidverification__review_procedure__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('review_procedure__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmidverification__review_procedure__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_flow'), 1), name='iki__plasmid_plasmidverification__review_flow__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('review_flow__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmidverification__review_flow__one_line'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -689,554 +846,13 @@ class Migration(iki.Migration):
                 ('item', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__dna.dnasequence_entry')),
             ],
             table='iki__plasmid_assembly__inserts',
-        ),
-        iki.AddIndex(
-            model_name='assembly',
-            index=iki.GinIndex(fields=['name'], name='name_trgm_fd4ee3026c04bc56cb6f', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddIndex(
-            model_name='assembly',
-            index=iki.GinIndex(iki.SearchVector(iki.Left('description', 100000), config='simple'), name='descriptio_fts_0c824d08c04a999'),
-        ),
-        iki.AddIndex(
-            model_name='assembly',
-            index=iki.GinIndex(iki.SearchVector(iki.Left('verification_note', 100000), config='simple'), name='verificati_fts_b75bc03955994b3'),
-        ),
-        iki.AddConstraint(
-            model_name='assembly',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__plasmid_assembly__name__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='assembly',
-            constraint=iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_assembly__name__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='assembly',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('description'), 1), name='iki__plasmid_assembly__description__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='assembly',
-            constraint=iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('description'), 10000), name='iki__plasmid_assembly__description__max_length'),
-        ),
-        iki.AddConstraint(
-            model_name='assembly',
-            constraint=iki.CheckConstraint(condition=iki.Q(('method__in', ['digest', 'restriction_ligation', 'golden_gate', 'gibson', 'gateway_lr', 'gateway_bp', 'topo'])), name='iki__plasmid_assembly__method__values'),
-        ),
-        iki.AddConstraint(
-            model_name='assembly',
-            constraint=iki.CheckConstraint(condition=iki.IsPlainList('enzymes'), name='iki__plasmid_assembly__enzymes__plain_list'),
-        ),
-        iki.AddConstraint(
-            model_name='assembly',
-            constraint=iki.CheckConstraint(condition=iki.Q(('enzymes__len__lte', 6)), name='iki__plasmid_assembly__enzymes__max_items'),
-        ),
-        iki.AddConstraint(
-            model_name='assembly',
-            constraint=iki.CheckConstraint(condition=iki.AllLengthsBetween('enzymes', 1, None), name='iki__plasmid_assembly__enzymes__item_length'),
-        ),
-        iki.AddConstraint(
-            model_name='assembly',
-            constraint=iki.CheckConstraint(condition=iki.NoneMatch('enzymes', '[\\r\\n]'), name='iki__plasmid_assembly__enzymes__item_one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='assembly',
-            constraint=iki.CheckConstraint(condition=iki.AllMatch('enzymes', '^(?:^[A-Za-z][A-Za-z0-9.-]{1,19}$)$'), name='iki__plasmid_assembly__enzymes__item_pattern'),
-        ),
-        iki.AddConstraint(
-            model_name='assembly',
-            constraint=iki.CheckConstraint(condition=iki.Q(('simulated_length__gt', float('-inf')), ('simulated_length__lt', float('inf'))), name='iki__plasmid_assembly__simulated_length__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='assembly',
-            constraint=iki.CheckConstraint(condition=iki.Q(('simulated_length__gte', 0)), name='iki__plasmid_assembly__simulated_length__min'),
-        ),
-        iki.AddConstraint(
-            model_name='assembly',
-            constraint=iki.CheckConstraint(condition=iki.Q(('simulated_topology__in', ['circular', 'linear'])), name='iki__plasmid_assembly__simulated_topology__values'),
-        ),
-        iki.AddConstraint(
-            model_name='assembly',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('verification_note'), 1), name='iki__plasmid_assembly__verification_note__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='assembly',
-            constraint=iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('verification_note'), 10000), name='iki__plasmid_assembly__verification_note__max_length'),
-        ),
-        iki.AddIndex(
-            model_name='pcr',
-            index=iki.GinIndex(fields=['name'], name='name_trgm_573973cfdbb190175389', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddIndex(
-            model_name='pcr',
-            index=iki.GinIndex(iki.SearchVector(iki.Left('description', 100000), config='simple'), name='descriptio_fts_b1fecb8a2fbe7b9'),
-        ),
-        iki.AddConstraint(
-            model_name='pcr',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__plasmid_pcr__name__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='pcr',
-            constraint=iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_pcr__name__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='pcr',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('description'), 1), name='iki__plasmid_pcr__description__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='pcr',
-            constraint=iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('description'), 10000), name='iki__plasmid_pcr__description__max_length'),
-        ),
-        iki.AddConstraint(
-            model_name='pcr',
-            constraint=iki.CheckConstraint(condition=iki.Q(('product_length__gt', float('-inf')), ('product_length__lt', float('inf'))), name='iki__plasmid_pcr__product_length__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='pcr',
-            constraint=iki.CheckConstraint(condition=iki.Q(('product_length__gte', 0)), name='iki__plasmid_pcr__product_length__min'),
-        ),
-        iki.AddConstraint(
-            model_name='pcr',
-            constraint=iki.CheckConstraint(condition=iki.Q(('forward_melting_temperature__gt', float('-inf')), ('forward_melting_temperature__lt', float('inf'))), name='iki__plasmid_pcr__forward_melting_temperature__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='pcr',
-            constraint=iki.CheckConstraint(condition=iki.Q(('reverse_melting_temperature__gt', float('-inf')), ('reverse_melting_temperature__lt', float('inf'))), name='iki__plasmid_pcr__reverse_melting_temperature__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='pcr',
-            constraint=iki.CheckConstraint(condition=iki.Q(('primer_dimer_free_energy__gt', float('-inf')), ('primer_dimer_free_energy__lt', float('inf'))), name='iki__plasmid_pcr__primer_dimer_free_energy__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='pcr',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('tm_method'), 1), name='iki__plasmid_pcr__tm_method__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='pcr',
-            constraint=iki.CheckConstraint(condition=iki.Q(('tm_method__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_pcr__tm_method__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='pcr',
-            constraint=iki.CheckConstraint(condition=iki.Q(('products_found__gte', 0)), name='iki__plasmid_pcr__products_found__min'),
-        ),
-        iki.AddIndex(
-            model_name='plasmid',
-            index=iki.GinIndex(fields=['name'], name='name_trgm_97bd27f7581f90e029ea', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddIndex(
-            model_name='plasmid',
-            index=iki.GinIndex(iki.SearchVector(iki.Left('description', 100000), config='simple'), name='descriptio_fts_56ab66de191bf01'),
-        ),
-        iki.AddIndex(
-            model_name='plasmid',
-            index=iki.GinIndex(fields=['addgene_id'], name='addgene_id_trgm_50ba19ff5df619', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddIndex(
-            model_name='plasmid',
-            index=iki.GinIndex(fields=['catalog_number'], name='catalog_nu_trgm_541f14ea6d435b', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddIndex(
-            model_name='plasmid',
-            index=iki.GinIndex(fields=['mta_reference'], name='mta_refere_trgm_552acddd07b19c', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddIndex(
-            model_name='plasmid',
-            index=iki.GinIndex(iki.SearchVector(iki.Left('mta_restrictions', 100000), config='simple'), name='mta_restri_fts_f86d8aa2a0adf96'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__plasmid_plasmid__name__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmid__name__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('description'), 1), name='iki__plasmid_plasmid__description__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('description'), 10000), name='iki__plasmid_plasmid__description__max_length'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.IsPlainList('replication_origins'), name='iki__plasmid_plasmid__replication_origins__plain_list'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.Q(('replication_origins__len__lte', 10)), name='iki__plasmid_plasmid__replication_origins__max_items'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.AllLengthsBetween('replication_origins', 1, None), name='iki__plasmid_plasmid__replication_origins__item_length'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.NoneMatch('replication_origins', '[\\r\\n]'), name='iki__plasmid_plasmid__replication_origins__item_one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.AllMatch('replication_origins', "^(?:^[A-Za-z0-9][A-Za-z0-9 ()./+'-]{0,59}$)$"), name='iki__plasmid_plasmid__replication_origins__item_pattern'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.IsPlainList('bacterial_resistance'), name='iki__plasmid_plasmid__bacterial_resistance__plain_list'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.Q(('bacterial_resistance__len__lte', 8)), name='iki__plasmid_plasmid__bacterial_resistance__max_items'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.Q(('bacterial_resistance__contained_by', ['ampicillin', 'kanamycin', 'chloramphenicol', 'tetracycline', 'spectinomycin', 'streptomycin', 'gentamicin', 'zeocin'])), name='iki__plasmid_plasmid__bacterial_resistance__item_values'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.IsPlainList('selection_markers'), name='iki__plasmid_plasmid__selection_markers__plain_list'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.Q(('selection_markers__len__lte', 8)), name='iki__plasmid_plasmid__selection_markers__max_items'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.Q(('selection_markers__contained_by', ['neomycin_g418', 'puromycin', 'hygromycin', 'blasticidin', 'zeocin', 'ura3', 'leu2', 'his3', 'trp1', 'lys2', 'ade2', 'dhfr', 'gs'])), name='iki__plasmid_plasmid__selection_markers__item_values'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.IsPlainList('promoters'), name='iki__plasmid_plasmid__promoters__plain_list'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.Q(('promoters__len__lte', 12)), name='iki__plasmid_plasmid__promoters__max_items'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.AllLengthsBetween('promoters', 1, None), name='iki__plasmid_plasmid__promoters__item_length'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.NoneMatch('promoters', '[\\r\\n]'), name='iki__plasmid_plasmid__promoters__item_one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.AllMatch('promoters', "^(?:^[A-Za-z0-9][A-Za-z0-9 ()./+'-]{0,59}$)$"), name='iki__plasmid_plasmid__promoters__item_pattern'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('orfs_found_with'), 1), name='iki__plasmid_plasmid__orfs_found_with__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.Q(('orfs_found_with__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmid__orfs_found_with__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('primer_binding_sites_found_with'), 1), name='iki__plasmid_plasmid__primer_binding_sites_found_wi__b2260627c7'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.Q(('primer_binding_sites_found_with__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmid__primer_binding_sites_found_with__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('annotated_with'), 1), name='iki__plasmid_plasmid__annotated_with__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.Q(('annotated_with__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmid__annotated_with__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.Q(('source__in', ['in_house', 'addgene', 'vendor', 'collaborator', 'other'])), name='iki__plasmid_plasmid__source__values'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('addgene_id'), 1), name='iki__plasmid_plasmid__addgene_id__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.Q(('addgene_id__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmid__addgene_id__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.Q(('addgene_id__regex', '^(?:^[1-9][0-9]{0,6}$)$')), name='iki__plasmid_plasmid__addgene_id__pattern'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('vendor'), 1), name='iki__plasmid_plasmid__vendor__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.Q(('vendor__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmid__vendor__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('catalog_number'), 1), name='iki__plasmid_plasmid__catalog_number__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.Q(('catalog_number__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmid__catalog_number__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('depositor'), 1), name='iki__plasmid_plasmid__depositor__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.Q(('depositor__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmid__depositor__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('growth_strain'), 1), name='iki__plasmid_plasmid__growth_strain__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.Q(('growth_strain__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmid__growth_strain__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.Q(('growth_temperature__gt', float('-inf')), ('growth_temperature__lt', float('inf'))), name='iki__plasmid_plasmid__growth_temperature__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.Q(('growth_temperature__gte', 0)), name='iki__plasmid_plasmid__growth_temperature__min'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.Q(('growth_temperature__lte', 50)), name='iki__plasmid_plasmid__growth_temperature__max'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('mta_reference'), 1), name='iki__plasmid_plasmid__mta_reference__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.Q(('mta_reference__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmid__mta_reference__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('mta_provider'), 1), name='iki__plasmid_plasmid__mta_provider__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.Q(('mta_provider__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmid__mta_provider__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('mta_restrictions'), 1), name='iki__plasmid_plasmid__mta_restrictions__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('mta_restrictions'), 5000), name='iki__plasmid_plasmid__mta_restrictions__max_length'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('biosafety_approval'), 1), name='iki__plasmid_plasmid__biosafety_approval__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid',
-            constraint=iki.CheckConstraint(condition=iki.Q(('biosafety_approval__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmid__biosafety_approval__one_line'),
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('position__lt', 5)), name='iki__plasmid_assembly__inserts__position__max_items'),
+            ],
         ),
         iki.AddField(
             model_name='plasmid_entry_hosts',
             name='item',
             field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__plasmid.plasmidhost_entry'),
-        ),
-        iki.AddIndex(
-            model_name='plasmidverification',
-            index=iki.GinIndex(iki.SearchVector(iki.Left('notes', 100000), config='simple'), name='notes_fts_c51cc5e6d123f0c4ccda'),
-        ),
-        iki.AddIndex(
-            model_name='plasmidverification',
-            index=iki.GinIndex(fields=['review_procedure'], name='review_pro_trgm_09266b2f17d919', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddIndex(
-            model_name='plasmidverification',
-            index=iki.GinIndex(fields=['review_flow'], name='review_flo_trgm_9caff494f81e8a', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidverification',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('plasmid_record_id'), 1), name='iki__plasmid_plasmidverification__plasmid_record_id__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidverification',
-            constraint=iki.CheckConstraint(condition=iki.Q(('plasmid_record_id__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmidverification__plasmid_record_id__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidverification',
-            constraint=iki.CheckConstraint(condition=iki.Q(('plasmid_record_id__regex', '^(?:^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$)$')), name='iki__plasmid_plasmidverification__plasmid_record_id__pattern'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidverification',
-            constraint=iki.CheckConstraint(condition=iki.Q(('plasmid_revision__gte', 1)), name='iki__plasmid_plasmidverification__plasmid_revision__min'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidverification',
-            constraint=iki.CheckConstraint(condition=iki.Q(('alignment_revision__gte', 1)), name='iki__plasmid_plasmidverification__alignment_revision__min'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidverification',
-            constraint=iki.CheckConstraint(condition=iki.Q(('outcome__in', ['match', 'discrepancy', 'inconclusive'])), name='iki__plasmid_plasmidverification__outcome__values'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidverification',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('override_reason'), 1), name='iki__plasmid_plasmidverification__override_reason__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidverification',
-            constraint=iki.CheckConstraint(condition=iki.Q(('override_reason__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmidverification__override_reason__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidverification',
-            constraint=iki.CheckConstraint(condition=iki.Q(('override_reason__regex', '^(?:\\s*\\S.*)$')), name='iki__plasmid_plasmidverification__override_reason__pattern'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidverification',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('notes'), 1), name='iki__plasmid_plasmidverification__notes__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidverification',
-            constraint=iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('notes'), 10000), name='iki__plasmid_plasmidverification__notes__max_length'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidverification',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_procedure'), 1), name='iki__plasmid_plasmidverification__review_procedure__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidverification',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review_procedure__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmidverification__review_procedure__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidverification',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_flow'), 1), name='iki__plasmid_plasmidverification__review_flow__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidverification',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review_flow__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmidverification__review_flow__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidprep',
-            constraint=iki.CheckConstraint(condition=iki.Q(('scale__in', ['miniprep', 'midiprep', 'maxiprep', 'megaprep', 'gigaprep'])), name='iki__plasmid_plasmidprep__scale__values'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidprep',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('kit'), 1), name='iki__plasmid_plasmidprep__kit__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidprep',
-            constraint=iki.CheckConstraint(condition=iki.Q(('kit__regex', '[\\r\\n]'), negated=True), name='iki__plasmid_plasmidprep__kit__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidprep',
-            constraint=iki.CheckConstraint(condition=iki.Q(('culture_volume__gt', float('-inf')), ('culture_volume__lt', float('inf'))), name='iki__plasmid_plasmidprep__culture_volume__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidprep',
-            constraint=iki.CheckConstraint(condition=iki.Q(('culture_volume__gte', 0)), name='iki__plasmid_plasmidprep__culture_volume__min'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidprep',
-            constraint=iki.CheckConstraint(condition=iki.Q(('a260__gt', float('-inf')), ('a260__lt', float('inf'))), name='iki__plasmid_plasmidprep__a260__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidprep',
-            constraint=iki.CheckConstraint(condition=iki.Q(('a260__gte', 0)), name='iki__plasmid_plasmidprep__a260__min'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidprep',
-            constraint=iki.CheckConstraint(condition=iki.Q(('path_length__gt', float('-inf')), ('path_length__lt', float('inf'))), name='iki__plasmid_plasmidprep__path_length__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidprep',
-            constraint=iki.CheckConstraint(condition=iki.Q(('path_length__gte', 0)), name='iki__plasmid_plasmidprep__path_length__min'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidprep',
-            constraint=iki.CheckConstraint(condition=iki.Q(('dilution_factor__gt', float('-inf')), ('dilution_factor__lt', float('inf'))), name='iki__plasmid_plasmidprep__dilution_factor__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidprep',
-            constraint=iki.CheckConstraint(condition=iki.Q(('dilution_factor__gte', 1)), name='iki__plasmid_plasmidprep__dilution_factor__min'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidprep',
-            constraint=iki.CheckConstraint(condition=iki.Q(('concentration__gt', float('-inf')), ('concentration__lt', float('inf'))), name='iki__plasmid_plasmidprep__concentration__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidprep',
-            constraint=iki.CheckConstraint(condition=iki.Q(('concentration__gte', 0)), name='iki__plasmid_plasmidprep__concentration__min'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidprep',
-            constraint=iki.CheckConstraint(condition=iki.Q(('a260_concentration__gt', float('-inf')), ('a260_concentration__lt', float('inf'))), name='iki__plasmid_plasmidprep__a260_concentration__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidprep',
-            constraint=iki.CheckConstraint(condition=iki.Q(('a260_concentration__gte', 0)), name='iki__plasmid_plasmidprep__a260_concentration__min'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidprep',
-            constraint=iki.CheckConstraint(condition=iki.Q(('a260_a280__gt', float('-inf')), ('a260_a280__lt', float('inf'))), name='iki__plasmid_plasmidprep__a260_a280__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidprep',
-            constraint=iki.CheckConstraint(condition=iki.Q(('a260_a280__gte', 0)), name='iki__plasmid_plasmidprep__a260_a280__min'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidprep',
-            constraint=iki.CheckConstraint(condition=iki.Q(('a260_a230__gt', float('-inf')), ('a260_a230__lt', float('inf'))), name='iki__plasmid_plasmidprep__a260_a230__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidprep',
-            constraint=iki.CheckConstraint(condition=iki.Q(('a260_a230__gte', 0)), name='iki__plasmid_plasmidprep__a260_a230__min'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidprep',
-            constraint=iki.CheckConstraint(condition=iki.Q(('supercoiled__gt', float('-inf')), ('supercoiled__lt', float('inf'))), name='iki__plasmid_plasmidprep__supercoiled__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidprep',
-            constraint=iki.CheckConstraint(condition=iki.Q(('supercoiled__gte', 0)), name='iki__plasmid_plasmidprep__supercoiled__min'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidprep',
-            constraint=iki.CheckConstraint(condition=iki.Q(('supercoiled__lte', 100)), name='iki__plasmid_plasmidprep__supercoiled__max'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidprep',
-            constraint=iki.CheckConstraint(condition=iki.Q(('endotoxin__gt', float('-inf')), ('endotoxin__lt', float('inf'))), name='iki__plasmid_plasmidprep__endotoxin__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmidprep',
-            constraint=iki.CheckConstraint(condition=iki.Q(('endotoxin__gte', 0)), name='iki__plasmid_plasmidprep__endotoxin__min'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('length__gt', float('-inf')), ('length__lt', float('inf'))), name='iki__plasmid_plasmid__entry__length__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('length__gte', 0)), name='iki__plasmid_plasmid__entry__length__min'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('topology__in', ['circular', 'linear'])), name='iki__plasmid_plasmid__entry__topology__values'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('copy_number__in', ['high', 'low', 'single'])), name='iki__plasmid_plasmid__entry__copy_number__values'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('biosafety_level__in', ['bsl1', 'bsl2', 'bsl3', 'bsl4'])), name='iki__plasmid_plasmid__entry__biosafety_level__values'),
-        ),
-        iki.AddConstraint(
-            model_name='assembly_inserts',
-            constraint=iki.CheckConstraint(condition=iki.Q(('position__lt', 5)), name='iki__plasmid_assembly__inserts__position__max_items'),
-        ),
-        iki.AddConstraint(
-            model_name='plasmid_entry_hosts',
-            constraint=iki.CheckConstraint(condition=iki.Q(('position__lt', 20)), name='iki__plasmid_plasmid__entry__hosts__position__max_items'),
         ),
     ]

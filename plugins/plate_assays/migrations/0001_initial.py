@@ -33,6 +33,16 @@ class Migration(iki.Migration):
                 ('request', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__requests.request')),
             ],
             table='iki__plate_assays_assayplate',
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('procedure'), 1), name='iki__plate_assays_assayplate__procedure__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('procedure__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_assayplate__procedure__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('procedure_revision'), 1), name='iki__plate_assays_assayplate__procedure_revision__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('procedure_revision__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_assayplate__procedure_revision__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__plate_assays_assayplate__name__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_assayplate__name__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('size__in', ['plate_96', 'plate_384'])), name='iki__plate_assays_assayplate__size__values'),
+                iki.CheckConstraint(condition=iki.Q(('reader_format__in', ['bmg_mars_absorbance', 'iki_plate_matrix'])), name='iki__plate_assays_assayplate__reader_format__values'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -93,6 +103,46 @@ class Migration(iki.Migration):
                 ('sample', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
             ],
             table='iki__plate_assays_assayresult',
+            indexes=[
+                iki.GinIndex(iki.SearchVector(iki.Left('fit_reason', 100000), config='simple'), name='fit_reason_fts_5412bb7e1802626'),
+                iki.GinIndex(iki.SearchVector(iki.Left('notes', 100000), config='simple'), name='notes_fts_ef4d495d982d245195c9'),
+                iki.GinIndex(fields=['review_procedure'], name='review_pro_trgm_f9a4a8c066d12a', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(fields=['review_flow'], name='review_flo_trgm_f2dcff22a4bb5b', opclasses=['gin_trgm_ops']),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('procedure'), 1), name='iki__plate_assays_assayresult__procedure__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('procedure__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_assayresult__procedure__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('procedure_revision'), 1), name='iki__plate_assays_assayresult__procedure_revision__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('procedure_revision__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_assayresult__procedure_revision__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('channel'), 1), name='iki__plate_assays_assayresult__channel__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('channel__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_assayresult__channel__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('response_unit__in', ['AU', 'percent'])), name='iki__plate_assays_assayresult__response_unit__values'),
+                iki.CheckConstraint(condition=iki.Q(('endpoint_kind__in', ['IC50', 'EC50'])), name='iki__plate_assays_assayresult__endpoint_kind__values'),
+                iki.CheckConstraint(condition=iki.Q(('endpoint_value__gt', float('-inf')), ('endpoint_value__lt', float('inf'))), name='iki__plate_assays_assayresult__endpoint_value__finite'),
+                iki.CheckConstraint(condition=iki.Q(('endpoint_value_unit__in', ['nmol/L', 'umol/L', 'mmol/L', 'mol/L'])), name='iki__plate_assays_assayresult__endpoint_value_unit__values'),
+                iki.CheckConstraint(condition=iki.Q(('ci_low__gt', float('-inf')), ('ci_low__lt', float('inf'))), name='iki__plate_assays_assayresult__ci_low__finite'),
+                iki.CheckConstraint(condition=iki.Q(('ci_low_unit__in', ['nmol/L', 'umol/L', 'mmol/L', 'mol/L'])), name='iki__plate_assays_assayresult__ci_low_unit__values'),
+                iki.CheckConstraint(condition=iki.Q(('ci_high__gt', float('-inf')), ('ci_high__lt', float('inf'))), name='iki__plate_assays_assayresult__ci_high__finite'),
+                iki.CheckConstraint(condition=iki.Q(('ci_high_unit__in', ['nmol/L', 'umol/L', 'mmol/L', 'mol/L'])), name='iki__plate_assays_assayresult__ci_high_unit__values'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('ci_method'), 1), name='iki__plate_assays_assayresult__ci_method__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('ci_method__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_assayresult__ci_method__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('bottom__gt', float('-inf')), ('bottom__lt', float('inf'))), name='iki__plate_assays_assayresult__bottom__finite'),
+                iki.CheckConstraint(condition=iki.Q(('top__gt', float('-inf')), ('top__lt', float('inf'))), name='iki__plate_assays_assayresult__top__finite'),
+                iki.CheckConstraint(condition=iki.Q(('hill_slope__gt', float('-inf')), ('hill_slope__lt', float('inf'))), name='iki__plate_assays_assayresult__hill_slope__finite'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('normalization'), 1), name='iki__plate_assays_assayresult__normalization__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('normalization__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_assayresult__normalization__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('fit_version'), 1), name='iki__plate_assays_assayresult__fit_version__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('fit_version__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_assayresult__fit_version__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('fit_reason'), 1), name='iki__plate_assays_assayresult__fit_reason__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('fit_status__in', ['fitted', 'unreportable'])), name='iki__plate_assays_assayresult__fit_status__values'),
+                iki.CheckConstraint(condition=iki.Q(('qualifier__in', ['within_range', 'above_range', 'below_range', 'unavailable'])), name='iki__plate_assays_assayresult__qualifier__values'),
+                iki.CheckConstraint(condition=iki.Q(('point_count__gte', 0)), name='iki__plate_assays_assayresult__point_count__min'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('notes'), 1), name='iki__plate_assays_assayresult__notes__not_empty'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_procedure'), 1), name='iki__plate_assays_assayresult__review_procedure__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('review_procedure__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_assayresult__review_procedure__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_flow'), 1), name='iki__plate_assays_assayresult__review_flow__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('review_flow__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_assayresult__review_flow__one_line'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -152,6 +202,22 @@ class Migration(iki.Migration):
                 ('request', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__requests.request')),
             ],
             table='iki__plate_assays_plateread',
+            indexes=[
+                iki.GinIndex(fields=['import_key'], name='import_key_trgm_f84cab512cc7a8', opclasses=['gin_trgm_ops']),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('procedure'), 1), name='iki__plate_assays_plateread__procedure__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('procedure__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_plateread__procedure__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('procedure_revision'), 1), name='iki__plate_assays_plateread__procedure_revision__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('procedure_revision__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_plateread__procedure_revision__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__plate_assays_plateread__name__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_plateread__name__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('import_key'), 1), name='iki__plate_assays_plateread__import_key__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('import_key__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_plateread__import_key__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('reader_format'), 1), name='iki__plate_assays_plateread__reader_format__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('reader_format__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_plateread__reader_format__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('plate_revision__gte', 1)), name='iki__plate_assays_plateread__plate_revision__min'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -224,6 +290,9 @@ class Migration(iki.Migration):
                 ('position', iki.PositiveIntegerField()),
             ],
             table='iki__plate_assays_assayresult__measurements',
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('position__lt', 384)), name='iki__plate_assays_assayresult__measurements__positi__68fbba7bff'),
+            ],
         ),
         iki.CreateModel(
             name='RequestedAssayResult',
@@ -241,6 +310,9 @@ class Migration(iki.Migration):
                 ('position', iki.PositiveIntegerField()),
             ],
             table='iki__plate_assays_plateread__measurements',
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('position__lt', 384)), name='iki__plate_assays_plateread__measurements__position__max_items'),
+            ],
         ),
         iki.AddField(
             model_name='assayresult',
@@ -267,6 +339,23 @@ class Migration(iki.Migration):
                 ('sample', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
             ],
             table='iki__plate_assays_wellmeasurement',
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('plate_revision__gte', 1)), name='iki__plate_assays_wellmeasurement__plate_revision__min'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('well'), 1), name='iki__plate_assays_wellmeasurement__well__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('well__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_wellmeasurement__well__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('control'), 1), name='iki__plate_assays_wellmeasurement__control__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('control__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_wellmeasurement__control__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('concentration__gt', float('-inf')), ('concentration__lt', float('inf'))), name='iki__plate_assays_wellmeasurement__concentration__finite'),
+                iki.CheckConstraint(condition=iki.Q(('concentration__gte', 0)), name='iki__plate_assays_wellmeasurement__concentration__min'),
+                iki.CheckConstraint(condition=iki.Q(('concentration_unit__in', ['nmol/L', 'umol/L', 'mmol/L', 'mol/L'])), name='iki__plate_assays_wellmeasurement__concentration_unit__values'),
+                iki.CheckConstraint(condition=iki.Q(('replicate__gte', 1)), name='iki__plate_assays_wellmeasurement__replicate__min'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('channel'), 1), name='iki__plate_assays_wellmeasurement__channel__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('channel__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_wellmeasurement__channel__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('readout__in', ['absorbance', 'normalized_activity'])), name='iki__plate_assays_wellmeasurement__readout__values'),
+                iki.CheckConstraint(condition=iki.Q(('signal__gt', float('-inf')), ('signal__lt', float('inf'))), name='iki__plate_assays_wellmeasurement__signal__finite'),
+                iki.CheckConstraint(condition=iki.Q(('activity_percent__gt', float('-inf')), ('activity_percent__lt', float('inf'))), name='iki__plate_assays_wellmeasurement__activity_percent__finite'),
+                iki.CheckConstraint(condition=iki.Q(('source_row__gte', 1)), name='iki__plate_assays_wellmeasurement__source_row__min'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -283,38 +372,18 @@ class Migration(iki.Migration):
                 ('sample', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
             ],
             table='iki__plate_assays_assayplate__assignments',
-        ),
-        iki.AddConstraint(
-            model_name='assayplate',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('procedure'), 1), name='iki__plate_assays_assayplate__procedure__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='assayplate',
-            constraint=iki.CheckConstraint(condition=iki.Q(('procedure__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_assayplate__procedure__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='assayplate',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('procedure_revision'), 1), name='iki__plate_assays_assayplate__procedure_revision__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='assayplate',
-            constraint=iki.CheckConstraint(condition=iki.Q(('procedure_revision__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_assayplate__procedure_revision__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='assayplate',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__plate_assays_assayplate__name__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='assayplate',
-            constraint=iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_assayplate__name__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='assayplate',
-            constraint=iki.CheckConstraint(condition=iki.Q(('size__in', ['plate_96', 'plate_384'])), name='iki__plate_assays_assayplate__size__values'),
-        ),
-        iki.AddConstraint(
-            model_name='assayplate',
-            constraint=iki.CheckConstraint(condition=iki.Q(('reader_format__in', ['bmg_mars_absorbance', 'iki_plate_matrix'])), name='iki__plate_assays_assayplate__reader_format__values'),
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('well'), 1), name='iki__plate_assays_assayplate__assignments__well__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('well__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_assayplate__assignments__well__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('control'), 1), name='iki__plate_assays_assayplate__assignments__control__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('control__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_assayplate__assignments__control__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('replicate__gte', 1)), name='iki__plate_assays_assayplate__assignments__replicate__min'),
+                iki.CheckConstraint(condition=iki.Q(('replicate__lte', 384)), name='iki__plate_assays_assayplate__assignments__replicate__max'),
+                iki.CheckConstraint(condition=iki.Q(('concentration__gt', float('-inf')), ('concentration__lt', float('inf'))), name='iki__plate_assays_assayplate__assignments__concentr__524dc5cd60'),
+                iki.CheckConstraint(condition=iki.Q(('concentration__gte', 0)), name='iki__plate_assays_assayplate__assignments__concentration__min'),
+                iki.CheckConstraint(condition=iki.Q(('concentration_unit__in', ['nmol/L', 'umol/L', 'mmol/L', 'mol/L'])), name='iki__plate_assays_assayplate__assignments__concentr__eb940873e1'),
+                iki.CheckConstraint(condition=iki.Q(('position__lt', 384)), name='iki__plate_assays_assayplate__assignments__position__max_items'),
+            ],
         ),
         iki.AddField(
             model_name='assayresult_measurements',
@@ -330,305 +399,5 @@ class Migration(iki.Migration):
             model_name='plateread_measurements',
             name='item',
             field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__plate_assays.wellmeasurement'),
-        ),
-        iki.AddIndex(
-            model_name='plateread',
-            index=iki.GinIndex(fields=['import_key'], name='import_key_trgm_f84cab512cc7a8', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddConstraint(
-            model_name='plateread',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('procedure'), 1), name='iki__plate_assays_plateread__procedure__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='plateread',
-            constraint=iki.CheckConstraint(condition=iki.Q(('procedure__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_plateread__procedure__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='plateread',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('procedure_revision'), 1), name='iki__plate_assays_plateread__procedure_revision__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='plateread',
-            constraint=iki.CheckConstraint(condition=iki.Q(('procedure_revision__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_plateread__procedure_revision__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='plateread',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__plate_assays_plateread__name__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='plateread',
-            constraint=iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_plateread__name__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='plateread',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('import_key'), 1), name='iki__plate_assays_plateread__import_key__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='plateread',
-            constraint=iki.CheckConstraint(condition=iki.Q(('import_key__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_plateread__import_key__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='plateread',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('reader_format'), 1), name='iki__plate_assays_plateread__reader_format__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='plateread',
-            constraint=iki.CheckConstraint(condition=iki.Q(('reader_format__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_plateread__reader_format__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='plateread',
-            constraint=iki.CheckConstraint(condition=iki.Q(('plate_revision__gte', 1)), name='iki__plate_assays_plateread__plate_revision__min'),
-        ),
-        iki.AddIndex(
-            model_name='assayresult',
-            index=iki.GinIndex(iki.SearchVector(iki.Left('fit_reason', 100000), config='simple'), name='fit_reason_fts_5412bb7e1802626'),
-        ),
-        iki.AddIndex(
-            model_name='assayresult',
-            index=iki.GinIndex(iki.SearchVector(iki.Left('notes', 100000), config='simple'), name='notes_fts_ef4d495d982d245195c9'),
-        ),
-        iki.AddIndex(
-            model_name='assayresult',
-            index=iki.GinIndex(fields=['review_procedure'], name='review_pro_trgm_f9a4a8c066d12a', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddIndex(
-            model_name='assayresult',
-            index=iki.GinIndex(fields=['review_flow'], name='review_flo_trgm_f2dcff22a4bb5b', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddConstraint(
-            model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('procedure'), 1), name='iki__plate_assays_assayresult__procedure__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('procedure__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_assayresult__procedure__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('procedure_revision'), 1), name='iki__plate_assays_assayresult__procedure_revision__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('procedure_revision__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_assayresult__procedure_revision__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('channel'), 1), name='iki__plate_assays_assayresult__channel__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('channel__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_assayresult__channel__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('response_unit__in', ['AU', 'percent'])), name='iki__plate_assays_assayresult__response_unit__values'),
-        ),
-        iki.AddConstraint(
-            model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('endpoint_kind__in', ['IC50', 'EC50'])), name='iki__plate_assays_assayresult__endpoint_kind__values'),
-        ),
-        iki.AddConstraint(
-            model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('endpoint_value__gt', float('-inf')), ('endpoint_value__lt', float('inf'))), name='iki__plate_assays_assayresult__endpoint_value__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('endpoint_value_unit__in', ['nmol/L', 'umol/L', 'mmol/L', 'mol/L'])), name='iki__plate_assays_assayresult__endpoint_value_unit__values'),
-        ),
-        iki.AddConstraint(
-            model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('ci_low__gt', float('-inf')), ('ci_low__lt', float('inf'))), name='iki__plate_assays_assayresult__ci_low__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('ci_low_unit__in', ['nmol/L', 'umol/L', 'mmol/L', 'mol/L'])), name='iki__plate_assays_assayresult__ci_low_unit__values'),
-        ),
-        iki.AddConstraint(
-            model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('ci_high__gt', float('-inf')), ('ci_high__lt', float('inf'))), name='iki__plate_assays_assayresult__ci_high__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('ci_high_unit__in', ['nmol/L', 'umol/L', 'mmol/L', 'mol/L'])), name='iki__plate_assays_assayresult__ci_high_unit__values'),
-        ),
-        iki.AddConstraint(
-            model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('ci_method'), 1), name='iki__plate_assays_assayresult__ci_method__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('ci_method__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_assayresult__ci_method__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('bottom__gt', float('-inf')), ('bottom__lt', float('inf'))), name='iki__plate_assays_assayresult__bottom__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('top__gt', float('-inf')), ('top__lt', float('inf'))), name='iki__plate_assays_assayresult__top__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('hill_slope__gt', float('-inf')), ('hill_slope__lt', float('inf'))), name='iki__plate_assays_assayresult__hill_slope__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('normalization'), 1), name='iki__plate_assays_assayresult__normalization__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('normalization__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_assayresult__normalization__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('fit_version'), 1), name='iki__plate_assays_assayresult__fit_version__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('fit_version__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_assayresult__fit_version__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('fit_reason'), 1), name='iki__plate_assays_assayresult__fit_reason__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('fit_status__in', ['fitted', 'unreportable'])), name='iki__plate_assays_assayresult__fit_status__values'),
-        ),
-        iki.AddConstraint(
-            model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('qualifier__in', ['within_range', 'above_range', 'below_range', 'unavailable'])), name='iki__plate_assays_assayresult__qualifier__values'),
-        ),
-        iki.AddConstraint(
-            model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('point_count__gte', 0)), name='iki__plate_assays_assayresult__point_count__min'),
-        ),
-        iki.AddConstraint(
-            model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('notes'), 1), name='iki__plate_assays_assayresult__notes__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_procedure'), 1), name='iki__plate_assays_assayresult__review_procedure__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review_procedure__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_assayresult__review_procedure__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_flow'), 1), name='iki__plate_assays_assayresult__review_flow__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='assayresult',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review_flow__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_assayresult__review_flow__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='wellmeasurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('plate_revision__gte', 1)), name='iki__plate_assays_wellmeasurement__plate_revision__min'),
-        ),
-        iki.AddConstraint(
-            model_name='wellmeasurement',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('well'), 1), name='iki__plate_assays_wellmeasurement__well__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='wellmeasurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('well__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_wellmeasurement__well__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='wellmeasurement',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('control'), 1), name='iki__plate_assays_wellmeasurement__control__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='wellmeasurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('control__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_wellmeasurement__control__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='wellmeasurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('concentration__gt', float('-inf')), ('concentration__lt', float('inf'))), name='iki__plate_assays_wellmeasurement__concentration__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='wellmeasurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('concentration__gte', 0)), name='iki__plate_assays_wellmeasurement__concentration__min'),
-        ),
-        iki.AddConstraint(
-            model_name='wellmeasurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('concentration_unit__in', ['nmol/L', 'umol/L', 'mmol/L', 'mol/L'])), name='iki__plate_assays_wellmeasurement__concentration_unit__values'),
-        ),
-        iki.AddConstraint(
-            model_name='wellmeasurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('replicate__gte', 1)), name='iki__plate_assays_wellmeasurement__replicate__min'),
-        ),
-        iki.AddConstraint(
-            model_name='wellmeasurement',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('channel'), 1), name='iki__plate_assays_wellmeasurement__channel__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='wellmeasurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('channel__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_wellmeasurement__channel__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='wellmeasurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('readout__in', ['absorbance', 'normalized_activity'])), name='iki__plate_assays_wellmeasurement__readout__values'),
-        ),
-        iki.AddConstraint(
-            model_name='wellmeasurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('signal__gt', float('-inf')), ('signal__lt', float('inf'))), name='iki__plate_assays_wellmeasurement__signal__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='wellmeasurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('activity_percent__gt', float('-inf')), ('activity_percent__lt', float('inf'))), name='iki__plate_assays_wellmeasurement__activity_percent__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='wellmeasurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('source_row__gte', 1)), name='iki__plate_assays_wellmeasurement__source_row__min'),
-        ),
-        iki.AddConstraint(
-            model_name='assayplate_assignments',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('well'), 1), name='iki__plate_assays_assayplate__assignments__well__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='assayplate_assignments',
-            constraint=iki.CheckConstraint(condition=iki.Q(('well__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_assayplate__assignments__well__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='assayplate_assignments',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('control'), 1), name='iki__plate_assays_assayplate__assignments__control__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='assayplate_assignments',
-            constraint=iki.CheckConstraint(condition=iki.Q(('control__regex', '[\\r\\n]'), negated=True), name='iki__plate_assays_assayplate__assignments__control__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='assayplate_assignments',
-            constraint=iki.CheckConstraint(condition=iki.Q(('replicate__gte', 1)), name='iki__plate_assays_assayplate__assignments__replicate__min'),
-        ),
-        iki.AddConstraint(
-            model_name='assayplate_assignments',
-            constraint=iki.CheckConstraint(condition=iki.Q(('replicate__lte', 384)), name='iki__plate_assays_assayplate__assignments__replicate__max'),
-        ),
-        iki.AddConstraint(
-            model_name='assayplate_assignments',
-            constraint=iki.CheckConstraint(condition=iki.Q(('concentration__gt', float('-inf')), ('concentration__lt', float('inf'))), name='iki__plate_assays_assayplate__assignments__concentr__524dc5cd60'),
-        ),
-        iki.AddConstraint(
-            model_name='assayplate_assignments',
-            constraint=iki.CheckConstraint(condition=iki.Q(('concentration__gte', 0)), name='iki__plate_assays_assayplate__assignments__concentration__min'),
-        ),
-        iki.AddConstraint(
-            model_name='assayplate_assignments',
-            constraint=iki.CheckConstraint(condition=iki.Q(('concentration_unit__in', ['nmol/L', 'umol/L', 'mmol/L', 'mol/L'])), name='iki__plate_assays_assayplate__assignments__concentr__eb940873e1'),
-        ),
-        iki.AddConstraint(
-            model_name='assayplate_assignments',
-            constraint=iki.CheckConstraint(condition=iki.Q(('position__lt', 384)), name='iki__plate_assays_assayplate__assignments__position__max_items'),
-        ),
-        iki.AddConstraint(
-            model_name='assayresult_measurements',
-            constraint=iki.CheckConstraint(condition=iki.Q(('position__lt', 384)), name='iki__plate_assays_assayresult__measurements__positi__68fbba7bff'),
-        ),
-        iki.AddConstraint(
-            model_name='plateread_measurements',
-            constraint=iki.CheckConstraint(condition=iki.Q(('position__lt', 384)), name='iki__plate_assays_plateread__measurements__position__max_items'),
         ),
     ]

@@ -63,6 +63,16 @@ class Migration(iki.Migration):
                 ('design_detail', iki.CharField(max_length=1000, null=True)),
             ],
             table='iki__polymer_polymer__entry',
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('bigsmiles'), 1), name='iki__polymer_polymer__entry__bigsmiles__not_empty'),
+                iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('bigsmiles'), 20000), name='iki__polymer_polymer__entry__bigsmiles__max_length'),
+                iki.CheckConstraint(condition=iki.Q(('architecture__in', ['linear', 'branched', 'star', 'comb', 'graft', 'dendritic', 'network', 'cyclic', 'other', 'unspecified'])), name='iki__polymer_polymer__entry__architecture__values'),
+                iki.CheckConstraint(condition=iki.Q(('sequence_distribution__in', ['homopolymer', 'statistical', 'random', 'alternating', 'block', 'gradient', 'other'])), name='iki__polymer_polymer__entry__sequence_distribution__values'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('end_groups'), 1), name='iki__polymer_polymer__entry__end_groups__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('end_groups__regex', '[\\r\\n]'), negated=True), name='iki__polymer_polymer__entry__end_groups__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('design_detail'), 1), name='iki__polymer_polymer__entry__design_detail__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('design_detail__regex', '[\\r\\n]'), negated=True), name='iki__polymer_polymer__entry__design_detail__one_line'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -113,6 +123,17 @@ class Migration(iki.Migration):
                 ('eluent', iki.CharField(max_length=200, null=True)),
             ],
             table='iki__polymer_polymerlot',
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('mn__gt', float('-inf')), ('mn__lt', float('inf'))), name='iki__polymer_polymerlot__mn__finite'),
+                iki.CheckConstraint(condition=iki.Q(('mn__gte', 0)), name='iki__polymer_polymerlot__mn__min'),
+                iki.CheckConstraint(condition=iki.Q(('mw__gt', float('-inf')), ('mw__lt', float('inf'))), name='iki__polymer_polymerlot__mw__finite'),
+                iki.CheckConstraint(condition=iki.Q(('mw__gte', 0)), name='iki__polymer_polymerlot__mw__min'),
+                iki.CheckConstraint(condition=iki.Q(('mp__gt', float('-inf')), ('mp__lt', float('inf'))), name='iki__polymer_polymerlot__mp__finite'),
+                iki.CheckConstraint(condition=iki.Q(('mp__gte', 0)), name='iki__polymer_polymerlot__mp__min'),
+                iki.CheckConstraint(condition=iki.Q(('dispersity__gt', float('-inf')), ('dispersity__lt', float('inf'))), name='iki__polymer_polymerlot__dispersity__finite'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('eluent'), 1), name='iki__polymer_polymerlot__eluent__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('eluent__regex', '[\\r\\n]'), negated=True), name='iki__polymer_polymerlot__eluent__one_line'),
+            ],
             bases=('iki__lots.lot',),
         ),
         iki.CreateModel(
@@ -154,6 +175,23 @@ class Migration(iki.Migration):
                 ('position', iki.BigIntegerField(null=True)),
             ],
             table='iki__polymer_seccalibrationstandard__entry',
+            indexes=[
+                iki.GinIndex(fields=['code'], name='code_trgm_f16f29c92f9ea5106d6b', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(fields=['label'], name='label_trgm_32411d7afe0e1a7acc2', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(iki.SearchVector(iki.Left('description', 100000), config='simple'), name='descriptio_fts_36f033d787cefd5'),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('code'), 1), name='iki__polymer_seccalibrationstandard__entry__code__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('code__regex', '[\\r\\n]'), negated=True), name='iki__polymer_seccalibrationstandard__entry__code__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('code__regex', '^(?:^[A-Za-z0-9][A-Za-z0-9_.+-]*$)$')), name='iki__polymer_seccalibrationstandard__entry__code__pattern'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('label'), 1), name='iki__polymer_seccalibrationstandard__entry__label__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('label__regex', '[\\r\\n]'), negated=True), name='iki__polymer_seccalibrationstandard__entry__label__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('label__regex', '^(?:^\\S(?:.*\\S)?$)$')), name='iki__polymer_seccalibrationstandard__entry__label__pattern'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('description'), 1), name='iki__polymer_seccalibrationstandard__entry__descrip__735d805c62'),
+                iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('description'), 2000), name='iki__polymer_seccalibrationstandard__entry__descrip__67449a21c9'),
+                iki.CheckConstraint(condition=iki.Q(('position__gte', 1)), name='iki__polymer_seccalibrationstandard__entry__position__min'),
+                iki.CheckConstraint(condition=iki.Q(('position__lte', 10000)), name='iki__polymer_seccalibrationstandard__entry__position__max'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -254,38 +292,9 @@ class Migration(iki.Migration):
                 ('position', iki.PositiveIntegerField()),
             ],
             table='iki__polymer_polymer__entry__monomers',
-        ),
-        iki.AddConstraint(
-            model_name='polymer_entry',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('bigsmiles'), 1), name='iki__polymer_polymer__entry__bigsmiles__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='polymer_entry',
-            constraint=iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('bigsmiles'), 20000), name='iki__polymer_polymer__entry__bigsmiles__max_length'),
-        ),
-        iki.AddConstraint(
-            model_name='polymer_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('architecture__in', ['linear', 'branched', 'star', 'comb', 'graft', 'dendritic', 'network', 'cyclic', 'other', 'unspecified'])), name='iki__polymer_polymer__entry__architecture__values'),
-        ),
-        iki.AddConstraint(
-            model_name='polymer_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('sequence_distribution__in', ['homopolymer', 'statistical', 'random', 'alternating', 'block', 'gradient', 'other'])), name='iki__polymer_polymer__entry__sequence_distribution__values'),
-        ),
-        iki.AddConstraint(
-            model_name='polymer_entry',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('end_groups'), 1), name='iki__polymer_polymer__entry__end_groups__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='polymer_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('end_groups__regex', '[\\r\\n]'), negated=True), name='iki__polymer_polymer__entry__end_groups__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='polymer_entry',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('design_detail'), 1), name='iki__polymer_polymer__entry__design_detail__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='polymer_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('design_detail__regex', '[\\r\\n]'), negated=True), name='iki__polymer_polymer__entry__design_detail__one_line'),
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('position__lt', 128)), name='iki__polymer_polymer__entry__monomers__position__max_items'),
+            ],
         ),
         iki.AddField(
             model_name='polymerlot',
@@ -302,58 +311,6 @@ class Migration(iki.Migration):
             name='polymer',
             field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__polymer.polymer_entry'),
         ),
-        iki.AddIndex(
-            model_name='seccalibrationstandard_entry',
-            index=iki.GinIndex(fields=['code'], name='code_trgm_f16f29c92f9ea5106d6b', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddIndex(
-            model_name='seccalibrationstandard_entry',
-            index=iki.GinIndex(fields=['label'], name='label_trgm_32411d7afe0e1a7acc2', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddIndex(
-            model_name='seccalibrationstandard_entry',
-            index=iki.GinIndex(iki.SearchVector(iki.Left('description', 100000), config='simple'), name='descriptio_fts_36f033d787cefd5'),
-        ),
-        iki.AddConstraint(
-            model_name='seccalibrationstandard_entry',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('code'), 1), name='iki__polymer_seccalibrationstandard__entry__code__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='seccalibrationstandard_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('code__regex', '[\\r\\n]'), negated=True), name='iki__polymer_seccalibrationstandard__entry__code__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='seccalibrationstandard_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('code__regex', '^(?:^[A-Za-z0-9][A-Za-z0-9_.+-]*$)$')), name='iki__polymer_seccalibrationstandard__entry__code__pattern'),
-        ),
-        iki.AddConstraint(
-            model_name='seccalibrationstandard_entry',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('label'), 1), name='iki__polymer_seccalibrationstandard__entry__label__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='seccalibrationstandard_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('label__regex', '[\\r\\n]'), negated=True), name='iki__polymer_seccalibrationstandard__entry__label__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='seccalibrationstandard_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('label__regex', '^(?:^\\S(?:.*\\S)?$)$')), name='iki__polymer_seccalibrationstandard__entry__label__pattern'),
-        ),
-        iki.AddConstraint(
-            model_name='seccalibrationstandard_entry',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('description'), 1), name='iki__polymer_seccalibrationstandard__entry__descrip__735d805c62'),
-        ),
-        iki.AddConstraint(
-            model_name='seccalibrationstandard_entry',
-            constraint=iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('description'), 2000), name='iki__polymer_seccalibrationstandard__entry__descrip__67449a21c9'),
-        ),
-        iki.AddConstraint(
-            model_name='seccalibrationstandard_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('position__gte', 1)), name='iki__polymer_seccalibrationstandard__entry__position__min'),
-        ),
-        iki.AddConstraint(
-            model_name='seccalibrationstandard_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('position__lte', 10000)), name='iki__polymer_seccalibrationstandard__entry__position__max'),
-        ),
         iki.AddField(
             model_name='polymerlot',
             name='calibration_standard',
@@ -363,45 +320,5 @@ class Migration(iki.Migration):
             model_name='polymer_entry_monomers',
             name='item',
             field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__small_molecule.compound_entry'),
-        ),
-        iki.AddConstraint(
-            model_name='polymerlot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('mn__gt', float('-inf')), ('mn__lt', float('inf'))), name='iki__polymer_polymerlot__mn__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='polymerlot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('mn__gte', 0)), name='iki__polymer_polymerlot__mn__min'),
-        ),
-        iki.AddConstraint(
-            model_name='polymerlot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('mw__gt', float('-inf')), ('mw__lt', float('inf'))), name='iki__polymer_polymerlot__mw__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='polymerlot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('mw__gte', 0)), name='iki__polymer_polymerlot__mw__min'),
-        ),
-        iki.AddConstraint(
-            model_name='polymerlot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('mp__gt', float('-inf')), ('mp__lt', float('inf'))), name='iki__polymer_polymerlot__mp__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='polymerlot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('mp__gte', 0)), name='iki__polymer_polymerlot__mp__min'),
-        ),
-        iki.AddConstraint(
-            model_name='polymerlot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('dispersity__gt', float('-inf')), ('dispersity__lt', float('inf'))), name='iki__polymer_polymerlot__dispersity__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='polymerlot',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('eluent'), 1), name='iki__polymer_polymerlot__eluent__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='polymerlot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('eluent__regex', '[\\r\\n]'), negated=True), name='iki__polymer_polymerlot__eluent__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='polymer_entry_monomers',
-            constraint=iki.CheckConstraint(condition=iki.Q(('position__lt', 128)), name='iki__polymer_polymer__entry__monomers__position__max_items'),
         ),
     ]

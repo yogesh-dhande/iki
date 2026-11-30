@@ -237,6 +237,30 @@ class Migration(iki.Migration):
                 ('target', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__dna.dnasequence_entry')),
             ],
             table='iki__dna_guidedesign',
+            indexes=[
+                iki.GinIndex(fields=['name'], name='name_trgm_3178779bc554215e3958', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(iki.SearchVector(iki.Left('description', 100000), config='simple'), name='descriptio_fts_1dfa1d41d3c9780'),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__dna_guidedesign__name__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__dna_guidedesign__name__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('description'), 1), name='iki__dna_guidedesign__description__not_empty'),
+                iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('description'), 10000), name='iki__dna_guidedesign__description__max_length'),
+                iki.CheckConstraint(condition=iki.Q(('region_start__gte', 1)), name='iki__dna_guidedesign__region_start__min'),
+                iki.CheckConstraint(condition=iki.Q(('region_end__gte', 1)), name='iki__dna_guidedesign__region_end__min'),
+                iki.CheckConstraint(condition=iki.Q(('nuclease__in', ['spcas9', 'sacas9', 'ascas12a', 'fncas12a'])), name='iki__dna_guidedesign__nuclease__values'),
+                iki.CheckConstraint(condition=iki.Q(('spacer_length__gte', 17)), name='iki__dna_guidedesign__spacer_length__min'),
+                iki.CheckConstraint(condition=iki.Q(('spacer_length__lte', 25)), name='iki__dna_guidedesign__spacer_length__max'),
+                iki.CheckConstraint(condition=iki.Q(('most_mismatches__gte', 0)), name='iki__dna_guidedesign__most_mismatches__min'),
+                iki.CheckConstraint(condition=iki.Q(('most_mismatches__lte', 5)), name='iki__dna_guidedesign__most_mismatches__max'),
+                iki.CheckConstraint(condition=iki.Q(('most_guides__gte', 1)), name='iki__dna_guidedesign__most_guides__min'),
+                iki.CheckConstraint(condition=iki.Q(('most_guides__lte', 500)), name='iki__dna_guidedesign__most_guides__max'),
+                iki.CheckConstraint(condition=iki.Q(('guides_found__gte', 0)), name='iki__dna_guidedesign__guides_found__min'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('searched'), 1), name='iki__dna_guidedesign__searched__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('searched__regex', '[\\r\\n]'), negated=True), name='iki__dna_guidedesign__searched__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('designed_with'), 1), name='iki__dna_guidedesign__designed_with__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('designed_with__regex', '[\\r\\n]'), negated=True), name='iki__dna_guidedesign__designed_with__one_line'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -260,6 +284,31 @@ class Migration(iki.Migration):
                 ('template', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__dna.dnasequence_entry')),
             ],
             table='iki__dna_mutagenesis',
+            indexes=[
+                iki.GinIndex(fields=['name'], name='name_trgm_765d58af104772fd162f', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(iki.SearchVector(iki.Left('description', 100000), config='simple'), name='descriptio_fts_5e1866d946c6220'),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__dna_mutagenesis__name__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__dna_mutagenesis__name__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('description'), 1), name='iki__dna_mutagenesis__description__not_empty'),
+                iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('description'), 10000), name='iki__dna_mutagenesis__description__max_length'),
+                iki.CheckConstraint(condition=iki.IsPlainList('changes'), name='iki__dna_mutagenesis__changes__plain_list'),
+                iki.CheckConstraint(condition=iki.Q(('changes__len__lte', 20)), name='iki__dna_mutagenesis__changes__max_items'),
+                iki.CheckConstraint(condition=iki.AllLengthsBetween('changes', 1, None), name='iki__dna_mutagenesis__changes__item_length'),
+                iki.CheckConstraint(condition=iki.NoneMatch('changes', '[\\r\\n]'), name='iki__dna_mutagenesis__changes__item_one_line'),
+                iki.CheckConstraint(condition=iki.AllMatch('changes', '^(?:^\\s*(?:[go]\\.)?\\d+(?:_\\d+)?(?:[ACGTRYSWKMBDHVN]>[ACGTRYSWKMBDHVN]|delins[ACGTRYSWKMBDHVN]+|del[ACGTRYSWKMBDHVN]*|ins[ACGTRYSWKMBDHVN]+|dup[ACGTRYSWKMBDHVN]*|inv)\\s*$)$'), name='iki__dna_mutagenesis__changes__item_pattern'),
+                iki.CheckConstraint(condition=iki.Q(('coding_start__gte', 1)), name='iki__dna_mutagenesis__coding_start__min'),
+                iki.CheckConstraint(condition=iki.Q(('coding_end__gte', 1)), name='iki__dna_mutagenesis__coding_end__min'),
+                iki.CheckConstraint(condition=iki.Q(('coding_strand__in', ['forward', 'reverse'])), name='iki__dna_mutagenesis__coding_strand__values'),
+                iki.CheckConstraint(condition=iki.Q(('genetic_code__in', ['standard', 'bacterial_archaeal_plant_plastid', 'vertebrate_mitochondrial', 'yeast_mitochondrial', 'mold_protozoan_coelenterate_mitochondrial', 'invertebrate_mitochondrial', 'alternative_yeast_nuclear'])), name='iki__dna_mutagenesis__genetic_code__values'),
+                iki.CheckConstraint(condition=iki.Q(('primer_design__in', ['overlapping', 'partially_overlapping', 'back_to_back', 'none'])), name='iki__dna_mutagenesis__primer_design__values'),
+                iki.CheckConstraint(condition=iki.Q(('product_length__gt', float('-inf')), ('product_length__lt', float('inf'))), name='iki__dna_mutagenesis__product_length__finite'),
+                iki.CheckConstraint(condition=iki.Q(('product_length__gte', 0)), name='iki__dna_mutagenesis__product_length__min'),
+                iki.CheckConstraint(condition=iki.Q(('primers_designed__gte', 0)), name='iki__dna_mutagenesis__primers_designed__min'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('designed_with'), 1), name='iki__dna_mutagenesis__designed_with__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('designed_with__regex', '[\\r\\n]'), negated=True), name='iki__dna_mutagenesis__designed_with__one_line'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -272,6 +321,13 @@ class Migration(iki.Migration):
                 ('target', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__dna.dnasequence_entry')),
             ],
             table='iki__dna_primer',
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('direction__in', ['forward', 'reverse'])), name='iki__dna_primer__direction__values'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('vendor'), 1), name='iki__dna_primer__vendor__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('vendor__regex', '[\\r\\n]'), negated=True), name='iki__dna_primer__vendor__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('order_number'), 1), name='iki__dna_primer__order_number__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('order_number__regex', '[\\r\\n]'), negated=True), name='iki__dna_primer__order_number__one_line'),
+            ],
             bases=('iki__oligo.oligonucleotide',),
         ),
         iki.CreateModel(
@@ -393,193 +449,8 @@ class Migration(iki.Migration):
                 ('item', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__dna.dnasequence_entry')),
             ],
             table='iki__dna_guidedesign__search_in',
-        ),
-        iki.AddIndex(
-            model_name='guidedesign',
-            index=iki.GinIndex(fields=['name'], name='name_trgm_3178779bc554215e3958', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddIndex(
-            model_name='guidedesign',
-            index=iki.GinIndex(iki.SearchVector(iki.Left('description', 100000), config='simple'), name='descriptio_fts_1dfa1d41d3c9780'),
-        ),
-        iki.AddConstraint(
-            model_name='guidedesign',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__dna_guidedesign__name__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='guidedesign',
-            constraint=iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__dna_guidedesign__name__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='guidedesign',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('description'), 1), name='iki__dna_guidedesign__description__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='guidedesign',
-            constraint=iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('description'), 10000), name='iki__dna_guidedesign__description__max_length'),
-        ),
-        iki.AddConstraint(
-            model_name='guidedesign',
-            constraint=iki.CheckConstraint(condition=iki.Q(('region_start__gte', 1)), name='iki__dna_guidedesign__region_start__min'),
-        ),
-        iki.AddConstraint(
-            model_name='guidedesign',
-            constraint=iki.CheckConstraint(condition=iki.Q(('region_end__gte', 1)), name='iki__dna_guidedesign__region_end__min'),
-        ),
-        iki.AddConstraint(
-            model_name='guidedesign',
-            constraint=iki.CheckConstraint(condition=iki.Q(('nuclease__in', ['spcas9', 'sacas9', 'ascas12a', 'fncas12a'])), name='iki__dna_guidedesign__nuclease__values'),
-        ),
-        iki.AddConstraint(
-            model_name='guidedesign',
-            constraint=iki.CheckConstraint(condition=iki.Q(('spacer_length__gte', 17)), name='iki__dna_guidedesign__spacer_length__min'),
-        ),
-        iki.AddConstraint(
-            model_name='guidedesign',
-            constraint=iki.CheckConstraint(condition=iki.Q(('spacer_length__lte', 25)), name='iki__dna_guidedesign__spacer_length__max'),
-        ),
-        iki.AddConstraint(
-            model_name='guidedesign',
-            constraint=iki.CheckConstraint(condition=iki.Q(('most_mismatches__gte', 0)), name='iki__dna_guidedesign__most_mismatches__min'),
-        ),
-        iki.AddConstraint(
-            model_name='guidedesign',
-            constraint=iki.CheckConstraint(condition=iki.Q(('most_mismatches__lte', 5)), name='iki__dna_guidedesign__most_mismatches__max'),
-        ),
-        iki.AddConstraint(
-            model_name='guidedesign',
-            constraint=iki.CheckConstraint(condition=iki.Q(('most_guides__gte', 1)), name='iki__dna_guidedesign__most_guides__min'),
-        ),
-        iki.AddConstraint(
-            model_name='guidedesign',
-            constraint=iki.CheckConstraint(condition=iki.Q(('most_guides__lte', 500)), name='iki__dna_guidedesign__most_guides__max'),
-        ),
-        iki.AddConstraint(
-            model_name='guidedesign',
-            constraint=iki.CheckConstraint(condition=iki.Q(('guides_found__gte', 0)), name='iki__dna_guidedesign__guides_found__min'),
-        ),
-        iki.AddConstraint(
-            model_name='guidedesign',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('searched'), 1), name='iki__dna_guidedesign__searched__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='guidedesign',
-            constraint=iki.CheckConstraint(condition=iki.Q(('searched__regex', '[\\r\\n]'), negated=True), name='iki__dna_guidedesign__searched__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='guidedesign',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('designed_with'), 1), name='iki__dna_guidedesign__designed_with__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='guidedesign',
-            constraint=iki.CheckConstraint(condition=iki.Q(('designed_with__regex', '[\\r\\n]'), negated=True), name='iki__dna_guidedesign__designed_with__one_line'),
-        ),
-        iki.AddIndex(
-            model_name='mutagenesis',
-            index=iki.GinIndex(fields=['name'], name='name_trgm_765d58af104772fd162f', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddIndex(
-            model_name='mutagenesis',
-            index=iki.GinIndex(iki.SearchVector(iki.Left('description', 100000), config='simple'), name='descriptio_fts_5e1866d946c6220'),
-        ),
-        iki.AddConstraint(
-            model_name='mutagenesis',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__dna_mutagenesis__name__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='mutagenesis',
-            constraint=iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__dna_mutagenesis__name__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='mutagenesis',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('description'), 1), name='iki__dna_mutagenesis__description__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='mutagenesis',
-            constraint=iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('description'), 10000), name='iki__dna_mutagenesis__description__max_length'),
-        ),
-        iki.AddConstraint(
-            model_name='mutagenesis',
-            constraint=iki.CheckConstraint(condition=iki.IsPlainList('changes'), name='iki__dna_mutagenesis__changes__plain_list'),
-        ),
-        iki.AddConstraint(
-            model_name='mutagenesis',
-            constraint=iki.CheckConstraint(condition=iki.Q(('changes__len__lte', 20)), name='iki__dna_mutagenesis__changes__max_items'),
-        ),
-        iki.AddConstraint(
-            model_name='mutagenesis',
-            constraint=iki.CheckConstraint(condition=iki.AllLengthsBetween('changes', 1, None), name='iki__dna_mutagenesis__changes__item_length'),
-        ),
-        iki.AddConstraint(
-            model_name='mutagenesis',
-            constraint=iki.CheckConstraint(condition=iki.NoneMatch('changes', '[\\r\\n]'), name='iki__dna_mutagenesis__changes__item_one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='mutagenesis',
-            constraint=iki.CheckConstraint(condition=iki.AllMatch('changes', '^(?:^\\s*(?:[go]\\.)?\\d+(?:_\\d+)?(?:[ACGTRYSWKMBDHVN]>[ACGTRYSWKMBDHVN]|delins[ACGTRYSWKMBDHVN]+|del[ACGTRYSWKMBDHVN]*|ins[ACGTRYSWKMBDHVN]+|dup[ACGTRYSWKMBDHVN]*|inv)\\s*$)$'), name='iki__dna_mutagenesis__changes__item_pattern'),
-        ),
-        iki.AddConstraint(
-            model_name='mutagenesis',
-            constraint=iki.CheckConstraint(condition=iki.Q(('coding_start__gte', 1)), name='iki__dna_mutagenesis__coding_start__min'),
-        ),
-        iki.AddConstraint(
-            model_name='mutagenesis',
-            constraint=iki.CheckConstraint(condition=iki.Q(('coding_end__gte', 1)), name='iki__dna_mutagenesis__coding_end__min'),
-        ),
-        iki.AddConstraint(
-            model_name='mutagenesis',
-            constraint=iki.CheckConstraint(condition=iki.Q(('coding_strand__in', ['forward', 'reverse'])), name='iki__dna_mutagenesis__coding_strand__values'),
-        ),
-        iki.AddConstraint(
-            model_name='mutagenesis',
-            constraint=iki.CheckConstraint(condition=iki.Q(('genetic_code__in', ['standard', 'bacterial_archaeal_plant_plastid', 'vertebrate_mitochondrial', 'yeast_mitochondrial', 'mold_protozoan_coelenterate_mitochondrial', 'invertebrate_mitochondrial', 'alternative_yeast_nuclear'])), name='iki__dna_mutagenesis__genetic_code__values'),
-        ),
-        iki.AddConstraint(
-            model_name='mutagenesis',
-            constraint=iki.CheckConstraint(condition=iki.Q(('primer_design__in', ['overlapping', 'partially_overlapping', 'back_to_back', 'none'])), name='iki__dna_mutagenesis__primer_design__values'),
-        ),
-        iki.AddConstraint(
-            model_name='mutagenesis',
-            constraint=iki.CheckConstraint(condition=iki.Q(('product_length__gt', float('-inf')), ('product_length__lt', float('inf'))), name='iki__dna_mutagenesis__product_length__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='mutagenesis',
-            constraint=iki.CheckConstraint(condition=iki.Q(('product_length__gte', 0)), name='iki__dna_mutagenesis__product_length__min'),
-        ),
-        iki.AddConstraint(
-            model_name='mutagenesis',
-            constraint=iki.CheckConstraint(condition=iki.Q(('primers_designed__gte', 0)), name='iki__dna_mutagenesis__primers_designed__min'),
-        ),
-        iki.AddConstraint(
-            model_name='mutagenesis',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('designed_with'), 1), name='iki__dna_mutagenesis__designed_with__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='mutagenesis',
-            constraint=iki.CheckConstraint(condition=iki.Q(('designed_with__regex', '[\\r\\n]'), negated=True), name='iki__dna_mutagenesis__designed_with__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='primer',
-            constraint=iki.CheckConstraint(condition=iki.Q(('direction__in', ['forward', 'reverse'])), name='iki__dna_primer__direction__values'),
-        ),
-        iki.AddConstraint(
-            model_name='primer',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('vendor'), 1), name='iki__dna_primer__vendor__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='primer',
-            constraint=iki.CheckConstraint(condition=iki.Q(('vendor__regex', '[\\r\\n]'), negated=True), name='iki__dna_primer__vendor__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='primer',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('order_number'), 1), name='iki__dna_primer__order_number__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='primer',
-            constraint=iki.CheckConstraint(condition=iki.Q(('order_number__regex', '[\\r\\n]'), negated=True), name='iki__dna_primer__order_number__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='guidedesign_search_in',
-            constraint=iki.CheckConstraint(condition=iki.Q(('position__lt', 10)), name='iki__dna_guidedesign__search_in__position__max_items'),
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('position__lt', 10)), name='iki__dna_guidedesign__search_in__position__max_items'),
+            ],
         ),
     ]

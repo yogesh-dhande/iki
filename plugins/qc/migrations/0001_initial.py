@@ -48,6 +48,13 @@ class Migration(iki.Migration):
                 ('material', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
             ],
             table='iki__qc_specificationschedule',
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('context'), 1), name='iki__qc_specificationschedule__context__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('context__regex', '[\\r\\n]'), negated=True), name='iki__qc_specificationschedule__context__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('serves__in', ['release', 'shelf_life', 'release_and_shelf_life'])), name='iki__qc_specificationschedule__serves__values'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('grade'), 1), name='iki__qc_specificationschedule__grade__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('grade__regex', '[\\r\\n]'), negated=True), name='iki__qc_specificationschedule__grade__one_line'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -79,6 +86,13 @@ class Migration(iki.Migration):
                 ('schedule', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__qc.specificationschedule')),
             ],
             table='iki__qc_specificationversion',
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('version'), 1), name='iki__qc_specificationversion__version__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('version__regex', '[\\r\\n]'), negated=True), name='iki__qc_specificationversion__version__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('source'), 1), name='iki__qc_specificationversion__source__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('source__regex', '[\\r\\n]'), negated=True), name='iki__qc_specificationversion__source__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('approval__in', ['draft', 'approved'])), name='iki__qc_specificationversion__approval__known'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -118,6 +132,31 @@ class Migration(iki.Migration):
                 ('source', iki.CharField(max_length=1000, null=True)),
             ],
             table='iki__qc_specificationversion__criteria',
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('test'), 1), name='iki__qc_specificationversion__criteria__test__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('test__regex', '[\\r\\n]'), negated=True), name='iki__qc_specificationversion__criteria__test__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('method'), 1), name='iki__qc_specificationversion__criteria__method__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('method__regex', '[\\r\\n]'), negated=True), name='iki__qc_specificationversion__criteria__method__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('kind__in', ['numeric', 'conforms'])), name='iki__qc_specificationversion__criteria__kind__values'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('unit'), 1), name='iki__qc_specificationversion__criteria__unit__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('unit__regex', '[\\r\\n]'), negated=True), name='iki__qc_specificationversion__criteria__unit__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('lower'), 1), name='iki__qc_specificationversion__criteria__lower__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('lower__regex', '[\\r\\n]'), negated=True), name='iki__qc_specificationversion__criteria__lower__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('lower__regex', '^(?:^-?(0|[1-9][0-9]{0,8})([.][0-9]{1,6})?$)$')), name='iki__qc_specificationversion__criteria__lower__pattern'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('upper'), 1), name='iki__qc_specificationversion__criteria__upper__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('upper__regex', '[\\r\\n]'), negated=True), name='iki__qc_specificationversion__criteria__upper__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('upper__regex', '^(?:^-?(0|[1-9][0-9]{0,8})([.][0-9]{1,6})?$)$')), name='iki__qc_specificationversion__criteria__upper__pattern'),
+                iki.CheckConstraint(condition=iki.Q(('rounding__in', ['limit_places', 'unrounded'])), name='iki__qc_specificationversion__criteria__rounding__values'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('acceptance'), 1), name='iki__qc_specificationversion__criteria__acceptance__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('acceptance__regex', '[\\r\\n]'), negated=True), name='iki__qc_specificationversion__criteria__acceptance__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('procedure'), 1), name='iki__qc_specificationversion__criteria__procedure__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('procedure__regex', '[\\r\\n]'), negated=True), name='iki__qc_specificationversion__criteria__procedure__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('procedure_revision'), 1), name='iki__qc_specificationversion__criteria__procedure_r__b0291b3320'),
+                iki.CheckConstraint(condition=iki.Q(('procedure_revision__regex', '[\\r\\n]'), negated=True), name='iki__qc_specificationversion__criteria__procedure_r__6b1438a408'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('source'), 1), name='iki__qc_specificationversion__criteria__source__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('source__regex', '[\\r\\n]'), negated=True), name='iki__qc_specificationversion__criteria__source__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('position__lt', 50)), name='iki__qc_specificationversion__criteria__position__max_items'),
+            ],
         ),
         iki.CreateModel(
             name='OOSInvestigation',
@@ -165,141 +204,8 @@ class Migration(iki.Migration):
                 ('item', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__qc.specificationversion')),
             ],
             table='iki__qc_specificationschedule__versions',
-        ),
-        iki.AddConstraint(
-            model_name='specificationschedule',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('context'), 1), name='iki__qc_specificationschedule__context__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationschedule',
-            constraint=iki.CheckConstraint(condition=iki.Q(('context__regex', '[\\r\\n]'), negated=True), name='iki__qc_specificationschedule__context__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationschedule',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('grade'), 1), name='iki__qc_specificationschedule__grade__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationschedule',
-            constraint=iki.CheckConstraint(condition=iki.Q(('grade__regex', '[\\r\\n]'), negated=True), name='iki__qc_specificationschedule__grade__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationschedule',
-            constraint=iki.CheckConstraint(condition=iki.Q(('serves__in', ['release', 'shelf_life', 'release_and_shelf_life'])), name='iki__qc_specificationschedule__serves__values'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationversion_criteria',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('test'), 1), name='iki__qc_specificationversion__criteria__test__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationversion_criteria',
-            constraint=iki.CheckConstraint(condition=iki.Q(('test__regex', '[\\r\\n]'), negated=True), name='iki__qc_specificationversion__criteria__test__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationversion_criteria',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('method'), 1), name='iki__qc_specificationversion__criteria__method__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationversion_criteria',
-            constraint=iki.CheckConstraint(condition=iki.Q(('method__regex', '[\\r\\n]'), negated=True), name='iki__qc_specificationversion__criteria__method__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationversion_criteria',
-            constraint=iki.CheckConstraint(condition=iki.Q(('kind__in', ['numeric', 'conforms'])), name='iki__qc_specificationversion__criteria__kind__values'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationversion_criteria',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('unit'), 1), name='iki__qc_specificationversion__criteria__unit__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationversion_criteria',
-            constraint=iki.CheckConstraint(condition=iki.Q(('unit__regex', '[\\r\\n]'), negated=True), name='iki__qc_specificationversion__criteria__unit__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationversion_criteria',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('lower'), 1), name='iki__qc_specificationversion__criteria__lower__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationversion_criteria',
-            constraint=iki.CheckConstraint(condition=iki.Q(('lower__regex', '[\\r\\n]'), negated=True), name='iki__qc_specificationversion__criteria__lower__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationversion_criteria',
-            constraint=iki.CheckConstraint(condition=iki.Q(('lower__regex', '^(?:^-?(0|[1-9][0-9]{0,8})([.][0-9]{1,6})?$)$')), name='iki__qc_specificationversion__criteria__lower__pattern'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationversion_criteria',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('upper'), 1), name='iki__qc_specificationversion__criteria__upper__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationversion_criteria',
-            constraint=iki.CheckConstraint(condition=iki.Q(('upper__regex', '[\\r\\n]'), negated=True), name='iki__qc_specificationversion__criteria__upper__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationversion_criteria',
-            constraint=iki.CheckConstraint(condition=iki.Q(('upper__regex', '^(?:^-?(0|[1-9][0-9]{0,8})([.][0-9]{1,6})?$)$')), name='iki__qc_specificationversion__criteria__upper__pattern'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationversion_criteria',
-            constraint=iki.CheckConstraint(condition=iki.Q(('rounding__in', ['limit_places', 'unrounded'])), name='iki__qc_specificationversion__criteria__rounding__values'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationversion_criteria',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('acceptance'), 1), name='iki__qc_specificationversion__criteria__acceptance__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationversion_criteria',
-            constraint=iki.CheckConstraint(condition=iki.Q(('acceptance__regex', '[\\r\\n]'), negated=True), name='iki__qc_specificationversion__criteria__acceptance__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationversion_criteria',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('procedure'), 1), name='iki__qc_specificationversion__criteria__procedure__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationversion_criteria',
-            constraint=iki.CheckConstraint(condition=iki.Q(('procedure__regex', '[\\r\\n]'), negated=True), name='iki__qc_specificationversion__criteria__procedure__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationversion_criteria',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('procedure_revision'), 1), name='iki__qc_specificationversion__criteria__procedure_r__b0291b3320'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationversion_criteria',
-            constraint=iki.CheckConstraint(condition=iki.Q(('procedure_revision__regex', '[\\r\\n]'), negated=True), name='iki__qc_specificationversion__criteria__procedure_r__6b1438a408'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationversion_criteria',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('source'), 1), name='iki__qc_specificationversion__criteria__source__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationversion_criteria',
-            constraint=iki.CheckConstraint(condition=iki.Q(('source__regex', '[\\r\\n]'), negated=True), name='iki__qc_specificationversion__criteria__source__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationversion_criteria',
-            constraint=iki.CheckConstraint(condition=iki.Q(('position__lt', 50)), name='iki__qc_specificationversion__criteria__position__max_items'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationversion',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('version'), 1), name='iki__qc_specificationversion__version__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationversion',
-            constraint=iki.CheckConstraint(condition=iki.Q(('version__regex', '[\\r\\n]'), negated=True), name='iki__qc_specificationversion__version__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationversion',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('source'), 1), name='iki__qc_specificationversion__source__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationversion',
-            constraint=iki.CheckConstraint(condition=iki.Q(('source__regex', '[\\r\\n]'), negated=True), name='iki__qc_specificationversion__source__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationversion',
-            constraint=iki.CheckConstraint(condition=iki.Q(('approval__in', ['draft', 'approved'])), name='iki__qc_specificationversion__approval__known'),
-        ),
-        iki.AddConstraint(
-            model_name='specificationschedule_versions',
-            constraint=iki.CheckConstraint(condition=iki.Q(('position__lt', 100)), name='iki__qc_specificationschedule__versions__position__max_items'),
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('position__lt', 100)), name='iki__qc_specificationschedule__versions__position__max_items'),
+            ],
         ),
     ]

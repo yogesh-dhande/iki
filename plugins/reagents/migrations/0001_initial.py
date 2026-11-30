@@ -24,6 +24,17 @@ class Migration(iki.Migration):
                 ('received_packs', iki.BigIntegerField(null=True)),
             ],
             table='iki__reagents_reorderline',
+            indexes=[
+                iki.GinIndex(fields=['order_reference'], name='order_refe_trgm_da79377bd19b3b', opclasses=['gin_trgm_ops']),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('order_reference'), 1), name='iki__reagents_reorderline__order_reference__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('order_reference__regex', '[\\r\\n]'), negated=True), name='iki__reagents_reorderline__order_reference__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('order_reference__regex', '^(?:.*\\S.*)$')), name='iki__reagents_reorderline__order_reference__pattern'),
+                iki.CheckConstraint(condition=iki.Q(('ordered_packs__gte', 1)), name='iki__reagents_reorderline__ordered_packs__min'),
+                iki.CheckConstraint(condition=iki.Q(('ordered_packs__lte', 1000000000)), name='iki__reagents_reorderline__ordered_packs__max'),
+                iki.CheckConstraint(condition=iki.Q(('received_packs__gte', 0)), name='iki__reagents_reorderline__received_packs__min'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -49,6 +60,13 @@ class Migration(iki.Migration):
                 ('name', iki.CharField(db_index=True, max_length=160)),
             ],
             table='iki__reagents_stockstore',
+            indexes=[
+                iki.GinIndex(fields=['name'], name='name_trgm_28a070b0bd8c2fad61b1', opclasses=['gin_trgm_ops']),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__reagents_stockstore__name__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__reagents_stockstore__name__one_line'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -75,6 +93,23 @@ class Migration(iki.Migration):
                 ('release_requirement', iki.StateField(db_comment='A state field (ADR 0125): one of not_required, required.', db_default='not_required', states=['not_required', 'required'])),
             ],
             table='iki__reagents_stockitem',
+            indexes=[
+                iki.GinIndex(fields=['name'], name='name_trgm_d7a6e1246ae0bfb85c1e', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(fields=['catalogue_number'], name='catalogue_trgm_60cfad27de3f0d5', opclasses=['gin_trgm_ops']),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__reagents_stockitem__name__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__reagents_stockitem__name__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('catalogue_number'), 1), name='iki__reagents_stockitem__catalogue_number__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('catalogue_number__regex', '[\\r\\n]'), negated=True), name='iki__reagents_stockitem__catalogue_number__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('catalogue_number__regex', '^(?:.*\\S.*)$')), name='iki__reagents_stockitem__catalogue_number__pattern'),
+                iki.CheckConstraint(condition=iki.Q(('stock_unit__in', ['mg', 'mL', '1'])), name='iki__reagents_stockitem__stock_unit__values'),
+                iki.CheckConstraint(condition=iki.Q(('pack_size__gt', float('-inf')), ('pack_size__lt', float('inf'))), name='iki__reagents_stockitem__pack_size__finite'),
+                iki.CheckConstraint(condition=iki.Q(('pack_size__gte', 0)), name='iki__reagents_stockitem__pack_size__min'),
+                iki.CheckConstraint(condition=iki.Q(('low_stock_at__gt', float('-inf')), ('low_stock_at__lt', float('inf'))), name='iki__reagents_stockitem__low_stock_at__finite'),
+                iki.CheckConstraint(condition=iki.Q(('low_stock_at__gte', 0)), name='iki__reagents_stockitem__low_stock_at__min'),
+                iki.CheckConstraint(condition=iki.Q(('release_requirement__in', ['not_required', 'required'])), name='iki__reagents_stockitem__release_requirement__known'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -123,6 +158,22 @@ class Migration(iki.Migration):
                 ('packs', iki.BigIntegerField(null=True)),
             ],
             table='iki__reagents_stocklot',
+            indexes=[
+                iki.GinIndex(fields=['receipt_key'], name='receipt_ke_trgm_1b100215b6bfed', opclasses=['gin_trgm_ops']),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('unit__in', ['mg', 'mL', '1'])), name='iki__reagents_stocklot__unit__values'),
+                iki.CheckConstraint(condition=iki.Q(('received_as__in', ['order', 'delivery', 'transfer', 'opening_balance'])), name='iki__reagents_stocklot__received_as__values'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('received_from'), 1), name='iki__reagents_stocklot__received_from__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('received_from__regex', '[\\r\\n]'), negated=True), name='iki__reagents_stocklot__received_from__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('receipt_key'), 1), name='iki__reagents_stocklot__receipt_key__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('receipt_key__regex', '[\\r\\n]'), negated=True), name='iki__reagents_stocklot__receipt_key__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('delivery_note'), 1), name='iki__reagents_stocklot__delivery_note__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('delivery_note__regex', '[\\r\\n]'), negated=True), name='iki__reagents_stocklot__delivery_note__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('delivery_line'), 1), name='iki__reagents_stocklot__delivery_line__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('delivery_line__regex', '[\\r\\n]'), negated=True), name='iki__reagents_stocklot__delivery_line__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('packs__gte', 1)), name='iki__reagents_stocklot__packs__min'),
+            ],
             bases=('iki__lots.lot',),
         ),
         iki.CreateModel(
@@ -175,19 +226,13 @@ class Migration(iki.Migration):
                 ('columns', iki.BigIntegerField(db_default=12)),
             ],
             table='iki__reagents_stocklocation',
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('rows__gte', 1)), name='iki__reagents_stocklocation__rows__min'),
+                iki.CheckConstraint(condition=iki.Q(('rows__lte', 26)), name='iki__reagents_stocklocation__rows__max'),
+                iki.CheckConstraint(condition=iki.Q(('columns__gte', 1)), name='iki__reagents_stocklocation__columns__min'),
+                iki.CheckConstraint(condition=iki.Q(('columns__lte', 48)), name='iki__reagents_stocklocation__columns__max'),
+            ],
             bases=('iki__reagents.stockstore',),
-        ),
-        iki.AddIndex(
-            model_name='stockstore',
-            index=iki.GinIndex(fields=['name'], name='name_trgm_28a070b0bd8c2fad61b1', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddConstraint(
-            model_name='stockstore',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__reagents_stockstore__name__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='stockstore',
-            constraint=iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__reagents_stockstore__name__one_line'),
         ),
         iki.AddField(
             model_name='stockitem',
@@ -208,149 +253,5 @@ class Migration(iki.Migration):
             model_name='stocklot',
             name='order_line',
             field=iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__reagents.reorderline'),
-        ),
-        iki.AddConstraint(
-            model_name='stocklocation',
-            constraint=iki.CheckConstraint(condition=iki.Q(('rows__gte', 1)), name='iki__reagents_stocklocation__rows__min'),
-        ),
-        iki.AddConstraint(
-            model_name='stocklocation',
-            constraint=iki.CheckConstraint(condition=iki.Q(('rows__lte', 26)), name='iki__reagents_stocklocation__rows__max'),
-        ),
-        iki.AddConstraint(
-            model_name='stocklocation',
-            constraint=iki.CheckConstraint(condition=iki.Q(('columns__gte', 1)), name='iki__reagents_stocklocation__columns__min'),
-        ),
-        iki.AddConstraint(
-            model_name='stocklocation',
-            constraint=iki.CheckConstraint(condition=iki.Q(('columns__lte', 48)), name='iki__reagents_stocklocation__columns__max'),
-        ),
-        iki.AddIndex(
-            model_name='stockitem',
-            index=iki.GinIndex(fields=['name'], name='name_trgm_d7a6e1246ae0bfb85c1e', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddIndex(
-            model_name='stockitem',
-            index=iki.GinIndex(fields=['catalogue_number'], name='catalogue_trgm_60cfad27de3f0d5', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddConstraint(
-            model_name='stockitem',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__reagents_stockitem__name__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='stockitem',
-            constraint=iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__reagents_stockitem__name__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='stockitem',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('catalogue_number'), 1), name='iki__reagents_stockitem__catalogue_number__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='stockitem',
-            constraint=iki.CheckConstraint(condition=iki.Q(('catalogue_number__regex', '[\\r\\n]'), negated=True), name='iki__reagents_stockitem__catalogue_number__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='stockitem',
-            constraint=iki.CheckConstraint(condition=iki.Q(('catalogue_number__regex', '^(?:.*\\S.*)$')), name='iki__reagents_stockitem__catalogue_number__pattern'),
-        ),
-        iki.AddConstraint(
-            model_name='stockitem',
-            constraint=iki.CheckConstraint(condition=iki.Q(('stock_unit__in', ['mg', 'mL', '1'])), name='iki__reagents_stockitem__stock_unit__values'),
-        ),
-        iki.AddConstraint(
-            model_name='stockitem',
-            constraint=iki.CheckConstraint(condition=iki.Q(('pack_size__gt', float('-inf')), ('pack_size__lt', float('inf'))), name='iki__reagents_stockitem__pack_size__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='stockitem',
-            constraint=iki.CheckConstraint(condition=iki.Q(('pack_size__gte', 0)), name='iki__reagents_stockitem__pack_size__min'),
-        ),
-        iki.AddConstraint(
-            model_name='stockitem',
-            constraint=iki.CheckConstraint(condition=iki.Q(('low_stock_at__gt', float('-inf')), ('low_stock_at__lt', float('inf'))), name='iki__reagents_stockitem__low_stock_at__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='stockitem',
-            constraint=iki.CheckConstraint(condition=iki.Q(('low_stock_at__gte', 0)), name='iki__reagents_stockitem__low_stock_at__min'),
-        ),
-        iki.AddConstraint(
-            model_name='stockitem',
-            constraint=iki.CheckConstraint(condition=iki.Q(('release_requirement__in', ['not_required', 'required'])), name='iki__reagents_stockitem__release_requirement__known'),
-        ),
-        iki.AddIndex(
-            model_name='reorderline',
-            index=iki.GinIndex(fields=['order_reference'], name='order_refe_trgm_da79377bd19b3b', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddConstraint(
-            model_name='reorderline',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('order_reference'), 1), name='iki__reagents_reorderline__order_reference__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='reorderline',
-            constraint=iki.CheckConstraint(condition=iki.Q(('order_reference__regex', '[\\r\\n]'), negated=True), name='iki__reagents_reorderline__order_reference__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='reorderline',
-            constraint=iki.CheckConstraint(condition=iki.Q(('order_reference__regex', '^(?:.*\\S.*)$')), name='iki__reagents_reorderline__order_reference__pattern'),
-        ),
-        iki.AddConstraint(
-            model_name='reorderline',
-            constraint=iki.CheckConstraint(condition=iki.Q(('ordered_packs__gte', 1)), name='iki__reagents_reorderline__ordered_packs__min'),
-        ),
-        iki.AddConstraint(
-            model_name='reorderline',
-            constraint=iki.CheckConstraint(condition=iki.Q(('ordered_packs__lte', 1000000000)), name='iki__reagents_reorderline__ordered_packs__max'),
-        ),
-        iki.AddConstraint(
-            model_name='reorderline',
-            constraint=iki.CheckConstraint(condition=iki.Q(('received_packs__gte', 0)), name='iki__reagents_reorderline__received_packs__min'),
-        ),
-        iki.AddIndex(
-            model_name='stocklot',
-            index=iki.GinIndex(fields=['receipt_key'], name='receipt_ke_trgm_1b100215b6bfed', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddConstraint(
-            model_name='stocklot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('unit__in', ['mg', 'mL', '1'])), name='iki__reagents_stocklot__unit__values'),
-        ),
-        iki.AddConstraint(
-            model_name='stocklot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('received_as__in', ['order', 'delivery', 'transfer', 'opening_balance'])), name='iki__reagents_stocklot__received_as__values'),
-        ),
-        iki.AddConstraint(
-            model_name='stocklot',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('received_from'), 1), name='iki__reagents_stocklot__received_from__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='stocklot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('received_from__regex', '[\\r\\n]'), negated=True), name='iki__reagents_stocklot__received_from__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='stocklot',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('receipt_key'), 1), name='iki__reagents_stocklot__receipt_key__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='stocklot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('receipt_key__regex', '[\\r\\n]'), negated=True), name='iki__reagents_stocklot__receipt_key__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='stocklot',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('delivery_note'), 1), name='iki__reagents_stocklot__delivery_note__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='stocklot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('delivery_note__regex', '[\\r\\n]'), negated=True), name='iki__reagents_stocklot__delivery_note__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='stocklot',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('delivery_line'), 1), name='iki__reagents_stocklot__delivery_line__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='stocklot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('delivery_line__regex', '[\\r\\n]'), negated=True), name='iki__reagents_stocklot__delivery_line__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='stocklot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('packs__gte', 1)), name='iki__reagents_stocklot__packs__min'),
         ),
     ]

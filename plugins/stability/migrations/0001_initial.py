@@ -130,6 +130,26 @@ class Migration(iki.Migration):
                 ('supersedes', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__stability.study')),
             ],
             table='iki__stability_study',
+            indexes=[
+                iki.GinIndex(iki.SearchVector(iki.Left('design_justification', 100000), config='simple'), name='design_jus_fts_7d4f2cfc86e1efd'),
+                iki.GinIndex(fields=['review_procedure'], name='review_pro_trgm_e201d2a58649e7', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(fields=['review_flow'], name='review_flo_trgm_7c3f3d9c9641fe', opclasses=['gin_trgm_ops']),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__stability_study__name__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__stability_study__name__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('protocol'), 1), name='iki__stability_study__protocol__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('protocol__regex', '[\\r\\n]'), negated=True), name='iki__stability_study__protocol__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('protocol_revision'), 1), name='iki__stability_study__protocol_revision__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('protocol_revision__regex', '[\\r\\n]'), negated=True), name='iki__stability_study__protocol_revision__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('design_justification'), 1), name='iki__stability_study__design_justification__not_empty'),
+                iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('design_justification'), 4000), name='iki__stability_study__design_justification__max_length'),
+                iki.CheckConstraint(condition=iki.Q(('specification_revision__gte', 1)), name='iki__stability_study__specification_revision__min'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_procedure'), 1), name='iki__stability_study__review_procedure__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('review_procedure__regex', '[\\r\\n]'), negated=True), name='iki__stability_study__review_procedure__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_flow'), 1), name='iki__stability_study__review_flow__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('review_flow__regex', '[\\r\\n]'), negated=True), name='iki__stability_study__review_flow__one_line'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -194,6 +214,38 @@ class Migration(iki.Migration):
                 ('study', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__stability.study')),
             ],
             table='iki__stability_pull',
+            indexes=[
+                iki.GinIndex(fields=['condition'], name='condition_trgm_b4e33d8d343b500', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(fields=['time_point'], name='time_point_trgm_4a51bc4bd7bf16', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(iki.SearchVector(iki.Left('window_note', 100000), config='simple'), name='window_not_fts_e4f3f5b933355a6'),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('study_revision__gte', 1)), name='iki__stability_pull__study_revision__min'),
+                iki.CheckConstraint(condition=iki.Q(('amount__gt', float('-inf')), ('amount__lt', float('inf'))), name='iki__stability_pull__amount__finite'),
+                iki.CheckConstraint(condition=iki.Q(('amount__gte', 1e-06)), name='iki__stability_pull__amount__min'),
+                iki.CheckConstraint(condition=iki.Q(('amount_unit__in', ['uL', 'mL', 'ug', 'mg'])), name='iki__stability_pull__amount_unit__values'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('condition'), 1), name='iki__stability_pull__condition__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('condition__regex', '[\\r\\n]'), negated=True), name='iki__stability_pull__condition__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('condition_label'), 1), name='iki__stability_pull__condition_label__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('condition_label__regex', '[\\r\\n]'), negated=True), name='iki__stability_pull__condition_label__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('storage'), 1), name='iki__stability_pull__storage__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('storage__regex', '[\\r\\n]'), negated=True), name='iki__stability_pull__storage__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('time_point'), 1), name='iki__stability_pull__time_point__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('time_point__regex', '[\\r\\n]'), negated=True), name='iki__stability_pull__time_point__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('interval__gte', 0)), name='iki__stability_pull__interval__min'),
+                iki.CheckConstraint(condition=iki.Q(('interval__lte', 3660)), name='iki__stability_pull__interval__max'),
+                iki.CheckConstraint(condition=iki.Q(('interval_unit__in', ['day', 'week', 'month'])), name='iki__stability_pull__interval_unit__values'),
+                iki.CheckConstraint(condition=iki.Q(('elapsed_days__gte', 0)), name='iki__stability_pull__elapsed_days__min'),
+                iki.CheckConstraint(condition=iki.Q(('replicate__gte', 1)), name='iki__stability_pull__replicate__min'),
+                iki.CheckConstraint(condition=iki.Q(('replicate__lte', 20)), name='iki__stability_pull__replicate__max'),
+                iki.CheckConstraint(condition=iki.IsPlainList('tests'), name='iki__stability_pull__tests__plain_list'),
+                iki.CheckConstraint(condition=iki.Q(('tests__len__lte', 30)), name='iki__stability_pull__tests__max_items'),
+                iki.CheckConstraint(condition=iki.AllLengthsBetween('tests', 1, None), name='iki__stability_pull__tests__item_length'),
+                iki.CheckConstraint(condition=iki.NoneMatch('tests', '[\\r\\n]'), name='iki__stability_pull__tests__item_one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('window_note'), 1), name='iki__stability_pull__window_note__not_empty'),
+                iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('window_note'), 2000), name='iki__stability_pull__window_note__max_length'),
+                iki.CheckConstraint(condition=iki.Q(('status__in', ['scheduled', 'pulled', 'missed'])), name='iki__stability_pull__status__known'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -229,6 +281,55 @@ class Migration(iki.Migration):
                 ('study', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__stability.study')),
             ],
             table='iki__stability_measurement',
+            indexes=[
+                iki.GinIndex(iki.SearchVector(iki.Left('observation', 100000), config='simple'), name='observatio_fts_34e7625662dcbe6'),
+                iki.GinIndex(fields=['condition'], name='condition_trgm_44551198794d17e', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(fields=['time_point'], name='time_point_trgm_f615820b90949a', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(iki.SearchVector(iki.Left('notes', 100000), config='simple'), name='notes_fts_5f18df3aac2768900ff5'),
+                iki.GinIndex(fields=['review_procedure'], name='review_pro_trgm_c36a81a6386f72', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(fields=['review_flow'], name='review_flo_trgm_9128d61700fa50', opclasses=['gin_trgm_ops']),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('test'), 1), name='iki__stability_measurement__test__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('test__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__test__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('method'), 1), name='iki__stability_measurement__method__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('method__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__method__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('kind__in', ['numeric', 'conforms'])), name='iki__stability_measurement__kind__values'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('unit'), 1), name='iki__stability_measurement__unit__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('unit__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__unit__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('lower'), 1), name='iki__stability_measurement__lower__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('lower__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__lower__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('lower__regex', '^(?:^-?(0|[1-9][0-9]{0,8})([.][0-9]{1,6})?$)$')), name='iki__stability_measurement__lower__pattern'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('upper'), 1), name='iki__stability_measurement__upper__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('upper__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__upper__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('upper__regex', '^(?:^-?(0|[1-9][0-9]{0,8})([.][0-9]{1,6})?$)$')), name='iki__stability_measurement__upper__pattern'),
+                iki.CheckConstraint(condition=iki.Q(('rounding__in', ['limit_places', 'unrounded'])), name='iki__stability_measurement__rounding__values'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('acceptance'), 1), name='iki__stability_measurement__acceptance__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('acceptance__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__acceptance__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('value__gt', float('-inf')), ('value__lt', float('inf'))), name='iki__stability_measurement__value__finite'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('reported'), 1), name='iki__stability_measurement__reported__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('reported__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__reported__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('result__in', ['conforms', 'does_not_conform'])), name='iki__stability_measurement__result__values'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('observation'), 1), name='iki__stability_measurement__observation__not_empty'),
+                iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('observation'), 2000), name='iki__stability_measurement__observation__max_length'),
+                iki.CheckConstraint(condition=iki.Q(('outcome__in', ['pass', 'oos'])), name='iki__stability_measurement__outcome__values'),
+                iki.CheckConstraint(condition=iki.Q(('pull_revision__gte', 1)), name='iki__stability_measurement__pull_revision__min'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('condition'), 1), name='iki__stability_measurement__condition__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('condition__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__condition__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('condition_label'), 1), name='iki__stability_measurement__condition_label__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('condition_label__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__condition_label__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('time_point'), 1), name='iki__stability_measurement__time_point__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('time_point__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__time_point__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('elapsed_days__gte', 0)), name='iki__stability_measurement__elapsed_days__min'),
+                iki.CheckConstraint(condition=iki.Q(('replicate__gte', 1)), name='iki__stability_measurement__replicate__min'),
+                iki.CheckConstraint(condition=iki.Q(('replicate__lte', 20)), name='iki__stability_measurement__replicate__max'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('notes'), 1), name='iki__stability_measurement__notes__not_empty'),
+                iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('notes'), 4000), name='iki__stability_measurement__notes__max_length'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_procedure'), 1), name='iki__stability_measurement__review_procedure__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('review_procedure__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__review_procedure__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_flow'), 1), name='iki__stability_measurement__review_flow__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('review_flow__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__review_flow__one_line'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -245,6 +346,18 @@ class Migration(iki.Migration):
                 ('tube', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__inventory.tube')),
             ],
             table='iki__stability_study__assignments',
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('condition'), 1), name='iki__stability_study__assignments__condition__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('condition__regex', '[\\r\\n]'), negated=True), name='iki__stability_study__assignments__condition__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('time_point'), 1), name='iki__stability_study__assignments__time_point__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('time_point__regex', '[\\r\\n]'), negated=True), name='iki__stability_study__assignments__time_point__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('replicate__gte', 1)), name='iki__stability_study__assignments__replicate__min'),
+                iki.CheckConstraint(condition=iki.Q(('replicate__lte', 20)), name='iki__stability_study__assignments__replicate__max'),
+                iki.CheckConstraint(condition=iki.Q(('amount__gt', float('-inf')), ('amount__lt', float('inf'))), name='iki__stability_study__assignments__amount__finite'),
+                iki.CheckConstraint(condition=iki.Q(('amount__gte', 1e-06)), name='iki__stability_study__assignments__amount__min'),
+                iki.CheckConstraint(condition=iki.Q(('amount_unit__in', ['uL', 'mL', 'ug', 'mg'])), name='iki__stability_study__assignments__amount_unit__values'),
+                iki.CheckConstraint(condition=iki.Q(('position__lt', 720)), name='iki__stability_study__assignments__position__max_items'),
+            ],
         ),
         iki.CreateModel(
             name='Study_conditions',
@@ -383,401 +496,5 @@ class Migration(iki.Migration):
                 iki.CheckConstraint(condition=iki.Q(('days_after__lte', 365)), name='iki__stability_study__time_points__days_after__max'),
                 iki.CheckConstraint(condition=iki.Q(('position__lt', 40)), name='iki__stability_study__time_points__position__max_items'),
             ],
-        ),
-        iki.AddIndex(
-            model_name='study',
-            index=iki.GinIndex(iki.SearchVector(iki.Left('design_justification', 100000), config='simple'), name='design_jus_fts_7d4f2cfc86e1efd'),
-        ),
-        iki.AddIndex(
-            model_name='study',
-            index=iki.GinIndex(fields=['review_procedure'], name='review_pro_trgm_e201d2a58649e7', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddIndex(
-            model_name='study',
-            index=iki.GinIndex(fields=['review_flow'], name='review_flo_trgm_7c3f3d9c9641fe', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddConstraint(
-            model_name='study',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('name'), 1), name='iki__stability_study__name__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='study',
-            constraint=iki.CheckConstraint(condition=iki.Q(('name__regex', '[\\r\\n]'), negated=True), name='iki__stability_study__name__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='study',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('protocol'), 1), name='iki__stability_study__protocol__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='study',
-            constraint=iki.CheckConstraint(condition=iki.Q(('protocol__regex', '[\\r\\n]'), negated=True), name='iki__stability_study__protocol__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='study',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('protocol_revision'), 1), name='iki__stability_study__protocol_revision__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='study',
-            constraint=iki.CheckConstraint(condition=iki.Q(('protocol_revision__regex', '[\\r\\n]'), negated=True), name='iki__stability_study__protocol_revision__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='study',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('design_justification'), 1), name='iki__stability_study__design_justification__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='study',
-            constraint=iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('design_justification'), 4000), name='iki__stability_study__design_justification__max_length'),
-        ),
-        iki.AddConstraint(
-            model_name='study',
-            constraint=iki.CheckConstraint(condition=iki.Q(('specification_revision__gte', 1)), name='iki__stability_study__specification_revision__min'),
-        ),
-        iki.AddConstraint(
-            model_name='study',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_procedure'), 1), name='iki__stability_study__review_procedure__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='study',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review_procedure__regex', '[\\r\\n]'), negated=True), name='iki__stability_study__review_procedure__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='study',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_flow'), 1), name='iki__stability_study__review_flow__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='study',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review_flow__regex', '[\\r\\n]'), negated=True), name='iki__stability_study__review_flow__one_line'),
-        ),
-        iki.AddIndex(
-            model_name='pull',
-            index=iki.GinIndex(fields=['condition'], name='condition_trgm_b4e33d8d343b500', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddIndex(
-            model_name='pull',
-            index=iki.GinIndex(fields=['time_point'], name='time_point_trgm_4a51bc4bd7bf16', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddIndex(
-            model_name='pull',
-            index=iki.GinIndex(iki.SearchVector(iki.Left('window_note', 100000), config='simple'), name='window_not_fts_e4f3f5b933355a6'),
-        ),
-        iki.AddConstraint(
-            model_name='pull',
-            constraint=iki.CheckConstraint(condition=iki.Q(('study_revision__gte', 1)), name='iki__stability_pull__study_revision__min'),
-        ),
-        iki.AddConstraint(
-            model_name='pull',
-            constraint=iki.CheckConstraint(condition=iki.Q(('amount__gt', float('-inf')), ('amount__lt', float('inf'))), name='iki__stability_pull__amount__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='pull',
-            constraint=iki.CheckConstraint(condition=iki.Q(('amount__gte', 1e-06)), name='iki__stability_pull__amount__min'),
-        ),
-        iki.AddConstraint(
-            model_name='pull',
-            constraint=iki.CheckConstraint(condition=iki.Q(('amount_unit__in', ['uL', 'mL', 'ug', 'mg'])), name='iki__stability_pull__amount_unit__values'),
-        ),
-        iki.AddConstraint(
-            model_name='pull',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('condition'), 1), name='iki__stability_pull__condition__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='pull',
-            constraint=iki.CheckConstraint(condition=iki.Q(('condition__regex', '[\\r\\n]'), negated=True), name='iki__stability_pull__condition__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='pull',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('condition_label'), 1), name='iki__stability_pull__condition_label__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='pull',
-            constraint=iki.CheckConstraint(condition=iki.Q(('condition_label__regex', '[\\r\\n]'), negated=True), name='iki__stability_pull__condition_label__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='pull',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('storage'), 1), name='iki__stability_pull__storage__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='pull',
-            constraint=iki.CheckConstraint(condition=iki.Q(('storage__regex', '[\\r\\n]'), negated=True), name='iki__stability_pull__storage__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='pull',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('time_point'), 1), name='iki__stability_pull__time_point__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='pull',
-            constraint=iki.CheckConstraint(condition=iki.Q(('time_point__regex', '[\\r\\n]'), negated=True), name='iki__stability_pull__time_point__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='pull',
-            constraint=iki.CheckConstraint(condition=iki.Q(('interval__gte', 0)), name='iki__stability_pull__interval__min'),
-        ),
-        iki.AddConstraint(
-            model_name='pull',
-            constraint=iki.CheckConstraint(condition=iki.Q(('interval__lte', 3660)), name='iki__stability_pull__interval__max'),
-        ),
-        iki.AddConstraint(
-            model_name='pull',
-            constraint=iki.CheckConstraint(condition=iki.Q(('interval_unit__in', ['day', 'week', 'month'])), name='iki__stability_pull__interval_unit__values'),
-        ),
-        iki.AddConstraint(
-            model_name='pull',
-            constraint=iki.CheckConstraint(condition=iki.Q(('elapsed_days__gte', 0)), name='iki__stability_pull__elapsed_days__min'),
-        ),
-        iki.AddConstraint(
-            model_name='pull',
-            constraint=iki.CheckConstraint(condition=iki.Q(('replicate__gte', 1)), name='iki__stability_pull__replicate__min'),
-        ),
-        iki.AddConstraint(
-            model_name='pull',
-            constraint=iki.CheckConstraint(condition=iki.Q(('replicate__lte', 20)), name='iki__stability_pull__replicate__max'),
-        ),
-        iki.AddConstraint(
-            model_name='pull',
-            constraint=iki.CheckConstraint(condition=iki.IsPlainList('tests'), name='iki__stability_pull__tests__plain_list'),
-        ),
-        iki.AddConstraint(
-            model_name='pull',
-            constraint=iki.CheckConstraint(condition=iki.Q(('tests__len__lte', 30)), name='iki__stability_pull__tests__max_items'),
-        ),
-        iki.AddConstraint(
-            model_name='pull',
-            constraint=iki.CheckConstraint(condition=iki.AllLengthsBetween('tests', 1, None), name='iki__stability_pull__tests__item_length'),
-        ),
-        iki.AddConstraint(
-            model_name='pull',
-            constraint=iki.CheckConstraint(condition=iki.NoneMatch('tests', '[\\r\\n]'), name='iki__stability_pull__tests__item_one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='pull',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('window_note'), 1), name='iki__stability_pull__window_note__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='pull',
-            constraint=iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('window_note'), 2000), name='iki__stability_pull__window_note__max_length'),
-        ),
-        iki.AddConstraint(
-            model_name='pull',
-            constraint=iki.CheckConstraint(condition=iki.Q(('status__in', ['scheduled', 'pulled', 'missed'])), name='iki__stability_pull__status__known'),
-        ),
-        iki.AddIndex(
-            model_name='measurement',
-            index=iki.GinIndex(iki.SearchVector(iki.Left('observation', 100000), config='simple'), name='observatio_fts_34e7625662dcbe6'),
-        ),
-        iki.AddIndex(
-            model_name='measurement',
-            index=iki.GinIndex(fields=['condition'], name='condition_trgm_44551198794d17e', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddIndex(
-            model_name='measurement',
-            index=iki.GinIndex(fields=['time_point'], name='time_point_trgm_f615820b90949a', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddIndex(
-            model_name='measurement',
-            index=iki.GinIndex(iki.SearchVector(iki.Left('notes', 100000), config='simple'), name='notes_fts_5f18df3aac2768900ff5'),
-        ),
-        iki.AddIndex(
-            model_name='measurement',
-            index=iki.GinIndex(fields=['review_procedure'], name='review_pro_trgm_c36a81a6386f72', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddIndex(
-            model_name='measurement',
-            index=iki.GinIndex(fields=['review_flow'], name='review_flo_trgm_9128d61700fa50', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('test'), 1), name='iki__stability_measurement__test__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('test__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__test__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('method'), 1), name='iki__stability_measurement__method__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('method__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__method__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('kind__in', ['numeric', 'conforms'])), name='iki__stability_measurement__kind__values'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('unit'), 1), name='iki__stability_measurement__unit__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('unit__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__unit__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('lower'), 1), name='iki__stability_measurement__lower__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('lower__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__lower__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('lower__regex', '^(?:^-?(0|[1-9][0-9]{0,8})([.][0-9]{1,6})?$)$')), name='iki__stability_measurement__lower__pattern'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('upper'), 1), name='iki__stability_measurement__upper__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('upper__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__upper__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('upper__regex', '^(?:^-?(0|[1-9][0-9]{0,8})([.][0-9]{1,6})?$)$')), name='iki__stability_measurement__upper__pattern'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('rounding__in', ['limit_places', 'unrounded'])), name='iki__stability_measurement__rounding__values'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('acceptance'), 1), name='iki__stability_measurement__acceptance__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('acceptance__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__acceptance__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('value__gt', float('-inf')), ('value__lt', float('inf'))), name='iki__stability_measurement__value__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('reported'), 1), name='iki__stability_measurement__reported__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('reported__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__reported__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('result__in', ['conforms', 'does_not_conform'])), name='iki__stability_measurement__result__values'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('observation'), 1), name='iki__stability_measurement__observation__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('observation'), 2000), name='iki__stability_measurement__observation__max_length'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('outcome__in', ['pass', 'oos'])), name='iki__stability_measurement__outcome__values'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('pull_revision__gte', 1)), name='iki__stability_measurement__pull_revision__min'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('condition'), 1), name='iki__stability_measurement__condition__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('condition__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__condition__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('condition_label'), 1), name='iki__stability_measurement__condition_label__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('condition_label__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__condition_label__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('time_point'), 1), name='iki__stability_measurement__time_point__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('time_point__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__time_point__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('elapsed_days__gte', 0)), name='iki__stability_measurement__elapsed_days__min'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('replicate__gte', 1)), name='iki__stability_measurement__replicate__min'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('replicate__lte', 20)), name='iki__stability_measurement__replicate__max'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('notes'), 1), name='iki__stability_measurement__notes__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('notes'), 4000), name='iki__stability_measurement__notes__max_length'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_procedure'), 1), name='iki__stability_measurement__review_procedure__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review_procedure__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__review_procedure__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_flow'), 1), name='iki__stability_measurement__review_flow__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='measurement',
-            constraint=iki.CheckConstraint(condition=iki.Q(('review_flow__regex', '[\\r\\n]'), negated=True), name='iki__stability_measurement__review_flow__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='study_assignments',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('condition'), 1), name='iki__stability_study__assignments__condition__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='study_assignments',
-            constraint=iki.CheckConstraint(condition=iki.Q(('condition__regex', '[\\r\\n]'), negated=True), name='iki__stability_study__assignments__condition__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='study_assignments',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('time_point'), 1), name='iki__stability_study__assignments__time_point__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='study_assignments',
-            constraint=iki.CheckConstraint(condition=iki.Q(('time_point__regex', '[\\r\\n]'), negated=True), name='iki__stability_study__assignments__time_point__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='study_assignments',
-            constraint=iki.CheckConstraint(condition=iki.Q(('replicate__gte', 1)), name='iki__stability_study__assignments__replicate__min'),
-        ),
-        iki.AddConstraint(
-            model_name='study_assignments',
-            constraint=iki.CheckConstraint(condition=iki.Q(('replicate__lte', 20)), name='iki__stability_study__assignments__replicate__max'),
-        ),
-        iki.AddConstraint(
-            model_name='study_assignments',
-            constraint=iki.CheckConstraint(condition=iki.Q(('amount__gt', float('-inf')), ('amount__lt', float('inf'))), name='iki__stability_study__assignments__amount__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='study_assignments',
-            constraint=iki.CheckConstraint(condition=iki.Q(('amount__gte', 1e-06)), name='iki__stability_study__assignments__amount__min'),
-        ),
-        iki.AddConstraint(
-            model_name='study_assignments',
-            constraint=iki.CheckConstraint(condition=iki.Q(('amount_unit__in', ['uL', 'mL', 'ug', 'mg'])), name='iki__stability_study__assignments__amount_unit__values'),
-        ),
-        iki.AddConstraint(
-            model_name='study_assignments',
-            constraint=iki.CheckConstraint(condition=iki.Q(('position__lt', 720)), name='iki__stability_study__assignments__position__max_items'),
         ),
     ]

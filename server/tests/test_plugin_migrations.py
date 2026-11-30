@@ -287,6 +287,63 @@ def test_makemigrations_writes_to_the_plugin(plugins: Path) -> None:
     again = iki("plugin", "makemigrations", "dna", "--check", cwd=plugins)
     assert again.returncode == 0, again.stderr
     assert "No changes detected" in again.stdout
+    # Each type's checks and indexes are made with its table, not one operation each.
+    written = (plugins / "dna" / "migrations" / "0001_initial.py").read_text(encoding="utf-8")
+    assert "iki.CheckConstraint(" in written
+    assert "iki.AddConstraint(" not in written
+    assert "iki.AddIndex(" not in written
+
+
+def test_a_new_models_indexes_and_constraints_are_made_with_it() -> None:
+    """Unless they name a field added to it later, or come after another change to it."""
+    import datetime
+
+    from django.db import migrations, models
+    from django.db.models.functions import Lower
+
+    from iki_server.plugins.makemigrations import _fold_into_created
+
+    def check(name: str, condition: models.Q) -> migrations.AddConstraint:
+        return migrations.AddConstraint(
+            "sample", models.CheckConstraint(condition=condition, name=name)
+        )
+
+    folded = _fold_into_created(
+        "acme__lab",
+        [
+            migrations.CreateModel(
+                "Sample", [("name", models.TextField()), ("made", models.DateField())]
+            ),
+            migrations.CreateModel("Box", [("label", models.TextField())]),
+            migrations.AddField("sample", "box", models.ForeignKey("box", models.PROTECT)),
+            check("named", models.Q(name__regex="^S")),
+            migrations.AddIndex("sample", models.Index(Lower("name"), name="lower")),
+            check("boxed", models.Q(box__isnull=False)),
+            migrations.AddIndex("box", models.Index(fields=["-label"], name="label")),
+            migrations.RunSQL("SELECT 1", "SELECT 1"),
+            migrations.AddIndex("box", models.Index(fields=["label"], name="after_sql")),
+            migrations.AlterField("sample", "made", models.DateField(null=True)),
+            check("dated", models.Q(made__gte=datetime.date(2000, 1, 1))),
+        ],
+    )
+    assert [type(op).__name__ for op in folded] == [
+        "CreateModel",
+        "CreateModel",
+        "AddField",
+        "AddConstraint",
+        "RunSQL",
+        "AddIndex",
+        "AlterField",
+        "AddConstraint",
+    ]
+    sample, box = folded[:2]
+    assert [c.name for c in sample.options["constraints"]] == ["named"]
+    assert [i.name for i in sample.options["indexes"]] == ["lower"]
+    assert [i.name for i in box.options["indexes"]] == ["label"]
+    assert [op.constraint.name for op in folded if isinstance(op, migrations.AddConstraint)] == [
+        "boxed",
+        "dated",
+    ]
 
 
 def test_makemigrations_needs_dependencies(plugins: Path) -> None:

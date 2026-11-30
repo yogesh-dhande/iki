@@ -40,6 +40,31 @@ class Migration(iki.Migration):
                 ('supplier', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__inventory.supplier_entry')),
             ],
             table='iki__lots_lot',
+            indexes=[
+                iki.GinIndex(fields=['lot_number'], name='lot_number_trgm_0dc62e8b4465c5', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(fields=['catalogue_number'], name='catalogue_trgm_48c8fa5fed51246', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(iki.SearchVector(iki.Left('notes', 100000), config='simple'), name='notes_fts_513ab10053d543cb60af'),
+                iki.GinIndex(iki.SearchVector(iki.Left('hold_reason', 100000), config='simple'), name='hold_reaso_fts_1e7c7c8b5cc2d6f'),
+                iki.GinIndex(fields=['held_as'], name='held_as_trgm_5ad68c9ae48cac7a2', opclasses=['gin_trgm_ops']),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('lot_number'), 1), name='iki__lots_lot__lot_number__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('lot_number__regex', '[\\r\\n]'), negated=True), name='iki__lots_lot__lot_number__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('source__in', ['made', 'bought'])), name='iki__lots_lot__source__values'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('catalogue_number'), 1), name='iki__lots_lot__catalogue_number__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('catalogue_number__regex', '[\\r\\n]'), negated=True), name='iki__lots_lot__catalogue_number__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('storage'), 1), name='iki__lots_lot__storage__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('storage__regex', '[\\r\\n]'), negated=True), name='iki__lots_lot__storage__one_line'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('notes'), 1), name='iki__lots_lot__notes__not_empty'),
+                iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('notes'), 10000), name='iki__lots_lot__notes__max_length'),
+                iki.CheckConstraint(condition=iki.Q(('release_requirement__in', ['as_recorded', 'required', 'not_required'])), name='iki__lots_lot__release_requirement__known'),
+                iki.CheckConstraint(condition=iki.Q(('disposition__in', ['quarantined', 'released', 'available', 'retest_due', 'rejected', 'expired'])), name='iki__lots_lot__disposition__known'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('hold_reason'), 1), name='iki__lots_lot__hold_reason__not_empty'),
+                iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('hold_reason'), 2000), name='iki__lots_lot__hold_reason__max_length'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('held_as'), 1), name='iki__lots_lot__held_as__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('held_as__regex', '[\\r\\n]'), negated=True), name='iki__lots_lot__held_as__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('held_because_revision__gte', 1)), name='iki__lots_lot__held_because_revision__min'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -151,6 +176,9 @@ class Migration(iki.Migration):
                 ('lot', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
             ],
             table='iki__lots_issuedcertificate',
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('lot_revision__gte', 1)), name='iki__lots_issuedcertificate__lot_revision__min'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -194,6 +222,16 @@ class Migration(iki.Migration):
                 ('purity_method', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to='iki__lots.puritymethod_entry')),
             ],
             table='iki__lots_genericlot',
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('unit__in', ['mg', 'mL', '1'])), name='iki__lots_genericlot__unit__values'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('item'), 1), name='iki__lots_genericlot__item__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('item__regex', '[\\r\\n]'), negated=True), name='iki__lots_genericlot__item__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('concentration__gt', float('-inf')), ('concentration__lt', float('inf'))), name='iki__lots_genericlot__concentration__finite'),
+                iki.CheckConstraint(condition=iki.Q(('concentration__gte', 0)), name='iki__lots_genericlot__concentration__min'),
+                iki.CheckConstraint(condition=iki.Q(('purity__gt', float('-inf')), ('purity__lt', float('inf'))), name='iki__lots_genericlot__purity__finite'),
+                iki.CheckConstraint(condition=iki.Q(('purity__gte', 0)), name='iki__lots_genericlot__purity__min'),
+                iki.CheckConstraint(condition=iki.Q(('purity__lte', 100)), name='iki__lots_genericlot__purity__max'),
+            ],
             bases=('iki__lots.lot',),
         ),
         iki.CreateModel(
@@ -205,129 +243,8 @@ class Migration(iki.Migration):
                 ('item', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.FILE)),
             ],
             table='iki__lots_lot__certificates',
-        ),
-        iki.AddIndex(
-            model_name='lot',
-            index=iki.GinIndex(fields=['lot_number'], name='lot_number_trgm_0dc62e8b4465c5', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddIndex(
-            model_name='lot',
-            index=iki.GinIndex(fields=['catalogue_number'], name='catalogue_trgm_48c8fa5fed51246', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddIndex(
-            model_name='lot',
-            index=iki.GinIndex(iki.SearchVector(iki.Left('notes', 100000), config='simple'), name='notes_fts_513ab10053d543cb60af'),
-        ),
-        iki.AddIndex(
-            model_name='lot',
-            index=iki.GinIndex(iki.SearchVector(iki.Left('hold_reason', 100000), config='simple'), name='hold_reaso_fts_1e7c7c8b5cc2d6f'),
-        ),
-        iki.AddIndex(
-            model_name='lot',
-            index=iki.GinIndex(fields=['held_as'], name='held_as_trgm_5ad68c9ae48cac7a2', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddConstraint(
-            model_name='lot',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('lot_number'), 1), name='iki__lots_lot__lot_number__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='lot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('lot_number__regex', '[\\r\\n]'), negated=True), name='iki__lots_lot__lot_number__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='lot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('source__in', ['made', 'bought'])), name='iki__lots_lot__source__values'),
-        ),
-        iki.AddConstraint(
-            model_name='lot',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('catalogue_number'), 1), name='iki__lots_lot__catalogue_number__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='lot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('catalogue_number__regex', '[\\r\\n]'), negated=True), name='iki__lots_lot__catalogue_number__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='lot',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('storage'), 1), name='iki__lots_lot__storage__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='lot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('storage__regex', '[\\r\\n]'), negated=True), name='iki__lots_lot__storage__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='lot',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('notes'), 1), name='iki__lots_lot__notes__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='lot',
-            constraint=iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('notes'), 10000), name='iki__lots_lot__notes__max_length'),
-        ),
-        iki.AddConstraint(
-            model_name='lot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('release_requirement__in', ['as_recorded', 'required', 'not_required'])), name='iki__lots_lot__release_requirement__known'),
-        ),
-        iki.AddConstraint(
-            model_name='lot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('disposition__in', ['quarantined', 'released', 'available', 'retest_due', 'rejected', 'expired'])), name='iki__lots_lot__disposition__known'),
-        ),
-        iki.AddConstraint(
-            model_name='lot',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('hold_reason'), 1), name='iki__lots_lot__hold_reason__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='lot',
-            constraint=iki.CheckConstraint(condition=iki.LessThanOrEqual(iki.Length('hold_reason'), 2000), name='iki__lots_lot__hold_reason__max_length'),
-        ),
-        iki.AddConstraint(
-            model_name='lot',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('held_as'), 1), name='iki__lots_lot__held_as__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='lot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('held_as__regex', '[\\r\\n]'), negated=True), name='iki__lots_lot__held_as__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='lot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('held_because_revision__gte', 1)), name='iki__lots_lot__held_because_revision__min'),
-        ),
-        iki.AddConstraint(
-            model_name='issuedcertificate',
-            constraint=iki.CheckConstraint(condition=iki.Q(('lot_revision__gte', 1)), name='iki__lots_issuedcertificate__lot_revision__min'),
-        ),
-        iki.AddConstraint(
-            model_name='genericlot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('unit__in', ['mg', 'mL', '1'])), name='iki__lots_genericlot__unit__values'),
-        ),
-        iki.AddConstraint(
-            model_name='genericlot',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('item'), 1), name='iki__lots_genericlot__item__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='genericlot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('item__regex', '[\\r\\n]'), negated=True), name='iki__lots_genericlot__item__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='genericlot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('concentration__gt', float('-inf')), ('concentration__lt', float('inf'))), name='iki__lots_genericlot__concentration__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='genericlot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('concentration__gte', 0)), name='iki__lots_genericlot__concentration__min'),
-        ),
-        iki.AddConstraint(
-            model_name='genericlot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('purity__gt', float('-inf')), ('purity__lt', float('inf'))), name='iki__lots_genericlot__purity__finite'),
-        ),
-        iki.AddConstraint(
-            model_name='genericlot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('purity__gte', 0)), name='iki__lots_genericlot__purity__min'),
-        ),
-        iki.AddConstraint(
-            model_name='genericlot',
-            constraint=iki.CheckConstraint(condition=iki.Q(('purity__lte', 100)), name='iki__lots_genericlot__purity__max'),
-        ),
-        iki.AddConstraint(
-            model_name='lot_certificates',
-            constraint=iki.CheckConstraint(condition=iki.Q(('position__lt', 20)), name='iki__lots_lot__certificates__position__max_items'),
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('position__lt', 20)), name='iki__lots_lot__certificates__position__max_items'),
+            ],
         ),
     ]

@@ -27,6 +27,9 @@ type's history:
 - A new history table is made append-only for every role (``AppendOnly``).
 - A list's table is made with the entity and position it's keyed by, and dropped
   with them, however much else the migration changes (ADR 0137).
+- A new table's indexes and checks are made with it, in its ``CreateModel``, rather than
+  one operation each, which Django re-renders every related model for when the migration
+  is applied or reversed.
 - A state field's states (ADR 0125) are kept: a state that disappears is
   refused unless the manifest marks it removed and says where its records
   go, and the migration moves them and keeps which records are locked
@@ -178,6 +181,8 @@ def _autodetector() -> type:
     class PluginAutodetector(MigrationAutodetector):
         #: Each app's operations, as Django makes them, before it sorts and optimizes them.
         generated_operations: dict[str, list[Any]]
+        #: Each app's migrations, once Django has made them.
+        migrations: dict[str, list[Migration]]
 
         def __init__(
             self,
@@ -252,6 +257,14 @@ def _autodetector() -> type:
 
         def _deleted_key(self, app_label: str, op: Any) -> tuple[str, ...]:  # noqa: ANN401 - a Django operation
             return _key(self.from_state.models[app_label, op.name_lower].fields.items())
+
+        def _optimize_migrations(self) -> None:
+            super()._optimize_migrations()  # type: ignore[misc]
+            for app_label, app_migrations in self.migrations.items():
+                if _is_plugin(app_label):
+                    for migration in app_migrations:
+                        operations = _fold_into_created(app_label, migration.operations)
+                        migration.operations = operations  # type: ignore[misc]
 
         def changes(self, *args: Any, **kwargs: Any) -> dict[str, list[Migration]]:  # noqa: ANN401 - Django's signature
             changes: dict[str, list[Migration]] = super().changes(*args, **kwargs)
@@ -532,6 +545,99 @@ def _key(fields: Any) -> tuple[str, ...]:  # noqa: ANN401 - a model's (name, fie
         if isinstance(field, models.CompositePrimaryKey):
             return tuple(field.field_names)
     return ()
+
+
+def _fold_into_created(app_label: str, operations: Sequence[Any]) -> list[Any]:
+    """Puts the indexes and constraints added to a model the migration makes into its
+    ``CreateModel``, when they name only fields it makes the model with and nothing has
+    changed those fields in between.
+
+    Django's optimizer folds in only those next to their ``CreateModel``: it can't move one
+    past another model's, since an index or constraint doesn't say which models it touches,
+    nor past a relation added to its model after the models it points to are made. Each
+    that stays separate re-renders its model, and every model related to it, each time the
+    migration is applied or reversed; for a plugin's model that's every model with an
+    entity, and a type's checks made most of the time a plugin took to install and to roll
+    back. A model's indexes and constraints are on its own table, so only operations on the
+    model itself matter: a field added to it, which a later one may name, and any other
+    change to it, which keeps the rest where they are."""
+    from django.db.migrations.operations import (
+        AddConstraint,
+        AddField,
+        AddIndex,
+        CreateModel,
+        RenameModel,
+    )
+    from django.db.migrations.operations.fields import FieldOperation
+    from django.db.migrations.operations.models import IndexOperation, ModelOperation
+
+    out: list[Any] = []
+    #: Where each model the migration makes is in ``out``, until something else changes it.
+    made: dict[str, int] = {}
+    for op in operations:
+        if isinstance(op, AddIndex | AddConstraint) and op.model_name_lower in made:
+            at = made[op.model_name_lower]
+            named = _fields_named(op.index if isinstance(op, AddIndex) else op.constraint)
+            if named is not None and named <= {name for name, _ in out[at].fields}:
+                [out[at]] = out[at].reduce(op, app_label)
+                continue
+        if isinstance(op, CreateModel):
+            made[op.name_lower] = len(out)
+        elif isinstance(op, AddField):
+            pass  # an index or constraint that names the field stays after it
+        elif isinstance(op, FieldOperation | IndexOperation):
+            made.pop(op.model_name_lower, None)
+        elif isinstance(op, ModelOperation) and not isinstance(op, RenameModel):
+            made.pop(op.name_lower, None)
+        else:
+            made.clear()  # it might change any model
+        out.append(op)
+    return out
+
+
+def _fields_named(item: Any) -> set[str] | None:  # noqa: ANN401 - an index or a constraint
+    """The fields an index or a constraint names, or None when it isn't one this can read."""
+    from django.db.models import CheckConstraint, F, Index, Q, UniqueConstraint
+    from django.db.models.constants import LOOKUP_SEP
+    from django.db.models.expressions import BaseExpression, RawSQL
+
+    named: set[str] = set()
+
+    def field(path: str) -> bool:
+        named.add(path.removeprefix("-").split(LOOKUP_SEP)[0])
+        return True
+
+    def read(node: Any) -> bool:  # noqa: ANN401 - part of an expression
+        if isinstance(node, Q):
+            return all(
+                field(child[0]) and (not _is_expression(child[1]) or read(child[1]))
+                if isinstance(child, tuple)
+                else read(child)
+                for child in node.children
+            )
+        if isinstance(node, F):
+            return field(node.name)  # type: ignore[attr-defined]
+        if isinstance(node, BaseExpression) and not isinstance(node, RawSQL):
+            return all(read(source) for source in node.get_source_expressions())
+        return False  # such as SQL, which may name any column
+
+    if isinstance(item, Index | UniqueConstraint):
+        parts = [*item.expressions, *([item.condition] if item.condition else [])]
+        fields = [*item.fields, *item.include]  # type: ignore[union-attr]
+    elif isinstance(item, CheckConstraint):
+        parts, fields = [item.condition], []
+    else:
+        return None
+    if all(field(name) for name in fields) and all(read(part) for part in parts):
+        return named
+    return None
+
+
+def _is_expression(value: Any) -> bool:  # noqa: ANN401 - a lookup's value
+    from django.db.models import F, Q
+    from django.db.models.expressions import BaseExpression
+
+    return isinstance(value, F | Q | BaseExpression)
 
 
 def _is_plugin(app_label: str) -> bool:

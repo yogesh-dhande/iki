@@ -90,6 +90,13 @@ class Migration(iki.Migration):
                 ('transformation', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
             ],
             table='iki__strains_strainisolate',
+            indexes=[
+                iki.GinIndex(fields=['isolate_label'], name='isolate_la_trgm_8a66f14ba3d596', opclasses=['gin_trgm_ops']),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('isolate_label'), 1), name='iki__strains_strainisolate__isolate_label__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('isolate_label__regex', '[\\r\\n]'), negated=True), name='iki__strains_strainisolate__isolate_label__one_line'),
+            ],
             bases=('iki__lots.lot',),
         ),
         iki.CreateModel(
@@ -171,6 +178,22 @@ class Migration(iki.Migration):
                 ('organism', iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__core.organism_entry')),
             ],
             table='iki__strains_basestrain__entry',
+            indexes=[
+                iki.GinIndex(fields=['authority'], name='authority_trgm_9a687c74bb10e55', opclasses=['gin_trgm_ops']),
+                iki.GinIndex(fields=['accession'], name='accession_trgm_27d0529d07d6fde', opclasses=['gin_trgm_ops']),
+            ],
+            constraints=[
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('authority'), 1), name='iki__strains_basestrain__entry__authority__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('authority__regex', '[\\r\\n]'), negated=True), name='iki__strains_basestrain__entry__authority__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('authority__regex', '^(?:^[A-Z][A-Z0-9_-]*$)$')), name='iki__strains_basestrain__entry__authority__pattern'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('accession'), 1), name='iki__strains_basestrain__entry__accession__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('accession__regex', '[\\r\\n]'), negated=True), name='iki__strains_basestrain__entry__accession__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('accession__regex', '^(?:^[^\\s]+$)$')), name='iki__strains_basestrain__entry__accession__pattern'),
+                iki.CheckConstraint(condition=iki.Q(('kind__in', ['bacterium', 'yeast'])), name='iki__strains_basestrain__entry__kind__values'),
+                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('genotype'), 1), name='iki__strains_basestrain__entry__genotype__not_empty'),
+                iki.CheckConstraint(condition=iki.Q(('genotype__regex', '[\\r\\n]'), negated=True), name='iki__strains_basestrain__entry__genotype__one_line'),
+                iki.CheckConstraint(condition=iki.Q(('genotype__regex', '^(?:^[^\\s][^\\t\\r\\n]*$)$')), name='iki__strains_basestrain__entry__genotype__pattern'),
+            ],
             bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
@@ -189,6 +212,9 @@ class Migration(iki.Migration):
                 ('position', iki.PositiveIntegerField()),
             ],
             table='iki__strains_strainisolate__verification_evidence',
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('position__lt', 20)), name='iki__strains_strainisolate__verification_evidence____938941535b'),
+            ],
         ),
         iki.AddField(
             model_name='glycerolstock',
@@ -219,88 +245,23 @@ class Migration(iki.Migration):
                 ('position', iki.PositiveIntegerField()),
             ],
             table='iki__strains_transformedstrain__entry__plasmids',
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('position__lt', 32)), name='iki__strains_transformedstrain__entry__plasmids__po__0d86283368'),
+            ],
         ),
         iki.AddField(
             model_name='transformedstrain_entry',
             name='base',
             field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__strains.basestrain_entry'),
         ),
-        iki.AddIndex(
-            model_name='basestrain_entry',
-            index=iki.GinIndex(fields=['authority'], name='authority_trgm_9a687c74bb10e55', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddIndex(
-            model_name='basestrain_entry',
-            index=iki.GinIndex(fields=['accession'], name='accession_trgm_27d0529d07d6fde', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddConstraint(
-            model_name='basestrain_entry',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('authority'), 1), name='iki__strains_basestrain__entry__authority__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='basestrain_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('authority__regex', '[\\r\\n]'), negated=True), name='iki__strains_basestrain__entry__authority__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='basestrain_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('authority__regex', '^(?:^[A-Z][A-Z0-9_-]*$)$')), name='iki__strains_basestrain__entry__authority__pattern'),
-        ),
-        iki.AddConstraint(
-            model_name='basestrain_entry',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('accession'), 1), name='iki__strains_basestrain__entry__accession__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='basestrain_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('accession__regex', '[\\r\\n]'), negated=True), name='iki__strains_basestrain__entry__accession__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='basestrain_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('accession__regex', '^(?:^[^\\s]+$)$')), name='iki__strains_basestrain__entry__accession__pattern'),
-        ),
-        iki.AddConstraint(
-            model_name='basestrain_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('kind__in', ['bacterium', 'yeast'])), name='iki__strains_basestrain__entry__kind__values'),
-        ),
-        iki.AddConstraint(
-            model_name='basestrain_entry',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('genotype'), 1), name='iki__strains_basestrain__entry__genotype__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='basestrain_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('genotype__regex', '[\\r\\n]'), negated=True), name='iki__strains_basestrain__entry__genotype__one_line'),
-        ),
-        iki.AddConstraint(
-            model_name='basestrain_entry',
-            constraint=iki.CheckConstraint(condition=iki.Q(('genotype__regex', '^(?:^[^\\s][^\\t\\r\\n]*$)$')), name='iki__strains_basestrain__entry__genotype__pattern'),
-        ),
         iki.AddField(
             model_name='strainisolate_verification_evidence',
             name='item',
             field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.FILE),
         ),
-        iki.AddIndex(
-            model_name='strainisolate',
-            index=iki.GinIndex(fields=['isolate_label'], name='isolate_la_trgm_8a66f14ba3d596', opclasses=['gin_trgm_ops']),
-        ),
-        iki.AddConstraint(
-            model_name='strainisolate',
-            constraint=iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('isolate_label'), 1), name='iki__strains_strainisolate__isolate_label__not_empty'),
-        ),
-        iki.AddConstraint(
-            model_name='strainisolate',
-            constraint=iki.CheckConstraint(condition=iki.Q(('isolate_label__regex', '[\\r\\n]'), negated=True), name='iki__strains_strainisolate__isolate_label__one_line'),
-        ),
         iki.AddField(
             model_name='transformedstrain_entry_plasmids',
             name='item',
             field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__plasmid.plasmid_entry'),
-        ),
-        iki.AddConstraint(
-            model_name='strainisolate_verification_evidence',
-            constraint=iki.CheckConstraint(condition=iki.Q(('position__lt', 20)), name='iki__strains_strainisolate__verification_evidence____938941535b'),
-        ),
-        iki.AddConstraint(
-            model_name='transformedstrain_entry_plasmids',
-            constraint=iki.CheckConstraint(condition=iki.Q(('position__lt', 32)), name='iki__strains_transformedstrain__entry__plasmids__po__0d86283368'),
         ),
     ]
