@@ -5,7 +5,7 @@
 
 import type { Schemas } from "@ikisci/sdk";
 import { screen, waitFor, within } from "@testing-library/react";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   addFilter,
@@ -302,6 +302,60 @@ describe("a project's entities", () => {
       archived: false,
       sort: { field: "updated_at", descending: true },
     });
+  });
+
+  /** Proteins with when each was observed, a datetime among their key fields. */
+  function onObserved(): void {
+    onProject();
+    const observed = field({ name: "observed_at", label: "Observed at", type: "datetime" });
+    answer(
+      "GET /api/v1/entity-types",
+      page([{ ...PROTEIN, fields: [...PROTEIN.fields, observed] }]),
+    );
+    answer(
+      "POST /api/v1/entities/search",
+      page([
+        entity({
+          values: { name: "ABL1 kinase", sequence: "MKV", observed_at: "2026-03-01T09:30:00Z" },
+        }),
+      ]),
+    );
+  }
+
+  it("shows a datetime column in the reader's time zone", async () => {
+    onObserved();
+    await renderApp("/projects/kinase-atlas/entities/?type=iki/protein.Protein");
+    const grid = await screen.findByRole("table", { name: "1 protein" });
+    expect(within(grid).getByRole("columnheader", { name: /^Observed at/ })).toBeInTheDocument();
+    expect(
+      within(grid).getByRole("cell", { name: localTime("2026-03-01T09:30:00Z") }),
+    ).toBeInTheDocument();
+  });
+
+  it("still lists the records when a column's values can't be drawn", async () => {
+    // As if the browser's time formatting failed: the column the reader keeps shown
+    // says so in its cells, and the list, its other values and its Columns menu stay.
+    onObserved();
+    const format = Object.getOwnPropertyDescriptor(Intl.DateTimeFormat.prototype, "format");
+    Object.defineProperty(Intl.DateTimeFormat.prototype, "format", {
+      configurable: true,
+      get: () => {
+        throw new TypeError("Invalid option : option");
+      },
+    });
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await renderApp("/projects/kinase-atlas/entities/?type=iki/protein.Protein");
+      const grid = await screen.findByRole("table", { name: "1 protein" });
+      expect(within(grid).getByRole("cell", { name: "ABL1 kinase" })).toBeInTheDocument();
+      expect(within(grid).getByRole("cell", { name: "Can’t show this value" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Columns" })).toBeInTheDocument();
+      // React reports what went wrong.
+      expect(quiet).toHaveBeenCalled();
+    } finally {
+      if (format) Object.defineProperty(Intl.DateTimeFormat.prototype, "format", format);
+      quiet.mockRestore();
+    }
   });
 
   it("filters by type and by archived, in the address", async () => {
