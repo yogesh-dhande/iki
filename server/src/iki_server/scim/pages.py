@@ -58,7 +58,7 @@ def sign_in_settings(request: HttpRequest) -> HttpResponse:
     provider = IdentityProvider.objects.filter(is_enabled=True).first()
     expires = provider.saml_certificate_expires_at if provider else None
     groups = ScimGroup.objects.select_related("team").annotate(size=Count("memberships"))
-    live = list(tokens.live().order_by("-created_at", "-pk"))
+    live = list(tokens.live().select_related("created_by").order_by("-created_at", "-pk"))
     return render(
         request,
         "scim/settings.html",

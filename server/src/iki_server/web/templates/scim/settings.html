@@ -46,7 +46,7 @@
     <li class="row">
       <div class="row-main">
         <span class="row-title">…{{ token.hint }}</span>
-        <span class="row-meta">Created <time datetime="{{ token.created_at|date:'c' }}">{{ token.created_at|date:"j M Y, H:i" }}</time>
+        <span class="row-meta">Created <time datetime="{{ token.created_at|date:'c' }}">{{ token.created_at|date:"j M Y, H:i" }}</time>{% if token.created_by %} by {{ token.created_by.get_full_name }}{% endif %}
           · Last used {% if token.last_used_at %}<time datetime="{{ token.last_used_at|date:'c' }}">{{ token.last_used_at|date:"j M Y, H:i" }}</time>{% else %}Never{% endif %}
           · Expires {% if token.expires_at %}<time datetime="{{ token.expires_at|date:'c' }}">{{ token.expires_at|date:"j M Y, H:i" }}</time>{% else %}Never{% endif %}</span>
       </div>
