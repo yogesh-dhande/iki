@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 
 import { entity, PROTEIN, renderApp, withTypes } from "./entity-fixtures";
 import { IKI_ID_REFUSED, SCAN_REFUSED } from "./storage";
-import { answer, calls, ME, page, problem, type Sent } from "./test-server";
+import { answer, calls, ME, page, problem, project, type Sent } from "./test-server";
 
 const BOX_ID = "00000000-0000-7000-8000-0000000b0001";
 const SHAPE = { rows: 9, columns: 9, labels: "letter_number", order: "by_row", size: 81 } as const;
@@ -885,5 +885,86 @@ describe("a record's page", () => {
     const here = await within(card).findByRole("gridcell", { name: /^B3,/ });
     expect(here).toHaveAttribute("aria-current", "location");
     expect(within(card).getByRole("button", { name: "Check out" })).toBeInTheDocument();
+  });
+});
+
+describe("the Storage page", () => {
+  const place = (name: string, label: string, holds: string[]): Schemas["EntityTypeOut"] => ({
+    ...TUBE_TYPE,
+    name: `acme/lims.${name}`,
+    label,
+    label_plural: `${label}s`,
+    hrid_prefix: name.toUpperCase().slice(0, 3),
+    storage: { holds, grid: null, barcode: null, label: null, confirm: [] },
+  });
+  const BOX = place("Box", "Box", ["acme/lims.Tube"]);
+  const FREEZER_TYPE = place("Freezer", "Freezer", ["acme/lims.Box", "acme/lims.Tube"]);
+
+  function onStorage(projects: Schemas["ProjectOut"][]) {
+    withTypes();
+    // A tube is kept, but holds nothing: it isn't a place.
+    answer("GET /api/v1/entity-types", page([PROTEIN, TUBE_TYPE, BOX, FREEZER_TYPE]));
+    answer("GET /api/v1/projects", page(projects));
+    answer("GET /api/v1/storage/places", page([]));
+    answer("GET /api/v1/storage/checked-out", page([]));
+    answer("GET /api/v1/storage/awaiting-put-away", page([]));
+  }
+
+  it("makes a freezer or a box from its header, in the project its maker picks", async () => {
+    const reading = project({
+      id: "00000000-0000-7000-8000-0000000000p2",
+      name: "Assay QC",
+      slug: "assay-qc",
+      can: { ...project().can, edit: false },
+    });
+    onStorage([
+      project(),
+      project({ id: "00000000-0000-7000-8000-0000000000p3", name: "Biobank", slug: "biobank" }),
+      reading,
+    ]);
+    const { router, user } = await renderApp("/storage/");
+    expect(
+      await screen.findByText(
+        "Nothing is kept anywhere yet. Add a freezer, a shelf or a box with New place, then put things in it.",
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "New place" }));
+    const menu = screen.getByRole("menu");
+    // Each project its maker edits, the largest place first; not one they only read.
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((i) => i.textContent),
+    ).toEqual(["Freezer", "Box", "Freezer", "Box"]);
+    expect(within(menu).queryByText("In Assay QC")).not.toBeInTheDocument();
+    const biobank = within(menu).getByRole("group", { name: "In Biobank" });
+    await user.click(within(biobank).getByRole("menuitem", { name: "Box" }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/projects/biobank/entities/new/");
+    });
+    expect(router.state.location.search).toEqual({ type: "acme/lims.Box" });
+  });
+
+  it("offers a single project's places without asking which project", async () => {
+    onStorage([project()]);
+    const { router, user } = await renderApp("/storage/");
+    await user.click(await screen.findByRole("button", { name: "New place" }));
+    expect(screen.queryByRole("group")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("menuitem", { name: "Freezer" }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/projects/kinase-atlas/entities/new/");
+    });
+    expect(router.state.location.search).toEqual({ type: "acme/lims.Freezer" });
+  });
+
+  it("offers no New place to someone who edits no project, and says who adds them", async () => {
+    onStorage([project({ can: { ...project().can, edit: false } })]);
+    await renderApp("/storage/");
+    expect(
+      await screen.findByText(
+        "Nothing is kept anywhere yet. A project’s Editors add its freezers, shelves and boxes.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "New place" })).not.toBeInTheDocument();
   });
 });
