@@ -4,7 +4,14 @@
  * another Iki deployment (ADR 0096). It's written in the background and kept for a week.
  */
 import { unwrap, type Schemas } from "@ikisci/sdk";
-import { queryOptions, useQuery, type UseQueryResult } from "@tanstack/react-query";
+import {
+  infiniteQueryOptions,
+  queryOptions,
+  useInfiniteQuery,
+  useQuery,
+  type InfiniteData,
+  type UseInfiniteQueryResult,
+} from "@tanstack/react-query";
 import { useState, type ReactNode, type SubmitEvent } from "react";
 
 import { iki, problemOf, useApiMutation, type Project } from "../api";
@@ -33,19 +40,29 @@ const STATES: Record<Export["state"], string> = {
   expired: "Expired",
 };
 
+/** The project's exports, newest first, a page at a time ("Show older"). */
 function exportsQuery(projectId: string) {
-  return queryOptions({
+  return infiniteQueryOptions({
     queryKey: ["projects", projectId, "bundles"],
-    queryFn: async ({ signal }) =>
+    initialPageParam: undefined as string | undefined,
+    queryFn: async ({ pageParam, signal }) =>
       unwrap(
         await iki.GET("/api/v1/projects/{project_id}/bundles", {
-          params: { path: { project_id: projectId } },
+          params: {
+            path: { project_id: projectId },
+            query: { limit: 25, ...(pageParam ? { cursor: pageParam } : {}) },
+          },
           signal,
         }),
-      ).items,
+      ),
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
     // Until each is written, look again every few seconds.
     refetchInterval: (query) =>
-      query.state.data?.some((e) => e.state === "queued" || e.state === "writing") ? 2000 : false,
+      query.state.data?.pages.some((p) =>
+        p.items.some((e) => e.state === "queued" || e.state === "writing"),
+      )
+        ? 2000
+        : false,
   });
 }
 
@@ -129,7 +146,7 @@ function holds(made: Export): string {
 
 export function Exports({ project }: { project: Project }) {
   const { say } = useMessages();
-  const exports = useQuery(exportsQuery(project.id));
+  const exports = useInfiniteQuery(exportsQuery(project.id));
   // With nothing typed, the picker's own first answer: whether there's any to export.
   const collections = useQuery(collectionsQuery(project.id, ""));
   const [collection, setCollection] = useState<Offered | null>(null);
@@ -213,7 +230,7 @@ export function Exports({ project }: { project: Project }) {
 
   return (
     // Its list is a table: it gets the whole row once there's one.
-    <section className={exports.data?.length ? "card card-wide" : "card"}>
+    <section className={exports.data?.pages[0]?.items.length ? "card card-wide" : "card"}>
       <h2 className="section-title">Export</h2>
       <p>
         A bundle carries entities to another Iki deployment, such as from staging to production,
@@ -226,63 +243,82 @@ export function Exports({ project }: { project: Project }) {
   );
 }
 
-function ExportList({ query }: { query: UseQueryResult<Export[]> }) {
+function ExportList({
+  query,
+}: {
+  query: UseInfiniteQueryResult<InfiniteData<Schemas["Page_ExportOut_"]>>;
+}) {
   if (query.isError) return <ProblemAlert problem={problemOf(query.error)} />;
   if (!query.data) return <Loading label="Finding its exports…" />;
-  if (query.data.length === 0) return null;
+  const items: Export[] = query.data.pages.flatMap((p) => p.items);
+  if (items.length === 0) return null;
   return (
-    <table className="table">
-      <caption className="visually-hidden">Exports, newest first</caption>
-      <thead>
-        <tr>
-          <th scope="col">Asked for</th>
-          <th scope="col">What, and why</th>
-          <th scope="col">Bundle</th>
-        </tr>
-      </thead>
-      <tbody>
-        {query.data.map((made) => (
-          <tr key={made.id}>
-            <td>
-              <Time value={made.created_at} />
-              <br />
-              <span className="muted">by {made.requested_by.name}</span>
-            </td>
-            <td>
-              {made.selection}
-              <br />
-              <span className="muted">{made.reason}</span>
-            </td>
-            <td>
-              <Badge muted={made.state !== "ready"}>{STATES[made.state]}</Badge>
-              {made.state === "ready" ? (
-                <>
-                  {" "}
-                  <a href={`/api/v1/bundles/${made.id}/content`} download={made.file_name}>
-                    Download <span className="visually-hidden">{made.file_name}</span>
-                  </a>
-                  <br />
-                  <span className="muted">
-                    {holds(made)}
-                    {made.size === null ? "" : ` · ${formatSize(made.size)}`}
-                  </span>
-                  <br />
-                  <span className="muted">
-                    SHA-256 <code title={made.sha256}>{made.sha256.slice(0, 12)}…</code>
-                    {made.expires_at ? (
-                      <>
-                        {" "}
-                        · deleted <RelativeTime value={made.expires_at} />
-                      </>
-                    ) : null}
-                  </span>
-                </>
-              ) : null}
-              {made.state === "failed" ? <p className="muted">{made.error}</p> : null}
-            </td>
+    <>
+      <table className="table">
+        <caption className="visually-hidden">Exports, newest first</caption>
+        <thead>
+          <tr>
+            <th scope="col">Asked for</th>
+            <th scope="col">What, and why</th>
+            <th scope="col">Bundle</th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {items.map((made) => (
+            <tr key={made.id}>
+              <td>
+                <Time value={made.created_at} />
+                <br />
+                <span className="muted">by {made.requested_by.name}</span>
+              </td>
+              <td>
+                {made.selection}
+                <br />
+                <span className="muted">{made.reason}</span>
+              </td>
+              <td>
+                <Badge muted={made.state !== "ready"}>{STATES[made.state]}</Badge>
+                {made.state === "ready" ? (
+                  <>
+                    {" "}
+                    <a href={`/api/v1/bundles/${made.id}/content`} download={made.file_name}>
+                      Download <span className="visually-hidden">{made.file_name}</span>
+                    </a>
+                    <br />
+                    <span className="muted">
+                      {holds(made)}
+                      {made.size === null ? "" : ` · ${formatSize(made.size)}`}
+                    </span>
+                    <br />
+                    <span className="muted">
+                      SHA-256 <code title={made.sha256}>{made.sha256.slice(0, 12)}…</code>
+                      {made.expires_at ? (
+                        <>
+                          {" "}
+                          · deleted <RelativeTime value={made.expires_at} />
+                        </>
+                      ) : null}
+                    </span>
+                  </>
+                ) : null}
+                {made.state === "failed" ? <p className="muted">{made.error}</p> : null}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {query.hasNextPage ? (
+        <div className="actions">
+          <Button
+            busy={query.isFetchingNextPage}
+            busyText="Loading…"
+            label="Show older exports"
+            onClick={() => void query.fetchNextPage()}
+          >
+            Show older
+          </Button>
+        </div>
+      ) : null}
+    </>
   );
 }

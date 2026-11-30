@@ -133,6 +133,23 @@ function onScopes() {
 }
 
 describe("Compute → Workers", () => {
+  it("lists every registration token, the older ones a page at a time", async () => {
+    onWorkers([], []);
+    const older = token({ id: "00000000-0000-7000-8000-0000000000t2", label: "Rotated in March" });
+    answer("GET /api/v1/compute/registration-tokens", (call: { query: URLSearchParams }) =>
+      call.query.get("cursor") === "page-2"
+        ? { items: [older], next_cursor: null }
+        : { items: [token()], next_cursor: "page-2" },
+    );
+    const { user } = await renderApp("/admin/compute/workers/");
+    const tokens = section("Registration tokens");
+    expect(await tokens.findByRole("rowheader", { name: /GPU pool/ })).toBeVisible();
+    expect(tokens.queryByRole("rowheader", { name: /Rotated in March/ })).not.toBeInTheDocument();
+    await user.click(tokens.getByRole("button", { name: "Show older registration tokens" }));
+    expect(await tokens.findByRole("rowheader", { name: /Rotated in March/ })).toBeVisible();
+    expect(tokens.queryByRole("button", { name: /Show older/ })).not.toBeInTheDocument();
+  });
+
   it("lists workers with their state and what they can run", async () => {
     onWorkers([worker(), worker({ id: "w2", name: "old-box", status: "offline", jobs: 0 })], []);
     await renderApp("/admin/compute/workers/");

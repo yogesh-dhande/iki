@@ -144,6 +144,26 @@ describe("Compute → Volumes", () => {
     expect(calls("GET", "/api/v1/compute/volumes")).toEqual([]);
   });
 
+  it("lists every setup build, the older ones a page at a time", async () => {
+    onVolumes(() => []);
+    const older = build({ id: "00000000-0000-7000-8000-0000000000b0", hrid: "SETUP-000000" });
+    answer("GET /api/v1/compute/setups", (call: { query: URLSearchParams }) =>
+      call.query.get("cursor") === "page-2"
+        ? { items: [older], next_cursor: null }
+        : { items: [build({ state: "succeeded" })], next_cursor: "page-2" },
+    );
+    const { user } = await renderApp("/admin/compute/volumes/");
+    await loaded();
+    const builds = card().getByRole("list", { name: "Setup builds of AlphaFold (GPU)" });
+    expect(within(builds).getByText(/SETUP-000001/)).toBeInTheDocument();
+    expect(within(builds).queryByText(/SETUP-000000/)).not.toBeInTheDocument();
+    await user.click(
+      card().getByRole("button", { name: "Show older setup builds of AlphaFold (GPU)" }),
+    );
+    expect(await within(builds).findByText(/SETUP-000000/)).toBeInTheDocument();
+    expect(card().queryByRole("button", { name: /Show older/ })).not.toBeInTheDocument();
+  });
+
   it("shows an environment's volumes, its setup, and why its runs wait", async () => {
     onVolumes(() => []);
     await renderApp("/admin/compute/volumes/");

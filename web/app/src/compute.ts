@@ -145,16 +145,19 @@ export function workersQuery(filter: WorkerFilter) {
   });
 }
 
-/** Registration tokens, newest first, revoked ones included: few enough for one page. */
-export const registrationsQuery = queryOptions({
+/** Registration tokens, newest first, revoked ones included, a page at a time ("Show
+ * older"): a deployment that rotates them keeps every one it made. */
+export const registrationsQuery = infiniteQueryOptions({
   queryKey: [...COMPUTE, "registration-tokens"],
-  queryFn: async ({ signal }) =>
+  initialPageParam: undefined as string | undefined,
+  queryFn: async ({ pageParam, signal }) =>
     unwrap(
       await iki.GET("/api/v1/compute/registration-tokens", {
-        params: { query: { limit: 100 } },
+        params: { query: { limit: 50, ...(pageParam ? { cursor: pageParam } : {}) } },
         signal,
       }),
-    ).items,
+    ),
+  getNextPageParam: (last) => last.next_cursor ?? undefined,
 });
 
 export type Quota = Schemas["QuotaOut"];
