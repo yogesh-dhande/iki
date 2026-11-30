@@ -5,7 +5,7 @@
 
 import type { Schemas } from "@ikisci/sdk";
 import { screen, waitFor, within } from "@testing-library/react";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   addFilter,
@@ -22,7 +22,7 @@ import {
   revision,
   withTypes,
 } from "./entity-fixtures";
-import { formatNumber, quantity } from "./entities";
+import { formatDateTime, formatNumber, quantity } from "./entities";
 import { MAX_FILTERS } from "./filters";
 import { MAX_BATCH } from "./runs";
 import { answer, calls, ME, page, problem, project, respond, signedIn } from "./test-server";
@@ -302,6 +302,60 @@ describe("a project's entities", () => {
       archived: false,
       sort: { field: "updated_at", descending: true },
     });
+  });
+
+  /** Proteins with when each was observed, a datetime among their key fields. */
+  function onObserved(): void {
+    onProject();
+    const observed = field({ name: "observed_at", label: "Observed at", type: "datetime" });
+    answer(
+      "GET /api/v1/entity-types",
+      page([{ ...PROTEIN, fields: [...PROTEIN.fields, observed] }]),
+    );
+    answer(
+      "POST /api/v1/entities/search",
+      page([
+        entity({
+          values: { name: "ABL1 kinase", sequence: "MKV", observed_at: "2026-03-01T09:30:00Z" },
+        }),
+      ]),
+    );
+  }
+
+  it("shows a datetime column in the reader's time zone", async () => {
+    onObserved();
+    await renderApp("/projects/kinase-atlas/entities/?type=iki/protein.Protein");
+    const grid = await screen.findByRole("table", { name: "1 protein" });
+    expect(within(grid).getByRole("columnheader", { name: /^Observed at/ })).toBeInTheDocument();
+    expect(
+      within(grid).getByRole("cell", { name: localTime("2026-03-01T09:30:00Z") }),
+    ).toBeInTheDocument();
+  });
+
+  it("still lists the records when a column's values can't be drawn", async () => {
+    // As if the browser's time formatting failed: the column the reader keeps shown
+    // says so in its cells, and the list, its other values and its Columns menu stay.
+    onObserved();
+    const format = Object.getOwnPropertyDescriptor(Intl.DateTimeFormat.prototype, "format");
+    Object.defineProperty(Intl.DateTimeFormat.prototype, "format", {
+      configurable: true,
+      get: () => {
+        throw new TypeError("Invalid option : option");
+      },
+    });
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await renderApp("/projects/kinase-atlas/entities/?type=iki/protein.Protein");
+      const grid = await screen.findByRole("table", { name: "1 protein" });
+      expect(within(grid).getByRole("cell", { name: "ABL1 kinase" })).toBeInTheDocument();
+      expect(within(grid).getByRole("cell", { name: "Can’t show this value" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Columns" })).toBeInTheDocument();
+      // React reports what went wrong.
+      expect(quiet).toHaveBeenCalled();
+    } finally {
+      if (format) Object.defineProperty(Intl.DateTimeFormat.prototype, "format", format);
+      quiet.mockRestore();
+    }
   });
 
   it("filters by type and by archived, in the address", async () => {
@@ -1020,6 +1074,47 @@ describe("an entity's page", () => {
     expect(screen.getByText(/"position": 12/)).toBeVisible();
   });
 
+  it("shows a datetime value, and one in a list of rows, in the reader's time zone", async () => {
+    withTypes();
+    const at = field({ name: "observed_at", label: "Observed at", type: "datetime" });
+    const observations = {
+      ...field({ name: "observations", label: "Observations", type: "list", items: "row" }),
+      row: {
+        fields: [
+          field({ name: "at", label: "At", type: "datetime" }),
+          field({ name: "note", label: "Note", type: "string" }),
+        ],
+        identity: [],
+        by: null,
+        closed: false,
+        roles: [],
+      },
+    };
+    answer(
+      "GET /api/v1/entity-types",
+      page([{ ...PROTEIN, fields: [...PROTEIN.fields, at, observations] }]),
+    );
+    answer(
+      "GET /api/v1/entities/PRT-000001",
+      entity({
+        values: {
+          name: "ABL1 kinase",
+          sequence: "MKV",
+          observed_at: "2026-03-01T09:30:00Z",
+          observations: [{ at: "2026-03-01T10:15:42Z", note: "Pellet resuspended" }],
+        },
+      }),
+    );
+    answer("GET /api/v1/entities/PRT-000001/provenance", {});
+    answer("GET /api/v1/entities/PRT-000001/projects", page([]));
+    await renderApp("/entities/PRT-000001/");
+    const values = screen.getByRole("region", { name: "Values" });
+    const time = within(values).getByText(localTime("2026-03-01T09:30:00Z"));
+    expect(time.closest("time")).toHaveAttribute("datetime", "2026-03-01T09:30:00Z");
+    expect(values).toHaveTextContent(localTime("2026-03-01T10:15:42Z", true));
+    expect(values).toHaveTextContent("Pellet resuspended");
+  });
+
   it("links an external ID to its record in the other system", async () => {
     withTypes();
     const lims = field({
@@ -1433,6 +1528,35 @@ describe("an entity's page", () => {
     expect(
       screen.getByText("There’s nothing here, or you don’t have access to it."),
     ).toBeInTheDocument();
+  });
+});
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** A time as the reader's clock and time zone say it, worked out part by part. */
+function localTime(value: string, seconds = false): string {
+  const at = new Date(value);
+  const two = (n: number) => String(n).padStart(2, "0");
+  const zone = new Intl.DateTimeFormat("en-GB", { timeZoneName: "short" })
+    .formatToParts(at)
+    .find((part) => part.type === "timeZoneName")?.value;
+  const clock = `${two(at.getHours())}:${two(at.getMinutes())}`;
+  const day = `${String(at.getDate())} ${MONTHS[at.getMonth()] ?? ""} ${String(at.getFullYear())}`;
+  return `${day}, ${clock}${seconds ? `:${two(at.getSeconds())}` : ""} ${zone ?? ""}`;
+}
+
+describe("times", () => {
+  it("reads a datetime in the reader's time zone, and says which", () => {
+    expect(formatDateTime("2026-03-01T09:30:00Z")).toBe(localTime("2026-03-01T09:30:00Z"));
+    expect(formatDateTime("2026-03-01T09:30:00Z")).toMatch(/^\d{1,2} \w{3} 2026, \d\d:\d\d \S/);
+    // Kept to the microsecond, it reads to the second it was given to.
+    expect(formatDateTime("2026-07-01T09:30:15.123456Z")).toBe(
+      localTime("2026-07-01T09:30:15Z", true),
+    );
+  });
+
+  it("reads what isn't a time as it is", () => {
+    expect(formatDateTime("not a time")).toBe("not a time");
   });
 });
 

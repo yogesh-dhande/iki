@@ -12,7 +12,7 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Component, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   Button as AriaButton,
   Dialog,
@@ -1246,7 +1246,10 @@ export function EntityGrid({
                           className="data-grid-cell"
                           title={cutShort(c, entity, sized.widths[index])}
                         >
-                          {c.cell(entity)}
+                          {/* A new revision may draw where the last couldn't. */}
+                          <CellBoundary key={entity.revision}>
+                            <Cell column={c} entity={entity} />
+                          </CellBoundary>
                         </div>
                       ))}
                     </div>
@@ -1318,7 +1321,7 @@ export function sizeColumns(
     }
     // A heading is 12px, a little narrower than the cells' text.
     const heading = textWidth(c.label) * 0.93 + PADDING + (c.sort ? 16 : 0);
-    const texts = c.text ? rows.map((e) => c.text?.(e) ?? "") : [];
+    const texts = c.text ? rows.map((e) => textOf(c, e)) : [];
     if (c.fit === "id") {
       const longest = Math.max(10, ...texts.map((t) => t.length));
       const width = Math.max(heading, longest * MONO_CHAR + PADDING);
@@ -1348,11 +1351,44 @@ export function sizeColumns(
   };
 }
 
+/** A record's cell in a column. */
+function Cell({ column, entity }: { column: Column; entity: Entity }) {
+  return <>{column.cell(entity)}</>;
+}
+
+/**
+ * A cell that can't be drawn says so, and the rest of the list is drawn. A reader's chosen
+ * columns are kept in their browser, so a column whose values fail to draw would otherwise
+ * break the list on every visit, Columns menu and all. React reports the error.
+ */
+class CellBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false };
+
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+
+  override render(): ReactNode {
+    if (this.state.failed) return <span className="muted">Can’t show this value</span>;
+    return this.props.children;
+  }
+}
+
+/** A cell's text, for sizing its column and showing it in full; none when it can't be
+ * worked out, as its cell then says. */
+function textOf(column: Pick<Column, "text">, entity: Entity): string {
+  try {
+    return column.text?.(entity) ?? "";
+  } catch {
+    return "";
+  }
+}
+
 /** A cell's whole text, to show when pointed at, if it may be cut short: when it's wider
  * than its column's narrowest. A long sequence's is shown in part. */
 function cutShort(column: Column, entity: Entity, width: number | undefined): string | undefined {
   if (!column.text || column.fit === "id" || width === undefined) return undefined;
-  const text = column.text(entity);
+  const text = textOf(column, entity);
   if (!text || textWidth(text) + PADDING <= width) return undefined;
   return text.length > 500 ? `${text.slice(0, 500)}…` : text;
 }
