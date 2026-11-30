@@ -41,6 +41,12 @@ DISCREPANCIES = (Outcome.MISSING, Outcome.EXTRA, Outcome.DAMAGED, Outcome.REJECT
 NOTED = (Outcome.DAMAGED, Outcome.REJECTED, Outcome.EXTRA)
 MAX_NOTE = 2000
 MAX_SCAN_CODE = 200
+#: What's said of a record whose type needs a scan to move it, when no scan on the receipt
+#: confirms it's the one put away.
+UNCONFIRMED = (
+    "{hrid} needs a scan that identifies it to be put away, and none on this receipt does: "
+    "keep it in custody, then put it away with its scan."
+)
 
 DISCREPANCY = kinds.register(
     kinds.Kind(
@@ -535,6 +541,42 @@ def _placements(
     return putting, wanted, undecided
 
 
+def _scans(receipt: Receipt, lines: Sequence[ReceiptLine]) -> dict[UUID, storage.Confirmation]:
+    """The scan behind each line's current outcome, by its record: what confirms, to the
+    move putting it away, that it's the tube scanned, where its type needs a scan to move it
+    (ADR 0180). The move checks it as it would a scan given with it. A line checked by
+    hand, or whose outcome was changed by hand since, has none; one whose note alone was
+    edited since keeps its scan."""
+    linked = {line.pk: line for line in lines if line.entity_id is not None}
+    behind: dict[UUID, dict[str, Any] | None] = {}
+    events = (
+        receipt.observations.filter(line_id__in=list(linked), kind="outcome")
+        .order_by("-revision", "-id")
+        .values_list("line_id", "before", "after")
+    )
+    for line_id, before, after in events:
+        if line_id is None or line_id in behind or after is None:
+            continue
+        if before is not None and before.get("outcome") == after.get("outcome"):
+            continue  # its note, or whether it's removed: the outcome is an earlier one's
+        scan = after.get("scan")
+        behind[line_id] = (
+            scan
+            if isinstance(scan, dict) and after.get("outcome") == linked[line_id].outcome
+            else None
+        )
+    out: dict[UUID, storage.Confirmation] = {}
+    for line_id, scan in behind.items():
+        code = scan.get("code") if scan is not None else None
+        entity_id = linked[line_id].entity_id
+        if isinstance(code, str) and code.strip() and entity_id is not None:
+            mode: scan_identity.ScanMode = (
+                "iki_id" if scan is not None and scan.get("identity_basis") == "iki_id" else "label"
+            )
+            out[entity_id] = storage.Confirmation(code, mode)
+    return out
+
+
 @transaction.atomic
 def preview_put_away(
     user: User, receipt: Receipt, put_away: Sequence[PutAway], *, plan_revision: int
@@ -543,7 +585,7 @@ def preview_put_away(
     receipt = _open(user, receipt, plan_revision)
     lines = list(receipt.lines.filter(removed=False).select_related("entity"))
     wrong: dict[str, list[str]] = {}
-    _, wanted, _ = _placements(lines, put_away, wrong)
+    putting, wanted, _ = _placements(lines, put_away, wrong)
     if wrong:
         raise Wrong(wrong)
     taken = frozenset(
@@ -551,7 +593,13 @@ def preview_put_away(
         for line in lines
         if line.entity_id and line.outcome in (*RECEIVED, Outcome.REJECTED)
     )
-    return storage.plan(user, wanted, taken_into_custody=taken)
+    return storage.plan(
+        user,
+        wanted,
+        confirmations=_scans(receipt, putting),
+        taken_into_custody=taken,
+        unconfirmed=UNCONFIRMED,
+    )
 
 
 @transaction.atomic
@@ -644,14 +692,18 @@ def complete(
                     user,
                     wanted,
                     reason=reason,
+                    confirmations=_scans(receipt, putting),
                     operation=receipt.operation,
                     reviewed=plan,
                     require_position_review=True,
+                    unconfirmed=UNCONFIRMED,
                 )
             except Wrong as error:
                 raise Wrong(
                     {
-                        f"put_away/{k.split('/', 1)[1]}" if k.startswith("items/") else k: v
+                        f"put_away/{k.split('/', 1)[1]}"
+                        if k.startswith(("moves/", "items/"))
+                        else k: v
                         for k, v in error.errors.items()
                     }
                 ) from None

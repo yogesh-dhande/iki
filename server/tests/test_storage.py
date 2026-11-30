@@ -3,6 +3,10 @@ by one record; moves, all or none, each with who, when and why; custody; receivi
 request's tubes against what it expected; reconciling a box by scan; and draws from a tube,
 linked to the sample and the experiment it went into."""
 
+import itertools
+import threading
+from collections.abc import Callable
+from dataclasses import replace
 from importlib import import_module
 from typing import Any
 
@@ -18,6 +22,7 @@ from test_webhooks import make as make_webhook
 
 from iki_server.accounts.models import User
 from iki_server.audit.models import AuditEvent
+from iki_server.entities import registry
 from iki_server.entities.models import Entity
 from iki_server.graph.models import Edge
 from iki_server.notifications.models import Notification
@@ -28,6 +33,7 @@ from iki_server.storage import labels, services
 from iki_server.storage.grids import NotAPosition, Shape
 from iki_server.storage.models import Event, Place, ReconciliationLine
 from iki_server.webhooks import services as webhooks
+from iki_spec.model import EntityType
 
 pytestmark = pytest.mark.django_db
 
@@ -206,6 +212,128 @@ def test_a_freezer_holds_racks_and_boxes_and_a_box_says_where_it_is(world: World
     assert api.get("/storage/scan", code="nothing-at-all").json()["matches"] == []
 
 
+def racks_hold_racks(redeclare: Callable[[str, EntityType], None]) -> None:
+    """A lab's plugin can let a container type hold its own, as a generic location does."""
+    declared = registry.types()[RACK]
+    assert declared.storage is not None
+    redeclare(RACK, replace(declared, storage=replace(declared.storage, holds=(BOX, RACK))))
+
+
+def test_nothing_goes_inside_itself_by_a_bulk_move(
+    world: World, redeclare: Callable[[str, EntityType], None]
+) -> None:
+    """Each move of a batch is checked against what holds what once all of them are made:
+    two racks each put in the other in one batch are refused, and nothing moves."""
+    racks_hold_racks(redeclare)
+    api = Api(world.browser("editor"))
+    first = made(api, world.project, RACK, {"name": "Rack 1"})
+    second = made(api, world.project, RACK, {"name": "Rack 2"})
+    before = Event.objects.count()
+    refused = errors(moves(api, (first, second, None), (second, first, None)))
+    assert refused == {
+        "#/moves/0": f"{second['hrid']} would be inside {first['hrid']} once the other moves "
+        "are made, so it can't go in it.",
+        "#/moves/1": f"{first['hrid']} would be inside {second['hrid']} once the other moves "
+        "are made, so it can't go in it.",
+    }
+    assert Event.objects.count() == before and not Place.objects.exists()
+    # One in the other is fine; then the other in it isn't, as it is now.
+    moved(api, (first, second, None))
+    assert errors(moves(api, (second, first, None)))["#/moves/0"] == (
+        f"{first['hrid']} is inside {second['hrid']}, so it can't go in it."
+    )
+
+
+def test_nothing_goes_inside_itself_however_deep(
+    world: World, redeclare: Callable[[str, EntityType], None]
+) -> None:
+    """Containment is walked all the way out: a rack 20 deep in another is inside it, and
+    that one isn't put in it."""
+    racks_hold_racks(redeclare)
+    api = Api(world.browser("editor"))
+    racks = [made(api, world.project, RACK, {"name": f"Rack {i}"}) for i in range(21)]
+    # Each inside the next, in one batch: a deep hierarchy is fine.
+    moved(api, *((inner, outer, None) for inner, outer in itertools.pairwise(racks)))
+    where = api.get(f"/entities/{racks[0]['id']}/location").json()
+    assert where["stored"]
+    before = Event.objects.count()
+    outermost, innermost = racks[-1], racks[0]
+    assert errors(moves(api, (outermost, innermost, None)))["#/moves/0"] == (
+        f"{innermost['hrid']} is inside {outermost['hrid']}, so it can't go in it."
+    )
+    assert Event.objects.count() == before
+    assert not Place.objects.filter(pk=outermost["id"]).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_moves_that_rearrange_what_holds_what_take_turns(
+    world: World, redeclare: Callable[[str, EntityType], None]
+) -> None:
+    """Two moves at once, each checked against what holds what now, could each put a rack
+    inside the other's: X into Y while Y's holder goes into X's. So a move of a container
+    that holds something waits for another; a tube's doesn't."""
+    racks_hold_racks(redeclare)
+    api = Api(world.browser("editor"))
+    outer, inner, other = (made(api, world.project, RACK, {"name": n}) for n in "XYZ")
+    cryo = box(api, world.project, "Box X")
+    sample = tube(api, world.project, "NEST-1")
+    moved(api, (inner, outer, None))
+    user = world.users["editor"]
+    held, done = threading.Event(), threading.Event()
+
+    def rearranging() -> None:
+        try:
+            with transaction.atomic(), connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", [services.NESTING]
+                )
+                held.set()
+                done.wait(30)
+        finally:
+            connection.close()
+
+    def moving(record: Any, to: Any, done_moves: list[bool]) -> None:
+        try:
+            what, where = (Entity.objects.get(pk=r["id"]) for r in (record, to))
+            services.move(user, [services.Wanted(what, where)], reason="Reorganised")
+            done_moves.append(True)
+        finally:
+            connection.close()
+
+    other_move = threading.Thread(target=rearranging)
+    other_move.start()
+    assert held.wait(30)
+    try:
+        # A tube put in a box holds nothing and fills nothing: it doesn't wait.
+        tube_moved: list[bool] = []
+        plain = threading.Thread(target=moving, args=(sample, cryo, tube_moved))
+        plain.start()
+        plain.join(30)
+        assert tube_moved == [True]
+        # A rack holding another does.
+        rack_moved: list[bool] = []
+        holder = threading.Thread(target=moving, args=(outer, other, rack_moved))
+        holder.start()
+        with connection.cursor() as cursor:
+            for _ in range(3000):
+                cursor.execute(
+                    "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"
+                    " AND database = (SELECT oid FROM pg_database"
+                    "  WHERE datname = current_database())"
+                )
+                if cursor.fetchone()[0]:
+                    break
+                holder.join(0.01)
+            else:
+                raise AssertionError("Moving the rack didn't wait for the other move.")
+        assert not rack_moved
+    finally:
+        done.set()
+        other_move.join(30)
+    holder.join(30)
+    assert rack_moved == [True]
+
+
 def test_a_bulk_move_makes_the_plan_its_preview_showed(world: World) -> None:
     """ADR 0207, with two clients: moves sent with their preview's ``plan`` are made as it
     showed them, each record from where it was and to the well shown, or not at all. Another
@@ -336,6 +464,31 @@ def test_a_checked_out_tube_keeps_its_position_until_its_checked_in(world: World
     assert where["custodian"] is None and where["position"] == "A1"
     kinds = [e["kind"] for e in api.get(f"/entities/{a['id']}/location/events").json()["items"]]
     assert kinds == ["checked_in", "handed_over", "checked_out", "placed"]
+
+
+@pytest.mark.parametrize("named", ["by-id-twice", "by-id-and-hrid"])
+def test_a_tube_named_twice_in_a_check_out_is_one_handoff_refused(world: World, named: str) -> None:
+    """A check-out is one handoff of each tube: naming one twice, even once by its ID and
+    once by its HRID, is refused, and nothing is checked out."""
+    api = Api(world.browser("editor"))
+    cryo = box(api, world.project, rows=1, columns=2)
+    a, b = tube(api, world.project, "TW1"), tube(api, world.project, "TW2")
+    moved(api, (a, cryo, "A1"), (b, cryo, "A2"))
+    again = a["id"] if named == "by-id-twice" else a["hrid"]
+    before = (
+        Event.objects.count(),
+        AuditEvent.objects.count(),
+        list(Place.objects.order_by("pk").values()),
+    )
+    out = api.post("/storage/check-out", {"records": [a["id"], b["id"], again], "reason": "SEC"})
+    assert out.status_code == 422, out.content
+    assert errors(out) == {"#/records/2": f"{a['hrid']} is named twice."}
+    assert (
+        Event.objects.count(),
+        AuditEvent.objects.count(),
+        list(Place.objects.order_by("pk").values()),
+    ) == before
+    assert api.every("/storage/checked-out") == []
 
 
 def test_another_projects_boxes_are_never_seen_or_used(world: World) -> None:
@@ -756,6 +909,46 @@ def test_reconciling_a_box_finds_whats_wrong_and_records_how_its_resolved(world:
     audit = AuditEvent.objects.get(action="storage.reconciled", target_id=cryo["id"])
     assert audit.data["findings"]["wrong_slot"] == 1 and audit.data["moved"] == 4
     assert Event.objects.filter(operation=audit.data["operation"]).count() == 4
+
+
+def test_a_count_moves_a_tube_needing_a_scan_on_the_scan_that_found_it(world: World) -> None:
+    """A retain tube's type needs a scan to move one. The count's scan that found it out of
+    place is what confirms, to the move, that it's the tube scanned there: checked as a
+    scan given with the move is, and kept on the movement."""
+    api = Api(world.browser("editor"))
+    cryo = box(api, world.project, rows=2, columns=2)
+    retains = [
+        made(api, world.project, "acme/protein.RetainTube", {"barcode": code})
+        for code in ("RTC-1", "RTC-2")
+    ]
+    out_of_place, stray = retains
+    moved(api, (out_of_place, cryo, "A1"), confirmations={out_of_place["id"]: "RTC-1"})
+    started = api.post(f"/storage/containers/{cryo['id']}/reconciliations")
+    assert started.status_code == 201, started.content
+    path = f"/reconciliations/{started.json()['id']}"
+    scans = [
+        {"position": "A1", "code": None},
+        {"position": "A2", "code": "RTC-1"},
+        {"position": "B1", "mode": "iki_id", "code": stray["hrid"]},
+    ]
+    found = api.post(f"{path}/scans", {"scans": scans})
+    assert found.status_code == 200, found.content
+    lines = {x["entity"]: x for x in found.json()["lines"] if x.get("entity")}
+    answer = found
+    for record, resolution in ((out_of_place, "moved"), (stray, "placed")):
+        line = lines[record["id"]]
+        answer = api.patch(
+            f"{path}/lines/{line['id']}", {"resolution": resolution}, headers=seen(line["revision"])
+        )
+        assert answer.status_code == 200, answer.content
+    done = api.post(
+        f"{path}/complete", {"missing_rest": True}, headers=seen(answer.json()["revision"])
+    )
+    assert done.status_code == 200, done.content
+    assert contents(api, cryo) == {"A2": out_of_place["hrid"], "B1": stray["hrid"]}
+    for record, proof in ((out_of_place, "RTC-1"), (stray, stray["hrid"])):
+        events = api.get(f"/entities/{record['id']}/location/events").json()["items"]
+        assert events[0]["confirmed"] == proof
 
 
 def test_a_rescan_cannot_apply_a_move_for_a_tube_now_missing(world: World) -> None:

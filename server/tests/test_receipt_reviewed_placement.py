@@ -6,10 +6,11 @@ import pytest
 from api_client import Api, problem, seen
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
-from test_receipt_observation_history import change, read
-from test_requests import Lab, _member
+from test_receipt_observation_history import change, read, row
+from test_requests import ASK, Lab, _member, submit, takes
 from test_storage import box, contents, errors, moved, sent_with_tubes, tube
 from test_storage import lab as lab
+from test_storage import made as created
 
 from iki_server.audit.models import AuditEvent
 from iki_server.entities import services as entities
@@ -347,3 +348,97 @@ def test_receiving_says_which_tubes_a_box_can_take_before_a_well_is_chosen(lab: 
         path + "/put-away/placeable", {"box": hidden["id"]}, headers=seen(receipt["revision"])
     )
     assert unseen.status_code == 404, unseen.content
+
+
+RETAIN_TUBE = "acme/protein.RetainTube"
+
+
+def retains_sent(lab: Lab, codes: list[str]) -> tuple[Any, list[Any]]:
+    """A request sending retain tubes, whose type needs a scan to move one."""
+    api = lab.api("editor")
+    tubes = [
+        created(
+            api,
+            lab.world.project,
+            RETAIN_TUBE,
+            {"barcode": code},
+            amount={"value": 50, "unit": "uL"},
+        )
+        for code in codes
+    ]
+    takes(lab)
+    ask = created(
+        api, lab.world.project, ASK, {"title": "Retain check", "tubes": [t["id"] for t in tubes]}
+    )
+    answer = submit(lab, ask["id"])
+    assert answer.status_code == 200, answer.content
+    return ask, tubes
+
+
+def history(api: Api, record: dict[str, Any]) -> list[dict[str, Any]]:
+    answer = api.get(f"/entities/{record['id']}/location/events")
+    assert answer.status_code == 200, answer.content
+    events: list[dict[str, Any]] = answer.json()["items"]
+    return events
+
+
+def test_a_tube_needing_a_scan_to_move_is_put_away_on_the_scan_that_received_it(
+    lab: Lab,
+) -> None:
+    """The receipt's scan of a retain tube is what confirms, to the move putting it away,
+    that it's the tube scanned: checked as a scan given with the move is, and kept on the
+    movement. One checked by hand has no scan, so it isn't put away, and nothing changes;
+    kept in custody, it's put away later with its scan."""
+    api = lab.api("tech")
+    incoming = box(api, lab.core, "Receiving", 1, 2)
+    request, (scanned, ticked) = retains_sent(lab, ["RT-SCANNED-1", "RT-TICKED-2"])
+    receipt = change(api, "POST", f"/entities/{request['id']}/receipts", status=201)
+    path = f"/receipts/{receipt['id']}"
+    by_record = {str(line["entity"]): line["id"] for line in receipt["lines"]}
+    first, second = by_record[scanned["id"]], by_record[ticked["id"]]
+    receipt = change(api, "POST", path + "/scan", code="RT-SCANNED-1")["receipt"]
+    receipt = change(api, "PATCH", f"{path}/lines/{second}", outcome="matched")
+    # A note added since is the same observation: its scan still stands.
+    receipt = change(
+        api,
+        "PATCH",
+        f"{path}/lines/{first}",
+        row(receipt, first),
+        outcome="matched",
+        note="Frosted",
+    )
+    receipt = change(api, "PATCH", path, receipt, handed_over_by="Courier 104")
+    put = [
+        {"line": first, "to": incoming["id"], "position": "A1"},
+        {"line": second, "to": incoming["id"], "position": "A2"},
+    ]
+    refusal = (
+        f"{ticked['hrid']} needs a scan that identifies it to be put away, and none on this "
+        "receipt does: keep it in custody, then put it away with its scan."
+    )
+    reviewed = seen(receipt["revision"])
+    preview = api.post(path + "/put-away/preview", {"put_away": put}, headers=reviewed)
+    assert preview.status_code == 200, preview.content
+    assert [m["problems"] for m in preview.json()["moves"]] == [[], [refusal]]
+    ids = [scanned["id"], ticked["id"]]
+    before = custody_state(api, path, ids)
+    refused = api.post(path + "/complete", {"put_away": put}, headers=reviewed)
+    assert errors(refused) == {"#/put_away/1": refusal}
+    assert custody_state(api, path, ids) == before
+
+    done = change(
+        api, "POST", path + "/complete", receipt, put_away=put[:1], keep_in_custody=[second]
+    )
+    assert done["status"] == "completed"
+    assert contents(api, incoming) == {"A1": scanned["hrid"]}
+    put_away = history(api, scanned)[0]
+    assert (put_away["kind"], put_away["confirmed"]) == ("placed", "RT-SCANNED-1")
+    event = AuditEvent.objects.get(
+        action="storage.moved", target_id=scanned["id"], data__kind="placed"
+    )
+    assert event.data["confirmed"] == "RT-SCANNED-1"
+    # Held, the one checked by hand is put away with a scan of its own.
+    proof = {ticked["id"]: {"mode": "iki_id", "code": ticked["hrid"]}}
+    moved(api, (ticked, incoming, "A2"), reason="Put away", confirmations=proof)
+    assert contents(api, incoming) == {"A1": scanned["hrid"], "A2": ticked["hrid"]}
+    assert history(api, ticked)[0]["confirmed"] == ticked["hrid"]

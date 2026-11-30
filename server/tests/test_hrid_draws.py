@@ -5,9 +5,11 @@ sequence past the bundle's numbers and waited for every transaction that drew fr
 (:func:`iki_server.entities.hrids.settle`). That wait finds the drawers by the drawing
 lock :func:`~iki_server.entities.hrids.drawing` takes, so a number drawn without it could
 be handed out while an import keeps the same one. This holds the code to it: SQL that
-draws from a sequence (``nextval``) is only where the lock is taken first, in
-``hrids.draw``, in an import's set-based inserts right after ``drawing(...)``, and in the
-migration's ``iki_hrid_advance``, which only moves a sequence forward for ``settle``.
+draws an HRID (``iki_hrid_draw``) is only where the lock is taken first, in
+``hrids.draw``, and in an import's set-based inserts right after ``drawing(...)``. Only
+the migrations' functions draw from a sequence themselves (``nextval``): ``iki_hrid_draw``,
+under the sequence's counter lock, and ``iki_hrid_advance``, which only moves a sequence
+forward for ``settle``.
 """
 
 import ast
@@ -19,7 +21,11 @@ SOURCES = [ROOT / "server" / "src", ROOT / "plugins", ROOT / "examples"]
 
 HRIDS = "iki_server/entities/hrids.py"
 IMPORTS = "iki_server/runs/imports.py"
-ADVANCE = "iki_server/bundles/migrations/0004_hrid_advance.py"
+DRAW = "iki_server/entities/migrations/0034_hrid_draw.py"
+ADVANCES = (
+    "iki_server/bundles/migrations/0004_hrid_advance.py",
+    "iki_server/bundles/migrations/0008_hrid_advance_counter.py",
+)
 
 #: Draws from sequences that aren't HRIDs', and what each is.
 OTHER_SEQUENCES = {
@@ -29,14 +35,20 @@ OTHER_SEQUENCES = {
 
 
 def _draws(tree: ast.AST) -> list[ast.Constant]:
-    """The string literals that draw from a sequence."""
+    """The string literals that draw from a sequence, or draw an HRID."""
     return [
         node
         for node in ast.walk(tree)
         if isinstance(node, ast.Constant)
         and isinstance(node.value, str)
-        and "nextval" in node.value.lower()
+        and ("nextval" in node.value.lower() or "iki_hrid_draw(" in node.value.lower())
+        and not node.value.lstrip().upper().startswith("DROP FUNCTION")
     ]
+
+
+def _direct(sql: str) -> bool:
+    """Whether ``sql`` draws from a sequence itself, rather than by ``iki_hrid_draw``."""
+    return "nextval" in sql.lower()
 
 
 def _calls(node: ast.AST, name: str) -> bool:
@@ -100,7 +112,7 @@ def _function_of(tree: ast.AST, node: ast.AST) -> ast.FunctionDef | None:
 
 def test_an_hrid_is_drawn_only_under_its_sequences_drawing_lock() -> None:
     misplaced = []
-    found = {HRIDS: 0, IMPORTS: 0, ADVANCE: 0}
+    found = {HRIDS: 0, IMPORTS: 0, DRAW: 0, **dict.fromkeys(ADVANCES, 0)}
     for source in SOURCES:
         for path in sorted(source.rglob("*.py")):
             module = path.relative_to(source).as_posix()
@@ -114,7 +126,9 @@ def test_an_hrid_is_drawn_only_under_its_sequences_drawing_lock() -> None:
                     continue
                 if module in found:
                     found[module] += 1
-                if module == HRIDS:
+                if module in (HRIDS, IMPORTS) and _direct(sql):
+                    misplaced.append(f"{where} draws from the sequence, not by iki_hrid_draw")
+                elif module == HRIDS:
                     function = _function_of(tree, draw)
                     if function is None or function.name != "draw":
                         misplaced.append(f"{where}: hrids draws only in draw()")
@@ -126,7 +140,11 @@ def test_an_hrid_is_drawn_only_under_its_sequences_drawing_lock() -> None:
                 elif module == IMPORTS:
                     if not _drawn_after_drawing(tree, draw):
                         misplaced.append(f"{where}: not right after drawing(sequence_name(...))")
-                elif module == ADVANCE:
+                elif module == DRAW:
+                    # It draws only under the sequence's counter lock, shared.
+                    if "FUNCTION iki_hrid_draw" not in sql or "pg_advisory_lock_shared" not in sql:
+                        misplaced.append(f"{where}: not iki_hrid_draw")
+                elif module in ADVANCES:
                     # It refuses any sequence but an HRID's and only ever moves one forward.
                     if "setval" not in sql or "iki_hrid_" not in sql:
                         misplaced.append(f"{where}: not iki_hrid_advance")
@@ -134,7 +152,7 @@ def test_an_hrid_is_drawn_only_under_its_sequences_drawing_lock() -> None:
                     misplaced.append(f"{where} draws a number outside hrids.draw")
     assert not misplaced, "\n".join(misplaced)
     # The guard sees what it guards: if one of these moves, it must move with it.
-    assert found == {HRIDS: 1, IMPORTS: 2, ADVANCE: 1}, found
+    assert found == {HRIDS: 1, IMPORTS: 2, DRAW: 1, ADVANCES[0]: 1, ADVANCES[1]: 2}, found
 
 
 def _holding(function: ast.FunctionDef, node: ast.AST) -> ast.stmt:
@@ -146,17 +164,23 @@ def test_the_guard_finds_a_draw_without_the_lock(tmp_path: Path) -> None:
     """A draw that doesn't follow ``drawing`` is found, as is one after another sequence's."""
     unlocked = ast.parse(
         "def f(cursor):\n"
-        "    cursor.execute('SELECT nextval(%(sequence)s)', {'sequence': sequence_name('A')})\n"
+        "    cursor.execute(\n"
+        "        'SELECT iki_hrid_draw(%(sequence)s)', {'sequence': sequence_name('A')}\n"
+        "    )\n"
     )
     other = ast.parse(
         "def f(cursor):\n"
         "    drawing(sequence_name('A'))\n"
-        "    cursor.execute('SELECT nextval(%(sequence)s)', {'sequence': sequence_name('B')})\n"
+        "    cursor.execute(\n"
+        "        'SELECT iki_hrid_draw(%(sequence)s)', {'sequence': sequence_name('B')}\n"
+        "    )\n"
     )
     locked = ast.parse(
         "def f(cursor):\n"
         "    drawing(sequence_name(p))\n"
-        "    cursor.execute('SELECT nextval(%(sequence)s)', {'sequence': sequence_name(p)})\n"
+        "    cursor.execute(\n"
+        "        'SELECT iki_hrid_draw(%(sequence)s)', {'sequence': sequence_name(p)}\n"
+        "    )\n"
     )
     assert not _drawn_after_drawing(unlocked, _draws(unlocked)[0])
     assert not _drawn_after_drawing(other, _draws(other)[0])

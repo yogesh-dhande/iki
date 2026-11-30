@@ -44,6 +44,8 @@ from iki_spec.model import EntityType, Storage
 MAX_DEPTH = 16
 #: At most this many records in one move.
 MAX_MOVES = 1536
+#: The advisory lock moves that rearrange what holds what take turns by (:func:`_nesting`).
+NESTING = "iki.storage.nesting"
 
 
 class Wrong(Invalid):
@@ -333,12 +335,20 @@ class ConfirmationScope:
     """The selection and all its source boxes. A tube without a known source
     requires checking the caller's whole readable inventory."""
 
-    def __init__(self, user: User, records: Sequence[Entity], codes: Sequence[str]) -> None:
+    def __init__(
+        self,
+        user: User,
+        records: Sequence[Entity],
+        codes: Sequence[str],
+        *,
+        taken_into_custody: frozenset[UUID] = frozenset(),
+    ) -> None:
         self.selected = {record.pk for record in records}
+        # What a receipt takes into custody is out of its box before it's put away.
         sources = list(
-            Place.objects.filter(pk__in=self.selected, container__isnull=False).values_list(
-                "container_id", flat=True
-            )
+            Place.objects.filter(pk__in=self.selected, container__isnull=False)
+            .exclude(pk__in=taken_into_custody)
+            .values_list("container_id", flat=True)
         )
         boxes = set(sources)
         occupants = Place.objects.filter(container_id__in=boxes).values_list("pk", flat=True)
@@ -433,12 +443,15 @@ def plan(
     receiving: bool = False,
     taken_into_custody: frozenset[UUID] = frozenset(),
     placing: bool = True,
+    unconfirmed: str | None = None,
 ) -> list[Planned]:
     """What each move would do, and each problem with it, changing nothing. ``receiving``
     takes custody from wherever a record was recorded. A receipt preview supplies the
     records it will have taken out of their prior locations before putting any away.
     Without ``placing``, only whether each record can go in its container at all is
-    checked, before any position is chosen: what a picker offers wells for."""
+    checked, before any position is chosen: what a picker offers wells for. ``unconfirmed``
+    is what's said of a record whose type needs a scan to move it and that has no
+    proof that confirms it, ``{hrid}`` naming it."""
     if len(wanted) > MAX_MOVES:
         raise Wrong({"moves": [f"has more than {MAX_MOVES} moves."]})
     records = [w.record.pk for w in wanted]
@@ -460,9 +473,10 @@ def plan(
         if p.pk not in moving and p.pk not in taken_into_custody:
             staying[p.container_id].add((p.row, p.column))  # type: ignore[arg-type]
     claimed: dict[Any, set[tuple[int, int]]] = {pk: set() for pk in targets}
+    loops = _loops(wanted, taken_into_custody)
     out: list[Planned] = []
     seen: set[Any] = set()
-    for w in wanted:
+    for i, w in enumerate(wanted):
         was = places.get(w.record.pk)
         planned = Planned(
             w.record,
@@ -497,7 +511,7 @@ def plan(
             if was is None or was.container_id is None:
                 problems.append(f"{record.hrid} isn't in storage.")
             continue
-        _into(user, planned, readable, receiving=receiving)
+        _into(user, planned, readable, loops.get(i), receiving=receiving)
         if problems or not placing:
             continue
         shape = planned.shape
@@ -543,6 +557,8 @@ def plan(
         [w.record for w in wanted],
         [p.record for p in out if not p.problems],
         confirmations or {},
+        taken_into_custody=taken_into_custody,
+        unconfirmed=unconfirmed,
     )
     for planned in out:
         if planned.record.pk in errors and not planned.problems:
@@ -551,7 +567,55 @@ def plan(
     return out
 
 
-def _into(user: User, planned: Planned, readable: set[Any], *, receiving: bool) -> None:
+def _loops(wanted: Sequence[Wanted], taken_into_custody: frozenset[UUID]) -> dict[int, str]:
+    """What's wrong with each move that would put a record inside itself, by its index:
+    inside what's inside it now, or what the other moves put there. Nothing is inside itself
+    through any depth (ADR 0180), so the whole of each path out is walked, as it is now and
+    as it would be once every move is made."""
+    now = _held_by([w.to.pk for w in wanted if w.to is not None])
+    # A receipt's preview: what it takes into custody is out of wherever it was.
+    now.update({pk: None for pk in taken_into_custody if pk in now})
+    after = {**now, **{w.record.pk: w.to.pk if w.to is not None else None for w in wanted}}
+    out: dict[int, str] = {}
+    for i, w in enumerate(wanted):
+        if w.to is None:
+            continue
+        if _reaches(w.to.pk, w.record.pk, now):
+            out[i] = f"{w.to.hrid} is inside {w.record.hrid}, so it can't go in it."
+        elif _reaches(w.to.pk, w.record.pk, after):
+            out[i] = (
+                f"{w.to.hrid} would be inside {w.record.hrid} once the other moves are made, "
+                "so it can't go in it."
+            )
+    return out
+
+
+def _held_by(ids: Iterable[Any]) -> dict[Any, Any]:
+    """The container each of ``ids`` is in now, and each of those containers' own, all the
+    way out, however deep: None for one that's in nothing."""
+    parents: dict[Any, Any] = {}
+    frontier = set(ids)
+    while frontier:
+        found = dict(Place.objects.filter(pk__in=frontier).values_list("pk", "container_id"))
+        parents.update({pk: found.get(pk) for pk in frontier})
+        frontier = set(found.values()) - parents.keys() - {None}
+    return parents
+
+
+def _reaches(start: Any, record: Any, parents: Mapping[Any, Any]) -> bool:  # noqa: ANN401 - IDs
+    """Whether ``record`` is ``start``, or holds it, by ``parents``."""
+    node, seen = start, set()
+    while node is not None and node not in seen:
+        if node == record:
+            return True
+        seen.add(node)
+        node = parents.get(node)
+    return False
+
+
+def _into(
+    user: User, planned: Planned, readable: set[Any], loop: str | None, *, receiving: bool
+) -> None:
     to, record, problems = planned.to, planned.record, planned.problems
     assert to is not None  # noqa: S101
     if to.pk not in readable:
@@ -569,8 +633,8 @@ def _into(user: User, planned: Planned, readable: set[Any], *, receiving: bool) 
     if record.archived_at is not None:
         problems.append(f"{record.hrid} is archived: restore it to put it away.")
         return
-    if to.pk == record.pk or any(c.pk == record.pk for c, _, _ in chain(to)):
-        problems.append(f"{to.hrid} is inside {record.hrid}, so it can't go in it.")
+    if loop is not None:
+        problems.append(loop)
         return
     if not keeps(user, to):
         problems.append(f"Putting things in {to.hrid} needs Editor in its project.")
@@ -587,9 +651,14 @@ def _confirmed(
     selected: Sequence[Entity],
     checking: Sequence[Entity],
     confirmations: Mapping[Any, str | Confirmation],
+    *,
+    taken_into_custody: frozenset[UUID] = frozenset(),
+    unconfirmed: str | None = None,
 ) -> tuple[dict[UUID, str], dict[UUID, str]]:
     """Verify required physical evidence once against the selection and all its
-    source boxes. Only the accepted proof is written to its movement event."""
+    source boxes. Only the accepted proof is written to its movement event. ``unconfirmed``
+    is what an operation says of a record it has no proof of, ``{hrid}`` naming it, in
+    place of asking for a scan."""
     errors: dict[UUID, str] = {}
     submitted: list[tuple[Entity, Confirmation]] = []
     for record in checking:
@@ -599,14 +668,21 @@ def _confirmed(
         value = confirmations.get(record.pk, "")
         proof = Confirmation(value) if isinstance(value, str) else value
         if not proof.code.strip():
-            errors[record.pk] = f"Scan {record.hrid} to confirm it's the one you're moving."
+            errors[record.pk] = (
+                unconfirmed or "Scan {hrid} to confirm it's the one you're moving."
+            ).format(hrid=record.hrid)
         elif len(proof.code) > 200:
             errors[record.pk] = "The confirmation must be at most 200 characters."
         else:
             submitted.append((record, proof))
     verified: dict[UUID, str] = {}
     if submitted:
-        scope = ConfirmationScope(user, selected, [proof.code for _, proof in submitted])
+        scope = ConfirmationScope(
+            user,
+            selected,
+            [proof.code for _, proof in submitted],
+            taken_into_custody=taken_into_custody,
+        )
         for record, proof in submitted:
             try:
                 match = scope.resolve(proof.code, mode=proof.mode)
@@ -616,9 +692,9 @@ def _confirmed(
                 verified[record.pk] = proof.code.strip()
             else:
                 errors[record.pk] = (
-                    f"Could not confirm {record.hrid}. "
-                    "Scan its record link or enter its printed Iki ID."
-                )
+                    unconfirmed
+                    or "Could not confirm {hrid}. Scan its record link or enter its printed Iki ID."
+                ).format(hrid=record.hrid)
     return verified, errors
 
 
@@ -650,6 +726,23 @@ def _lock_moves(wanted: Sequence[Wanted]) -> None:
         raise Wrong(
             {"items": ["A record changed location. Review its current position and retry."]}
         )
+    _nesting(wanted)
+
+
+def _nesting(wanted: Sequence[Wanted]) -> None:
+    """Moves that put a container that holds something, or that this one fills, inside
+    another take turns, so each finds what holds what as the one before left it: two at
+    once, each checked against what's there now, could each put one inside the other's.
+
+    Only such moves can close a loop, and what a record holds can't change while it's
+    locked, as every move into or out of it locks it too. They take the turn after their
+    records' locks, which nothing waits on while holding the turn."""
+    moving = {w.record.pk for w in wanted}
+    filled = {w.to.pk for w in wanted if w.to is not None}
+    if not (moving & filled or Place.objects.filter(container_id__in=moving).exists()):
+        return
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", [NESTING])
 
 
 def move(
@@ -663,6 +756,7 @@ def move(
     handed_over_by: str = "",
     reviewed: str | None = None,
     require_position_review: bool = False,
+    unconfirmed: str | None = None,
 ) -> list[Event]:
     """Puts each record where it's wanted, all of them or none, as one operation.
     ``reviewed`` names the plan a preview showed (:func:`identify`): if the moves would
@@ -677,7 +771,13 @@ def move(
         for to in {w.to.pk: w.to for w in wanted if w.to is not None}.values():
             if is_container(to.type):
                 ensure_container(to)
-        planned = plan(user, wanted, confirmations=confirmations, receiving=receiving)
+        planned = plan(
+            user,
+            wanted,
+            confirmations=confirmations,
+            receiving=receiving,
+            unconfirmed=unconfirmed,
+        )
         needs_review = require_position_review and any(
             item.position is None and step.position is not None
             for item, step in zip(wanted, planned, strict=True)
@@ -858,9 +958,13 @@ def check_out(user: User, records: Sequence[Entity], *, to: User, reason: str = 
     with transaction.atomic():
         places = _custody(user, records)
         wrong: dict[str, list[str]] = {}
+        seen: set[UUID] = set()
         for i, r in enumerate(records):
             p = places.get(r.pk)
-            if p is None or p.container_id is None:
+            if r.pk in seen:
+                # By its ID and by its HRID, it's still one tube handed over once.
+                wrong[f"records/{i}"] = [f"{r.hrid} is named twice."]
+            elif p is None or p.container_id is None:
                 wrong[f"records/{i}"] = [f"{r.hrid} isn't in storage, so it isn't checked out."]
             elif p.custodian_id is not None:
                 wrong[f"records/{i}"] = [f"{r.hrid} is checked out already."]
@@ -870,6 +974,7 @@ def check_out(user: User, records: Sequence[Entity], *, to: User, reason: str = 
                 ]
             elif not access.can_read(to, r):
                 wrong[f"records/{i}"] = [f"{to} can't read {r.hrid}, so can't have it."]
+            seen.add(r.pk)
         if wrong:
             raise Wrong(wrong)
         operation = uuid7()

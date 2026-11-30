@@ -138,7 +138,11 @@ Files' bytes are stored once by SHA-256. Before the task plans again, it
 moves each sequence whose prefix one of the bundle's HRIDs has past the
 bundle's numbers. It then waits for every transaction that drew from that
 sequence before then: a number is drawn only in the transaction that records
-it, and that transaction holds the sequence's drawing lock until it ends. So
+it, and that transaction holds the sequence's drawing lock until it ends.
+Moving the sequence on draws a number and sets it past the bundle's, as one
+step to everything drawing from it: each draw holds the sequence's counter
+lock, shared, just while it takes its number, and the move holds it
+exclusively, so the sequence never goes back past a number handed out. So
 an HRID the plan keeps is one nobody here will be given, and neither a run
 launched meanwhile nor the import fails on a duplicate. Imports keeping
 numbers of the same sequence take turns, and a later one finds the earlier
