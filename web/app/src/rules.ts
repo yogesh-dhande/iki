@@ -207,13 +207,19 @@ export function useHeldBreaks(
   type: EntityType,
   found: RuleBreak[],
   sent: unknown,
-): { found: RuleBreak[]; answered: (error: unknown, sent: unknown) => void } {
+): {
+  found: RuleBreak[];
+  /** Some of `found` are Iki's, for the values as they are. */
+  fromIki: boolean;
+  answered: (error: unknown, sent: unknown) => void;
+} {
   const [held, setHeld] = useState<{ sent: string; breaks: RuleBreak[] } | null>(null);
   const now = JSON.stringify(sent);
   const extra = held?.sent === now ? held.breaks : [];
   const seen = new Set(found.map((b) => b.rule));
   return {
     found: [...found, ...extra.filter((b) => !seen.has(b.rule))],
+    fromIki: extra.length > 0,
     answered: (error, values) => {
       const breaks = heldBy(type, error);
       if (breaks.length) setHeld({ sent: JSON.stringify(values), breaks });

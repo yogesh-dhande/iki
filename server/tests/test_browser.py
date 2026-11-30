@@ -5135,8 +5135,11 @@ def test_a_rule_only_iki_checks_holds_what_the_form_saves_anyway(
         picker.fill(toxin.hrid)
         page.get_by_role("option", name=re.compile(toxin.hrid)).click()
         page.get_by_role("button", name=button).click()
+        # What it asks for takes focus: not the reference, which isn't wrong, and whose list
+        # would open over the form.
         why = page.get_by_role("textbox", name=re.compile("^Why save it anyway"))
-        why.wait_for()
+        expect(why).to_be_focused()
+        assert picker.get_attribute("aria-invalid") != "true"
         page.get_by_text(
             "It breaks “Biosafety reviews a BSL-2 protein's batch”, which holds it for review."
         ).wait_for()

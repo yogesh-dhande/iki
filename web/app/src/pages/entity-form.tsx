@@ -20,10 +20,10 @@
  *   first; the save goes to the record without asking.
  */
 
-import { unwrap, isStale } from "@ikisci/sdk";
+import { isApiError, unwrap, isStale } from "@ikisci/sdk";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { useState, type ReactNode, type SubmitEvent } from "react";
+import { useEffect, useRef, useState, type ReactNode, type SubmitEvent } from "react";
 
 import { iki, useApiMutation } from "../api";
 import {
@@ -278,6 +278,26 @@ function givenValues(type: EntityType, fields: FieldDef[], drafts: Drafts) {
   return { given, errors };
 }
 
+/** What each field says of the rules a save breaks: a rule that refuses it, as its error; a
+ * rule that holds it, beside its notes, as the value isn't wrong (a result out of its
+ * specification is kept as measured), and the reason it needs is asked for under the
+ * fields. */
+function breakMessages(found: RuleBreak[], notes: Record<string, string>) {
+  const out = { ...notes };
+  for (const b of found.filter((b) => b.hold)) {
+    for (const name of b.fields) {
+      out[name] = out[name] ? `${b.message} ${out[name]}` : b.message;
+    }
+  }
+  return { errors: breakErrors(found.filter((b) => !b.hold)), notes: out };
+}
+
+/** A save's error as its form says it: Iki holding the values isn't one, as the form asks
+ * why under its fields instead. */
+function formError(error: unknown): unknown {
+  return isApiError(error, "hold_reason_required") ? null : error;
+}
+
 /** The checks a save makes of the rules it breaks: those that refuse it, by field, and a
  * reason for those that hold it. */
 function ruleChecks(found: RuleBreak[], hold: boolean, reason: string): Record<string, string> {
@@ -293,15 +313,24 @@ function HoldReason({
   value,
   onChange,
   error,
+  asked,
 }: {
   found: RuleBreak[];
   value: string;
   onChange: (value: string) => void;
   error: string | undefined;
+  /** Iki's answer asked for it, after a press: it takes focus as it comes. */
+  asked: boolean;
 }) {
   const labels = [...new Set(found.filter((b) => b.hold && b.label).map((b) => `“${b.label}”`))];
+  // Iki's answer to the press asks for it: it takes focus then, as a refused save's first
+  // field does, not as the form opens.
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (asked) box.current?.querySelector("textarea")?.focus();
+  }, [asked]);
   return (
-    <div className="alert alert-warning" role="note">
+    <div className="alert alert-warning" role="note" ref={box}>
       <p>
         {labels.length
           ? `It breaks ${labels.join(" and ")}, which ${labels.length === 1 ? "holds" : "hold"} it for review.`
@@ -467,7 +496,11 @@ function NewEntityForm({ type, types }: { type: EntityType; types: EntityType[] 
     [ENTITIES],
   );
   const hold = needsHold(found);
-  const form = useForm(create.error, create.isPending);
+  const form = useForm(formError(create.error), create.isPending);
+  const said = breakMessages(
+    found,
+    notesFor(type, false, drafts, { project: project.name, registry: project.registry.name }),
+  );
   const label = inSentence(type.label);
   const registers = type.identity.length > 0;
   const uploads = useUploadWait(Object.values(drafts), `create the ${label}`);
@@ -533,12 +566,9 @@ function NewEntityForm({ type, types }: { type: EntityType; types: EntityType[] 
             setDraft={(name, draft) => {
               setDrafts((current) => ({ ...current, [name]: draft }));
             }}
-            errors={{ ...breakErrors(found), ...form.errors }}
+            errors={{ ...said.errors, ...form.errors }}
             creating
-            notes={notesFor(type, false, drafts, {
-              project: project.name,
-              registry: project.registry.name,
-            })}
+            notes={said.notes}
             locked={new Set()}
             projectId={project.id}
           />
@@ -548,6 +578,7 @@ function NewEntityForm({ type, types }: { type: EntityType; types: EntityType[] 
               value={holdReason}
               onChange={setHoldReason}
               error={form.errors["hold_reason"]}
+              asked={held.fromIki}
             />
           ) : null}
           <Reason value={reason} onChange={setReason} error={form.errors["reason"]} />
@@ -785,8 +816,15 @@ function EditEntityForm({
   const leave = useLeaveGuard(changed.length > 0);
 
   const hold = needsHold(found);
-  const form = useForm(isStale(save.error) ? null : save.error, save.isPending);
+  const form = useForm(isStale(save.error) ? null : formError(save.error), save.isPending);
   const uploads = useUploadWait(Object.values(drafts), "save your changes");
+  const said = breakMessages(
+    found,
+    notesFor(type, true, base.drafts, {
+      project: opened.owner_project?.name ?? "the project",
+      registry: opened.entry?.registry.name ?? "",
+    }),
+  );
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -884,11 +922,8 @@ function EditEntityForm({
             setDraft={(name, draft) => {
               setDrafts((current) => ({ ...current, [name]: draft }));
             }}
-            errors={{ ...breakErrors(found), ...form.errors }}
-            notes={notesFor(type, true, base.drafts, {
-              project: opened.owner_project?.name ?? "the project",
-              registry: opened.entry?.registry.name ?? "",
-            })}
+            errors={{ ...said.errors, ...form.errors }}
+            notes={said.notes}
 
             locked={locked}
             projectId={(field) => {
@@ -904,6 +939,7 @@ function EditEntityForm({
               value={holdReason}
               onChange={setHoldReason}
               error={form.errors["hold_reason"]}
+              asked={held.fromIki}
             />
           ) : null}
           {returns.length ? (
