@@ -38,7 +38,7 @@ def deferred_browser_case(item: pytest.Item) -> bool:
     if not isinstance(item, pytest.Function) or not hasattr(item, "callspec"):
         return False
     params = item.callspec.params
-    dark = "dark" in (params.get("color_scheme"), params.get("scheme"))
+    dark = any(params.get(name) == "dark" for name in ("color_scheme", "scheme", "theme"))
     return dark and any(
         params.get(fixture) in ("firefox", "webkit") for fixture in ("browser", "detector_browser")
     )

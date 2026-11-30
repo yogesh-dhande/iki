@@ -1283,7 +1283,10 @@ def test_webhooks_show_their_deliveries_and_where_they_send(open_as: Any, world:
     assert_clean(page)
 
 
-def test_a_projects_page_says_what_it_holds_and_what_changed(open_as: Any, world: World) -> None:
+@pytest.mark.parametrize("color_scheme", ["light", "dark"])
+def test_a_projects_page_says_what_it_holds_and_what_changed(
+    open_as: Any, world: World, color_scheme: str
+) -> None:
     """A project's page (ADR 0176): where it is, who's in it, what changed lately, the New
     menu by keyboard, Automation's three, and a phone's width. By role, never by label
     (Firefox; see above)."""
@@ -1298,33 +1301,32 @@ def test_a_projects_page_says_what_it_holds_and_what_changed(open_as: Any, world
     )
     hrid = Entity.objects.get(pk=made.entity.pk).hrid
     width = "document.documentElement.scrollWidth - window.innerWidth <= 1"
-    for scheme in ("light", "dark"):
-        page: Page = open_as("admin", f"/projects/{world.project.slug}/", scheme)
-        crumbs = page.get_by_role("navigation", name="Breadcrumb")
-        crumbs.get_by_role("link", name="Projects", exact=True).wait_for()
-        changes = page.get_by_role("list", name="Recent changes")
-        changes.get_by_role("link", name=hrid).wait_for()
-        changes.get_by_text("Editor created").wait_for()
-        page.get_by_role("list", name="Members").get_by_role("listitem").first.wait_for()
-        assert_clean(page)
-        # New, from the keyboard: it opens, its first item has focus, Escape closes it.
-        page.get_by_role("button", name=f"New in {world.project.name}").focus()
-        page.keyboard.press("Enter")
-        menu = page.get_by_role("menu", name=f"New in {world.project.name}")
-        item = menu.get_by_role("menuitem", name="Entity", exact=True)
-        item.wait_for()
-        assert item.evaluate("e => e === document.activeElement")
-        assert_clean(page)
-        page.keyboard.press("Escape")
-        menu.wait_for(state="detached")
-        page.set_viewport_size({"width": 1440, "height": 900})
-        assert page.evaluate(width)
-        page.set_viewport_size({"width": 390, "height": 844})
-        assert page.evaluate(width)
-        page.context.close()
+    page: Page = open_as("admin", f"/projects/{world.project.slug}/", color_scheme)
+    crumbs = page.get_by_role("navigation", name="Breadcrumb")
+    crumbs.get_by_role("link", name="Projects", exact=True).wait_for()
+    changes = page.get_by_role("list", name="Recent changes")
+    changes.get_by_role("link", name=hrid).wait_for()
+    changes.get_by_text("Editor created").wait_for()
+    page.get_by_role("list", name="Members").get_by_role("listitem").first.wait_for()
+    assert_clean(page)
+    # New, from the keyboard: it opens, its first item has focus, Escape closes it.
+    page.get_by_role("button", name=f"New in {world.project.name}").focus()
+    page.keyboard.press("Enter")
+    menu = page.get_by_role("menu", name=f"New in {world.project.name}")
+    item = menu.get_by_role("menuitem", name="Entity", exact=True)
+    item.wait_for()
+    assert item.evaluate("e => e === document.activeElement")
+    assert_clean(page)
+    page.keyboard.press("Escape")
+    menu.wait_for(state="detached")
+    page.set_viewport_size({"width": 1440, "height": 900})
+    assert page.evaluate(width)
+    page.set_viewport_size({"width": 390, "height": 844})
+    assert page.evaluate(width)
+    page.context.close()
 
     # Its counts open All entities held to it, by its slug; its Entities tab has the same pills.
-    page = open_as("admin", f"/projects/{world.project.slug}/")
+    page = open_as("admin", f"/projects/{world.project.slug}/", color_scheme)
     # Once its cards have loaded: until then they grow, and the link moves under the click.
     page.get_by_role("list", name="Recent changes").get_by_role("link", name=hrid).wait_for()
     page.get_by_role("list", name="Members").get_by_role("listitem").first.wait_for()
@@ -1344,7 +1346,7 @@ def test_a_projects_page_says_what_it_holds_and_what_changed(open_as: Any, world
     assert_clean(page)
     page.context.close()
 
-    page = open_as("admin", f"/projects/{world.project.slug}/")
+    page = open_as("admin", f"/projects/{world.project.slug}/", color_scheme)
     tabs = page.get_by_role("navigation", name="Project")
     tabs.get_by_role("link", name="Automation").click()
     page.wait_for_url(re.compile(r"/automation/workflows/$"))
@@ -4000,7 +4002,10 @@ def test_a_plugins_component_runs_sandboxed_in_its_tab(
     page.wait_for_url(re.compile(rf"/projects/kinase-atlas/runs/new/\?entities={hrid}$"))
 
 
-def test_a_witness_opens_a_pinned_revision_as_iki_shows_it(open_as: Any, world: World) -> None:
+@pytest.mark.parametrize("color_scheme", ["light", "dark"])
+def test_a_witness_opens_a_pinned_revision_as_iki_shows_it(
+    open_as: Any, world: World, color_scheme: str
+) -> None:
     """A revision a component's entity pins, as an experiment pins the results its witness
     signs (ADR 0189), opens in the app, through its router: the record, or its registry
     entry, as it was then, read only, saying it isn't the record as it is now, with that
@@ -4038,7 +4043,7 @@ def test_a_witness_opens_a_pinned_revision_as_iki_shows_it(open_as: Any, world: 
         body["values"]["evidence"] = [pin]
         route.fulfill(response=response, json=body)
 
-    page = open_as("viewer", "/")
+    page = open_as("viewer", "/", color_scheme)
     page.route(re.compile(rf"/api/v1/entities/{hrid}(\?.*)?$"), pinned)
     page.goto(f"/entities/{hrid}/components/acme/protein.residues/?project=kinase-atlas")
     tab = page.frame_locator('iframe[title="Residues"]')
@@ -4094,16 +4099,15 @@ def test_a_witness_opens_a_pinned_revision_as_iki_shows_it(open_as: Any, world: 
 
     # Each, at a phone's width, in the light and the dark, fits and passes axe.
     for path in (f"/entities/{dna.pk}/revisions/1/", f"/entries/{dna_entry}/revisions/1/"):
-        for scheme in ("light", "dark"):
-            phone = open_as("viewer", path, scheme)
-            phone.set_viewport_size({"width": 390, "height": 844})
-            phone.get_by_role("region", name="Values at revision 1").wait_for()
-            assert phone.evaluate(NO_SIDEWAYS_SCROLL), (path, scheme)
-            assert_clean(phone)
-            phone.context.close()
+        phone = open_as("viewer", path, color_scheme)
+        phone.set_viewport_size({"width": 390, "height": 844})
+        phone.get_by_role("region", name="Values at revision 1").wait_for()
+        assert phone.evaluate(NO_SIDEWAYS_SCROLL), (path, color_scheme)
+        assert_clean(phone)
+        phone.context.close()
 
     # Someone who can't read the record finds nothing there, as its revision API answers.
-    outsider = open_as("outsider", f"/entities/{dna.pk}/revisions/1/")
+    outsider = open_as("outsider", f"/entities/{dna.pk}/revisions/1/", color_scheme)
     outsider.get_by_role("heading", level=1, name="Not found").wait_for()
     assert outsider.get_by_text("abl.dna").count() == 0
     assert outsider.request.get(f"/api/v1/entities/{dna.pk}/revisions/1").status == 404

@@ -23,6 +23,8 @@ def test_ci_suite_is_selected_before_shard_planning(tmp_path: Path, suite: str) 
         "def test_page(browser, color_scheme): pass\n"
         "@pytest.mark.parametrize('scheme', ['light', 'dark'])\n"
         "def test_component(browser, scheme): pass\n"
+        "@pytest.mark.parametrize('theme', ['light', 'dark'])\n"
+        "def test_story(browser, theme): pass\n"
         "def test_plain(): pass\n"
     )
     report = tmp_path / "reports"
@@ -60,7 +62,9 @@ def test_ci_suite_is_selected_before_shard_planning(tmp_path: Path, suite: str) 
         else ["chromium-light", "chromium-dark", "firefox-light", "webkit-light"]
     )
     assert browser_cases == {
-        f"{case}[{engine}]" for case in ("test_page", "test_component") for engine in engines
+        f"{case}[{engine}]"
+        for case in ("test_page", "test_component", "test_story")
+        for engine in engines
     }
     assert any(f.endswith("::test_migration") for f in files) == (suite != "pr")
     assert any(f.endswith("::test_plain") for f in files) == (suite != "nightly")
