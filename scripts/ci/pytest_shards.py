@@ -10,15 +10,23 @@ run as jobs side by side:
   every shard builds: saves evaluate plugins' rules with it).
 
 Every shard collects the whole suite, then keeps the tests of its kind and its share of
-them. A test file is never split across a kind's shards: its module-scoped fixtures (a
-server, a browser) start once. Files are dealt out longest first, by their recorded
-durations (``test-durations.json``, which CI's Python summary job refreshes), to whichever
-shard has least so far. A new file uses the per-test rate and whole-file times of nearby
-measured files of the same kind. The same collection gives the same split in every shard,
-and in each of pytest-xdist's workers.
+them, by the seconds each file's tests took when they last ran. Those come from
+``--shard-durations FILE``: in CI, the newest that a main run's Python summary job wrote
+(``shard_summary.py``), so they follow the suite as it grows; without it, this directory's
+``test-durations.json``, a copy of one. A new file uses the per-test rate and whole-file
+times of nearby measured files of the same kind.
+
+A file is kept whole where it can be, so its module-scoped fixtures (a server, a browser)
+start in one shard. One that would take more than half a shard's share is cut into as few
+pieces as get under that, balanced by its tests' recorded seconds. Then files and pieces are
+dealt out longest first to whichever shard has least so far. The same collection and
+durations give the same split in every shard, and in each of pytest-xdist's workers.
 
 With ``--shard-report DIR`` the shard writes what it planned and what it ran there;
-``shard_summary.py`` checks across the shards that every test ran in exactly one.
+``shard_summary.py`` checks across the shards that every test ran in exactly one. A
+worker's session-scoped fixtures (its test database, migrated with every plugin) set up
+once, in whichever test it runs first: that time is recorded as the worker's, not the
+test's, so it doesn't make that file look slow in the next plan.
 """
 
 from __future__ import annotations
@@ -28,6 +36,7 @@ import math
 import os
 import re
 import sys
+import time
 from collections import Counter, defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -38,7 +47,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Generator, Iterable
 
     from shard_summary import FileDuration
     from xdist.workermanage import WorkerController  # type: ignore[import-untyped]
@@ -47,6 +56,10 @@ KINDS = ("plain", "worker", "browser")
 DURATIONS = Path(__file__).with_name("test-durations.json")
 PLAN = "plan.json"
 RAN = "ran.json"
+#: A file is cut into pieces when it would take more than this share of a shard's time.
+PIECE = 0.5
+#: Where a worker's report says how long the session's fixtures took to set up in it.
+SESSION_SETUP = "shard_session_setup_seconds"
 
 _SHARD = re.compile(r"^(?P<kind>[a-z]+):(?P<index>[0-9]+)/(?P<count>[0-9]+)$")
 
@@ -142,10 +155,48 @@ def file_weights(
     return weights
 
 
-def assign(
+def case_weights(
+    nodeids: list[str], weight: float, recording: float | FileDuration | None
+) -> dict[str, float]:
+    """Estimated seconds for each of a file's tests: as recorded where the durations name
+    them, the rest an equal share of what the file's estimate leaves."""
+    cases = recording.get("cases", {}) if isinstance(recording, dict) else {}
+    known = {n: cases[n.split("::", 1)[1]] for n in nodeids if n.split("::", 1)[1] in cases}
+    unknown = [n for n in nodeids if n not in known]
+    if not unknown:
+        return known
+    left = weight - sum(known.values())
+    if left <= 0:
+        left = sum(known.values()) / len(known) * len(unknown) if known else 0.0
+    return known | dict.fromkeys(unknown, left / len(unknown))
+
+
+def _least_first(weights: Mapping[str, float], count: int) -> list[list[str]]:
+    """Longest first, each to the bin with least so far: ``count`` bins of ``weights``' keys."""
+    bins: list[list[str]] = [[] for _ in range(count)]
+    loads = [0.0] * count
+    for key in sorted(weights, key=lambda k: (-weights[k], k)):
+        least = min(range(count), key=lambda i: (loads[i], i))
+        bins[least].append(key)
+        loads[least] += weights[key]
+    return bins
+
+
+@dataclass(frozen=True)
+class Plan:
+    #: The shard, 1 to N, of every test of the kind.
+    shards: dict[str, int]
+    #: The seconds each test is estimated to take.
+    seconds: dict[str, float]
+
+    def load(self, shard: int) -> float:
+        return sum(s for n, s in self.seconds.items() if self.shards[n] == shard)
+
+
+def plan(
     kinds: Mapping[str, str], kind: str, count: int, durations: Mapping[str, float | FileDuration]
-) -> dict[str, int]:
-    """Deals the tests of ``kind`` out to shards 1 to ``count``, a whole file at a time.
+) -> Plan:
+    """Deals the tests of ``kind`` out to shards 1 to ``count``.
 
     ``kinds`` maps every collected test to its kind; ``durations`` the seconds a file's
     tests of this kind took when they last ran.
@@ -155,14 +206,34 @@ def assign(
         if test_kind == kind:
             files[file_of(nodeid)].append(nodeid)
     weight = file_weights({f: len(ids) for f, ids in files.items()}, durations)
-    loads = [0.0] * count
-    shards: dict[str, int] = {}
-    for f in sorted(files, key=lambda f: (-weight[f], f)):
-        least = min(range(count), key=lambda i: (loads[i], i))
-        loads[least] += weight[f]
-        for nodeid in files[f]:
-            shards[nodeid] = least + 1
-    return shards
+    limit = PIECE * sum(weight.values()) / count
+    seconds: dict[str, float] = {}
+    pieces: dict[str, list[str]] = {}
+    for f, nodeids in files.items():
+        if weight[f] <= limit or len(nodeids) == 1:
+            seconds.update(dict.fromkeys(nodeids, weight[f] / len(nodeids)))
+            pieces[f] = nodeids
+            continue
+        cases = case_weights(nodeids, weight[f], durations.get(f))
+        seconds.update(cases)
+        parts = min(len(nodeids), math.ceil(sum(cases.values()) / limit))
+        # A piece is named apart from every file: no file path has "::" in it.
+        pieces.update((f"{f}::{i}", piece) for i, piece in enumerate(_least_first(cases, parts)))
+    loads = {key: sum(seconds[n] for n in nodeids) for key, nodeids in pieces.items()}
+    shards = {
+        nodeid: shard
+        for shard, keys in enumerate(_least_first(loads, count), start=1)
+        for key in keys
+        for nodeid in pieces[key]
+    }
+    return Plan(shards, seconds)
+
+
+def assign(
+    kinds: Mapping[str, str], kind: str, count: int, durations: Mapping[str, float | FileDuration]
+) -> dict[str, int]:
+    """The shard of each test of ``kind``: see :func:`plan`."""
+    return plan(kinds, kind, count, durations).shards
 
 
 def start_long_singletons_early(
@@ -200,6 +271,13 @@ def python_version() -> str:
     return f"{sys.version_info.major}.{sys.version_info.minor}"
 
 
+def _finite(value: object, where: str) -> float:
+    seconds = float(value)  # type: ignore[arg-type]
+    if not math.isfinite(seconds) or seconds < 0:
+        raise ValueError(f"{where} needs finite nonnegative seconds")
+    return seconds
+
+
 def recorded_durations(path: Path, python: str, kind: str) -> dict[str, float | FileDuration]:
     """Read measured times, including legacy scalar seconds with no original test count."""
     try:
@@ -208,17 +286,19 @@ def recorded_durations(path: Path, python: str, kind: str) -> dict[str, float | 
         return {}
     result: dict[str, float | FileDuration] = {}
     for f, value in recorded.get(python, {}).get(kind, {}).items():
-        structured = isinstance(value, dict)
-        seconds = float(value["seconds"] if structured else value)
-        if not math.isfinite(seconds) or seconds < 0:
-            raise ValueError(f"{path}: {f} needs finite nonnegative seconds")
-        if structured:
-            tests = value["tests"]
-            if type(tests) is not int or tests < 1:
-                raise ValueError(f"{path}: {f} needs a positive integer test count")
-            result[f] = {"tests": tests, "seconds": seconds}
-        else:
-            result[f] = seconds
+        if not isinstance(value, dict):
+            result[f] = _finite(value, f"{path}: {f}")
+            continue
+        seconds = _finite(value["seconds"], f"{path}: {f}")
+        tests = value["tests"]
+        if type(tests) is not int or tests < 1:
+            raise ValueError(f"{path}: {f} needs a positive integer test count")
+        recording: FileDuration = {"tests": tests, "seconds": seconds}
+        if "cases" in value:
+            recording["cases"] = {
+                str(case): _finite(s, f"{path}: {f}::{case}") for case, s in value["cases"].items()
+            }
+        result[f] = recording
     return result
 
 
@@ -231,6 +311,13 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         "--shard",
         metavar="KIND:K/N",
         help=f"Run shard K of N of the tests of a kind ({', '.join(KINDS)}).",
+    )
+    group.addoption(
+        "--shard-durations",
+        metavar="FILE",
+        type=Path,
+        default=DURATIONS,
+        help="The recorded seconds to balance shards by (default: %(default)s).",
     )
     group.addoption(
         "--shard-report",
@@ -248,10 +335,13 @@ def pytest_configure(config: pytest.Config) -> None:
         return
     shard = Shard.parse(value)
     config.stash[_SHARD_KEY] = shard
-    # pytest-xdist's controller sees every test's reports; its workers collect. Without
+    if not report:
+        return
+    # pytest-xdist's controller sees every test's reports; its workers run them. Without
     # xdist, one process does both.
-    if report and not hasattr(config, "workerinput"):
+    if not hasattr(config, "workerinput"):
         config.pluginmanager.register(_Recorder(Path(report), shard), "pytest_shards_recorder")
+    config.pluginmanager.register(_SessionSetupTimer(), "pytest_shards_session_setup")
 
 
 @pytest.hookimpl(trylast=True)
@@ -261,16 +351,19 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         return
     kinds = {item.nodeid: item_kind(item) for item in items}
     python = python_version()
-    durations = recorded_durations(DURATIONS, python, shard.kind)
-    shards = assign(kinds, shard.kind, shard.count, durations)
+    durations = recorded_durations(config.getoption("--shard-durations"), python, shard.kind)
+    planned = plan(kinds, shard.kind, shard.count, durations)
+    shards = planned.shards
     keep = [item for item in items if shards.get(item.nodeid) == shard.index]
     workers = getattr(config, "workerinput", {}).get("shard_worksteal_workers")
     if shard.kind == "plain" and workers:
         by_id = {item.nodeid: item for item in keep}
-        measured_seconds = {f: _seconds(recording) for f, recording in durations.items()}
-        keep = [
-            by_id[n] for n in start_long_singletons_early(list(by_id), workers, measured_seconds)
-        ]
+        # Measured files only: an unmeasured one's estimate isn't worth reordering for.
+        here: dict[str, float] = defaultdict(float)
+        for nodeid in by_id:
+            if file_of(nodeid) in durations:
+                here[file_of(nodeid)] += planned.seconds[nodeid]
+        keep = [by_id[n] for n in start_long_singletons_early(list(by_id), workers, here)]
     drop = [item for item in items if shards.get(item.nodeid) != shard.index]
     if drop:
         config.hook.pytest_deselected(items=drop)
@@ -279,27 +372,79 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     # Every worker plans the same; the first writes it down.
     worker = getattr(config, "workerinput", {}).get("workerid")
     if report and worker in (None, "gw0"):
+        loads = {str(k): round(planned.load(k), 1) for k in range(1, shard.count + 1)}
         _write(
             Path(report) / PLAN,
-            {**_identity(python, shard), "kinds": kinds, "shards": shards},
+            {**_identity(python, shard), "kinds": kinds, "shards": shards, "planned": loads},
         )
 
 
+class _SessionSetupTimer:
+    """Times the session-scoped fixtures a test sets up, and puts it in the test's report.
+
+    Measured where the test runs, around the outermost session fixture only: one may set
+    up another from inside itself."""
+
+    def __init__(self) -> None:
+        self.depth = 0
+        self.pending = 0.0
+
+    @pytest.hookimpl(wrapper=True)
+    def pytest_fixture_setup(
+        self, fixturedef: pytest.FixtureDef[object]
+    ) -> Generator[None, object, object]:
+        if fixturedef.scope != "session" or self.depth:
+            return (yield)
+        self.depth += 1
+        start = time.perf_counter()
+        try:
+            return (yield)
+        finally:
+            self.pending += time.perf_counter() - start
+            self.depth -= 1
+
+    @pytest.hookimpl(wrapper=True)
+    def pytest_runtest_makereport(
+        self,
+    ) -> Generator[None, pytest.TestReport, pytest.TestReport]:
+        report = yield
+        if self.pending:
+            # A copy: the report shares the item's list with its other phases' reports.
+            report.user_properties = [*report.user_properties, (SESSION_SETUP, self.pending)]
+            self.pending = 0.0
+        return report
+
+
 class _Recorder:
-    """Records each test the shard ran, with the seconds its setup, call and teardown took."""
+    """Records each test the shard ran, with the seconds its setup, call and teardown took,
+    less the session's fixtures', which are recorded as setting up the worker."""
 
     def __init__(self, directory: Path, shard: Shard) -> None:
         self.directory = directory
         self.shard = shard
         self.seconds: dict[str, float] = defaultdict(float)
+        self.session_setup: dict[str, float] = defaultdict(float)
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
-        self.seconds[report.nodeid] += report.duration
+        session = sum(
+            float(v)
+            for k, v in report.user_properties
+            if k == SESSION_SETUP and isinstance(v, (int, float))
+        )
+        self.seconds[report.nodeid] += max(report.duration - session, 0.0)
+        if session:
+            node = getattr(report, "node", None)
+            worker = node.gateway.id if node is not None else "main"
+            self.session_setup[worker] += session
 
     def pytest_sessionfinish(self, session: pytest.Session) -> None:
         _write(
             self.directory / RAN,
-            {**_identity(python_version(), self.shard), "seconds": dict(self.seconds)},
+            {
+                **_identity(python_version(), self.shard),
+                "seconds": dict(self.seconds),
+                "session_setup": {w: round(s, 1) for w, s in sorted(self.session_setup.items())},
+            },
         )
 
 

@@ -72,7 +72,7 @@ Staged web files run Prettier. Project-wide TypeScript and typed ESLint run
 in `make check-web`. Fix the reported files, stage the corrections, and
 retry the commit.
 
-CI runs the Python tests in shards side by side, whole test files at a time
+CI runs the Python tests in shards side by side
 (`scripts/ci/pytest_shards.py`). Each kind of test has shards of its own with
 the setup it needs. Tests that use Playwright or browser fixtures, directly
 or through another fixture, run in browser shards. Tests can also request
@@ -82,16 +82,24 @@ Every shard builds the shared WASM for rules and the standalone modules included
 3.12 runs the plain tests; 3.14 runs every kind. The **Python tests (summary)**
 job fails if any test ran in no shard or in two, and combines the shards'
 coverage. To run Python 3.12's second plain shard locally, use
-`uv run pytest -p pytest_shards --shard plain:2/5`. Python 3.14 has four plain shards.
+`uv run pytest -p pytest_shards --shard plain:2/7`. The job's matrix in
+`.github/workflows/ci.yml` says how many shards each kind has.
 
-The planner uses hosted measurements from `scripts/ci/test-durations.json` for
-each Python version and test kind. For a new file it estimates the cost from
+The planner balances shards by how long each test file took. CI gives it the
+durations the newest main run recorded: the summary job keeps them, averaged
+with the ones that run was planned with. `scripts/ci/test-durations.json` is a
+copy, used when main has none; refresh it from a main run's `test-durations`
+artifact now and then. A file stays in one shard unless it would take more
+than half a shard's share. Then it is cut into as few pieces as needed, balanced
+by its tests' recorded times. For a new file the planner estimates the cost from
 nearby test files, broadening the comparison to a parent directory when there
 are few examples. When a measured file grows, the planner budgets for its additional
 cases using the original measured count. In a parallel plain shard, each worker starts its slowest
 measured single-test file early. Other tests can run while that one finishes.
-The **Python tests (summary)** job produces a `test-durations` artifact. Use a
-completed main run to refresh the table as the suite changes.
+A worker's session-scoped fixtures, such as its test database, count as that
+worker's setup, not as part of the test that first needed them. The summary
+job's table shows each shard's planned and actual time. It warns when a shard
+took more than 20% longer than the mean for its kind.
 
 Before running Python browser tests, run `pnpm install --frozen-lockfile`
 and `make web test-wasm test-browsers`. Both `make check` and `make check-python`
