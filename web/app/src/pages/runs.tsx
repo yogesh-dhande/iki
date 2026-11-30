@@ -248,6 +248,24 @@ export function AllRuns() {
   );
 }
 
+/** As a list watches its runs end, what they changed is read again wherever it shows: the
+ * project's counts and records, as the run's own page does. */
+function useRefreshAsRunsEnd(items: readonly Run[]): void {
+  const client = useQueryClient();
+  const going = items
+    .filter((r) => !finished(r.status))
+    .map((r) => r.id)
+    .join(" ");
+  const was = useRef(going);
+  useEffect(() => {
+    const now = new Set(going.split(" "));
+    if (was.current.split(" ").some((id) => id && !now.has(id))) {
+      void client.invalidateQueries({ queryKey: ENTITIES });
+    }
+    was.current = going;
+  }, [going, client]);
+}
+
 /** A list of runs, newest first: a project's, or across projects every one its reader can
  * read, with a Project filter and column. One table for both (ADR 0176). */
 function RunList({
@@ -275,6 +293,7 @@ function RunList({
         : false,
   });
   const items = runs.data?.pages.flatMap((p) => p.items) ?? [];
+  useRefreshAsRunsEnd(items);
   const names = new Map((across?.projects ?? []).map((p) => [p.id, p]));
   const captionId = useId();
   return (

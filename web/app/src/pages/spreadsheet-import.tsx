@@ -28,12 +28,13 @@ import {
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState, type ReactNode, type SubmitEvent } from "react";
 
-import { problemOf, useApiMutation, type Project } from "../api";
-import { formatSize, inSentence, typesQuery, type EntityType } from "../entities";
+import { problemOf, useApiMutation, useRefreshWhenDone, type Project } from "../api";
+import { ENTITIES, formatSize, inSentence, typesQuery, type EntityType } from "../entities";
 import { FilePicker } from "../file-picker";
 import { UploadStatus } from "../file-upload";
 import { usePageTitle } from "../layout";
 import { useMedia } from "../media";
+import { RUNS } from "../runs";
 import {
   CHOICES,
   columnName,
@@ -1931,10 +1932,15 @@ function listed(items: readonly string[]): string {
 }
 
 /** An import, at whichever step it's at. */
+/** What an import changes, read again when it's done: its records, and its run in lists. */
+const IMPORTED = [ENTITIES, [...RUNS, "list"]] as const;
+
 export function SpreadsheetImportPage() {
   const project = useProject();
   const { importId } = useParams({ from: "/projects/$slug/entities/import/$importId" });
   const found = useQuery(importQuery(importId));
+  // Once its run has written the rows, the project's counts and lists show them.
+  useRefreshWhenDone(found.data ? found.data.state === "imported" : undefined, IMPORTED);
   const types = useSuspenseQuery(typesQuery).data;
   const client = useQueryClient();
   const navigate = useNavigate();

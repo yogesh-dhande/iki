@@ -16,7 +16,9 @@ import {
   revision,
   withTypes,
 } from "./entity-fixtures";
+import { queryClient } from "./api";
 import { ACTION, AGENT, approval, attempt, run, RUN_ID } from "./run-fixtures";
+import { RUNS } from "./runs";
 import {
   answer,
   calls,
@@ -124,6 +126,25 @@ describe("a project's runs", () => {
     await waitFor(() => {
       expect(calls("GET", "/api/v1/runs").at(-1)?.query.get("status")).toBe("failed");
     });
+  });
+
+  it("counts what a run made in the project's tabs once the list sees it end", async () => {
+    withTypes();
+    answer("GET /api/v1/projects", page([KINASE]));
+    answer(`GET /api/v1/projects/${KINASE.id}`, KINASE);
+    answer("GET /api/v1/actions", page([ACTION]));
+    let status: Schemas["RunOut"]["status"] = "running";
+    answer("GET /api/v1/runs", () => page([run({ status })]));
+    let total = 3;
+    answer("GET /api/v1/entities/counts", () => ({ types: [], total }));
+    await renderApp("/projects/kinase-atlas/runs/");
+    const tabs = await screen.findByRole("navigation", { name: "Project" });
+    expect(await within(tabs).findByRole("link", { name: "Entities 3" })).toBeVisible();
+    status = "succeeded";
+    total = 4;
+    // As the list reads its runs again while one is going.
+    await act(() => queryClient.invalidateQueries({ queryKey: [...RUNS, "list"] }));
+    expect(await within(tabs).findByRole("link", { name: "Entities 4" })).toBeVisible();
   });
 
   it("says when there are none", async () => {
