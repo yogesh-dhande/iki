@@ -73,6 +73,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 import iki_action as iki
@@ -345,14 +346,24 @@ def _disulfides(entity: dict[str, Any]) -> int:
     return sum(1 for b in entity["values"].get("bonds") or [] if b.get("kind") == "disulfide")
 
 
+def shown(value: float, places: int) -> str:
+    """A mass to ``places`` decimals, grouped, as the Composition tab shows it: to 15
+    significant figures first, which drops a sum's floating-point noise and nothing a
+    mass's last shown digit depends on, then rounded half up. Rounding the float itself
+    would round 113,767.825 u (113,767.82499... as a float) down where the tab rounds it
+    up."""
+    exact = Decimal(f"{value:.15g}")
+    return f"{exact.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP):,f}"
+
+
 def _with(formula: Counter[str], absorbance: int | None, disulfides: int) -> str:
     """Its formula, masses and absorbance with ``disulfides`` disulfides: two hydrogens off
     and a cystine's absorbance on for each."""
     bonded = formula.copy()
     bonded["H"] -= 2 * disulfides
     text = (
-        f"{hill(bonded)}, {mass(bonded, AVERAGE):,.2f} u average and "
-        f"{mass(bonded, MONOISOTOPIC):,.4f} u monoisotopic"
+        f"{hill(bonded)}, {shown(mass(bonded, AVERAGE), 2)} u average and "
+        f"{shown(mass(bonded, MONOISOTOPIC), 4)} u monoisotopic"
     )
     if absorbance is not None:
         text += f", and {absorbance + CYSTINE * disulfides:,} L/(mol.cm) at 280 nm"
@@ -516,8 +527,11 @@ def composition(complex_: dict[str, Any]) -> dict[str, Any]:
     values: dict[str, Any] = {
         "composition_note": _basis(parts, joined=joined),
         "molecular_formula": hill(formula),
-        "molecular_weight": round(mass(formula, AVERAGE), 2),
-        "monoisotopic_mass": round(mass(formula, MONOISOTOPIC), 4),
+        # Kept as computed, and rounded only where they're said: the Composition tab works
+        # out its disulfides' columns from them, and a mass rounded before it takes two
+        # hydrogens off for each can come out a digit away from what the run says.
+        "molecular_weight": mass(formula, AVERAGE),
+        "monoisotopic_mass": mass(formula, MONOISOTOPIC),
         "chain_count": chains,
         "part_disulfides": part_disulfides,
         "part_bonds_complete": counted,
