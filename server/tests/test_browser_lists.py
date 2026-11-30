@@ -250,6 +250,10 @@ def test_a_long_list_is_read_a_page_at_a_time_and_an_option_moved_to_a_position(
         lists.add(curator, registry, METHOD, {"code": f"resin_{n}", "label": f"Resin {n:03d}"})
     page = open_as("auditor", LIST_PAGE)
     page.set_viewport_size({"width": 1440, "height": 900})
+    pages = page.get_by_role("navigation", name="Pages of options")
+    # The page as opened reads its options only once it has its registry, after its heading
+    # is drawn: listened for from here, its read can't be taken for the reloaded page's.
+    expect(pages.get_by_role("status")).to_have_text("1–100 of 150")
     asked: list[str] = []
     page.on(
         "request",
@@ -258,7 +262,6 @@ def test_a_long_list_is_read_a_page_at_a_time_and_an_option_moved_to_a_position(
         ),
     )
     page.reload()
-    pages = page.get_by_role("navigation", name="Pages of options")
     expect(pages.get_by_role("status")).to_have_text("1–100 of 150")
     expect(options_table(page).get_by_role("rowheader")).to_have_count(100)
     # Its first page alone: nothing reads the list whole.
