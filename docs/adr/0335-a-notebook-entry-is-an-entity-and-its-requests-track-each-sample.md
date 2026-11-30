@@ -1,0 +1,140 @@
+# 0335. A notebook entry is an entity, and its requests track each sample
+
+- Status: Accepted
+- Date: 2026-11-30
+- Refines: [0035](0035-entity-revisions-provenance-and-edit-rules.md),
+  [0132](0132-a-request-is-owned-by-the-project-that-asks-and-served-by-another.md),
+  [0149](0149-a-result-leaves-its-service-only-by-release.md),
+  [0189](0189-an-experiment-pins-the-evidence-its-witness-signs.md)
+
+## Context
+
+Iki becomes the lab's notebook before M1 (roadmap 62t–62ab), not only the records beside
+another ELN. A notebook entry needs a citable ID, a history whose every version can be read,
+witnessing and sign-off over exactly what was signed, locking after release, a reasoned
+amendment, links to the samples, lots and results it used, search, export, a readable copy
+for inspection, comments, and tools for the agents people bring. Iki's entities already do
+all of that (ADRs 0035, 0126, 0189). A separate document store would need a second audit
+trail, a second permission model and a second signing path: that is how GxP gaps start.
+
+Two things entities don't do yet. An ELN saves every few seconds, so one revision per save
+would bury the versions that matter. And an entry's body is a document, not a set of
+fields.
+
+Larger studies hold smaller experiments, each with its own work, owner and sign-off. And an
+entry's samples often go to another team: "run NGS on these and return the results". The
+lab must then follow each sample, through the request and back to its results, even when
+the samples travel in a plate or a rack.
+
+"Entry" already means a registry entry (ADR 0115), so the product always says "notebook
+entry".
+
+## Decision
+
+### A notebook entry is an entity
+
+**`core.NotebookEntry` is a core entity type.** It's project data, with no registry
+identity, like a view or a collection. It has its own HRID prefix (`NBK`). It's filed in
+the project's notebook folders, has revisions, states and locking, takes review procedures
+and signatures (62o, ADR 0126), and can be pinned, referred to, searched, exported and
+commented on like any entity.
+
+**Its body is a document field.** A core field type holds an ordered list of blocks: text,
+checklist, table, image, file and embedded record, each with an ID that stays the same
+across revisions. A comment, a pin or a search hit anchors to a block at a revision. A
+table bound to a type produces typed records, each linked to the row it came from (62v).
+
+**Saving is not a revision.** Every save of a block is appended to the entry's edit history
+with who, when and what changed, so the audit trail is complete. A revision is made at the
+points that matter: when the author checkpoints, when the entry is submitted, before it is
+signed, and after a pause in editing. Signatures, pins and comments always name a revision.
+
+**An experiment is a notebook entry.** The experiments plugin's `Experiment` becomes a
+subtype of `core.NotebookEntry`, adding its protocol, captured results and material draws
+(ADR 0189). A lab writes a plain notebook entry, such as meeting notes, or a structured
+experiment, and both are written, reviewed and signed the same way. Naming an outside ELN's
+entry and revision stays possible, for labs that keep another notebook.
+
+### Child entries are linked, not nested
+
+**A child entry is an entry of its own with a "part of" reference to its parent,** in the
+same project. It has its own revisions, owner, reviewers and signatures. The parent lists
+its children with their state ("3 of 5 signed"). Archiving or moving a parent doesn't change
+its children.
+
+**A parent signed over its children pins their revisions,** as an experiment pins its
+results, so its signature covers exactly those versions, and a later change to a child is
+visible against it.
+
+Entries don't contain entries. Containment would make every lab answer the same questions
+differently: whether the parent's signature signs its children, whether a child may change
+once its parent is locked, whose permissions apply, and what moves with what.
+
+The rule a scientist sees: if a piece of work needs its own owner, sign-off or state, it's a
+child entry. If not, it's a section or step in the entry. Work for another team goes through
+a request, not a child entry in their project.
+
+### An entry's samples go to a service as a request
+
+**The entry contains the list and produces the request.** A table block lists the samples or
+tubes worked with, as references to their records. Choosing rows and "Send to a service"
+opens that service's request type, with its own fields (ADR 0235). Submitting creates a
+request that refers to the same sample records, linked to the entry and the block it came
+from. A retried submission makes no second request.
+
+**The entry is not the request.** The request keeps its own lifecycle and its two-sided
+permissions (ADR 0132). The service sees only what the request carries, never the notebook.
+
+**Results come back by release only** (ADR 0149). The entry's block shows each request's
+state and, as results are released, each result pinned at its released revision. Resending
+the samples that failed is a new request for those rows, linked to the same block.
+
+**Signing doesn't wait by default.** The entry can be signed for the work done. Released
+results arrive in a new revision, which the next signature covers. A lab can instead have
+its review procedure refuse submission until every request from the entry is released, as a
+readiness check.
+
+### A request tracks each sample
+
+**A request has one line per sample, whatever the sample travels in.** A line names the
+sample's record, and, when it travels in a container, the container and the position.
+Sending a plate, rack or box sends it as one item. Its lines are filled from what each
+position holds at the container's revision sent, and pinned there, so a later change to the
+container doesn't change what was sent.
+
+**Each line has its own state, set by the service:** expected, received, rejected (with a
+reason), in progress, failed (with a reason) and released. Receiving checks what arrives
+against the lines: matched, missing, extra or damaged, as receiving does today (ADR 0180).
+
+**Each result names the lines it covers.** A per-sample result, such as one sample's reads
+or its metrics, names that sample's line. It's linked to the sample's record and to its line
+on release. A result for the whole container, such as a sequencing run's report, belongs to
+the request and names every line it covers. Sending a plate never leaves a sample without
+its own result.
+
+**Both sides can follow a sample.** The asking project sees, for each sample, its line's
+state and its released results, on the request, in the entry, and on the sample's own page,
+which lists the requests it went in and what came back. The service sees the same lines in
+its queue.
+
+**A request's size follows the work.** Limits are set by the request type, sized for what a
+service takes in one submission (several 384-well plates, for a sequencing core), in place
+of a fixed 50 records and 96 tubes.
+
+Assigning each line its own analyst and test, and reserving instruments from a request,
+remain after M1 (roadmap "Planning work per test").
+
+## Consequences
+
+- Positive: notebook entries get the revisions, signatures, locking, audit, search, export
+  and agent tools Iki already proves, with no second system to validate.
+- Positive: a structured experiment and a plain entry are one kind of record, so labs don't
+  choose a tool before they write.
+- Positive: a lab follows each sample through another team's work and back to its own
+  results, whether it went alone or in a plate.
+- Negative: the document field and block-level edit history are new core machinery, and
+  every block kind must meet the accessibility, export and inspection-copy bar.
+- Negative: request lines change the requests plugin's data model and every service's
+  request types. Pre-M1, so their migrations are regenerated (no data to keep).
+- Negative: a "part of" tree can grow deep. The parent page shows one level with counts, and
+  search finds entries anywhere in it.
