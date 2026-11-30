@@ -186,6 +186,7 @@ def test_the_list_holds_this_checkouts_tree(tmp_path: Path) -> None:
     assert tree in first_party.trees("iki/dna")
 
 
+@pytest.mark.server_tools
 def test_gits_own_config_cant_quietly_send_ikis_repository_elsewhere(
     tmp_path: Path, _environment: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -243,6 +244,7 @@ def test_fetch_accepts_credential_and_spelling_changes_to_the_same_repository(
         ("https://git.acme.example/iki.git?ref=main", "has a query or fragment"),
     ],
 )
+@pytest.mark.server_tools
 def test_a_mirror_is_an_https_or_ssh_url_without_credentials(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

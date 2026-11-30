@@ -933,6 +933,7 @@ jobs:
         docs,
         workflows,
         python-checks,
+        lab-python,
         shard-durations,
         python-tests,
         python-summary,
