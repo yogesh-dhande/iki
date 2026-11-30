@@ -106,7 +106,6 @@ function detail(overrides: Partial<Detail> = {}): Detail {
     acquired: null,
     used_by: { records: 0, runs: 0 },
     origin: { kind: "upload", run: null, uri: null, version: null },
-    samples: [],
     facts: NO_FACTS,
     read_groups: [],
     ...overrides,
@@ -119,6 +118,7 @@ async function onFile(bytes: Uint8Array<ArrayBuffer>, overrides: Partial<Detail>
   const sha = await sha256(bytes);
   const file = detail({ size: bytes.byteLength, sha256: sha, ...overrides });
   answer(`GET /api/v1/files/${ID}`, file);
+  answer(`GET /api/v1/files/${ID}/samples`, page([]));
   answer(`GET /api/v1/files/${ID}/records`, page([]));
   answer(`GET /api/v1/files/${ID}/runs`, page([]));
   answer(`GET /api/v1/files/${ID}/content-url`, {

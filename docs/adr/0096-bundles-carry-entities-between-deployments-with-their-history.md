@@ -41,7 +41,7 @@ project, so it arrives whole. It holds, for each entity:
   them, removed fields included;
 - the files any revision names, their bytes once each by SHA-256;
 - the runs that made or changed it, with their inputs, parameters, seed and
-  plugin commit, and its lineage.
+  plugin commit, the files they read and made, and its lineage.
 
 A reference to something that doesn't go, such as a run's input in
 another project or a lineage parent left out, is kept as it was (the UUID,
@@ -159,7 +159,9 @@ go), with their action spec, params, settings, seed, plugin commit, each
 attempt with its log, the output document, the inputs read, the lineage
 and the public records read. What a run read in the same project goes
 too; what it read elsewhere is kept on the run, and doesn't need to be
-here. A run keeps its ID and, unless another run has it, its HRID. What it
+here. The project's files it read and made go with it, each with how
+(ADR 0177: a param's, an input's, or made by it), so each file still lists
+the run that used it; a file only another project's record held stays there. A run keeps its ID and, unless another run has it, its HRID. What it
 was tied to there that doesn't come (its batch, workflow and approval) is
 kept on it, and its page says where it ran. Artifacts and accounting
 cost records stay where the run took place (ADR 0068, ADR 0070). The

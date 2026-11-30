@@ -17,6 +17,7 @@ import {
   fileQuery,
   fileRecordsQuery,
   fileRunsQuery,
+  fileSamplesQuery,
   filterOf,
   readGroupColumns,
   searchOf,
@@ -294,14 +295,7 @@ export function FilePage() {
         <dd>
           <Origin file={file} />
         </dd>
-        {file.samples.length ? (
-          <>
-            <dt>{file.samples.length === 1 ? "Sample" : "Samples"}</dt>
-            <dd>
-              <Samples file={file} />
-            </dd>
-          </>
-        ) : null}
+        <Samples file={file} />
       </dl>
       {file.read_groups.length ? <ReadGroups file={file} /> : null}
       <FilePreviewSection file={file} />
@@ -360,30 +354,59 @@ function ReadGroups({ file }: { file: FileDetail }) {
   );
 }
 
+/** The samples it belongs to, a page at a time: a reference many runs read can belong to
+ * many. Nothing is said while none are known; a failure to read them is. */
 function Samples({ file }: { file: FileDetail }) {
   const types = useQuery(typesQuery).data ?? [];
+  const samples = useInfiniteQuery(fileSamplesQuery(file.id));
+  const items = samples.data?.pages.flatMap((p) => p.items) ?? [];
+  if (samples.error) {
+    return (
+      <>
+        <dt>Samples</dt>
+        <dd>
+          <ProblemAlert problem={problemOf(samples.error)} />
+        </dd>
+      </>
+    );
+  }
+  if (!items.length) return null;
   return (
-    <ul className="file-samples">
-      {file.samples.map((s) => (
-        <li key={`${s.id} ${s.via_run?.id ?? ""}`}>
-          <Link to="/entities/$ref/" params={{ ref: s.id }}>
-            {s.title !== s.hrid ? `${s.title} ` : ""}
-            <span className="grid-id">{s.hrid}</span>
-          </Link>{" "}
-          <span className="muted">
-            {typeLabel(types, s.type)}
-            {s.via_run ? (
-              <>
-                , read with it by{" "}
-                <Link to="/runs/$ref/" params={{ ref: s.via_run.hrid }}>
-                  {s.via_run.hrid}
-                </Link>
-              </>
-            ) : null}
-          </span>
-        </li>
-      ))}
-    </ul>
+    <>
+      <dt>{items.length === 1 && !samples.hasNextPage ? "Sample" : "Samples"}</dt>
+      <dd>
+        <ul className="file-samples">
+          {items.map((s) => (
+            <li key={`${s.id} ${s.via_run?.id ?? ""}`}>
+              <Link to="/entities/$ref/" params={{ ref: s.id }}>
+                {s.title !== s.hrid ? `${s.title} ` : ""}
+                <span className="grid-id">{s.hrid}</span>
+              </Link>{" "}
+              <span className="muted">
+                {typeLabel(types, s.type)}
+                {s.via_run ? (
+                  <>
+                    , read with it by{" "}
+                    <Link to="/runs/$ref/" params={{ ref: s.via_run.hrid }}>
+                      {s.via_run.hrid}
+                    </Link>
+                  </>
+                ) : null}
+              </span>
+            </li>
+          ))}
+        </ul>
+        {samples.hasNextPage ? (
+          <Button
+            busy={samples.isFetchingNextPage}
+            busyText="Loading…"
+            onClick={() => void samples.fetchNextPage()}
+          >
+            Show more samples
+          </Button>
+        ) : null}
+      </dd>
+    </>
   );
 }
 

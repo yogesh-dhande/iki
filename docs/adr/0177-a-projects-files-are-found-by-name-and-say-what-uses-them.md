@@ -128,16 +128,22 @@ made it, with how. The list shows the counts.
 
 - **Revisions** are spans, worked out from the record's history: from the
   revision that set it in a field to the one before the revision that took it
-  out, or to now. A file in a list of rows is held by the list's field.
+  out, or to now. A file in a list of rows is held by the list's field. A field
+  a plugin has since removed (ADR 0033) held what its history kept, and holds
+  nothing now: a span only it held ends at the latest revision.
 - **A file's page** (`/files/<id>/`) shows its name, size, SHA-256, format, who
   added it and when, when its data was acquired and how that's known, where it
   came from, its samples, and Used by. It also has a download.
+- **Its samples** are every one the reader can read, however many runs read
+  the file: those that hold it first, then those read with it, each with the
+  newest run that did. A reference read by every run of a lab belongs to many,
+  so they're a list of their own, paged like Used by's.
 - **Where it came from**: an upload; a run's results, naming the run if the
   reader can read it; a registration in place, with its location and version; or
   an import from another deployment.
 
-`GET /files/{id}`, `GET /files/{id}/records` and `GET /files/{id}/runs`
-answer it.
+`GET /files/{id}`, `GET /files/{id}/samples`, `GET /files/{id}/records` and
+`GET /files/{id}/runs` answer it.
 
 **The file picker is the same view, in a dialog.** Wherever someone chooses an
 existing file, the picker offers the same search, filters and sort, held to

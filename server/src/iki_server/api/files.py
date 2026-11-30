@@ -31,7 +31,7 @@ from ninja import Field, Query, Router, Schema, Status
 
 from iki_server.accounts.models import User
 from iki_server.api.common import caller, project, require
-from iki_server.api.pagination import PageParams, page, page_sorted
+from iki_server.api.pagination import PageParams, page, page_by, page_sorted
 from iki_server.api.problems import Problem, downloads
 from iki_server.api.runs import RunStatusName
 from iki_server.api.schemas import AgentOut, FileScanOut, Page, ProjectRef, UserOut, agent_out
@@ -266,7 +266,6 @@ class FileDetailOut(FileRowOut):
         "0224): every one, or none when any can't be read as the specification defines."
     )
     origin: FileOriginOut
-    samples: list[SampleOut] = Field(description="The samples it belongs to that you can read.")
 
 
 class SpanOut(Schema):
@@ -1149,27 +1148,44 @@ def _titles(entities: list[Entity]) -> dict[Any, str]:
 
 @router.get("/files/{file_id}", response=FileDetailOut, summary="A file")
 def get_file(request: HttpRequest, file_id: UUID) -> dict[str, Any]:
-    """With where it came from, the samples it belongs to, and how many records and runs
-    use it, of those you can read."""
+    """With where it came from, and how many records and runs use it, of those you can
+    read. The samples it belongs to, the records that hold it and the runs that used it are
+    each a list of their own."""
     me = caller(request)
     found = _file(me, file_id)
-    samples = listing.samples_of(me, found)
-    titles = _titles([e for e, _ in samples])
     return {
         **_rows_out(me, [found])[0],
         "read_groups": found.read_groups,
         "origin": _origin(me, found),
-        "samples": [
-            {
-                "id": e.pk,
-                "hrid": e.hrid,
-                "title": titles[e.pk],
-                "type": e.type,
-                "via_run": _run_ref(run) if run is not None else None,
-            }
-            for e, run in samples
-        ],
     }
+
+
+@router.get(
+    "/files/{file_id}/samples",
+    response=Page[SampleOut],
+    summary="The samples a file belongs to",
+)
+def file_samples(request: HttpRequest, file_id: UUID, params: Query[PageParams]) -> dict[str, Any]:
+    """Every sample you can read that the file belongs to (ADR 0177): those that hold it in
+    a file field, then those a run you can read read with it, each with the newest such
+    run. By HRID within each."""
+    me = caller(request)
+    found = _file(me, file_id)
+    result = page_by(listing.samples(me, found), params, by=listing.SAMPLE_ORDER)
+    samples: list[Entity] = result["items"]
+    titles = _titles(samples)
+    runs = listing.through_runs(me, found, [e for e in samples if not e.own])  # type: ignore[attr-defined]
+    result["items"] = [
+        {
+            "id": e.pk,
+            "hrid": e.hrid,
+            "title": titles[e.pk],
+            "type": e.type,
+            "via_run": _run_ref(runs[e.pk]) if e.pk in runs else None,
+        }
+        for e in samples
+    ]
+    return result
 
 
 @router.get(

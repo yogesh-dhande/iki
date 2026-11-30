@@ -3,6 +3,7 @@ what uses each, and nothing from a project the reader can't read."""
 
 import datetime as dt
 import uuid
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +18,7 @@ from test_runs import launch, world
 from test_workers import keep_connection
 
 from iki_server.accounts.models import User
-from iki_server.entities import services
+from iki_server.entities import registry, services, values
 from iki_server.entities.models import Entity
 from iki_server.files import listing
 from iki_server.files import metadata as stated
@@ -395,12 +396,12 @@ def test_a_samples_files_are_those_it_holds_and_those_a_run_read_with_it(
     viewer = api_as(world, "viewer")
     assert every(viewer, sample=held.hrid) == ["coa-lot-12.pdf"]
     assert every(viewer, sample=str(alone.pk)) == ["trace.pdb"]
-    detail = viewer.get(f"/files/{trace.pk}").json()
-    assert [(s["hrid"], s["via_run"]["hrid"]) for s in detail["samples"]] == [
+    samples = viewer.every(f"/files/{trace.pk}/samples")
+    assert [(s["hrid"], s["via_run"]["hrid"]) for s in samples] == [
         (alone.hrid, ran.json()["hrid"])
     ]
-    coa = viewer.get(f"/files/{certificate.pk}").json()
-    assert [(s["hrid"], s["via_run"]) for s in coa["samples"]] == [(held.hrid, None)]
+    coa = viewer.every(f"/files/{certificate.pk}/samples")
+    assert [(s["hrid"], s["via_run"]) for s in coa] == [(held.hrid, None)]
     ActionRun.objects.filter(pk=ran.json()["id"]).update(project=other)
     assert every(viewer, sample=str(alone.pk)) == []
     assert viewer.get("/files/count", sample=str(alone.pk)).json()["total"] == 0
@@ -408,6 +409,60 @@ def test_a_samples_files_are_those_it_holds_and_those_a_run_read_with_it(
     assert every(viewer, sample=held.hrid) == ["coa-lot-12.pdf"]
     unknown = viewer.get("/files", sample="SMP-999999")
     assert problem(unknown, 422, "validation_failed")["errors"][0]["parameter"] == "sample"
+
+
+def test_a_file_lists_every_sample_however_many_runs_read_it(world: World) -> None:
+    """A reference read by many runs still belongs to the sample of its first: the samples
+    are a list of their own, paged, never the latest runs' alone."""
+    reference = add(world.project, "shared-reference.pdb")
+    holder = structure(world, reference)
+    material = protein(world)
+    earlier, later = sample(world, "Earlier"), sample(world, "Later")
+    certificate = sample(world, "Certified", reference)
+    editor = api_as(world, "editor")
+    launched = []
+    for selected in [earlier] + [later] * 50:
+        ran = launch(
+            editor,
+            world.project,
+            {
+                "protein": [str(material.pk)],
+                "samples": [str(selected.pk)],
+                "structures": [str(holder.pk)],
+            },
+            "acme/protein.flag_samples",
+        )
+        assert ran.status_code == 201, ran.content
+        launched.append(ran.json()["hrid"])
+    viewer = api_as(world, "viewer")
+    assert viewer.get(f"/files/{reference.pk}").json()["used_by"]["runs"] == 51
+    assert "shared-reference.pdb" in every(viewer, sample=str(earlier.pk))
+    # A page at a time, across the boundary between those that hold it and the rest.
+    samples: list[Any] = []
+    cursor = None
+    while True:
+        query = {"limit": 1, **({"cursor": cursor} if cursor else {})}
+        page = viewer.get(f"/files/{reference.pk}/samples", **query).json()
+        samples += page["items"]
+        cursor = page["next_cursor"]
+        if cursor is None:
+            break
+    # The sample that holds it first, then the rest by HRID, each with its newest run.
+    assert [(s["hrid"], s["via_run"] and s["via_run"]["hrid"]) for s in samples] == [
+        (certificate.hrid, None),
+        *sorted([(earlier.hrid, launched[0]), (later.hrid, launched[-1])]),
+    ]
+
+
+def test_a_file_belongs_to_no_sample_where_no_type_is_one(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    certificate = add(world.project, "coa-lot-12.pdf", "application/pdf")
+    sample(world, "S-1", certificate)
+    monkeypatch.setattr(registry, "sample_types", set)
+    found = api_as(world, "viewer").get(f"/files/{certificate.pk}/samples")
+    assert found.status_code == 200, found.content
+    assert found.json() == {"items": [], "next_cursor": None}
 
 
 def test_a_run_lists_the_files_it_read_and_made(world: World, s3: Any) -> None:
@@ -512,6 +567,50 @@ def test_used_by_names_each_record_and_the_revisions_that_held_it(world: World) 
     assert [(r["hrid"], r["spans"]) for r in coa] == [
         (held.hrid, [{"first": 1, "last": None, "fields": ["additions"]}])
     ]
+
+
+def retire(monkeypatch: pytest.MonkeyPatch, type_name: str, field: str) -> None:
+    """As an upgrade that marks ``field`` removed leaves the type: gone from it, kept in its
+    history (ADR 0033)."""
+    current = values.shape(type_name)
+    parts = tuple(
+        replace(
+            part,
+            fields={
+                n: replace(f, removed=True) if n == field else f for n, f in part.fields.items()
+            },
+        )
+        for part in current.parts
+    )
+    upgraded = replace(current, parts=parts)
+    monkeypatch.setattr(listing, "shape", lambda t: upgraded if t == type_name else values.shape(t))
+
+
+def test_a_retired_field_held_its_file_until_its_retirement(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kept, cleared = add(world.project, "kept.pdb"), add(world.project, "cleared.pdb")
+    editor = world.users["editor"]
+    holder = structure(world, kept)  # revision 1
+    services.update(editor, holder, {"method": "xray"}, expected_revision=1)  # 2
+    other = structure(world, cleared)  # revision 1
+    services.update(editor, other, {"structure": str(kept.pk)}, expected_revision=1)  # 2
+    retire(monkeypatch, STRUCTURE, "structure")
+    viewer = api_as(world, "viewer")
+    held = viewer.get(f"/files/{kept.pk}/records").json()["items"]
+    # A retired field holds nothing now: its spans end at the latest revision.
+    assert sorted((r["hrid"], r["revision"], r["spans"]) for r in held) == sorted(
+        [
+            (holder.hrid, 2, [{"first": 1, "last": 2, "fields": ["structure"]}]),
+            (other.hrid, 2, [{"first": 2, "last": 2, "fields": ["structure"]}]),
+        ]
+    )
+    earlier = viewer.get(f"/files/{cleared.pk}/records").json()["items"]
+    assert [(r["hrid"], r["spans"]) for r in earlier] == [
+        (other.hrid, [{"first": 1, "last": 1, "fields": ["structure"]}])
+    ]
+    row = {f["name"]: f["used_by"] for f in viewer.get("/files").json()["items"]}
+    assert row["kept.pdb"] == {"records": 2, "runs": 0}
 
 
 def test_used_by_counts_and_lists_only_what_its_reader_can_read(

@@ -120,6 +120,8 @@ async def test_find_files_matches_the_files_list_and_counts(world: World) -> Non
         assert [row["id"] for row in found["items"]] == [file_id]
     detail = data(await tool(token, "get_file", file_id=file_id, limit=1))
     assert detail["file"] == await browser(f"/files/{file_id}")
+    assert detail["samples"] == await browser(f"/files/{file_id}/samples", limit=1)
+    assert [s["hrid"] for s in detail["samples"]["items"]] == [sample_hrid]
     assert detail["file"]["used_by"] == {"records": 2, "runs": 1}
     records = (await browser(f"/files/{file_id}/records"))["items"]
     assert detail["records"]["items"] == records[:1]

@@ -138,6 +138,21 @@ export function fileQuery(id: string) {
   });
 }
 
+export function fileSamplesQuery(id: string) {
+  return infiniteQueryOptions({
+    queryKey: [...FILES, "samples", id],
+    queryFn: async ({ pageParam, signal }) =>
+      unwrap(
+        await iki.GET("/api/v1/files/{file_id}/samples", {
+          params: { path: { file_id: id }, query: pageParam ? { cursor: pageParam } : {} },
+          signal,
+        }),
+      ),
+    initialPageParam: "",
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
+  });
+}
+
 export function fileRecordsQuery(id: string) {
   return infiniteQueryOptions({
     queryKey: [...FILES, "records", id],

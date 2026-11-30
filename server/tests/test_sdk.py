@@ -308,6 +308,12 @@ def test_a_notebook_finds_the_same_files_as_the_files_list_and_reads_their_uses(
 
     first = client.files.get(str(trace.pk), limit=1)
     assert first["used_by"] == {"records": 2, "runs": 2}
+    # The sample both runs read with it, through the newer.
+    assert first["samples"] == browser.get(f"/files/{trace.pk}/samples", limit=1).json()
+    (belongs,) = first["samples"]["items"]
+    through = belongs["via_run"]
+    assert through is not None
+    assert (belongs["hrid"], through["hrid"]) == (specimen.hrid, runs[1]["hrid"])
     next_records, next_runs = first["records"]["next_cursor"], first["runs"]["next_cursor"]
     assert next_records and next_runs
     second = client.files.get(

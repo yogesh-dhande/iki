@@ -2328,8 +2328,9 @@ export interface paths {
         };
         /**
          * A file
-         * @description With where it came from, the samples it belongs to, and how many records and runs
-         *     use it, of those you can read.
+         * @description With where it came from, and how many records and runs use it, of those you can
+         *     read. The samples it belongs to, the records that hold it and the runs that used it are
+         *     each a list of their own.
          */
         get: operations["iki_server_api_files_get_file"];
         put?: never;
@@ -2417,6 +2418,28 @@ export interface paths {
          *     newest first.
          */
         get: operations["iki_server_api_files_file_runs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/{file_id}/samples": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The samples a file belongs to
+         * @description Every sample you can read that the file belongs to (ADR 0177): those that hold it in
+         *     a file field, then those a run you can read read with it, each with the newest such
+         *     run. By HRID within each.
+         */
+        get: operations["iki_server_api_files_file_samples"];
         put?: never;
         post?: never;
         delete?: never;
@@ -10343,11 +10366,6 @@ export interface components {
              * @description A SAM or BAM file's read groups, each @RG line as it gives it (ADR 0224): every one, or none when any can't be read as the specification defines.
              */
             read_groups: components["schemas"]["ReadGroupOut"][];
-            /**
-             * Samples
-             * @description The samples it belongs to that you can read.
-             */
-            samples: components["schemas"]["SampleOut"][];
             /** @description The deployment's malware scan of the file's bytes. */
             scan: components["schemas"]["FileScanOut"];
             /** Sha256 */
@@ -14936,6 +14954,16 @@ export interface components {
         Page_RunOut_: {
             /** Items */
             items: components["schemas"]["RunOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
+        /** Page[SampleOut] */
+        Page_SampleOut_: {
+            /** Items */
+            items: components["schemas"]["SampleOut"][];
             /**
              * Next Cursor
              * @description Pass as cursor for the next page; null at the end.
@@ -34606,6 +34634,83 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_UsingRunOut_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_files_file_samples: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_SampleOut_"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */

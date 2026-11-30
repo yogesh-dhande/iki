@@ -97,6 +97,7 @@ from iki_server.runs.models import (
     MadeBy,
     Making,
     RunEffect,
+    RunFile,
     RunInclusion,
     RunInput,
     RunOutput,
@@ -1241,6 +1242,13 @@ class _Writer:
         RunEffect.objects.bulk_create(
             RunEffect(run=run, entity_id=e["entity"], kind=e["kind"], revision=e["revision"])
             for e in line["effects"]
+        )
+        # What it read and made (ADR 0177), so each of those files lists it here too.
+        carried = self.made.plan["members"]["files"]
+        if any(f["file"] not in carried for f in line["files"]):
+            raise reading.BundleError(f"{line['hrid']} names a file the bundle doesn't carry.")
+        RunFile.objects.bulk_create(
+            RunFile(run=run, file_id=f["file"], role=f["role"]) for f in line["files"]
         )
         Lineage.objects.bulk_create(
             Lineage(

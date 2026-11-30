@@ -112,7 +112,7 @@ def test_strain_identity_and_stock_to_data_lineage(tmp_path: Path, database: str
                           verification_evidence=[str(report.pk)])
         clone_b = isolate(strain, "Clone B", transformation=str(notebook.pk))
         assert clone_a.pk != clone_b.pk
-        assert [e.pk for e, _ in listing.samples_of(user, report)] == [clone_a.pk]
+        assert list(listing.samples(user, report).values_list("pk", flat=True)) == [clone_a.pk]
         # A catalogue strain can have one lot with its usual lab label and no clone history.
         catalogue_lot = isolate(yeast, "BY4741 stock")
         catalogue = services.current_values_of([catalogue_lot])[catalogue_lot.pk]

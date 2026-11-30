@@ -1767,17 +1767,21 @@ class Files(_Part):
         self,
         file_id: str,
         *,
+        samples_cursor: str | None = None,
         records_cursor: str | None = None,
         runs_cursor: str | None = None,
         limit: int = DEFAULT_LIMIT,
     ) -> FileWithUses:
-        """Metadata, origin and samples, with the records and runs that use this file.
-        ``facts`` gives what the file states of its instrument, serial number, operator,
-        software and protocol, and ``read_groups`` a SAM or BAM file's read groups.
+        """Metadata and origin, with the samples the file belongs to and the records and
+        runs that use it. ``facts`` gives what the file states of its instrument, serial
+        number, operator, software and protocol, and ``read_groups`` a SAM or BAM file's
+        read groups.
 
-        Both ``records`` and ``runs`` contain ``items`` and a ``next_cursor``. Pass either
-        cursor back to continue that list. Each record gives the revision spans and fields
-        that held the file. Each run gives its roles, such as input or output (``made``).
+        ``samples``, ``records`` and ``runs`` each contain ``items`` and a ``next_cursor``.
+        Pass a cursor back to continue that list. Each sample gives the run it came through,
+        or none when it holds the file itself. Each record gives the revision spans and
+        fields that held the file. Each run gives its roles, such as input or output
+        (``made``).
         """
         path = _path("/files/{f}", f=file_id)
         detail = self._client.request("GET", path)
@@ -1785,6 +1789,9 @@ class Files(_Part):
             "FileWithUses",
             {
                 **detail,
+                "samples": self._client.request(
+                    "GET", path + "/samples", params={"cursor": samples_cursor, "limit": limit}
+                ),
                 "records": self._client.request(
                     "GET", path + "/records", params={"cursor": records_cursor, "limit": limit}
                 ),

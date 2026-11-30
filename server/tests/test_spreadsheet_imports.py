@@ -248,6 +248,13 @@ def test_a_sample_manifest_is_imported_as_records(world: World) -> None:
     assert len(searched["items"]) == 3
     hidden = api_as(world, "outsider").get(f"/entities?run={run.hrid}")
     assert hidden.status_code == 422
+    # The workbook lists the run that read it, as a param, and is among the run's files.
+    viewer = api_as(world, "viewer")
+    workbook = done["file"]["id"]
+    using = viewer.get(f"/files/{workbook}/runs").json()["items"]
+    assert [(r["hrid"], r["roles"]) for r in using] == [(run.hrid, ["param"])]
+    assert [f["id"] for f in viewer.get("/files", run=run.hrid).json()["items"]] == [workbook]
+    assert viewer.get(f"/files/{workbook}").json()["used_by"]["runs"] == 1
 
 
 def test_a_csv_files_rows_are_named_by_their_row(world: World) -> None:

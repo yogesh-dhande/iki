@@ -49,6 +49,7 @@ from iki_server.runs.models import (
     Lineage,
     MadeBy,
     RunEffect,
+    RunFile,
     RunInclusion,
     RunInput,
     RunOutput,
@@ -493,6 +494,12 @@ def _runs(project: Project, found: _Found) -> list[uuid.UUID]:
         run_id__in=[r.pk for r in runs], entity_id__in=list(found.entities), file__isnull=False
     ).values_list("file_id", flat=True)
     found.files |= set(origin_files)
+    # The files they read and made (ADR 0177), so each lists them there too: those that are
+    # the project's, which its readers read. One only a record elsewhere held stays there.
+    used = RunFile.objects.filter(
+        run_id__in=[r.pk for r in runs], file__in=access.project_files(project).values("pk")
+    ).values_list("file_id", flat=True)
+    found.files |= set(used)
     return [i for i in read if i not in found.entities and i not in found.outside]
 
 
@@ -852,6 +859,12 @@ def _run_lines(found: _Found) -> list[dict[str, Any]]:
                 "created_at": m.created_at.isoformat(),
             }
         )
+    # The files each read or made, and how, of those going (ADR 0177).
+    used: dict[uuid.UUID, list[dict[str, str]]] = {}
+    for f in RunFile.objects.filter(run_id__in=ids, file_id__in=found.files).order_by(
+        "run_id", "file_id", "role"
+    ):
+        used.setdefault(f.run_id, []).append({"file": str(f.file_id), "role": f.role})
     attempts: dict[uuid.UUID, list[dict[str, Any]]] = {}
     # Each attempt's output, as its command sent it: one that parked on an outside API's job
     # (ADR 0130) has its own, and the attempt that resumed it the results.
@@ -926,6 +939,7 @@ def _run_lines(found: _Found) -> list[dict[str, Any]]:
             effects=effects.get(run.pk, []),
             lineage=lineage.get(run.pk, []),
             origins=origins.get(run.pk, []),
+            files=used.get(run.pk, []),
             **({"made_with": made_with[run.pk]} if run.pk in made_with else {}),
             **({"api_calls": calls[run.pk]} if run.pk in calls else {}),
             attempts=attempts.get(run.pk, []),
