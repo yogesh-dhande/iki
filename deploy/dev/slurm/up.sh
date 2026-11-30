@@ -164,7 +164,7 @@ if alive && (( changed )); then
 fi
 if ! alive; then
   say "Starting the login node's worker: iki-worker start, with IKI_SLURM_WORK_DIR=/scratch/iki"
-  before=$(in_cluster sh -c 'wc -l <~/iki-worker.log 2>/dev/null || echo 0')
+  before=$(in_cluster sh -c 'touch ~/iki-worker.log && wc -l <~/iki-worker.log')
   docker exec -d -u iki "${env[@]/#/--env=}" "$container" sh -c \
     'echo $$ > ~/iki-worker.pid; exec /opt/iki/bin/iki-worker start >>~/iki-worker.log 2>&1'
   for _ in $(seq 1 60); do
