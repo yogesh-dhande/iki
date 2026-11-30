@@ -973,6 +973,33 @@ class SignatureCan(Schema):
     )
 
 
+class EvidenceRecordOut(Schema):
+    """A record a signature is given on (ADR 0333), at its current revision."""
+
+    id: UUID
+    hrid: str
+    title: str = Field(description="What it's called: its type's display title, or its HRID.")
+    type: str
+    type_label: str
+    revision: int = Field(description="The revision each signature names.")
+    final: bool | None = Field(
+        description="Whether its review is in a final state (ADR 0301); null for a type "
+        "without a review."
+    )
+
+
+class EvidenceOut(Schema):
+    """Records a state is set on (ADR 0333), such as the certificate of analysis a lot is
+    released on: each signature names each of them you can open, at its revision, with the
+    SHA-256 of its content then, and counts the others."""
+
+    name: str
+    label: str
+    description: str | None = None
+    records: list[EvidenceRecordOut] = Field(description="Those you can open, oldest first.")
+    unseen: int = Field(description="How many more it found, in projects you can't open.")
+
+
 class SignCan(Schema):
     """Setting one of the record's state fields to a state that needs signatures (ADR
     0123): each of them, given or not. Give one with POST /entities/{ref}/signatures, in
@@ -988,6 +1015,9 @@ class SignCan(Schema):
     allowed: bool = Field(description="You may give one of its signatures now.")
     why_not: str | None = Field(description="Why you may not, when you may not.")
     signatures: list[SignatureCan]
+    evidence: list[EvidenceOut] = Field(
+        description="The records it's set on (ADR 0333), which each signature names."
+    )
 
 
 class HoldRoleOut(Schema):
@@ -2764,8 +2794,9 @@ def _signs_can(
         for change in sig_changes.signed(offered.get(entity.pk, {}), values[entity.pk])
     ]
     found = sig_services.slots_of(user, wanted, cant=signing.cant()) if wanted else []
+    evidence = _evidence_of(user, [(each.entity, each.change) for each in wanted])
     out: dict[Any, list[dict[str, Any]]] = defaultdict(list)
-    for each, slots in zip(wanted, found, strict=True):
+    for each, slots, on in zip(wanted, found, evidence, strict=True):
         change = each.change
         allowed = any(s.why_not is None for s in slots)
         open_slots = [s for s in slots if s.signature is None]
@@ -2781,9 +2812,66 @@ def _signs_can(
                 if allowed
                 else (open_slots[0].why_not if open_slots else "Its signatures are all given."),
                 "signatures": [_slot_out(s) for s in slots],
+                "evidence": on,
             }
         )
     return out
+
+
+def _evidence_of(
+    user: User,
+    changes: list[tuple[Entity, Any]],  # a signatures.changes.Change each
+) -> list[list[dict[str, Any]]]:
+    """The records each change's state is set on (ADR 0333), as ``EvidenceOut``: a page of
+    records' at once."""
+    from iki_server.entities import evidence as state_evidence
+    from iki_server.reviews import pins
+
+    asks: list[tuple[Entity, State]] = []
+    at: list[int | None] = []
+    for entity, change in changes:
+        state = change.how.states.get(change.to) if change.how is not None else None
+        at.append(len(asks) if state is not None and state.evidence else None)
+        if state is not None and state.evidence:
+            asks.append((entity, state))
+    every = state_evidence.find_each(user, asks) if asks else []
+    found = [every[i] if i is not None else [] for i in at]
+    records = list({r.pk: r for each in found for f in each for r in f.records}.values())
+    values = services.current_values_of(records) if records else {}
+    types = registry.types()
+
+    def final(record: Entity) -> bool | None:
+        review = pins.review_of(record.type)
+        if review is None or review[1].opens:
+            return None
+        return values.get(record.pk, {}).get(review[1].field) in review[1].needs.final
+
+    def record_out(record: Entity) -> dict[str, Any]:
+        fields = shape(record.type).fields()
+        shown = {n: to_json(fields[n], v) for n, v in values.get(record.pk, {}).items()}
+        return {
+            "id": record.pk,
+            "hrid": record.hrid,
+            "title": _title(record, shown),
+            "type": record.type,
+            "type_label": types[record.type].label,
+            "revision": record.revision,
+            "final": final(record),
+        }
+
+    return [
+        [
+            {
+                "name": f.evidence.name,
+                "label": f.evidence.label,
+                "description": f.evidence.description,
+                "records": [record_out(r) for r in f.records],
+                "unseen": f.unseen,
+            }
+            for f in each
+        ]
+        for each in found
+    ]
 
 
 def _slot_out(slot: Any) -> dict[str, Any]:  # noqa: ANN401 - a signatures.services.Slot

@@ -10,6 +10,7 @@ from iki_server.accounts.models import User
 from iki_server.entities import access, registry
 from iki_server.entities.models import Entity
 from iki_server.entities.values import UNREADABLE_REFERENCE, exact_reference_ids, shape
+from iki_server.runs import reuse
 from iki_server.runs.models import ActionRun, RunOutput
 
 
@@ -87,7 +88,15 @@ def comparisons(user: User, runs: Sequence[ActionRun]) -> dict[UUID, dict[str, A
     for run in runs:
         if not run.reproduction:
             continue
-        shown = run.reproduction
+        # A comparison made before it said what it compared compared all of its output
+        # but its messages, when each record was fetched too.
+        shown = {
+            "compared": list(reuse.COMPARED),
+            "not_compared": ["#/messages"],
+            "fetched_again": [],
+            "more_fetched_again": 0,
+            **run.reproduction,
+        }
         if run.pk in named:
             refs = named[run.pk]
             if refs is None or not refs <= readable:

@@ -61,6 +61,20 @@ class Migration(iki.Migration):
             model_name='GenericLot_History',
         ),
         iki.CreateModel(
+            name='IssuedCertificate_History',
+            fields=[
+                ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
+                ('entity_id', iki.UUIDField()),
+                ('revision', iki.PositiveIntegerField()),
+                ('lot', iki.UUIDField(db_column='lot_id', null=True)),
+                ('lot_revision', iki.BigIntegerField(null=True)),
+            ],
+            table='iki__lots_issuedcertificate__history',
+        ),
+        iki.AppendOnly(
+            model_name='IssuedCertificate_History',
+        ),
+        iki.CreateModel(
             name='Lot_History',
             fields=[
                 ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
@@ -128,6 +142,16 @@ class Migration(iki.Migration):
         ),
         iki.AppendOnly(
             model_name='PurityMethod_History',
+        ),
+        iki.CreateModel(
+            name='IssuedCertificate',
+            fields=[
+                ('entity', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to=iki.ENTITY)),
+                ('lot_revision', iki.BigIntegerField(null=True)),
+                ('lot', iki.ForeignKey(null=True, on_delete=iki.PROTECT, related_name='+', to=iki.ENTITY)),
+            ],
+            table='iki__lots_issuedcertificate',
+            bases=(iki.ENTITY,),
         ),
         iki.CreateModel(
             name='PurityMethod_Entry',
@@ -265,6 +289,10 @@ class Migration(iki.Migration):
         iki.AddConstraint(
             model_name='lot',
             constraint=iki.CheckConstraint(condition=iki.Q(('held_because_revision__gte', 1)), name='iki__lots_lot__held_because_revision__min'),
+        ),
+        iki.AddConstraint(
+            model_name='issuedcertificate',
+            constraint=iki.CheckConstraint(condition=iki.Q(('lot_revision__gte', 1)), name='iki__lots_issuedcertificate__lot_revision__min'),
         ),
         iki.AddConstraint(
             model_name='genericlot',

@@ -895,6 +895,37 @@ released:
   a message saying whom, and checks them as any guard. A hand-written guard
   can't take either name.
 
+#### What a signed state is given on
+
+A signed state can name the records its signatures are given on, such as
+the certificate of analysis a lot is released on
+([ADR 0333](../docs/adr/0333-a-signed-state-names-the-records-it-is-set-on.md)):
+
+```yaml
+released:
+  set_by: [qa]
+  signatures: [{ meaning: approval, label: QA release }]
+  evidence:
+    certificate:
+      label: Certificate of analysis
+      description: The certificates of analysis issued for it in Iki, finally signed.
+      referrers: issued_certificates
+      where: member.final && !member.archived
+```
+
+- `referrers` names one of the type's `referred_by` sets. `where`, if given,
+  is a CEL condition over each of its records as `member`, read as a guard
+  reads it in `referrers` (its `final`, `archived`, `values`, `revision`).
+  `label` and `description` say what they are on the signing page.
+- The signing page lists the records found, each opening in a new tab. Each
+  signature names each, at its revision, with the SHA-256 of its content then,
+  and counts those its signer can't open. If they change while the person
+  signs in again, the signing fails. Checking a signature checks each
+  revision still holds what it named.
+- It isn't a guard: whether the state may be set is its guards' to say.
+  Evidence on a state without `signatures`, or naming a set the type doesn't
+  declare, is refused.
+
 ### Computed values
 
 A field worked out from the record's own values has `computed: {cel: …}`

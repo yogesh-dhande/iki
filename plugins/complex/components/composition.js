@@ -101,8 +101,13 @@ function formulaNode(formula) {
 	}
 	return node;
 }
+/**
+* To `digits` decimals, grouped, as compute_composition says it: to 15 significant figures
+* first, which drops a sum's floating-point noise and nothing the last shown digit depends
+* on, then rounded half up, as Intl rounds the decimal it's given.
+*/
 function grouped(value, digits) {
-	return value.toLocaleString("en-US", {
+	return Number(value.toPrecision(15)).toLocaleString("en-US", {
 		minimumFractionDigits: digits,
 		maximumFractionDigits: digits
 	});

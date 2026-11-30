@@ -60,7 +60,9 @@ class SignatureAuthenticationOut(Schema):
 
 
 class SignatureCheckOut(Schema):
-    name: Literal["document", "key", "signature", "row", "content", "record", "change", "review"]
+    name: Literal[
+        "document", "key", "signature", "row", "content", "evidence", "record", "change", "review"
+    ]
     ok: bool
     detail: str
 
@@ -69,6 +71,23 @@ class SignatureVerificationOut(Schema):
     valid: bool = Field(description="Every check passed.")
     checks: list[SignatureCheckOut]
     verified_at: datetime
+
+
+class SignedOnRecordOut(Schema):
+    hrid: str
+    type: str
+    revision: int = Field(description="The revision of it the signature names.")
+
+
+class SignedOnOut(Schema):
+    """Records a signature was given on (ADR 0333), as it names them."""
+
+    name: str
+    label: str
+    records: list[SignedOnRecordOut] = Field(description="Those you can open.")
+    unseen: int = Field(
+        description="How many more it names, or counted, in projects you can't open."
+    )
 
 
 class SignatureOut(Schema):
@@ -116,6 +135,9 @@ class SignatureOut(Schema):
         "the entry it names."
     )
     signature: str = Field(description="The Ed25519 signature of `document`, base64url.")
+    evidence: list[SignedOnOut] = Field(
+        description="The records it was given on (ADR 0333), each at its revision."
+    )
     verification: SignatureVerificationOut | None = Field(
         None, description="With `verify=true`: each check made again, now."
     )
@@ -298,10 +320,17 @@ def _out(user: User, signatures: list[Signature], *, verify: bool = False) -> li
                 entries[s.pk] = entry
         except (ValueError, KeyError, TypeError):
             unavailable.add(s.pk)
-    readable = access.readable_reference_ids(user, entries.values())
+    on = {
+        UUID(r["id"])
+        for document in documents.values()
+        for each in (document.get("evidence") or {}).values()
+        for r in each.get("records") or ()
+    }
+    readable = access.readable_reference_ids(user, {*entries.values(), *on})
     out = []
     for s in signatures:
         document = documents[s.pk]
+        evidence = _signed_on(document, readable)
         sig = document.get("signature") or {}
         signer = document.get("signer") or {}
         moved = document.get("change") or {}
@@ -347,15 +376,44 @@ def _out(user: User, signatures: list[Signature], *, verify: bool = False) -> li
             "status": state.status,
             "status_detail": state.detail,
             "carried_by": state.revision,
+            # The exact document names what it was signed on, so it's shown only to whoever
+            # can open all of it, as it is only to whoever can open its registry entry.
             "document": (
                 s.document
-                if s.pk not in unavailable and (s.pk not in entries or entries[s.pk] in readable)
+                if s.pk not in unavailable
+                and (s.pk not in entries or entries[s.pk] in readable)
+                and not any(
+                    UUID(r["id"]) not in readable
+                    for each in (document.get("evidence") or {}).values()
+                    for r in each.get("records") or ()
+                )
                 else None
             ),
             "signature": proof.b64(bytes(s.signature)),
+            "evidence": evidence,
             "verification": _verification(s, trusted) if trusted is not None else None,
         }
         out.append(item)
+    return out
+
+
+def _signed_on(document: dict[str, Any], readable: set[UUID]) -> list[dict[str, Any]]:
+    """What a signature's document says it was given on (ADR 0333), as ``SignedOnOut``:
+    the records the reader can open, and a count of the rest."""
+    out = []
+    for name, each in (document.get("evidence") or {}).items():
+        records = each.get("records") or []
+        shown = [r for r in records if UUID(r["id"]) in readable]
+        out.append(
+            {
+                "name": name,
+                "label": each.get("label", name),
+                "records": [
+                    {"hrid": r["hrid"], "type": r["type"], "revision": r["revision"]} for r in shown
+                ],
+                "unseen": int(each.get("unseen") or 0) + len(records) - len(shown),
+            }
+        )
     return out
 
 

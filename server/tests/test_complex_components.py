@@ -14,6 +14,9 @@ its chains: 80,790 and 25,900, each twice); with KEGG's 16 disulfides, four betw
 chains and each domain's own, 32 hydrogens fewer, C6448H9948N1720O2012S44, 145,167.18 u,
 and 215,380 L/(mol.cm)."""
 
+import importlib
+import re
+import sys
 from collections.abc import Iterator
 from typing import Any
 
@@ -78,8 +81,9 @@ TRASTUZUMAB_VALUES: dict[str, Any] = {
         *(_disulfide(L, n, a, L, n, b) for n in (1, 2) for a, b in ((23, 88), (134, 194))),
     ],
     "molecular_formula": "C6448H9980N1720O2012S44",
-    "molecular_weight": 145199.44,
-    "monoisotopic_mass": 145107.9205,
+    # As compute_composition keeps them: as computed, rounded only where they're shown.
+    "molecular_weight": 145199.43600000002,
+    "monoisotopic_mass": 145107.92045552345,
     "chain_count": 4,
     "extinction_coefficient_reduced": 213380,
     # An IgG1's bonds are all of them; its parts, its chains, have none of their own.
@@ -213,8 +217,8 @@ FAB_HER2: dict[str, Any] = {
         ],
         "bonds": [_disulfide(HER2, 1, 4 * n + 1, HER2, 1, 4 * n + 2) for n in range(23)],
         "molecular_formula": "C4980H7745N1389O1538S65",
-        "molecular_weight": 113767.82,
-        "monoisotopic_mass": 113694.238,
+        "molecular_weight": 113767.825,
+        "monoisotopic_mass": 113694.23797800927,
         "chain_count": 3,
         "extinction_coefficient_reduced": 133620,
         "part_disulfides": 4,
@@ -243,8 +247,10 @@ def test_a_complex_of_a_complex_counts_its_parts_disulfides(
         ],
         [
             "Average mass",
-            "113,767.82 u (113.77 ku)",
-            "113,721.45 u (113.72 ku)",
+            "113,767.83 u (113.77 ku)",
+            # As the run says it (113,721.457 u): worked out from a mass rounded to
+            # 113,767.82 first, it came out 113,721.45.
+            "113,721.46 u (113.72 ku)",
             "113,713.39 u (113.71 ku)",
         ],
         [
@@ -262,6 +268,95 @@ def test_a_complex_of_a_complex_counts_its_parts_disulfides(
         ["Absorbance at 280 nm of 1 g/L, 1 cm", "1.174", "1.200", "1.205"],
     ]
     assert page.get_by_role("note").count() == 0
+    page.context.close()
+
+
+def _compute_composition(complex_: dict[str, Any]) -> dict[str, Any]:
+    """compute_composition's output for one complex, by the plugin's own script."""
+    scripts = str(PLUGINS / "complex" / "scripts")
+    sys.path.insert(0, scripts)
+    try:
+        script = importlib.import_module("composition")
+    finally:
+        sys.path.remove(scripts)
+    output: dict[str, Any] = script.compute({"inputs": {"complex": [complex_]}})
+    return output
+
+
+A4, B4 = "00000000-0000-7000-8000-000000000031", "00000000-0000-7000-8000-000000000032"
+PROTEIN_ROLES = {"residues": {"field": "sequence", "alphabet": "protein"}}
+PROTEIN_TYPES = ["iki/protein.Protein", "iki/core.Sequence", "iki/core.Entity"]
+
+
+def test_its_masses_with_its_disulfides_are_the_ones_its_run_says(
+    browser: Browser, frame_server: str
+) -> None:
+    # Porcine insulin as PDB 4INS deposits it: its 21- and 30-residue chains and three
+    # disulfides. With them it's C256H381N65O76S6, 5,773.62708 u monoisotopic from
+    # AME2020's masses, which the run says as 5,773.6271 u. The tab works the column out
+    # from the mass the run kept of its parts as they are, 5,779.67403 u: kept rounded to
+    # 5,779.6740, it came out 5,773.6270.
+    bonds = [
+        _disulfide(A4, 1, 6, A4, 1, 11),
+        _disulfide(A4, 1, 7, B4, 1, 7),
+        _disulfide(A4, 1, 20, B4, 1, 19),
+    ]
+    values: dict[str, Any] = {
+        "name": "Porcine insulin",
+        "components": [
+            {"part": A4, "copies": 1, "role": "A chain"},
+            {"part": B4, "copies": 1, "role": "B chain"},
+        ],
+        "bonds": bonds,
+    }
+    chains = [
+        (A4, "insulin A chain", "GIVEQCCTSICSLYQLENYCN"),
+        (B4, "insulin B chain", "FVNQHLCGSHLVEALYLVCGERGFFYTPKA"),
+    ]
+    output = _compute_composition(
+        {
+            "id": "00000000-0000-7000-8000-000000000030",
+            "hrid": "PCX-000002",
+            "type": "iki/complex.ProteinComplex",
+            "types": ["iki/complex.ProteinComplex", "iki/core.Complex", "iki/core.Entity"],
+            "roles": {},
+            "values": values,
+            "included": {
+                "components.part": [
+                    {
+                        "id": part,
+                        "type": "iki/protein.Protein",
+                        "types": PROTEIN_TYPES,
+                        "roles": PROTEIN_ROLES,
+                        "values": {"name": name, "sequence": sequence},
+                    }
+                    for part, name, sequence in chains
+                ]
+            },
+        }
+    )
+    (message,) = output["messages"]
+    said = re.search(
+        r"With its 3 disulfides: (\S+), ([\d,.]+ u) average and ([\d,.]+ u) monoisotopic",
+        message["text"],
+    )
+    assert said is not None, message["text"]
+    assert said.groups() == ("C256H381N65O76S6", "5,777.60 u", "5,773.6271 u")
+    (update,) = output["updates"]["complex"]
+    entity = {
+        "id": "00000000-0000-7000-8000-000000000030",
+        "hrid": "PCX-000002",
+        "type": "iki/complex.ProteinComplex",
+        "values": {**values, **update["values"]},
+        "refs": {part: _ref(f"PRT-00001{n}", name) for n, (part, name, _) in enumerate(chains)},
+    }
+    page = open_frame(browser, frame_server, "composition.js", entity)
+    masses = page.get_by_role("table", name="Formula, masses and extinction coefficient")
+    masses.wait_for(timeout=30_000)
+    rows = {cells(r)[0]: cells(r)[1:] for r in masses.get_by_role("row").all()[1:]}
+    assert rows["Formula"] == ["C256H387N65O76S6", said[1]]
+    assert rows["Average mass"] == ["5,783.65 u", said[2]]
+    assert rows["Monoisotopic mass"] == ["5,779.6740 u", said[3]]
     page.context.close()
 
 
@@ -350,8 +445,8 @@ ADENYLATED = {
             },
         ],
         "molecular_formula": "C78H99N33O49P8",
-        "molecular_weight": 2530.62,
-        "monoisotopic_mass": 2529.417,
+        "molecular_weight": 2530.6220959839998,
+        "monoisotopic_mass": 2529.41703268325,
         "chain_count": 1,
         "part_disulfides": 0,
         "part_bonds_complete": True,

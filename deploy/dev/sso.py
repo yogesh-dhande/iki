@@ -4138,7 +4138,7 @@ def conjugates(alice: requests.Session, project: dict[str, Any]) -> None:
         if values.get("molecular_formula") and values.get("conjugate_class"):
             break
         time.sleep(2)
-    if any(values.get(k) != v for k, v in expected.items()):
+    if any(not as_stated(values.get(k), v) for k, v in expected.items()):
         fail(f"{conjugate['hrid']} was computed as {values}, not {expected}")
     lot = created(
         alice,
@@ -6289,6 +6289,14 @@ TRASTUZUMAB_VL = (
 )
 
 
+def as_stated(got: Any, stated: Any) -> bool:  # noqa: ANN401 - a record's value
+    """Whether a value is ``stated``: a mass, kept as computed, to the places it's stated to."""
+    if isinstance(stated, float) and isinstance(got, int | float):
+        places = len(repr(stated).partition(".")[2])
+        return round(float(got), places) == stated
+    return bool(got == stated)
+
+
 #: Trastuzumab's Fv as the complex plugin computes it from its variable domains (each
 #: cysteine's thiol free): formula, average and monoisotopic masses, chain count, and
 #: molar absorbance at 280 nm (Pace's, as Biopython's ProtParam gives its chains: 35,410
@@ -6703,13 +6711,16 @@ def composed(alice: requests.Session, fv: dict[str, Any]) -> None:
         if got.get("molecular_formula"):
             break
         time.sleep(2)
-    if (
-        got.get("molecular_formula"),
-        got.get("molecular_weight"),
-        got.get("monoisotopic_mass"),
-        got.get("chain_count"),
-        got.get("extinction_coefficient_reduced"),
-    ) != (formula, weight, monoisotopic, chains, absorbance):
+    if not all(
+        as_stated(got.get(k), v)
+        for k, v in (
+            ("molecular_formula", formula),
+            ("molecular_weight", weight),
+            ("monoisotopic_mass", monoisotopic),
+            ("chain_count", chains),
+            ("extinction_coefficient_reduced", absorbance),
+        )
+    ):
         fail(
             f"{fv['hrid']}'s composition is {got}, not {formula}, {weight} u, {chains} chains, "
             f"{absorbance} L/(mol.cm)"

@@ -7531,6 +7531,106 @@
         "title": "EventsOut",
         "type": "object"
       },
+      "EvidenceOut": {
+        "description": "Records a state is set on (ADR 0333), such as the certificate of analysis a lot is\nreleased on: each signature names each of them you can open, at its revision, with the\nSHA-256 of its content then, and counts the others.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "records": {
+            "description": "Those you can open, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/EvidenceRecordOut"
+            },
+            "title": "Records",
+            "type": "array"
+          },
+          "unseen": {
+            "description": "How many more it found, in projects you can't open.",
+            "title": "Unseen",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "records",
+          "unseen"
+        ],
+        "title": "EvidenceOut",
+        "type": "object"
+      },
+      "EvidenceRecordOut": {
+        "description": "A record a signature is given on (ADR 0333), at its current revision.",
+        "properties": {
+          "final": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether its review is in a final state (ADR 0301); null for a type without a review.",
+            "title": "Final"
+          },
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "revision": {
+            "description": "The revision each signature names.",
+            "title": "Revision",
+            "type": "integer"
+          },
+          "title": {
+            "description": "What it's called: its type's display title, or its HRID.",
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "type_label": {
+            "title": "Type Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "hrid",
+          "title",
+          "type",
+          "type_label",
+          "revision",
+          "final"
+        ],
+        "title": "EvidenceRecordOut",
+        "type": "object"
+      },
       "ExportCounts": {
         "properties": {
           "entities": {
@@ -8016,6 +8116,72 @@
           }
         },
         "title": "FacetParams",
+        "type": "object"
+      },
+      "FetchedAgainOut": {
+        "properties": {
+          "original": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the original run fetched it.",
+            "title": "Original"
+          },
+          "pointer": {
+            "description": "Where in the output, as a JSON pointer.",
+            "title": "Pointer",
+            "type": "string"
+          },
+          "record": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The record: its version, or its identifier.",
+            "title": "Record"
+          },
+          "reproduced": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the reproduction fetched it.",
+            "title": "Reproduced"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The database it was fetched from.",
+            "title": "Source"
+          }
+        },
+        "required": [
+          "pointer",
+          "source",
+          "record",
+          "original",
+          "reproduced"
+        ],
+        "title": "FetchedAgainOut",
         "type": "object"
       },
       "FieldOut": {
@@ -26876,6 +27042,14 @@
       },
       "ReproductionOut": {
         "properties": {
+          "compared": {
+            "description": "The parts of their outputs compared: `creates`, `creates_file`, `updates` and `metrics`.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Compared",
+            "type": "array"
+          },
           "differences": {
             "description": "The first 20 places they differ.",
             "items": {
@@ -26887,6 +27061,14 @@
           "environment_build": {
             "$ref": "#/components/schemas/BuildsOut"
           },
+          "fetched_again": {
+            "description": "The first 20 records both fetched from their sources at different times: what was fetched is compared, and when isn't.",
+            "items": {
+              "$ref": "#/components/schemas/FetchedAgainOut"
+            },
+            "title": "Fetched Again",
+            "type": "array"
+          },
           "matches": {
             "description": "Its results are the same as the original's, in the same environment build.",
             "title": "Matches",
@@ -26896,13 +27078,30 @@
             "description": "How many more places they differ.",
             "title": "More Differences",
             "type": "integer"
+          },
+          "more_fetched_again": {
+            "description": "How many more records were.",
+            "title": "More Fetched Again",
+            "type": "integer"
+          },
+          "not_compared": {
+            "description": "What isn't, as JSON pointers with `*` for any key: its messages, and when each record it created was fetched from its source.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Not Compared",
+            "type": "array"
           }
         },
         "required": [
           "matches",
           "differences",
           "more_differences",
-          "environment_build"
+          "environment_build",
+          "compared",
+          "not_compared",
+          "fetched_again",
+          "more_fetched_again"
         ],
         "title": "ReproductionOut",
         "type": "object"
@@ -33585,6 +33784,14 @@
             "title": "Allowed",
             "type": "boolean"
           },
+          "evidence": {
+            "description": "The records it's set on (ADR 0333), which each signature names.",
+            "items": {
+              "$ref": "#/components/schemas/EvidenceOut"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
           "field": {
             "description": "The state field.",
             "title": "Field",
@@ -33647,7 +33854,8 @@
           "reason",
           "allowed",
           "why_not",
-          "signatures"
+          "signatures",
+          "evidence"
         ],
         "title": "SignCan",
         "type": "object"
@@ -33819,6 +34027,7 @@
               "signature",
               "row",
               "content",
+              "evidence",
               "record",
               "change",
               "review"
@@ -33900,6 +34109,14 @@
             ],
             "description": "For a record of a registry entry: the entry's revision it signs.",
             "title": "Entry Revision"
+          },
+          "evidence": {
+            "description": "The records it was given on (ADR 0333), each at its revision.",
+            "items": {
+              "$ref": "#/components/schemas/SignedOnOut"
+            },
+            "title": "Evidence",
+            "type": "array"
           },
           "hrid": {
             "title": "Hrid",
@@ -34054,7 +34271,8 @@
           "status_detail",
           "carried_by",
           "document",
-          "signature"
+          "signature",
+          "evidence"
         ],
         "title": "SignatureOut",
         "type": "object"
@@ -34151,6 +34369,64 @@
           "to_label"
         ],
         "title": "SignedChangeOut",
+        "type": "object"
+      },
+      "SignedOnOut": {
+        "description": "Records a signature was given on (ADR 0333), as it names them.",
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "records": {
+            "description": "Those you can open.",
+            "items": {
+              "$ref": "#/components/schemas/SignedOnRecordOut"
+            },
+            "title": "Records",
+            "type": "array"
+          },
+          "unseen": {
+            "description": "How many more it names, or counted, in projects you can't open.",
+            "title": "Unseen",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "records",
+          "unseen"
+        ],
+        "title": "SignedOnOut",
+        "type": "object"
+      },
+      "SignedOnRecordOut": {
+        "properties": {
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "revision": {
+            "description": "The revision of it the signature names.",
+            "title": "Revision",
+            "type": "integer"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "hrid",
+          "type",
+          "revision"
+        ],
+        "title": "SignedOnRecordOut",
         "type": "object"
       },
       "SignedReportExportOut": {

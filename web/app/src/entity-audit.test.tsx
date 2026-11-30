@@ -94,6 +94,7 @@ const APPROVAL: Schemas["SignatureOut"] = {
   carried_by: 2,
   document: "{}",
   signature: "x",
+  evidence: [],
 };
 
 function onPlasmid(currentRevision: 2 | 3 = 3): void {

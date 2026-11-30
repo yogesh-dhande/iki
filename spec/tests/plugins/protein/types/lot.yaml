@@ -55,6 +55,16 @@ fields:
         locks: true
         reason: required
         signatures: [{ meaning: responsibility }]
+        # QA releases it on its retained samples (21 CFR 211.170): each signature names
+        # each, at its revision (ADR 0333).
+        evidence:
+          samples:
+            label: Retained samples
+            referrers: samples
+            where: "!member.archived"
+# The samples of it (ADR 0320), which QA releases it on.
+referred_by:
+  samples: { type: Sample, field: lot, description: "Its samples, each naming it." }
 # A signed state tells of itself as any other does (ADR 0129).
 notifications:
   in_review:

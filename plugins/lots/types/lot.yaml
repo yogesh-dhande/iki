@@ -90,8 +90,9 @@ fields:
       }
     max_items: 20
     description: >-
-      Its certificates of analysis, its supplier's or the lab's, and the reports they
-      cite: what QA releases it on.
+      Its certificates of analysis as files, such as its supplier's, and the reports they
+      cite: what QA releases it on, unless it's released on a certificate issued for it in
+      Iki.
   notes:
     type: text
     max_length: 10000
@@ -161,6 +162,15 @@ fields:
             statement: >-
               I release this lot for use: its records and certificate of analysis meet
               its specification.
+        # The certificate issued for it in Iki that it's released on (ADR 0333): QA's
+        # signature names it at its revision, and the signing page opens it. A supplier's,
+        # attached as a file, is among the lot's own values, which the signature binds.
+        evidence:
+          certificate:
+            label: Certificate of analysis
+            description: The certificates of analysis issued for it in Iki, finally signed.
+            referrers: issued_certificates
+            where: member.final && !member.archived
         guards:
           not_on_hold:
             description: A held lot is looked into first, and its hold lifted, before it's put to use.
@@ -171,9 +181,17 @@ fields:
             check: state.from in ["quarantined", "retest_due"]
             message: A lot is released from Quarantined or Due for retest.
           has_a_certificate:
-            description: QA releases a lot on its certificate of analysis.
-            check: size(record.certificates) > 0
-            message: Attach its certificate of analysis before releasing it.
+            description: >-
+              QA releases a lot on its certificate of analysis: one issued for it in Iki,
+              finally signed, or a file attached to it, such as its supplier's.
+            check: >-
+              size(record.certificates) > 0 ||
+              referrers.issued_certificates.exists(c, c.final && !c.archived)
+            message: >-
+              Issue its certificate of analysis in Iki and sign it, or attach its supplier's,
+              before releasing it{{ referrers.issued_certificates.exists(c, !c.final &&
+              !c.archived) ? ". Still in review: " : "" }}{{
+              referrers.issued_certificates.filter(c, !c.final && !c.archived) }}.
           says_where_it_came_from:
             description: QA releases a lot knowing whether it was made or bought.
             check: record.source != null
@@ -271,6 +289,14 @@ fields:
               (record.expires_on != null && record.expires_on <= today) ||
               (record.retest_on != null && record.retest_on <= today)
             message: Its expiry and retest dates haven't come, so it hasn't expired.
+# The certificates of analysis issued for it in Iki (ADR 0333), each by the plugin that
+# issues them, such as iki/qc_release: QA releases it on one as on a supplier's attached.
+referred_by:
+  issued_certificates:
+    type: IssuedCertificate
+    field: lot
+    revision: lot_revision
+    description: The certificates of analysis issued for it in Iki, each for a revision of it.
 # Kept from use while something is looked into, such as a deviation or a result out of its
 # specification (ADR 0321), whatever its disposition. Lot QA's hold is lifted by Lot QA; a
 # stock keeper's, such as one for a damaged shipment, by either.

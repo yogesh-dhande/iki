@@ -493,6 +493,14 @@ class BuildsOut(Schema):
     reproduced: str = Field(description="The one the reproduction ran in.")
 
 
+class FetchedAgainOut(Schema):
+    pointer: str = Field(description="Where in the output, as a JSON pointer.")
+    source: str | None = Field(description="The database it was fetched from.")
+    record: str | None = Field(description="The record: its version, or its identifier.")
+    original: str | None = Field(description="When the original run fetched it.")
+    reproduced: str | None = Field(description="When the reproduction fetched it.")
+
+
 class ReproductionOut(Schema):
     matches: bool = Field(
         description="Its results are the same as the original's, in the same environment build."
@@ -500,6 +508,19 @@ class ReproductionOut(Schema):
     differences: list[DifferenceOut] = Field(description="The first 20 places they differ.")
     more_differences: int = Field(description="How many more places they differ.")
     environment_build: BuildsOut
+    compared: list[str] = Field(
+        description="The parts of their outputs compared: `creates`, `creates_file`, "
+        "`updates` and `metrics`."
+    )
+    not_compared: list[str] = Field(
+        description="What isn't, as JSON pointers with `*` for any key: its messages, and "
+        "when each record it created was fetched from its source."
+    )
+    fetched_again: list[FetchedAgainOut] = Field(
+        description="The first 20 records both fetched from their sources at different "
+        "times: what was fetched is compared, and when isn't."
+    )
+    more_fetched_again: int = Field(description="How many more records were.")
 
 
 class ReproduceIn(Schema):

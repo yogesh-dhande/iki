@@ -56,7 +56,12 @@ MAX_DIFFERENCES = 20
 #: How many identical runs :func:`find` looks at, newest first.
 _CANDIDATES = 5
 #: What a reproduction compares: its results, not what it said about them.
-_COMPARED = ("creates", "creates_file", "updates", "metrics")
+COMPARED = ("creates", "creates_file", "updates", "metrics")
+#: What it keeps apart from its results, as JSON pointers with ``*`` for any key: when each
+#: record it created was fetched from its source. A run that fetches it again fetches it
+#: at another time; what it fetched (the record's version, its SHA-256 and its values) is
+#: compared. Nor are its messages compared.
+NOT_COMPARED = ("#/creates/*/origin/retrieved_at", "#/messages")
 
 
 def key(
@@ -290,15 +295,12 @@ def compare(job: Job, run: ActionRun, document: dict[str, Any]) -> dict[str, Any
         RunOutput.objects.filter(run=original).final().values_list("document", flat=True).first()
     )
     contents = _contents([original.pk, run.pk])
+    then = _normal({k: (before or {}).get(k) for k in COMPARED}, contents)
+    now = _normal({k: document.get(k) for k in COMPARED}, contents)
+    fetched = _fetched_again(then, now)
     differences: list[dict[str, Any]] = []
     counted = [0]
-    _diff(
-        _normal({k: (before or {}).get(k) for k in _COMPARED}, contents),
-        _normal({k: document.get(k) for k in _COMPARED}, contents),
-        "",
-        differences,
-        counted,
-    )
+    _diff(then, now, "", differences, counted)
     built = (
         Job.objects.filter(run=original, state=JobState.SUCCEEDED)
         .order_by("-attempt")
@@ -312,7 +314,44 @@ def compare(job: Job, run: ActionRun, document: dict[str, Any]) -> dict[str, Any
         "differences": differences,
         "more_differences": max(0, counted[0] - len(differences)),
         "environment_build": builds,
+        "compared": list(COMPARED),
+        "not_compared": list(NOT_COMPARED),
+        "fetched_again": fetched[:MAX_DIFFERENCES],
+        "more_fetched_again": max(0, len(fetched) - MAX_DIFFERENCES),
     }
+
+
+def _fetched_again(before: dict[str, Any], after: dict[str, Any]) -> list[dict[str, Any]]:
+    """Each record both runs created from a source, at the same place in their outputs,
+    that they fetched at different times: which, and when each fetched it. Its
+    ``retrieved_at`` is taken out of both, so it isn't compared."""
+    out: list[dict[str, Any]] = []
+    then, now = before.get("creates"), after.get("creates")
+    if not isinstance(then, list) or not isinstance(now, list):
+        return out
+    for index, (b, a) in enumerate(zip(then, now, strict=False)):
+        b_origin = b.get("origin") if isinstance(b, dict) else None
+        a_origin = a.get("origin") if isinstance(a, dict) else None
+        b_at = b_origin.pop("retrieved_at", None) if isinstance(b_origin, dict) else None
+        a_at = a_origin.pop("retrieved_at", None) if isinstance(a_origin, dict) else None
+        if b_at == a_at:
+            continue
+        named = a_origin if isinstance(a_origin, dict) else b_origin or {}
+        out.append(
+            {
+                "pointer": f"#/creates/{index}/origin/retrieved_at",
+                "source": named.get("source"),
+                "record": named.get("version") or named.get("id"),
+                "original": b_at,
+                "reproduced": a_at,
+            }
+        )
+    # A create one output has and the other doesn't is a difference already: when it was
+    # fetched isn't one more.
+    for extra in (*then[len(now) :], *now[len(then) :]):
+        if isinstance(extra, dict) and isinstance(extra.get("origin"), dict):
+            extra["origin"].pop("retrieved_at", None)
+    return out
 
 
 def _contents(runs: list[Any]) -> dict[str, str]:

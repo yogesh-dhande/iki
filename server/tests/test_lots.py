@@ -1219,7 +1219,10 @@ def test_lots_of_any_entity_keep_their_amounts_rules_and_disposition(
     }
     # A held lot isn't released, whatever else it has: its hold is lifted first.
     assert result["while_held"] == "Lift its hold, saying why, before releasing it."
-    assert result["no_certificate"] == "Attach its certificate of analysis before releasing it."
+    assert result["no_certificate"] == (
+        "Issue its certificate of analysis in Iki and sign it, or attach its supplier's, "
+        "before releasing it."
+    )
     assert result["by_its_maker"] == "You made this lot, so someone else in QA releases it."
     assert result["by_quinn"] is None
     assert result["signed"] == "NeedsSignatures"

@@ -1,0 +1,151 @@
+"""The records a state is set on (ADR 0333): its ``evidence``.
+
+A signed state can name the records its signatures are given on, such as the certificate
+of analysis a lot is released on: each the members of one of its type's ``referred_by``
+sets (ADR 0320) that its ``where`` is true of. The signing page shows them, and opens
+each; each signature names each its signer can open, at the revision it's in with the
+SHA-256 of its content then, and counts the others, as a guard's message does
+(:func:`iki_server.entities.referrers.unseen_text`). A verification checks each record's
+revision still holds that content.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+from uuid import UUID
+
+import structlog
+
+from iki_server.entities import access, checking, referrers
+from iki_server.entities.models import Entity
+from iki_spec import rules as spec_rules
+from iki_spec.model import Evidence, State
+
+if TYPE_CHECKING:
+    from iki_server.accounts.models import User
+
+__all__ = ["Found", "find", "find_each", "pinned"]
+
+log = structlog.get_logger(__name__)
+
+
+@dataclass(frozen=True)
+class Found:
+    """One of a state's evidence, for a record: the records it finds that whoever asked
+    can open, in the order they were made, and how many more it found."""
+
+    evidence: Evidence
+    records: list[Entity]
+    unseen: int
+
+
+def find(user: User, entity: Entity, state: State) -> list[Found]:
+    """``state``'s evidence for ``entity``, as ``user`` may see it."""
+    return find_each(user, [(entity, state)])[0]
+
+
+def find_each(user: User, asks: Sequence[tuple[Entity, State]]) -> list[list[Found]]:
+    """:func:`find` for each of ``asks``, a page of records' at once: their sets are read
+    together, whoever asks' access checked once, and each ``where`` evaluated once for
+    every member it's asked of."""
+    out: list[list[Found]] = [[] for _ in asks]
+    wanted = [
+        (i, entity, state)
+        for i, (entity, state) in enumerate(asks)
+        if state.evidence and entity.owner_project_id is not None
+    ]
+    if not wanted:
+        return out
+    records = list({e.pk: e for _, e, _ in wanted}.values())
+    names = {ev.referrers for _, _, st in wanted for ev in st.evidence.values()}
+    members = referrers.read(records, names).members
+    every = {m.entity.pk for by in members.values() for ms in by.values() for m in ms}
+    readable = (
+        set(access.visible(user).filter(pk__in=every).values_list("pk", flat=True))
+        if every
+        else set()
+    )
+    # Each ``where``, for each type, over every member it's asked of: one evaluation.
+    # A member is read as the record's set has it (its `changed_since` is the record's).
+    asked: dict[tuple[str, str, str], dict[tuple[UUID, UUID], referrers.Member]] = defaultdict(dict)
+    for _, entity, state in wanted:
+        for ev in state.evidence.values():
+            if ev.where is not None:
+                key = (entity.type, ev.referrers, ev.where)
+                for m in members.get(entity.pk, {}).get(ev.referrers, []):
+                    asked[key][entity.pk, m.entity.pk] = m
+    kept = {key: _where(*key, found) for key, found in asked.items()}
+    for i, entity, state in wanted:
+        for ev in state.evidence.values():
+            found = members.get(entity.pk, {}).get(ev.referrers, [])
+            if ev.where is not None:
+                true_of = kept.get((entity.type, ev.referrers, ev.where), set())
+                found = [m for m in found if (entity.pk, m.entity.pk) in true_of]
+            shown = [m.entity for m in found if m.entity.pk in readable]
+            out[i].append(Found(ev, shown, len(found) - len(shown)))
+    return out
+
+
+def _where(
+    type_name: str,
+    name: str,
+    where: str,
+    members: dict[tuple[UUID, UUID], referrers.Member],
+) -> set[tuple[UUID, UUID]]:
+    """Those of a set's members, by the record they're in the set of and their ID, that
+    ``where`` is true of. One it can't be worked out for isn't evidence: a signature names
+    only what it was decided on."""
+    if not members:
+        return set()
+    keys = list(members)
+    schema = referrers.schema(type_name)["fields"][name]["items"]
+    variables = {"member": schema, "now": {"type": "timestamp"}, "today": {"type": "timestamp"}}
+    now = checking.now_values()
+    contexts = [{"member": members[k].data, **now} for k in keys]
+    results = spec_rules.evaluate(variables, [(where, spec_rules.CONDITION)], contexts)
+    kept = set()
+    for key, (outcome,) in zip(keys, results, strict=True):
+        if outcome.error is not None and not outcome.empty:
+            log.warning("entities.evidence_unworkable", set=name, error=outcome.error)
+        if outcome.error is None and outcome.value:
+            kept.add(key)
+    return kept
+
+
+def pinned(found: Sequence[Found]) -> dict[str, Any]:
+    """What a signature names of the evidence found: by name, its label, each record at its
+    revision with the SHA-256 of its content then, and how many more it found that its
+    signer can't open."""
+    from iki_server.signatures import proof
+    from iki_server.signatures.services import canonical_content
+
+    out: dict[str, Any] = {}
+    for each in found:
+        records = []
+        for record in each.records:
+            entry = (
+                Entity.objects.values_list("revision", flat=True).get(pk=record.entry_id)
+                if record.entry_id is not None
+                else None
+            )
+            records.append(
+                {
+                    "id": str(record.pk),
+                    "type": record.type,
+                    "hrid": record.hrid,
+                    "revision": record.revision,
+                    "entry_revision": entry,
+                    "content_sha256": proof.sha256(
+                        canonical_content(record, record.revision, entry)
+                    ),
+                }
+            )
+        out[each.evidence.name] = {
+            "label": each.evidence.label,
+            "records": records,
+            "unseen": each.unseen,
+        }
+    return out

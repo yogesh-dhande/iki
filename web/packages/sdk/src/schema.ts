@@ -9911,6 +9911,62 @@ export interface components {
              */
             next_cursor: string | null;
         };
+        /**
+         * EvidenceOut
+         * @description Records a state is set on (ADR 0333), such as the certificate of analysis a lot is
+         *     released on: each signature names each of them you can open, at its revision, with the
+         *     SHA-256 of its content then, and counts the others.
+         */
+        EvidenceOut: {
+            /** Description */
+            description?: string | null;
+            /** Label */
+            label: string;
+            /** Name */
+            name: string;
+            /**
+             * Records
+             * @description Those you can open, oldest first.
+             */
+            records: components["schemas"]["EvidenceRecordOut"][];
+            /**
+             * Unseen
+             * @description How many more it found, in projects you can't open.
+             */
+            unseen: number;
+        };
+        /**
+         * EvidenceRecordOut
+         * @description A record a signature is given on (ADR 0333), at its current revision.
+         */
+        EvidenceRecordOut: {
+            /**
+             * Final
+             * @description Whether its review is in a final state (ADR 0301); null for a type without a review.
+             */
+            final: boolean | null;
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Revision
+             * @description The revision each signature names.
+             */
+            revision: number;
+            /**
+             * Title
+             * @description What it's called: its type's display title, or its HRID.
+             */
+            title: string;
+            /** Type */
+            type: string;
+            /** Type Label */
+            type_label: string;
+        };
         /** ExportCounts */
         ExportCounts: {
             /** Entities */
@@ -10096,6 +10152,34 @@ export interface components {
             run?: string | null;
             /** Sample */
             sample?: string | null;
+        };
+        /** FetchedAgainOut */
+        FetchedAgainOut: {
+            /**
+             * Original
+             * @description When the original run fetched it.
+             */
+            original: string | null;
+            /**
+             * Pointer
+             * @description Where in the output, as a JSON pointer.
+             */
+            pointer: string;
+            /**
+             * Record
+             * @description The record: its version, or its identifier.
+             */
+            record: string | null;
+            /**
+             * Reproduced
+             * @description When the reproduction fetched it.
+             */
+            reproduced: string | null;
+            /**
+             * Source
+             * @description The database it was fetched from.
+             */
+            source: string | null;
         };
         /** FieldOut */
         FieldOut: {
@@ -18242,11 +18326,21 @@ export interface components {
         /** ReproductionOut */
         ReproductionOut: {
             /**
+             * Compared
+             * @description The parts of their outputs compared: `creates`, `creates_file`, `updates` and `metrics`.
+             */
+            compared: string[];
+            /**
              * Differences
              * @description The first 20 places they differ.
              */
             differences: components["schemas"]["DifferenceOut"][];
             environment_build: components["schemas"]["BuildsOut"];
+            /**
+             * Fetched Again
+             * @description The first 20 records both fetched from their sources at different times: what was fetched is compared, and when isn't.
+             */
+            fetched_again: components["schemas"]["FetchedAgainOut"][];
             /**
              * Matches
              * @description Its results are the same as the original's, in the same environment build.
@@ -18257,6 +18351,16 @@ export interface components {
              * @description How many more places they differ.
              */
             more_differences: number;
+            /**
+             * More Fetched Again
+             * @description How many more records were.
+             */
+            more_fetched_again: number;
+            /**
+             * Not Compared
+             * @description What isn't, as JSON pointers with `*` for any key: its messages, and when each record it created was fetched from its source.
+             */
+            not_compared: string[];
         };
         /**
          * RequestOut
@@ -21148,6 +21252,11 @@ export interface components {
              */
             allowed: boolean;
             /**
+             * Evidence
+             * @description The records it's set on (ADR 0333), which each signature names.
+             */
+            evidence: components["schemas"]["EvidenceOut"][];
+            /**
              * Field
              * @description The state field.
              */
@@ -21260,7 +21369,7 @@ export interface components {
              * Name
              * @enum {string}
              */
-            name: "document" | "key" | "signature" | "row" | "content" | "record" | "change" | "review";
+            name: "document" | "key" | "signature" | "row" | "content" | "evidence" | "record" | "change" | "review";
             /** Ok */
             ok: boolean;
         };
@@ -21300,6 +21409,11 @@ export interface components {
              * @description For a record of a registry entry: the entry's revision it signs.
              */
             entry_revision: number | null;
+            /**
+             * Evidence
+             * @description The records it was given on (ADR 0333), each at its revision.
+             */
+            evidence: components["schemas"]["SignedOnOut"][];
             /** Hrid */
             hrid: string;
             /**
@@ -21438,6 +21552,38 @@ export interface components {
             to: string;
             /** To Label */
             to_label: string;
+        };
+        /**
+         * SignedOnOut
+         * @description Records a signature was given on (ADR 0333), as it names them.
+         */
+        SignedOnOut: {
+            /** Label */
+            label: string;
+            /** Name */
+            name: string;
+            /**
+             * Records
+             * @description Those you can open.
+             */
+            records: components["schemas"]["SignedOnRecordOut"][];
+            /**
+             * Unseen
+             * @description How many more it names, or counted, in projects you can't open.
+             */
+            unseen: number;
+        };
+        /** SignedOnRecordOut */
+        SignedOnRecordOut: {
+            /** Hrid */
+            hrid: string;
+            /**
+             * Revision
+             * @description The revision of it the signature names.
+             */
+            revision: number;
+            /** Type */
+            type: string;
         };
         /** SignedReportExportOut */
         SignedReportExportOut: {

@@ -187,12 +187,29 @@ def _terms(change: Change, index: int) -> dict[str, Any]:
     }
 
 
-def _terms_digest(change: Change, index: int) -> str:
-    return proof.sha256(
-        proof.canonical(
-            [change.current, change.to, change.reason, change.reversal, _terms(change, index)]
-        )
-    )
+def _terms_digest(change: Change, index: int, on: Mapping[str, Any] | None = None) -> str:
+    """What a signing is started for: the change, its signature's terms, and the records
+    it's given on (``on``, :func:`_signed_on`), which must be the same when it's signed."""
+    terms: list[Any] = [
+        change.current,
+        change.to,
+        change.reason,
+        change.reversal,
+        _terms(change, index),
+    ]
+    if on:
+        terms.append(on)
+    return proof.sha256(proof.canonical(terms))
+
+
+def _signed_on(user: User, entity: Entity, change: Change) -> dict[str, Any]:
+    """The records the change's state is set on (ADR 0333), as a signature names them."""
+    from iki_server.entities import evidence
+
+    state = change.how.states.get(change.to) if change.how is not None else None
+    if state is None or not state.evidence:
+        return {}
+    return evidence.pinned(evidence.find(user, entity, state))
 
 
 def pending(entities: Sequence[Entity]) -> dict[Any, list[Signature]]:
@@ -585,7 +602,7 @@ def begin(
             field=change.field,
             state=change.to,
             index=slot.index,
-            terms_digest=_terms_digest(change, slot.index),
+            terms_digest=_terms_digest(change, slot.index, _signed_on(user, locked, change)),
             reason=reason,
             return_to=return_to[:2000],
             acknowledged=ACKNOWLEDGMENT if first else "",
@@ -774,8 +791,13 @@ def _sign(s: Signing, evidence: Evidence) -> Signature:
         change = changes.find(locked, s.field, s.state)
     except Refused as refused:
         raise Failure("refused", str(refused)) from None
-    if s.index >= len(change.signatures) or _terms_digest(change, s.index) != s.terms_digest:
-        raise Failure("changed", "The signing requirements changed. Review them and sign again.")
+    on = _signed_on(user, locked, change)
+    if s.index >= len(change.signatures) or _terms_digest(change, s.index, on) != s.terms_digest:
+        raise Failure(
+            "changed",
+            "What it's signed for, or the records it's signed on, changed while you were "
+            "signing in. Review them and sign again.",
+        )
     given = pending([locked]).get(locked.pk, [])
     slot = slots(user, locked, change, given=given, cant=why_cant_sign(user))[s.index]
     if slot.why_not is not None:
@@ -835,6 +857,10 @@ def _sign(s: Signing, evidence: Evidence) -> Signature:
         },
         "key": key.public,
     }
+    if on:
+        # The records it's given on (ADR 0333), each at its revision, with its content's
+        # SHA-256: what the signer saw on the signing page.
+        document["evidence"] = on
     if _requires_review(locked, change):
         reference = _review_reference(
             locked, s.revision, change.field, change.current, trusted=signing_keys.trusted()
@@ -1330,6 +1356,8 @@ def verify(signature: Signature, trusted: dict[str, str] | None = None) -> list[
         )
     )
     checks.append(proof.check_content(document, signature.content))
+    if document.get("evidence"):
+        checks.append(_signed_on_check(signature, document["evidence"]))
     if entity is not None:
         checks.append(_record_check(signature, entity))
         if "reviewed" in document:
@@ -1365,6 +1393,55 @@ def verify(signature: Signature, trusted: dict[str, str] | None = None) -> list[
             )
         )
     return checks
+
+
+def _signed_on_check(signature: Signature, evidence: Mapping[str, Any]) -> proof.Check:
+    """Whether each record it was signed on (ADR 0333) still holds, at the revision it
+    names, the content whose SHA-256 it names."""
+    named = [r for each in evidence.values() for r in each.get("records") or ()]
+    found = Entity.objects.in_bulk([r["id"] for r in named]) if named else {}
+    gone: list[str] = []
+    changed: list[str] = []
+    migrated: list[str] = []
+    for record in named:
+        entity = found.get(UUID(record["id"]))
+        if entity is None:
+            gone.append(record["hrid"])
+            continue
+        try:
+            text = canonical_content(entity, record["revision"], record.get("entry_revision"))
+        except LookupError:
+            text = ""
+        if proof.sha256(text) == record["content_sha256"]:
+            continue
+        changed.append(f"{record['hrid']}’s revision {record['revision']}")
+        if history_changes(entity, signature.history_seen):
+            migrated.append(record["hrid"])
+    if not gone and not changed:
+        shown = [f"{r['hrid']}’s revision {r['revision']}" for r in named]
+        return proof.Check(
+            "evidence",
+            True,
+            f"{_and(shown)} still hold{'s' if len(shown) == 1 else ''} what it was signed on."
+            if shown
+            else "It was signed on no record its signer could open.",
+        )
+    said = []
+    if gone:
+        said.append(
+            f"{_and(gone)}, which it was signed on, {'isn’t' if len(gone) == 1 else 'aren’t'} here"
+        )
+    if changed:
+        holds = "holds" if len(changed) == 1 else "hold"
+        text = f"{_and(changed)} no longer {holds} what it was signed on"
+        if migrated:
+            text += (
+                f" (a plugin's migration has changed how {_and(migrated)} "
+                f"{'is' if len(migrated) == 1 else 'are'} kept since, which this doesn't read "
+                "through)"
+            )
+        said.append(text)
+    return proof.Check("evidence", False, "; ".join(said) + ".")
 
 
 def _record_check(signature: Signature, entity: Entity) -> proof.Check:
