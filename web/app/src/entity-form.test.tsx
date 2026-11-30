@@ -1037,7 +1037,9 @@ describe("file fields", () => {
     const group = screen.getByRole("group", { name: /^Traces/ });
     const several = within(group).getByLabelText("Or upload several at once");
     expect(several).toHaveAttribute("multiple");
-    await waitFor(() => expect(several).toHaveAttribute("accept", "chemical/x-pdb,.pdb,.ent"));
+    await waitFor(() => {
+      expect(several).toHaveAttribute("accept", "chemical/x-pdb,.pdb,.ent");
+    });
 
     // More than the list takes: none are added.
     await user.upload(
@@ -1100,11 +1102,11 @@ describe("file fields", () => {
     answer("POST /api/v1/uploads", problem(503, "unavailable", "Storage is resting."));
     await renderApp("/projects/kinase-atlas/entities/new/?type=iki/protein.ProteinStructure");
     const structure = screen.getByRole("group", { name: "Structure" });
-    await waitFor(() =>
+    await waitFor(() => {
       expect(structure).toHaveAccessibleDescription(
         "It takes protein FASTA (.fasta, .fa or .faa) or plain-text (.txt, .log, .aln, .a3m, .sto, .fasta or .fa) files.",
-      ),
-    );
+      );
+    });
     const input = within(structure).getByLabelText("Upload a file");
     // The system's file chooser offers .fasta and .fa files too.
     expect(input).toHaveAttribute(
@@ -1147,11 +1149,11 @@ describe("file fields", () => {
     // As if the browser's file chooser let it through: some do, for "All files".
     const user = userEvent.setup({ applyAccept: false });
     const structure = screen.getByRole("group", { name: "Structure" });
-    await waitFor(() =>
+    await waitFor(() => {
       expect(structure).toHaveAccessibleDescription(
         "It takes PDB (.pdb or .ent) files, up to 1.0 KiB.",
-      ),
-    );
+      );
+    });
     const input = within(structure).getByLabelText("Upload a file");
     expect(input).toHaveAttribute("accept", "chemical/x-pdb,.pdb,.ent");
     await user.upload(input, new File(["x"], "notes.txt", { type: "text/plain" }));

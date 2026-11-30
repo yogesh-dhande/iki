@@ -96,9 +96,7 @@ describe("a type's page", () => {
     // Each state's button is described by the same flow in words.
     const released = buttons[3];
     expect(released).toHaveAccessibleDescription(
-      expect.stringContaining(
-        "Sample and result QA sets it from Independently reviewed by signing it: QA release (Approval).",
-      ),
+      /Sample and result QA sets it from Independently reviewed by signing it: QA release \(Approval\)\./,
     );
     // Those words are on the page, with what its guards say.
     const words = within(section).getByRole("list", { name: "Review’s states in words" });
@@ -329,9 +327,7 @@ describe("a record's page", () => {
     expect(
       within(flow).getByRole("button", { name: /^Independently reviewed/ }),
     ).toHaveAccessibleDescription(
-      expect.stringContaining(
-        "You can’t set it to this now: Someone other than the result's creator and submitting analyst must review it.",
-      ),
+      /You can’t set it to this now: Someone other than the result's creator and submitting analyst must review it\./,
     );
     // Its arrow to the state the reader may set is marked as theirs.
     const next = [...document.querySelectorAll(".flow-edge.is-next")];
