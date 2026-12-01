@@ -105,9 +105,13 @@ class Given:
         if not value.is_finite() or value < 0 or (value == 0 and not zero):
             raise Wrong({name: ["must be more than zero." if not zero else "can't be below zero."]})
         # Kept as it was given (ADR 0139), so refused if the ledger couldn't keep it all.
-        _sign, digits, exponent = value.normalize(_EXACT).as_tuple()
+        _sign, digits, exponent = value.as_tuple()
         assert isinstance(exponent, int)  # noqa: S101 - it's finite
-        if -exponent > GIVEN_PLACES:
+        significant = len(digits)
+        while significant and digits[significant - 1] == 0:
+            significant -= 1
+        places = -exponent - (len(digits) - significant)
+        if significant and places > GIVEN_PLACES:
             raise Wrong(
                 {
                     name: [
@@ -116,7 +120,7 @@ class Given:
                     ]
                 }
             )
-        if len(digits) + exponent > GIVEN_PLACES:
+        if significant and len(digits) + exponent > GIVEN_PLACES:
             raise Wrong(
                 {
                     name: [
