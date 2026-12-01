@@ -528,6 +528,73 @@ describe("a plugin's starter", () => {
     expect(within(card).queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("keeps who was previewed when the members are read again, and applies that", async () => {
+    // Carl Woese holds Reviewer, so he's chosen for it without a click.
+    const carl = person(CARL.id, "Carl Woese", "viewer", [LAB_REVIEWER]);
+    onStarters(procedureStarter(), SERVICE, [ADA, carl]);
+    const { user } = await renderApp("/projects/assay-core/settings/starters/");
+    const card = await starterCard();
+    const reviewers = within(card).getByRole("group", { name: "Members who hold Reviewer" });
+    expect(within(reviewers).getByRole("checkbox", { name: "Carl Woese" })).toBeChecked();
+    const reviewed = {
+      starter: SEARCH_REVIEW,
+      version: "1.0.0",
+      project: SERVICE.id,
+      flow: "research",
+      result_type: SEARCH_RESULT,
+      changed: true,
+      role_assignments: { [LAB_REVIEWER]: [CARL.id] },
+      slots: {},
+      grants_to_add: {},
+      plan: "f6".repeat(32),
+      replaces: null,
+    };
+    answer(`POST /api/v1/starters/${SEARCH_REVIEW}/preview`, reviewed);
+    await user.click(within(card).getByRole("button", { name: "Preview" }));
+    await within(card).findByRole("status", { name: "What applying will do" });
+
+    // Another Admin revokes his grant, and the page reads its members again (as it does
+    // when the tab is shown again or the network comes back): what was previewed stays.
+    answer(`GET /api/v1/projects/${SERVICE.id}/members`, page([ADA, CARL]));
+    await queryClient.refetchQueries({ queryKey: ["projects", SERVICE.id, "members"] });
+    await waitFor(() => {
+      expect(
+        within(reviewers).getByRole("checkbox", { name: "Carl Woese", description: "Viewer" }),
+      ).toBeChecked();
+    });
+    expect(within(card).getByRole("status", { name: "What applying will do" })).toBeInTheDocument();
+
+    const now = {
+      ...reviewed,
+      grants_to_add: { [LAB_REVIEWER]: [CARL.id] },
+      plan: "a7".repeat(32),
+    };
+    answer(
+      `POST /api/v1/starters/${SEARCH_REVIEW}/apply`,
+      problem(409, "starter_plan_changed", "What applying does changed.", undefined, { plan: now }),
+    );
+    await user.click(within(card).getByRole("button", { name: "Apply" }));
+    expect(await within(card).findByRole("alert")).toHaveTextContent(
+      "Applying now also: Carl Woese becomes Reviewer.",
+    );
+    answer(`POST /api/v1/starters/${SEARCH_REVIEW}/apply`, now);
+    await user.click(within(card).getByRole("button", { name: "Apply" }));
+    expect(
+      await screen.findByText("Applied Proteomics search results with the Research flow."),
+    ).toBeInTheDocument();
+    const applied = calls("POST", `/api/v1/starters/${SEARCH_REVIEW}/apply`).map((c) => c.body);
+    expect(applied).toEqual([
+      {
+        ...(calls("POST", `/api/v1/starters/${SEARCH_REVIEW}/preview`)[0]?.body as object),
+        plan: reviewed.plan,
+      },
+      {
+        ...(calls("POST", `/api/v1/starters/${SEARCH_REVIEW}/preview`)[0]?.body as object),
+        plan: now.plan,
+      },
+    ]);
+  });
+
   it("asks again after any change to what was previewed, and shows what Iki refuses", async () => {
     onStarters(procedureStarter({ applied: { version: "1.0.0", flow: "research" } }));
     const { user } = await renderApp("/projects/assay-core/settings/starters/");
