@@ -36,7 +36,7 @@ from iki_server.entities import schema
 from iki_server.entities.values import Invalid
 from iki_server.org import permissions
 from iki_server.runs import catalog, outside, services, workflows
-from iki_server.runs.models import ActionRun, StepState, WorkflowRun, WorkflowStep
+from iki_server.runs.models import ActionRun, RunStatus, StepState, WorkflowRun, WorkflowStep
 from iki_spec.model import Workflow
 
 router = Router(tags=["workflows"])
@@ -276,17 +276,7 @@ class WorkflowErrorOut(Schema):
 class StepRunOut(Schema):
     id: UUID
     hrid: str
-    status: Literal[
-        "awaiting_approval",
-        "queued",
-        "running",
-        "succeeded",
-        "failed",
-        "cancelled",
-        "timed_out",
-        "rejected",
-        "declined",
-    ]
+    status: RunStatus
 
 
 class StepBatchOut(Schema):
