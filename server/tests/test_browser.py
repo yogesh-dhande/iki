@@ -3964,11 +3964,11 @@ def test_a_witness_opens_a_pinned_revision_as_iki_shows_it(
     def pinned(route: Route) -> None:
         response = route.fetch()
         body = response.json()
-        body["values"]["evidence"] = [pin]
+        body["record"]["values"]["evidence"] = [pin]
         route.fulfill(response=response, json=body)
 
     page = open_as("viewer", "/", color_scheme)
-    page.route(re.compile(rf"/api/v1/entities/{hrid}(\?.*)?$"), pinned)
+    page.route(re.compile(rf"/api/v1/entities/{hrid}/page(\?.*)?$"), pinned)
     page.goto(f"/entities/{hrid}/components/acme/protein.residues/?project=kinase-atlas")
     tab = page.frame_locator('iframe[title="Residues"]')
     tab.get_by_text(f"{hrid}: 4 residues").wait_for()

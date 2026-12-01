@@ -83,50 +83,50 @@ def rows(page: Page) -> list[str]:
     return [n.strip() for n in names.all_inner_texts()]
 
 
-def test_a_late_record_response_cannot_start_a_watch_when_leaving_for_a_file(
+def test_a_late_record_response_cannot_start_an_overview_read_when_leaving_for_a_file(
     open_as: Any, world: World
 ) -> None:
     file = add(world.project, "record.pdb", by=world.users["admin"])
     record = held(world, file)
     record_path = f"/entities/{record.pk}/"
     file_path = f"/files/{file.pk}/"
-    api = f"/api/v1/entities/{record.pk}"
+    overview_api = f"/api/v1/entities/{record.pk}/overview"
     # A separate same-origin page can observe the record page even as it leaves.
     # Chromium can discard an outgoing document's console messages during navigation.
     observer: Page = open_as("admin", file_path)
     observer.evaluate(
         """() => {
-          const channel = new BroadcastChannel("watch-test");
+          const channel = new BroadcastChannel("overview-test");
           channel.onmessage = ({data: {stage, event}}) => {
             const root = document.documentElement;
             const key = "data-" + stage;
             root.setAttribute(key, [root.getAttribute(key), event].filter(Boolean).join(" "));
           };
-          window.watchTestChannel = channel;
+          window.overviewTestChannel = channel;
         }"""
     )
     trace = observer.locator("html")
     page = watch(observer.context.new_page())
 
-    # The route's real loader awaits the record before it asks whether the user watches it.
+    # The route awaits the record header before opening the Overview tab and reading its details.
     # Release the parsed record at pagehide. WebKit can refuse a fetch in the old document
     # before sending a request, so count attempts at native fetch as well as page errors.
     page.add_init_script(
         r"""
         const ref = location.pathname.match(/^\/entities\/([^/]+)\/$/)?.[1];
-        const stage = new URLSearchParams(location.search).get("watchTest");
+        const stage = new URLSearchParams(location.search).get("overviewTest");
         if (ref && stage) {
-          const channel = new BroadcastChannel("watch-test");
+          const channel = new BroadcastChannel("overview-test");
           const record = event => channel.postMessage({stage, event});
           const api = `/api/v1/entities/${ref}`;
           const send = window.fetch;
           window.fetch = function(input, init) {
             const url = input instanceof Request ? input.url : new URL(input, location.href).href;
-            if (new URL(url).pathname === api + "/watch") {
-              record("watch-attempt");
+            if (new URL(url).pathname === api + "/overview") {
+              record("overview-attempt");
               const signal = init?.signal ?? input.signal;
               signal?.addEventListener("abort", () => {
-                record("watch-aborted");
+                record("overview-aborted");
               });
             }
             return send.call(this, input, init);
@@ -136,7 +136,7 @@ def test_a_late_record_response_cannot_start_a_watch_when_leaving_for_a_file(
             const parse = Response.prototype[method];
             Response.prototype[method] = async function(...args) {
               const result = await parse.apply(this, args);
-              if (this.url && new URL(this.url).pathname === api) {
+              if (this.url && new URL(this.url).pathname === api + "/page") {
                 document.documentElement.dataset.recordReady = "yes";
                 await new Promise(resolve => {
                   function release() {
@@ -155,7 +155,7 @@ def test_a_late_record_response_cannot_start_a_watch_when_leaving_for_a_file(
         }
         """
     )
-    page.goto(f"{record_path}?watchTest=departure")
+    page.goto(f"{record_path}?overviewTest=departure")
     expect(page.locator("html")).to_have_attribute("data-record-ready", "yes")
     page.goto(file_path)
     expect(page.get_by_role("heading", level=1, name=file.name)).to_be_visible()
@@ -164,55 +164,57 @@ def test_a_late_record_response_cannot_start_a_watch_when_leaving_for_a_file(
 
     # A live GET is allowed to start. Leaving while the server has yet to answer it
     # must abort its signal. Network cancellation alone cannot establish who stopped it.
-    page.goto(f"{record_path}?watchTest=inflight")
+    page.goto(f"{record_path}?overviewTest=inflight")
     expect(page.locator("html")).to_have_attribute("data-record-ready", "yes")
-    watch_url = f"**{api}/watch"
-    page.route(watch_url, lambda route: None)
-    with page.expect_request(watch_url):
+    overview_url = f"**{overview_api}"
+    page.route(overview_url, lambda route: None)
+    with page.expect_request(overview_url):
         page.evaluate("window.dispatchEvent(new Event('test-release-record'))")
     page.goto(file_path)
     expect(page.get_by_role("heading", level=1, name=file.name)).to_be_visible()
-    expect(trace).to_have_attribute("data-inflight", "record-released watch-attempt watch-aborted")
-    page.unroute(watch_url)
+    expect(trace).to_have_attribute(
+        "data-inflight", "record-released overview-attempt overview-aborted"
+    )
+    page.unroute(overview_url)
 
     # Automation does not guarantee that going Back restores a cached document. Model
     # that lifecycle on this live page and let its original loader finish on restoration.
-    page.goto(f"{record_path}?watchTest=restored")
+    page.goto(f"{record_path}?overviewTest=restored")
     expect(page.locator("html")).to_have_attribute("data-record-ready", "yes")
     page.evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true}))")
     expect(trace).to_have_attribute("data-restored", "record-released")
-    with page.expect_response(lambda response: response.url.endswith(f"{api}/watch")) as recovered:
+    with page.expect_response(overview_url) as recovered:
         page.evaluate(
             "window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))"
         )
     assert recovered.value.status == 200
     expect(page.get_by_role("heading", level=1, name=record.hrid)).to_be_visible()
-    expect(trace).to_have_attribute("data-restored", "record-released watch-attempt")
+    expect(trace).to_have_attribute("data-restored", "record-released overview-attempt")
 
     # The same continuation on a live page must reach the browser. A genuine connect-src
     # refusal is still reported by the browser's CSP listener.
-    page.goto(f"{record_path}?watchTest=live")
+    page.goto(f"{record_path}?overviewTest=live")
     expect(page.locator("html")).to_have_attribute("data-record-ready", "yes")
     page.evaluate(
         """path => {
-          const watch = new URL(path, location.href).href;
+          const overview = new URL(path, location.href).href;
           document.addEventListener("securitypolicyviolation", event => {
-            if (event.blockedURI === watch) {
-              document.documentElement.dataset.watchViolation = event.effectiveDirective;
+            if (event.blockedURI === overview) {
+              document.documentElement.dataset.overviewViolation = event.effectiveDirective;
             }
           });
           const policy = document.createElement("meta");
           policy.httpEquiv = "Content-Security-Policy";
-          policy.content = "connect-src 'none'";
+          policy.content = `connect-src ${location.origin}/api/v1/events`;
           document.head.append(policy);
           window.dispatchEvent(new Event("test-release-record"));
         }""",
-        f"{api}/watch",
+        overview_api,
     )
-    expect(page.locator("html")).to_have_attribute("data-watch-violation", "connect-src")
-    expect(trace).to_have_attribute("data-live", "record-released watch-attempt")
+    expect(page.locator("html")).to_have_attribute("data-overview-violation", "connect-src")
+    expect(trace).to_have_attribute("data-live", "record-released overview-attempt")
     expect(trace).to_have_attribute("data-departure", "record-released")
-    assert any(f"{api}/watch" in violation for violation in page.evaluate("window.__cspViolations"))
+    assert any(overview_api in violation for violation in page.evaluate("window.__cspViolations"))
     page.context.close()
 
 
