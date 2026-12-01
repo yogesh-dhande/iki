@@ -1087,31 +1087,29 @@ export function EntityOverview() {
               <EntityGel key={entity.id} entity={entity} kind={gel} />
             </Suspense>
           ) : null}
-          {notebook && !asked.length ? null : (
-            <section className="card record-section" aria-labelledby="values-title">
-              <div className="section-head">
-                <h2 className="section-title" id="values-title">
-                  {entry ? "Project values" : sides ? `${asker}’s values` : "Values"}
-                </h2>
-                {entry ? (
-                  <>
-                    <p className="muted">
-                      {project}’s own record of {entry.hrid}. Other projects with it keep their own.
-                    </p>
-                    <ProjectPicker entity={entity} />
-                  </>
-                ) : null}
-              </div>
-              <FieldRows
-                fields={asked}
-                entity={entity}
-                type={type}
-                provenance={provenance}
-                marks={false}
-                map={map}
-              />
-            </section>
-          )}
+          <section className="card record-section" aria-labelledby="values-title">
+            <div className="section-head">
+              <h2 className="section-title" id="values-title">
+                {entry ? "Project values" : sides ? `${asker}’s values` : "Values"}
+              </h2>
+              {entry ? (
+                <>
+                  <p className="muted">
+                    {project}’s own record of {entry.hrid}. Other projects with it keep their own.
+                  </p>
+                  <ProjectPicker entity={entity} />
+                </>
+              ) : null}
+            </div>
+            <FieldRows
+              fields={asked}
+              entity={entity}
+              type={type}
+              provenance={provenance}
+              marks={false}
+              map={map}
+            />
+          </section>
           {/* A request's service fills in its own fields (ADR 0132). */}
           {sides && served.length ? (
             <section className="card record-section" aria-labelledby="service-values-title">
