@@ -286,7 +286,7 @@ def create(
     (ADR 0165).
     """
     from iki_server.amounts import services as amounts
-    from iki_server.entities import notebooks, protocols
+    from iki_server.entities import notebooks
 
     if amount is not None and amounts.spec(type_name) is None:
         raise amounts.Wrong({"amount": [f"{type_name} has no amount."]})
@@ -302,15 +302,11 @@ def create(
             by_run=by_run,
             hold_reason=hold_reason,
             defer_result_check=True,
+            _protocol_run=_protocol_run,
         )
     if _notebook_origin is not None:
         source, number = _notebook_origin
         given[notebooks.ORIGIN] = [{"record_id": source, "record_revision": number}]
-    if _protocol_run is not None:
-        given[protocols.SOURCE] = [
-            {"record_id": _protocol_run.version, "record_revision": _protocol_run.revision}
-        ]
-        given[protocols.STEPS] = _protocol_run.steps
     from iki_server.runs import calculations
 
     # Its calculations run once it's in its project, and its entry's registered.
@@ -953,6 +949,7 @@ def prepare(
     hold_reason: str = "",
     check_rules: bool = True,
     defer_result_check: bool = False,
+    _protocol_run: protocols.RunStart | None = None,
 ) -> tuple[Shape, dict[str, Any], pipeline.Checked]:
     """A new entity's values as the database stores them, defaults filled in, checked
     against its type's fields and rules (:func:`pipeline.evaluate`), with the plugins'
@@ -981,6 +978,12 @@ def prepare(
     kept = _kept(form)
     errors: dict[str, list[str]] = {}
     given: dict[str, Any] = {}
+    if _protocol_run is not None:
+        # A subtype's computed values and rules read the run as it will be recorded.
+        given[protocols.SOURCE] = [
+            {"record_id": _protocol_run.version, "record_revision": _protocol_run.revision}
+        ]
+        given[protocols.STEPS] = _protocol_run.steps
     ledger_field = registry.effective(type_name).draws.received
     for name, value in values.items():
         f = fields.get(name)
