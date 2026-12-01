@@ -162,10 +162,12 @@ def _publication_problem(
 def state_problem(
     entity: Entity, field: str, state: State, values: Mapping[str, Any]
 ) -> str | None:
+    steps = values.get(STEPS)
     if (
         (state.signatures or state.locks)
-        and any(row["required"] and row["status"] == "pending" for row in values.get(STEPS) or ())
+        and steps
         and notebooks.is_entry(entity.type)
+        and any(row["required"] and row["status"] == "pending" for row in steps)
     ):
         return STEPS_NEEDED
     if not is_version(entity.type):

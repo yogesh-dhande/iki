@@ -16,7 +16,7 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
-from api_client import Api, problem
+from api_client import Api, problem, seen
 from django.core.exceptions import PermissionDenied
 from django.db import connection, transaction
 from django.utils import timezone
@@ -29,7 +29,7 @@ from test_signatures import evidence as authenticated
 
 from iki_server.amounts import services as amounts
 from iki_server.amounts.models import Amount, Movement
-from iki_server.entities import services, states
+from iki_server.entities import protocols, services, states
 from iki_server.entities.models import Entity, Revision
 from iki_server.files.models import File
 from iki_server.graph.models import Edge
@@ -399,6 +399,58 @@ def native_notebook(world: World, source_experiment: Entity) -> None:
         {"record_id": str(source_experiment.pk), "record_revision": source_experiment.revision}
     ]
     assert not Signature.objects.filter(entity_id=new["id"]).exists()
+
+    # A native method pin satisfies the same procedure without external citation strings.
+    from test_notebook_protocols import (
+        APPROVER,
+        PUBLISHER,
+        date_in,
+        draft,
+        family,
+        start_with,
+        step,
+    )
+
+    for who, role in (
+        ("editor", "iki/core.notebook_author"),
+        ("admin", APPROVER),
+        ("admin", PUBLISHER),
+    ):
+        LabRoleGrant.objects.create(
+            membership=world.project.memberships.get(user=world.users[who]), role=role
+        )
+    choices.choose(
+        world.users["admin"],
+        project=world.project,
+        type_name=protocols.VERSION,
+        procedure="iki/core.notebook_protocol_review@1",
+        flow="approval",
+        binding={"author": "iki/core.notebook_author", "approver": APPROVER},
+    )
+    version = draft(world, family(world), "1", body=[step("Confirm the display status.")])
+    signed(world, "editor", version, "submitted", field="review")
+    signed(world, "admin", version, "approved", field="review")
+    number = Entity.objects.get(pk=version).revision
+    states.set_state(
+        world.users["admin"],
+        Entity.objects.get(pk=version),
+        protocols.PUBLICATION,
+        "published",
+        expected_revision=number,
+    )
+    started = start_with(world, version, type=PREFIX + "Experiment", section_date=date_in())
+    assert started.status_code == 201, started.content
+    experiment = Entity.objects.get(pk=started.json()["id"])
+    path = f"/notebook-entries/{experiment.pk}/protocol-run"
+    run = api.get(path).json()
+    block = run["steps"][0]["block_id"]
+    done = api.put(f"{path}/steps/{block}", {"status": "done"}, headers=seen(run["revision"]))
+    assert done.status_code == 200, done.content
+    capture(world, experiment, None)
+    proof = json.loads(sign(world, experiment, "admin", "witnessed").content)["values"]
+    assert proof["protocol_version"] == [{"record_id": version, "record_revision": number}]
+    assert proof["protocol_steps"][0]["status"] == "done"
+    assert proof.get("protocol_id") is None
 
 
 def exercise(flow: str) -> None:

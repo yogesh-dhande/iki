@@ -2,13 +2,14 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from django.core.exceptions import PermissionDenied
 from django.http import HttpRequest, HttpResponse
 from ninja import Field, Query, Router, Schema
+from pydantic import field_serializer
 
 from iki_plugin_iki__core.models import NotebookProtocol
 from iki_server.api import preconditions
@@ -105,6 +106,13 @@ class ProtocolStepOut(Schema):
     by: UUID | None = Field(description="Who recorded the latest outcome.")
     at: datetime | None = Field(description="When Iki recorded the latest outcome.")
     reason: str | None
+
+    @field_serializer(
+        "at", return_type=Annotated[str, Field(json_schema_extra={"format": "date-time"})] | None
+    )
+    def serialize_at(self, value: datetime | None) -> str | None:
+        # The response is compared with the signed record, including subsecond precision.
+        return value.astimezone(UTC).isoformat().replace("+00:00", "Z") if value else None
 
 
 class ProtocolSourceOut(Schema):

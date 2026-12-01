@@ -196,3 +196,6 @@ a reason, and each required step needs an outcome before signing or locking. The
 revision and audit event keep each change, including any earlier outcome. Copying an
 ordinary entry revision keeps its existing layout and method rules and makes a new
 entry with its own review.
+
+An Experiment's native protocol pin satisfies its procedure's method citation.
+Experiments with outside methods still give their controlled method ID and revision.

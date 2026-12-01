@@ -242,6 +242,12 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "save_notebook_draft",
         "checkpoint_notebook",
         "start_notebook_from",
+        "create_notebook_protocol",
+        "create_notebook_protocol_version",
+        "edit_notebook_protocol_version",
+        "set_notebook_protocol_publication",
+        "start_notebook_from_protocol",
+        "record_notebook_protocol_step",
         "submit_request",
         "draw_amount",
         "transfer_amount",
@@ -449,6 +455,89 @@ async def test_tools_see_only_what_the_grant_allows(world: World) -> None:
     assert "(404" in error(await tool(token, "get_entity", ref=secret["hrid"]))
     projects = data(await tool(token, "list_projects", member=True))
     assert other.name not in {p["name"] for p in projects["items"]}
+
+
+async def test_notebook_protocol_tools_use_the_published_method_and_pinned_step(
+    world: World,
+) -> None:
+    def publish_version(ref: str) -> None:
+        from test_notebook_entries import AUTHOR, choose
+        from test_notebook_protocols import APPROVER, PUBLISHER, approve, publish
+        from test_signatures import ready
+        from test_states import roles
+
+        roles(world, editor=(AUTHOR,), admin=(APPROVER, PUBLISHER))
+        ready(world)
+        choose(world, "author_signed")
+        approve(world, ref)
+        answer = publish(world, ref)
+        assert answer.status_code == 200, answer.content
+
+    def configure() -> None:
+        from iki_server.entities import protocols
+        from iki_server.reviews import choices
+
+        choices.choose(
+            world.users["admin"],
+            project=world.project,
+            type_name=protocols.VERSION,
+            procedure="iki/core.notebook_protocol_review@1",
+            flow="approval",
+            binding={
+                "author": "iki/core.notebook_author",
+                "approver": "iki/core.protocol_approver",
+            },
+        )
+
+    from test_notebook_protocols import date_in, step
+
+    await sync_to_async(configure)()
+    token = await token_for(world, scope="read write")
+    project = str(world.project.pk)
+    family = data(
+        await tool(
+            token,
+            "create_notebook_protocol",
+            protocol={"project": project, "title": "Method"},
+        )
+    )
+    draft = data(
+        await tool(
+            token,
+            "create_notebook_protocol_version",
+            ref=family["id"],
+            draft={
+                "version": "1",
+                "effective_from": date_in(),
+                "body": [step("Check the reading.")],
+            },
+        )
+    )
+    lookup = data(await tool(token, "list_notebook_protocols", project=project))
+    assert [row["id"] for row in lookup["items"]] == [family["id"]]
+    await sync_to_async(publish_version)(draft["id"])
+    entry = data(
+        await tool(
+            token,
+            "start_notebook_from_protocol",
+            ref=draft["id"],
+            into={"project": project, "title": "Run", "section_date": date_in()},
+        )
+    )
+    run = data(await tool(token, "get_notebook_protocol_run", ref=entry["id"]))
+    assert run["protocol"]["id"] == draft["id"]
+    recorded = data(
+        await tool(
+            token,
+            "record_notebook_protocol_step",
+            ref=entry["id"],
+            revision=run["revision"],
+            block_id=run["steps"][0]["block_id"],
+            outcome={"status": "done"},
+        )
+    )
+    assert recorded["steps"][0]["by"] == str(world.users["editor"].pk)
+    assert recorded["steps"][0]["status"] == "done"
 
 
 # --- Apps ---------------------------------------------------------------------------------------

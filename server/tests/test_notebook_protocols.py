@@ -1,18 +1,22 @@
 """The publication, history and electronic signatures of a controlled notebook method."""
 
 import json
+from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from threading import Barrier
 from typing import Any
 
 import pytest
 from api_client import Api, problem, seen
+from django.db import connection
 from org_world import World, build_world
 from test_notebook_entries import AUTHOR, choose, fixture_file, make, prose, response, section
 from test_signatures import begin, ready, signed
 from test_states import roles
 
 from iki_server.audit.models import AuditEvent
-from iki_server.entities import protocols, services
+from iki_server.entities import notebooks, protocols, services, states
 from iki_server.entities.models import Entity, Revision
 from iki_server.entities.values import Invalid
 from iki_server.org.services import Refused
@@ -178,7 +182,11 @@ def test_approval_locks_the_method_and_publication_uses_roles_and_signatures(wor
     with pytest.raises(Refused):
         begin(world, "admin", ref, "approved", field="review")
 
-    approve(world, ref)
+    roles(world, editor=(AUTHOR, APPROVER))
+    signed(world, "editor", ref, "submitted", field="review")
+    with pytest.raises(Refused):
+        begin(world, "editor", ref, "approved", field="review")
+    signed(world, "admin", ref, "approved", field="review")
     approved = current(world, ref)
     assert approved["review"] == "approved" and not approved["startable"]
     assert start_with(world, ref).status_code == 409
@@ -389,3 +397,56 @@ def test_foreign_projects_cannot_read_or_run_the_method(world: World) -> None:
     assert api(foreign).get(f"/notebook-protocols/{method}/versions").status_code == 404
     assert start_with(foreign, ref).status_code == 404
     assert start_with(world, ref, project=str(foreign.project.pk)).status_code == 404
+
+
+def test_legacy_draft_snapshots_do_not_report_edits_for_new_empty_cells() -> None:
+    before = {**section(), "block_id": "original"}
+    after = {**before, "instruction": None, "required": None}
+    assert notebooks.block_changes([before], [after]) == []
+
+
+@pytest.mark.django_db(transaction=True)
+def test_two_approved_versions_cannot_both_publish_on_the_same_date(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    method = family(world)
+    first, second = draft(world, method, "1"), draft(world, method, "2")
+    for ref in (first, second):
+        approve(world, ref)
+
+    ready_to_publish = Barrier(2)
+    condition = protocols._publication_problem
+
+    def check(
+        entity: Entity, state: str, values: Mapping[str, Any], *, lock: bool = False
+    ) -> str | None:
+        result = condition(entity, state, values, lock=lock)
+        if not lock and state == "published":
+            assert result is None
+            ready_to_publish.wait(timeout=10)
+        return result
+
+    def publish_one(ref: str) -> bool:
+        try:
+            found = Entity.objects.get(pk=ref)
+            states.set_state(
+                world.users["admin"],
+                found,
+                "publication",
+                "published",
+                expected_revision=found.revision,
+            )
+        except Refused as error:
+            assert "after its predecessor" in str(error)
+            return False
+        finally:
+            connection.close()
+        return True
+
+    monkeypatch.setattr(protocols, "_publication_problem", check)
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(publish_one, [first, second])) == [False, True]
+    assert protocols.current_version(Entity.objects.get(pk=method).pk, world.project.pk) in {
+        Entity.objects.get(pk=first).pk,
+        Entity.objects.get(pk=second).pk,
+    }
