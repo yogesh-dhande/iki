@@ -3037,6 +3037,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/notebook-entries/{ref}/protocol-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the pinned protocol and step outcomes
+         * @description Read the method this entry started from and its outcomes at the current or a given
+         *     entry revision. Step IDs refer to the pinned method, even if the copied body was
+         *     edited. For a current run, use the ETag to record a step.
+         */
+        get: operations["iki_server_api_protocols_get_notebook_protocol_run"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notebook-entries/{ref}/protocol-run/steps/{block_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Record a protocol step outcome
+         * @description Record done or skipped against a pinned step ID. Iki records the caller and time.
+         *     Skipping a required step needs a reason. Every required step needs an outcome before
+         *     the entry can be signed. A correction keeps the previous outcome in revision history.
+         */
+        put: operations["iki_server_api_protocols_record_notebook_protocol_step"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notebook-entries/{ref}/revisions/{number}/start-from": {
         parameters: {
             query?: never;
@@ -3053,6 +3097,126 @@ export interface paths {
          *     procedure is chosen at creation. Source provenance names the exact revision.
          */
         post: operations["iki_server_api_notebooks_start_notebook_from"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notebook-protocol-versions/{ref}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a protocol version
+         * @description Read the version's method blocks and publication status. Use the returned ETag to
+         *     edit or publish. The entity API also gives review transitions, history and signatures.
+         */
+        get: operations["iki_server_api_protocols_get_notebook_protocol_version"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Edit a protocol draft
+         * @description Edit the draft's identifier, date or method blocks. The signed method is locked.
+         */
+        patch: operations["iki_server_api_protocols_edit_notebook_protocol_version"];
+        trace?: never;
+    };
+    "/api/v1/notebook-protocol-versions/{ref}/publication": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Publish or withdraw a protocol version
+         * @description Requires the Protocol publisher role. Publish only after signed approval.
+         *     Successors take effect after their predecessors. Withdrawal requires a reason and
+         *     prevents new starts without changing any entry already pinned to the version.
+         */
+        post: operations["iki_server_api_protocols_set_notebook_protocol_publication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notebook-protocol-versions/{ref}/start-from": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a notebook entry from an effective protocol
+         * @description Start in the protocol's own project from the selected current effective version.
+         *     The entry pins the approval revision, copies the method with fresh block IDs, and
+         *     starts each protocol step as pending. Use the protocol run API to record outcomes.
+         */
+        post: operations["iki_server_api_protocols_start_notebook_from_protocol"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notebook-protocols": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List protocols
+         * @description List the protocols owned by a project you can read, including archived protocols.
+         */
+        get: operations["iki_server_api_protocols_list_notebook_protocols"];
+        put?: never;
+        /**
+         * Create a protocol
+         * @description Create the method's catalogue record. Add a version to write the method itself.
+         */
+        post: operations["iki_server_api_protocols_create_notebook_protocol"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notebook-protocols/{ref}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a protocol's versions
+         * @description List draft, approved, published and withdrawn versions you can read. The version
+         *     that can start an entry has startable set to true.
+         */
+        get: operations["iki_server_api_protocols_list_notebook_protocol_versions"];
+        put?: never;
+        /**
+         * Draft a protocol version
+         * @description Draft a method under the project's pinned review procedure for NotebookProtocolVersion.
+         *     Use the entity's review state and standard electronic signature flow to submit and
+         *     approve it. Publish the approved version separately.
+         */
+        post: operations["iki_server_api_protocols_create_notebook_protocol_version"];
         delete?: never;
         options?: never;
         head?: never;
@@ -13960,7 +14124,7 @@ export interface components {
              * Body
              * @description The entire document, in order. Preserve the block IDs you received.
              */
-            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"])[];
+            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"])[];
             /**
              * Edit
              * @description The draft version you read.
@@ -14035,7 +14199,7 @@ export interface components {
         /** NotebookDraftOut */
         NotebookDraftOut: {
             /** Body */
-            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"])[];
+            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"])[];
             /**
              * Edit
              * @description The draft version. Send it as edit on autosave and checkpoint.
@@ -14085,12 +14249,38 @@ export interface components {
             /** Via */
             via: string;
         };
+        /** NotebookProtocolIn */
+        NotebookProtocolIn: {
+            /**
+             * Project
+             * Format: uuid
+             */
+            project: string;
+            /** Title */
+            title: string;
+        };
+        /** NotebookProtocolOut */
+        NotebookProtocolOut: {
+            /** Archived At */
+            archived_at: string | null;
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Revision */
+            revision: number;
+            /** Title */
+            title: string;
+        };
         /** NotebookSavedEditOut */
         NotebookSavedEditOut: {
             /** Base Revision */
             base_revision: number;
             /** Body */
-            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"])[];
+            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"])[];
             /** Changes */
             changes: components["schemas"]["NotebookBlockChangeOut"][];
             /**
@@ -15203,6 +15393,16 @@ export interface components {
              */
             next_cursor: string | null;
         };
+        /** Page[NotebookProtocolOut] */
+        Page_NotebookProtocolOut_: {
+            /** Items */
+            items: components["schemas"]["NotebookProtocolOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
         /** Page[NotificationOut] */
         Page_NotificationOut_: {
             /** Items */
@@ -15347,6 +15547,16 @@ export interface components {
         Page_ProjectTriggerOut_: {
             /** Items */
             items: components["schemas"]["ProjectTriggerOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
+        /** Page[ProtocolVersionSummary] */
+        Page_ProtocolVersionSummary_: {
+            /** Items */
+            items: components["schemas"]["ProtocolVersionSummary"][];
             /**
              * Next Cursor
              * @description Pass as cursor for the next page; null at the end.
@@ -17532,6 +17742,247 @@ export interface components {
              * @description The protein sequence field it's written from.
              */
             sequence: string;
+        };
+        /** ProtocolPublicationIn */
+        ProtocolPublicationIn: {
+            /**
+             * Reason
+             * @description Required when withdrawing a version.
+             * @default
+             */
+            reason: string;
+            /**
+             * State
+             * @description Publish a signed version, or permanently withdraw a publication.
+             * @enum {string}
+             */
+            state: "published" | "withdrawn";
+        };
+        /** ProtocolRunOut */
+        ProtocolRunOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** @description The immutable protocol pin, or null for an entry started without a protocol. */
+            protocol: components["schemas"]["ProtocolSourceOut"] | null;
+            /** Revision */
+            revision: number;
+            /** Steps */
+            steps: components["schemas"]["ProtocolStepOut"][];
+        };
+        /** ProtocolSourceOut */
+        ProtocolSourceOut: {
+            /** Body */
+            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"])[];
+            /**
+             * Effective From
+             * Format: date
+             */
+            effective_from: string;
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Newer Version Note
+             * @description A plain note if a later version has been published, including a scheduled one.
+             */
+            newer_version_note: string | null;
+            /** Revision */
+            revision: number;
+            /** Version */
+            version: string;
+        };
+        /** ProtocolStepBlock */
+        ProtocolStepBlock: {
+            /**
+             * Block Id
+             * @description Returned by Iki. Preserve it for a kept block and omit it for a new one.
+             */
+            block_id?: string | null;
+            /** Instruction */
+            instruction: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "step";
+            /**
+             * Required
+             * @description A run must record an outcome for this required step.
+             */
+            required: boolean;
+        };
+        /** ProtocolStepIn */
+        ProtocolStepIn: {
+            /**
+             * Reason
+             * @description Required when skipping a required step.
+             * @default
+             */
+            reason: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "done" | "skipped";
+        };
+        /** ProtocolStepOut */
+        ProtocolStepOut: {
+            /**
+             * At
+             * @description When Iki recorded the latest outcome.
+             */
+            at: string | null;
+            /**
+             * Block Id
+             * Format: uuid
+             * @description The step's block ID in the pinned protocol document.
+             */
+            block_id: string;
+            /**
+             * By
+             * @description Who recorded the latest outcome.
+             */
+            by: string | null;
+            /** Reason */
+            reason: string | null;
+            /** Required */
+            required: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "done" | "skipped";
+        };
+        /** ProtocolVersionIn */
+        ProtocolVersionIn: {
+            /**
+             * Body
+             * @description Ordered method blocks. Omit block IDs for new blocks.
+             */
+            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"])[];
+            /**
+             * Effective From
+             * Format: date
+             * @description The UTC date when the approved and published method can start being used.
+             */
+            effective_from: string;
+            /**
+             * Version
+             * @description The version identifier, unique within this method.
+             */
+            version: string;
+        };
+        /** ProtocolVersionOut */
+        ProtocolVersionOut: {
+            /**
+             * Approval Revision
+             * @description The revision recording approval. Entries pin this revision.
+             */
+            approval_revision: number | null;
+            /** Archived At */
+            archived_at: string | null;
+            /** Body */
+            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"])[];
+            /**
+             * Effective From
+             * Format: date
+             */
+            effective_from: string;
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Protocol
+             * Format: uuid
+             */
+            protocol: string;
+            /**
+             * Publication
+             * @enum {string}
+             */
+            publication: "unpublished" | "published" | "withdrawn";
+            /** Review */
+            review: string;
+            /** Review Flow */
+            review_flow: string;
+            /** Review Procedure */
+            review_procedure: string;
+            /** Revision */
+            revision: number;
+            /**
+             * Startable
+             * @description Whether this is the current effective version and can start entries.
+             */
+            startable: boolean;
+            /** Version */
+            version: string;
+        };
+        /** ProtocolVersionPatch */
+        ProtocolVersionPatch: {
+            /**
+             * Body
+             * @description Replace the entire ordered body. Keep known block IDs.
+             */
+            body?: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"])[] | null;
+            /** Effective From */
+            effective_from?: string | null;
+            /**
+             * Reason
+             * @description Required when editing a reopened version.
+             * @default
+             */
+            reason: string;
+            /** Version */
+            version?: string | null;
+        };
+        /** ProtocolVersionSummary */
+        ProtocolVersionSummary: {
+            /** Archived At */
+            archived_at: string | null;
+            /**
+             * Effective From
+             * Format: date
+             */
+            effective_from: string;
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Protocol
+             * Format: uuid
+             */
+            protocol: string;
+            /**
+             * Publication
+             * @enum {string}
+             */
+            publication: "unpublished" | "published" | "withdrawn";
+            /** Review */
+            review: string;
+            /** Revision */
+            revision: number;
+            /**
+             * Startable
+             * @description Whether this is the current effective version and can start entries.
+             */
+            startable: boolean;
+            /** Version */
+            version: string;
         };
         /** @description `purged` (410): The record was purged with its plugin's data (ADR 0092): its tombstone comes with it. */
         PurgedProblem: {
@@ -38277,6 +38728,195 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    iki_server_api_protocols_get_notebook_protocol_run: {
+        parameters: {
+            query?: {
+                revision?: number | null;
+            };
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProtocolRunOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_protocols_record_notebook_protocol_step: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The ETag of the revision you read, such as `"3"`. Required. */
+                "If-Match"?: string | null;
+            };
+            path: {
+                ref: string;
+                block_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProtocolStepIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProtocolRunOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description `stale`: what you read isn't current. Nothing changed. Its current ETag comes with it. */
+            412: {
+                headers: {
+                    /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem412"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description `precondition_required`: send the ETag you read as If-Match. */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem428"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     iki_server_api_notebooks_start_notebook_from: {
         parameters: {
             query?: never;
@@ -38290,6 +38930,698 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["NotebookStartFromIn"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_protocols_get_notebook_protocol_version: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProtocolVersionOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_protocols_edit_notebook_protocol_version: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The ETag of the revision you read, such as `"3"`. Required. */
+                "If-Match"?: string | null;
+            };
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProtocolVersionPatch"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProtocolVersionOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description `stale`: what you read isn't current. Nothing changed. Its current ETag comes with it. */
+            412: {
+                headers: {
+                    /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem412"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description `precondition_required`: send the ETag you read as If-Match. */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem428"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_protocols_set_notebook_protocol_publication: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The ETag of the revision you read, such as `"3"`. Required. */
+                "If-Match"?: string | null;
+            };
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProtocolPublicationIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProtocolVersionOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description `stale`: what you read isn't current. Nothing changed. Its current ETag comes with it. */
+            412: {
+                headers: {
+                    /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem412"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description `precondition_required`: send the ETag you read as If-Match. */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem428"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_protocols_start_notebook_from_protocol: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotebookStartFromIn"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_protocols_list_notebook_protocols: {
+        parameters: {
+            query: {
+                project_id: string;
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_NotebookProtocolOut_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_protocols_create_notebook_protocol: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotebookProtocolIn"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_protocols_list_notebook_protocol_versions: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_ProtocolVersionSummary_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_protocols_create_notebook_protocol_version: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProtocolVersionIn"];
             };
         };
         responses: {

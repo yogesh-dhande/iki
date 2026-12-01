@@ -58,11 +58,15 @@ def test_lists_the_lab_roles_plugins_declare(world: World) -> None:
         "iki/core.notebook_author",
         "iki/core.notebook_qa",
         "iki/core.notebook_reviewer",
+        "iki/core.protocol_approver",
+        "iki/core.protocol_publisher",
     ]
     assert [r["label"] for r in listed[3:]] == [
         "Notebook author",
         "Notebook QA",
         "Notebook reviewer",
+        "Protocol approver",
+        "Protocol publisher",
     ]
     qa = listed[1]
     assert (qa["label"], qa["plugin"], qa["description"]) == (

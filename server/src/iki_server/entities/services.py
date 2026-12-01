@@ -45,7 +45,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from django.db import IntegrityError, connection, transaction
 from django.db.models import Model, Q
@@ -100,6 +100,9 @@ from iki_spec.model import (
     names_people,
     stored_in_list_table,
 )
+
+if TYPE_CHECKING:
+    from iki_server.entities import protocols
 
 __all__ = [
     "Invalid",
@@ -265,6 +268,7 @@ def create(
     fills: frozenset[str] = frozenset(),
     keeping: frozenset[Any] = frozenset(),
     _notebook_origin: tuple[uuid.UUID, int] | None = None,
+    _protocol_run: protocols.RunStart | None = None,
 ) -> Saved:
     """A new entity of ``type_name`` in ``project``. For a type with an identity, the
     project's record of its registry entry: a new one, or the one the project has, as it is.
@@ -282,7 +286,7 @@ def create(
     (ADR 0165).
     """
     from iki_server.amounts import services as amounts
-    from iki_server.entities import notebooks
+    from iki_server.entities import notebooks, protocols
 
     if amount is not None and amounts.spec(type_name) is None:
         raise amounts.Wrong({"amount": [f"{type_name} has no amount."]})
@@ -302,6 +306,11 @@ def create(
     if _notebook_origin is not None:
         source, number = _notebook_origin
         given[notebooks.ORIGIN] = [{"record_id": source, "record_revision": number}]
+    if _protocol_run is not None:
+        given[protocols.SOURCE] = [
+            {"record_id": _protocol_run.version, "record_revision": _protocol_run.revision}
+        ]
+        given[protocols.STEPS] = _protocol_run.steps
     from iki_server.runs import calculations
 
     # Its calculations run once it's in its project, and its entry's registered.
@@ -955,7 +964,7 @@ def prepare(
     without the plugins' rules (``check_rules=False``): they work a chunk's computed values
     out (ADR 0297) and check its rules at once.
     """
-    from iki_server.entities import notebooks
+    from iki_server.entities import notebooks, protocols
 
     if type_name not in registry.types() or type_name == "iki/core.Entity":
         raise Invalid({"type": [f"There's no entity type {type_name}."]})
@@ -991,6 +1000,8 @@ def prepare(
             errors[name] = [holding.SET_AS_A_HOLD]
         elif name == notebooks.ORIGIN and notebooks.is_entry(type_name):
             errors[name] = ["is recorded when starting from an existing revision."]
+        elif protocols.run_field(type_name, name):
+            errors[name] = [protocols.SET_BY_RUN]
         elif f.computed and not by_run:
             errors[name] = ["is computed: only actions set it."]
         elif f.type == "state":
@@ -1002,7 +1013,7 @@ def prepare(
         else:
             try:
                 converted = form.field_value(f, value, refs)
-                if name == notebooks.BODY and notebooks.is_entry(type_name):
+                if name == notebooks.BODY and protocols.has_notebook_body(type_name):
                     converted = converted or []
                     notebooks.validate_body(converted)
                     given[name] = _row_ids(f, converted, [])
@@ -1113,6 +1124,7 @@ def update(
     _entry_moved: frozenset[str] = frozenset(),
     _notebook_checkpoint: str = "",
     _notebook_draft: NotebookEdit | None = None,
+    _protocol_steps: list[dict[str, Any]] | None = None,
 ) -> Saved:
     """Changes some of an entity's fields. Fields not named keep their values. Its registry
     entry's are set only while they're empty (see :func:`fill_entry`).
@@ -1135,7 +1147,7 @@ def update(
     (ADR 0115). The checks reading them have their results cleared and run again, as an
     edit of them would.
     """
-    from iki_server.entities import notebooks
+    from iki_server.entities import notebooks, protocols
     from iki_server.runs import calculations
 
     # Its entry's change is worked out once its own revision is saved, with what it cleared.
@@ -1212,7 +1224,7 @@ def update(
             if request is not None
             else refs
         )
-        new: dict[str, Any] = {}
+        new: dict[str, Any] = {} if _protocol_steps is None else {protocols.STEPS: _protocol_steps}
         for_entry: dict[str, Any] = {}
         ledger_field = registry.effective(locked.type).draws.received
         for name, value in values.items():
@@ -1239,6 +1251,9 @@ def update(
                 continue
             if name == notebooks.ORIGIN and notebooks.is_entry(locked.type):
                 errors[name] = ["is recorded when starting from an existing revision."]
+                continue
+            if protocols.run_field(locked.type, name):
+                errors[name] = [protocols.SET_BY_RUN]
                 continue
             if f.computed and not by_run and name != ledger_field and name not in _repointing:
                 errors[name] = ["is computed: only actions set it."]
@@ -1276,12 +1291,14 @@ def update(
                 ):
                     converted = form.field_value(f, value, using)
                     existing = current
-                    if name == notebooks.BODY and notebooks.is_entry(locked.type):
+                    if name == notebooks.BODY and protocols.has_notebook_body(locked.type):
                         converted = converted or []
                         notebooks.validate_body(converted)
                         if _notebook_draft is not None:
                             existing = from_history(f, _notebook_draft.body)
-                        elif locked.pk in notebooks.pending_ids([locked]):
+                        elif notebooks.is_entry(locked.type) and locked.pk in notebooks.pending_ids(
+                            [locked]
+                        ):
                             raise Refused(notebooks.CHECKPOINT_NEEDED)
                     converted = _row_ids(f, converted, existing)
             except ValueError as error:
