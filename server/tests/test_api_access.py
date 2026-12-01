@@ -2656,7 +2656,7 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         "POST",
         "/notebook-protocols",
         lambda w: ("/notebook-protocols", {"project": str(w.project.pk), "title": "Method"}),
-        visible(403, editor=201, admin=201, via_team=201),
+        visible(403, **dict.fromkeys(ENTITY_EDITORS, 201)),
     ),
     (
         "GET",
