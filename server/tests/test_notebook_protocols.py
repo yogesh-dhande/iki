@@ -369,6 +369,8 @@ def test_required_outcomes_are_attributed_and_part_of_the_signature(world: World
 def test_entry_copy_runs_the_current_protocol_and_generic_actions_cannot_forge_a_pin(
     world: World,
 ) -> None:
+    from test_notebook_capture import row, table
+
     method = family(world)
     ref = draft(world, method, "1", days=-1)
     approve(world, ref)
@@ -386,6 +388,20 @@ def test_entry_copy_runs_the_current_protocol_and_generic_actions_cannot_forge_a
                 user, target.type, world.project, {"title": "Forged", name: []}, by_run=True
             )
 
+    client = api(world)
+    checkpoint = response(client.get(f"/notebook-entries/{target.pk}/draft"))
+    binding = table(
+        row(1250, "Source measurement", "ABL1", 98.5, ["original"]),
+        step_id=checkpoint["body"][1]["block_id"],
+    )
+    response(
+        client.patch(
+            f"/entities/{target.pk}",
+            {"values": {"body": [*checkpoint["body"], {"kind": "table", "table": binding}]}},
+            headers=seen(checkpoint["revision"]),
+        )
+    )
+    target.refresh_from_db()
     newer = draft(world, method, "2", body=[step("Check the new display.")])
     approve(world, newer)
     response(publish(world, newer))
@@ -402,6 +418,12 @@ def test_entry_copy_runs_the_current_protocol_and_generic_actions_cannot_forge_a
         "changed": True,
     }
     assert "current_effective_protocol" in preview["included"]
+    assert "table" in preview["included"] and "table_rows" in preview["omitted"]
+    preview_table = preview["body"][0]["table"]
+    assert preview_table["rows"] == [] and preview_table["step_id"] is None
+    assert [column["field"] for column in preview_table["columns"]] == [
+        column["field"] for column in binding["columns"]
+    ]
     assert "step_outcomes" in preview["omitted"] and "signatures" in preview["omitted"]
     copied = response(
         api(world).post(
@@ -416,6 +438,10 @@ def test_entry_copy_runs_the_current_protocol_and_generic_actions_cannot_forge_a
     assert copied["values"]["protocol_version"] == [pin]
     run = response(api(world).get(run_url(copied)))
     assert run["protocol"]["id"] == newer
+    reused_table = copied["values"]["body"][-1]["table"]
+    assert reused_table["type"] == binding["type"] and reused_table["rows"] == []
+    assert reused_table.get("step_id") is None
+    assert reused_table["columns"] == binding["columns"]
     assert [row["status"] for row in run["steps"]] == ["pending"]
     assert response(api(world).get(run_url(entry)))["protocol"]["id"] == ref
     assert response(api(world).get(run_url(make(world, title="Regular note"))))["steps"] == []

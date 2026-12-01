@@ -141,6 +141,8 @@ def test_shared_template_starts_an_entry_and_can_be_revoked(world: World) -> Non
 def test_template_selects_the_protocol_that_is_effective_when_the_entry_starts(
     world: World,
 ) -> None:
+    from test_notebook_capture import row, table
+
     from iki_server.entities import protocols
     from iki_server.reviews import choices
 
@@ -164,14 +166,15 @@ def test_template_selects_the_protocol_that_is_effective_when_the_entry_starts(
     approve(world, first)
     response(publish(world, first))
     client = Api(world.browser("editor"))
-    row = response(
+    columns = table()
+    template = response(
         client.post(
             "/notebook-templates",
             {
                 "project": str(world.project.pk),
                 "title": "Run outline",
                 "protocol": method,
-                "body": [prompt()],
+                "body": [prompt(), {"kind": "table", "table": columns}],
             },
         ),
         201,
@@ -179,9 +182,20 @@ def test_template_selects_the_protocol_that_is_effective_when_the_entry_starts(
     second = draft(world, method, "2", body=[step("Read the current display.")])
     approve(world, second)
     response(publish(world, second))
+    template_url = f"/notebook-templates/{template['id']}"
+    filled = table(row(1250, "Sample", "ABL1", 97, ["captured"]))
+    problem(
+        client.patch(
+            template_url,
+            {"body": [{"kind": "table", "table": filled}]},
+            headers=seen(template["revision"]),
+        ),
+        422,
+        "validation_failed",
+    )
     entry = response(
         client.post(
-            f"/notebook-templates/{row['id']}/start-from",
+            template_url + "/start-from",
             {
                 "project": str(world.project.pk),
                 "title": "Today's setup",
@@ -193,5 +207,7 @@ def test_template_selects_the_protocol_that_is_effective_when_the_entry_starts(
     assert entry["protocol_start"]["record_id"] == second
     run = response(client.get(run_url(entry)))
     assert run["protocol"]["id"] == second
-    assert [block["kind"] for block in entry["values"]["body"]] == ["step", "prompt"]
+    assert [block["kind"] for block in entry["values"]["body"]] == ["step", "prompt", "table"]
+    started_table = entry["values"]["body"][-1]["table"]
+    assert started_table["rows"] == [] and started_table["columns"] == columns["columns"]
     assert run["differences"]["additions"][0]["block"]["prompt_label"] == "Setting"

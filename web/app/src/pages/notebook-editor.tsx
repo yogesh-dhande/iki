@@ -259,8 +259,8 @@ export function NotebookEditor({
   };
   const remove = (key: string, focusPrevious = true) => {
     const at = blocks.findIndex((b) => b.key === key);
-    // A protocol's step stays: its outcome is recorded against it (ADR 0335).
-    if (blocks[at]?.kind === "step") return;
+    const kind = blocks[at]?.kind;
+    if (kind === "step" || kind === "table") return;
     const previous = blocks[at - 1];
     uploads.get(key)?.abort.abort();
     change(blocks.filter((b) => b.key !== key));
@@ -272,7 +272,7 @@ export function NotebookEditor({
     if (at < 0 || to < 0 || to >= blocks.length) return;
     const next = [...blocks];
     const [moved] = next.splice(at, 1);
-    if (!moved || moved.kind === "step") return;
+    if (!moved || moved.kind === "step" || moved.kind === "table") return;
     next.splice(to, 0, moved);
     change(next);
     setFocusKey({ key, at: "end" });
@@ -935,14 +935,15 @@ function EditableBlock(props: EditableProps) {
       aria-label={
         block.kind === "step"
           ? "Protocol step"
-          : (KINDS.find((k) => k.kind === block.kind)?.label ?? block.kind)
+          : block.kind === "table"
+            ? "Result table"
+            : (KINDS.find((k) => k.kind === block.kind)?.label ?? block.kind)
       }
       data-kind={block.kind}
       data-method={methodical ? "" : undefined}
       data-block={block.key}
     >
-      {/* A protocol's step is the approved version's: not moved, removed or written. */}
-      {block.kind === "step" ? null : <BlockMenu {...props} />}
+      {block.kind === "step" || block.kind === "table" ? null : <BlockMenu {...props} />}
       {methodical ? (
         <span className="nb-method-tag" title="Copied when a new entry starts from this one">
           Method
@@ -1032,6 +1033,7 @@ function BlockInput(props: EditableProps & { describedBy: string | undefined }) 
     case "file":
       return <AttachmentInput {...props} block={block} />;
     case "prompt":
+    case "table":
       return <BlockView block={serialize(block)} />;
     case "step":
       // Where recording its outcome goes, as `actions`.

@@ -20,6 +20,7 @@ from iki_server.api.notebooks import (
     NotebookStartOut,
     PromptBlock,
     ProseBlock,
+    ResultTableBlock,
     SectionBlock,
     _blocks,
     _Closed,
@@ -38,7 +39,8 @@ from iki_server.org.permissions import Action
 router = Router(tags=["notebook entry templates"])
 
 TemplateBlock = Annotated[
-    SectionBlock | ProseBlock | ChecklistBlock | PromptBlock, Field(discriminator="kind")
+    SectionBlock | ProseBlock | ChecklistBlock | PromptBlock | ResultTableBlock,
+    Field(discriminator="kind"),
 ]
 
 

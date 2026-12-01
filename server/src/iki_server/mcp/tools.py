@@ -23,7 +23,13 @@ from iki_server.amounts.models import DrawPurpose
 from iki_server.api.entities import Condition, SortIn
 from iki_server.api.graph import FollowedName
 from iki_server.api.notebook_templates import NotebookTemplateIn, NotebookTemplatePatch
-from iki_server.api.notebooks import NotebookAutosaveIn, NotebookCheckpointIn, NotebookStartFromIn
+from iki_server.api.notebooks import (
+    NotebookAutosaveIn,
+    NotebookCaptureCheckIn,
+    NotebookCaptureSubmitIn,
+    NotebookCheckpointIn,
+    NotebookStartFromIn,
+)
 from iki_server.api.pagination import DEFAULT_LIMIT, MAX_LIMIT
 from iki_server.api.protocols import (
     FinishProtocolStepsIn,
@@ -940,6 +946,69 @@ def build() -> MCPServer:
                 body=draft.model_dump(mode="json", exclude_none=True),
             )
         )
+
+    @server.tool(annotations=READ, title="List result table fields and units")
+    async def get_notebook_result_columns(ref: Ref, type: str) -> CallToolResult:
+        """Show the target type's fields, input units and which fields a table can set."""
+        return answer(
+            await call(
+                "GET",
+                path("/notebook-entries/{ref}/result-tables/columns", ref=ref),
+                query={"type": type},
+            )
+        )
+
+    @server.tool(annotations=READ, title="Check notebook result table cells")
+    async def check_notebook_result_table(
+        ref: Ref, candidate: NotebookCaptureCheckIn
+    ) -> CallToolResult:
+        """Check cells before saving. Returns the ID of each row and any cell problems.
+        Give all rows to check duplicates across the table."""
+        return answer(
+            await call(
+                "POST",
+                path("/notebook-entries/{ref}/result-tables/check", ref=ref),
+                body=candidate.model_dump(mode="json"),
+            )
+        )
+
+    @server.tool(annotations=READ, title="Read a notebook result table's submission")
+    async def get_notebook_result_table(ref: Ref, block_id: UUID) -> CallToolResult:
+        """Read the saved table's submitted rows, pinned results and retry key."""
+        return answer(
+            await call(
+                "GET",
+                path(
+                    "/notebook-entries/{ref}/result-tables/{block_id}",
+                    ref=ref,
+                    block_id=str(block_id),
+                ),
+            )
+        )
+
+    @server.tool(annotations=ADD, title="Submit or resume a notebook result table")
+    async def submit_notebook_result_table(
+        ref: Ref, revision: Revision, block_id: UUID, submission: NotebookCaptureSubmitIn
+    ) -> CallToolResult:
+        """Turn the saved table rows into typed records. Fix failed rows in the draft and
+        retry with the same key. Use the record API to correct an already submitted row."""
+        return answer(
+            await call(
+                "POST",
+                path(
+                    "/notebook-entries/{ref}/result-tables/{block_id}/submit",
+                    ref=ref,
+                    block_id=str(block_id),
+                ),
+                body=submission.model_dump(mode="json"),
+                if_match=f'"{revision}"',
+            )
+        )
+
+    @server.tool(annotations=READ, title="Read a captured record's source notebook row")
+    async def get_notebook_result_source(ref: Ref) -> CallToolResult:
+        """Read the notebook entry, edit, block and row that produced a captured record."""
+        return answer(await call("GET", path("/entities/{ref}/notebook-source", ref=ref)))
 
     @server.tool(annotations=CHANGE, title="Checkpoint a notebook entry")
     async def checkpoint_notebook(

@@ -248,6 +248,7 @@ ACTIONS: dict[str, str] = {
     "scim.group_created": "Identity provider pushed a group",
     "scim.group_updated": "Identity provider changed a group",
     "notebook.protocol_step_recorded": "Recorded a notebook protocol step",
+    "notebook.results_submitted": "Submitted a notebook result table",
     "notebook.autosaved": "Autosaved a notebook draft",
     "scim.group_deleted": "Identity provider removed a group",
     "scim.group_linked": "Linked a group to a team",

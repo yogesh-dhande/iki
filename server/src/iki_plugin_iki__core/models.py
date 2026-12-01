@@ -733,6 +733,7 @@ class NotebookEntry_body(models.Model):
     prompt_label = models.CharField(max_length=200, null=True)
     prompt_hint = models.TextField(null=True)
     prompt_answer = models.TextField(null=True)
+    table = models.JSONField(null=True)
 
     class Meta:
         db_table = 'iki__core_notebookentry__body'
@@ -753,7 +754,7 @@ class NotebookEntry_body(models.Model):
             ),
             models.CheckConstraint(
                 condition=Q(
-                    kind__in=['section', 'prose', 'checklist', 'image', 'file', 'step', 'prompt'],
+                    kind__in=['section', 'prose', 'checklist', 'image', 'file', 'step', 'table', 'prompt'],
                 ),
                 name='iki__core_notebookentry__body__kind__values',
             ),
@@ -1209,6 +1210,7 @@ class NotebookProtocolVersion_body(models.Model):
     prompt_label = models.CharField(max_length=200, null=True)
     prompt_hint = models.TextField(null=True)
     prompt_answer = models.TextField(null=True)
+    table = models.JSONField(null=True)
 
     class Meta:
         db_table = 'iki__core_notebookprotocolversion__body'
@@ -1229,7 +1231,7 @@ class NotebookProtocolVersion_body(models.Model):
             ),
             models.CheckConstraint(
                 condition=Q(
-                    kind__in=['section', 'prose', 'checklist', 'image', 'file', 'step', 'prompt'],
+                    kind__in=['section', 'prose', 'checklist', 'image', 'file', 'step', 'table', 'prompt'],
                 ),
                 name='iki__core_notebookprotocolversion__body__kind__values',
             ),
@@ -1394,6 +1396,7 @@ class NotebookTemplate_body(models.Model):
     prompt_label = models.CharField(max_length=200, null=True)
     prompt_hint = models.TextField(null=True)
     prompt_answer = models.TextField(null=True)
+    table = models.JSONField(null=True)
 
     class Meta:
         db_table = 'iki__core_notebooktemplate__body'
@@ -1414,7 +1417,7 @@ class NotebookTemplate_body(models.Model):
             ),
             models.CheckConstraint(
                 condition=Q(
-                    kind__in=['section', 'prose', 'checklist', 'image', 'file', 'step', 'prompt'],
+                    kind__in=['section', 'prose', 'checklist', 'image', 'file', 'step', 'table', 'prompt'],
                 ),
                 name='iki__core_notebooktemplate__body__kind__values',
             ),

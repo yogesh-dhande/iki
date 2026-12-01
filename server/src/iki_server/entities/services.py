@@ -87,6 +87,7 @@ from iki_server.entities.values import (
     set_with,
     shape,
     subtypes,
+    to_json,
 )
 from iki_server.org.models import Project, registry_of
 from iki_server.org.services import Refused
@@ -964,7 +965,7 @@ def prepare(
     without the plugins' rules (``check_rules=False``): they work a chunk's computed values
     out (ADR 0297) and check its rules at once.
     """
-    from iki_server.entities import notebook_templates, notebooks, protocols
+    from iki_server.entities import notebook_capture, notebook_templates, notebooks, protocols
 
     if type_name not in registry.types() or type_name == "iki/core.Entity":
         raise Invalid({"type": [f"There's no entity type {type_name}."]})
@@ -1036,6 +1037,7 @@ def prepare(
                     if _protocol_run is None:
                         protocols.protect_body(converted, [])
                     given[name] = _row_ids(f, converted, [])
+                    notebook_capture.validate_document(type_name, to_json(f, given[name]))
                 else:
                     given[name] = _row_ids(f, converted)
             except ValueError as error:
@@ -1166,7 +1168,7 @@ def update(
     (ADR 0115). The checks reading them have their results cleared and run again, as an
     edit of them would.
     """
-    from iki_server.entities import notebook_templates, notebooks, protocols
+    from iki_server.entities import notebook_capture, notebook_templates, notebooks, protocols
     from iki_server.runs import calculations
 
     # Its entry's change is worked out once its own revision is saved, with what it cleared.
@@ -1305,6 +1307,7 @@ def update(
                 )
                 continue
             using = service_refs if requests.is_service_field(locked.type, name) else refs
+            is_body = name == notebooks.BODY and protocols.has_notebook_body(locked.type)
             try:
                 # Whoever it names already may stay named, though they couldn't be named
                 # anew (ADR 0122): an edit of something else keeps them.
@@ -1315,7 +1318,7 @@ def update(
                 ):
                     converted = form.field_value(f, value, using)
                     existing = current
-                    if name == notebooks.BODY and protocols.has_notebook_body(locked.type):
+                    if is_body:
                         converted = converted or []
                         notebooks.validate_body(converted)
                         if template:
@@ -1331,10 +1334,13 @@ def update(
                             rows.get(protocols.SOURCE) if notebooks.is_entry(locked.type) else None,
                         )
                         existing = protocols.restore_ids(existing or [], protected)
-                        converted = _row_ids(f, converted, existing)
+                    converted = _row_ids(f, converted, existing)
+                    if is_body:
                         protocols.protect_body(converted, protected)
-                    else:
-                        converted = _row_ids(f, converted, existing)
+                        before = to_json(f, existing or [])
+                        after = to_json(f, converted)
+                        notebook_capture.validate_document(locked.type, after, before)
+                        notebook_capture.protect_submitted(locked, before, after)
             except ValueError as error:
                 errors.update(problems_of(name, error))
                 continue
@@ -1355,7 +1361,12 @@ def update(
                     new[made] = unit
             if name in errors:
                 continue
-            if converted == current:
+            equal = (
+                notebooks.same_document(to_json(f, current or []), to_json(f, converted))
+                if is_body
+                else converted == current
+            )
+            if equal:
                 continue
             if part.entry:
                 for_entry[name] = converted

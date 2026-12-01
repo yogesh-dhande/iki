@@ -85,6 +85,19 @@ describe("prose spans", () => {
 });
 
 describe("saving blocks", () => {
+  it("keeps result tables and typed cells through a draft save", () => {
+    const table: ServerBlock = {
+      block_id: "table",
+      kind: "table",
+      table: {
+        type: "acme/protein.Sample",
+        columns: [{ field: "concentration", unit: "ug/mL" }, { field: "reviewed" }],
+        rows: [{ id: "row", cells: [0, false] }],
+      },
+    };
+    expect(fromServer([table]).map(serialize)).toEqual([table]);
+  });
+
   it("says what a block needs before it can be saved", () => {
     expect(blockProblem({ ...emptyBlock("section"), heading: " " } as Block)).toBe(
       "Give the section a heading.",

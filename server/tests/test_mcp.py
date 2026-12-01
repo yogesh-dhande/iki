@@ -166,6 +166,11 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "get_entity_revision",
         "get_notebook_draft",
         "save_notebook_draft",
+        "get_notebook_result_columns",
+        "check_notebook_result_table",
+        "get_notebook_result_table",
+        "submit_notebook_result_table",
+        "get_notebook_result_source",
         "checkpoint_notebook",
         "list_notebook_edits",
         "get_notebook_edit",
@@ -251,6 +256,7 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "lift_entity_hold",
         "save_record_sheet",
         "save_notebook_draft",
+        "submit_notebook_result_table",
         "checkpoint_notebook",
         "start_notebook_from",
         "create_notebook_protocol",
@@ -554,6 +560,62 @@ async def test_notebook_protocol_tools_use_the_published_method_and_pinned_step(
     )
     assert recorded["steps"][0]["by"] == str(world.users["editor"].pk)
     assert recorded["steps"][0]["status"] == "done"
+
+
+async def test_notebook_capture_tools_check_submit_and_trace_a_saved_row(world: World) -> None:
+    from uuid import uuid4
+
+    from test_notebook_entries import choose, make
+
+    def notebook() -> str:
+        choose(world, "author_signed")
+        return str(make(world, title="Bench results")["id"])
+
+    ref = await sync_to_async(notebook)()
+    token = await token_for(world, scope="read write")
+    table: dict[str, Any] = {
+        "type": "acme/protein.Sample",
+        "columns": [{"field": "label"}, {"field": "concentration", "unit": "ug/mL"}],
+        "rows": [{"id": str(uuid4()), "cells": ["S-1", 1250]}],
+    }
+    columns = data(await tool(token, "get_notebook_result_columns", ref=ref, type=table["type"]))
+    assert "ug/mL" in next(c for c in columns["fields"] if c["name"] == "concentration")["units"]
+    checked = data(
+        await tool(token, "check_notebook_result_table", ref=ref, candidate={"table": table})
+    )
+    assert checked["rows"][0]["status"] == "ready"
+    draft = data(await tool(token, "get_notebook_draft", ref=ref))
+    saved = data(
+        await tool(
+            token,
+            "save_notebook_draft",
+            ref=ref,
+            revision=draft["revision"],
+            draft={"edit": draft["edit"], "body": [{"kind": "table", "table": table}]},
+        )
+    )
+    block = saved["body"][0]["block_id"]
+    submitted = data(
+        await tool(
+            token,
+            "submit_notebook_result_table",
+            ref=ref,
+            revision=saved["revision"],
+            block_id=block,
+            submission={"edit": saved["edit"], "idempotency_key": str(uuid4())},
+        )
+    )
+    assert submitted["complete"]
+    status = data(await tool(token, "get_notebook_result_table", ref=ref, block_id=block))
+    assert status == submitted
+    source = data(
+        await tool(
+            token,
+            "get_notebook_result_source",
+            ref=submitted["rows"][0]["record"]["id"],
+        )
+    )
+    assert (source["block_id"], source["row_id"]) == (block, table["rows"][0]["id"])
 
 
 # --- Apps ---------------------------------------------------------------------------------------

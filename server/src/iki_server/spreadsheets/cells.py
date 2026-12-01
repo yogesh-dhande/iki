@@ -24,10 +24,11 @@ import csv
 import dataclasses
 import datetime as dt
 import io
+import math
 import re
 import uuid
 import zoneinfo
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -287,7 +288,7 @@ def items(value: str, separator: str = SEPARATOR) -> list[str]:
     return [part.strip() for row in rows for part in row]
 
 
-def convert(f: Field, column: Column, value: Cell) -> Any:  # noqa: ANN401 - JSON
+def convert(f: Field, column: Column, value: Cell | list[Cell]) -> Any:  # noqa: ANN401 - JSON
     """The cell's value as a create gives it to ``f``, or None for an empty cell. A
     reference is a :class:`Reference` (a list's, a list of them), found later. Raises
     ``ValueError`` with what's wrong with it."""
@@ -295,17 +296,22 @@ def convert(f: Field, column: Column, value: Cell) -> Any:  # noqa: ANN401 - JSO
         return None
     if f.type == "list":
         assert f.items is not None  # noqa: S101 - lists always have items
-        if isinstance(value, str):
+        parts: Sequence[Cell]
+        if isinstance(value, list):
+            parts = value
+        elif isinstance(value, str):
             parts = items(value, column.separator or SEPARATOR)
         else:
             parts = [text_of(value)]
         out = []
-        for number, part in enumerate((p for p in parts if p), start=1):
+        for number, part in enumerate((p for p in parts if p is not None and p != ""), start=1):
             try:
                 out.append(_one(f.items, column, part))
             except ValueError as error:
                 raise ValueError(f"Its item {number}, “{part}”, {error}") from None
         return out
+    if isinstance(value, list):
+        raise ValueError("needs a single value.")
     return _one(f, column, value)
 
 
@@ -319,9 +325,12 @@ def _one(f: Field, column: Column, value: Cell) -> Any:  # noqa: ANN401 - JSON, 
         return _truth(column, value)
     if kind == "int":
         number = _number(column, value)
-        if not float(number).is_integer():
+        integer = int(number)
+        if integer != number:
             raise ValueError("isn't a whole number.")
-        return int(number)
+        if not -(1 << 63) <= integer < (1 << 63):
+            raise ValueError("is outside the range of a whole number.")
+        return integer
     if kind == "float":
         return float(_number(column, value))
     if kind == "quantity":
@@ -375,7 +384,7 @@ def _number(column: Column, value: Cell, *, exact: bool = False) -> float | int 
     if isinstance(value, bool):
         raise ValueError("is a truth value, not a number.")
     if isinstance(value, int | float):
-        return value
+        return _finite(value, exact)
     if not isinstance(value, str):
         raise ValueError("isn't a number.")
     return _parse_number(column, value.strip(), exact=exact)
@@ -388,23 +397,36 @@ def _parse_number(column: Column, text: str, *, exact: bool = False) -> float | 
     if column.decimal is None:
         readings = {r for r in (point, comma) if r is not None}
         if len(readings) > 1:
+            for reading in readings:
+                _finite(reading, exact)
             raise Ambiguous(
                 f"reads as {shown(point)} with a decimal point, and {shown(comma)} with a "
                 "decimal comma: say which the sheet's numbers have."
             )
         if readings:
-            return readings.pop()
+            return _finite(readings.pop(), exact)
         raise ValueError("isn't a number.")
     number, other = (comma, point) if column.decimal == "comma" else (point, comma)
     if number is None:
         hint = (
             f" With a decimal {'point' if column.decimal == 'comma' else 'comma'} it would be "
-            f"{shown(other)}: check how the sheet's numbers are written."
+            f"{shown(_finite(other, exact))}: check how the sheet's numbers are written."
             if other is not None
             else ""
         )
         raise ValueError(f"isn't a number with a decimal {column.decimal}.{hint}")
-    return number
+    return _finite(number, exact)
+
+
+def _finite(number: float | int | Decimal, exact: bool) -> float | int | Decimal:
+    if exact:
+        return number
+    try:
+        if math.isfinite(number):
+            return number
+    except OverflowError:
+        pass
+    raise ValueError("is too large for a finite number.")
 
 
 def _as_point(text: str) -> str:

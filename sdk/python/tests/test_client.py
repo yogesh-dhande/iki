@@ -1486,3 +1486,19 @@ def test_notebook_reuse_and_bulk_outcomes_use_their_contracts(
     assert client.notebooks.finish_protocol_steps("NBK-000001", revision=4)["revision"] == 5
     assert fake.requests[-1].headers["If-Match"] == '"4"'
     assert json.loads(fake.requests[-1].content) == {"reason": ""}
+
+
+def test_notebook_capture_submission_sends_the_saved_edit_and_key(
+    fake: FakeIki, client: Client
+) -> None:
+    from iki.schema import NotebookCaptureSubmitIn
+
+    base = "/api/v1/notebook-entries/NBK-000001/result-tables/block"
+    pending = {"submission_id": "sub", "idempotency_key": "key", "complete": False, "rows": []}
+    fake.on("POST", base + "/submit", pending)
+    payload: NotebookCaptureSubmitIn = {"edit": 9, "idempotency_key": "key"}
+    assert (
+        client.notebooks.submit_result_table("NBK-000001", "block", payload, revision=4) == pending
+    )
+    assert fake.requests[-1].headers["If-Match"] == '"4"'
+    assert json.loads(fake.requests[-1].content) == payload

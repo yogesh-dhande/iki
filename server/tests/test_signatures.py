@@ -593,6 +593,7 @@ def test_a_signature_names_the_records_its_state_is_set_on(lab: World) -> None:
                 "type": SAMPLE,
                 "type_label": "Sample",
                 "revision": 1,
+                "entry_revision": None,
                 # A sample has no review to be final in.
                 "final": None,
             }
