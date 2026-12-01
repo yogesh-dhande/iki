@@ -3,6 +3,7 @@
 import json
 from dataclasses import replace
 from pathlib import Path
+from shutil import copytree
 
 import pytest
 
@@ -193,12 +194,9 @@ def test_parsers_are_derived_from_file_params_and_input_records(tmp_path: Path) 
 def test_upgrade_probe_can_check_original_core_viewers_without_format_declarations(
     tmp_path: Path,
 ) -> None:
-    (tmp_path / "plugin.yaml").write_text(
-        (CORE_DIRECTORY / "plugin.yaml").read_text().partition("formats:")[0]
-    )
-    (tmp_path / "types").mkdir()
-    for manifest in (CORE_DIRECTORY / "types").glob("*.yaml"):
-        (tmp_path / "types" / manifest.name).write_bytes(manifest.read_bytes())
+    copytree(CORE_DIRECTORY, tmp_path, dirs_exist_ok=True)
+    manifest = tmp_path / "plugin.yaml"
+    manifest.write_text(manifest.read_text().partition("formats:")[0])
     with using_core(tmp_path):
         original = core_plugin()
         assert original.formats == {}

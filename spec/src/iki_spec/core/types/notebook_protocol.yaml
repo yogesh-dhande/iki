@@ -1,0 +1,10 @@
+apiVersion: iki/v1
+kind: EntityType
+name: NotebookProtocol
+label: Notebook protocol
+schema_version: 1
+description: The project catalogue entry for a method's approved and draft versions.
+hrid: { prefix: NPT }
+fields:
+  title: { type: string, required: true, max_length: 200 }
+display: { title: "{{ title }}" }
