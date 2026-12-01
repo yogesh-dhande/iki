@@ -79,6 +79,7 @@ function amount(value: string, more: Partial<Schemas["AmountOut"]> = {}): Schema
   return {
     value,
     unit: "uL",
+    unit_symbol: "μL",
     label: "Volume",
     display: null,
     held_by: null,
@@ -100,6 +101,7 @@ function movement(
     change,
     balance,
     unit: "uL",
+    unit_symbol: "μL",
     given: null,
     counterpart: null,
     used_in: null,
@@ -155,7 +157,7 @@ function onSample(found: Schemas["EntityOut"] = sample()): void {
   answer(`GET /api/v1/entities/${SAMPLE_ID}/amount/movements`, {
     ...page([
       movement("drawn", "-25", "250", {
-        given: { value: "50", unit: "ug" },
+        given: { value: "50", unit: "ug", unit_symbol: "μg" },
         purpose: "qa_sampling",
         reason: "SEC",
       }),
@@ -170,15 +172,15 @@ describe("a record's amount", () => {
     onSample();
     const { user } = await renderApp("/entities/SMP-000001/");
     const card = await screen.findByRole("region", { name: "Volume" });
-    expect(within(card).getByText("250 uL", { selector: ".amount-value" })).toBeInTheDocument();
+    expect(within(card).getByText("250 μL", { selector: ".amount-value" })).toBeInTheDocument();
     await user.click(within(card).getByText("Its ledger"));
     const ledger = await within(card).findByRole("table");
     const rows = within(ledger).getAllByRole("row");
     expect(rows[1]).toHaveTextContent("Drawn");
     expect(rows[1]).toHaveTextContent("QA sampling");
-    expect(rows[1]).toHaveTextContent("−25 uL50 ug");
+    expect(rows[1]).toHaveTextContent("−25 μL50 μg");
     expect(rows[1]).toHaveTextContent("SEC");
-    expect(rows[2]).toHaveTextContent("+275 uL");
+    expect(rows[2]).toHaveTextContent("+275 μL");
   });
 
   it("draws some, and says what Iki says when it hasn't that much", async () => {
@@ -220,7 +222,7 @@ describe("a record's amount", () => {
       used_in: null,
       confirm: "",
     });
-    expect(await screen.findByText("SMP-000001 has 237.5 uL now.")).toBeInTheDocument();
+    expect(await screen.findByText("SMP-000001 has 237.5 μL now.")).toBeInTheDocument();
   });
 
   it("records what a draw went into, once the tube's own label is scanned to confirm it", async () => {
@@ -258,7 +260,7 @@ describe("a record's amount", () => {
     expect(draw).not.toHaveAttribute("aria-disabled");
     answer(DRAW, respond(200, { amount: amount("245"), movement: movement("drawn", "-5", "245") }));
     await user.click(draw);
-    expect(await screen.findByText("SMP-000001 has 245 uL now.")).toBeInTheDocument();
+    expect(await screen.findByText("SMP-000001 has 245 μL now.")).toBeInTheDocument();
     expect(calls("POST", `/api/v1/entities/${SAMPLE_ID}/amount/draw`).at(-1)?.body).toEqual({
       amount: { value: "5", unit: "uL" },
       purpose: "routine",
@@ -314,7 +316,7 @@ describe("a record's amount", () => {
     await user.type(within(dialog).getByRole("textbox", { name: "Iki ID" }), "SMP-000001");
     answer(DRAW, respond(200, { amount: amount("245"), movement: movement("drawn", "-5", "245") }));
     await user.click(within(dialog).getByRole("button", { name: "Draw" }));
-    expect(await screen.findByText("SMP-000001 has 245 uL now.")).toBeInTheDocument();
+    expect(await screen.findByText("SMP-000001 has 245 μL now.")).toBeInTheDocument();
     expect(calls("POST", DRAW_PATH).at(-1)?.body).toMatchObject({
       confirm: { code: "SMP-000001", mode: "iki_id" },
     });
@@ -353,7 +355,7 @@ describe("a record's amount", () => {
     expect(within(dialog).queryByText(retest)).not.toBeInTheDocument();
     await user.type(within(dialog).getByRole("textbox", { name: "How much" }), "2");
     await user.click(draw);
-    expect(await screen.findByText("SMP-000001 has 248 uL now.")).toBeInTheDocument();
+    expect(await screen.findByText("SMP-000001 has 248 μL now.")).toBeInTheDocument();
     expect(calls("POST", `/api/v1/entities/${SAMPLE_ID}/amount/draw`).at(-1)?.body).toEqual({
       amount: { value: "2", unit: "uL" },
       purpose: "qa_sampling",
@@ -485,7 +487,7 @@ describe("a record's amount", () => {
       reason: "",
     });
     expect(
-      await screen.findByText("Split SMP-000001 into SMP-000002, SMP-000003: 210 uL left."),
+      await screen.findByText("Split SMP-000001 into SMP-000002, SMP-000003: 210 μL left."),
     ).toBeInTheDocument();
   });
 
@@ -516,12 +518,12 @@ describe("a record's amount", () => {
     const dialog = await screen.findByRole("alertdialog", {
       name: "Adjust SMP-000001’s volume",
     });
-    expect(dialog).toHaveTextContent("It had 250 uL when this count began.");
+    expect(dialog).toHaveTextContent("It had 250 μL when this count began.");
     answer(ADJUST, { amount: amount("240"), movement: movement("adjusted", "-10", "240") });
     await user.type(within(dialog).getByRole("textbox", { name: "It has" }), "240");
     await user.type(within(dialog).getByRole("textbox", { name: "Reason" }), "Recount");
     await user.click(within(dialog).getByRole("button", { name: "Adjust" }));
-    expect(await screen.findByText("SMP-000001 has 240 uL now.")).toBeInTheDocument();
+    expect(await screen.findByText("SMP-000001 has 240 μL now.")).toBeInTheDocument();
     const [sent] = calls("POST", `/api/v1/entities/${SAMPLE_ID}/amount/adjust`);
     expect(sent?.headers.get("If-Match")).toBe('"1"');
     expect(sent?.headers.get("If-None-Match")).toBeNull();
@@ -538,7 +540,7 @@ describe("a record's amount", () => {
     await user.type(within(dialog).getByRole("textbox", { name: "It has" }), "100");
     await user.type(within(dialog).getByRole("textbox", { name: "Reason" }), "First count");
     await user.click(within(dialog).getByRole("button", { name: "Record" }));
-    expect(await screen.findByText("SMP-000001 has 100 uL now.")).toBeInTheDocument();
+    expect(await screen.findByText("SMP-000001 has 100 μL now.")).toBeInTheDocument();
     const [sent] = calls("POST", `/api/v1/entities/${SAMPLE_ID}/amount/adjust`);
     expect(sent?.headers.get("If-None-Match")).toBe("*");
     expect(sent?.headers.get("If-Match")).toBeNull();
@@ -602,15 +604,15 @@ describe("a record's amount", () => {
       "Your count wasn’t recorded: the volume changed after you started counting.",
     );
     expect(
-      await within(said).findByText("It has 230 uL now, not the 250 uL you started from."),
+      await within(said).findByText("It has 230 μL now, not the 250 μL you started from."),
     ).toBeInTheDocument();
     const since = await within(said).findByRole("list", { name: "Changed since you started" });
     expect(within(since).getAllByRole("listitem")).toHaveLength(1);
     expect(within(since).getByRole("listitem")).toHaveTextContent(
-      /^Drawn: −20 uL, by Ines, .+ \(“Western blot”\)\.$/,
+      /^Drawn: −20 μL, by Ines, .+ \(“Western blot”\)\.$/,
     );
     // What they entered stays, selected, to keep or recount against the balance now.
-    expect(dialog).toHaveTextContent("It had 230 uL when this count began.");
+    expect(dialog).toHaveTextContent("It had 230 μL when this count began.");
     expect(count).toHaveFocus();
     expect(count).toHaveValue("245");
     expect(within(dialog).getByRole("textbox", { name: "Reason" })).toHaveValue("Recount");
@@ -620,7 +622,7 @@ describe("a record's amount", () => {
     await user.clear(count);
     await user.type(count, "228");
     await user.click(within(dialog).getByRole("button", { name: "Adjust" }));
-    expect(await screen.findByText("SMP-000001 has 228 uL now.")).toBeInTheDocument();
+    expect(await screen.findByText("SMP-000001 has 228 μL now.")).toBeInTheDocument();
     const adjusts = calls("POST", `/api/v1/entities/${SAMPLE_ID}/amount/adjust`);
     expect(adjusts.map((c) => c.headers.get("If-Match"))).toEqual(['"2"', '"3"']);
     expect(adjusts[1]?.body).toEqual({ amount: { value: "228", unit: "uL" }, reason: "Recount" });
@@ -646,12 +648,12 @@ describe("a record's amount", () => {
       refs: {},
     });
     await queryClient.refetchQueries();
-    await within(card).findAllByText("230 uL");
+    await within(card).findAllByText("230 μL");
     // The dialog still counts against the 250 it showed: nothing is sent from 230 unseen.
-    expect(dialog).toHaveTextContent("It had 250 uL when this count began.");
+    expect(dialog).toHaveTextContent("It had 250 μL when this count began.");
     await user.click(within(dialog).getByRole("button", { name: "Adjust" }));
     expect(
-      await within(dialog).findByText("It has 230 uL now, not the 250 uL you started from."),
+      await within(dialog).findByText("It has 230 μL now, not the 250 μL you started from."),
     ).toBeVisible();
     expect(calls("POST", `/api/v1/entities/${SAMPLE_ID}/amount/adjust`)).toEqual([]);
     expect(count).toHaveValue("245");
@@ -660,7 +662,7 @@ describe("a record's amount", () => {
     await user.clear(count);
     await user.type(count, "230");
     await user.click(within(dialog).getByRole("button", { name: "Adjust" }));
-    expect(await screen.findByText("SMP-000001 has 230 uL now.")).toBeInTheDocument();
+    expect(await screen.findByText("SMP-000001 has 230 μL now.")).toBeInTheDocument();
     expect(
       calls("POST", `/api/v1/entities/${SAMPLE_ID}/amount/adjust`).map((c) =>
         c.headers.get("If-Match"),
@@ -734,6 +736,8 @@ describe("a record's amount", () => {
           custody_since: null,
           container: false,
           count: 0,
+          material: null,
+          amount: amount("250"),
         },
       ],
       free: 3,

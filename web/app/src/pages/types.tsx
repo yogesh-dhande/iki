@@ -13,6 +13,7 @@ import {
   stateLabel,
   typeQuery,
   typesQuery,
+  valueLabel,
   type EntityType,
   type FieldDef,
 } from "../entities";
@@ -138,7 +139,7 @@ export function fieldKind(field: FieldDef, types: EntityType[]): string {
       case "bool":
         return "Yes or no";
       case "enum":
-        return `One of: ${field.values.map((v) => field.value_symbols?.[v] ?? v).join(", ")}`;
+        return `One of: ${field.values.map((v) => valueLabel(field, v)).join(", ")}`;
       case "state": {
         // A state field (ADR 0125): its states, where new records start, and which lock them.
         const states = field.states.map((st) => {

@@ -25,6 +25,7 @@ params:
   strategy:
     type: enum
     values: [auto, L-INS-i, G-INS-i, E-INS-i, FFT-NS-2]
+    value_labels: { auto: Automatic }
     default: auto
     description: >-
       Auto: MAFFT chooses. L-INS-i: most accurate, for up to 200 proteins with one

@@ -29,3 +29,27 @@ it("retains the active cell across updates and reports the current occupant", ()
     box.remove();
   }
 });
+
+it("names a position with what's in it, what that holds and how much is left", () => {
+  const box = document.createElement("iki-box-map");
+  const shape = { rows: 1, columns: 1, labels: "letter_number", order: "by_row" } as const;
+  const occupant = {
+    row: 1,
+    column: 1,
+    identifier: "TUB-000012",
+    name: "ADH1 2 mg/mL",
+    holds: "holds PLOT-000003 ADH1-P3, 400 μL left",
+    checkedOutBy: "Alice",
+  };
+  box.data = { label: "Protein stocks", shape, contents: [occupant] };
+  document.body.append(box);
+  try {
+    const cell = box.querySelector("[role=gridcell]");
+    assert(cell instanceof HTMLElement);
+    expect(cell.title).toBe(
+      "A1, TUB-000012 ADH1 2 mg/mL, holds PLOT-000003 ADH1-P3, 400 μL left, checked out by Alice",
+    );
+  } finally {
+    box.remove();
+  }
+});

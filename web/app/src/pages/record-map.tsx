@@ -7,10 +7,11 @@
 import { featureColor } from "@ikisci/science/plasmid-thumbnail";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { createElement, useState, type ReactNode } from "react";
+import { createElement, useEffect, useState, type ReactNode } from "react";
 
 import { componentsQuery, entityTabs } from "../components";
 import { recordQuery, recordSearch, typesQuery, type Entity, type EntityType } from "../entities";
+import type { FeatureEditor } from "../feature-editor";
 import { featureName, readFeatures, type Feature } from "../sequence";
 
 type Viewer = Extract<EntityType["viewers"][number], { viewer: "sequence" }>;
@@ -28,6 +29,9 @@ export interface MapOf {
   circular: boolean;
   features: readonly Feature[];
   opens: MapOpens | null;
+  /** For a record whose sequence is another's (ADR 0163): that record, where its own
+   * features are annotated. */
+  from?: { hrid: string } | undefined;
 }
 
 /** The id of a record page's Features card, which its features field's row links to. */
@@ -73,13 +77,50 @@ const LISTED = 10;
 
 const STRAND = { forward: "forward", reverse: "reverse", none: "neither", mixed: "both" };
 
-/** Its features as a table, under its values: what they are and where they lie. The
- * viewer has them along the sequence. */
-export function FeatureTable({ map, entity }: { map: MapOf; entity: Entity }) {
+/** The ID of the button that edits the feature at `index` in its field, in the table. */
+function editId(index: number): string {
+  return `${FEATURES_ID}-edit-${String(index)}`;
+}
+
+/** Puts focus where a removed feature's row was: on the row in its place, or the one
+ * before it, or else on adding one. */
+export function focusFeatureRow(index: number): void {
+  (
+    document.getElementById(editId(index)) ??
+    document.getElementById(editId(index - 1)) ??
+    document.getElementById(`${FEATURES_ID}-add`)
+  )?.focus();
+}
+
+/** Its features as a table, under its values: what they are and where they lie, and, for
+ * a reader who may change them, a feature added, edited or removed. The viewer has them
+ * along the sequence. `picked`: the feature pressed on the map, whose row is marked and
+ * takes focus. */
+export function FeatureTable({
+  map,
+  entity,
+  editor,
+  picked,
+}: {
+  map: MapOf;
+  entity: Entity;
+  editor?: FeatureEditor | undefined;
+  picked?: { index: number } | null | undefined;
+}) {
   const [all, setAll] = useState(false);
   const id = FEATURES_ID;
-  const shown = all ? map.features : map.features.slice(0, LISTED);
+  const at = picked ? map.features.findIndex((f) => f.index === picked.index) : -1;
+  const listAll = all || at >= LISTED;
+  const shown = listAll ? map.features : map.features.slice(0, LISTED);
   const more = map.features.length - LISTED;
+  const editing = editor?.editable ? editor : null;
+  // Pressed on the map: its row comes into view and takes focus, so its editing is next.
+  useEffect(() => {
+    if (!picked) return;
+    const row = document.getElementById(`${id}-row-${String(picked.index)}`);
+    row?.scrollIntoView({ block: "center" });
+    row?.querySelector<HTMLElement>("[data-feature-name]")?.focus({ preventScroll: true });
+  }, [picked, id]);
   return (
     <section className="card record-section" id={id} aria-labelledby={`${id}-title`}>
       <div className="section-head">
@@ -93,57 +134,115 @@ export function FeatureTable({ map, entity }: { map: MapOf; entity: Entity }) {
         <OpenLink map={map} entity={entity} className="section-link">
           Open in {map.opens?.label}
         </OpenLink>
+        {editing ? (
+          <button
+            type="button"
+            className="button"
+            id={`${id}-add`}
+            onClick={() => {
+              editing.request({ action: "add", start: null, end: null });
+            }}
+          >
+            Add feature
+          </button>
+        ) : null}
       </div>
-      {/* On a phone it scrolls across within its card, by keyboard too. */}
-      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable region */}
-      <div className="feature-table" tabIndex={0} role="group" aria-labelledby={`${id}-caption`}>
-        <table className="table" id={`${id}-table`}>
-          <caption className="visually-hidden" id={`${id}-caption`}>
-            Features of {entity.title}
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col">Feature</th>
-              <th scope="col">Kind</th>
-              <th scope="col" className="numeric">
-                Start
-              </th>
-              <th scope="col" className="numeric">
-                End
-              </th>
-              <th scope="col">Strand</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((f) => (
-              <tr key={f.index}>
-                <td>
-                  <svg className="feature-dot" viewBox="0 0 8 8" aria-hidden="true">
-                    <circle fill={featureColor(f.type)} cx="4" cy="4" r="4" />
-                  </svg>
-                  {featureName(f)}
-                </td>
-                <td className="muted">{f.type}</td>
-                <td className="numeric">{f.start.toLocaleString()}</td>
-                <td className="numeric">{f.end.toLocaleString()}</td>
-                <td>{STRAND[f.strand]}</td>
+      {map.from && !editing ? (
+        <p className="muted feature-note">
+          They lie along the bases of {map.from.hrid}, its sequence, which has the features
+          annotated by hand.{" "}
+          <Link to="/entities/$ref/" params={{ ref: map.from.hrid }} hash={id}>
+            Edit {map.from.hrid}’s features
+          </Link>
+        </p>
+      ) : null}
+      {!map.features.length ? <p className="muted feature-note">It has no features yet.</p> : null}
+      {map.features.length ? (
+        // On a phone it scrolls across within its card, by keyboard too.
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable region
+        <div className="feature-table" tabIndex={0} role="group" aria-labelledby={`${id}-caption`}>
+          <table className="table" id={`${id}-table`}>
+            <caption className="visually-hidden" id={`${id}-caption`}>
+              Features of {entity.title}
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Feature</th>
+                <th scope="col">Kind</th>
+                <th scope="col" className="numeric">
+                  Start
+                </th>
+                <th scope="col" className="numeric">
+                  End
+                </th>
+                <th scope="col">Strand</th>
+                {editing ? (
+                  <th scope="col">
+                    <span className="visually-hidden">Change</span>
+                  </th>
+                ) : null}
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {shown.map((f) => (
+                <tr
+                  key={f.index}
+                  id={`${id}-row-${String(f.index)}`}
+                  className={picked?.index === f.index ? "is-target" : undefined}
+                >
+                  <td data-feature-name="" tabIndex={-1}>
+                    <svg className="feature-dot" viewBox="0 0 8 8" aria-hidden="true">
+                      <circle fill={featureColor(f.type)} cx="4" cy="4" r="4" />
+                    </svg>
+                    {featureName(f)}
+                  </td>
+                  <td className="muted">{f.type}</td>
+                  <td className="numeric">{f.start.toLocaleString()}</td>
+                  <td className="numeric">{f.end.toLocaleString()}</td>
+                  <td>{STRAND[f.strand]}</td>
+                  {editing ? (
+                    <td className="feature-change">
+                      <button
+                        type="button"
+                        className="button button-quiet"
+                        id={editId(f.index)}
+                        aria-label={`Edit ${featureName(f)}`}
+                        onClick={() => {
+                          editing.request({ action: "edit", index: f.index });
+                        }}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="button button-quiet"
+                        aria-label={`Remove ${featureName(f)}`}
+                        onClick={() => {
+                          editing.request({ action: "remove", index: f.index });
+                        }}
+                      >
+                        Remove
+                      </button>
+                    </td>
+                  ) : null}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
       {more > 0 ? (
         <p className="feature-more">
           <button
             type="button"
             className="button button-quiet"
             aria-controls={`${id}-table`}
-            aria-expanded={all}
+            aria-expanded={listAll}
             onClick={() => {
-              setAll(!all);
+              setAll(!listAll);
             }}
           >
-            {all ? "Show fewer" : `Show all ${map.features.length.toLocaleString()}`}
+            {listAll ? "Show fewer" : `Show all ${map.features.length.toLocaleString()}`}
           </button>
         </p>
       ) : null}
@@ -152,8 +251,9 @@ export function FeatureTable({ map, entity }: { map: MapOf; entity: Entity }) {
 }
 
 /** What the rail's map shows, for a record whose type's sequence viewer has features: none
- * for one with no features set. */
-export function miniMapOf(entity: Entity, type: EntityType): MapOf | null {
+ * for one with no features set, unless `empty` asks for its map anyway, for a reader who
+ * may add the first. */
+export function miniMapOf(entity: Entity, type: EntityType, empty = false): MapOf | null {
   const viewer = type.viewers.find(
     (v): v is Viewer => v.viewer === "sequence" && "features" in v && Boolean(v.features),
   );
@@ -161,7 +261,7 @@ export function miniMapOf(entity: Entity, type: EntityType): MapOf | null {
   const bases = entity.values[viewer.sequence];
   if (typeof bases !== "string" || !bases.length) return null;
   const features = readFeatures(entity.values[viewer.features], bases.length);
-  if (!features.length) return null;
+  if (!features.length && !empty) return null;
   const circular = viewer.topology !== null && entity.values[viewer.topology] === "circular";
   return {
     field: viewer.features,
@@ -224,10 +324,21 @@ export function useMiniMap(entity: Entity, type: EntityType | undefined): MapOf 
     circular: viewer.topology !== null && sequence.values[viewer.topology] === "circular",
     features,
     opens: tab ? { label: tab.label, component: tab.component.name } : null,
+    from: { hrid: sequence.hrid },
   };
 }
 
-export function MiniMap({ map, entity }: { map: MapOf; entity: Entity }) {
+/** The rail's map. Pressing a feature on it says which (`onPick`): the Features table,
+ * where the keyboard reaches them, marks its row. */
+export function MiniMap({
+  map,
+  entity,
+  onPick,
+}: {
+  map: MapOf;
+  entity: Entity;
+  onPick?: ((index: number) => void) | undefined;
+}) {
   return (
     <section className="card rail-card record-map" aria-label="Map">
       {createElement("iki-plasmid-thumbnail", {
@@ -237,7 +348,15 @@ export function MiniMap({ map, entity }: { map: MapOf; entity: Entity }) {
           circular: map.circular,
           length: map.length,
           features: map.features,
+          ...(onPick ? { pickable: true } : {}),
         },
+        ...(onPick
+          ? {
+              "onfeature-pick": (event: CustomEvent<number>) => {
+                onPick(event.detail);
+              },
+            }
+          : {}),
       })}
       <OpenLink map={map} entity={entity}>
         {map.opens?.viewer ? `Open the ${map.opens.label.toLowerCase()}` : "Open the full map"}

@@ -22,6 +22,7 @@ params:
   scheme:
     type: enum
     values: [imgt, kabat, chothia, martin, aho]
+    value_labels: { imgt: IMGT, aho: AHo }
     default: imgt
     description: >-
       How residues are numbered: IMGT's, Kabat's, Chothia's, Martin's (enhanced
@@ -29,6 +30,7 @@ params:
   cdr_definition:
     type: enum
     values: [imgt, kabat, chothia, abm, contact]
+    value_labels: { imgt: IMGT, abm: AbM }
     description: >-
       Where the CDRs are: IMGT's, Kabat's, Chothia's, AbM's or Contact's
       definition, each read in the numbering it's published in, so it finds

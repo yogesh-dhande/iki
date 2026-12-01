@@ -11,13 +11,20 @@ fields:
   procedure: { type: string, max_length: 200, label: Analytical procedure ID }
   procedure_revision: { type: string, max_length: 80, label: Procedure revision }
   name: { type: string, required: true, max_length: 200 }
-  size: { type: enum, values: [plate_96, plate_384], required: true }
+  size:
+    {
+      type: enum,
+      values: [plate_96, plate_384],
+      value_labels: { plate_96: 96-well plate, plate_384: 384-well plate },
+      required: true,
+    }
   reader_format:
     type: enum
     label: Reader file format
     required: true
     default: bmg_mars_absorbance
     values: [bmg_mars_absorbance, iki_plate_matrix]
+    value_labels: { bmg_mars_absorbance: BMG MARS absorbance }
     description: >-
       The format of the reader file: a BMG LABTECH MARS absorbance endpoint export in OD, or
       Iki's plate matrix of normalized activity (%).

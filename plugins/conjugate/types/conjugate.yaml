@@ -91,6 +91,7 @@ fields:
     indexed: true
     label: Conjugate class
     values: [antibody_drug, protein_conjugate, pegylated_protein, oligo_conjugate]
+    value_labels: { antibody_drug: Antibody–drug conjugate, pegylated_protein: PEGylated protein }
     description: >-
       What its carrier and attachments make it: antibody_drug an antibody
       carrying a payload; pegylated_protein a protein or antibody carrying a

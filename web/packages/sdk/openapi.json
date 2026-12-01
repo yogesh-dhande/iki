@@ -692,7 +692,7 @@
                 "type": "null"
               }
             ],
-            "description": "As its type shows it, in its `display_unit`, such as 0.25 mL. None if it's shown in `unit`.",
+            "description": "As its type shows it, in its `display_unit` as people write it, such as 0.25 mL. None if it's shown in `unit`.",
             "title": "Display"
           },
           "held_by": {
@@ -719,8 +719,13 @@
             "type": "integer"
           },
           "unit": {
-            "description": "The unit its type keeps it in.",
+            "description": "The unit its type keeps it in: UCUM, such as uL.",
             "title": "Unit",
+            "type": "string"
+          },
+          "unit_symbol": {
+            "description": "`unit` as people write it, such as μL.",
+            "title": "Unit Symbol",
             "type": "string"
           },
           "updated_at": {
@@ -739,6 +744,7 @@
         "required": [
           "value",
           "unit",
+          "unit_symbol",
           "label",
           "display",
           "held_by",
@@ -1995,6 +2001,17 @@
       },
       "AwaitingPutAwayOut": {
         "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AmountOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How much is left, after every draw, transfer and split. Null for a type that keeps no amount (its type's `amount` says whether it does), a record with none recorded, or one you can't read."
+          },
           "archived": {
             "title": "Archived",
             "type": "boolean"
@@ -2036,6 +2053,22 @@
             "title": "Id",
             "type": "string"
           },
+          "material": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MaterialOut"
+              },
+              {
+                "const": "unreadable",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it holds, by its type's amount `material`: such as a tube's lot. `unreadable` for a record you can't read. Null if its type doesn't say, it names none, or you can't read the record itself.",
+            "title": "Material"
+          },
           "purged": {
             "description": "Its plugin's data was purged (ADR 0092): only its HRID and type are left.",
             "title": "Purged",
@@ -2075,6 +2108,8 @@
           }
         },
         "required": [
+          "material",
+          "amount",
           "hrid",
           "title",
           "type",
@@ -3232,6 +3267,17 @@
       },
       "CheckedOutOut": {
         "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AmountOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How much is left, after every draw, transfer and split. Null for a type that keeps no amount (its type's `amount` says whether it does), a record with none recorded, or one you can't read."
+          },
           "archived": {
             "title": "Archived",
             "type": "boolean"
@@ -3275,6 +3321,22 @@
           },
           "location": {
             "$ref": "#/components/schemas/LocationOut"
+          },
+          "material": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MaterialOut"
+              },
+              {
+                "const": "unreadable",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it holds, by its type's amount `material`: such as a tube's lot. `unreadable` for a record you can't read. Null if its type doesn't say, it names none, or you can't read the record itself.",
+            "title": "Material"
           },
           "position": {
             "anyOf": [
@@ -3327,6 +3389,8 @@
           }
         },
         "required": [
+          "material",
+          "amount",
           "hrid",
           "title",
           "type",
@@ -8635,12 +8699,12 @@
             "description": "The unit as people write it, such as Å for Ao.",
             "title": "Unit Symbol"
           },
-          "value_symbols": {
+          "value_labels": {
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Enums of UCUM units (`format: ucum`), and lists of them: how people write each value, such as µL for uL. Empty otherwise.",
-            "title": "Value Symbols",
+            "description": "Enums, and lists of them: how people read each of `values`, in order, such as Out of specification for `oos`, Does not conform for `does_not_conform`, or µL for the unit `uL`. Show these, never the values themselves. Empty otherwise.",
+            "title": "Value Labels",
             "type": "object"
           },
           "values": {
@@ -8688,6 +8752,14 @@
       "FieldTargetOut": {
         "description": "A field of the type a column may set, or why it can't.",
         "properties": {
+          "choice_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "How people read each of `choices`, such as Out of specification for `oos`: cells may say either.",
+            "title": "Choice Labels",
+            "type": "object"
+          },
           "choices": {
             "items": {
               "type": "string"
@@ -8780,6 +8852,7 @@
           "unit",
           "units",
           "choices",
+          "choice_labels",
           "to",
           "required",
           "identity",
@@ -10261,6 +10334,11 @@
             "title": "Unit",
             "type": "string"
           },
+          "unit_symbol": {
+            "description": "`unit` as people write it, such as μL.",
+            "title": "Unit Symbol",
+            "type": "string"
+          },
           "value": {
             "title": "Value",
             "type": "string"
@@ -10268,7 +10346,8 @@
         },
         "required": [
           "value",
-          "unit"
+          "unit",
+          "unit_symbol"
         ],
         "title": "GivenOut",
         "type": "object"
@@ -14810,6 +14889,90 @@
         "title": "MarkAllOut",
         "type": "object"
       },
+      "MaterialOut": {
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a lab list's option (ADR 0270): its code, its identity in the list, which never changes when it's relabelled.",
+            "title": "Code"
+          },
+          "formerly": {
+            "description": "The HRIDs it had where it was imported from, when it got a new one here (ADR 0096): files made there, such as an alignment's, name it by them.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Formerly",
+            "type": "array"
+          },
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "purged": {
+            "description": "Its plugin's data was purged (ADR 0092): only its HRID and type are left.",
+            "title": "Purged",
+            "type": "boolean"
+          },
+          "relabelled": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RelabelledOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a lab list's option, on reading a record that stands signed or locked, or one of its revisions that did: its label then, when it's been relabelled since. Its title is what it's called now."
+          },
+          "superseded": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a lab list's option: whether it was superseded by another, which dropdowns offer instead. Other references haven't got it.",
+            "title": "Superseded"
+          },
+          "title": {
+            "description": "What it's called: its type's display title, or its HRID.",
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "hrid",
+          "title",
+          "type",
+          "archived",
+          "purged",
+          "id"
+        ],
+        "title": "MaterialOut",
+        "type": "object"
+      },
       "MeCan": {
         "properties": {
           "create_projects": {
@@ -15521,6 +15684,11 @@
             "title": "Unit",
             "type": "string"
           },
+          "unit_symbol": {
+            "description": "`unit` as people write it, such as μL.",
+            "title": "Unit Symbol",
+            "type": "string"
+          },
           "used_in": {
             "anyOf": [
               {
@@ -15560,6 +15728,7 @@
           "change",
           "balance",
           "unit",
+          "unit_symbol",
           "given",
           "counterpart",
           "operation",
@@ -18194,6 +18363,17 @@
       },
       "OccupantOut": {
         "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AmountOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How much is left, after every draw, transfer and split. Null for a type that keeps no amount (its type's `amount` says whether it does), a record with none recorded, or one you can't read."
+          },
           "code": {
             "anyOf": [
               {
@@ -18263,6 +18443,22 @@
             "description": "Null for a record you can't read: its position is taken.",
             "title": "Id"
           },
+          "material": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MaterialOut"
+              },
+              {
+                "const": "unreadable",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it holds, by its type's amount `material`: such as a tube's lot. `unreadable` for a record you can't read. Null if its type doesn't say, it names none, or you can't read the record itself.",
+            "title": "Material"
+          },
           "position": {
             "anyOf": [
               {
@@ -18297,6 +18493,8 @@
           }
         },
         "required": [
+          "material",
+          "amount",
           "id",
           "ref",
           "row",
@@ -22558,12 +22756,12 @@
             "description": "The unit as people write it, such as Å for Ao.",
             "title": "Unit Symbol"
           },
-          "value_symbols": {
+          "value_labels": {
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Enums of UCUM units (`format: ucum`), and lists of them: how people write each value, such as µL for uL. Empty otherwise.",
-            "title": "Value Symbols",
+            "description": "Enums, and lists of them: how people read each of `values`, in order, such as Out of specification for `oos`, Does not conform for `does_not_conform`, or µL for the unit `uL`. Show these, never the values themselves. Empty otherwise.",
+            "title": "Value Labels",
             "type": "object"
           },
           "values": {
@@ -34237,6 +34435,17 @@
       },
       "ScanMatchOut": {
         "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AmountOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How much is left, after every draw, transfer and split. Null for a type that keeps no amount (its type's `amount` says whether it does), a record with none recorded, or one you can't read."
+          },
           "archived": {
             "title": "Archived",
             "type": "boolean"
@@ -34284,6 +34493,22 @@
                 "type": "null"
               }
             ]
+          },
+          "material": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MaterialOut"
+              },
+              {
+                "const": "unreadable",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it holds, by its type's amount `material`: such as a tube's lot. `unreadable` for a record you can't read. Null if its type doesn't say, it names none, or you can't read the record itself.",
+            "title": "Material"
           },
           "position": {
             "anyOf": [
@@ -34341,6 +34566,8 @@
           }
         },
         "required": [
+          "material",
+          "amount",
           "hrid",
           "title",
           "type",
@@ -92812,7 +93039,7 @@
     },
     "/api/v1/storage/containers/{ref}": {
       "get": {
-        "description": "Where it is, its grid, and what's in each position: a record you can't read shows as\na position taken, and nothing more.",
+        "description": "Where it is, its grid, and what's in each position, with what that holds and how much\nis left: a record you can't read shows as a position taken, and nothing more.",
         "operationId": "iki_server_api_storage_get_container",
         "parameters": [
           {

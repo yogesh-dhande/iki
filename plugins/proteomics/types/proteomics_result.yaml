@@ -31,6 +31,13 @@ fields:
     type: enum
     label: Report format
     values: [mztab_1_0, maxquant_txt, diann_tsv, fragpipe_tsv]
+    value_labels:
+      {
+        mztab_1_0: mzTab 1.0,
+        maxquant_txt: MaxQuant (txt),
+        diann_tsv: DIA-NN (TSV),
+        fragpipe_tsv: FragPipe (TSV),
+      }
     computed: true
     immutable: true
     description: The supported report the importer read. Each source's table is in the summary.

@@ -4,7 +4,7 @@
  */
 
 import type { Schemas } from "@ikisci/sdk";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
@@ -25,7 +25,18 @@ import {
 import { formatDateTime, formatNumber, quantity } from "./entities";
 import { MAX_FILTERS } from "./filters";
 import { MAX_BATCH } from "./runs";
-import { answer, calls, ME, page, problem, project, respond, signedIn } from "./test-server";
+import { run } from "./run-fixtures";
+import {
+  answer,
+  calls,
+  FakeEventSource,
+  ME,
+  page,
+  problem,
+  project,
+  respond,
+  signedIn,
+} from "./test-server";
 
 const SECOND_ID = "00000000-0000-7000-8000-00000000e002";
 
@@ -1011,6 +1022,59 @@ describe("an entity's page", () => {
         "run it in Kinase Atlas can work its values out again.",
     );
     expect(note).not.toHaveTextContent("Run it to");
+  });
+
+  it("reads itself again when the run working out a calculation ends, on any tab", async () => {
+    // A plasmid's map, drawn from its annotation, and the Overview's note follow the run:
+    // nobody reloads to see what it wrote.
+    vi.stubGlobal("EventSource", FakeEventSource);
+    FakeEventSource.opened = [];
+    withTypes();
+    const going = { id: "00000000-0000-7000-8000-0000000000r1", hrid: "RUN-000041" };
+    let worked = false;
+    answer("GET /api/v1/entities/PRT-000001", () =>
+      entity({
+        needs_recalculation: worked
+          ? []
+          : [
+              {
+                calculation: "iki/protein.compute_properties",
+                label: "Compute properties",
+                run: { ...going, status: "running" },
+                why: "",
+              },
+            ],
+      }),
+    );
+    answer("GET /api/v1/runs/RUN-000041", () =>
+      run({ ...going, status: worked ? "succeeded" : "running" }),
+    );
+    answer("GET /api/v1/entities/PRT-000001/provenance", {});
+    answer("GET /api/v1/entities/PRT-000001/projects", []);
+    try {
+      await renderApp("/entities/PRT-000001/");
+      expect(await screen.findByRole("status", { name: "Calculations" })).toHaveTextContent(
+        "Its calculated values are being worked out again from what changed.",
+      );
+      const read = calls("GET", "/api/v1/entities/PRT-000001").length;
+      const stream = await waitFor(() => {
+        const open = FakeEventSource.opened.find((s) => s.url === "/api/v1/runs/RUN-000041/events");
+        if (!open) throw new Error("Nothing follows RUN-000041");
+        return open;
+      });
+      worked = true;
+      act(() => {
+        stream.send("run", {});
+      });
+      await waitFor(() => {
+        expect(screen.queryByRole("status", { name: "Calculations" })).not.toBeInTheDocument();
+      });
+      expect(calls("GET", "/api/v1/entities/PRT-000001").length).toBeGreaterThan(read);
+      // Its run ended, so nothing follows it any more.
+      expect(stream.readyState).toBe(FakeEventSource.CLOSED);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("is its type's page in the sidebar, not All entities", async () => {

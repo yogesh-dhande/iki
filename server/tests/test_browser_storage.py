@@ -1381,7 +1381,7 @@ def test_drawing_from_and_moving_a_tube_whose_label_another_shares(
     expected_refusals(page, "422 (Unprocessable Content)")
     checked(page)
     dialog.get_by_role("button", name="Draw", exact=True).click()
-    expect(page.get_by_text(f"{ours['hrid']} has 45 uL now.")).to_be_visible()
+    expect(page.get_by_text(f"{ours['hrid']} has 45 μL now.")).to_be_visible()
 
     # A retain tube asks for its own scan before a move too.
     page.goto(f"/storage/{kept['retains']['hrid']}/")

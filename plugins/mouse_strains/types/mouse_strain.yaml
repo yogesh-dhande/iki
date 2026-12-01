@@ -15,6 +15,7 @@ fields:
     type: enum
     label: Registered in
     values: [mgi, local]
+    value_labels: { mgi: MGI }
     required: true
     immutable: true
     default: mgi

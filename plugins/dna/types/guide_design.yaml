@@ -50,6 +50,7 @@ fields:
     type: enum
     default: spcas9
     values: [spcas9, sacas9, ascas12a, fncas12a]
+    value_labels: { spcas9: SpCas9, sacas9: SaCas9, ascas12a: AsCas12a, fncas12a: FnCas12a }
     description: >-
       Which nuclease the guides are for. Each reads its own protospacer adjacent motif,
       which the guide cannot change, and cuts in its own place. `spcas9` reads NGG 3' of a

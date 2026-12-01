@@ -6579,6 +6579,7 @@ class _Semantics:
     def options(self, f: Field, source: Document, path: Path) -> None:
         if f.media_types:
             self.file_choices(f, source, path)
+        self.value_labels(f, source, path)
         for low, high, a, b in (
             (f.min, f.max, "min", "max"),
             (f.min_length, f.max_length, "min_length", "max_length"),
@@ -6600,6 +6601,20 @@ class _Semantics:
                     (*path, "pattern"),
                     hint="The database checks patterns too, so they can use only what Python "
                     "and PostgreSQL regular expressions share.",
+                )
+
+    def value_labels(self, f: Field, source: Document, path: Path) -> None:
+        """An enum's labels name its own values: a label for a value it hasn't got is a typo
+        or a value since renamed, which would never show."""
+        for value in f.value_labels:
+            if value not in f.values:
+                self.add(
+                    "value-label-unknown",
+                    f"`{value}` isn't one of the values `{f.name}` takes "
+                    f"({', '.join(f'`{v}`' for v in f.values)}), so its label would never show.",
+                    source,
+                    (*path, "value_labels", value),
+                    key=True,
                 )
 
     def quantity(self, f: Field, source: Document, path: Path, *, item: bool = False) -> None:

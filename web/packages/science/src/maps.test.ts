@@ -326,4 +326,32 @@ describe("map thumbnail", () => {
     map.querySelector("button")?.click();
     expect(opened).toBe(true);
   });
+
+  it("says which feature was pressed, when its host lists them", () => {
+    const map = document.createElement("iki-plasmid-thumbnail");
+    const data = {
+      title: "Synthetic line",
+      length: 40,
+      alphabet: "dna" as const,
+      circular: false,
+      features: [
+        { type: "gene", name: "Left", start: 1, end: 10 },
+        { type: "CDS", name: "Right", start: 20, end: 30 },
+      ],
+    };
+    map.data = data;
+    document.body.append(map);
+    const picked: number[] = [];
+    map.addEventListener("feature-pick", (event) => {
+      picked.push((event as CustomEvent<number>).detail);
+    });
+    // Not unless it's asked to: the shapes are only drawn.
+    map.querySelectorAll("rect")[1]?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(picked).toEqual([]);
+    map.data = { ...data, pickable: true };
+    map.querySelectorAll("rect")[1]?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    map.querySelector("svg")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(picked).toEqual([1]);
+    map.remove();
+  });
 });
