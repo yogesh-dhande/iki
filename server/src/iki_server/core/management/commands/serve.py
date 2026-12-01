@@ -74,8 +74,8 @@ class Command(BaseCommand):
             "port": options["port"],
             "workers": options["workers"],
             "reload": options["reload"],
-            # The lifespan starts the MCP server's session manager (see asgi.py): without
-            # it, the web process mustn't start.
+            # The lifespan prepares the rule engine and starts the MCP session manager
+            # before serving requests (see asgi.py).
             "lifespan": "on",
             # Logging is already configured by Django settings (JSON lines).
             "log_config": None,
