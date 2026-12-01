@@ -239,6 +239,11 @@ class Workbook:
                         )
                     if len(row) > MAX_COLUMNS:
                         raise Unreadable(f"Its row {number} has over {MAX_COLUMNS:,} columns.")
+                    if any("\x00" in cell for cell in row):
+                        raise Unreadable(
+                            f"Its row {number} contains a null character. Save it as CSV UTF-8 "
+                            "or use an Excel workbook."
+                        )
                     yield [cell if cell != "" else None for cell in row]
             except csv.Error as error:
                 raise Unreadable(f"Its row {number + 1} can't be read: {error}.") from None
