@@ -11,7 +11,7 @@ from django.db import connection, transaction
 from django.db.utils import DatabaseError
 from org_world import World, build_world
 from scan_fixtures import clean_blob
-from test_signatures import begin, evidence, ready, signed
+from test_signatures import begin, evidence, ready, second_factor_provider, signed
 from test_states import roles
 
 from iki_server.audit.models import AuditEvent
@@ -348,6 +348,31 @@ def test_signing_requires_checkpoint_and_keeps_autosave_author_independence(worl
     assert stored["revision"] == 2
     with pytest.raises(Refused, match="whoever changed it since it was Draft"):
         begin(world, "admin", entry["id"], "witnessed", field="review")
+
+
+def test_submission_signs_the_checkpoint_and_credits_its_editor(world: World) -> None:
+    ready(world, second_factor_provider())
+    choose(world, "regulated_qc")
+    author, reviewer = Api(world.browser("editor")), Api(world.browser("admin"))
+    entry = make(world, title="Draft for submission")
+    url = draft_path(entry)
+    before = response(author.get(url + "/draft"))
+    saved = response(save(author, url, before, [prose("Submission content")]))
+    with pytest.raises(Refused, match="Save a notebook checkpoint"):
+        begin(world, "editor", entry["id"], "submitted", field="review")
+    stored = checkpoint(reviewer, url, saved, "submit")
+    (recorded, *_previous) = reviewer.every(url + "/edits")
+    assert recorded["kind"] == "submit" and recorded["revision"] == stored["revision"]
+    submitted = signed(world, "editor", entry["id"], "submitted", field="review").signature
+    assert submitted is not None and submitted.revision == stored["revision"]
+    assert json.loads(submitted.content)["values"]["body"][0]["prose"] == [
+        {"text": "Submission content"}
+    ]
+    # A reviewer who merely checkpointed the author's autosave remains independent.
+    reviewed = signed(world, "admin", entry["id"], "reviewed", field="review").signature
+    assert reviewed is not None
+    released = signed(world, "viewer", entry["id"], "released", field="review").signature
+    assert released is not None and all(check.ok for check in signing.verify(released))
 
 
 def test_start_from_chosen_revision_only_copies_layout_and_method(world: World) -> None:
