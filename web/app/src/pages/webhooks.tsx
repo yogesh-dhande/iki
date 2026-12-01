@@ -46,6 +46,7 @@ import {
   useMessages,
 } from "../ui";
 import { useProject } from "../project";
+import { DELIVERY_STATUS } from "../status-words";
 
 /** As many as the server allows in one place. */
 export const MAX_WEBHOOKS = 20;
@@ -75,12 +76,6 @@ function statusOf(webhook: Pick<Webhook, "active" | "disabled_reason">): {
   }
   return { text: "Off", muted: true };
 }
-
-const DELIVERY_STATUS: Record<DeliverySummary["status"], string> = {
-  pending: "Sending",
-  succeeded: "Delivered",
-  failed: "Failed",
-};
 
 function plural(n: number, one: string, many = `${one}s`): string {
   return `${String(n)} ${n === 1 ? one : many}`;

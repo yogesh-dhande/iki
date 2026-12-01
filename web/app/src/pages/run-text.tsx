@@ -3,19 +3,23 @@
  * hold for it to run.
  */
 
-import {
-  ATTEMPT_STATE,
-  STATUS,
-  tone,
-  type Attempt,
-  type RunStatus,
-  type WorkflowRun,
-} from "../runs";
+import { tone, type Attempt, type RunStatus, type WorkflowRun } from "../runs";
+import { ATTEMPT_STATE, RUN_STATUS } from "../status-words";
 
-/** A run's status, or one of its attempts', as a badge. */
-export function StatusBadge({ status }: { status: RunStatus | Attempt["state"] }) {
-  const label =
-    status in STATUS ? STATUS[status as RunStatus] : ATTEMPT_STATE[status as Attempt["state"]];
+/** A run's status as the server words it, one of its attempts', or a bare status (a count's,
+ * or a run listed without its wording), as a badge. */
+export function StatusBadge(
+  props:
+    | { run: { status: RunStatus; status_info: { label: string } } }
+    | { attempt: Attempt["state"] }
+    | { status: RunStatus },
+) {
+  const [status, label] =
+    "run" in props
+      ? [props.run.status, props.run.status_info.label]
+      : "attempt" in props
+        ? [props.attempt, ATTEMPT_STATE[props.attempt]]
+        : [props.status, RUN_STATUS[props.status]];
   return <span className={`badge badge-${tone(status)}`}>{label}</span>;
 }
 

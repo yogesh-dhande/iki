@@ -180,7 +180,7 @@ export function EntityRequest({ entity, type }: { entity: Entity; type: EntityTy
           {sides.service ? (
             <ProjectName project={sides.service} />
           ) : (
-            <span className="muted">Not sent yet</span>
+            <span className="muted">{sides.submission_info.label}</span>
           )}
         </dd>
         {sent ? (

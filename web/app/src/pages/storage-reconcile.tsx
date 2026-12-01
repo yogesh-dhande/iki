@@ -69,6 +69,7 @@ import {
   useMessages,
 } from "../ui";
 import { UtcTime } from "./revision-text";
+import { COUNT_STATUS } from "../status-words";
 
 export function ReconcilePage() {
   const { id } = useParams({ from: "/storage/reconciliations/$id" });
@@ -989,8 +990,8 @@ function ReconcileView({ r }: { r: Reconciliation }) {
           "Reconcile",
         ]}
         title={`Reconcile ${stepName(r.container)}`}
-        description={`Started by ${personName(r.started_by)}. ${
-          r.status === "open" ? "Open." : r.status === "completed" ? "Completed." : "Cancelled."
+        description={`Started by ${personName(r.started_by)}.${
+          r.status === "open" ? "" : ` ${COUNT_STATUS[r.status]}.`
         }`}
       />
       <ul className="finding-counts" aria-label="Found so far">
@@ -1287,7 +1288,7 @@ function ReconcileView({ r }: { r: Reconciliation }) {
       ) : (
         <section className="card" aria-labelledby="done-title">
           <h2 className="section-title" id="done-title">
-            {r.status === "completed" ? "Completed" : "Cancelled"}
+            {COUNT_STATUS[r.status]}
           </h2>
           {r.status === "cancelled" ? (
             <p>

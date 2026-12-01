@@ -26,6 +26,7 @@ import {
 import { Button, buttonClass, Loading, ProblemAlert } from "./ui";
 
 import type { Problem } from "@ikisci/sdk";
+import { COUNT_STATUS } from "./status-words";
 
 // --- What an observation says -------------------------------------------------------------------
 
@@ -35,12 +36,6 @@ const KINDS: Record<ObservationEvent["kind"], string> = {
   scan: "Scan",
   resolution: "Decision",
   status: "Status",
-};
-
-const STATUSES: Record<string, string> = {
-  open: "Started",
-  completed: "Completed",
-  cancelled: "Cancelled",
 };
 
 type Snapshot = Record<string, unknown> | null;
@@ -121,7 +116,9 @@ export function factText(kind: ObservationEvent["kind"], snapshot: Snapshot): st
         );
         break;
       case "status":
-        parts.push(STATUSES[text(value)] ?? text(value));
+        parts.push(
+          (COUNT_STATUS as Record<string, string | undefined>)[text(value)] ?? text(value),
+        );
         break;
       case "note":
         if (value) parts.push(`note “${text(value)}”`);
@@ -154,7 +151,11 @@ export function factText(kind: ObservationEvent["kind"], snapshot: Snapshot): st
 /** What an event did: “Outcome recorded”, “Scan replaced”, “Cancelled”. */
 export function eventTitle(event: Pick<ObservationEvent, "kind" | "before" | "after">): string {
   const { kind, before, after } = event;
-  if (kind === "status") return STATUSES[text(after?.["status"])] ?? "Status changed";
+  if (kind === "status")
+    return (
+      (COUNT_STATUS as Record<string, string | undefined>)[text(after?.["status"])] ??
+      "Status changed"
+    );
   const name = KINDS[kind];
   // An unregistered label seen in another slot before: the person said which tube it is.
   if (kind === "scan" && after?.["unregistered_action"] === "additional")

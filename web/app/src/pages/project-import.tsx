@@ -30,10 +30,10 @@ import {
   peopleQuery,
   planResponse,
   plannedQuery,
-  STATES,
   type Action,
   type Import,
 } from "./project-imports";
+import { BUNDLE_IMPORT_STATE } from "../status-words";
 
 const ACTIONS: Record<Action, string> = {
   new: "New",
@@ -89,7 +89,8 @@ export function ImportPage() {
     <>
       {back}
       <h2>
-        Import of {made.name} <Badge muted={made.state !== "planned"}>{STATES[made.state]}</Badge>
+        Import of {made.name}{" "}
+        <Badge muted={made.state !== "planned"}>{BUNDLE_IMPORT_STATE[made.state]}</Badge>
       </h2>
       {made.state === "scanning" ? <Loading label="Scanning the bundle…" /> : null}
       {made.state === "uploading" || made.state === "planning" ? (

@@ -12,7 +12,7 @@ import { useState, type SubmitEvent } from "react";
 import { fieldErrors, iki, problemOf, projectsQuery, useApiMutation, type Project } from "../api";
 import {
   inSentence,
-  NOT_SENT,
+  unsentLabel,
   recordSearch,
   stateFields,
   stateLabel,
@@ -377,7 +377,7 @@ function RequestStatus({ request, type }: { request: Entity; type: EntityType | 
   if (!field) return null;
   const value = request.values[field.name];
   const label = unsentState(request, field)
-    ? NOT_SENT
+    ? unsentLabel(request)
     : typeof value === "string"
       ? stateLabel(field, value)
       : null;

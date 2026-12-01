@@ -47,6 +47,7 @@ import {
 } from "../ui";
 import { SearchBox, ToolbarSelect } from "./entity-filters";
 import { NotFound } from "./errors";
+import { QUARANTINE_STATE } from "../status-words";
 
 const STATUSES: { value: QuarantineStatus; label: string }[] = [
   { value: "held", label: "Held now" },
@@ -550,7 +551,7 @@ function History({ item, readAudit }: { item: Quarantined; readAudit: boolean })
       <h3 className="section-title">History</h3>
       <ol className="quarantine-history">
         <li>
-          <strong>{item.state === "infected" ? "Quarantined" : "Held"}</strong>{" "}
+          <strong>{QUARANTINE_STATE[item.state]}</strong>{" "}
           <span className="muted">
             <Exact value={item.scanned_at} />
           </span>

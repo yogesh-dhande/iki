@@ -32,7 +32,6 @@ import {
   type Workflow,
   type WorkflowRun,
   type WorkflowStatus,
-  WORKFLOW_STATUS,
   inputField,
 } from "../runs";
 import {
@@ -50,6 +49,7 @@ import { useProject } from "../project";
 import { StepGraph } from "./step-graph";
 import { When } from "./run-text";
 import { listed } from "../requests";
+import { WORKFLOW_STATUS } from "../status-words";
 
 /** How often a list with workflow runs still going is read again. */
 const LIST_REFRESH_MS = 5_000;
@@ -190,7 +190,7 @@ export function ProjectWorkflows() {
               </div>
               <div className="row-tags">
                 <span className={`badge badge-${statusTone(run.status)}`}>
-                  {WORKFLOW_STATUS[run.status]}
+                  {run.status_info.label}
                 </span>
               </div>
             </li>

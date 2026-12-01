@@ -57,12 +57,12 @@ import {
   batchQuery,
   validateRunsSearch,
   runQuery,
-  STATUS,
   workflowRunQuery,
   type RunStatus,
 } from "./runs";
 // What each write refreshes, declared to the API client before any page writes.
 import "./refreshes";
+import { RUN_STATUS } from "./status-words";
 
 // Pages fetched when they're first opened (or a link to one is pointed at), so the first page
 // loads quickly. Only the frame and Home load with the app: `make web` checks what that weighs.
@@ -372,7 +372,7 @@ const projectRunsRoute = createRoute({
   path: "runs",
   // ?status=failed: only runs with that status.
   validateSearch: (search: Record<string, unknown>): { status?: RunStatus } =>
-    typeof search["status"] === "string" && search["status"] in STATUS
+    typeof search["status"] === "string" && search["status"] in RUN_STATUS
       ? { status: search["status"] as RunStatus }
       : {},
   component: ProjectRuns,
@@ -791,7 +791,7 @@ const batchRoute = createRoute({
   path: "batches/$ref",
   // ?status=failed: only its runs with that status.
   validateSearch: (search: Record<string, unknown>): { status?: RunStatus } =>
-    typeof search["status"] === "string" && search["status"] in STATUS
+    typeof search["status"] === "string" && search["status"] in RUN_STATUS
       ? { status: search["status"] as RunStatus }
       : {},
   loader: ({ context, params }) =>

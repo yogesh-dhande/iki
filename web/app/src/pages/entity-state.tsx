@@ -13,9 +13,9 @@ import {
   ENTITIES,
   editReturns,
   entityQuery,
-  NOT_SENT,
   stateFields,
   stateLabel,
+  unsentLabel,
   unsentState,
   type Entity,
   type EntityType,
@@ -57,7 +57,7 @@ export function StateBadges({ entity, type }: { entity: Entity; type: EntityType
       {unsent.length ? (
         <>
           {" "}
-          <Badge muted>{NOT_SENT}</Badge>
+          <Badge muted>{unsentLabel(entity)}</Badge>
         </>
       ) : null}
       {entity.locked ? (

@@ -29,16 +29,9 @@ import {
   useMessages,
 } from "../ui";
 import { COLLECTION } from "./collections";
+import { BUNDLE_EXPORT_STATE } from "../status-words";
 
 type Export = Schemas["ExportOut"];
-
-const STATES: Record<Export["state"], string> = {
-  queued: "Queued",
-  writing: "Writing…",
-  ready: "Ready",
-  failed: "Failed",
-  expired: "Expired",
-};
 
 /** The project's exports, newest first, a page at a time ("Show older"). */
 function exportsQuery(projectId: string) {
@@ -275,7 +268,7 @@ function ExportList({
                 <span className="muted">{made.reason}</span>
               </td>
               <td>
-                <Badge muted={made.state !== "ready"}>{STATES[made.state]}</Badge>
+                <Badge muted={made.state !== "ready"}>{BUNDLE_EXPORT_STATE[made.state]}</Badge>
                 {made.state === "ready" ? (
                   <>
                     {" "}

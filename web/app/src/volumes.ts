@@ -64,17 +64,6 @@ export const FINISHED: ReadonlySet<SetupState> = new Set([
   "cancelled",
 ]);
 
-export const SETUP_STATE: Record<SetupState, string> = {
-  awaiting_approval: "Awaiting approval",
-  queued: "Queued",
-  running: "Running",
-  snapshotting: "Snapshotting",
-  succeeded: "Succeeded",
-  failed: "Failed",
-  timed_out: "Timed out",
-  cancelled: "Cancelled",
-};
-
 export function setupTone(state: SetupState): "good" | "bad" | "busy" | "quiet" {
   switch (state) {
     case "succeeded":

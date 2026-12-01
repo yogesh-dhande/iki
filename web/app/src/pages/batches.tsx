@@ -22,7 +22,6 @@ import {
   batchQuery,
   batchRunsQuery,
   finished,
-  STATUS,
   useBatchUpdates,
   type Batch,
   type RunStatus,
@@ -42,6 +41,7 @@ import {
 } from "../ui";
 import { StatusBadge } from "./run-text";
 import { useRefreshWhenDone } from "../refreshes";
+import { RUN_STATUS } from "../status-words";
 
 /** The order a batch's counts read in: going first, then how they ended. */
 const ORDER: RunStatus[] = [
@@ -168,7 +168,7 @@ export function BatchPage() {
   const shown = counts(batch);
   const choices = [
     { value: "all", label: `Every status (${String(batch.size)})` },
-    ...shown.map(([s, n]) => ({ value: s, label: `${STATUS[s]} (${String(n)})` })),
+    ...shown.map(([s, n]) => ({ value: s, label: `${RUN_STATUS[s]} (${String(n)})` })),
   ];
   return (
     <>
@@ -258,7 +258,9 @@ export function BatchPage() {
         {runs.isPending ? <Loading label="Loading runs…" /> : null}
         {runs.error ? <ProblemAlert problem={problemOf(runs.error)} /> : null}
         {runs.isSuccess && items.length === 0 && status ? (
-          <p className="muted empty">No runs of this batch are {STATUS[status].toLowerCase()}.</p>
+          <p className="muted empty">
+            No runs of this batch are {RUN_STATUS[status].toLowerCase()}.
+          </p>
         ) : null}
         {items.length ? (
           <ul className="rows">
@@ -282,7 +284,7 @@ export function BatchPage() {
                     {run.error ? <p className="row-reason">{run.error.message}</p> : null}
                   </div>
                   <div className="row-tags">
-                    <StatusBadge status={run.status} />
+                    <StatusBadge run={run} />
                   </div>
                 </li>
               );

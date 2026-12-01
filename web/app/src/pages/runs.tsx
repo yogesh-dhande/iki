@@ -46,7 +46,6 @@ import {
   projectRunsQuery,
   readLog,
   runQuery,
-  STATUS,
   useRunUpdates,
   type Artifact,
   type Attempt,
@@ -73,6 +72,7 @@ import { useProject } from "../project";
 import { ParkedNote, RunOutsideApis } from "./run-outside-apis";
 import { StatusBadge } from "./run-text";
 import { refreshFor, useRefreshWhenDone } from "../refreshes";
+import { APPROVAL_STATE, ARTIFACT_STATE, RUN_STATUS } from "../status-words";
 
 const EFFECT: Record<Run["effects"][number]["kind"], string> = {
   created: "Created",
@@ -156,7 +156,7 @@ const metricNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3
 
 const STATUS_CHOICES = [
   { value: "all", label: "Any" },
-  ...Object.entries(STATUS).map(([value, label]) => ({ value, label })),
+  ...Object.entries(RUN_STATUS).map(([value, label]) => ({ value, label })),
 ] as const;
 
 /** Why a self-hosted run has no machine to take it (ADR 0112), and who can fix that. */
@@ -327,7 +327,7 @@ function RunList({
       {runs.isSuccess && items.length === 0 ? (
         <p className="muted empty">
           {status
-            ? `No runs are ${STATUS[status].toLowerCase()}.`
+            ? `No runs are ${RUN_STATUS[status].toLowerCase()}.`
             : project
               ? `No runs yet. When someone runs an action in ${across ? project.name : "this project"}, it’s listed here.`
               : "No runs you can read yet. When someone runs an action in one of your projects, it’s listed here."}
@@ -396,7 +396,7 @@ function RunList({
                     <td className="muted">{names.get(run.project)?.name ?? ""}</td>
                   ) : null}
                   <td>
-                    <StatusBadge status={run.status} />
+                    <StatusBadge run={run} />
                   </td>
                   <td>{run.requested_by.name}</td>
                   <td className="list-table-end muted">
@@ -1024,7 +1024,8 @@ function ImportedRows({ imported }: { imported: NonNullable<Run["imported"]> }) 
         <>
           <dt>Approval there</dt>
           <dd>
-            {approval.state === "approved" ? "Approved" : "Not approved"}
+            {(APPROVAL_STATE as Record<string, string | undefined>)[approval.state] ??
+              approval.state}
             {approval.decided_by ? ` by ${approval.decided_by}` : ""}
             {approval.decided_at ? (
               <>
@@ -1145,7 +1146,7 @@ function approvalText(approval: Approval) {
     case "declined":
       return (
         <>
-          {approval.state === "approved" ? "Approved" : "Declined"}
+          {APPROVAL_STATE[approval.state]}
           {approval.decided_by ? ` by ${approval.decided_by.name}` : ""}{" "}
           {approval.decided_at ? <RelativeTime value={approval.decided_at} /> : null}
           {approval.note ? <span className="preserve-lines">: {approval.note}</span> : null}
@@ -1154,7 +1155,7 @@ function approvalText(approval: Approval) {
     case "expired":
       return <>Expired: nobody approved it in time</>;
     default:
-      return <>Waiting</>;
+      return <>{APPROVAL_STATE.pending}</>;
   }
 }
 
@@ -1492,7 +1493,7 @@ function AttemptRow({
     <li className="row row-stacked">
       <div className="row-main">
         <span className="row-title">
-          Attempt {attempt.attempt} <StatusBadge status={attempt.state} />
+          Attempt {attempt.attempt} <StatusBadge attempt={attempt.state} />
         </span>
         <span className="row-meta">
           {attempt.worker
@@ -1670,7 +1671,7 @@ export function RunPage() {
         title={label}
         badge={
           <>
-            <Badge>{run.hrid}</Badge> <StatusBadge status={run.status} />
+            <Badge>{run.hrid}</Badge> <StatusBadge run={run} />
           </>
         }
         actions={
@@ -1704,7 +1705,7 @@ export function RunPage() {
       {run.reproduces || run.reproduction ? <ReproductionNote run={run} /> : null}
       {run.error ? (
         <div className="alert alert-error" role="alert">
-          <p className="alert-title">{STATUS[run.status]}</p>
+          <p className="alert-title">{run.status_info.label}</p>
           <p className="preserve-lines">{run.error.message}</p>
           {run.error.errors?.length ? (
             <ul>
@@ -2189,11 +2190,12 @@ function ArtifactKept({ artifact }: { artifact: Artifact }) {
       </span>
     );
   }
-  if (artifact.state === "scanning") return <span className="muted">Scanning…</span>;
-  if (artifact.state === "quarantined") return <>Quarantined</>;
-  if (artifact.state === "not_scanned") return <>Not scanned</>;
-  if (artifact.state === "uploading") return <span className="muted">Uploading…</span>;
-  if (artifact.state === "failed") return <span className="muted">Didn’t finish uploading</span>;
+  if (artifact.state === "quarantined" || artifact.state === "not_scanned") {
+    return <>{ARTIFACT_STATE[artifact.state]}</>;
+  }
+  if (artifact.state !== "kept" && artifact.state !== "deleted") {
+    return <span className="muted">{ARTIFACT_STATE[artifact.state]}</span>;
+  }
   // The organization may keep it longer, as a legal hold does (ADR 0092).
   if (Date.parse(artifact.expires_at) <= now) return <>Kept past its retention</>;
   return (

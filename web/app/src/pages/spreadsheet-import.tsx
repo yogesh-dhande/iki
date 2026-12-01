@@ -57,7 +57,6 @@ import {
   savedMappings,
   shownWith,
   startImport,
-  STATES,
   useImportSaves,
   WORKBOOK_FORMATS,
   type Choose,
@@ -87,6 +86,7 @@ import {
 import { templateUrl } from "../sheet";
 import { progressLabel, upload, uploadError, type Progress } from "../uploads";
 import { useProject } from "../project";
+import { SPREADSHEET_IMPORT_STATE } from "../status-words";
 
 /** The types a sheet's rows can become: those whose records can be made. */
 export function importableTypes(types: readonly EntityType[]): EntityType[] {
@@ -1983,7 +1983,9 @@ export function SpreadsheetImportPage() {
     <>
       <ImportHeading
         title={`Import ${made.file.name}`}
-        badge={<Badge muted={made.state !== "imported"}>{STATES[made.state]}</Badge>}
+        badge={
+          <Badge muted={made.state !== "imported"}>{SPREADSHEET_IMPORT_STATE[made.state]}</Badge>
+        }
         description={`As ${type ? inSentence(type.label_plural) : made.type}, into ${project.name}. ${formatSize(made.file.size)}.`}
         actions={
           made.can["discard"] ? (

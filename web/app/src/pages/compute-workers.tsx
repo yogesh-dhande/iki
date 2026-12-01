@@ -49,6 +49,7 @@ import {
 } from "../ui";
 import { ComputeHeader } from "./compute-header";
 import { NotFound } from "./errors";
+import { WORKER_STATUS } from "../status-words";
 
 export function ComputeWorkersPage() {
   usePageTitle("Workers");
@@ -76,9 +77,9 @@ const TIER_FILTER = [
 ] as const;
 
 const STATUS = {
-  online: { label: "Online", tone: "badge-good" },
-  offline: { label: "Offline", tone: "badge-bad" },
-  revoked: { label: "Revoked", tone: "badge-muted" },
+  online: { label: WORKER_STATUS.online, tone: "badge-good" },
+  offline: { label: WORKER_STATUS.offline, tone: "badge-bad" },
+  revoked: { label: WORKER_STATUS.revoked, tone: "badge-muted" },
 } as const;
 
 function Workers() {

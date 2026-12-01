@@ -13,8 +13,6 @@ import { iki, problemOf, projectByIdQuery, useApiMutation } from "../api";
 import { usePageTitle } from "../layout";
 import {
   finished,
-  STATUS,
-  STEP_STATE,
   tone,
   useWorkflowUpdates,
   workflowRunQuery,
@@ -22,7 +20,6 @@ import {
   type StepState,
   type WorkflowRun,
   VIA,
-  WORKFLOW_STATUS,
 } from "../runs";
 import {
   Badge,
@@ -53,8 +50,8 @@ export function stepTone(state: StepState): string {
   }
 }
 
-export function StepBadge({ state }: { state: StepState }) {
-  return <span className={`badge badge-${stepTone(state)}`}>{STEP_STATE[state]}</span>;
+export function StepBadge({ step }: { step: Pick<Step, "state" | "state_info"> }) {
+  return <span className={`badge badge-${stepTone(step.state)}`}>{step.state_info.label}</span>;
 }
 
 type Step = WorkflowRun["steps"][number];
@@ -191,7 +188,7 @@ function graphSteps(run: WorkflowRun): GraphStep[] {
     after: step.after,
     tone: step.run && step.state === "running" ? tone(step.run.status) : stepTone(step.state),
     meta:
-      (step.run && step.state === "running" ? STATUS[step.run.status] : STEP_STATE[step.state]) +
+      (step.run && step.state === "running" ? step.run.status_info.label : step.state_info.label) +
       (step.carried_from
         ? ` · from ${step.carried_from.hrid}`
         : step.run
@@ -401,7 +398,7 @@ export function WorkflowRunPage() {
 
       <section className="card" aria-labelledby="workflow-summary-title">
         <h2 className="section-title" id="workflow-summary-title">
-          {WORKFLOW_STATUS[run.status]}
+          {run.status_info.label}
           {run.cancel_requested_at && going ? ": cancelling" : ""}
         </h2>
         <div className="run-progress">
@@ -557,9 +554,9 @@ export function WorkflowRunPage() {
               </div>
               <div className="row-tags">
                 {step.run && step.state === "running" ? (
-                  <StatusBadge status={step.run.status} />
+                  <StatusBadge run={step.run} />
                 ) : (
-                  <StepBadge state={step.state} />
+                  <StepBadge step={step} />
                 )}
               </div>
             </li>

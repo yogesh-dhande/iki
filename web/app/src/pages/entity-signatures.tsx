@@ -26,6 +26,7 @@ import {
   useMessages,
 } from "../ui";
 import { refreshFor } from "../refreshes";
+import { SIGNATURE_STATUS } from "../status-words";
 
 type SignCan = Schemas["SignCan"];
 type Slot = Schemas["SignatureCan"];
@@ -73,13 +74,6 @@ export const leave = {
   to(url: string): void {
     window.location.assign(url);
   },
-};
-
-const STATUS: Record<Signature["status"], string> = {
-  carried: "Carried",
-  pending: "Waiting for others",
-  withdrawn: "Withdrawn",
-  lapsed: "Lapsed",
 };
 
 export function EntitySignatures({ entity, signing }: { entity: Entity; signing?: string }) {
@@ -317,7 +311,7 @@ function Given({ signature, onWithdraw }: { signature: Signature; onWithdraw: ()
           </span>
         ))}
         <span className="row-meta">
-          <Badge muted={signature.status !== "carried"}>{STATUS[signature.status]}</Badge>{" "}
+          <Badge muted={signature.status !== "carried"}>{SIGNATURE_STATUS[signature.status]}</Badge>{" "}
           {signature.status_detail}
         </span>
         {checked ? (

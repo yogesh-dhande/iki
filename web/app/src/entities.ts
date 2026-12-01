@@ -694,7 +694,7 @@ export function valueText(
     case "json":
       return JSON.stringify(value);
     case "state":
-      return unsentState(entity, field) ? NOT_SENT : stateLabel(field, value as string);
+      return unsentState(entity, field) ? unsentLabel(entity) : stateLabel(field, value as string);
     default:
       return typeof value === "string" ? value : JSON.stringify(value);
   }
@@ -722,8 +722,12 @@ export function unsentState(
   );
 }
 
-/** How an unsent request's service state reads, as a badge or a value. */
-export const NOT_SENT = "Not sent";
+/** How an unsent request reads, as a badge or a value: as the server words it. */
+export function unsentLabel(
+  entity: { request?: Pick<Schemas["RequestSidesOut"], "submission_info"> | null } | undefined,
+): string {
+  return entity?.request?.submission_info.label ?? "";
+}
 
 /** A state field's state (ADR 0125), as people read it: its label, or its name. */
 export function stateLabel(field: Pick<FieldDef, "states">, state: string): string {

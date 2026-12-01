@@ -11,6 +11,7 @@ import { useEffect, useRef } from "react";
 import { everyPage, iki, isSignedOut, markSignedOut } from "./api";
 import { searchEntities, type FieldDef } from "./entities";
 import { HIDDEN_GRACE_MS, REFUSED_RETRY_MS } from "./events";
+import { RUN_STATUS } from "./status-words";
 
 export type Run = Schemas["RunOut"];
 export type RunStatus = Run["status"];
@@ -38,37 +39,6 @@ export const VIA: Record<string, string> = {
   trigger: "by a trigger",
   calculation: "by a calculation, from their change",
   system: "by Iki",
-};
-
-export const STATUS: Record<RunStatus, string> = {
-  awaiting_approval: "Awaiting approval",
-  queued: "Queued",
-  running: "Running",
-  parked: "Waiting on an outside API",
-  succeeded: "Succeeded",
-  failed: "Failed",
-  cancelled: "Cancelled",
-  timed_out: "Timed out",
-  rejected: "Rejected",
-  declined: "Declined",
-};
-
-export const ATTEMPT_STATE: Record<AttemptState, string> = {
-  awaiting_approval: "Awaiting approval",
-  queued: "Queued",
-  leased: "Starting",
-  staging: "Staging inputs",
-  pending: "Waiting in the cluster’s queue",
-  running: "Running",
-  uploading: "Uploading results",
-  committing: "Committing results",
-  parked: "Waiting on an outside API",
-  succeeded: "Succeeded",
-  failed: "Failed",
-  cancelled: "Cancelled",
-  timed_out: "Timed out",
-  rejected: "Rejected",
-  interrupted: "Interrupted",
 };
 
 /** How a status reads at a glance: its badge's tone. */
@@ -221,7 +191,7 @@ export interface RunsSearch {
 
 export function validateRunsSearch(search: Record<string, unknown>): RunsSearch {
   const out: RunsSearch = {};
-  if (typeof search["status"] === "string" && search["status"] in STATUS) {
+  if (typeof search["status"] === "string" && search["status"] in RUN_STATUS) {
     out.status = search["status"] as RunStatus;
   }
   if (
@@ -372,24 +342,6 @@ export function workflowRunQuery(ref: string) {
       unwrap(await iki.GET("/api/v1/workflow-runs/{ref}", { params: { path: { ref } }, signal })),
   });
 }
-
-export const STEP_STATE: Record<StepState, string> = {
-  waiting: "Waiting",
-  awaiting_approval: "Awaiting approval",
-  running: "Running",
-  succeeded: "Succeeded",
-  failed: "Failed",
-  cancelled: "Cancelled",
-  skipped: "Skipped",
-  declined: "Declined",
-};
-
-export const WORKFLOW_STATUS: Record<WorkflowStatus, string> = {
-  running: "Running",
-  succeeded: "Succeeded",
-  failed: "Failed",
-  cancelled: "Cancelled",
-};
 
 /** An action's input as a field the entity form's inputs know: a reference, or a list of
  * them. */

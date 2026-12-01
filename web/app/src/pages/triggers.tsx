@@ -46,16 +46,10 @@ import {
 } from "../ui";
 import { listed } from "../views";
 import { useProject } from "../project";
+import { FIRING_STATE } from "../status-words";
 
 /** How often the firings are read again while some wait to be fired. */
 const FIRINGS_REFRESH_MS = 5_000;
-
-const FIRING_STATE: Record<Firing["state"], string> = {
-  pending: "Firing",
-  launched: "Launched",
-  failed: "Failed",
-  skipped: "Skipped",
-};
 
 function firingTone(state: Firing["state"]): string {
   switch (state) {

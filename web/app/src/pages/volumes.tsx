@@ -26,7 +26,6 @@ import {
 import {
   FINISHED,
   readSetupLog,
-  SETUP_STATE,
   setupsQuery,
   setupTone,
   timeoutText,
@@ -38,6 +37,7 @@ import {
 } from "../volumes";
 import { ComputeHeader } from "./compute-header";
 import { NotFound } from "./errors";
+import { SETUP_STATE } from "../status-words";
 
 const INTRO =
   "Some environments read reference data, such as a sequence database, from a volume their " +
