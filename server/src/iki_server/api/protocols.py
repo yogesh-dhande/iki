@@ -7,6 +7,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
 from django.http import HttpRequest, HttpResponse
 from ninja import Field, Query, Router, Schema
 from pydantic import field_serializer
@@ -20,7 +21,7 @@ from iki_server.api.pagination import PageParams, page
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page
-from iki_server.entities import access, notebooks, protocols, registry, services, states
+from iki_server.entities import access, folders, notebooks, protocols, registry, services, states
 from iki_server.entities.models import Entity, Revision
 from iki_server.entities.values import Invalid, to_json
 from iki_server.org.permissions import Action
@@ -357,7 +358,11 @@ def start_notebook_from_protocol(
     user = caller(request)
     entity = _typed(request, ref, protocols.VERSION)
     target = project(user, payload.project, Action.PROJECT_EDIT)
-    with _change_errors():
+    with _change_errors(), transaction.atomic():
+        if payload.folder is not None:
+            # Take the organization lock before creating the record and its project link.
+            target = folders.lock_for_edit(user, target)
+            folders.get(target, payload.folder)
         saved = protocols.start_from(
             user,
             entity,
@@ -365,9 +370,10 @@ def start_notebook_from_protocol(
             title=payload.title,
             section_date=payload.section_date,
             type_name=payload.type,
-            folder=payload.folder,
             part_of=payload.part_of,
         )
+        if payload.folder is not None:
+            folders.change_placements(user, target, [saved.entity.pk], None, payload.folder)
     return _created(user, saved, response)
 
 
