@@ -47,10 +47,32 @@ fields:
     type: state
     initial: received
     states:
-      received: { label: Received, set_by: [analyst] }
-      in_testing: { label: In testing, set_by: [analyst, reviewer, qa], reason: optional }
-      in_review: { label: In review, set_by: [analyst] }
-      reviewed: { label: Reviewed, set_by: [reviewer], locks: true }
+      received:
+        {
+          label: Received,
+          set_by: [analyst],
+          description: The sample is in the lab and ready to be tested.,
+        }
+      in_testing:
+        {
+          label: In testing,
+          set_by: [analyst, reviewer, qa],
+          reason: optional,
+          description: The lab is testing the sample.,
+        }
+      in_review:
+        {
+          label: In review,
+          set_by: [analyst],
+          description: The recorded results are waiting for review.,
+        }
+      reviewed:
+        {
+          label: Reviewed,
+          set_by: [reviewer],
+          locks: true,
+          description: A reviewer has checked the results.,
+        }
       released:
         label: Released
         set_by: [qa]
@@ -61,10 +83,28 @@ fields:
     type: state
     initial: in_lab
     states:
-      in_lab: { label: In the lab, set_by: [analyst, qa] }
+      in_lab:
+        {
+          label: In the lab,
+          set_by: [analyst, qa],
+          description: The record remains in the lab's custody.,
+        }
       quarantined:
-        { label: Quarantined, set_by: [qa], locks: true, reason: required, holds_amount: true }
-      disposed: { label: Disposed, set_by: [qa], reason: required }
+        {
+          label: Quarantined,
+          set_by: [qa],
+          locks: true,
+          reason: required,
+          holds_amount: true,
+          description: The material is being held apart from stock available for use.,
+        }
+      disposed:
+        {
+          label: Disposed,
+          set_by: [qa],
+          reason: required,
+          description: The lab has disposed of the sample.,
+        }
 due: due_on
 # What its records tell, and whom (ADR 0129).
 notifications:

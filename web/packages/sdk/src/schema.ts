@@ -10330,7 +10330,7 @@ export interface components {
             searchable?: boolean | null;
             /**
              * States
-             * @description State fields (ADR 0125): its states, in order. It's set on its own, with POST /entities/{ref}/states/{field}. A correction can also return it to the current state's `on_edit` destination. Empty otherwise.
+             * @description State fields (ADR 0125): its states, in order. It's set on its own, with POST /entities/{ref}/states/{field}. A correction can also return it to the current state's `on_edit` destination. For a procedure-driven state field, read the states and their wording at GET /entity-types/{name}/flow.
              */
             states: components["schemas"]["StateOut"][];
             /**
@@ -10364,7 +10364,7 @@ export interface components {
             };
             /**
              * Values
-             * @description Enums, and lists of them: the allowed values (for a list, its items').
+             * @description Enums and lists of them: the allowed values (for a list, its items'). Procedure-driven states: the names this type requires of its procedure.
              */
             values: string[];
         };
@@ -15495,7 +15495,7 @@ export interface components {
             searchable?: boolean | null;
             /**
              * States
-             * @description State fields (ADR 0125): its states, in order. It's set on its own, with POST /entities/{ref}/states/{field}. A correction can also return it to the current state's `on_edit` destination. Empty otherwise.
+             * @description State fields (ADR 0125): its states, in order. It's set on its own, with POST /entities/{ref}/states/{field}. A correction can also return it to the current state's `on_edit` destination. For a procedure-driven state field, read the states and their wording at GET /entity-types/{name}/flow.
              */
             states: components["schemas"]["StateOut"][];
             /**
@@ -15529,7 +15529,7 @@ export interface components {
             };
             /**
              * Values
-             * @description Enums, and lists of them: the allowed values (for a list, its items').
+             * @description Enums and lists of them: the allowed values (for a list, its items'). Procedure-driven states: the names this type requires of its procedure.
              */
             values: string[];
         };
@@ -18490,6 +18490,7 @@ export interface components {
              * @description The fields the service changes, and the state fields it sets. The rest are the asking project's.
              */
             service_fields: string[];
+            submission_info: components["schemas"]["StatusWording"];
             /** Submitted */
             submitted: boolean;
             /** Submitted At */
@@ -19729,11 +19730,8 @@ export interface components {
             };
             /** Started At */
             started_at: string | null;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "awaiting_approval" | "queued" | "running" | "parked" | "succeeded" | "failed" | "cancelled" | "timed_out" | "rejected" | "declined";
+            status: components["schemas"]["RunStatus"];
+            status_info: components["schemas"]["StatusWording"];
             /**
              * Tier
              * @enum {string}
@@ -22866,6 +22864,15 @@ export interface components {
              */
             value: string;
         };
+        /** StatusWording */
+        StatusWording: {
+            /** Description */
+            description: string;
+            /** Label */
+            label: string;
+            /** Name */
+            name: string;
+        };
         /** StepBatchOut */
         StepBatchOut: {
             /**
@@ -22964,12 +22971,14 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "awaiting_approval" | "queued" | "running" | "succeeded" | "failed" | "cancelled" | "timed_out" | "rejected" | "declined";
+            status: components["schemas"]["RunStatus"];
+            status_info: components["schemas"]["StatusWording"];
         };
+        /**
+         * StepState
+         * @enum {string}
+         */
+        StepState: "waiting" | "awaiting_approval" | "running" | "succeeded" | "failed" | "cancelled" | "skipped" | "declined";
         /** StockFilters */
         StockFilters: {
             /**
@@ -23978,11 +23987,7 @@ export interface components {
              * @description How it used the file: a file param, an input's file, or made by it.
              */
             roles: ("param" | "input" | "made")[];
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "awaiting_approval" | "queued" | "running" | "parked" | "succeeded" | "failed" | "cancelled" | "timed_out" | "rejected" | "declined";
+            status: components["schemas"]["RunStatus"];
         };
         /** @description `validation_failed` (422): Some fields or parameters are invalid: `errors` says which, and why. */
         ValidationFailedProblem: {
@@ -24873,8 +24878,7 @@ export interface components {
              * @description Only workflow runs in this project.
              */
             project?: string | null;
-            /** Status */
-            status?: ("running" | "succeeded" | "failed" | "cancelled") | null;
+            status?: components["schemas"]["WorkflowStatus"] | null;
             /**
              * Workflow
              * @description Only runs of this workflow.
@@ -24974,11 +24978,8 @@ export interface components {
              * @description The workflow runs that re-run it, oldest first.
              */
             reruns: components["schemas"]["WorkflowRunRef"][];
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "running" | "succeeded" | "failed" | "cancelled";
+            status: components["schemas"]["WorkflowStatus"];
+            status_info: components["schemas"]["StatusWording"];
             /**
              * Steps
              * @description In the order they start.
@@ -25041,17 +25042,19 @@ export interface components {
             run: components["schemas"]["StepRunOut"] | null;
             /** Started At */
             started_at: string | null;
-            /**
-             * State
-             * @enum {string}
-             */
-            state: "waiting" | "awaiting_approval" | "running" | "succeeded" | "failed" | "cancelled" | "skipped" | "declined";
+            state: components["schemas"]["StepState"];
+            state_info: components["schemas"]["StatusWording"];
             /**
              * When
              * @description Conditions that must all hold for it to run.
              */
             when: components["schemas"]["ConditionOut"][];
         };
+        /**
+         * WorkflowStatus
+         * @enum {string}
+         */
+        WorkflowStatus: "running" | "succeeded" | "failed" | "cancelled";
         /** WorkflowStepOut */
         WorkflowStepOut: {
             /**
@@ -52323,7 +52326,7 @@ export interface operations {
                 project?: string | null;
                 /** @description Only runs of this workflow. */
                 workflow?: string | null;
-                status?: ("running" | "succeeded" | "failed" | "cancelled") | null;
+                status?: components["schemas"]["WorkflowStatus"] | null;
             };
             header?: never;
             path?: never;

@@ -36,13 +36,21 @@ fields:
     type: state
     initial: open
     states:
-      open: { label: Open, set_by: [reviewer, qa], reason: required }
+      open:
+        {
+          label: Open,
+          set_by: [reviewer, qa],
+          reason: required,
+          description: Work on the lot is open.,
+        }
       in_review:
         label: In review
+        description: The recorded results are waiting for review.
         set_by: [analyst]
         signatures: [{ meaning: authorship }]
       approved:
         label: Approved
+        description: The lot has been approved.
         set_by: [reviewer]
         locks: true
         reason: optional
@@ -51,6 +59,7 @@ fields:
           - { meaning: approval, role: qa, label: QA approval, statement: I approve this lot. }
       released:
         label: Released
+        description: The lot has been released for use.
         set_by: [qa]
         locks: true
         reason: required

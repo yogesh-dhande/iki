@@ -18,7 +18,12 @@ fields:
     label: Service
     initial: in_service
     states:
-      in_service: { label: In service, set_by: [iki/lab_roles.engineer] }
+      in_service:
+        {
+          label: In service,
+          set_by: [iki/lab_roles.engineer],
+          description: The instrument is available for service.,
+        }
       retired:
         label: Retired
         description: No longer used. Its record is kept as it was.
@@ -36,8 +41,20 @@ fields:
           description: It needs calibrating before use.,
           set_by: [iki/lab_roles.engineer, iki/lab_roles.qa],
         }
-      calibrated: { label: Calibrated, set_by: [iki/lab_roles.engineer], reason: optional }
-      failed: { label: Failed, set_by: [iki/lab_roles.engineer], reason: required }
+      calibrated:
+        {
+          label: Calibrated,
+          set_by: [iki/lab_roles.engineer],
+          reason: optional,
+          description: The instrument passed calibration.,
+        }
+      failed:
+        {
+          label: Failed,
+          set_by: [iki/lab_roles.engineer],
+          reason: required,
+          description: The instrument failed calibration.,
+        }
       not_required:
         label: Not required
         description: >-

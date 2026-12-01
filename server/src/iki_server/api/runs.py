@@ -21,7 +21,7 @@ from iki_server.api.common import caller, project, require
 from iki_server.api.entities import FieldOut, RunRefOut, field_out
 from iki_server.api.pagination import PageParams, cursor_after, page, page_by, page_sorted
 from iki_server.api.problems import Problem, downloads
-from iki_server.api.schemas import AgentOut, FileScanOut, Page, PersonRef, agent_out
+from iki_server.api.schemas import AgentOut, FileScanOut, Page, PersonRef, StatusWording, agent_out
 from iki_server.audit.models import Via
 from iki_server.entities import access, registry, schema
 from iki_server.entities.models import Entity, ProjectLink
@@ -88,21 +88,6 @@ Tier = Literal["self_hosted", "backend", "container", "vm", "server"]
 
 
 # --- Actions -----------------------------------------------------------------------------------
-
-
-# A run's status, as the API names it: one list, for every schema that says it.
-RunStatusName = Literal[
-    "awaiting_approval",
-    "queued",
-    "running",
-    "parked",
-    "succeeded",
-    "failed",
-    "cancelled",
-    "timed_out",
-    "rejected",
-    "declined",
-]
 
 
 class InputOut(Schema):
@@ -814,7 +799,8 @@ class RunOut(Schema):
     files: dict[str, RunFileOut] = Field(
         description="The files its file params name, by ID, that you can read."
     )
-    status: RunStatusName
+    status: RunStatus
+    status_info: StatusWording
     attempts: int
     created_at: datetime
     started_at: datetime | None
@@ -1271,6 +1257,7 @@ def _runs_out(me: User, runs: list[ActionRun]) -> list[dict[str, Any]]:
     return [
         {
             **{f: getattr(run, f) for f in _RUN_FIELDS},
+            "status_info": RunStatus(run.status).wording(),
             "agent": agent_out(run.agent, run.client),
             "project_id": run.project_id,
             "requested_by": run.requested_by,

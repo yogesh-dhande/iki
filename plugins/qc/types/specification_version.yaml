@@ -34,9 +34,10 @@ fields:
     type: state
     initial: draft
     states:
-      draft: { label: Draft }
+      draft: { label: Draft, description: The specification is being prepared for approval. }
       approved:
         label: Approved for publication
+        description: The approved specification can be applied to results.
         set_by: [iki/lab_roles.qa]
         locks: true
         signatures:

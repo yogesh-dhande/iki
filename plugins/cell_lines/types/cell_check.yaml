@@ -73,6 +73,7 @@ fields:
     states:
       recorded:
         label: Recorded
+        description: The observation is recorded and awaits review.
         set_by: [analyst, reviewer, qa]
         reason: required
         guards:
@@ -119,6 +120,7 @@ fields:
             message: Submit the recorded check for review.
       reviewed:
         label: Independently reviewed
+        description: A reviewer has checked the results.
         set_by: [reviewer]
         locks: true
         signatures:

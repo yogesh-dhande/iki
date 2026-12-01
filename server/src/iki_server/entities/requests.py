@@ -60,6 +60,7 @@ from iki_server.org import permissions
 from iki_server.org.models import Project
 from iki_server.org.permissions import Action
 from iki_server.org.services import Refused
+from iki_server.status import DescribedStatus
 from iki_spec.model import Field, RequestSpec, ResultSpec, WorkItemSpec, stored_in_list_table
 
 __all__ = [
@@ -84,6 +85,13 @@ __all__ = [
 
 #: The two sides of a request: the project that asked, and the service it was sent to.
 ASKER, SERVICE = "asker", "service"
+
+
+class SubmissionStatus(DescribedStatus):
+    UNSENT = "unsent", "The asking project has not sent the request to a service.", "Not sent yet"
+    SENT = "sent", "The request has been sent to the project serving it.", "Sent"
+
+
 #: Set for a transaction by whoever writes a sent request's values: which side's columns
 #: the write may change (``asker``, ``service`` or ``both``). Unset is the asking side's.
 SIDE_SETTING = "iki.request_side"
@@ -1001,6 +1009,9 @@ def summaries(user: Any, entities: Sequence[Entity]) -> dict[Any, dict[str, Any]
             "asking_project": _project(owner),
             "service": _project(request.service) if request is not None else None,
             "submitted": request is not None,
+            "submission_info": (
+                SubmissionStatus.SENT if request is not None else SubmissionStatus.UNSENT
+            ).wording(),
             "submitted_at": request.submitted_at if request is not None else None,
             "submitted_by": request.submitted_by if request is not None else None,
             "service_fields": list(spec.service_fields),

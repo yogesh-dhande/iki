@@ -36,6 +36,12 @@ class Page[T](Schema):
     )
 
 
+class StatusWording(Schema):
+    name: str
+    label: str
+    description: str
+
+
 class UserOut(Schema):
     id: UUID
     email: str = Field(description="For service accounts, an address that receives no mail.")
