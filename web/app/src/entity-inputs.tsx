@@ -203,7 +203,11 @@ function RowInput(props: InputProps) {
           note={undefined}
           itemLabel={undefined}
           onChange={(next) => {
-            const changed = { cells: { ...latest.current.cells, [cell.name]: next } };
+            // The row keeps what it was read as, so its other fields are sent as stored.
+            const changed = {
+              ...latest.current,
+              cells: { ...latest.current.cells, [cell.name]: next },
+            };
             latest.current = changed;
             onChange(changed);
           }}
