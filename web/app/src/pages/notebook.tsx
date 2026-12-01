@@ -1,0 +1,235 @@
+/**
+ * A project's notebook (ADR 0335): its entries, most recently written first, with their
+ * review state, who started each, who saved it last and whether its latest writing is in a
+ * revision yet. New entries for those who write in the project; the rest read it. An
+ * experiment is a notebook entry, so it's here too.
+ *
+ * Entries are filed in the project's folders (ADR 0337) beside its other records, and
+ * browsed by folder on the Folders tab, filtered to notebook entries: one place where
+ * folders are seen and changed, so a folder never reads differently in two tabs. The
+ * notebook keeps what only it shows: a journal of the writing, newest first.
+ */
+
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { useId, useState } from "react";
+
+import { problemOf } from "../api";
+import { personName, typesQuery, type EntityType } from "../entities";
+import { usePageTitle } from "../layout";
+import { entryPagesQuery, NOTEBOOK_ENTRY, entryTypes, type NotebookRow } from "../notebook";
+import { type NotebookSearch } from "../notebook-search";
+import { useProject } from "../project";
+import { Badge, Button, Loading, ProblemAlert, RelativeTime } from "../ui";
+import { FolderIcon } from "./folder-dialogs";
+import { NewEntryDialog, NewEntryMenu } from "./notebook-start";
+
+/** The page's address without one of its settings. */
+function withoutKey(search: NotebookSearch, key: keyof NotebookSearch): NotebookSearch {
+  return Object.fromEntries(Object.entries(search).filter(([k]) => k !== key));
+}
+
+export function ProjectNotebook() {
+  const project = useProject();
+  usePageTitle(`Notebook · ${project.name}`);
+  const search = useSearch({ from: "/projects/$slug/notebook" });
+  const navigate = useNavigate({ from: "/projects/$slug/notebook" });
+  const types = useQuery(typesQuery).data ?? [];
+  const writes = project.can.edit && !project.archived;
+  const [typed, setTyped] = useState(search.q ?? "");
+  const archived = search.show === "archived";
+  const filter = {
+    q: search.q ?? "",
+    archived: search.show === "archived",
+  };
+  const entries = useInfiniteQuery(entryPagesQuery(project.id, filter));
+  const rows = entries.data?.pages.flatMap((p) => p.items) ?? [];
+  const [first, setFirst] = useState(false);
+  const tableId = useId();
+  return (
+    <div className="nb-page">
+      <section className="nb-list" aria-labelledby={`${tableId}-title`}>
+        <div className="nb-list-head">
+          <div>
+            <h2 className="nb-list-title" id={`${tableId}-title`}>
+              {archived ? "Archived entries" : "Entries"}
+            </h2>
+            <p className="nb-views">
+              <Link
+                to="/projects/$slug/notebook/"
+                params={{ slug: project.slug }}
+                search={archived ? {} : { show: "archived" }}
+              >
+                {archived ? "Show the active entries" : "Show archived entries"}
+              </Link>
+              <Link
+                to="/projects/$slug/folders/"
+                params={{ slug: project.slug }}
+                search={{ type: NOTEBOOK_ENTRY }}
+                className="nb-by-folder"
+              >
+                <FolderIcon />
+                Browse by folder
+              </Link>
+            </p>
+          </div>
+          <div className="actions nb-list-actions">
+            {writes ? (
+              <NewEntryMenu
+                project={project}
+                types={types}
+                opened={search.new === "entry"}
+                onClosed={() => {
+                  if (search.new) {
+                    void navigate({ search: (prev) => withoutKey(prev, "new"), replace: true });
+                  }
+                }}
+              />
+            ) : null}
+          </div>
+        </div>
+        <form
+          className="list-toolbar"
+          role="search"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void navigate({
+              search: (prev) =>
+                typed.trim() ? { ...prev, q: typed.trim() } : withoutKey(prev, "q"),
+            });
+          }}
+        >
+          <div className="field nb-search">
+            <label htmlFor={`${tableId}-q`} className="visually-hidden">
+              Find entries by ID or title
+            </label>
+            <input
+              id={`${tableId}-q`}
+              type="search"
+              placeholder="Find by ID or title"
+              value={typed}
+              onChange={(event) => {
+                setTyped(event.target.value);
+                if (!event.target.value) void navigate({ search: (prev) => withoutKey(prev, "q") });
+              }}
+            />
+          </div>
+          <Button type="submit">Find</Button>
+        </form>
+        {entries.error ? <ProblemAlert problem={problemOf(entries.error)} /> : null}
+        {entries.isPending ? <Loading label="Loading entries…" /> : null}
+        {entries.isSuccess && !rows.length ? (
+          <div className="nb-empty-list">
+            <p>
+              {search.q
+                ? `No entry here matches “${search.q}”.`
+                : archived
+                  ? "No archived entries."
+                  : "No entries yet."}
+            </p>
+            {writes && !search.q && !archived ? (
+              <Button
+                variant="primary"
+                onClick={() => {
+                  setFirst(true);
+                }}
+              >
+                Write the first entry
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+        {rows.length ? (
+          <div className="list-table-box">
+            <table className="list-table nb-table" aria-labelledby={`${tableId}-title`}>
+              <thead>
+                <tr>
+                  <th scope="col" className="list-fill">
+                    Entry
+                  </th>
+                  <th scope="col">Review</th>
+                  <th scope="col">Started by</th>
+                  <th scope="col">Last saved</th>
+                  <th scope="col">Revision</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <EntryRow key={row.id} row={row} types={types} />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+        {entries.hasNextPage ? (
+          <div className="actions">
+            <Button
+              busy={entries.isFetchingNextPage}
+              busyText="Loading…"
+              onClick={() => void entries.fetchNextPage()}
+            >
+              Show more
+            </Button>
+          </div>
+        ) : null}
+      </section>
+      {first ? (
+        <NewEntryDialog
+          projectId={project.id}
+          type={entryTypes(types)[0]?.name ?? NOTEBOOK_ENTRY}
+          types={types}
+          onClose={() => {
+            setFirst(false);
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function EntryRow({ row, types }: { row: NotebookRow; types: EntityType[] }) {
+  const type = types.find((t) => t.name === row.type);
+  return (
+    <tr>
+      <td className="list-fill">
+        <Link to="/entities/$ref/" params={{ ref: row.hrid }} className="nb-row-title">
+          {row.title}
+        </Link>
+        <span className="cell-meta">
+          <span className="grid-id">{row.hrid}</span>
+          {type && type.name !== NOTEBOOK_ENTRY ? ` · ${type.label}` : ""}
+          {row.part_of ? " · part of another entry" : ""}
+        </span>
+      </td>
+      <td>
+        {row.review_label ? (
+          <Badge muted={!row.signed}>{row.review_label}</Badge>
+        ) : (
+          <span className="muted">Not reviewed</span>
+        )}
+        {row.locked ? <span className="cell-meta">Locked</span> : null}
+      </td>
+      <td>{personName(row.created_by)}</td>
+      <td>
+        <RelativeTime value={row.edited_at} />
+        {row.edited_by ? <span className="cell-meta">by {personName(row.edited_by)}</span> : null}
+      </td>
+      <td>
+        {row.pending ? (
+          <span className="nb-row-pending">
+            <span className="nb-dot" aria-hidden="true" />
+            After {row.revision}
+            <span className="cell-meta">Autosaved, not checkpointed</span>
+          </span>
+        ) : (
+          <>
+            {row.revision}
+            <span className="cell-meta">
+              <RelativeTime value={row.checkpointed_at} />
+            </span>
+          </>
+        )}
+      </td>
+    </tr>
+  );
+}

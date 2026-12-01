@@ -8218,3 +8218,926 @@ button.scan-choice:disabled {
   flex-wrap: wrap;
   gap: calc(4rem / 13);
 }
+
+/* --- Notebook (ADR 0335) ----------------------------------------------------------- */
+
+/* An entry reads as a dated lab notebook: each section's date sits in the margin beside
+   its blocks, like the date at the edge of a notebook page, and stays in view while its
+   blocks scroll past. Everything else is the app's own type and colour. */
+
+.nb-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.nb-bar .section-title {
+  margin: 0;
+}
+
+.nb-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.nb-status::before {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--success);
+}
+
+.nb-status-busy::before {
+  background: var(--muted);
+}
+
+.nb-status-warning::before {
+  background: var(--warning);
+}
+
+.nb-status-error {
+  color: var(--error);
+}
+
+.nb-status-error::before {
+  background: var(--error);
+}
+
+.nb-revision {
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.05rem 0.4rem;
+}
+
+.nb-bar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+.nb-format {
+  display: inline-flex;
+  gap: 1px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.nb-format-button {
+  min-width: 2rem;
+  border-radius: 0;
+}
+
+.nb-pending {
+  margin: 0 0 0.75rem;
+  font-size: var(--text-sm);
+}
+
+.nb-kbd {
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: var(--radius-sm);
+  padding: 0 0.3rem;
+  margin-left: 0.5rem;
+  background: var(--surface-2);
+  color: var(--text);
+  white-space: nowrap;
+}
+
+/* The document: a margin of dates, then the blocks. */
+.nb-doc {
+  --nb-margin: 7.5rem;
+  display: flex;
+  flex-direction: column;
+}
+
+.nb-group {
+  display: grid;
+  grid-template-columns: var(--nb-margin) minmax(0, 1fr);
+  column-gap: 1.25rem;
+}
+
+.nb-group + .nb-group {
+  margin-top: 1.25rem;
+}
+
+.nb-margin {
+  border-right: 1px solid var(--border);
+  padding-right: 0.75rem;
+}
+
+.nb-stamp {
+  position: sticky;
+  top: 0.75rem;
+  display: block;
+  padding: 0.35rem 0;
+  text-align: right;
+}
+
+.nb-stamp-text {
+  font-family: var(--mono);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+/* The date is chosen with the browser's own date input, laid over the stamp: the stamp is
+   what's read, the input what's pressed and typed in. */
+.nb-stamp-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font: inherit;
+}
+
+.nb-stamp-input::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  cursor: pointer;
+}
+
+.nb-stamp:has(.nb-stamp-input) {
+  border-radius: var(--radius-sm);
+}
+
+.nb-stamp:has(.nb-stamp-input):hover .nb-stamp-text {
+  text-decoration: underline dotted;
+}
+
+.nb-stamp:has(.nb-stamp-input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.nb-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.nb-block {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0 0.25rem;
+  padding: 0.15rem 0.25rem 0.15rem 0.6rem;
+  border-left: 2px solid transparent;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+.nb-block:focus-within {
+  border-left-color: var(--accent);
+  background: color-mix(in srgb, var(--accent-soft) 35%, transparent);
+}
+
+/* Method is what carries into an entry started from this one. */
+.nb-block[data-method] {
+  border-left-color: var(--swatch-3);
+}
+
+.nb-method-tag {
+  grid-column: 1 / -1;
+  justify-self: start;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.nb-block-body {
+  min-width: 0;
+}
+
+.nb-block-menu {
+  opacity: 0;
+}
+
+.nb-block:hover .nb-block-menu,
+.nb-block:focus-within .nb-block-menu,
+.nb-block-menu[aria-expanded="true"] {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .nb-block-menu {
+    opacity: 1;
+  }
+}
+
+.nb-block-note {
+  grid-column: 1 / -1;
+  margin: 0.25rem 0 0;
+  font-size: var(--text-sm);
+  color: var(--warning);
+}
+
+.nb-heading {
+  width: 100%;
+  margin: 0;
+  padding: 0.2rem 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-lg);
+  font-weight: 650;
+}
+
+.nb-heading:focus {
+  outline: none;
+}
+
+.nb-heading[aria-invalid="true"] {
+  box-shadow: inset 0 -2px 0 var(--error);
+}
+
+.nb-heading-read {
+  padding: 0.2rem 0;
+}
+
+.nb-prose-wrap {
+  position: relative;
+}
+
+.nb-prose {
+  min-height: 1.6em;
+  margin: 0;
+  padding: 0.2rem 0;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  outline: none;
+}
+
+.nb-prose[contenteditable]:empty::before,
+.nb-prose[contenteditable]:has(> br[data-trailing]:only-child)::before {
+  content: attr(data-placeholder);
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.nb-prose code {
+  font-family: var(--mono);
+  font-size: 0.92em;
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+  padding: 0 0.2em;
+}
+
+.nb-slash {
+  position: absolute;
+  z-index: 10;
+  top: 100%;
+  left: 0;
+  min-width: 16rem;
+  margin-top: 0.25rem;
+  padding: 0.25rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-menu);
+}
+
+.nb-menu-label {
+  display: block;
+}
+
+.nb-menu-hint {
+  display: block;
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+/* A protocol's step: the approved version's words, set apart from what's written in the
+   entry, with its outcome beneath. */
+.nb-protocol-step {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.nb-protocol-step-done {
+  border-left-color: var(--success);
+}
+
+.nb-protocol-step-skipped {
+  border-left-color: var(--warning);
+}
+
+.nb-protocol-step-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.nb-protocol-step-required {
+  color: var(--warning);
+}
+
+.nb-protocol-step-text {
+  margin: 0.2rem 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.nb-protocol-step-outcome {
+  margin: 0.3rem 0 0;
+  font-size: var(--text-sm);
+}
+
+.nb-checklist {
+  list-style: none;
+  margin: 0;
+  padding: 0.15rem 0;
+}
+
+.nb-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  /* Each step's box at least 24px from the next one's, in every engine (WCAG 2.5.8). */
+  min-height: 1.75rem;
+  padding: 0.15rem 0;
+}
+
+/* A step's box is drawn, not the browser's: WebKit keeps its own at 13px whatever it's told,
+   under the 24px a target needs (WCAG 2.5.8). The box is 24px to press, 18px to see. */
+.nb-step input[type="checkbox"] {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0;
+  border: 3px solid transparent;
+  border-radius: 6px;
+  background: var(--surface) padding-box;
+  box-shadow: inset 0 0 0 1.5px var(--muted);
+  appearance: none;
+  cursor: pointer;
+}
+
+.nb-step input[type="checkbox"]:checked {
+  background-color: var(--accent);
+  background-image: var(
+      --iki-light,
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    )
+    var(
+      --iki-dark,
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='%2306201e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    );
+  background-size: 100%;
+  box-shadow: none;
+}
+
+.nb-step input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 0;
+}
+
+.nb-step-text {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  padding: 0.15rem 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  line-height: 1.5;
+  resize: none;
+  overflow: hidden;
+}
+
+.nb-step-text:focus {
+  outline: none;
+}
+
+.nb-step:has(input:checked) .nb-step-text {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--border-strong);
+}
+
+.nb-check {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin-top: 0.3rem;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 3px;
+}
+
+.nb-check-done {
+  background: var(--accent);
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 2px var(--surface);
+}
+
+.nb-checklist-read .nb-step:has(.nb-check-done) .nb-step-text {
+  color: var(--muted);
+}
+
+.nb-figure {
+  margin: 0.25rem 0;
+}
+
+.nb-image {
+  display: block;
+  max-width: 100%;
+  max-height: 32rem;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.nb-caption {
+  width: 100%;
+  margin-top: 0.35rem;
+  border: 0;
+  border-bottom: 1px dashed var(--border);
+  padding: 0.15rem 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+
+.nb-caption:focus {
+  outline: none;
+  border-bottom-color: var(--accent);
+}
+
+.nb-caption-read {
+  margin-top: 0.35rem;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.nb-file {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.4rem 0.6rem;
+  background: var(--surface-2);
+}
+
+.nb-file-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.6rem;
+  margin: 0;
+}
+
+.nb-file-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.nb-upload {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 0.6rem;
+}
+
+.nb-upload p {
+  margin: 0;
+}
+
+.nb-upload progress {
+  width: min(100%, 20rem);
+  accent-color: var(--accent);
+}
+
+.nb-missing {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--warning);
+}
+
+.nb-empty {
+  margin: 0.5rem 0;
+}
+
+.nb-conflict h3 {
+  margin-top: 0;
+}
+
+.nb-conflicts {
+  list-style: none;
+  margin: 0.75rem 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.nb-conflict-sides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.5rem;
+}
+
+.nb-side {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.5rem 0.6rem;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.nb-side-chosen {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.nb-side-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 600;
+}
+
+.nb-side-body {
+  min-width: 0;
+}
+
+.nb-shortcuts {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.nb-shortcuts th,
+.nb-shortcuts td {
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  font-weight: 400;
+}
+
+.nb-shortcuts td {
+  text-align: right;
+}
+
+.nb-sign-first {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.nb-sign-first p {
+  flex: 1 1 20rem;
+  margin: 0;
+}
+
+/* Where an entry is in the notebook: its folder, parent, children and where it started. */
+.nb-children {
+  margin-top: 1rem;
+}
+
+.nb-children .section-head {
+  margin-bottom: 0.5rem;
+}
+
+/* A project's notebook: its entries, newest writing first. Its folders are the project's
+   (ADR 0337), on the Folders tab. */
+.nb-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.nb-list {
+  min-width: 0;
+}
+
+.nb-list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.nb-list-title {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+
+/* Which entries, and where else to find them. */
+.nb-views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0.2rem 0 0;
+  font-size: var(--text-sm);
+}
+
+.nb-by-folder {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.nb-list-actions {
+  margin: 0;
+}
+
+.nb-search {
+  flex: 1 1 16rem;
+  margin: 0;
+}
+
+.nb-search input {
+  width: 100%;
+}
+
+.nb-row-title {
+  font-weight: 600;
+}
+
+.nb-row-pending {
+  display: inline-flex;
+  flex-direction: column;
+}
+
+.nb-dot {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: 0.35rem;
+  border-radius: 50%;
+  background: var(--warning);
+}
+
+.nb-empty-list {
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  padding: 1.5rem;
+  text-align: center;
+}
+
+/* Starting from another entry: what's copied, as it will read. */
+.nb-start-preview {
+  margin-top: 1rem;
+}
+
+.nb-start-carried {
+  max-height: 18rem;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.75rem;
+  margin-bottom: 1rem;
+  background: var(--surface-2);
+}
+
+.nb-start-carried .nb-doc {
+  --nb-margin: 6rem;
+}
+
+.nb-start-left {
+  margin: 0;
+  padding-left: 1.2rem;
+  font-size: var(--text-sm);
+}
+
+/* History: two revisions compared, block by block. */
+.nb-compare-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem 1rem;
+  margin-bottom: 1rem;
+}
+
+.nb-compare-controls .field {
+  min-width: min(100%, 16rem);
+  margin: 0;
+}
+
+.nb-diff {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.nb-diff-row {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  gap: 0.75rem;
+  padding: 0.4rem 0.5rem;
+  border-left: 3px solid var(--border);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+.nb-diff-added {
+  border-left-color: var(--success);
+  background: var(--success-bg);
+}
+
+.nb-diff-removed {
+  border-left-color: var(--error);
+  background: var(--error-bg);
+}
+
+.nb-diff-edited,
+.nb-diff-edited-moved {
+  border-left-color: var(--warning);
+}
+
+.nb-diff-moved {
+  border-left-color: var(--accent);
+}
+
+.nb-diff-same {
+  opacity: 0.7;
+}
+
+.nb-diff-label {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  padding-top: 0.2rem;
+}
+
+.nb-diff-body {
+  min-width: 0;
+}
+
+.nb-diff-text {
+  margin: 0;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.nb-diff ins {
+  background: var(--success-bg);
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--success);
+  text-decoration-thickness: 2px;
+}
+
+.nb-diff del {
+  background: var(--error-bg);
+  color: var(--text);
+  text-decoration-color: var(--error);
+}
+
+.nb-diff-removed-body {
+  display: block;
+  text-decoration: none;
+}
+
+.nb-diff-note {
+  margin: 0.25rem 0 0;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.nb-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 1rem;
+  border-left: 2px solid var(--border);
+}
+
+.nb-timeline-item {
+  position: relative;
+  padding: 0.25rem 0 1rem 0.75rem;
+}
+
+.nb-timeline-item::before {
+  content: "";
+  position: absolute;
+  left: calc(-1rem - 6px);
+  top: 0.55rem;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 2px solid var(--border-strong);
+}
+
+.nb-timeline-checkpoint::before {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.nb-timeline-draft::before {
+  border-style: dashed;
+  border-color: var(--warning);
+}
+
+.nb-timeline-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+}
+
+.nb-timeline-title {
+  font-weight: 600;
+}
+
+.nb-saves {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.nb-save-changes {
+  margin: 0.15rem 0 0;
+  padding-left: 1.2rem;
+  font-size: var(--text-sm);
+}
+
+.nb-revision-body {
+  margin-top: 1.25rem;
+}
+
+@media (max-width: 48rem) {
+  /* On a phone the date heads its section instead of sitting beside it. */
+  .nb-group {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nb-margin {
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    padding: 0;
+    margin-bottom: 0.35rem;
+  }
+
+  .nb-margin:empty {
+    display: none;
+  }
+
+  .nb-stamp {
+    position: static;
+    text-align: left;
+  }
+
+  .nb-diff-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.25rem;
+  }
+
+  .nb-bar-actions {
+    margin-left: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .nb-block-menu {
+    transition: opacity 120ms ease;
+  }
+}

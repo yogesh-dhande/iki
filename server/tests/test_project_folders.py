@@ -211,6 +211,53 @@ def test_folders_are_found_by_name_with_their_paths(world: World) -> None:
     problem(outsider.get(route), 404, "not_found")
 
 
+def test_a_record_made_in_a_folder_is_filed_there_at_its_first_revision(world: World) -> None:
+    editor = Api(world.browser("editor"))
+    project = world.project
+    cloning = create(editor, project, "Cloning")
+    round_two = create(editor, project, "Round 2 minipreps", parent=cloning)
+    entry = make(world, title="Gibson assembly of pUC19-GFP")
+    filed = response(
+        editor.post(
+            "/entities",
+            {
+                "project": str(project.pk),
+                "type": "iki/core.NotebookEntry",
+                "values": {"title": "Colony PCR of pUC19-GFP clones"},
+                "folder": round_two,
+            },
+        ),
+        201,
+    )
+    assert filed["revision"] == 1 and "folder" not in filed["values"]
+    assert contents(editor, project, round_two) == [filed["id"]]
+    assert membership_paths(editor, filed["id"]) == {round_two: ["Cloning", "Round 2 minipreps"]}
+    assert entry["id"] not in contents(editor, project, round_two)
+    assert AuditEvent.objects.filter(action="folder.record_added", target_id=filed["id"]).exists()
+
+    # A folder of another project: refused, and nothing is made.
+    other = Project.objects.create(team=world.team, name="Other")
+    ProjectMembership.objects.create(
+        project=other, user=world.users["editor"], role=ProjectRole.EDITOR
+    )
+    elsewhere = create(editor, other, "Elsewhere")
+    before = Entity.objects.count()
+    problem(
+        editor.post(
+            "/entities",
+            {
+                "project": str(project.pk),
+                "type": "iki/core.NotebookEntry",
+                "values": {"title": "Transformation of DH5a"},
+                "folder": elsewhere,
+            },
+        ),
+        404,
+        "not_found",
+    )
+    assert Entity.objects.count() == before
+
+
 def test_placements_follow_project_membership_and_readability(world: World) -> None:
     editor, viewer = Api(world.browser("editor")), Api(world.browser("viewer"))
     outsider = Api(world.browser("outsider"))

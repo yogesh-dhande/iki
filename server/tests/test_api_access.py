@@ -2659,6 +2659,12 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         visible(200, org_admin=403),
     ),
     (
+        "GET",
+        "/projects/{project_id}/folders",
+        project("/folders"),
+        visible(200, org_admin=403),
+    ),
+    (
         "POST",
         "/projects/{project_id}/folders",
         project("/folders", {"name": "Results"}),
@@ -2690,6 +2696,13 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     ),
     ("GET", "/entities/{ref}/folders", entity("/folders"), readers(200)),
     ("GET", "/entities/{ref}/organization-events", entity("/organization-events"), readers(200)),
+    # A project's notebook: its entries, for whoever reads the project.
+    (
+        "GET",
+        "/projects/{project_id}/notebook/entries",
+        project("/notebook/entries"),
+        visible(200, org_admin=403),
+    ),
     # Project notebook drafts and edit snapshots are private to the owning project.
     ("GET", "/notebook-entries/{ref}/draft", notebook("/draft"), readers(200)),
     (

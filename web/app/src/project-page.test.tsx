@@ -142,6 +142,7 @@ describe("a project's page", () => {
     ).toEqual([
       "Overview",
       "Entities",
+      "Notebook",
       "Folders",
       "Runs",
       "Files",
@@ -443,7 +444,7 @@ describe("a project's New menu", () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((m) => m.textContent),
-    ).toEqual(["Entity", "Run", "Workflow run"]);
+    ).toEqual(["Entity", "Notebook entry", "Run", "Workflow run"]);
     await user.click(within(menu).getByRole("menuitem", { name: "Run" }));
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/projects/kinase-atlas/runs/new/");

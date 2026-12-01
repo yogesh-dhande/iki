@@ -1,0 +1,509 @@
+/**
+ * Writing a notebook entry on its page (ADR 0335), against a fake API: its document in its
+ * dated margin, adding blocks from the Insert menu and the slash menu, autosave and the
+ * checkpoint, someone else's save to the same block, its child entries, and what stops a
+ * signature while writing waits for a checkpoint.
+ */
+
+import type { Schemas } from "@ikisci/sdk";
+import { screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import {
+  ALICE,
+  entity,
+  field,
+  nth,
+  KINASE,
+  PROTEIN,
+  renderApp,
+  revision,
+  withTypes,
+} from "./entity-fixtures";
+import { draftTiming } from "./notebook-draft";
+import type { ServerBlock } from "./notebook";
+import { answer, calls, ME, page, problem, type Sent } from "./test-server";
+
+/** The last of them, which the test needs there. */
+function last<T>(items: readonly T[]): T {
+  return nth(items, items.length - 1);
+}
+
+const ENTRY_ID = "00000000-0000-7000-8000-00000000eb01";
+const CHILD_ID = "00000000-0000-7000-8000-00000000eb02";
+const DRAFT = `/api/v1/notebook-entries/${ENTRY_ID}/draft`;
+const CHECKPOINTS = `/api/v1/notebook-entries/${ENTRY_ID}/checkpoints`;
+const B1 = "00000000-0000-4000-8000-0000000000b1";
+const B2 = "00000000-0000-4000-8000-0000000000b2";
+const B3 = "00000000-0000-4000-8000-0000000000b3";
+
+const NOTEBOOK_TYPE: Schemas["EntityTypeOut"] = {
+  ...PROTEIN,
+  name: "iki/core.NotebookEntry",
+  plugin: "iki/core",
+  label: "Notebook entry",
+  label_plural: "Notebook entries",
+  description: "A dated record of lab work.",
+  ancestors: ["iki/core.Entity"],
+  hrid_prefix: "NBK",
+  identity: [],
+  fields: [
+    field({ name: "title", label: "Title", type: "string", required: true }),
+    field({ name: "part_of", label: "Part of", type: "ref" }),
+    field({ name: "body", label: "Body", type: "list" }),
+    field({ name: "started_from", label: "Started from", type: "list" }),
+  ],
+};
+
+const BODY: ServerBlock[] = [
+  { block_id: B1, kind: "section", date: "2026-11-30", heading: "Transfection" },
+  {
+    block_id: B2,
+    kind: "prose",
+    prose: [{ text: "Seeded 2e5 HEK293 cells per well." }],
+    method: true,
+  },
+  { block_id: B3, kind: "checklist", steps: [{ text: "Thaw cells", checked: true }] },
+];
+
+function notebookEntry(overrides: Partial<Schemas["EntityOut"]> = {}): Schemas["EntityOut"] {
+  return entity({
+    id: ENTRY_ID,
+    hrid: "NBK-000001",
+    title: "HEK293 transfection, pIKI-12",
+    type: "iki/core.NotebookEntry",
+    revision: 3,
+    values: { title: "HEK293 transfection, pIKI-12", body: BODY },
+    ...overrides,
+  });
+}
+
+function draft(overrides: Partial<Schemas["NotebookDraftOut"]> = {}): Schemas["NotebookDraftOut"] {
+  return { id: ENTRY_ID, revision: 3, edit: 4, pending: false, body: BODY, ...overrides };
+}
+
+/** Iki's answer to a draft saved: new blocks given IDs, the edit one on. */
+function saving() {
+  let edit = 4;
+  let n = 0;
+  return (call: Sent) => {
+    edit += 1;
+    const body = (call.body as { body: ServerBlock[] }).body.map((b) =>
+      b.block_id
+        ? b
+        : {
+            ...b,
+            block_id: `00000000-0000-4000-8000-00000000c${String((n += 1)).padStart(3, "0")}`,
+          },
+    );
+    return draft({ edit, pending: true, body });
+  };
+}
+
+function onEntry(overrides: Partial<Schemas["EntityOut"]> = {}): void {
+  withTypes();
+  answer("GET /api/v1/entity-types", page([PROTEIN, NOTEBOOK_TYPE]));
+  answer("GET /api/v1/entities/NBK-000001", notebookEntry(overrides));
+  answer("GET /api/v1/entities/NBK-000001/provenance", {});
+  answer("GET /api/v1/entities/NBK-000001/projects", page([]));
+  answer("GET /api/v1/entities/NBK-000001/signatures", { signatures: [], missing: [] });
+  answer(`GET ${DRAFT}`, draft());
+  answer(`PUT ${DRAFT}`, saving());
+  answer(`GET /api/v1/notebook-entries/${ENTRY_ID}/children`, page([]));
+}
+
+const timing = { ...draftTiming };
+beforeEach(() => {
+  Object.assign(draftTiming, { quiet: 5, most: 50, backup: 1 });
+  window.localStorage.clear();
+});
+afterEach(() => {
+  Object.assign(draftTiming, timing);
+});
+
+async function editor() {
+  return screen.findByRole("region", { name: "HEK293 transfection, pIKI-12: Entry" });
+}
+
+describe("a notebook entry's page", () => {
+  it("shows its document with each section's date in the margin", async () => {
+    onEntry();
+    await renderApp("/entities/NBK-000001/");
+    const doc = await editor();
+    expect(within(doc).getByRole("textbox", { name: "Section heading" })).toHaveValue(
+      "Transfection",
+    );
+    expect(within(doc).getByLabelText(/^Date of section Transfection/)).toHaveValue("2026-11-30");
+    expect(within(doc).getAllByRole("group", { name: "Text" })[0]).toHaveTextContent(
+      "MethodSeeded 2e5 HEK293 cells per well.",
+    );
+    expect(within(doc).getByRole("checkbox", { name: "Done: Thaw cells" })).toBeChecked();
+    expect(within(doc).getByRole("status")).toHaveTextContent("All saved.");
+    // The document and its place in the notebook have their own sections; Values has the rest.
+    expect(screen.getByRole("region", { name: "Values" })).not.toHaveTextContent("Body");
+    expect(screen.getByRole("region", { name: "In the notebook" })).toBeInTheDocument();
+  });
+
+  it("adds a checklist from the Insert menu and autosaves it from the revision read", async () => {
+    onEntry();
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const doc = await editor();
+    await user.click(within(doc).getByRole("button", { name: "Insert" }));
+    await user.click(await screen.findByRole("menuitem", { name: /^Checklist/ }));
+    const steps = await within(doc).findAllByRole("textbox", { name: "Step 1" });
+    const step = last(steps);
+    await user.type(step, "Add 2 µg pIKI-12 per well");
+    await waitFor(() => {
+      expect(within(doc).getByRole("status")).toHaveTextContent(/^Saved at/);
+    });
+    const put = calls("PUT", DRAFT).at(-1);
+    expect(put?.headers.get("If-Match")).toBe('"3"');
+    expect((put?.body as { body: ServerBlock[] }).body.at(-1)).toMatchObject({
+      kind: "checklist",
+      steps: [{ text: "Add 2 µg pIKI-12 per well", checked: false }],
+    });
+    expect(within(doc).getByText(/Checkpoint to make it revision 4/)).toBeInTheDocument();
+  });
+
+  it("adds a block from the slash menu, typed in an empty line", async () => {
+    onEntry();
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const doc = await editor();
+    const lines = within(doc).getAllByRole("textbox", { name: "Text" });
+    const empty = last(lines);
+    await user.click(empty);
+    await user.keyboard("/check");
+    const menu = await within(doc).findByRole("listbox", { name: "Add a block" });
+    expect(
+      within(menu)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["ChecklistSteps to tick off"]);
+    expect(empty).toHaveAttribute("aria-activedescendant", within(menu).getByRole("option").id);
+    await user.keyboard("{Enter}");
+    expect(within(doc).queryByRole("listbox")).not.toBeInTheDocument();
+    const steps = await within(doc).findAllByRole("textbox", { name: "Step 1" });
+    expect(steps).toHaveLength(2);
+    expect(steps.at(-1)).toHaveFocus();
+  });
+
+  it("writes text with marks from the keyboard, and Enter starts the next block", async () => {
+    onEntry();
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const doc = await editor();
+    const empty = last(within(doc).getAllByRole("textbox", { name: "Text" }));
+    await user.click(empty);
+    await user.keyboard("Lysed in ");
+    await user.keyboard("{Control>}b{/Control}");
+    await user.keyboard("RIPA");
+    await user.keyboard("{Control>}b{/Control}");
+    await user.keyboard(" on ice{Enter}");
+    await waitFor(() => {
+      expect(within(doc).getAllByRole("textbox", { name: /^Text/ })).toHaveLength(3);
+    });
+    // The document keeps an empty line at its end: Enter there goes to it.
+    expect(within(doc).getAllByRole("textbox", { name: /^Text/ }).at(-1)).toHaveFocus();
+    await waitFor(() => {
+      const body = (calls("PUT", DRAFT).at(-1)?.body as { body: ServerBlock[] } | undefined)?.body;
+      expect(body?.at(-1)).toMatchObject({
+        kind: "prose",
+        prose: [{ text: "Lysed in " }, { text: "RIPA", marks: ["bold"] }, { text: " on ice" }],
+      });
+    });
+  });
+
+  it("makes the saved writing a revision on Checkpoint now", async () => {
+    onEntry();
+    answer(`GET ${DRAFT}`, draft({ pending: true, edit: 5 }));
+    answer(`POST ${CHECKPOINTS}`, draft({ revision: 4, edit: 5 }));
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const doc = await editor();
+    await user.click(within(doc).getByRole("button", { name: "Checkpoint now" }));
+    await waitFor(() => {
+      expect(calls("POST", CHECKPOINTS)).toHaveLength(1);
+    });
+    expect(calls("POST", CHECKPOINTS)[0]?.body).toEqual({
+      edit: 5,
+      kind: "checkpoint",
+      reason: "",
+    });
+    expect(await screen.findByText("Saved revision 4.")).toBeInTheDocument();
+  });
+
+  it("merges in someone else's save to another block, and says who", async () => {
+    onEntry();
+    let reads = 0;
+    answer(`GET ${DRAFT}`, () => {
+      reads += 1;
+      return reads === 1
+        ? draft()
+        : draft({
+            edit: 5,
+            pending: true,
+            body: [
+              nth(BODY, 0),
+              { block_id: B2, kind: "prose", prose: [{ text: "Seeded 3e5 cells." }], method: true },
+              nth(BODY, 2),
+            ],
+          });
+    });
+    answer(`GET /api/v1/notebook-entries/${ENTRY_ID}/edits`, {
+      items: [{ sequence: 5, user: { id: "u-ana", name: "Ana Ruiz" }, agent: null }],
+      next_cursor: null,
+    });
+    let puts = 0;
+    const save = saving();
+    answer(`PUT ${DRAFT}`, (call: Sent) => {
+      puts += 1;
+      return puts === 1 ? problem(409, "stale_notebook_draft", "Someone saved it.") : save(call);
+    });
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const doc = await editor();
+    await user.click(within(doc).getByRole("button", { name: "Insert" }));
+    await user.click(await screen.findByRole("menuitem", { name: /^Checklist/ }));
+    const steps = await within(doc).findAllByRole("textbox", { name: "Step 1" });
+    await user.type(last(steps), "Imaged at 48 h");
+    await waitFor(() => {
+      expect(within(doc).getAllByRole("group", { name: "Text" })[0]).toHaveTextContent(
+        "Seeded 3e5 cells.",
+      );
+    });
+    expect(
+      await within(doc).findByText(/Ana Ruiz changed 1 block while you were writing/),
+    ).toBeInTheDocument();
+  });
+
+  it("lets readers read the document without an editor", async () => {
+    onEntry({ can: { ...notebookEntry().can, edit: false } });
+    await renderApp("/entities/NBK-000001/");
+    const doc = await editor();
+    expect(
+      within(doc).getByText("You can read it. Editors of its project write in it."),
+    ).toBeInTheDocument();
+    expect(within(doc).getByRole("heading", { name: /Transfection/ })).toBeInTheDocument();
+    expect(within(doc).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(doc).getByText("Done:")).toBeInTheDocument();
+  });
+
+  it("lists its child entries, how many are signed, and the revision a signature covered", async () => {
+    onEntry();
+    answer(
+      `GET /api/v1/notebook-entries/${ENTRY_ID}/children`,
+      page([
+        {
+          id: CHILD_ID,
+          hrid: "NBK-000002",
+          title: "Western blot of lysates",
+          type: "iki/core.NotebookEntry",
+          revision: 5,
+          review: "signed",
+          review_label: "Signed",
+          signed: true,
+          archived: false,
+        },
+      ]),
+    );
+    answer("GET /api/v1/entities/NBK-000001/signatures", {
+      missing: [],
+      signatures: [
+        {
+          id: "00000000-0000-7000-8000-00000000eba1",
+          manifestation:
+            "Signed by Rosalind Franklin on 2026-11-30 at 12:00:00 UTC. Meaning: Authorship.",
+          record: ENTRY_ID,
+          hrid: "NBK-000001",
+          revision: 3,
+          entry_revision: null,
+          change: {
+            field: "review",
+            field_label: "Review",
+            from: "recorded",
+            from_label: "Draft",
+            to: "signed",
+            to_label: "Signed",
+          },
+          index: 0,
+          of: 1,
+          meaning: "authorship",
+          meaning_label: "Authorship",
+          label: "Author",
+          statement: "I wrote this entry.",
+          roles: [],
+          signer: { id: ME.id, name: ME.name },
+          signer_name: ME.name,
+          signer_email: ME.email,
+          signed_at: "2026-11-30T12:00:00Z",
+          reason: "",
+          authentication: {
+            protocol: "oidc",
+            issuer: "https://idp.example.com",
+            subject: "uid-1",
+            authenticated_at: "2026-11-30T11:59:58Z",
+            methods: ["pwd"],
+            assurance: "oidc_amr",
+            context: "",
+          },
+          deployment: "iki.example.com",
+          key: "ed25519:abc",
+          status: "carried",
+          status_detail: "",
+          carried_by: 3,
+          document: "{}",
+          signature: "x",
+          evidence: [
+            {
+              name: "notebook_children",
+              label: "Child entries",
+              records: [{ hrid: "NBK-000002", revision: 4, type: "iki/core.NotebookEntry" }],
+              unseen: 0,
+            },
+          ],
+        },
+      ],
+    });
+    await renderApp("/entities/NBK-000001/");
+    const children = await screen.findByRole("group", { name: "Child entries" });
+    expect(await within(children).findByText(/1 of 1 signed/)).toBeInTheDocument();
+    const row = within(children).getByRole("listitem");
+    expect(row).toHaveTextContent("Western blot of lysates");
+    expect(row).toHaveTextContent("Signed with the parent at revision 4; it’s at revision 5 now.");
+    expect(within(row).getByRole("link", { name: "What changed" })).toHaveAttribute(
+      "href",
+      "/entities/NBK-000002/history/?from=4&to=5",
+    );
+  });
+
+  it("offers Checkpoint now where a signature waits for writing to be in a revision", async () => {
+    onEntry({
+      can: {
+        ...notebookEntry().can,
+        sign: [
+          {
+            field: "review",
+            field_label: "Review",
+            to: "signed",
+            to_label: "Signed",
+            reason: "optional",
+            allowed: true,
+            why_not: null,
+            evidence: [],
+            signatures: [
+              {
+                index: 0,
+                label: "Author",
+                meaning: "authorship",
+                meaning_label: "Authorship",
+                statement: "I wrote this entry.",
+                roles: [],
+                role_labels: ["Author"],
+                allowed: false,
+                why_not:
+                  "Save a notebook checkpoint and review its revision before signing or locking.",
+                given: null,
+                lapsed: null,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    answer(`GET ${DRAFT}`, draft({ pending: true, edit: 5 }));
+    answer(`POST ${CHECKPOINTS}`, draft({ revision: 4, edit: 5 }));
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const signatures = await screen.findByRole("region", { name: "Signatures" });
+    const note = await within(signatures).findByRole("note");
+    expect(note).toHaveTextContent(
+      "Your latest writing is autosaved but isn’t in a revision yet. A signature is given on a revision, so checkpoint it first, then read the revision you sign.",
+    );
+    await user.click(within(note).getByRole("button", { name: "Checkpoint now" }));
+    await waitFor(() => {
+      expect(calls("POST", CHECKPOINTS)[0]?.body).toEqual({ edit: 5, kind: "sign", reason: "" });
+    });
+    expect(
+      await screen.findByText("Checkpointed NBK-000001. Read the new revision, then sign."),
+    ).toBeInTheDocument();
+  });
+
+  it("shows a protocol's steps as the approved version gives them, with each outcome", async () => {
+    const step = (id: string, instruction: string, required: boolean): ServerBlock => ({
+      block_id: id,
+      kind: "step",
+      instruction,
+      required,
+    });
+    const body = [
+      step("e1", "Thaw one vial of HEK293 on ice", true),
+      step("e2", "Count with trypan blue", true),
+      step("e3", "Image at 48 h", false),
+    ];
+    onEntry();
+    answer(`GET ${DRAFT}`, draft({ body }));
+    const ana = { ...ALICE, id: "00000000-0000-7000-8000-0000000000a2", name: "Ana Ruiz" };
+    answer(
+      `GET /api/v1/entities/${ENTRY_ID}/revisions`,
+      page([revision({ number: 3, user: ana })]),
+    );
+    answer(`GET /api/v1/projects/${KINASE.id}/members`, page([]));
+    answer(`GET /api/v1/notebook-entries/${ENTRY_ID}/protocol-run`, {
+      id: ENTRY_ID,
+      revision: 3,
+      protocol: {
+        id: "00000000-0000-7000-8000-0000000000c1",
+        hrid: "NBP-000001",
+        version: "2",
+        revision: 4,
+        effective_from: "2026-11-01",
+        newer_version_note: null,
+        body: [
+          step("p1", "Thaw one vial of HEK293 on ice", true),
+          step("p2", "Count with trypan blue", true),
+          step("p3", "Image at 48 h", false),
+        ],
+      },
+      steps: [
+        {
+          block_id: "p1",
+          required: true,
+          status: "done",
+          by: ME.id,
+          at: "2026-12-01T09:10:00Z",
+          reason: null,
+        },
+        {
+          block_id: "p2",
+          required: true,
+          status: "skipped",
+          by: ana.id,
+          at: "2026-12-01T09:30:00Z",
+          reason: "Counter out of service; seeded by volume",
+        },
+        { block_id: "p3", required: false, status: "pending", by: null, at: null, reason: null },
+      ],
+    });
+    await renderApp("/entities/NBK-000001/");
+    const doc = await editor();
+    const steps = await within(doc).findAllByRole("group", { name: "Protocol step" });
+    expect(steps).toHaveLength(3);
+    await waitFor(() => {
+      expect(nth(steps, 1)).toHaveTextContent(/Skipped by Ana Ruiz, .*: Counter out of service/);
+    });
+    expect(nth(steps, 0)).toHaveTextContent(
+      /^Protocol stepRequiredThaw one vial of HEK293 on iceDone by you, /,
+    );
+    expect(nth(steps, 2)).toHaveTextContent("Image at 48 hNot recorded yet.");
+    // Not written, moved or removed in the entry: no field, no block menu.
+    expect(within(nth(steps, 0)).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(nth(steps, 0)).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("lists its keyboard shortcuts", async () => {
+    onEntry();
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const doc = await editor();
+    await user.click(within(doc).getByRole("button", { name: "Keyboard shortcuts" }));
+    const dialog = await screen.findByRole("dialog");
+    const table = within(dialog).getByRole("table", { name: "Keys in a notebook entry" });
+    expect(table).toHaveTextContent(/Checkpoint now/);
+    expect(table).toHaveTextContent(/Bold/);
+  });
+});

@@ -69,6 +69,7 @@ from iki_server.entities import (
     checking,
     counts,
     exports,
+    folders,
     holds,
     lists,
     people,
@@ -1602,6 +1603,11 @@ class EntityIn(Schema):
         description="Why to save it though it breaks rules that hold records for review, "
         "such as a result outside its specification (ADR 0127): it's saved, and held. "
         "Without it, such a save is refused with `hold_reason_required`.",
+    )
+    folder: UUID | None = Field(
+        None,
+        description="A folder of the project to file it in, as it's made (ADR 0337). Filing "
+        "changes nothing in the record.",
     )
 
 
@@ -3877,19 +3883,27 @@ def create_entity(request: HttpRequest, payload: EntityIn, response: HttpRespons
     0115): a new registry entry (201, ``registered``), or the one there is, whoever
     registered it (201), of which the project gets its own record. If the project has a
     record of it already, that's returned as it is (200, ``reused``). Values of the entry's
-    that it has already are kept; a fact given with another value is refused."""
+    that it has already are kept; a fact given with another value is refused. With a
+    folder, it's filed there in the same transaction."""
     me = caller(request)
     target = project(me, payload.project, access.edit_action(payload.type))
     try:
-        saved = services.create(
-            me,
-            payload.type,
-            target,
-            payload.values,
-            reason=payload.reason,
-            hold_reason=payload.hold_reason or "",
-            amount=payload.amount.model_dump(mode="json") if payload.amount else None,
-        )
+        with transaction.atomic():
+            if payload.folder is not None:
+                # The folder lock first, as every filing takes it before the records' rows.
+                target = folders.lock_for_edit(me, target)
+                folders.get(target, payload.folder)
+            saved = services.create(
+                me,
+                payload.type,
+                target,
+                payload.values,
+                reason=payload.reason,
+                hold_reason=payload.hold_reason or "",
+                amount=payload.amount.model_dump(mode="json") if payload.amount else None,
+            )
+            if payload.folder is not None:
+                folders.change_placements(me, target, [saved.entity.pk], None, payload.folder)
     except Invalid as error:
         raise _invalid(error) from None
     return _created(me, saved, response)

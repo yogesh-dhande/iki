@@ -918,7 +918,8 @@ export interface paths {
          *     0115): a new registry entry (201, ``registered``), or the one there is, whoever
          *     registered it (201), of which the project gets its own record. If the project has a
          *     record of it already, that's returned as it is (200, ``reused``). Values of the entry's
-         *     that it has already are kept; a fact given with another value is refused.
+         *     that it has already are kept; a fact given with another value is refused. With a
+         *     folder, it's filed there in the same transaction.
          */
         post: operations["iki_server_api_entities_create_entity"];
         delete?: never;
@@ -3025,7 +3026,7 @@ export interface paths {
         /**
          * Resume a notebook entry
          * @description Read the latest saved draft as a reader of the owning project. Use the entity API
-         *     for the title, folder, project and pinned review procedure.
+         *     for the title, project and pinned review procedure. Project folders file the entry.
          */
         get: operations["iki_server_api_notebooks_get_notebook_draft"];
         /**
@@ -3989,6 +3990,28 @@ export interface paths {
          *     told.
          */
         put: operations["iki_server_api_projects_set_lab_roles"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/notebook/entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a project's notebook entries
+         * @description The project's notebook entries, including experiments, most recently edited first.
+         *     An autosave counts as an edit, so a draft being written comes first. Each says who
+         *     started it and made the last save, and whether autosaves wait for a checkpoint.
+         */
+        get: operations["iki_server_api_notebooks_list_notebook_entries"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -9759,6 +9782,11 @@ export interface components {
             /** @description For a type with an amount (ADR 0139): how much there is of it to start with, in its unit or one that converts to it. */
             amount?: components["schemas"]["AmountIn"] | null;
             /**
+             * Folder
+             * @description A folder of the project to file it in, as it's made (ADR 0337). Filing changes nothing in the record.
+             */
+            folder?: string | null;
+            /**
              * Hold Reason
              * @description Why to save it though it breaks rules that hold records for review, such as a result outside its specification (ADR 0127): it's saved, and held. Without it, such a save is refused with `hold_reason_required`.
              */
@@ -14585,6 +14613,11 @@ export interface components {
             id: string;
             /** Review */
             review: string;
+            /**
+             * Review Label
+             * @description The review state's label in the procedure the entry is pinned to.
+             */
+            review_label: string | null;
             /** Revision */
             revision: number;
             /**
@@ -14624,6 +14657,8 @@ export interface components {
         };
         /** NotebookEditOut */
         NotebookEditOut: {
+            /** @description The agent that saved it, acting for user, if one did (ADR 0072). */
+            agent: components["schemas"]["AgentOut"] | null;
             /** Base Revision */
             base_revision: number;
             /** Changes */
@@ -14645,10 +14680,98 @@ export interface components {
             revision: number | null;
             /** Sequence */
             sequence: number;
+            /** @description Who saved it. */
+            user: components["schemas"]["UserOut"] | null;
             /** User Id */
             user_id: string | null;
             /** Via */
             via: string;
+        };
+        /** NotebookEntryFilters */
+        NotebookEntryFilters: {
+            /**
+             * Archived
+             * @description Archived entries instead of active ones.
+             * @default false
+             */
+            archived: boolean;
+            /**
+             * Cursor
+             * @description From the previous page's next_cursor.
+             */
+            cursor?: string | null;
+            /**
+             * Limit
+             * @description Items per page.
+             * @default 50
+             */
+            limit: number;
+            /**
+             * Q
+             * @description Entries whose HRID or title contains it.
+             * @default
+             */
+            q: string;
+        };
+        /** NotebookEntrySummaryOut */
+        NotebookEntrySummaryOut: {
+            /** Archived */
+            archived: boolean;
+            /**
+             * Checkpointed At
+             * Format: date-time
+             * @description When its current revision was saved.
+             */
+            checkpointed_at: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** @description Who started the entry. */
+            created_by: components["schemas"]["UserOut"] | null;
+            /**
+             * Edited At
+             * Format: date-time
+             * @description When its document or record last changed.
+             */
+            edited_at: string;
+            /** @description Who made the last save. */
+            edited_by: components["schemas"]["UserOut"] | null;
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Locked */
+            locked: boolean;
+            /** Part Of */
+            part_of: string | null;
+            /**
+             * Pending
+             * @description Whether autosaves are waiting for a checkpoint.
+             */
+            pending: boolean;
+            /** Review */
+            review: string;
+            /**
+             * Review Label
+             * @description The review state's label in the procedure the entry is pinned to.
+             */
+            review_label: string | null;
+            /** Revision */
+            revision: number;
+            /**
+             * Signed
+             * @description Whether the entry is in a signed final state.
+             */
+            signed: boolean;
+            /** Title */
+            title: string;
+            /** Type */
+            type: string;
         };
         /** NotebookProtocolIn */
         NotebookProtocolIn: {
@@ -14678,6 +14801,8 @@ export interface components {
         };
         /** NotebookSavedEditOut */
         NotebookSavedEditOut: {
+            /** @description The agent that saved it, acting for user, if one did (ADR 0072). */
+            agent: components["schemas"]["AgentOut"] | null;
             /** Base Revision */
             base_revision: number;
             /** Body */
@@ -14701,6 +14826,8 @@ export interface components {
             revision: number | null;
             /** Sequence */
             sequence: number;
+            /** @description Who saved it. */
+            user: components["schemas"]["UserOut"] | null;
             /** User Id */
             user_id: string | null;
             /** Via */
@@ -15866,6 +15993,16 @@ export interface components {
         Page_NotebookEditOut_: {
             /** Items */
             items: components["schemas"]["NotebookEditOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
+        /** Page[NotebookEntrySummaryOut] */
+        Page_NotebookEntrySummaryOut_: {
+            /** Items */
+            items: components["schemas"]["NotebookEntrySummaryOut"][];
             /**
              * Next Cursor
              * @description Pass as cursor for the next page; null at the end.
@@ -43834,6 +43971,87 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_notebooks_list_notebook_entries: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+                /** @description Entries whose HRID or title contains it. */
+                q?: string;
+                /** @description Archived entries instead of active ones. */
+                archived?: boolean;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_NotebookEntrySummaryOut_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
                 };
             };
             /** @description Some fields or parameters are invalid: `errors` says which, and why. */

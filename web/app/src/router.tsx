@@ -32,6 +32,7 @@ import {
   validateNewEntitySearch,
 } from "./entities";
 import { validateAuditSearch } from "./audit-trail";
+import { validateHistorySearch, validateNotebookSearch } from "./notebook-search";
 import { validateLineageSearch } from "./lineage";
 import { validateListSearch } from "./lists";
 import { validateEntrySearch, validateTypePageSearch } from "./lab-lists";
@@ -151,6 +152,11 @@ const RecordPages = lazyRouteComponent(entityPages, "RecordPages");
 const NewEntity = lazyRouteComponent(entityFormPages, "NewEntity");
 const EditEntity = lazyRouteComponent(entityFormPages, "EditEntity");
 const EntityAudit = lazyRouteComponent(() => import("./pages/entity-audit"), "EntityAudit");
+const NotebookHistory = lazyRouteComponent(
+  () => import("./pages/notebook-history"),
+  "NotebookHistory",
+);
+const ProjectNotebook = lazyRouteComponent(() => import("./pages/notebook"), "ProjectNotebook");
 const EntityLineage = lazyRouteComponent(() => import("./pages/lineage"), "EntityLineage");
 const EntityViewer = lazyRouteComponent(() => import("./pages/entity-viewer"), "EntityViewer");
 const EntityComponent = lazyRouteComponent(
@@ -334,6 +340,15 @@ const projectEntitiesRoute = createRoute({
         .catch(() => undefined),
     ]),
   component: ProjectEntities,
+});
+
+// Its notebook (ADR 0335): ?q=, ?show=archived, ?new=entry.
+const projectNotebookRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: "notebook",
+  validateSearch: validateNotebookSearch,
+  loader: ({ context }) => context.queryClient.query(typesQuery),
+  component: ProjectNotebook,
 });
 
 const projectFoldersRoute = createRoute({
@@ -662,6 +677,14 @@ const entityAuditRoute = createRoute({
   component: EntityAudit,
 });
 
+// A notebook entry's history (ADR 0335): ?from= and ?to= the revisions compared.
+const entityHistoryRoute = createRoute({
+  getParentRoute: () => entityRoute,
+  path: "history",
+  validateSearch: validateHistorySearch,
+  component: NotebookHistory,
+});
+
 const entityLineageRoute = createRoute({
   getParentRoute: () => entityRoute,
   path: "lineage",
@@ -883,6 +906,7 @@ const routeTree = rootRoute.addChildren([
       projectOverviewRoute,
       projectMembersRoute,
       projectEntitiesRoute,
+      projectNotebookRoute,
       projectFoldersRoute,
       projectRequestsRoute,
       projectStockRoute,
@@ -913,6 +937,7 @@ const routeTree = rootRoute.addChildren([
       entityOverviewRoute,
       entityEditRoute,
       entityAuditRoute,
+      entityHistoryRoute,
       entityLineageRoute,
       entityViewerRoute,
       entityComponentRoute,

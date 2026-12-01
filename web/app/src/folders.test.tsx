@@ -222,6 +222,51 @@ describe("a project's folders", () => {
     ]);
   });
 
+  it("starts a notebook entry in the folder you're in, filed there as it's made", async () => {
+    onFolders();
+    answer(
+      "GET /api/v1/entity-types",
+      page([
+        PROTEIN,
+        {
+          ...PROTEIN,
+          name: "iki/core.NotebookEntry",
+          plugin: "iki/core",
+          label: "Notebook entry",
+          label_plural: "Notebook entries",
+          ancestors: ["iki/core.Entity"],
+          hrid_prefix: "NBK",
+          identity: [],
+        },
+      ]),
+    );
+    answer(
+      "POST /api/v1/entities",
+      entity({ id: ENTRY_ID, hrid: "NBK-000012", type: "iki/core.NotebookEntry" }),
+    );
+    const { user, router } = await renderApp(`/projects/kinase-atlas/folders/?folder=${ROUND_2}`);
+    await screen.findByRole("table", { name: "Round 2 minipreps" });
+    await user.click(await screen.findByRole("button", { name: "New entry" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Blank entry" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "New entry" });
+    expect(dialog).toHaveTextContent("It’s filed in Round 2 minipreps.");
+    await user.type(
+      within(dialog).getByRole("textbox", { name: /Title/ }),
+      "Colony PCR of pUC19-GFP clones",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Create and start writing" }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/entities/NBK-000012/");
+    });
+    expect(calls("POST", "/api/v1/entities")[0]?.body).toEqual({
+      project: KINASE.id,
+      type: "iki/core.NotebookEntry",
+      values: { title: "Colony PCR of pUC19-GFP clones" },
+      reason: "",
+      folder: ROUND_2,
+    });
+  });
+
   it("makes a folder inside the one you're in", async () => {
     onFolders();
     const { user } = await renderApp(`/projects/kinase-atlas/folders/?folder=${CLONING}`);

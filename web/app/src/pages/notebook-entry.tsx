@@ -1,0 +1,611 @@
+/**
+ * A notebook entry's own part of its page (ADR 0335): its document, written here by those
+ * who can edit it and read by everyone else, then where it is in the notebook: its
+ * project's notebook, the entry it's part of, its child entries, and the revision it was started from. An
+ * experiment is a notebook entry, so its page has the same.
+ */
+
+import { ifMatch, unwrap } from "@ikisci/sdk";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useId, useState } from "react";
+import { Button as AriaButton, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
+
+import { iki, meQuery, membersQuery, problemOf, useApiMutation } from "../api";
+import {
+  apiRef,
+  ENTITIES,
+  entityQuery,
+  personName,
+  type Entity,
+  type EntityType,
+} from "../entities";
+import {
+  childrenQuery,
+  draftQuery,
+  entryPickerQuery,
+  entryTypes,
+  protocolRunQuery,
+  recentRevisionsQuery,
+  stepOutcomes,
+  type Block,
+  type NotebookChild,
+  type NotebookRow,
+  type PickedEntry,
+  type ServerBlock,
+} from "../notebook";
+import { useDraft } from "../notebook-draft";
+import { SearchPicker } from "../search-picker";
+import {
+  Badge,
+  ConfirmDialog,
+  Loading,
+  ProblemAlert,
+  SelectField,
+  TextField,
+  useMessages,
+} from "../ui";
+import { signaturesQuery } from "./entity-signatures";
+import { NotebookDocument, type Outcome } from "./notebook-document";
+import { NotebookEditor } from "./notebook-editor";
+import { StartFromDialog } from "./notebook-start";
+
+/** Whether this person writes in the entry now: they edit it, and nothing stops it. */
+export function writable(entity: Entity): boolean {
+  return entity.can.edit && !entity.locked && !entity.archived && entity.owner_project !== null;
+}
+
+export default function NotebookEntryPanel({
+  entity,
+  type,
+  types,
+}: {
+  entity: Entity;
+  type: EntityType | undefined;
+  types: EntityType[];
+}) {
+  const [starting, setStarting] = useState(false);
+  const actions = (
+    <EntryActions
+      entity={entity}
+      onStart={() => {
+        setStarting(true);
+      }}
+    />
+  );
+  return (
+    <>
+      {writable(entity) ? (
+        <WritableEntry key={entity.id} entity={entity} actions={actions} />
+      ) : (
+        <ReadOnlyEntry entity={entity} type={type} actions={actions} />
+      )}
+      <InTheNotebook entity={entity} types={types} />
+      {starting ? (
+        <StartFromDialog
+          source={{
+            id: entity.id,
+            hrid: entity.hrid,
+            title: entity.title,
+            revision: entity.revision,
+            type: entity.type,
+          }}
+          project={entity.owner_project}
+          types={types}
+          onClose={() => {
+            setStarting(false);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function EntryActions({ entity, onStart }: { entity: Entity; onStart: () => void }) {
+  const navigate = useNavigate();
+  return (
+    <MenuTrigger>
+      <AriaButton className="button button-icon" aria-label={`More for ${entity.hrid}’s entry`}>
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <circle cx="5" cy="12" r="1.6" />
+          <circle cx="12" cy="12" r="1.6" />
+          <circle cx="19" cy="12" r="1.6" />
+        </svg>
+      </AriaButton>
+      <Popover className="menu-popover" placement="bottom end">
+        <Menu
+          className="menu"
+          aria-label={`More for ${entity.hrid}’s entry`}
+          onAction={(key) => {
+            if (key === "history")
+              void navigate({ to: "/entities/$ref/history/", params: { ref: entity.hrid } });
+            if (key === "start") onStart();
+          }}
+        >
+          <MenuItem id="history" className="menu-item">
+            History and differences
+          </MenuItem>
+          {entity.owner_project ? (
+            <MenuItem id="start" className="menu-item">
+              Start a new entry from this…
+            </MenuItem>
+          ) : null}
+        </Menu>
+      </Popover>
+    </MenuTrigger>
+  );
+}
+
+/** Its protocol steps' outcomes, by the step's block ID in the entry, each naming who
+ * recorded it: read only once there are steps. Who is found among the project's members
+ * and those who made its recent revisions, as recording an outcome makes one. */
+function useOutcomes(
+  entity: Entity,
+  body: readonly (Block | ServerBlock)[],
+): ReadonlyMap<string, Outcome> | undefined {
+  const steps = body.some((b) => b.kind === "step");
+  const project = entity.owner_project?.id ?? "";
+  const run = useQuery({ ...protocolRunQuery(entity.id), enabled: steps }).data;
+  const revisions = useQuery({ ...recentRevisionsQuery(entity.id), enabled: steps }).data;
+  const members = useQuery({ ...membersQuery(project), enabled: steps && Boolean(project) }).data;
+  const me = useQuery(meQuery).data;
+  if (!steps || !run) return undefined;
+  const names = new Map<string, string>();
+  for (const member of members ?? []) {
+    if (member.user) names.set(member.user.id, personName(member.user));
+  }
+  for (const r of revisions?.items ?? []) if (r.user) names.set(r.user.id, personName(r.user));
+  if (me) names.set(me.id, "you");
+  const shown = new Map<string, Outcome>();
+  for (const [block, row] of stepOutcomes(body, run.protocol?.body ?? [], run.steps)) {
+    shown.set(block, {
+      status: row.status,
+      who: row.by ? (names.get(row.by) ?? null) : null,
+      at: row.at,
+      reason: row.reason,
+    });
+  }
+  return shown;
+}
+
+function WritableEntry({ entity, actions }: { entity: Entity; actions: React.ReactNode }) {
+  const me = useQuery(meQuery).data;
+  const client = useQueryClient();
+  const { draft, controller } = useDraft(entity.id, me?.id ?? "", () => {
+    // A new revision, or autosaves now waiting for one: what can be signed changed.
+    void client.invalidateQueries({ queryKey: entityQuery(entity.hrid).queryKey });
+    void client.invalidateQueries({
+      queryKey: signaturesQuery(apiRef(entity), false).queryKey.slice(0, -1),
+    });
+  });
+  const outcomes = useOutcomes(entity, draft.blocks);
+  if (draft.loadProblem) return <ProblemAlert problem={draft.loadProblem} />;
+  if (!draft.loaded) return <Loading label="Loading the entry…" />;
+  return (
+    <NotebookEditor
+      draft={draft}
+      controller={controller}
+      projectId={entity.owner_project?.id ?? ""}
+      title={entity.title}
+      actions={actions}
+      {...(outcomes ? { outcomes } : {})}
+    />
+  );
+}
+
+function ReadOnlyEntry({
+  entity,
+  type,
+  actions,
+}: {
+  entity: Entity;
+  type: EntityType | undefined;
+  actions: React.ReactNode;
+}) {
+  const id = useId();
+  // Readers of its project read its latest draft; others see the revision they can open.
+  const readsDraft = entity.owner_project !== null;
+  const draft = useQuery({ ...draftQuery(entity.id), enabled: readsDraft, staleTime: 0 });
+  const body = readsDraft ? draft.data?.body : (entity.values["body"] as ServerBlock[] | undefined);
+  const outcomes = useOutcomes(entity, body ?? []);
+  if (readsDraft && draft.error) return <ProblemAlert problem={problemOf(draft.error)} />;
+  if (readsDraft && !draft.data) return <Loading label="Loading the entry…" />;
+  const why = entity.archived
+    ? "It’s archived, so it can’t change."
+    : entity.locked
+      ? "It’s locked by its review state, so it can’t change."
+      : entity.can.edit
+        ? ""
+        : "You can read it. Editors of its project write in it.";
+  return (
+    <section className="card notebook" aria-labelledby={`${id}-title`}>
+      <div className="nb-bar">
+        <h2 className="section-title" id={`${id}-title`}>
+          <span className="visually-hidden">{entity.title}:</span> Entry
+        </h2>
+        <p className="nb-status">
+          Revision {entity.revision}
+          {draft.data?.pending ? ", with autosaved changes not in a revision yet" : ""}
+        </p>
+        <div className="nb-bar-actions">{actions}</div>
+      </div>
+      {why ? <p className="nb-pending muted">{why}</p> : null}
+      <NotebookDocument
+        body={body ?? []}
+        {...(outcomes ? { outcomes } : {})}
+        empty={
+          type?.name === "iki/core.NotebookEntry"
+            ? "Nothing written yet."
+            : "Nothing written in it yet."
+        }
+      />
+    </section>
+  );
+}
+
+// --- Where it is in the notebook ---------------------------------------------------------
+
+function InTheNotebook({ entity, types }: { entity: Entity; types: EntityType[] }) {
+  const id = useId();
+  const project = entity.owner_project;
+  const parent = typeof entity.values["part_of"] === "string" ? entity.values["part_of"] : null;
+  const origin = (
+    entity.values["started_from"] as { record_id: string; record_revision: number }[] | undefined
+  )?.[0];
+  const refs = entity.refs as Record<string, { hrid: string; title: string } | undefined>;
+  const parentRef = parent ? refs[parent] : undefined;
+  const originRef = origin ? refs[origin.record_id] : undefined;
+  return (
+    <section className="card nb-place" aria-labelledby={`${id}-title`}>
+      <h2 className="section-title" id={`${id}-title`}>
+        In the notebook
+      </h2>
+      <dl className="rail-facts">
+        {/* Its folders are under its title, as any record's are (ADR 0337). */}
+        <dt>Notebook</dt>
+        <dd>
+          {project ? (
+            <Link to="/projects/$slug/notebook/" params={{ slug: project.slug }}>
+              {project.name}’s notebook
+            </Link>
+          ) : (
+            <span className="muted">In a project you can’t see</span>
+          )}
+        </dd>
+        {parent ? (
+          <>
+            <dt>Part of</dt>
+            <dd>
+              <Link to="/entities/$ref/" params={{ ref: parentRef?.hrid ?? parent }}>
+                {parentRef ? `${parentRef.hrid} · ${parentRef.title}` : "An entry you can’t open"}
+              </Link>
+            </dd>
+          </>
+        ) : null}
+        {origin ? (
+          <>
+            <dt>Started from</dt>
+            <dd>
+              <Link
+                to="/entities/$ref/revisions/$number/"
+                params={{
+                  ref: originRef?.hrid ?? origin.record_id,
+                  number: String(origin.record_revision),
+                }}
+              >
+                {originRef ? `${originRef.hrid} · ${originRef.title}` : "An entry"}, revision{" "}
+                {origin.record_revision}
+              </Link>
+            </dd>
+          </>
+        ) : null}
+      </dl>
+      <ChildEntries entity={entity} types={types} />
+    </section>
+  );
+}
+
+/** The latest signature over its children: the revision of each it signed. */
+function signedChildren(
+  signatures: {
+    status: string;
+    signed_at: string;
+    evidence: { name: string; records: { hrid: string; revision: number }[] }[];
+  }[],
+) {
+  const over = signatures
+    .filter((s) => s.status === "carried" && s.evidence.some((e) => e.name === "notebook_children"))
+    .sort((a, b) => b.signed_at.localeCompare(a.signed_at))[0];
+  if (!over) return null;
+  const records = over.evidence.find((e) => e.name === "notebook_children")?.records ?? [];
+  return { at: over.signed_at, revisions: new Map(records.map((r) => [r.hrid, r.revision])) };
+}
+
+function ChildEntries({ entity, types }: { entity: Entity; types: EntityType[] }) {
+  const id = useId();
+  const children = useQuery(childrenQuery(entity.id));
+  const signatures = useQuery(signaturesQuery(apiRef(entity), false)).data?.signatures ?? [];
+  const signed = signedChildren(signatures);
+  const [adding, setAdding] = useState<"new" | "link" | null>(null);
+  const project = entity.owner_project;
+  // A child is in the parent's project: whoever writes there can add one.
+  const canAdd = Boolean(project) && entity.can.edit && !entity.archived;
+  const rows = children.data ?? [];
+  const done = rows.filter((c) => c.signed).length;
+  return (
+    <div className="nb-children" aria-labelledby={`${id}-title`} role="group">
+      <div className="section-head">
+        <h3 className="section-title" id={`${id}-title`}>
+          Child entries
+        </h3>
+        {rows.length ? (
+          <p className="muted">
+            {done} of {rows.length} signed. Each is signed on its own
+            {signed ? "; the parent’s signature covers the revisions below" : ""}.
+          </p>
+        ) : null}
+      </div>
+      {children.error ? <ProblemAlert problem={problemOf(children.error)} /> : null}
+      {children.isLoading ? <Loading label="Loading child entries…" /> : null}
+      {rows.length ? (
+        <ul className="rows" aria-label="Child entries">
+          {rows.map((child) => (
+            <ChildRow key={child.id} child={child} signedAt={signed?.revisions.get(child.hrid)} />
+          ))}
+        </ul>
+      ) : children.data ? (
+        <p className="muted">
+          None. A piece of work with its own owner or sign-off is a child entry; anything else is a
+          section of this one.
+        </p>
+      ) : null}
+      {canAdd ? (
+        <div className="actions">
+          <button
+            type="button"
+            className="button"
+            onClick={() => {
+              setAdding("new");
+            }}
+          >
+            New child entry
+          </button>
+          <button
+            type="button"
+            className="button button-quiet"
+            onClick={() => {
+              setAdding("link");
+            }}
+          >
+            Link an existing entry
+          </button>
+        </div>
+      ) : null}
+      {adding === "new" ? (
+        <NewChildDialog
+          parent={entity}
+          types={types}
+          onClose={() => {
+            setAdding(null);
+          }}
+        />
+      ) : null}
+      {adding === "link" ? (
+        <LinkChildDialog
+          parent={entity}
+          existing={new Set(rows.map((r) => r.id))}
+          onClose={() => {
+            setAdding(null);
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function ChildRow({ child, signedAt }: { child: NotebookChild; signedAt: number | undefined }) {
+  return (
+    <li className="row">
+      <div className="row-main">
+        <span className="row-title">
+          <Link to="/entities/$ref/" params={{ ref: child.hrid }}>
+            {child.title}
+          </Link>{" "}
+          <code className="id-chip">{child.hrid}</code>
+          {child.review_label ? (
+            <>
+              {" "}
+              <Badge muted={!child.signed}>{child.review_label}</Badge>
+            </>
+          ) : null}
+          {child.archived ? (
+            <>
+              {" "}
+              <Badge muted>Archived</Badge>
+            </>
+          ) : null}
+        </span>
+        <span className="row-meta">
+          {signedAt === undefined ? (
+            `Revision ${String(child.revision)}`
+          ) : signedAt === child.revision ? (
+            <>
+              Signed with the parent at{" "}
+              <Link
+                to="/entities/$ref/revisions/$number/"
+                params={{ ref: child.hrid, number: String(signedAt) }}
+              >
+                revision {signedAt}
+              </Link>
+              , as it is now.
+            </>
+          ) : (
+            <>
+              Signed with the parent at{" "}
+              <Link
+                to="/entities/$ref/revisions/$number/"
+                params={{ ref: child.hrid, number: String(signedAt) }}
+              >
+                revision {signedAt}
+              </Link>
+              ; it’s at revision {child.revision} now.{" "}
+              <Link
+                to="/entities/$ref/history/"
+                params={{ ref: child.hrid }}
+                search={{ from: signedAt, to: child.revision }}
+              >
+                What changed
+              </Link>
+            </>
+          )}
+        </span>
+      </div>
+    </li>
+  );
+}
+
+function NewChildDialog({
+  parent,
+  types,
+  onClose,
+}: {
+  parent: Entity;
+  types: EntityType[];
+  onClose: () => void;
+}) {
+  const [title, setTitle] = useState("");
+  const kinds = entryTypes(types);
+  const [kind, setKind] = useState(kinds[0]?.name ?? "iki/core.NotebookEntry");
+  const navigate = useNavigate();
+  const { say } = useMessages();
+  const create = useApiMutation(async () =>
+    unwrap(
+      await iki.POST("/api/v1/entities", {
+        body: {
+          project: parent.owner_project?.id ?? "",
+          type: kind,
+          values: {
+            title: title.trim(),
+            part_of: parent.id,
+          },
+          reason: "",
+        },
+      }),
+    ),
+  );
+  const problem = create.error ? problemOf(create.error) : undefined;
+  return (
+    <ConfirmDialog
+      isOpen
+      title={`New child entry of ${parent.hrid}`}
+      confirmLabel="Create child entry"
+      confirmVariant="primary"
+      confirmDisabled={!title.trim()}
+      busy={create.isPending}
+      problem={problem}
+      onCancel={onClose}
+      onConfirm={() => {
+        create.mutate(undefined, {
+          onSuccess: (made) => {
+            onClose();
+            say(`Created ${made.hrid}, part of ${parent.hrid}.`);
+            void navigate({ to: "/entities/$ref/", params: { ref: made.hrid } });
+          },
+        });
+      }}
+    >
+      <p>
+        It has its own owner, review and signatures, and is listed under {parent.hrid}. Signing{" "}
+        {parent.hrid} covers the revision each child is at then.
+      </p>
+      <TextField label="Title" value={title} onChange={setTitle} maxLength={200} />
+      {kinds.length > 1 ? (
+        <SelectField
+          label="Kind of entry"
+          value={kind}
+          onChange={setKind}
+          options={kinds.map((t) => ({ value: t.name, label: t.label }))}
+        />
+      ) : null}
+    </ConfirmDialog>
+  );
+}
+
+function LinkChildDialog({
+  parent,
+  existing,
+  onClose,
+}: {
+  parent: Entity;
+  existing: ReadonlySet<string>;
+  onClose: () => void;
+}) {
+  const [chosen, setChosen] = useState<PickedEntry | null>(null);
+  const { say } = useMessages();
+  const client = useQueryClient();
+  const projectId = parent.owner_project?.id ?? "";
+  const link = useApiMutation(async (row: NotebookRow) =>
+    unwrap(
+      await iki.PATCH("/api/v1/entities/{ref}", {
+        params: { path: { ref: row.id }, header: ifMatch(row.revision) },
+        body: { values: { part_of: parent.id }, reason: "" },
+      }),
+    ),
+  );
+  const problem = link.error ? problemOf(link.error) : undefined;
+  return (
+    <ConfirmDialog
+      isOpen
+      title={`Link an entry as part of ${parent.hrid}`}
+      confirmLabel="Link as child entry"
+      confirmVariant="primary"
+      confirmDisabled={!chosen}
+      busy={link.isPending}
+      problem={problem}
+      onCancel={onClose}
+      onConfirm={() => {
+        if (!chosen) return;
+        link.mutate(chosen.row, {
+          onSuccess: (saved) => {
+            void client.invalidateQueries({ queryKey: ENTITIES });
+            onClose();
+            say(`${saved.hrid} is part of ${parent.hrid} now.`);
+          },
+        });
+      }}
+    >
+      <p>
+        The entry you choose keeps its own owner, review and signatures. It’s changed to say it’s
+        part of {parent.hrid}, a revision of its own.
+      </p>
+      <SearchPicker
+        label="Entry"
+        help={`An entry in ${parent.owner_project?.name ?? "this project"}, by its ID or title.`}
+        value={chosen}
+        onChange={setChosen}
+        find={{
+          query: (typed) =>
+            entryPickerQuery(
+              projectId,
+              typed,
+              (r) =>
+                r.id !== parent.id && !existing.has(r.id) && !r.locked && r.part_of !== parent.id,
+            ),
+        }}
+        textOf={(p) => `${p.row.hrid} · ${p.row.title}`}
+        render={renderPick}
+        emptyText={(typed) => (typed ? `No entry matches “${typed}”.` : "No other entries yet.")}
+      />
+    </ConfirmDialog>
+  );
+}
+
+function renderPick(p: PickedEntry) {
+  return (
+    <span>
+      {p.row.title} <span className="muted">{p.row.hrid}</span>
+      {p.row.part_of ? <span className="muted"> · part of another entry</span> : null}
+      <span className="muted"> · {personName(p.row.created_by)}</span>
+    </span>
+  );
+}

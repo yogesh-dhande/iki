@@ -1951,7 +1951,10 @@ Projects choose a procedure for notebook entries through the review choices
 API, with optional choices for individual subtypes. Iki's core notebook
 roles can play the steps in `iki/core.notebook_review@1`.
 
-Use the ordinary entity API to create and find entries by title. Resume
+Use the ordinary entity API to create and find entries by title.
+`GET /projects/{project_id}/notebook/entries` lists a project's entries, most
+recently edited first, with who started each, who made its last save and
+whether autosaves wait for a checkpoint. Resume
 with `GET /notebook-entries/{ref}/draft`. Send its ETag and edit number to
 `PUT /notebook-entries/{ref}/draft` with the complete ordered body. Keep the
 returned `block_id` for each retained block and omit it for a new block.

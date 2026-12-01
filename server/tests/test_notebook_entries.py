@@ -403,3 +403,48 @@ def test_start_from_chosen_revision_only_copies_layout_and_method(world: World) 
     assert duplicate["pinned"][0]["revision"] == 1
     assert response(editor.get(f"/entities/{duplicate['id']}/signatures"))["signatures"] == []
     assert not FileUse.objects.filter(entity_id=duplicate["id"]).exists()
+
+
+def test_project_notebook_lists_entries_with_their_drafts(world: World) -> None:
+    editor = Api(world.browser("editor"))
+    viewer = Api(world.browser("viewer"))
+    outsider = Api(world.browser("outsider"))
+    base = f"/projects/{world.project.pk}/notebook"
+    filed = make(world, title="Plate coating, day 1")
+    loose = make(world, title="Weekly meeting notes")
+    archived = make(world, title="Abandoned draft")
+    response(editor.patch(f"/entities/{archived['id']}", {"archived": True}, headers=seen(1)))
+
+    # The other editor's autosave puts the entry first, named as its last save, pending.
+    url = draft_path(filed)
+    response(
+        save(Api(world.browser("via_team")), url, response(editor.get(url + "/draft")), [section()])
+    )
+    rows = viewer.every(base + "/entries")
+    assert [r["hrid"] for r in rows] == [filed["hrid"], loose["hrid"]]
+    first, second = rows
+    assert first["pending"] and first["edited_by"]["id"] == str(world.users["via_team"].pk)
+    assert first["created_by"]["id"] == str(world.users["editor"].pk)
+    assert first["revision"] == 1 and "folder" not in first
+    assert (first["review"], first["review_label"], first["signed"]) == ("recorded", "Draft", False)
+    assert not second["pending"] and second["edited_by"]["id"] == str(world.users["editor"].pk)
+    assert first["edited_at"] > second["edited_at"]
+
+    assert [r["hrid"] for r in viewer.every(base + "/entries", q="meeting")] == [loose["hrid"]]
+    assert [r["hrid"] for r in viewer.every(base + "/entries", archived=True)] == [archived["hrid"]]
+    # A page at a time, newest edit first, with no entry twice.
+    paged = response(viewer.get(base + "/entries", limit=1))
+    rest = response(viewer.get(base + "/entries", limit=1, cursor=paged["next_cursor"]))
+    assert [paged["items"][0]["hrid"], rest["items"][0]["hrid"]] == [filed["hrid"], loose["hrid"]]
+    assert rest["next_cursor"] is None
+
+    problem(outsider.get(base + "/entries"), 404, "not_found")
+
+    # Each edit names who saved it, and the children name their review state.
+    (latest, *_older) = viewer.every(url + "/edits")
+    assert latest["user"]["name"] == world.users["via_team"].name and latest["agent"] is None
+    saved = response(viewer.get(f"{url}/edits/{latest['sequence']}"))
+    assert saved["user"]["id"] == str(world.users["via_team"].pk)
+    child = make(world, title="Plate reading", part_of=filed["id"])
+    (row,) = viewer.every(url + "/children")
+    assert (row["id"], row["review_label"]) == (child["id"], "Draft")

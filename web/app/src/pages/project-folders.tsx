@@ -35,6 +35,7 @@ import {
   type FolderSearch,
 } from "../folders";
 import { usePageTitle } from "../layout";
+import { entryTypes } from "../notebook";
 import { countsQuery } from "../lists";
 import { useProject } from "../project";
 import { TypeWithDot } from "../type-color";
@@ -56,6 +57,7 @@ import {
   type Destination,
   type FolderAt,
 } from "./folder-dialogs";
+import { NewEntryMenu } from "./notebook-start";
 
 /** The address of a folder, `undefined` for the top level, keeping the type and order
  * chosen. */
@@ -104,6 +106,7 @@ export function ProjectFolders() {
   // The path to the folder you're in, from the top level: nothing at the top level.
   const path: FolderCrumb[] = search.folder ? (contents.data?.pages[0]?.breadcrumb ?? []) : [];
   const here = path.at(-1);
+  const types = useQuery(typesQuery).data ?? [];
   usePageTitle(`${here ? here.name : "Folders"} · ${project.name}`);
   const [picks, setPicks] = useState<{ folder: string | undefined; keys: Set<string> }>({
     folder: search.folder,
@@ -160,6 +163,14 @@ export function ProjectFolders() {
                 >
                   New folder
                 </Button>
+                {/* A notebook entry started here is filed here (ADR 0337). */}
+                {entryTypes(types).length ? (
+                  <NewEntryMenu
+                    project={project}
+                    types={types}
+                    {...(here ? { folder: { id: here.id, name: here.name } } : {})}
+                  />
+                ) : null}
                 {here ? (
                   <FolderMenu
                     label={`Actions for ${here.name}`}

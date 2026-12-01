@@ -1,0 +1,328 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  blockProblem,
+  diffBodies,
+  emptyBlock,
+  fromServer,
+  grouped,
+  hasMark,
+  marksAt,
+  merge,
+  normalize,
+  replaceText,
+  savable,
+  serialize,
+  startedFrom,
+  stepOutcomes,
+  textOf,
+  timelineOf,
+  toggleMark,
+  wordDiff,
+  type Block,
+  type NotebookEdit,
+  type ServerBlock,
+  type StepOutcome,
+} from "./notebook";
+
+const section = (id: string, heading: string, date = "2026-11-30"): ServerBlock => ({
+  block_id: id,
+  kind: "section",
+  date,
+  heading,
+});
+const prose = (id: string, text: string, method = false): ServerBlock => ({
+  block_id: id,
+  kind: "prose",
+  prose: [{ text }],
+  ...(method ? { method: true } : {}),
+});
+
+describe("prose spans", () => {
+  it("keeps spans as Iki does: joined, ordered marks, no empty text or null characters", () => {
+    expect(
+      normalize([
+        { text: "Add 5 ", marks: [] },
+        { text: "" },
+        { text: "µL\u0000 ", marks: null },
+        { text: "Tris", marks: ["italic", "bold"] },
+      ]),
+    ).toEqual([{ text: "Add 5 µL " }, { text: "Tris", marks: ["bold", "italic"] }]);
+  });
+
+  it("toggles a mark over a selection, and takes it off when all of it has it", () => {
+    const spans = [{ text: "H2O at 37 C" }];
+    const bold = toggleMark(spans, 0, 3, "bold");
+    expect(bold).toEqual([{ text: "H2O", marks: ["bold"] }, { text: " at 37 C" }]);
+    expect(hasMark(bold, 0, 3, "bold")).toBe(true);
+    expect(hasMark(bold, 0, 4, "bold")).toBe(false);
+    expect(toggleMark(bold, 0, 3, "bold")).toEqual([{ text: "H2O at 37 C" }]);
+  });
+
+  it("lets subscript and superscript exclude each other", () => {
+    const sub = toggleMark([{ text: "H2O" }], 1, 2, "subscript");
+    expect(sub[1]).toEqual({ text: "2", marks: ["subscript"] });
+    const sup = toggleMark(sub, 1, 2, "superscript");
+    expect(sup[1]).toEqual({ text: "2", marks: ["superscript"] });
+  });
+
+  it("carries the marks before the caret into what's typed", () => {
+    const spans = [{ text: "Tris", marks: ["bold" as const] }, { text: " buffer" }];
+    expect(marksAt(spans, 2)).toEqual(["bold"]);
+    expect(marksAt(spans, 4)).toEqual(["bold"]);
+    expect(marksAt(spans, 5)).toEqual([]);
+    expect(replaceText(spans, 4, 4, "-HCl")).toEqual([
+      { text: "Tris-HCl", marks: ["bold"] },
+      { text: " buffer" },
+    ]);
+    expect(textOf(replaceText(spans, 0, 4, "HEPES", []))).toBe("HEPES buffer");
+  });
+});
+
+describe("saving blocks", () => {
+  it("says what a block needs before it can be saved", () => {
+    expect(blockProblem({ ...emptyBlock("section"), heading: " " } as Block)).toBe(
+      "Give the section a heading.",
+    );
+    expect(blockProblem(emptyBlock("checklist"))).toBe("Write at least one step.");
+    expect(blockProblem(emptyBlock("image"))).toBe("Upload the image.");
+    expect(blockProblem({ ...emptyBlock("file"), file: "f1" } as Block)).toBe("Add a caption.");
+    expect(blockProblem({ ...emptyBlock("prose"), prose: [{ text: "x" }] } as Block)).toBeNull();
+  });
+
+  it("sends complete blocks, the last saved version of incomplete ones, and skips new empty text", () => {
+    const [kept, edited] = fromServer([section("b1", "Transfection"), prose("b2", "Seeded")]);
+    if (!kept || !edited) throw new Error("two blocks");
+    const halfway = { ...kept, heading: "" } as Block;
+    const typing: Block = {
+      ...edited,
+      kind: "prose",
+      prose: [{ text: "Seeded 2e5 cells" }],
+      method: false,
+    };
+    const blank = emptyBlock("prose");
+    const checklist: Block = {
+      ...emptyBlock("checklist"),
+      kind: "checklist",
+      steps: [
+        { key: "s1", text: "Thaw cells", checked: true },
+        { key: "s2", text: "  ", checked: false },
+      ],
+      method: true,
+    };
+    const lastSaved = new Map([["b1", section("b1", "Transfection")]]);
+    const sent = savable([halfway, typing, blank, checklist], lastSaved);
+    expect(sent.body).toEqual([
+      section("b1", "Transfection"),
+      prose("b2", "Seeded 2e5 cells"),
+      { kind: "checklist", steps: [{ text: "Thaw cells", checked: true }], method: true },
+    ]);
+    expect(sent.keys).toEqual(["b1", "b2", checklist.key]);
+    expect(sent.held).toEqual(["b1"]);
+  });
+
+  it("round-trips a body through the editor unchanged", () => {
+    const body: ServerBlock[] = [
+      section("b1", "Day 1"),
+      { block_id: "b2", kind: "prose", prose: [{ text: "Mix", marks: ["bold"] }], method: true },
+      { block_id: "b3", kind: "image", image: "f1", caption: "Gel, lane 3" },
+    ];
+    expect(fromServer(body).map(serialize)).toEqual(body);
+  });
+
+  it("keeps a protocol's steps as Iki gave them, ready to save, among what's sent", () => {
+    const body: ServerBlock[] = [
+      section("b1", "Transfection"),
+      { block_id: "s1", kind: "step", instruction: "Add 2 µg pIKI-12 per well", required: true },
+      prose("b2", "Seeded 2e5 cells"),
+      { block_id: "s2", kind: "step", instruction: "Image at 48 h", required: false },
+    ];
+    const blocks = fromServer(body);
+    expect(blocks.map(blockProblem)).toEqual([null, null, null, null]);
+    const saved = new Map(body.map((b) => [b.block_id ?? "", b]));
+    expect(savable(blocks, saved).body).toEqual(body);
+  });
+});
+
+describe("a protocol's steps", () => {
+  const outcome = (block_id: string, over: Partial<StepOutcome> = {}): StepOutcome => ({
+    block_id,
+    required: true,
+    status: "pending",
+    by: null,
+    at: null,
+    reason: null,
+    ...over,
+  });
+
+  it("pairs each of the entry's steps with the pinned version's by order and instruction", () => {
+    const pinned: ServerBlock[] = [
+      { block_id: "p1", kind: "step", instruction: "Thaw on ice", required: true },
+      { block_id: "p2", kind: "step", instruction: "Spin 5 min at 300 g", required: true },
+      { block_id: "p3", kind: "step", instruction: "Resuspend in PBS", required: false },
+    ];
+    const done = outcome("p3", { status: "done", by: "u1", at: "2026-12-01T09:00:00Z" });
+    const outcomes = [outcome("p1"), outcome("p2", { status: "skipped", reason: "No spin" }), done];
+    // The entry's copy has IDs of its own, and lost the second step.
+    const entry: ServerBlock[] = [
+      { block_id: "e1", kind: "step", instruction: "Thaw on ice", required: true },
+      prose("e2", "Thawed 3 vials"),
+      { block_id: "e3", kind: "step", instruction: "Resuspend in PBS", required: false },
+    ];
+    const paired = stepOutcomes(entry, pinned, outcomes);
+    expect([...paired]).toEqual([
+      ["e1", outcome("p1")],
+      ["e3", done],
+    ]);
+  });
+});
+
+describe("starting from a revision", () => {
+  it("copies sections with the new date and method blocks, unchecked; leaves the rest", () => {
+    const body: ServerBlock[] = [
+      section("b1", "Day 1", "2026-11-01"),
+      prose("b2", "Results: 42% knockdown"),
+      {
+        block_id: "b3",
+        kind: "checklist",
+        steps: [{ text: "Thaw", checked: true }],
+        method: true,
+      },
+      { block_id: "b4", kind: "image", image: "f1", caption: "Blot" },
+      { block_id: "b5", kind: "step", instruction: "Block for 1 h", required: true },
+    ];
+    const { carried, left } = startedFrom(body, "2026-12-01");
+    expect(carried).toEqual([
+      { kind: "section", date: "2026-12-01", heading: "Day 1" },
+      { kind: "checklist", steps: [{ text: "Thaw", checked: false }], method: true },
+    ]);
+    expect(left.map((b) => b.block_id)).toEqual(["b2", "b4", "b5"]);
+  });
+});
+
+describe("comparing", () => {
+  it("diffs words, keeping what's shared", () => {
+    expect(wordDiff("Incubate 30 min at 37 C", "Incubate 45 min at 37 C")).toEqual([
+      { op: "same", text: "Incubate " },
+      { op: "removed", text: "30" },
+      { op: "added", text: "45" },
+      { op: "same", text: " min at 37 C" },
+    ]);
+    expect(wordDiff("", "")).toEqual([]);
+    expect(wordDiff("a", "a")).toEqual([{ op: "same", text: "a" }]);
+  });
+
+  it("finds blocks added, removed, edited and moved, by block ID", () => {
+    const before = [
+      section("s", "Day 1"),
+      prose("a", "one"),
+      prose("b", "two"),
+      prose("c", "three"),
+      prose("e", "five"),
+    ];
+    const after = [
+      section("s", "Day 1"),
+      prose("c", "three"),
+      prose("e", "five!"),
+      prose("a", "one"),
+      prose("d", "new"),
+    ];
+    const rows = diffBodies(before, after).map((r) => [r.change, (r.after ?? r.before)?.block_id]);
+    expect(rows).toEqual([
+      ["same", "s"],
+      ["same", "c"],
+      ["edited", "e"],
+      ["moved", "a"],
+      ["removed", "b"],
+      ["added", "d"],
+    ]);
+    const both = diffBodies(
+      [prose("a", "x"), prose("b", "y")],
+      [prose("b", "y"), prose("a", "x2")],
+    );
+    expect(both.map((r) => r.change)).toEqual(["same", "edited-moved"]);
+  });
+});
+
+describe("merging another person's save", () => {
+  const base = [prose("a", "one"), prose("b", "two")];
+
+  it("takes their change to a block only they changed, and keeps mine", () => {
+    const mine = fromServer([prose("a", "one, mine"), prose("b", "two")]);
+    const theirs = [prose("a", "one"), prose("b", "two, theirs")];
+    const merged = merge(base, mine, theirs);
+    expect(merged.conflicts).toEqual([]);
+    expect(merged.blocks.map(serialize)).toEqual([
+      prose("a", "one, mine"),
+      prose("b", "two, theirs"),
+    ]);
+    expect(merged.taken).toEqual([prose("b", "two, theirs")]);
+  });
+
+  it("asks when both changed the same block differently, and settles as chosen", () => {
+    const mine = fromServer([prose("a", "mine"), prose("b", "two")]);
+    const theirs = [prose("a", "theirs"), prose("b", "two")];
+    const merged = merge(base, mine, theirs);
+    expect(merged.conflicts.map((c) => c.key)).toEqual(["a"]);
+    expect(merge(base, mine, theirs, new Map([["a", "theirs"]])).blocks.map(serialize)).toEqual([
+      prose("a", "theirs"),
+      prose("b", "two"),
+    ]);
+  });
+
+  it("keeps my new blocks after the block they followed", () => {
+    const fresh: Block = { key: "k-new", kind: "prose", prose: [{ text: "new" }], method: false };
+    const [a, b] = fromServer(base);
+    if (!a || !b) throw new Error("two blocks");
+    const theirs = [prose("z", "theirs first"), ...base];
+    const merged = merge(base, [a, fresh, b], theirs);
+    expect(merged.blocks.map((x) => x.key)).toEqual(["z", "a", "k-new", "b"]);
+  });
+
+  it("accepts their removal of a block I didn't change", () => {
+    const merged = merge(base, fromServer(base), [prose("b", "two")]);
+    expect(merged.blocks.map((x) => x.key)).toEqual(["b"]);
+    expect(merged.conflicts).toEqual([]);
+  });
+});
+
+describe("sections", () => {
+  it("groups blocks under the section before them", () => {
+    const groups = grouped([prose("p", "x"), section("s", "Day 2"), prose("q", "y")]);
+    expect(groups.map((g) => [g.section?.block_id ?? null, g.blocks.length])).toEqual([
+      [null, 1],
+      ["s", 2],
+    ]);
+  });
+});
+
+describe("history", () => {
+  const edit = (sequence: number, revision: number | null): NotebookEdit =>
+    ({
+      sequence,
+      revision,
+      kind: revision === null ? "autosave" : "checkpoint",
+      created_at: "2026-11-30T10:00:00Z",
+      changes: [],
+      user: null,
+      agent: null,
+    }) as unknown as NotebookEdit;
+
+  it("puts each checkpoint with the autosaves it made a revision of, newest first", () => {
+    const groups = timelineOf([
+      edit(6, null),
+      edit(5, 3),
+      edit(4, null),
+      edit(3, null),
+      edit(2, 2),
+      edit(1, null),
+    ]);
+    expect(
+      groups.map((g) => [g.checkpoint?.sequence ?? null, g.autosaves.map((a) => a.sequence)]),
+    ).toEqual([
+      [null, [6]],
+      [5, [4, 3]],
+      [2, [1]],
+    ]);
+  });
+});
