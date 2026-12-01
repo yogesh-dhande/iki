@@ -13,6 +13,7 @@ import {
   enteredUnit,
   formatDate,
   inSentence,
+  isA,
   type Entity,
   type EntityType,
   type FieldDef,
@@ -107,8 +108,19 @@ export const NO_RULES: Schemaed = { values_schema: { type: "object", properties:
 
 /** The fields people type in: not computed ones, nor a detached plugin's, which keep their
  * values, nor state fields, which are set on their own (ADR 0125). */
+/** A notebook entry's document is written in its editor, and where it started from is set
+ * as it's started (ADR 0335): neither is a form's. */
+const WRITTEN_ELSEWHERE = new Set(["body", "started_from"]);
+
 export function formFields(type: EntityType): FieldDef[] {
-  return type.fields.filter((f) => !f.computed && !f.detached && f.type !== "state");
+  const notebook = isA(type, "iki/core.NotebookEntry");
+  return type.fields.filter(
+    (f) =>
+      !f.computed &&
+      !f.detached &&
+      f.type !== "state" &&
+      !(notebook && WRITTEN_ELSEWHERE.has(f.name)),
+  );
 }
 
 export function itemField(field: FieldDef): FieldDef {

@@ -15,6 +15,7 @@ urlpatterns: list[URLPattern] = [
     path("projects/<slug:slug>/members/", app, name="project_members"),
     path("projects/<slug:slug>/entities/", app, name="project_entities"),
     path("projects/<slug:slug>/entities/new/", app, name="project_entity_new"),
+    path("projects/<slug:slug>/notebook/", app, name="project_notebook"),
     # Importing a spreadsheet (ADR 0178), and an import at its step.
     path("projects/<slug:slug>/entities/import/", app, name="project_sheet_import"),
     path(

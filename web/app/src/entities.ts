@@ -27,6 +27,10 @@ export type Pinned = Schemas["PinnedOut"];
 
 export const ENTITIES = ["entities"] as const;
 
+/** A project's notebook and its entries' drafts (ADR 0335): kept under ENTITIES, as a
+ * change to a record can change them. */
+export const NOTEBOOK = [...ENTITIES, "notebook"] as const;
+
 /** The installed types: they change only when the deployment does. */
 export const typesQuery = queryOptions({
   queryKey: ["entity-types"],

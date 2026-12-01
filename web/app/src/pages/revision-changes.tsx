@@ -13,6 +13,8 @@ import { entryRevisionQuery } from "../registries";
 import { Button, buttonClass, Loading, ProblemAlert, RelativeTime } from "../ui";
 import { Value } from "./entity-value";
 import { KIND, Via } from "./revision-text";
+import { isNotebookType, type ServerBlock } from "../notebook";
+import { NotebookDiff } from "./notebook-document";
 
 /** What a revision changed, field by field: before and after. */
 export function ChangesTable({
@@ -49,6 +51,21 @@ export function ChangesTable({
         <tbody>
           {changes.map(([name, change]) => {
             const field = fields.get(name);
+            // A notebook entry's document: what changed in it, word by word (ADR 0335).
+            if (name === "body" && isNotebookType(type)) {
+              return (
+                <tr key={name}>
+                  <th scope="row">{field?.label ?? name}</th>
+                  <td colSpan={2}>
+                    <NotebookDiff
+                      before={(change.before ?? []) as ServerBlock[]}
+                      after={(change.after ?? []) as ServerBlock[]}
+                      showSame={false}
+                    />
+                  </td>
+                </tr>
+              );
+            }
             return (
               <tr key={name}>
                 <th scope="row">{field?.label ?? name}</th>

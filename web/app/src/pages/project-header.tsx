@@ -131,7 +131,7 @@ export function ProjectTabs() {
         settled={settled}
         sure={[
           "Overview",
-          ...(project.can.read ? ["Entities", "Runs", "Files"] : []),
+          ...(project.can.read ? ["Entities", "Notebook", "Runs", "Files"] : []),
           ...(project.can.read || project.can.manage_webhooks ? ["Automation"] : []),
           "Members",
         ]}
@@ -149,6 +149,11 @@ export function ProjectTabs() {
           <Link to="/projects/$slug/entities/" params={{ slug: project.slug }} activeProps={tab}>
             Entities
             <TabCount count={counts?.total ?? undefined} />
+          </Link>
+        ) : null}
+        {project.can.read ? (
+          <Link to="/projects/$slug/notebook/" params={{ slug: project.slug }} activeProps={tab}>
+            Notebook
           </Link>
         ) : null}
         {project.can.read && types?.some((t) => t.name === "iki/reagents.StockItem") ? (
@@ -231,7 +236,10 @@ function NewMenu({ project }: { project: Project }) {
   const params = { slug: project.slug };
   const items = [
     ...(project.can.edit && !project.archived
-      ? [{ id: "entity", label: "Entity", to: "/projects/$slug/entities/new/" } as const]
+      ? [
+          { id: "entity", label: "Entity", to: "/projects/$slug/entities/new/" } as const,
+          { id: "notebook", label: "Notebook entry", to: "/projects/$slug/notebook/" } as const,
+        ]
       : []),
     ...(project.can.run.length
       ? [
@@ -262,7 +270,9 @@ function NewMenu({ project }: { project: Project }) {
           aria-label={`New in ${project.name}`}
           onAction={(key) => {
             const chosen = items.find((i) => i.id === key);
-            if (chosen) void navigate({ to: chosen.to, params });
+            if (chosen?.id === "notebook")
+              void navigate({ to: chosen.to, params, search: { new: "entry" } });
+            else if (chosen) void navigate({ to: chosen.to, params });
           }}
         >
           {items.map((item) => (
