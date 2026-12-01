@@ -236,8 +236,12 @@ def test_a_procedure_that_needs_a_second_factor_isnt_offered_until_the_provider_
     expect(amr).to_be_enabled()
     found.signing_assurance = "oidc_amr"
     found.save(update_fields=["signing_assurance"])
+    # A reload starts the app again, and on a busy machine it draws the record after an
+    # assertion's five seconds: wait for the signatures, as when the page was opened.
     page.reload()
+    heading.wait_for()
     expect(sign.first).to_be_enabled()
+    expect(sign.first).not_to_have_accessible_description(SECOND_FACTOR_REQUIRED)
     settings.reload()
     expect(amr).to_be_checked()
 
@@ -318,6 +322,7 @@ def test_a_turned_off_calculation_or_trigger_says_who_turned_it_off_and_who_turn
     # someone who may not run it to run it.
     record: Page = open_as("viewer", f"/entities/{protein.hrid}/")
     waiting = record.get_by_role("status", name="Calculations")
+    waiting.wait_for()
     expect(waiting).to_contain_text(
         f"Compute properties: It’s turned off in {world.project.name}: "
         f"{CALCULATION_REASON.rstrip('.')}. Someone who can run it there can work its values "
@@ -365,6 +370,7 @@ def test_with_only_the_shipped_plugins_workflows_and_outside_apis_say_where_they
 
     org_admin: Page = open_as("org_admin", "/admin/outside-apis/")
     fold = org_admin.get_by_role("region", name=re.compile("^FoldCloud"))
+    fold.wait_for()
     expect(fold.get_by_role("button", name="Approve for a project")).to_be_visible()
     org_admin.route(re.compile(r"/api/v1/outside-apis(\?[^/]*)?$"), _none)
     org_admin.goto("/admin/outside-apis/")
