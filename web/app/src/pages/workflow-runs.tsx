@@ -32,7 +32,7 @@ import {
 } from "../ui";
 import { StatusBadge, When } from "./run-text";
 import { StepGraph, type GraphStep } from "./step-graph";
-import { useRefreshWhenDone } from "../refreshes";
+import { useRefreshWhenDone } from "../refreshed-when";
 
 export function stepTone(state: StepState): string {
   switch (state) {

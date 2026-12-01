@@ -55,7 +55,7 @@ import {
 } from "./entity-values";
 import { FilePicker, takesText } from "./file-picker";
 import { UploadStatus } from "./file-upload";
-import { refreshFor } from "./refreshes";
+import { refreshFor } from "./refreshed-when";
 import { optionLabel } from "./filters";
 import { describeHelm, isProblem, useHelmReading } from "./helm";
 import {

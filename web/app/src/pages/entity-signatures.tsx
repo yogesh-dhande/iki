@@ -25,7 +25,7 @@ import {
   TextField,
   useMessages,
 } from "../ui";
-import { refreshFor } from "../refreshes";
+import { refreshFor } from "../refreshed-when";
 import { SIGNATURE_STATUS } from "../status-words";
 
 type SignCan = Schemas["SignCan"];

@@ -61,19 +61,12 @@ export const iki: IkiClient = createIkiClient({
   },
 });
 
-/** What a write refreshes, by its method, its path as the API declares it and its path
- * parameters: refreshes.ts declares it for every write the app makes. */
-export type RefreshesOf = (
-  method: string,
-  schemaPath: string,
-  path: Record<string, unknown>,
-) => readonly QueryKey[] | undefined;
-
-let refreshesOf: RefreshesOf = () => undefined;
-
-/** Declares what each write refreshes (refreshes.ts, as the app starts). */
-export function declareRefreshes(of: RefreshesOf): void {
-  refreshesOf = of;
+/** What each write refreshes (refreshes.ts): loaded with the first write, not with the app,
+ * as its keys come from modules only pages load. */
+let declared: Promise<typeof import("./refreshes").refreshesOf> | undefined;
+function refreshesOf(): NonNullable<typeof declared> {
+  declared ??= import("./refreshes").then((loaded) => loaded.refreshesOf);
+  return declared;
 }
 
 const WRITES = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -86,14 +79,14 @@ const refreshing = new Map<number, Promise<unknown>>();
 iki.use({
   onResponse({ request, response, schemaPath, params }) {
     if (!WRITES.has(request.method) || !response.ok) return;
-    const keys = refreshesOf(request.method, schemaPath, params.path ?? {});
-    if (!keys?.length) return;
     const id = nextRefresh++;
+    const refreshed = refreshesOf().then((of) => {
+      const keys = of(request.method, schemaPath, params.path ?? {}) ?? [];
+      return Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+    });
     refreshing.set(
       id,
-      Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey }))).finally(() =>
-        refreshing.delete(id),
-      ),
+      refreshed.finally(() => refreshing.delete(id)),
     );
   },
 });

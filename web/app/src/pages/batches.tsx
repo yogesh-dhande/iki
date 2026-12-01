@@ -40,7 +40,7 @@ import {
   useMessages,
 } from "../ui";
 import { StatusBadge } from "./run-text";
-import { useRefreshWhenDone } from "../refreshes";
+import { useRefreshWhenDone } from "../refreshed-when";
 import { RUN_STATUS } from "../status-words";
 
 /** The order a batch's counts read in: going first, then how they ended. */

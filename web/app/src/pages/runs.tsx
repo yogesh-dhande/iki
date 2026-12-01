@@ -71,7 +71,7 @@ import { ToolbarSelect } from "./entity-filters";
 import { useProject } from "../project";
 import { ParkedNote, RunOutsideApis } from "./run-outside-apis";
 import { StatusBadge } from "./run-text";
-import { refreshFor, useRefreshWhenDone } from "../refreshes";
+import { refreshFor, useRefreshWhenDone } from "../refreshed-when";
 import { APPROVAL_STATE, ARTIFACT_STATE, RUN_STATUS } from "../status-words";
 
 const EFFECT: Record<Run["effects"][number]["kind"], string> = {

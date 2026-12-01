@@ -1,20 +1,19 @@
 /**
  * What each change refreshes: for every write the app makes, the cached reads it can make
- * stale, which are read again wherever they show once it succeeds; and for each thing the
- * app watches end (an import, a run), what that end changed.
+ * stale, which are read again wherever they show once it succeeds. What the app watches end
+ * (an import, a run) is in refreshed-when.ts.
  *
  * One typed map, so a change and the views it affects are declared together, once, and a
  * page that shows something never waits for whoever wrote it to remember it. The app's
- * client reads it for every write (api.ts); refreshes.test.ts checks that every write the
+ * client reads it for every write (api.ts), loading it beside the app rather than with it:
+ * its keys come from modules only pages load. refreshes.test.ts checks that every write the
  * app makes is in it.
  */
 
 import type { paths } from "@ikisci/sdk";
 import type { QueryKey } from "@tanstack/react-query";
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useRef } from "react";
 
-import { declareRefreshes, NOTIFICATIONS, WEBHOOKS } from "./api";
+import { NOTIFICATIONS, WEBHOOKS } from "./api";
 import { dashboardKey } from "./apps";
 import { COMPUTE } from "./compute";
 import { ENTITIES, SAVED_SEARCHES } from "./entities";
@@ -26,7 +25,7 @@ import { WORK } from "./people";
 import { QUARANTINE } from "./quarantine";
 import { REGISTRIES } from "./registries";
 import { intakeQuery } from "./requests";
-import { artifactsQuery, attemptsQuery, RUNS } from "./runs";
+import { RUNS } from "./runs";
 import { SPREADSHEETS } from "./spreadsheets";
 import { STARTERS } from "./starters";
 import { historyKey, STORAGE } from "./storage";
@@ -60,7 +59,6 @@ type Refreshes<W extends Write> = (path: PathOf<W>) => readonly QueryKey[];
  * upload whose end refreshes what it adds. */
 const NOTHING = () => [] as const;
 
-const RUN_LISTS = [...RUNS, "list"] as const;
 const PROJECTS = ["projects"] as const;
 const ME = ["me"] as const;
 const VIEWS = ["views"] as const;
@@ -272,75 +270,4 @@ export function refreshesOf(
     Record<string, (path: Record<string, unknown>) => readonly QueryKey[]>
   >;
   return declared[`${method} ${schemaPath}`]?.(path);
-}
-
-declareRefreshes(refreshesOf);
-
-// --- When something the app watches ends ------------------------------------------------
-
-/**
- * What each end the app watches for changed, which is read again wherever it shows: a run
- * ending, an import applied. Each takes what ended.
- */
-export const REFRESHED_WHEN = {
-  /** A run ended: what it changed, its attempts and artifacts, and the lists it's in. */
-  "run ended": (ref: string) => [
-    ENTITIES,
-    attemptsQuery(ref).queryKey,
-    artifactsQuery(ref).queryKey,
-    RUN_LISTS,
-  ],
-  /** A run in a list ended: what it changed, and the project's counts. */
-  "run in a list ended": () => [ENTITIES],
-  "batch ended": () => [ENTITIES, RUN_LISTS],
-  "workflow run ended": () => [ENTITIES, RUN_LISTS],
-  /** A bundle's records, files and runs, once it's applied. */
-  "import applied": () => [ENTITIES, FILES, RUN_LISTS],
-  /** A spreadsheet's rows, once they're written: its records and the runs they start. */
-  "spreadsheet imported": () => [ENTITIES, RUN_LISTS],
-  /** Files sent and checked, each ready to list or refused. */
-  "files uploaded": () => [FILES],
-  /** Signed at the identity provider: the record's signatures and state. */
-  "signing signed": () => [ENTITIES],
-} satisfies Record<string, (...args: never[]) => readonly QueryKey[]>;
-
-export type Ending = keyof typeof REFRESHED_WHEN;
-
-/** Reads again what an end changed, wherever it shows: for an end found out other than by
- * watching one thing turn done, such as a transfer of files finishing. */
-export function refreshFor<E extends Ending>(
-  client: QueryClient,
-  ending: E,
-  ...of: Parameters<(typeof REFRESHED_WHEN)[E]>
-): void {
-  const keys = (REFRESHED_WHEN[ending] as (...args: unknown[]) => readonly QueryKey[])(...of);
-  for (const queryKey of keys) void client.invalidateQueries({ queryKey });
-}
-
-/**
- * When `done` turns true as the page watches, as when an import or a run it's showing ends,
- * what that end changed is read again wherever it shows. Undefined while it isn't known yet,
- * so a page that opens on something already done reads nothing again.
- */
-export function useRefreshWhenDone<E extends Ending>(
-  done: boolean | undefined,
-  ending: E,
-  ...of: Parameters<(typeof REFRESHED_WHEN)[E]>
-): void {
-  const client = useQueryClient();
-  const was = useRef(done);
-  // What ended, as the page last showed it: read when it ends, not each time it's drawn.
-  const ended = useRef(() =>
-    (REFRESHED_WHEN[ending] as (...args: unknown[]) => readonly QueryKey[])(...of),
-  );
-  useLayoutEffect(() => {
-    ended.current = () =>
-      (REFRESHED_WHEN[ending] as (...args: unknown[]) => readonly QueryKey[])(...of);
-  });
-  useEffect(() => {
-    if (done === true && was.current === false) {
-      for (const queryKey of ended.current()) void client.invalidateQueries({ queryKey });
-    }
-    if (done !== undefined) was.current = done;
-  }, [done, client]);
 }

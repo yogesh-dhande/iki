@@ -24,11 +24,13 @@ nothing the app has cached says so (`NOTHING`).
 The app's API client refreshes those reads when a write succeeds, whoever made it: a
 page, a dialog or a helper. A mutation (`useApiMutation`) waits for them before its
 `onSuccess`, so a "Saved" message shows beside what was saved. A write that fails
-refreshes nothing.
+refreshes nothing. The client loads the map with the first write rather than with the
+app, since its keys come from modules only pages load.
 
 What the app watches end (a run, a batch, an import applied, a spreadsheet's rows
-written, files checked) is declared in the same module, in `REFRESHED_WHEN`, and pages
-refresh it with `useRefreshWhenDone` or `refreshFor`.
+written, files checked) is declared beside it, in `REFRESHED_WHEN`
+(`web/app/src/refreshed-when.ts`), and pages refresh it with `useRefreshWhenDone` or
+`refreshFor`.
 
 A test reads every write in the app's source and fails for one the map doesn't name,
 or for an entry no code makes. Tests check the pairs that matter across pages: an app

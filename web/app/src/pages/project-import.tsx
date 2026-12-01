@@ -9,7 +9,7 @@ import { Link, useParams } from "@tanstack/react-router";
 import { useState, type SubmitEvent } from "react";
 
 import { iki, problemOf, useApiMutation, type Project } from "../api";
-import { useRefreshWhenDone } from "../refreshes";
+import { useRefreshWhenDone } from "../refreshed-when";
 import { formatSize } from "../entities";
 import { required, useForm } from "../forms";
 import { usePageTitle } from "../layout";

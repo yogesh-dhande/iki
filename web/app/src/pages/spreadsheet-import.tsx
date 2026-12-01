@@ -29,7 +29,7 @@ import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router"
 import { useEffect, useId, useRef, useState, type ReactNode, type SubmitEvent } from "react";
 
 import { problemOf, useApiMutation, type Project } from "../api";
-import { useRefreshWhenDone } from "../refreshes";
+import { useRefreshWhenDone } from "../refreshed-when";
 import { formatSize, inSentence, typesQuery, type EntityType } from "../entities";
 import { FilePicker } from "../file-picker";
 import { UploadStatus } from "../file-upload";

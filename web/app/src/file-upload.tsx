@@ -10,7 +10,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 
 import { formatSize } from "./entities";
-import { refreshFor } from "./refreshes";
+import { refreshFor } from "./refreshed-when";
 import { useMedia } from "./media";
 import { Button, useMessages } from "./ui";
 import { upload, uploadError, type Progress } from "./uploads";
