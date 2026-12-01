@@ -146,8 +146,14 @@ export const REFRESHES = {
   // Turned off or on, a project's records say so where they'd show what it makes.
   "POST /api/v1/projects/{project_id}/calculations/{name}/disable": () => [RUNS, ENTITIES],
   "POST /api/v1/projects/{project_id}/calculations/{name}/enable": () => [RUNS, ENTITIES],
-  "POST /api/v1/projects/{project_id}/triggers/{name}/disable": () => [RUNS, PROJECT_OVERVIEWS],
-  "POST /api/v1/projects/{project_id}/triggers/{name}/enable": () => [RUNS],
+  "POST /api/v1/projects/{project_id}/triggers/{name}/disable": ({ project_id }) => [
+    RUNS,
+    projectOverviewQuery(project_id).queryKey,
+  ],
+  "POST /api/v1/projects/{project_id}/triggers/{name}/enable": ({ project_id }) => [
+    RUNS,
+    projectOverviewQuery(project_id).queryKey,
+  ],
   // Applied, a starter sets the project's people's roles as well as its procedures.
   "POST /api/v1/starters/{name}/apply": () => [STARTERS, PROJECTS, PROJECT_PAGES, ME],
   "POST /api/v1/starters/{name}/preview": NOTHING,

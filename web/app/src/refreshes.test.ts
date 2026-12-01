@@ -16,6 +16,7 @@ import { afterRefreshes, iki, queryClient } from "./api";
 import { dashboardChoicesQuery, dashboardQuery } from "./apps";
 import { entitiesQuery, entityQuery } from "./entities";
 import { countsQuery } from "./lists";
+import { projectOverviewQuery } from "./project";
 import { projectChangesQuery } from "./project-page";
 import { REFRESHED_WHEN } from "./refreshed-when";
 import { REFRESHES, refreshesOf } from "./refreshes";
@@ -97,6 +98,17 @@ describe("what each write refreshes", () => {
 });
 
 describe("the views a change refreshes", () => {
+  it("include the project's Overview when one of its triggers is turned on or off", () => {
+    for (const write of [
+      "POST /api/v1/projects/{project_id}/triggers/{name}/enable",
+      "POST /api/v1/projects/{project_id}/triggers/{name}/disable",
+    ] as const) {
+      const keys = REFRESHES[write]({ project_id: PROJECT, name: "record_added" });
+      expect(refreshes(keys, projectOverviewQuery(PROJECT).queryKey), write).toBe(true);
+      expect(refreshes(keys, projectOverviewQuery("another-project").queryKey), write).toBe(false);
+    }
+  });
+
   it("include an app's project's dashboard choices when an app is saved", () => {
     for (const write of ["POST /api/v1/entities", "PATCH /api/v1/entities/{ref}"] as const) {
       const keys = REFRESHES[write]();
