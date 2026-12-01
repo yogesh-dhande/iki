@@ -16,7 +16,7 @@ import {
 } from "@tanstack/react-router";
 import type { QueryClient } from "@tanstack/react-query";
 
-import { meQuery, projectQuery, projectsQuery, queryClient, rolesQuery, watchQuery } from "./api";
+import { meQuery, projectQuery, projectsQuery, queryClient, rolesQuery } from "./api";
 import { outsideApisQuery } from "./outside-apis";
 import { deploymentStartersQuery } from "./starters";
 import { Frame } from "./admin";
@@ -24,7 +24,7 @@ import { ChooseProject, choicesIn, EntityError, ErrorPage, NotFound } from "./pa
 import { Home } from "./pages/home";
 import { componentsQuery } from "./components";
 import {
-  entityQuery,
+  recordPageQuery,
   savedSearchesQuery,
   typesQuery,
   validateEntityPageSearch,
@@ -179,15 +179,18 @@ const ProjectWebhooks = lazyRouteComponent(webhookPages, "ProjectWebhooks");
 const ProjectWebhook = lazyRouteComponent(webhookPages, "ProjectWebhook");
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-  // Who's signed in, and the role names every page shows, before the first render.
-  loader: ({ context }) =>
-    Promise.all([context.queryClient.query(meQuery), context.queryClient.query(rolesQuery)]),
+  loader: ({ context }) => context.queryClient.query(meQuery),
   component: Frame,
   notFoundComponent: NotFound,
   errorComponent: ErrorPage,
 });
 
-const homeRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: Home });
+const homeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/",
+  loader: ({ context }) => context.queryClient.query(rolesQuery),
+  component: Home,
+});
 
 const notificationsRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -293,7 +296,11 @@ const projectNewRoute = createRoute({
 const projectRoute = createRoute({
   getParentRoute: () => projectsRoute,
   path: "$slug",
-  loader: ({ context, params }) => context.queryClient.query(projectQuery(params.slug)),
+  loader: ({ context, params }) =>
+    Promise.all([
+      context.queryClient.query(projectQuery(params.slug)),
+      context.queryClient.query(rolesQuery),
+    ]),
   component: () => (
     <>
       <ProjectTabs />
@@ -603,15 +610,8 @@ const entityRoute = createRoute({
     const [choices] = await Promise.all([
       // An HRID that several of the reader's projects have a record of: the page asks
       // which, as an answer rather than an error.
-      context.queryClient.query(entityQuery(params.ref, deps.project)).then(
-        // Whether the reader watches it, so its actions are all in place when they show:
-        // a button arriving later would move the others along.
-        async (entity) => {
-          if (entity.owner_project) {
-            await context.queryClient.query(watchQuery(entity.id)).catch(() => undefined);
-          }
-          return null;
-        },
+      context.queryClient.query(recordPageQuery(params.ref, deps.project)).then(
+        () => null,
         (error: unknown) => {
           const records = choicesIn(error);
           if (records) return records;
@@ -619,8 +619,6 @@ const entityRoute = createRoute({
         },
       ),
       context.queryClient.query(typesQuery),
-      // Plugins' tabs: the page shows without them if they can't be listed.
-      context.queryClient.query(componentsQuery).catch(() => undefined),
     ]);
     return { choices };
   },

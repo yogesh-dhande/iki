@@ -563,19 +563,6 @@ def _entry_out(user: User, entry: Entity, curates: bool) -> dict[str, Any]:
             "at": found.at,
             "reason": found.reason,
         }
-    readable = {p.pk: p for p in access.readable_projects(user)}
-    records = [
-        {
-            "id": r.pk,
-            "project": {
-                "id": readable[r.owner_project_id].pk,
-                "name": readable[r.owner_project_id].name,
-                "slug": readable[r.owner_project_id].slug,
-            },
-        }
-        for r in access.visible(user).filter(entry=entry).order_by("created_at", "pk")
-        if r.owner_project_id in readable
-    ]
     return {
         "id": entry.pk,
         "hrid": entry.hrid,
@@ -587,7 +574,7 @@ def _entry_out(user: User, entry: Entity, curates: bool) -> dict[str, Any]:
         "refs": {str(i): r for i, r in refs.items()},
         "files": {str(i): f for i, f in files.items()},
         "superseded": superseded,
-        "records": records,
+        "records": entry_records(user, entry.pk),
         "holders": entries.holders(entry).count() if curates else None,
         "add_to": _addable(user, entry),
         "can": {
@@ -600,6 +587,22 @@ def _entry_out(user: User, entry: Entity, curates: bool) -> dict[str, Any]:
             else [],
         },
     }
+
+
+def entry_records(user: User, entry_id: UUID) -> list[dict[str, Any]]:
+    readable = {p.pk: p for p in access.readable_projects(user)}
+    return [
+        {
+            "id": r.pk,
+            "project": {
+                "id": readable[r.owner_project_id].pk,
+                "name": readable[r.owner_project_id].name,
+                "slug": readable[r.owner_project_id].slug,
+            },
+        }
+        for r in access.visible(user).filter(entry_id=entry_id).order_by("created_at", "pk")
+        if r.owner_project_id in readable
+    ]
 
 
 def _addable(user: User, entry: Entity) -> list[Project]:

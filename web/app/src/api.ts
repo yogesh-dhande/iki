@@ -243,9 +243,9 @@ const MOST_PER_PAGE = 100;
  */
 export async function everyPage<T>(
   fetchPage: (page: EveryPageQuery) => Promise<{ items: T[]; next_cursor?: string | null }>,
+  cursor?: string,
 ): Promise<T[]> {
   const items: T[] = [];
-  let cursor: string | undefined;
   do {
     const page = await fetchPage(
       cursor ? { limit: MOST_PER_PAGE, cursor } : { limit: MOST_PER_PAGE },

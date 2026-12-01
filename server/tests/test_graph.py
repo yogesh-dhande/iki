@@ -477,6 +477,25 @@ def test_the_graph_goes_as_far_as_asked_and_stops_when_too_big(
     assert len(get(world, f"/entities/{b['hrid']}/graph")["edges"]) <= 1
 
 
+def test_the_record_header_counts_links_beyond_its_rail_preview(world: World) -> None:
+    record = protein(api_as(world), world.project, "linked protein")
+    for n in range(10):
+        sample(world, world.project, f"Sample {n}", record)
+
+    path = f"/entities/{record['hrid']}/page"
+    found = get(world, path, project_slug=world.project.slug)
+    assert found["record"]["id"] == record["id"]
+    assert found["type"]["name"] == PROTEIN
+    assert found["audit_count"] == record["revision"] + record["entry"]["revision"]
+    assert found["linked_count"] == 10
+    preview = found["lineage_preview"]
+    assert preview["root"] == record["id"]
+    assert len(preview["entities"]) == 8
+    assert all(node["at"] == 1 for node in preview["entities"])
+    assert all(set(edge) == {"node", "on", "field"} for edge in preview["edges"])
+    assert len(preview["edges"]) == 8
+
+
 def test_a_walk_that_runs_too_long_says_so(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
     (a, *_), _ = chain(world)
 
@@ -487,6 +506,8 @@ def test_a_walk_that_runs_too_long_says_so(world: World, monkeypatch: pytest.Mon
     for path in ("downstream", "upstream.csv", "graph"):
         answer = api_as(world).get(f"/entities/{a['hrid']}/{path}")
         assert problem(answer, 422, "search_too_slow")["detail"].startswith("This took too long")
+    page = get(world, f"/entities/{a['hrid']}/page")
+    assert page["linked_count"] is None and page["lineage_preview"] is None
 
 
 # --- Search ------------------------------------------------------------------------------------

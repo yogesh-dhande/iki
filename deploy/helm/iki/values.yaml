@@ -91,8 +91,14 @@ sessions:
   maxAgeHours: 24
 
 api:
-  # Requests one caller may make to /api/v1 per minute.
-  rateLimitPerMinute: 600
+  # Browser requests per account per minute. At one cold page every two seconds,
+  # the heaviest measured page (25 requests) uses 750/min. Reserve another 120
+  # for writes, stream reconnects and refreshes, leaving 330 for bursts.
+  rateLimitPerMinute: 1200
+  # Bearer requests per account per minute, shared by its scripts and agents.
+  # Four concurrent jobs doing one write and one read-back each second use
+  # 480/min, with 120 left for discovery, pagination or other traffic.
+  tokenRateLimitPerMinute: 600
 
 # Checkpointable runs (ADR 0069): how often a worker saves a run's progress while its
 # command runs, if anything in its checkpoint directory changed. At least 1m.

@@ -19,7 +19,14 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { fieldErrors, iki, problemOf, useApiMutation } from "../api";
-import { ENTITIES, personName, type Entity, type EntityType, type FieldDef } from "../entities";
+import {
+  ENTITIES,
+  RECORD_PAGES,
+  personName,
+  type Entity,
+  type EntityType,
+  type FieldDef,
+} from "../entities";
 import { RecordPicker } from "../entity-inputs";
 import type { Picked } from "../entity-values";
 import { useRevisioned, type Precondition } from "../revisioned";
@@ -415,7 +422,7 @@ function AmountDialog({
           move.mutate(header, {
             onError: (error) => {
               if (doing === "draw" && error.status === 403) {
-                void client.invalidateQueries({ queryKey: [...ENTITIES, "one"] });
+                void client.invalidateQueries({ queryKey: RECORD_PAGES });
               }
             },
             onSuccess: ({ moved, aliquots }) => {

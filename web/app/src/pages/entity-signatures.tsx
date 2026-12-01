@@ -77,13 +77,20 @@ export const leave = {
   },
 };
 
-export function EntitySignatures({ entity, signing }: { entity: Entity; signing?: string }) {
+export function EntitySignatures({
+  entity,
+  signing,
+  summary,
+}: {
+  entity: Entity;
+  signing?: string;
+  summary: Schemas["SignaturesOut"];
+}) {
   const id = useId();
   const ref = apiRef(entity);
   const [verify, setVerify] = useState(false);
-  const listed = useQuery(signaturesQuery(ref, verify));
-  const signatures = listed.data?.signatures ?? [];
-  const missing = listed.data?.missing ?? [];
+  const listed = useQuery({ ...signaturesQuery(ref, true), enabled: verify });
+  const { signatures, missing } = (verify ? listed.data : undefined) ?? summary;
   const wanted = entity.can.sign;
   const [chosen, setChosen] = useState<{ field: string; to: string; index: number } | null>(null);
   const [withdrawing, setWithdrawing] = useState<Signature | null>(null);

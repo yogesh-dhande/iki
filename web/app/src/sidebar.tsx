@@ -23,7 +23,7 @@ import navigation from "../../../server/src/iki_server/web/navigation.json";
 import { iki, projectPagesQuery, projectQuery, unreadQuery, type Me } from "./api";
 import { useDrawer } from "./drawer";
 import { adminNavigation } from "./admin";
-import { entityQuery, typeDisplayName } from "./entities";
+import { recordPageQuery, typeDisplayName } from "./entities";
 import { countsQuery } from "./lists";
 import { swatchOf } from "./project-color";
 import { openSearch } from "./search";
@@ -247,7 +247,11 @@ function SearchButton() {
 }
 
 function MainNavigation({ me, pathname }: { me: Me; pathname: string }) {
-  const unread = useQuery(unreadQuery).data ?? 0;
+  const unread =
+    useQuery({
+      ...unreadQuery,
+      initialData: () => me.unread_notifications ?? undefined,
+    }).data ?? 0;
   const [left, setLeft] = useState(() => readCookie(ENTITIES_COOKIE));
   const open = entitiesOpen(pathname, left);
   const navigate = useNavigate();
@@ -312,9 +316,9 @@ function MainNavigation({ me, pathname }: { me: Me; pathname: string }) {
   // A record's page is in its type: the record's in the cache, which its page loaded.
   const record = useMatch({ from: "/entities/$ref", shouldThrow: false });
   const recordType = useQuery({
-    ...entityQuery(record?.params.ref ?? "", record?.search.project),
+    ...recordPageQuery(record?.params.ref ?? "", record?.search.project),
     enabled: false,
-  }).data?.type;
+  }).data?.record.type;
   const recordTypeLink =
     record && recordType ? types.find((t) => t.type === recordType) : undefined;
   const current =

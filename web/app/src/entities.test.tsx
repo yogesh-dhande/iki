@@ -1181,12 +1181,21 @@ describe("an entity's page", () => {
       run: null,
       revision: null,
     };
-    answer("GET /api/v1/entities/PRT-000001/origins", page([origin, fromFile]));
-    await renderApp("/entities/PRT-000001/");
+    const origins = "/api/v1/entities/PRT-000001/origins";
+    answer(`GET ${origins}`, ({ query }: { query: URLSearchParams }) =>
+      query.has("cursor") ? page([fromFile]) : { items: [origin], next_cursor: "next" },
+    );
+    const { user } = await renderApp("/entities/PRT-000001/");
     const details = screen.getByRole("region", { name: "Details" });
     const record = await within(details).findByRole("link", { name: "P00519 (2026_04)" });
     expect(record).toHaveAttribute("href", "https://www.uniprot.org/uniprotkb/P00519");
     expect(record).toHaveAttribute("rel", "noreferrer noopener");
+    expect(calls("GET", origins)).toHaveLength(0);
+    await user.click(
+      within(details).getByRole("button", { name: "Show all sources and projects" }),
+    );
+    await within(details).findByRole("link", { name: "kinases.fasta" });
+    expect(calls("GET", origins).map((call) => call.query.get("cursor"))).toEqual(["next"]);
     const [fetched, read] = within(details).getAllByRole("listitem") as [HTMLElement, HTMLElement];
     expect(fetched).toHaveTextContent(
       /^UniProtKB: P00519 \(2026_04\), retrieved .+, by RUN-000007 · SHA-256 ab12ab12ab12…$/,
@@ -1482,7 +1491,11 @@ describe("an entity's page", () => {
     onStructure();
     const watch = "/api/v1/entities/00000000-0000-7000-8000-00000000e002/watch";
     answer(`GET ${watch}`, { mode: "default", can_watch: true, can_mute: true });
-    answer(`PUT ${watch}`, { mode: "muted", can_watch: true, can_mute: true });
+    answer(`PUT ${watch}`, () => {
+      const muted = { mode: "muted", can_watch: true, can_mute: true };
+      answer(`GET ${watch}`, muted);
+      return muted;
+    });
     const { user } = await renderApp("/entities/PST-000001/");
     await user.click(
       await screen.findByRole("button", { name: "Watch: notifications about PST-000001" }),
@@ -1509,11 +1522,7 @@ describe("an entity's page", () => {
     });
     await renderApp("/entities/PST-000001/");
     await screen.findByRole("heading", { level: 1 });
-    await waitFor(() => {
-      expect(
-        calls("GET", "/api/v1/entities/00000000-0000-7000-8000-00000000e002/watch"),
-      ).toHaveLength(1);
-    });
+    expect(calls("GET", "/api/v1/entities/PST-000001/page")).toHaveLength(1);
     expect(screen.queryByRole("button", { name: /notifications about/ })).toBeNull();
   });
 

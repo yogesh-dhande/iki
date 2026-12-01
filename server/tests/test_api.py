@@ -410,6 +410,21 @@ def test_a_keyset_pages_newest_first_when_a_field_descends(world: World) -> None
 # --- Endpoints -----------------------------------------------------------------
 
 
+def test_me_seeds_the_notification_bell(world: World) -> None:
+    from iki_server.notifications.models import Notification
+
+    for principal in ("viewer", "editor"):
+        Notification.objects.create(
+            recipient=world.users[principal],
+            kind="project.added",
+            title="Added",
+            project=world.project,
+        )
+    api = api_as(world, "viewer")
+    assert api.get("/me").json()["unread_notifications"] == 1
+    assert api.get("/notifications/summary").json() == {"unread": 1}
+
+
 def test_me(world: World) -> None:
     body = api_as(world, "org_admin").get("/me").json()
     assert body == {
@@ -422,6 +437,7 @@ def test_me(world: World) -> None:
         "agent": None,  # the web app's session, not an agent
         "delegation": None,
         "org_roles": ["org_admin"],
+        "unread_notifications": 0,
         "can": {
             "manage_org": True,
             "read_audit": False,

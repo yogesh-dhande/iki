@@ -37,6 +37,7 @@ from iki_server.api import (
     plugins,
     projects,
     record_exports,
+    record_pages,
     registries,
     requests,
     reviews,
@@ -103,6 +104,7 @@ for module in (
     teams,
     projects,
     record_exports,
+    record_pages,
     # Before entities: its `/entities/assign` would otherwise be read as `/entities/{ref}`.
     work,
     entities,

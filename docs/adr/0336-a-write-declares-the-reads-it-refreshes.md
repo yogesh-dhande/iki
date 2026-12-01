@@ -37,6 +37,23 @@ or for an entry no code makes. Tests check the pairs that matter across pages: a
 saved and the dashboard's choices, a hold lifted and every record's banner, an import
 or a run ending and the project's counts and lists.
 
+## Composed record reads
+
+The record route reads `GET /entities/{ref}/page` for the record, its type,
+permissions, watch state, tab labels and counts. Overview loads its details
+from `GET /entities/{ref}/overview`. The other tabs request their contents
+when opened, with the shell still in place, as on a
+[GitHub pull request](https://docs.github.com/en/pull-requests/get-started/about-pull-requests).
+The record stays under the same query key as the reader switches tabs, using
+the ref and any explicit project slug in the address.
+
+Both reads are under `ENTITIES`. Their inputs include record and registry
+changes, linked records, apps, project membership and signature state. A
+watch change refreshes the narrower record-page prefix along with the watch
+resource. Run and import completion use the existing `ENTITIES` refresh
+rules. The overview uses the existing source-list cursors for additional
+pages.
+
 ## Consequences
 
 - Positive: a page that shows something no longer depends on every writer

@@ -4655,7 +4655,10 @@ def undisclosed(revision: Revision, names: FieldNames) -> dict[str, Any]:
 def get_provenance(request: HttpRequest, ref: str) -> dict[str, dict[str, Any]]:
     """For each field, the revision that set its current value: who or what, how and when."""
     me = caller(request)
-    entity = _find(me, ref)
+    return record_provenance(me, _find(me, ref))
+
+
+def record_provenance(me: User, entity: Entity) -> dict[str, dict[str, Any]]:
     fields = shape(entity.type).fields()
     found = {n: r for n, r in services.provenance(entity).items() if n in fields}
     made = _runs_of(me, found.values())
@@ -4724,7 +4727,10 @@ def list_origins(request: HttpRequest, ref: str, params: Query[PageParams]) -> d
     """The records runs imported it from, newest first: a public database's, or one in a
     file. An entity found again by a later import lists each."""
     me = caller(request)
-    entity = _find(me, ref)
+    return record_origins(me, _find(me, ref), params)
+
+
+def record_origins(me: User, entity: Entity, params: PageParams) -> dict[str, Any]:
     paged = page(
         ExternalOrigin.objects.filter(entity=entity).select_related("run", "file"),
         params,
@@ -4813,7 +4819,10 @@ def list_makings(request: HttpRequest, ref: str, params: Query[PageParams]) -> d
     records first: a run of an action that lists its software, or what a record it was
     imported from says. Empty when it was made by hand, or its source doesn't say."""
     me = caller(request)
-    entity = _find(me, ref)
+    return record_makings(me, _find(me, ref), params)
+
+
+def record_makings(me: User, entity: Entity, params: PageParams) -> dict[str, Any]:
     paged = page_by(
         EntityMaking.objects.filter(entity=entity)
         .select_related("run", "origin")
@@ -4881,10 +4890,13 @@ def list_bundle_origins(
 ) -> dict[str, Any]:
     """The imports from other deployments that made it here, or added to its history,
     newest first (ADR 0096)."""
+    me = caller(request)
+    return record_bundle_origins(me, _find(me, ref), params)
+
+
+def record_bundle_origins(me: User, entity: Entity, params: PageParams) -> dict[str, Any]:
     from iki_server.bundles.models import EntityPlan, ImportEntity, ImportState
 
-    me = caller(request)
-    entity = _find(me, ref)
     paged = page_by(
         ImportEntity.objects.filter(
             entity_id=entity.pk,
@@ -4938,7 +4950,10 @@ def list_entity_projects(
 ) -> dict[str, Any]:
     """Only the projects you can see, in the order it joined them."""
     me = caller(request)
-    entity = _find(me, ref)
+    return record_projects(me, _find(me, ref), params)
+
+
+def record_projects(me: User, entity: Entity, params: PageParams) -> dict[str, Any]:
     links = page_by(
         ProjectLink.objects.filter(
             entity=entity, project__in=permissions.visible_projects(me).values("pk")

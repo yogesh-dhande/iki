@@ -86,3 +86,8 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
             for request, count in sorted(asked.items()):
                 sys.stdout.write(f"  {count} × {request}\n")
             assert asked
+            if name == "record":
+                assert asked.total() <= 8, asked
+                assert all(count == 1 for count in asked.values()), asked
+                assert not any("/revisions" in request for request in asked), asked
+                assert not any("/graph?" in request for request in asked), asked

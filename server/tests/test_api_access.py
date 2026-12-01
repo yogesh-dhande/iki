@@ -1539,6 +1539,8 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         visible(403, **dict.fromkeys(ENTITY_EDITORS, 201)),
     ),
     ("GET", "/entities/{ref}", entity(), readers(200)),
+    ("GET", "/entities/{ref}/page", entity("/page"), readers(200)),
+    ("GET", "/entities/{ref}/overview", entity("/overview"), readers(200)),
     (
         "PATCH",
         "/entities/{ref}",

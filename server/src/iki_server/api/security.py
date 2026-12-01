@@ -9,8 +9,8 @@ Two ways in:
   the CSRF token, as forms do: pages carry it in a ``csrf-token`` meta tag
   (the cookie itself is HttpOnly).
 
-Every caller is rate limited: signed-in callers per account, others per
-client address.
+Browser sessions and bearer tokens have separate limits per account. Anonymous
+requests are limited per client address.
 """
 
 from typing import Any
@@ -40,6 +40,10 @@ def _limit(request: HttpRequest, limiter: RateLimiter, key: str) -> None:
     request.iki_rate_limit = decision  # type: ignore[attr-defined]
     if not decision.allowed:
         raise Problem(429, headers={"Retry-After": str(decision.retry_after)})
+
+
+def limit_session(request: HttpRequest, user_id: object) -> None:
+    _limit(request, RateLimiter(POLICY, settings.IKI_API_RATE_LIMIT_PER_MINUTE), f"user:{user_id}")
 
 
 def rate_limit_headers(decision: Decision) -> dict[str, str]:
@@ -133,7 +137,9 @@ class BearerAuth(HttpBearer):
         request.iki_delegation = found.delegation  # type: ignore[attr-defined]
         audit.note_agent(agent_of(request, client, found.consent))
         _limit(
-            request, RateLimiter(POLICY, settings.IKI_API_RATE_LIMIT_PER_MINUTE), f"user:{user.pk}"
+            request,
+            RateLimiter("api_token", settings.IKI_API_TOKEN_RATE_LIMIT_PER_MINUTE),
+            f"user:{user.pk}",
         )
         return user
 
@@ -158,7 +164,5 @@ class SessionAuth(APIKeyCookie):
                 "csrf-token meta tag in the X-CSRFToken header.",
                 code="csrf_failed",
             )
-        _limit(
-            request, RateLimiter(POLICY, settings.IKI_API_RATE_LIMIT_PER_MINUTE), f"user:{user.pk}"
-        )
+        limit_session(request, user.pk)
         return user

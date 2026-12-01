@@ -16,7 +16,7 @@ import type { QueryKey } from "@tanstack/react-query";
 import { NOTIFICATIONS, WEBHOOKS } from "./api";
 import { dashboardKey } from "./apps";
 import { COMPUTE } from "./compute";
-import { ENTITIES, SAVED_SEARCHES } from "./entities";
+import { ENTITIES, RECORD_PAGES, SAVED_SEARCHES } from "./entities";
 import { FILES } from "./files";
 import { LAB_LISTS } from "./lab-lists";
 import { OUTSIDE_APIS } from "./outside-apis";
@@ -94,7 +94,7 @@ export const REFRESHES = {
   "POST /api/v1/signatures/{signature_id}/withdrawal": () => [ENTITIES],
   // A request sent shows in the project it's sent to as well as its own.
   "POST /api/v1/entities/{ref}/submit": () => [ENTITIES, PROJECTS],
-  "PUT /api/v1/entities/{ref}/watch": ({ ref }) => [[...NOTIFICATIONS, "watch", ref]],
+  "PUT /api/v1/entities/{ref}/watch": ({ ref }) => [[...NOTIFICATIONS, "watch", ref], RECORD_PAGES],
   "POST /api/v1/entity-exports": () => [EXPORTS],
   "POST /api/v1/collections": () => [ENTITIES],
   "POST /api/v1/collections/{ref}/freeze": () => [ENTITIES],
@@ -118,11 +118,15 @@ export const REFRESHES = {
 
   // Projects
   "POST /api/v1/projects": () => [PROJECTS, ME],
-  "PATCH /api/v1/projects/{project_id}": () => [PROJECTS],
-  "PUT /api/v1/projects/{project_id}/members/users/{user_id}": () => [PROJECTS, ME],
-  "PUT /api/v1/projects/{project_id}/members/teams/{team_id}": () => [PROJECTS, ME],
-  "DELETE /api/v1/projects/{project_id}/members/{membership_id}": () => [PROJECTS, ME],
-  "PUT /api/v1/projects/{project_id}/members/{membership_id}/lab-roles": () => [PROJECTS, ME],
+  "PATCH /api/v1/projects/{project_id}": () => [ENTITIES, PROJECTS],
+  "PUT /api/v1/projects/{project_id}/members/users/{user_id}": () => [ENTITIES, PROJECTS, ME],
+  "PUT /api/v1/projects/{project_id}/members/teams/{team_id}": () => [ENTITIES, PROJECTS, ME],
+  "DELETE /api/v1/projects/{project_id}/members/{membership_id}": () => [ENTITIES, PROJECTS, ME],
+  "PUT /api/v1/projects/{project_id}/members/{membership_id}/lab-roles": () => [
+    ENTITIES,
+    PROJECTS,
+    ME,
+  ],
   "PUT /api/v1/projects/{project_id}/dashboard": ({ project_id }) => [dashboardKey(project_id)],
   "DELETE /api/v1/projects/{project_id}/dashboard": ({ project_id }) => [dashboardKey(project_id)],
   "PUT /api/v1/projects/{project_id}/intake": ({ project_id }) => [

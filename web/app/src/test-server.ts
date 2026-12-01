@@ -4,6 +4,7 @@
  */
 
 import type { Schemas } from "@ikisci/sdk";
+import { entityTabs } from "./components";
 import core from "../../../server/src/iki_plugin_iki__core/manifest.json";
 
 /** The test deployment uses the same generated declarations that ship with the server. */
@@ -27,6 +28,7 @@ export interface Sent {
 }
 
 let routes = new Map<string, Answer>();
+const recordsById = new Map<string, Schemas["EntityOut"]>();
 export let sent: Sent[] = [];
 
 /** Answers `METHOD /api/v1/path` with JSON (or a `respond()` for other statuses). */
@@ -80,6 +82,7 @@ export function stale(current: number): Response {
 
 export function resetApi(): void {
   routes = new Map();
+  recordsById.clear();
   sent = [];
 }
 
@@ -92,6 +95,122 @@ export function made(call: Sent): unknown {
   const tag = call.headers.get("If-Match");
   if (tag === null) return call.body;
   return { "If-Match": tag, ...(call.body as object | undefined) };
+}
+
+/** Existing component fixtures declare resource documents independently. Compose those
+ * same fixtures for the page reads without recording extra HTTP requests. A test can
+ * answer either page endpoint directly when it needs to control that response. */
+async function fixture(call: Sent): Promise<unknown> {
+  const route = routes.get(`${call.method} ${call.path}`);
+  const value = typeof route === "function" ? await (route as (r: Sent) => unknown)(call) : route;
+  if (value instanceof Response && value.ok) return value.clone().json();
+  return value;
+}
+
+async function recordPageFixture(call: Sent, path: string): Promise<unknown> {
+  const get = <T>(path: string, query = new URLSearchParams()) =>
+    fixture({ ...call, path, query }) as Promise<T | undefined>;
+  const project = call.query.get("project_slug");
+  const selected = project
+    ? await get<{ items: { id: string }[] }>(
+        "/api/v1/projects",
+        new URLSearchParams({ slug: project }),
+      )
+    : undefined;
+  const query = new URLSearchParams();
+  if (selected?.items[0]) query.set("project", selected.items[0].id);
+  const record = await get<Schemas["EntityOut"] | Response>(path, query);
+  if (!record || record instanceof Response) return record;
+  recordsById.set(record.id, record);
+  const ref = record.entry ? record.id : record.hrid;
+  const related = `/api/v1/entities/${ref}`;
+  const defaultLimit = new URLSearchParams({ limit: "100" });
+  const [types, components, apps, watch, lineage, signatures] = await Promise.all([
+    get<{ items: Schemas["EntityTypeOut"][] }>("/api/v1/entity-types", defaultLimit),
+    get<{ items: Schemas["ComponentOut"][] }>("/api/v1/components", defaultLimit),
+    get<{ items: Schemas["EntityAppOut"][] }>(
+      `${related}/apps`,
+      new URLSearchParams({ limit: "20" }),
+    ),
+    get<Schemas["WatchOut"]>(`/api/v1/entities/${record.id}/watch`),
+    get<Schemas["GraphOut"]>(`${related}/graph`, new URLSearchParams({ up: "1", down: "1" })),
+    get<Schemas["SignaturesOut"]>(
+      `${related}/signatures`,
+      new URLSearchParams({ verify: "false" }),
+    ),
+  ]);
+  const tabs = await Promise.all(
+    entityTabs(record.type, types?.items ?? [], components?.items ?? []).map(async (tab) => {
+      if (tab.slot.type === "iki/core.Entity") {
+        const result = (await fixture({
+          ...call,
+          method: "POST",
+          path: `/api/v1/components/${tab.component.name}/entities`,
+          body: { home: false, entity: record.id, limit: 1 },
+        })) as { items?: unknown[] } | undefined;
+        if (result?.items?.length === 0) return null;
+      }
+      return { name: tab.component.name, label: tab.label };
+    }),
+  );
+  return {
+    record,
+    type: types?.items.find((type) => type.name === record.type) ?? null,
+    watch: watch ?? null,
+    apps: apps?.items ?? [],
+    components: tabs.filter((tab) => tab !== null),
+    linked_count: lineage?.entities
+      ? new Set(
+          lineage.entities
+            .filter((node) => node.at)
+            .map((node) => `${node.hrid}|${String(node.at)}`),
+        ).size
+      : null,
+    audit_count: record.revision + (record.entry?.revision ?? 0),
+    lineage_preview: lineage?.entities
+      ? {
+          ...lineage,
+          edges: lineage.edges.filter((edge) => edge.kind === "reference" && edge.field),
+        }
+      : null,
+    signatures:
+      signatures && !(signatures instanceof Response)
+        ? signatures
+        : { signatures: [], missing: [] },
+  } satisfies Schemas["RecordPageOut"];
+}
+
+async function recordOverviewFixture(
+  call: Sent,
+  id: string,
+): Promise<Schemas["RecordOverviewOut"]> {
+  const record = recordsById.get(id);
+  const ref = record?.entry ? record.id : (record?.hrid ?? id);
+  const lookup = (suffix: string) =>
+    fixture({ ...call, path: `/api/v1/entities/${ref}/${suffix}` });
+  type Overview = Schemas["RecordOverviewOut"];
+  const collection = async <K extends "projects" | "origins" | "makings" | "bundles">(
+    suffix: K,
+  ): Promise<Overview[K]> => {
+    type Item = Overview[K]["items"][number];
+    const found = (await lookup(suffix)) as
+      { items: Item[]; next_cursor: string | null } | Item[] | undefined;
+    return (Array.isArray(found) ? page(found) : found?.items ? found : page([])) as Overview[K];
+  };
+  const entry = record?.entry
+    ? ((await fixture({ ...call, path: `/api/v1/entries/${record.entry.id}` })) as
+        Schemas["EntryOut"] | undefined)
+    : undefined;
+  const provenance = (await lookup("provenance")) as
+    Schemas["RecordOverviewOut"]["provenance"] | Response | undefined;
+  return {
+    provenance: provenance && !(provenance instanceof Response) ? provenance : {},
+    projects: await collection("projects"),
+    origins: await collection("origins"),
+    makings: await collection("makings"),
+    bundles: await collection("bundles"),
+    entry_records: entry?.records ?? [],
+  };
 }
 
 export const serverFetch: typeof fetch = async (input, init) => {
@@ -108,6 +227,16 @@ export const serverFetch: typeof fetch = async (input, init) => {
   sent.push(call);
   const route = routes.get(`${call.method} ${call.path}`);
   if (route === undefined) {
+    const summary = /^\/api\/v1\/entities\/[^/]+\/page$/.test(call.path);
+    const overview = /^\/api\/v1\/entities\/([^/]+)\/overview$/.exec(call.path);
+    const generated =
+      call.method === "GET" && summary
+        ? await recordPageFixture(call, call.path.slice(0, -"/page".length))
+        : call.method === "GET" && overview?.[1]
+          ? await recordOverviewFixture(call, overview[1])
+          : undefined;
+    if (generated instanceof Response) return generated;
+    if (generated !== undefined) return respond(200, generated);
     return problem(404, "not_found", `No fake for ${call.method} ${call.path}`);
   }
   // An answer may be a promise, to hold a response back until a test lets it go.

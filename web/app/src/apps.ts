@@ -49,23 +49,6 @@ export interface AppSpec {
   panels: Panel[];
 }
 
-/** The most apps an entity's page shows as tabs: more wouldn't fit as tabs. */
-const APP_TABS_SHOWN = 20;
-
-/** The apps about an entity, which its page shows as tabs: the first {@link APP_TABS_SHOWN}. */
-export function entityAppsQuery(ref: string) {
-  return queryOptions({
-    queryKey: [...ENTITIES, "apps", ref.toUpperCase()],
-    queryFn: async ({ signal }) =>
-      unwrap(
-        await iki.GET("/api/v1/entities/{ref}/apps", {
-          params: { path: { ref }, query: { limit: APP_TABS_SHOWN } },
-          signal,
-        }),
-      ).items,
-  });
-}
-
 /**
  * The key of what a project's page opens with and could. It's under the entities' key:
  * the choices are the project's apps, which are entities, so creating, editing,
