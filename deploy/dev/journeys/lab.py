@@ -321,18 +321,10 @@ def sign_in(
         assert not errors, f"the pages logged errors: {errors}"
 
 
-_USED_CODES: dict[str, str] = {}
-
-
 def totp(username: str) -> str:
-    """The code the person's authenticator app shows: Keycloak takes each code once, so a
-    second signature within the same 30 seconds waits for the next code, as a person would."""
-    code = sso.totp(username)
-    while code == _USED_CODES.get(username):
-        time.sleep(1)
-        code = sso.totp(username)
-    _USED_CODES[username] = code
-    return code
+    """The code the person's authenticator app shows (a second within the same 30 seconds
+    waits for the next: Keycloak takes each code once)."""
+    return sso.totp(username)
 
 
 def password() -> str:
