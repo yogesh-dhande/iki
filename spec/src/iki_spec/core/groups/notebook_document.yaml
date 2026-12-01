@@ -1,0 +1,66 @@
+apiVersion: iki/v1
+kind: FieldGroup
+name: NotebookDocument
+label: Notebook document
+schema_version: 1
+description: The ordered blocks in a notebook entry or protocol method.
+fields:
+  body:
+    type: list
+    max_items: 200
+    description: The ordered document blocks. Preserve existing block IDs and omit them for new blocks.
+    items:
+      type: row
+      row_id: block_id
+      fields:
+        block_id:
+          type: string
+          max_length: 36
+          pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        kind: { type: enum, required: true, values: [section, prose, checklist, image, file, step] }
+        date: { type: date, description: A dated section's date. }
+        heading: { type: string, max_length: 200, description: A dated section's heading. }
+        prose:
+          type: json
+          description: Plain text spans with allowlisted formatting marks. Render the text literally.
+          schema:
+            type: array
+            maxItems: 1000
+            items:
+              type: object
+              additionalProperties: false
+              required: [text]
+              properties:
+                text: { type: string, minLength: 1, maxLength: 10000 }
+                marks:
+                  type: array
+                  uniqueItems: true
+                  items: { enum: [bold, italic, underline, code, subscript, superscript] }
+        steps:
+          type: json
+          description: A checklist's ordered items and whether each has been checked.
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 100
+            items:
+              type: object
+              additionalProperties: false
+              required: [text, checked]
+              properties:
+                text: { type: string, minLength: 1, maxLength: 1000, pattern: '.*\S.*' }
+                checked: { type: boolean }
+        method:
+          type: bool
+          description: Marks prose or checklist instructions to copy when starting a new entry.
+        caption: { type: text, max_length: 2000 }
+        image:
+          { type: file, media_types: [image/png, image/jpeg, image/tiff, image/webp, image/gif] }
+        file: { type: file }
+        instruction:
+          type: text
+          max_length: 4000
+          description: The instruction in a protocol step.
+        required:
+          type: bool
+          description: Whether a protocol step must have an outcome before the run is signed.
