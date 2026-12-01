@@ -1205,10 +1205,12 @@ class RowRole:
 
 @dataclass(frozen=True)
 class Refinement:
-    """What a subtype's records take in a field it inherits (ADR 0283): only ever narrower
-    than what its parent's take, so each of its records is one of its parent's too. Each
-    part left out is its parent's."""
+    """A subtype's presentation and constraints for an inherited field (ADR 0283).
+    Value constraints can narrow. Each omitted part is inherited."""
 
+    #: The label and help text for this subtype's records.
+    label: str | None = None
+    description: str | None = None
     #: The field must have a value.
     required: bool = False
     #: An enum's values, or a list of enums' items': some of its parent's.
@@ -1239,6 +1241,8 @@ class Refinement:
         identity = data.get("identity")
         cells = data.get("cells")
         return cls(
+            label=data.get("label"),
+            description=data.get("description"),
             required=data.get("required") is True,
             values=tuple(str(v) for v in values) if isinstance(values, list) else (),
             min=data.get("min"),

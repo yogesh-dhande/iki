@@ -39,6 +39,7 @@ import json
 import os
 import re
 import sys
+from contextlib import suppress
 from pathlib import Path
 from typing import (
     Any,
@@ -59,7 +60,7 @@ from typing import (
 
 #: This helper's version. A new one is published with Iki when what it does changes; the
 #: run input and output it reads and writes are v1.
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 API_VERSION = "iki/v1"
 #: The most output.json may hold, as the worker reads it; larger results go in files.
 MAX_OUTPUT_BYTES = 2_500_000
@@ -82,6 +83,7 @@ __all__ = [
     "Output",
     "Refused",
     "Run",
+    "cpus",
     "entry",
     "fail",
     "is_a",
@@ -91,6 +93,67 @@ __all__ = [
     "ref",
     "write",
 ]
+
+
+_CGROUP = Path("/sys/fs/cgroup")
+_SELF_CGROUP = Path("/proc/self/cgroup")
+
+
+def _quota_cpus() -> Iterator[int]:
+    """The CPU quotas visible to this process, including those of parent cgroups."""
+    try:
+        memberships = _SELF_CGROUP.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        memberships = []
+    roots = {_CGROUP: Path()}
+    for membership in memberships:
+        parts = membership.split(":", 2)
+        if len(parts) != 3:
+            continue
+        _, controllers, name = parts
+        relative = Path(name.lstrip("/"))
+        if ".." in relative.parts:
+            continue
+        if not controllers:
+            roots[_CGROUP] = relative
+        elif "cpu" in controllers.split(","):
+            for mount in (controllers, "cpu", "cpu,cpuacct"):
+                roots[_CGROUP / mount] = relative
+
+    for root, relative in roots.items():
+        for group in (relative, *relative.parents):
+            directory = root / group
+            try:
+                if root == _CGROUP:
+                    quota, period = (directory / "cpu.max").read_text(encoding="ascii").split()
+                else:
+                    quota = (directory / "cpu.cfs_quota_us").read_text(encoding="ascii")
+                    period = (directory / "cpu.cfs_period_us").read_text(encoding="ascii")
+                limit, interval = int(quota), int(period)
+            except (OSError, ValueError):
+                continue
+            if limit > 0 and interval > 0:
+                yield max(1, limit // interval)
+
+
+def cpus() -> int:
+    """How many CPU threads an action can use, at least one even for a fractional CPU.
+
+    Uses the worker's allocation, CPU affinity and visible cgroup quotas. Without a
+    worker, the process's own limits still apply.
+    """
+    available = os.cpu_count() or 1
+    affinity = getattr(os, "sched_getaffinity", None)
+    if affinity is not None:
+        with suppress(OSError):
+            available = len(affinity(0))
+    try:
+        allocated = int(os.environ.get("IKI_CPUS", ""))
+    except ValueError:
+        allocated = 0
+    if allocated > 0:
+        available = min(available, allocated)
+    return max(1, min(available, min(_quota_cpus(), default=available)))
 
 
 class Refused(Exception):  # noqa: N818 - reads as "the run is refused"

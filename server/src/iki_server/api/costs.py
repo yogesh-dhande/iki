@@ -189,7 +189,7 @@ def _status_out(found: budgets.Status) -> dict[str, Any]:
         "amount": float(found.budget.amount),
         "currency": found.budget.currency,
         "month": found.month,
-        "spent": float(found.spent.quantize(Decimal("0.01"))),
+        "spent": float(found.spent),
         "percent": found.percent,
         "enforce": found.budget.enforce,
         "stopped": found.stopped,

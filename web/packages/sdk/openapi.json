@@ -66908,7 +66908,7 @@
     },
     "/api/v1/projects/{project_id}/calculations/{name}/enable": {
       "post": {
-        "description": "From now on it runs by itself here again. Records flagged while it was off stay\nflagged until someone runs it on them.",
+        "description": "Runs it by itself here again and queues a batch for records that waited.",
         "operationId": "iki_server_api_calculations_enable_calculation",
         "parameters": [
           {

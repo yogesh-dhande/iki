@@ -1,6 +1,7 @@
 """The Org Admin's sign-in and provisioning page: identity provider, SCIM token, group links."""
 
 from datetime import timedelta
+from uuid import UUID
 
 from django.contrib import messages
 from django.db.models import Count
@@ -37,14 +38,27 @@ def sign_in_settings(request: HttpRequest) -> HttpResponse:
         action = request.POST.get("action")
         if action == "create_token":
             # Shown on this response only; never stored or redirected with.
-            new_token = tokens.create(by=me)
+            try:
+                hours = int(request.POST.get("overlap_hours", tokens.DEFAULT_OVERLAP_HOURS))
+            except ValueError as error:
+                raise org_services.Refused("Choose the overlap in whole hours.") from error
+            new_token = tokens.create(by=me, overlap_hours=hours)
         elif action == "revoke_token":
-            if tokens.revoke(by=me):
-                messages.success(request, "Revoked the SCIM token. Provisioning is off.")
+            try:
+                token_id = UUID(request.POST.get("token", ""))
+            except ValueError as error:
+                raise org_services.Refused("Choose a SCIM token to revoke.") from error
+            if tokens.revoke(token_id, by=me):
+                messages.success(request, "Revoked the SCIM token.")
+            return redirect(request.path)
+        elif action == "disable":
+            tokens.disable(by=me)
+            messages.success(request, "Provisioning is off.")
             return redirect(request.path)
     provider = IdentityProvider.objects.filter(is_enabled=True).first()
     expires = provider.saml_certificate_expires_at if provider else None
     groups = ScimGroup.objects.select_related("team").annotate(size=Count("memberships"))
+    live = list(tokens.live().select_related("created_by").order_by("-created_at", "-pk"))
     return render(
         request,
         "scim/settings.html",
@@ -52,7 +66,10 @@ def sign_in_settings(request: HttpRequest) -> HttpResponse:
             "provider": provider,
             "certificate_expiring": expires is not None
             and expires - timezone.now() < CERTIFICATE_WARNING,
-            "token": tokens.live(),
+            "tokens": live,
+            "can_rotate": len(live) == 1,
+            "overlap_hours": tokens.DEFAULT_OVERLAP_HOURS,
+            "max_overlap_hours": tokens.MAX_OVERLAP_HOURS,
             "new_token": new_token,
             "scim_url": _scim_base_url(request),
             "groups": groups,

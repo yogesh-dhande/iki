@@ -282,8 +282,7 @@ def enable_calculation(
     if_match: IfMatch = None,
     if_none_match: IfNoneMatch = None,
 ) -> dict[str, Any]:
-    """From now on it runs by itself here again. Records flagged while it was off stay
-    flagged until someone runs it on them."""
+    """Runs it by itself here again and queues a batch for records that waited."""
     me = caller(request)
     found = project(me, project_id, permissions.Action.PROJECT_TRIGGERS_MANAGE)
     _change(me, found, name, if_match, if_none_match, reason=None)

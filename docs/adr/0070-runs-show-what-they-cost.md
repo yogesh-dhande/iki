@@ -30,7 +30,10 @@ per-run cost: their machines run anyway.
 **Cost records say whose machine time it was.** Each record keeps the
 launch, its template and tier, the period, the seconds, and the price and
 amount it was recorded at. A run's record also keeps the run, project, team
-and action, as they were.
+and action, as they were. Machine charges keep twelve decimal places of
+currency. Reports, budgets and budget enforcement sum those charges before
+any currency formatting. The CSV includes the recorded values so finance
+can sum them independently.
 
 - An **ephemeral** machine runs one job. All its life, from being asked
   for until it ends, is that run's, recorded when it ends. Starting and

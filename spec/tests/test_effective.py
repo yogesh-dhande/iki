@@ -4,6 +4,7 @@ import json
 import re
 import shutil
 import textwrap
+from dataclasses import replace
 from pathlib import Path
 
 from iki_spec import naming
@@ -299,6 +300,30 @@ def test_lineage_stops_at_what_isnt_there_or_loops() -> None:
     assert is_a(types, "acme/lab.A", "acme/lab.B")
     assert not is_a(types, "acme/lab.Gone", naming.ENTITY)
     assert isinstance(resolve_one(types, "acme/lab.C"), Effective)
+
+
+def test_subtypes_can_override_inherited_field_text_independently(tmp_path: Path) -> None:
+    parent = PROTEIN_LOT.replace(
+        "  material: { to: Protein }",
+        "  material: { to: Protein, label: Protein, description: The lot's protein. }",
+    )
+    child = GMP_LOT.replace(
+        "  material: { required: true }", "  material: { description: The released protein. }"
+    )
+    result = lab(tmp_path, protein_lot=parent, gmp=child)
+    assert codes(result) == []
+    types = types_of(result)
+    base = resolve_one(types, "acme/lab.Lot").fields["material"]
+    refined = resolve_one(types, "acme/lab.ProteinLot").fields["material"]
+    assert refined == replace(
+        base, to=("acme/lab.Protein",), label="Protein", description="The lot's protein."
+    )
+    effective = resolve_one(types, "acme/lab.GmpProteinLot")
+    assert effective.fields["material"] == replace(refined, description="The released protein.")
+    assert effective.declared_by("material") == "acme/lab.Lot"
+    assert effective_from_dict(effective.name, effective_to_dict(effective)) == effective
+    changed_type = child.replace("description: The released protein.", "type: string")
+    assert codes(lab(tmp_path, protein_lot=parent, gmp=changed_type)) == ["schema"]
 
 
 def test_a_refinement_narrows_and_never_widens(tmp_path: Path) -> None:

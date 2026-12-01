@@ -314,11 +314,15 @@ def is_a(types: Mapping[str, EntityType], name: str, wanted: str) -> bool:
 
 
 def narrowed(f: Field, r: Refinement, by: str = "") -> Field:
-    """Field ``f`` as a subtype's refinement ``r`` narrows it (ADR 0283): for a list of
+    """Field ``f`` as a subtype's refinement ``r`` presents and narrows it (ADR 0283): for a list of
     rows, with the cells ``by``, the refining type, adds to them and to their identity, and
     the inherited cells it narrows (ADR 0325)."""
     changes: dict[str, Any] = {}
     items = f.items
+    if r.label is not None:
+        changes["label"] = r.label
+    if r.description is not None:
+        changes["description"] = r.description
     if r.required:
         changes["required"] = True
     if r.values:

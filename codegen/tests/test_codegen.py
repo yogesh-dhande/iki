@@ -8,7 +8,7 @@ import pytest
 from iki_codegen import REGISTRY, build, conflicts, in_dependency_order, render_models
 from iki_codegen.build import with_hosts
 from iki_spec import naming
-from iki_spec.model import BUILTIN_TYPES, Field, Plugin, plugin_from_dict
+from iki_spec.model import BUILTIN_TYPES, Field, Plugin, Refinement, plugin_from_dict
 from iki_spec.validate import load_plugin
 
 PLUGINS = Path(__file__).parents[2] / "spec" / "tests" / "plugins"
@@ -99,6 +99,26 @@ def test_build_writes_a_package_per_plugin(plugins: list[Plugin], tmp_path: Path
         "    'iki_plugin_acme__prediction.apps.PluginConfig',\n"
         "]\n"
     )
+
+
+def test_codegen_keeps_inherited_field_text_in_the_manifest_only(
+    plugins: list[Plugin], tmp_path: Path
+) -> None:
+    dna, protein, _ = plugins
+    bispecific = protein.types["acme/protein.Bispecific"]
+    name = "molecular_weight"
+    field = Refinement(label="Mass of the chains", description="Average mass of the chains.")
+    labelled = replace(bispecific, refines={**bispecific.refines, name: field})
+    variant = replace(protein, types={**protein.types, bispecific.qualified_name: labelled})
+    _, package = build([dna, variant], tmp_path / "with-text", sources=SOURCES)
+    _, other = build([dna, protein], tmp_path / "without-text", sources=SOURCES)
+    manifest = json.loads((package / "manifest.json").read_text())
+    assert plugin_from_dict(manifest["plugin"]) == variant
+    weight = manifest["effective"][bispecific.qualified_name]["fields"][name]
+    assert weight["label"] == field.label
+    assert weight["description"] == field.description
+    assert weight["unit"] == "u"
+    assert (package / "models.py").read_text() == (other / "models.py").read_text()
 
 
 def test_hosts_from_settings_are_filled_in(plugins: list[Plugin], tmp_path: Path) -> None:

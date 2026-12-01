@@ -76,7 +76,6 @@ from __future__ import annotations
 
 import csv
 import gzip
-import os
 import re
 import subprocess
 from collections import Counter
@@ -253,10 +252,6 @@ def minimap2_version() -> str:
     return done.stdout.strip() or "unknown"
 
 
-def threads() -> list[str]:
-    return ["-t", str(max(1, min(4, os.cpu_count() or 1)))]
-
-
 def write_fasta(path: Path, name: str, bases: str) -> Path:
     path.write_text(f">{name}\n{bases}\n", encoding="utf-8")
     return path
@@ -423,11 +418,13 @@ def grouped(found: Iterable[Hit]) -> list[list[Hit]]:
 
 
 def pileup_of(
-    paths: list[str], draft: str, circular: bool, preset: str, work: Path
+    paths: list[str], draft: str, circular: bool, preset: str, work: Path, threads: int
 ) -> tuple[Pileup, list[str]]:
     target = draft + draft if circular else draft
     ref = write_fasta(work / "draft.fasta", "draft", target)
-    paf = minimap2(["-x", preset, "-c", "--cs", "--secondary=no", *threads(), str(ref), *paths])
+    paf = minimap2(
+        ["-x", preset, "-c", "--cs", "--secondary=no", "-t", str(threads), str(ref), *paths]
+    )
     pileup = Pileup.of(len(draft), target)
     for passes in grouped(hits(paf)):
         pileup.add_read(passes, target)
@@ -583,7 +580,7 @@ class Comparison:
     oriented: str = ""
 
 
-def compare(reference: str, consensus: str, circular: bool, work: Path) -> Comparison:
+def compare(reference: str, consensus: str, circular: bool, work: Path, threads: int) -> Comparison:
     size = len(reference)
     found = len(consensus)
     if circular:
@@ -596,7 +593,9 @@ def compare(reference: str, consensus: str, circular: bool, work: Path) -> Compa
 
     def best(sequence: str) -> list[Hit]:
         path = write_fasta(work / "consensus-query.fasta", "consensus", sequence)
-        paf = minimap2([*COMPARE, "-c", "--cs", "--secondary=no", *threads(), str(ref), str(path)])
+        paf = minimap2(
+            [*COMPARE, "-c", "--cs", "--secondary=no", "-t", str(threads), str(ref), str(path)]
+        )
         return sorted(hits(paf), key=lambda h: -h.matches)
 
     aligned = best(query)
@@ -986,6 +985,7 @@ def verify(run: dict[str, Any], out_dir: Path) -> dict[str, Any]:
     if set(reference) - set(IUPAC):
         fail(f"{hrid} has characters that aren't IUPAC bases.")
     params = run.get("params") or {}
+    threads = min(iki.cpus(), 4)
     read_sets = run["inputs"].get("reads") or []
     work = out_dir / "work"
     work.mkdir(exist_ok=True)
@@ -1004,7 +1004,7 @@ def verify(run: dict[str, Any], out_dir: Path) -> dict[str, Any]:
             file_ids.append(read_set["values"]["read_2"])
         paths = [run["files"][f]["path"] for f in file_ids]
         print("::progress 0.05 Aligning the reads to the plasmid", flush=True)
-        first, paf = pileup_of(paths, reference, circular, preset, work)
+        first, paf = pileup_of(paths, reference, circular, preset, work, threads)
         with gzip.open(out_dir / "alignments.paf.gz", "wt", encoding="utf-8") as kept:
             kept.writelines(paf)
         if not first.aligned:
@@ -1018,14 +1018,14 @@ def verify(run: dict[str, Any], out_dir: Path) -> dict[str, Any]:
                 f"::progress {0.1 + 0.15 * rounds:.2f} Polishing the consensus, round {rounds + 1}",
                 flush=True,
             )
-            again, _ = pileup_of(paths, consensus, circular, preset, work)
+            again, _ = pileup_of(paths, consensus, circular, preset, work, threads)
             polished, _ = consensus_of(again, min_depth)
             pileup, rounds = again, rounds + 1
             if polished == consensus:
                 break
             consensus = polished
         if pileup.size != len(consensus):
-            pileup, _ = pileup_of(paths, consensus, circular, preset, work)
+            pileup, _ = pileup_of(paths, consensus, circular, preset, work, threads)
         reads_total = count_reads([Path(p) for p in paths])
         version = minimap2_version()
         method = (
@@ -1052,12 +1052,13 @@ def verify(run: dict[str, Any], out_dir: Path) -> dict[str, Any]:
         method = ""
 
     print("::progress 0.8 Comparing the consensus with the plasmid", flush=True)
-    comparison = compare(reference, consensus, circular, work)
+    comparison = compare(reference, consensus, circular, work, threads)
     if source == "consensus":
         method = f"minimap2 {minimap2_version()} (-x asm5 -c --cs), the supplied consensus" + (
             ", round the circle" if circular else ""
         )
         depths = [0 if base == "." else 1 for base in comparison.aligned]
+    method += f", {threads} thread{'' if threads == 1 else 's'}"
     if len(comparison.changes) > MAX_DIFFERENCES:
         fail(
             f"The consensus differs from {hrid} in {len(comparison.changes):,} places: it "

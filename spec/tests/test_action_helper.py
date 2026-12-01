@@ -40,6 +40,31 @@ def helper() -> ModuleType:
 iki = helper()
 
 
+def test_action_cpu_budget_uses_the_tightest_limit(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    group = tmp_path / "job"
+    group.mkdir()
+    membership = tmp_path / "membership"
+    membership.write_text("0::/job\n")
+    parent_quota = tmp_path / "cpu.max"
+    parent_quota.write_text("250000 100000\n")
+    own_quota = group / "cpu.max"
+    own_quota.write_text("max 100000\n")
+    monkeypatch.setattr(iki, "_CGROUP", tmp_path)
+    monkeypatch.setattr(iki, "_SELF_CGROUP", membership)
+    monkeypatch.setattr(iki.os, "sched_getaffinity", lambda _: {4, 5, 6}, raising=False)
+    monkeypatch.setenv("IKI_CPUS", "1")
+    assert iki.cpus() == 1
+    monkeypatch.setenv("IKI_CPUS", "8")
+    assert iki.cpus() == 2
+    parent_quota.write_text("max 100000\n")
+    assert iki.cpus() == 3
+    own_quota.write_text("25000 100000\n")
+    monkeypatch.delenv("IKI_CPUS")
+    assert iki.cpus() == 1
+
+
 def run_input(**inputs: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "apiVersion": "iki/v1",
@@ -68,6 +93,36 @@ def entity(type_: str, *types: str, **values: Any) -> dict[str, Any]:
         "revision": 3,
         "values": values,
     }
+
+
+def test_mafft_records_the_threads_it_was_given(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    spec = importlib.util.spec_from_file_location(
+        "protein_multiple", ROOT / "plugins/protein/scripts/multiple.py"
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "iki_action", iki)
+    spec.loader.exec_module(module)
+    monkeypatch.setenv("IKI_CPUS", "1")
+    monkeypatch.setattr(iki.os, "sched_getaffinity", lambda _: set(range(64)), raising=False)
+    monkeypatch.setattr(iki.os, "cpu_count", lambda: 64)
+    monkeypatch.setattr(iki, "_quota_cpus", lambda: iter(()))
+
+    def mafft(argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        if argv[1] == "--version":
+            return subprocess.CompletedProcess(argv, 0, "7.505", "")
+        assert argv[argv.index("--thread") + 1] == "1"
+        return subprocess.CompletedProcess(argv, 0, Path(argv[-1]).read_text(), "")
+
+    monkeypatch.setattr(module.subprocess, "run", mafft)
+    first = entity("iki/protein.Protein", sequence="ACDE")
+    second = dict(first, id="second", hrid="PRT-000002", values={"sequence": "ACDF"})
+    given = run_input(proteins=[first, second])
+    given["params"] = {"strategy": "auto"}
+    result = module.align(given, tmp_path)
+    assert result["creates"][0]["values"]["method"].endswith(", 1 thread")
 
 
 def test_a_run_reads_as_its_json_does_with_names_beside_it(tmp_path: Path) -> None:
@@ -297,7 +352,7 @@ def test_it_runs_on_the_oldest_python_an_image_may_bring() -> None:
         )
         if name
     }
-    assert imported <= {"__future__", "json", "os", "re", "sys", "pathlib", "typing"}
+    assert imported <= {"__future__", "contextlib", "json", "os", "re", "sys", "pathlib", "typing"}
 
 
 def test_every_published_version_keeps_its_digest() -> None:

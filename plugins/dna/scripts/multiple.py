@@ -22,8 +22,6 @@ of the alignment the run creates.
 
 from __future__ import annotations
 
-import math
-import os
 import re
 import subprocess
 import tempfile
@@ -66,19 +64,6 @@ def fail(why: str) -> NoReturn:
 
 def reverse_complement(bases: str) -> str:
     return bases.translate(COMPLEMENT)[::-1]
-
-
-def threads() -> int:
-    """As many threads as the container may use: its cgroup's CPU limit, rounded up, but
-    no more than the machine's CPUs."""
-    cpus = os.cpu_count() or 1
-    try:
-        quota, period = Path("/sys/fs/cgroup/cpu.max").read_text(encoding="ascii").split()
-    except (OSError, ValueError):
-        return cpus
-    if quota == "max":
-        return cpus
-    return max(1, min(cpus, math.ceil(int(quota) / int(period))))
 
 
 def given_sequences(run: dict[str, Any]) -> list[dict[str, Any]]:
@@ -183,7 +168,7 @@ def align(run: dict[str, Any], out_dir: Path) -> dict[str, Any]:
         )
         # MAFFT's alignment can differ with the number of threads it runs on, so the
         # method says how many it had.
-        cpus = threads()
+        cpus = iki.cpus()
         text, used = mafft(strategy, direction, given, cpus)
     rows = read_fasta(text)
     reversed_rows = [name.startswith(REVERSED) for name, _ in rows]

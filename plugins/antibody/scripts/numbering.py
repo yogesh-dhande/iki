@@ -57,7 +57,6 @@ its are IMGT's unless another is chosen.
 
 from __future__ import annotations
 
-import os
 from typing import Any
 
 import iki_action as iki
@@ -311,7 +310,8 @@ def number(run: dict[str, Any]) -> dict[str, Any]:
     cdr_numbering: Answer = ([], [])
     if readable:
         sequences = [(e["id"], s) for e, s in readable]
-        ncpu = max(1, min(os.cpu_count() or 1, 8))
+        ncpu = min(iki.cpus(), 8)
+        print(f"ANARCI CPU limit: {ncpu} threads", flush=True)
         # With every species' models and germlines, for the numbering and the closest
         # species; then with human germlines alone, for humanness.
         every, human = (

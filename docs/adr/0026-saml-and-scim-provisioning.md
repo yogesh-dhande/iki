@@ -59,8 +59,11 @@ to OpenID Connect. One provider is enabled at a time, as before.
 - **The token:** an Org Admin turns provisioning on from the sign-in settings
   page.
   - That creates a bearer token, shown once; only its SHA-256 is stored.
-  - One token is live at a time. Replacing it revokes the old one at once,
-    and revoking it turns provisioning off.
+  - Rotation issues a second token and schedules the previous token to expire
+    after an overlap the admin chooses (24 hours by default). Either token can
+    be revoked independently. Provisioning stays on while any token is live.
+    Turning it off revokes both during an overlap. The audit log records
+    issuance, scheduled expiry and revocation.
   - Requests without a valid token are rate limited.
 - **Audit:** every change is audited through the SCIM channel, naming the
   token that made it.
@@ -130,8 +133,6 @@ with the product owner).
     isn't supported; tiles must point at Iki's sign-in page.
   - While provisioning is on, someone the IT team forgot to assign can't get
     in until they are assigned.
-  - One live SCIM token means a brief gap when rotating it. Identity
-    providers retry failed requests.
   - The identity provider can deactivate the last active Org Admin, because
     offboarding must always work. `setup_link --recover` restores an
     administrator through cluster access.

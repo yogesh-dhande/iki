@@ -17,6 +17,15 @@ hrid: { prefix: DUP }
 # the complexes a strand is part of finds it, and its formula and masses are any complex's.
 extends: iki/core.Complex
 refines:
+  molecular_formula:
+    label: Molecular formula (free acid)
+    description: The sum of the two strands' free-acid formulas, in Hill order.
+  molecular_weight:
+    label: Molecular weight (free acid)
+    description: The sum of the two strands' average molecular weights as free acids.
+  monoisotopic_mass:
+    label: Monoisotopic mass (free acid)
+    description: The sum of the two strands' monoisotopic masses as free acids.
   components:
     roles:
       sense:

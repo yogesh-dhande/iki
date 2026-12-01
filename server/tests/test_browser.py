@@ -1106,12 +1106,18 @@ def test_the_admin_areas_pages_fit_a_phone_and_say_what_isnt_yours(
 
     tokens.create(by=world.users["org_admin"])
     page = open_as("org_admin", "/admin/sign-in/")
+    page.set_viewport_size({"width": 390, "height": 844})
     look = "b => ((s) => [s.borderTopWidth, s.borderTopColor, s.color])(getComputedStyle(b))"
-    replace = page.get_by_role("button", name="Replace token").evaluate(look)
+    rotate = page.get_by_role("button", name="Rotate token").evaluate(look)
     turn_off = page.get_by_role("button", name="Turn off provisioning").evaluate(look)
-    for border in (replace, turn_off):
+    for border in (rotate, turn_off):
         assert border[0] != "0px" and border[1] != "rgba(0, 0, 0, 0)", border
-    assert turn_off[2] != replace[2]  # In the error's color: it stops sign-ins it provisions.
+    assert turn_off[2] != rotate[2]  # In the error's color: it stops sign-ins it provisions.
+    assert (
+        page.get_by_role("spinbutton", name="Previous token expires in (hours)").input_value()
+        == "24"
+    )
+    assert page.evaluate(NO_SIDEWAYS_SCROLL)
     assert_clean(page)
     page.context.close()
 

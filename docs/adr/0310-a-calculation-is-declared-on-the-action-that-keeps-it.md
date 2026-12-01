@@ -93,7 +93,9 @@ keeps:
 change it follows, within that credential's limits, and the run names the
 calculation and the revision that prompted it. It's on in every project by
 default. A project's Admin may turn one off for the project, with a reason the
-audit trail keeps; edits still flag it, and a recheck still clears.
+audit trail keeps; edits still flag it, and a recheck still clears. Turning it
+back on queues a batch for active records that waited, under the credential of
+the Admin making that change. Records that still cannot run show the reason.
 
 A change with no editor in a record's project, such as a registrar's change to
 a registry fact or a holder's edit in another project, works the record out

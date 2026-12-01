@@ -231,6 +231,7 @@ mod tests {
                     "/scratch/iki/jobs/0190/input.json".into(),
                 ),
                 ("HOME".into(), "/scratch/iki/jobs/0190/home".into()),
+                ("IKI_CPUS".into(), "1".into()),
             ],
         };
         let secrets = Secrets {
@@ -262,6 +263,7 @@ mod tests {
         );
         let names: Vec<&str> = env.iter().map(|(n, _)| n.as_str()).collect();
         assert!(names.contains(&"APPTAINERENV_IKI_INPUT"));
+        assert!(env.contains(&("APPTAINERENV_IKI_CPUS".into(), "1".into())));
         assert!(names.contains(&"APPTAINERENV_UNIPROT_TOKEN"));
         assert!(!names.contains(&"APPTAINERENV_HOME"));
         assert!(

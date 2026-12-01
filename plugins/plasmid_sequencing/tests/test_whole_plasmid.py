@@ -34,6 +34,7 @@ replay = load("plasmid_sequencing_replay", HERE / "replay.py")
 
 @pytest.fixture
 def script(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    monkeypatch.setenv("IKI_CPUS", "1")
     found = replay.module()
     answers = replay.replaying()
     monkeypatch.setattr(found, "minimap2", answers)
@@ -182,7 +183,7 @@ def test_a_rotated_consensus_of_the_same_bases_matches(
     )
     assert found["source"] == "consensus"
     assert found["consensus_caller"] == "supplied"
-    assert found["method"].endswith("the supplied consensus, round the circle")
+    assert found["method"].endswith("the supplied consensus, round the circle, 1 thread")
     assert found["consensus_given"] == "given"
     assert "read_set" not in found and "mean_depth" not in found
     _, out_dir = results["same-rotated"]

@@ -26,7 +26,7 @@ from __future__ import annotations
 import statistics
 from dataclasses import dataclass
 from datetime import datetime
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from functools import partial
 from typing import Any
 
@@ -87,7 +87,7 @@ class Price:
     currency: str
 
     def of(self, seconds: Decimal) -> Decimal:
-        return (seconds * self.per_hour / 3600).quantize(Decimal("0.0001"), ROUND_HALF_UP)
+        return seconds * self.per_hour / 3600
 
 
 def price(template: str, wanted: Resources | None = None) -> Price | None:
@@ -99,7 +99,7 @@ def price(template: str, wanted: Resources | None = None) -> Price | None:
     per_hour = found.per_hour(wanted or Resources())
     if per_hour is None:
         return None
-    return Price(Decimal(str(round(per_hour, 6))), found.currency)
+    return Price(per_hour, found.currency)
 
 
 def _seconds(start: datetime, end: datetime) -> Decimal:
@@ -116,7 +116,7 @@ def _record(
     seconds: Decimal | None = None,
 ) -> CostRecord:
     if seconds is None:
-        seconds = (_seconds(start, end) / share).quantize(Decimal("0.001"))
+        seconds = _seconds(start, end) / share
     costs = price(launch.template)
     whose: dict[str, Any] = {}
     if job is not None:
@@ -135,7 +135,7 @@ def _record(
         tier=job.tier if job is not None else _tier(launch),
         started_at=start,
         ended_at=end,
-        seconds=seconds,
+        seconds=seconds.quantize(Decimal("0.001")),
         price_per_hour=costs.per_hour if costs else None,
         currency=costs.currency if costs else "",
         amount=costs.of(seconds) if costs else None,
@@ -205,7 +205,7 @@ def _slurm_ended(job: Job, placed: SlurmJob, at: datetime) -> None:
     costs = price(job.template, given(placed))
     attempts = [job, *Job.objects.filter(packed_into=job).select_related("run__project")]
     for attempt in attempts:
-        share = (seconds / len(attempts)).quantize(Decimal("0.001"))
+        share = seconds / len(attempts)
         run = attempt.run
         record = CostRecord.objects.create(
             slurm_job=placed,
@@ -214,7 +214,7 @@ def _slurm_ended(job: Job, placed: SlurmJob, at: datetime) -> None:
             tier=job.tier,
             started_at=placed.started_at,
             ended_at=end,
-            seconds=share,
+            seconds=share.quantize(Decimal("0.001")),
             price_per_hour=costs.per_hour if costs else None,
             currency=costs.currency if costs else "",
             amount=costs.of(share) if costs else None,
@@ -312,7 +312,7 @@ def of_run(run: ActionRun) -> dict[str, Any] | None:
         final = False
         launch, since = going
         share = 1 + Job.objects.filter(packed_into=job).count()
-        part = (_seconds(since, now) / share).quantize(Decimal("0.001"))
+        part = _seconds(since, now) / share
         seconds += part
         costs = price(launch.template)
         if costs is not None:
@@ -322,11 +322,11 @@ def of_run(run: ActionRun) -> dict[str, Any] | None:
     if run.status == RunStatus.PARKED:
         final = False
     return {
-        "amount": float(amount.quantize(Decimal("0.0001"))),
+        "amount": float(amount),
         "currency": currency or None,
         "seconds": float(seconds),
         "final": final,
-        "apis": float(apis.quantize(Decimal("0.0001"))) if apis is not None else None,
+        "apis": float(apis) if apis is not None else None,
     }
 
 
@@ -364,9 +364,9 @@ def estimate(action: Action) -> dict[str, Any] | None:
         "template": template.name,
         "price_per_hour": float(costs.per_hour),
         "currency": costs.currency,
-        "typical": float(typical.quantize(Decimal("0.01"))) if typical is not None else None,
+        "typical": float(typical) if typical is not None else None,
         "runs_seen": len(totals),
-        "timeout_cost": float(costs.of(Decimal(action.timeout)).quantize(Decimal("0.01"))),
+        "timeout_cost": float(costs.of(Decimal(action.timeout))),
     }
 
 

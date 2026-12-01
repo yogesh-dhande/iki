@@ -17,6 +17,15 @@ extends: iki/core.Complex
 # The cells Iki's composition reads each attachment's atom loss and PEG grade by (ADR 0325).
 roles: { atom_loss: components.loss_formula, polydisperse: components.peg_grade }
 refines:
+  molecular_formula:
+    label: Theoretical molecular formula
+    description: The carrier and attachment formulas, with atoms lost during attachment subtracted. See Composition basis for the chemical form used.
+  molecular_weight:
+    label: Theoretical average mass
+    description: Average mass from the theoretical formula. See Composition basis for the chemical form used.
+  monoisotopic_mass:
+    label: Theoretical monoisotopic mass
+    description: Mass from the theoretical formula using each element's most abundant isotope and the mass of each specified isotope.
   components:
     # Its carrier, and each attached species at each site once, with its copy count when
     # defined. Their order has no effect on the registry identity.

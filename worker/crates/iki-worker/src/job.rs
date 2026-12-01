@@ -7,6 +7,7 @@
 //! files through `IKI_*` variables:
 //!
 //! - `IKI_INPUT`: `input.json`, the run input as the server sent it
+//! - `IKI_CPUS`: the whole CPU threads available to the action, at least one
 //! - `IKI_OUTPUT`: where to write `output.json`
 //! - `IKI_OUT_DIR`: a directory for files it makes
 //! - `TMPDIR` and `HOME`: directories of the job's own, removed afterwards
@@ -730,7 +731,19 @@ pub(crate) fn environment(
 ) -> Vec<(String, String)> {
     let mut env = base_environment(built);
     let path = |p: &Path| p.to_string_lossy().into_owned();
+    let cpus = if let Some(slurm) = &input.job.slurm {
+        // The allocation requested from Slurm is rounded up to a whole CPU.
+        slurm.cpus.max(1).to_string()
+    } else if let Some(cpu) = input.job.resources.cpu {
+        cpu.floor().max(1.0).to_string()
+    } else {
+        // A local run (or a job without a CPU request) has the worker's own CPU limits.
+        std::thread::available_parallelism()
+            .map_or(1, std::num::NonZeroUsize::get)
+            .to_string()
+    };
     env.extend([
+        ("IKI_CPUS".into(), cpus),
         ("HOME".into(), path(&dirs.home)),
         ("TMPDIR".into(), path(&dirs.tmp)),
         ("IKI_INPUT".into(), path(&dirs.input)),
@@ -1988,6 +2001,31 @@ mod tests {
         assert_eq!(human_size(512), "512 B");
         assert_eq!(human_size(2560), "2.5 KiB");
         assert_eq!(human_size(3 << 30), "3.0 GiB");
+    }
+
+    #[test]
+    fn commands_receive_their_cpu_allocation() {
+        let mut input = input(&["python", "gc.py"]);
+        let dirs = Dirs::new(Path::new("/work"), "j");
+        let cpus = |input: &RunInput| {
+            environment(&dirs, input, None)
+                .into_iter()
+                .find_map(|(name, value)| (name == "IKI_CPUS").then_some(value))
+                .unwrap()
+        };
+        assert!(cpus(&input).parse::<usize>().unwrap() >= 1);
+        input.job.resources.cpu = Some(3.75);
+        assert_eq!(cpus(&input), "3");
+        input.job.resources.cpu = Some(0.25);
+        assert_eq!(cpus(&input), "1");
+        input.job.slurm = Some(
+            serde_json::from_value(serde_json::json!({
+                "cluster": "hpc1", "template": "hpc-batch", "partition": "batch",
+                "account": "lab", "cpus": 2, "walltime": 60, "image": "image.sif"
+            }))
+            .unwrap(),
+        );
+        assert_eq!(cpus(&input), "2");
     }
 
     #[test]

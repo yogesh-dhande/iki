@@ -20,7 +20,7 @@ from iki_server.entities.models import Entity
 from iki_server.org import permissions
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 from iki_server.runs import catalog, triggers
-from iki_server.runs.models import ActionRun, Recalculation, TriggerFiring
+from iki_server.runs.models import ActionRun, Recalculation, RunBatch, TriggerFiring
 from iki_spec.model import Keeps
 
 pytestmark = pytest.mark.django_db
@@ -307,7 +307,7 @@ def calculations_of(world: World, who: str = "viewer") -> dict[str, dict[str, An
     return {c["name"]: c for c in found.json()["items"]}
 
 
-def test_an_admin_turns_one_off_in_a_project_with_a_reason(
+def test_turning_a_calculation_back_on_batches_the_records_that_waited(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _weighing(monkeypatch)
@@ -360,21 +360,31 @@ def test_an_admin_turns_one_off_in_a_project_with_a_reason(
     kit = protein(api_as(world), world.project, "kit")
     assert runs_of(kit) == []
     assert flag(kit).why == f"It's turned off in {world.project.name}: {reason['reason']}"
-    assert calculations_of(world)[COMPUTE]["flagged"] == 1
     # The record says it's off there now, so a page can say so and offer to run it.
     [shown] = api_as(world, "viewer").get(f"/entities/{kit['id']}").json()["needs_recalculation"]
     assert (shown["run"], shown["turned_off"]) == (None, reason["reason"])
+    cal = protein(api_as(world), world.project, "cal")
+    assert runs_of(cal) == []
+    assert calculations_of(world)[COMPUTE]["flagged"] == 2
     # Turned on again, from the setting as it is.
     problem(admin.post(f"{url}/enable", headers={"If-Match": '"7"'}), 412, "stale")
     on = admin.post(f"{url}/enable", headers={"If-Match": off["ETag"]})
     assert on.status_code == 200, on.content
     assert (on.json()["enabled"], on.json()["reason"], on["ETag"]) == (True, "", '"2"')
     assert AuditEvent.objects.get(action="calculation.enabled").actor == world.users["admin"]
-    # A record flagged while it was off stays flagged until someone runs it; it's no
-    # longer off there, whatever the flag's reason said then.
-    assert flag(kit).run is None
+    batch = RunBatch.objects.get(action=COMPUTE, project=world.project)
+    assert (batch.size, batch.via, batch.requested_by) == (2, Via.CALCULATION, world.users["admin"])
+    for record in (kit, cal):
+        [run] = runs_of(record)
+        waiting = flag(record)
+        assert (run.batch_id, waiting.run_id, waiting.why) == (batch.pk, run.pk, "")
+        assert not waiting.blocked_by_setting
+    # It's no longer off there: the page shows the queued run, not the old reason.
     [shown] = api_as(world, "viewer").get(f"/entities/{kit['id']}").json()["needs_recalculation"]
-    assert (shown["run"], shown["turned_off"]) == (None, None)
+    assert shown["turned_off"] is None
+    again = admin.post(f"{url}/enable", headers={"If-Match": on["ETag"]})
+    assert again.status_code == 200
+    assert RunBatch.objects.count() == 1
     problem(
         admin.get(f"/projects/{world.project.pk}/calculations/acme/protein.nothing"),
         404,
