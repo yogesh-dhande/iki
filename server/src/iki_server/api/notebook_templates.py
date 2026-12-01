@@ -24,6 +24,7 @@ from iki_server.api.notebooks import (
     SectionBlock,
     _blocks,
     _Closed,
+    _start_in_folder,
     _started,
 )
 from iki_server.api.pagination import PageParams, page
@@ -301,5 +302,10 @@ def start_notebook_from_template(
     template = _available(user, ref, payload.project)
     target = project(user, payload.project, Action.PROJECT_EDIT)
     with _change_errors():
-        saved = notebook_templates.start_from(user, template, target, payload.start())
+        saved = _start_in_folder(
+            user,
+            target,
+            payload.folder,
+            lambda owner: notebook_templates.start_from(user, template, owner, payload.start()),
+        )
     return _started(user, saved, response)

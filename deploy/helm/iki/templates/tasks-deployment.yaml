@@ -9,7 +9,7 @@ metadata:
     {{- include "iki.labels" . | nindent 4 }}
     app.kubernetes.io/component: tasks
 spec:
-  replicas: {{ .Values.tasks.replicas }}
+  replicas: {{ ternary 0 .Values.tasks.replicas .Values.recoveryMode }}
   revisionHistoryLimit: 5
   selector:
     matchLabels:

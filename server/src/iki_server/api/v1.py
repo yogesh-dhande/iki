@@ -27,6 +27,7 @@ from iki_server.api import (
     entities,
     everything,
     files,
+    folders,
     graph,
     helm,
     lists,
@@ -104,6 +105,7 @@ for module in (
     starters,
     teams,
     projects,
+    folders,
     record_exports,
     # Before entities: its `/entities/assign` would otherwise be read as `/entities/{ref}`.
     work,

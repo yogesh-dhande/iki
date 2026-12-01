@@ -164,6 +164,14 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "get_registry_entry",
         "get_entity_history",
         "get_entity_revision",
+        "list_folder_contents",
+        "create_folder",
+        "rename_folder",
+        "move_folders",
+        "change_folder_placements",
+        "delete_folder",
+        "list_record_folders",
+        "list_record_organization_events",
         "get_notebook_draft",
         "save_notebook_draft",
         "get_notebook_result_columns",
@@ -255,6 +263,11 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "hold_entity",
         "lift_entity_hold",
         "save_record_sheet",
+        "create_folder",
+        "rename_folder",
+        "move_folders",
+        "change_folder_placements",
+        "delete_folder",
         "save_notebook_draft",
         "submit_notebook_result_table",
         "checkpoint_notebook",
@@ -1686,3 +1699,60 @@ def test_an_agent_reads_what_a_problems_code_carries() -> None:
     ]
     guarded = problem_text(409, {"code": "guard_refused", "detail": "No.", "guard": "needs_qc"})
     assert guarded.splitlines()[1:] == ["- guard: needs_qc"]
+
+
+async def test_project_folders_use_the_same_placements_and_audit_events(world: World) -> None:
+    editor = await token_for(world)
+    viewer = await token_for(world, "viewer")
+    project = str(world.project.pk)
+    from test_api_entities import api_as
+
+    record = await sync_to_async(lambda: protein(api_as(world), world.project))()
+    ref = record["id"]
+    first = data(await tool(editor, "create_folder", project=project, folder={"name": "Methods"}))
+    second = data(await tool(editor, "create_folder", project=project, folder={"name": "Results"}))
+    assert (
+        data(
+            await tool(
+                editor,
+                "rename_folder",
+                project=project,
+                folder=first["id"],
+                update={"name": "Methods and protocols"},
+            )
+        )["name"]
+        == "Methods and protocols"
+    )
+    assert (
+        data(
+            await tool(
+                editor,
+                "move_folders",
+                project=project,
+                change={"folders": [{"id": first["id"]}], "parent": second["id"]},
+            )
+        )["folders"][0]["parent_id"]
+        == second["id"]
+    )
+    add = {"records": [ref], "from_folder": None, "to_folder": first["id"]}
+    assert "403" in error(
+        await tool(viewer, "change_folder_placements", project=project, change=add)
+    )
+    assert data(await tool(editor, "change_folder_placements", project=project, change=add)) == {
+        "records": [ref]
+    }
+    shown = data(await tool(viewer, "list_folder_contents", project=project, folder=first["id"]))
+    assert [item["id"] for item in shown["items"]] == [ref]
+    assert [crumb["name"] for crumb in shown["breadcrumb"]] == ["Results", "Methods and protocols"]
+    paths = data(await tool(viewer, "list_record_folders", ref=ref))
+    assert paths["items"][0]["breadcrumb"] == shown["breadcrumb"]
+    events = data(await tool(viewer, "list_record_organization_events", ref=ref))
+    assert [(event["action"], event["via"]) for event in events["items"]] == [
+        ("folder.record_added", "mcp")
+    ]
+    assert data(
+        await tool(
+            editor, "delete_folder", project=project, folder=second["id"], mode="remove_tree"
+        )
+    ) == {"deleted": second["id"]}
+    assert data(await tool(viewer, "list_record_folders", ref=ref))["items"] == []

@@ -4,8 +4,6 @@
  */
 
 export interface NotebookSearch {
-  /** A folder's ID, or "root" for the entries in none. */
-  folder?: string;
   q?: string;
   show?: "archived";
   /** Open the New entry dialog, as the project's New menu does. */
@@ -13,11 +11,8 @@ export interface NotebookSearch {
 }
 
 export function validateNotebookSearch(search: Record<string, unknown>): NotebookSearch {
-  const folder =
-    typeof search["folder"] === "string" && search["folder"] ? search["folder"] : undefined;
   const q = typeof search["q"] === "string" && search["q"] ? search["q"] : undefined;
   return {
-    ...(folder ? { folder } : {}),
     ...(q ? { q } : {}),
     ...(search["show"] === "archived" ? { show: "archived" as const } : {}),
     ...(search["new"] === "entry" ? { new: "entry" as const } : {}),

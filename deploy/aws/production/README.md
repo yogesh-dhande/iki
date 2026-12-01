@@ -34,6 +34,13 @@ The state is encrypted by OpenTofu with the bootstrap's key before it's
 written, and locked while anyone applies. A first apply takes about 40
 minutes, most of it the cluster and the database.
 
+For an existing deployment, extending the retention of the RDS automated
+backup copy replaces the backup replication configuration. Schedule that
+change with time to check the copy's `RestoreWindow` afterwards. RDS
+retains existing replicated backups through their original retention
+period, so use `RestoreWindow.EarliestTime` to see how far back the copy
+actually reaches as the longer window fills. [RDS backup replication](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/AutomatedBackups.StopReplicating.html)
+
 ## 3. The cluster's controllers
 
 From here on, run commands from the repository's root, with:
@@ -115,11 +122,18 @@ Secrets' names, the ALB, the networks pods may reach. Change those in
 OpenTofu and write it again. `values-production.yaml` holds the choices
 that are yours (replicas, the egress proxy); pin the image by digest there.
 
-Then let Iki set the bucket's CORS rule (browsers send files to it directly)
-and its lifecycle rule for abandoned uploads, which OpenTofu leaves to it:
-`kubectl -n iki exec deploy/iki-web -- iki-server setup_storage`. Run it
-again if `publicUrl` changes; `--check` reports what's missing and changes
-nothing.
+OpenTofu manages the bucket's lifecycle configuration and expires staged
+uploads only. On an existing bucket, inspect its lifecycle rules before
+applying because the OpenTofu configuration replaces the bucket's rules.
+Let Iki set CORS for direct browser transfers and check that the staging
+rule is in place.
+
+```console
+kubectl -n iki exec deploy/iki-web -- iki-server setup_storage --managed-lifecycle
+```
+
+Run it again if `publicUrl` changes. Use `--check` to report missing settings
+without changing the bucket.
 
 Point your DNS name at the ALB (`kubectl -n iki get ingress iki-web`), then
 open the one-time setup link

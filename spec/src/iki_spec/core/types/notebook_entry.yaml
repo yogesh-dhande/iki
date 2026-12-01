@@ -13,11 +13,6 @@ review:
 includes: [NotebookDocument]
 fields:
   title: { type: string, required: true, max_length: 200 }
-  folder:
-    type: ref
-    to: NotebookFolder
-    indexed: true
-    description: The folder in this project. Empty means the root of the project's notebook.
   part_of:
     type: ref
     to: NotebookEntry

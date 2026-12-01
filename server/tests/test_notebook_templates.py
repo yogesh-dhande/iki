@@ -116,13 +116,21 @@ def test_shared_template_starts_an_entry_and_can_be_revoked(world: World) -> Non
         ]
         == []
     )
+    folder = response(
+        open_target.post(f"/projects/{receiver.project.pk}/folders", {"name": "Setup"}),
+        201,
+    )
     payload = {
         "project": str(receiver.project.pk),
         "title": "From the template",
         "section_date": "2026-12-05",
+        "folder": folder["id"],
     }
     entry = response(open_target.post(f"{route}/start-from", payload), 201)
     assert entry["values"]["review"] == "recorded" and entry["protocol_start"] is None
+    placed = response(open_target.get(f"/entities/{entry['id']}/folders"))["items"]
+    assert [location["breadcrumb"][-1]["id"] for location in placed] == [folder["id"]]
+    assert entry["revision"] == 1
     assert entry["template_start"] == {"record_id": created["id"], "record_revision": 1}
     assert entry["values"]["body"][0]["date"] == "2026-12-05"
     assert entry["values"]["body"][1]["block_id"] != created["body"][1]["block_id"]

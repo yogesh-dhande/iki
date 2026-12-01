@@ -279,6 +279,7 @@ class ProjectLink(models.Model):
         db_table_comment = "The projects each entity belongs to, its owner project included."
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.UniqueConstraint(fields=["entity", "project"], name="iki_entity_project_once"),
+            models.UniqueConstraint(fields=["project", "id"], name="iki_entity_project_by_id"),
         ]
         indexes: ClassVar[list[models.Index]] = [
             models.Index(fields=["project", "entity"], name="iki_entity_project_by_project"),
@@ -286,6 +287,50 @@ class ProjectLink(models.Model):
 
     def __str__(self) -> str:
         return f"{self.entity_id} in {self.project_id}"
+
+
+class Folder(models.Model):
+    """A project folder, outside the entity and revision tables."""
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name="+")
+    parent = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.RESTRICT, related_name="children"
+    )
+    name = models.CharField(max_length=200)
+    position = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = "iki_folder"
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["project", "id"], name="iki_folder_by_project_id"),
+            models.CheckConstraint(condition=~Q(parent=models.F("id")), name="iki_folder_not_self"),
+        ]
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(
+                fields=["project", "parent", "position", "id"], name="iki_folder_siblings"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class FolderPlacement(models.Model):
+    """A folder's reference to a record through its membership in that project."""
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name="+")
+    folder = models.ForeignKey(Folder, on_delete=models.CASCADE, related_name="placements")
+    membership = models.ForeignKey(
+        ProjectLink, on_delete=models.CASCADE, related_name="folder_placements"
+    )
+
+    class Meta:
+        db_table = "iki_folder_placement"
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["folder", "membership"], name="iki_folder_record_once"),
+        ]
 
 
 class Request(models.Model):

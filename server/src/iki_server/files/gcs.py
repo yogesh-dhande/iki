@@ -444,13 +444,16 @@ def head(bucket_name: str, key: str, version: str = "") -> dict[str, Any] | None
 
 
 def copy(source: str, target: str) -> None:
-    """Within the bucket, by rewriting: Cloud Storage copies large objects in steps."""
+    """Copy an upload only if no other task has already stored its bytes at this key."""
     bucket = _ours()
     into, token = bucket.blob(target), None
-    while True:
-        token, _, _ = into.rewrite(bucket.blob(source), token=token)
-        if token is None:
-            return
+    # Rewriting a live destination would require delete permission. Concurrent checks
+    # can reach this point with identical bytes for the same content-addressed key.
+    with contextlib.suppress(google_errors.PreconditionFailed):
+        while True:
+            token, _, _ = into.rewrite(bucket.blob(source), token=token, if_generation_match=0)
+            if token is None:
+                return
 
 
 def download_file(key: str, path: Any) -> None:  # noqa: ANN401 - a Path

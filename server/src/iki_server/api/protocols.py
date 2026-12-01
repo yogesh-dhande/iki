@@ -25,6 +25,7 @@ from iki_server.api.notebooks import (
     _blocks,
     _Closed,
     _entry,
+    _start_in_folder,
     _started,
 )
 from iki_server.api.pagination import PageParams, page
@@ -503,11 +504,11 @@ def start_notebook_from_protocol(
     if entity is None:
         raise Problem(404, "No such notebook protocol version.")
     with _change_errors():
-        saved = protocols.start_run(
+        saved = _start_in_folder(
             user,
-            entity,
             target,
-            payload.start(),
+            payload.folder,
+            lambda owner: protocols.start_run(user, entity, owner, payload.start()),
         )
     return _started(user, saved, response)
 

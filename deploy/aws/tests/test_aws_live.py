@@ -66,7 +66,7 @@ from iki_live import REPO, Iki, until
 pytestmark = pytest.mark.aws_live
 
 #: Bumped when what the suite checks changes: recorded with each passing run.
-SUITE_VERSION = "1"
+SUITE_VERSION = "2"
 #: The cluster's controllers, as the runbook installs them: (repository, chart, version).
 LOAD_BALANCER_CONTROLLER = (
     "https://aws.github.io/eks-charts",
@@ -533,7 +533,6 @@ def variables(s: Settings, aws: Aws, state_key: str, certificate: str, me: str) 
             "instance_class": s.database_class,
             "allocated_storage_gib": 20,
             "max_allocated_storage_gib": 40,
-            "backup_retention_days": 7,
         },
         "secrets_recovery_window_days": 7,
         "state_kms_key_arn": state_key,
@@ -1031,8 +1030,8 @@ def stand_up(d: Deployment) -> None:
         str(production / "values-live.yaml"),
     )
     aws.helm(*chart, "--wait", "--timeout", "20m")
-    # The bucket's CORS and lifecycle rules, which Iki sets itself on S3 (the runbook).
-    aws.server("setup_storage")
+    # Iki sets CORS and checks the lifecycle rule installed by OpenTofu.
+    aws.server("setup_storage", "--managed-lifecycle")
     # The ALB, which the controller makes from Iki's Ingress, and its name in the VPC.
     until(
         "the internal ALB",
@@ -1221,6 +1220,30 @@ def test_the_alb_is_internal_and_named_only_inside_the_vpc(deployment: Deploymen
 
 def test_setup_storage_finds_the_bucket_as_iki_needs_it(deployment: Deployment) -> None:
     iki_live.check_setup_storage(deployment.aws)
+
+
+def test_the_app_role_cannot_delete_durable_file_versions(deployment: Deployment) -> None:
+    iki_live.check_durable_file_version_is_protected(deployment.aws)
+
+
+def test_the_dr_backup_covers_the_database_recovery_window(deployment: Deployment) -> None:
+    aws, settings = deployment.aws, deployment.settings
+    (database,) = aws.aws_json(
+        "rds", "describe-db-instances", "--db-instance-identifier", settings.name
+    )["DBInstances"]
+    (replica,) = (
+        copy["DBInstanceAutomatedBackupsArn"]
+        for copy in database["DBInstanceAutomatedBackupsReplications"]
+        if copy["DBInstanceAutomatedBackupsArn"].split(":")[3] == settings.dr_region
+    )
+    (backup,) = aws.aws_json(
+        "rds",
+        "describe-db-instance-automated-backups",
+        "--db-instance-automated-backups-arn",
+        replica,
+        region=settings.dr_region,
+    )["DBInstanceAutomatedBackups"]
+    iki_live.check_aws_dr_recovery_window(database, backup)
 
 
 def test_tearing_down_leaves_only_what_aws_keeps(deployment: Deployment) -> None:

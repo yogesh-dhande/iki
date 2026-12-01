@@ -1,7 +1,7 @@
 /**
- * A project's notebook and an entry's history (ADR 0335), against a fake API: folders
- * beside the entries most recently written, starting entries and folders and moving them,
- * starting from another entry's revision, and what changed between two revisions.
+ * A project's notebook and an entry's history (ADR 0335), against a fake API: the entries
+ * most recently written, the way to them by folder, starting entries, starting from another
+ * entry's revision, and what changed between two revisions.
  */
 
 import type { Schemas } from "@ikisci/sdk";
@@ -20,7 +20,7 @@ import {
   withTypes,
 } from "./entity-fixtures";
 import type { ServerBlock } from "./notebook";
-import { answer, calls, made, page } from "./test-server";
+import { answer, calls, page } from "./test-server";
 
 const NOTEBOOK_TYPE: Schemas["EntityTypeOut"] = {
   ...PROTEIN,
@@ -33,7 +33,6 @@ const NOTEBOOK_TYPE: Schemas["EntityTypeOut"] = {
   identity: [],
   fields: [
     field({ name: "title", label: "Title", type: "string", required: true }),
-    field({ name: "folder", label: "Folder", type: "ref" }),
     field({ name: "part_of", label: "Part of", type: "ref" }),
     field({ name: "body", label: "Body", type: "list" }),
   ],
@@ -48,14 +47,7 @@ const EXPERIMENT_TYPE: Schemas["EntityTypeOut"] = {
   hrid_prefix: "EXP",
 };
 
-const ASSAYS = "00000000-0000-7000-8000-00000000fa01";
-const ELISA = "00000000-0000-7000-8000-00000000fa02";
 const ENTRY_ID = "00000000-0000-7000-8000-00000000eb01";
-
-const FOLDERS: Schemas["NotebookFolderOut"][] = [
-  { id: ASSAYS, hrid: "NBF-000001", name: "Assays", parent: null, revision: 1, entries: 0 },
-  { id: ELISA, hrid: "NBF-000002", name: "ELISA", parent: ASSAYS, revision: 2, entries: 1 },
-];
 
 function row(overrides: Partial<Schemas["NotebookEntrySummaryOut"]> = {}) {
   return {
@@ -68,7 +60,6 @@ function row(overrides: Partial<Schemas["NotebookEntrySummaryOut"]> = {}) {
     review_label: "Draft",
     signed: false,
     archived: false,
-    folder: ELISA,
     part_of: null,
     locked: false,
     created_by: ALICE,
@@ -85,50 +76,51 @@ function onNotebook(): void {
   withTypes();
   answer("GET /api/v1/projects", page([KINASE]));
   answer("GET /api/v1/entity-types", page([PROTEIN, NOTEBOOK_TYPE, EXPERIMENT_TYPE]));
-  answer(`GET /api/v1/projects/${KINASE.id}/notebook/folders`, page(FOLDERS));
   answer(`GET /api/v1/projects/${KINASE.id}/notebook/entries`, page([row()]));
 }
 
 describe("a project's notebook", () => {
-  it("lists its folders as a tree, and its entries with their review and last save", async () => {
+  it("lists its entries with their review and last save, and leads to them by folder", async () => {
     onNotebook();
     await renderApp(`/projects/${KINASE.slug}/notebook/`);
-    const tree = await screen.findByRole("navigation", { name: "Notebook folders" });
-    expect(
-      within(tree)
-        .getAllByRole("link")
-        .map((l) => l.textContent),
-    ).toEqual(["All entries", "Not in a folder", "Assays", "ELISA1", "Archived entries"]);
-    const table = await screen.findByRole("table", { name: "All entries" });
+    const table = await screen.findByRole("table", { name: "Entries" });
     const [, first] = within(table).getAllByRole("row");
     expect(first).toHaveTextContent("IL-6 ELISA, plate 3");
-    expect(first).toHaveTextContent("NBK-000001 · in Assays › ELISA");
+    expect(first).toHaveTextContent("NBK-000001");
     expect(first).toHaveTextContent("Draft");
     expect(first).toHaveTextContent("After 3Autosaved, not checkpointed");
+    // Its folders are the project's, browsed on the Folders tab with only entries shown.
+    expect(screen.queryByRole("navigation", { name: "Notebook folders" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Browse by folder" })).toHaveAttribute(
+      "href",
+      `/projects/${KINASE.slug}/folders/?type=iki%2Fcore.NotebookEntry`,
+    );
   });
 
-  it("narrows to a folder, and asks only for its entries", async () => {
+  it("shows the archived entries on asking", async () => {
     onNotebook();
     const { user } = await renderApp(`/projects/${KINASE.slug}/notebook/`);
-    const tree = await screen.findByRole("navigation", { name: "Notebook folders" });
-    await user.click(within(tree).getByRole("link", { name: /ELISA/ }));
-    expect(await screen.findByRole("table", { name: "ELISA" })).toBeInTheDocument();
-    expect(screen.getByText("Assays", { selector: ".nb-crumbs a" })).toBeInTheDocument();
+    await screen.findByRole("table", { name: "Entries" });
+    await user.click(screen.getByRole("link", { name: "Show archived entries" }));
+    expect(await screen.findByRole("table", { name: "Archived entries" })).toBeInTheDocument();
     await waitFor(() => {
       expect(
-        calls("GET", `/api/v1/projects/${KINASE.id}/notebook/entries`).at(-1)?.query.get("folder"),
-      ).toBe(ELISA);
+        calls("GET", `/api/v1/projects/${KINASE.id}/notebook/entries`)
+          .at(-1)
+          ?.query.get("archived"),
+      ).toBe("true");
     });
+    expect(screen.getByRole("link", { name: "Show the active entries" })).toBeInTheDocument();
   });
 
-  it("starts an entry in the folder it's in, and opens it", async () => {
+  it("starts an entry of the kind chosen, and opens it", async () => {
     onNotebook();
     answer(
       "POST /api/v1/entities",
       entity({ id: ENTRY_ID, hrid: "NBK-000009", type: "iki/core.NotebookEntry" }),
     );
-    const { user, router } = await renderApp(`/projects/${KINASE.slug}/notebook/?folder=${ELISA}`);
-    await screen.findByRole("table", { name: "ELISA" });
+    const { user, router } = await renderApp(`/projects/${KINASE.slug}/notebook/`);
+    await screen.findByRole("table", { name: "Entries" });
     await user.click(screen.getByRole("button", { name: "New entry" }));
     expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
       "Blank entry",
@@ -145,26 +137,7 @@ describe("a project's notebook", () => {
     expect(calls("POST", "/api/v1/entities")[0]?.body).toEqual({
       project: KINASE.id,
       type: "iki/experiments.Experiment",
-      values: { title: "IL-6 ELISA, plate 4", folder: ELISA },
-      reason: "",
-    });
-  });
-
-  it("moves an entry to another folder from the revision listed", async () => {
-    onNotebook();
-    answer("PATCH /api/v1/entities/00000000-0000-7000-8000-00000000eb01", entity());
-    const { user } = await renderApp(`/projects/${KINASE.slug}/notebook/`);
-    const table = await screen.findByRole("table", { name: "All entries" });
-    await user.click(within(table).getByRole("button", { name: "Move NBK-000001" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Move NBK-000001" });
-    await user.selectOptions(within(dialog).getByRole("combobox", { name: "Move to" }), ASSAYS);
-    await user.click(within(dialog).getByRole("button", { name: "Move" }));
-    await waitFor(() => {
-      expect(calls("PATCH")).toHaveLength(1);
-    });
-    expect(made(calls("PATCH")[0] as never)).toEqual({
-      "If-Match": '"3"',
-      values: { folder: ASSAYS },
+      values: { title: "IL-6 ELISA, plate 4" },
       reason: "",
     });
   });
@@ -173,10 +146,8 @@ describe("a project's notebook", () => {
     onNotebook();
     answer("GET /api/v1/projects", page([{ ...KINASE, can: { ...KINASE.can, edit: false } }]));
     await renderApp(`/projects/${KINASE.slug}/notebook/`);
-    await screen.findByRole("table", { name: "All entries" });
+    await screen.findByRole("table", { name: "Entries" });
     expect(screen.queryByRole("button", { name: "New entry" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "New folder" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Move/ })).not.toBeInTheDocument();
   });
 });
 

@@ -56,6 +56,7 @@ module "storage" {
   source    = "../modules/storage"
   providers = { aws = aws, aws.dr = aws.dr }
   name      = var.name
+  prefix    = var.files_prefix
   adopt     = local.lost == null ? null : { bucket = local.lost.copy, kms_key = local.lost.key }
   tags      = var.tags
 }

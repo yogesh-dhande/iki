@@ -918,7 +918,8 @@ export interface paths {
          *     0115): a new registry entry (201, ``registered``), or the one there is, whoever
          *     registered it (201), of which the project gets its own record. If the project has a
          *     record of it already, that's returned as it is (200, ``reused``). Values of the entry's
-         *     that it has already are kept; a fact given with another value is refused.
+         *     that it has already are kept; a fact given with another value is refused. With a
+         *     folder, it's filed there in the same transaction.
          */
         post: operations["iki_server_api_entities_create_entity"];
         delete?: never;
@@ -1303,7 +1304,7 @@ export interface paths {
         };
         /**
          * Who changed it
-         * @description Everyone who made one of its revisions, by name: whom its audit trail can be
+         * @description Everyone who made a revision or visible organization change, by name: whom its trail can be
          *     narrowed to (``person``). For a record of a registry entry, also who made the entry's
          *     revisions, of those you're told who made. ``project`` says whose record, as for
          *     reading it.
@@ -1385,6 +1386,27 @@ export interface paths {
          *     ``Retry-After``.
          */
         get: operations["iki_server_api_entities_export_entity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/entities/{ref}/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the record's folder breadcrumbs
+         * @description One path for each placement in the caller's readable projects. The project query
+         *     parameter resolves a record with an ambiguous HRID, and all its readable paths are returned.
+         */
+        get: operations["iki_server_api_folders_list_record_folders"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1603,6 +1625,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/entities/{ref}/organization-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a record's organization events
+         * @description Folder placement and path changes, newest first, for the record's audit trail.
+         *     Only events from projects whose folders the caller can read are shown.
+         */
+        get: operations["iki_server_api_trails_list_organization_events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/entities/{ref}/origins": {
         parameters: {
             query?: never;
@@ -1774,6 +1817,7 @@ export interface paths {
          *     0127). For a record of a registry entry, its entry's revisions follow, as you're told
          *     them: one made through a project you can't read says what it set, not who, how or when.
          *
+         *     Organization events in readable projects follow the revisions with a blank revision number.
          *     Anyone who can read the record may download it, and each download is in the audit
          *     log (``entity.trail_exported``) before its first row is sent, with the record's
          *     ``revision`` and its entry's ``entry_revision``: the file holds those and the ones
@@ -3003,7 +3047,7 @@ export interface paths {
         /**
          * Resume a notebook entry
          * @description Read the latest saved draft as a reader of the owning project. Use the entity API
-         *     for the title, folder, project and pinned review procedure.
+         *     for the title, project and pinned review procedure. Project folders file the entry.
          */
         get: operations["iki_server_api_notebooks_get_notebook_draft"];
         /**
@@ -3951,6 +3995,116 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/folder-contents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a folder's contents or the project's top level
+         * @description The top level contains top-level folders and records with no placement in this project.
+         *     Filtering by record type keeps the folders visible for navigation unless kind=record.
+         */
+        get: operations["iki_server_api_folders_list_folder_contents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/folder-moves": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move or reorder folders
+         * @description Move one or more folders to a common parent in one transaction.
+         */
+        post: operations["iki_server_api_folders_move_folders"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/folder-placements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add, remove or move records between folders
+         * @description Apply the same placement change to one or more records in one transaction. Each move
+         *     changes the specified source and destination only. Other placements stay as they are.
+         *     A move to a folder that already holds the record removes just the source placement.
+         *     With only, each record leaves every other folder here and is filed in the destination:
+         *     a move from wherever it is, recorded as a move from each folder it leaves.
+         */
+        post: operations["iki_server_api_folders_change_folder_placements"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find a project's folders by name
+         * @description Every folder in the project, or those whose name contains ``q``, by name, each with
+         *     its path: what a folder picker searches.
+         */
+        get: operations["iki_server_api_folders_search_folders"];
+        put?: never;
+        /** Create a folder */
+        post: operations["iki_server_api_folders_create_folder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/folders/{folder_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a project folder
+         * @description empty refuses nonempty folders. move_up keeps children and files directly held records
+         *     in the parent, or removes those placements at the project root. remove_tree deletes the
+         *     subtree and its placements. Every mode keeps the records.
+         */
+        delete: operations["iki_server_api_folders_delete_folder"];
+        options?: never;
+        head?: never;
+        /** Rename a folder */
+        patch: operations["iki_server_api_folders_rename_folder"];
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/grantable-teams": {
         parameters: {
             query?: never;
@@ -4136,27 +4290,6 @@ export interface paths {
          *     started it and made the last save, and whether autosaves wait for a checkpoint.
          */
         get: operations["iki_server_api_notebooks_list_notebook_entries"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/notebook/folders": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List a project's notebook folders
-         * @description Active folders, oldest first, each with its parent and the number of active entries
-         *     filed directly in it. Create, rename and move folders through the entity API.
-         */
-        get: operations["iki_server_api_notebooks_list_notebook_folders"];
         put?: never;
         post?: never;
         delete?: never;
@@ -9947,6 +10080,11 @@ export interface components {
             /** @description For a type with an amount (ADR 0139): how much there is of it to start with, in its unit or one that converts to it. */
             amount?: components["schemas"]["AmountIn"] | null;
             /**
+             * Folder
+             * @description A folder of the project to file it in, as it's made (ADR 0337). Filing changes nothing in the record.
+             */
+            folder?: string | null;
+            /**
              * Hold Reason
              * @description Why to save it though it breaks rules that hold records for review, such as a result outside its specification (ADR 0127): it's saved, and held. Without it, such a save is refused with `hold_reason_required`.
              */
@@ -11644,6 +11782,254 @@ export interface components {
              * @description The state being set. Its roles, guards and signatures apply.
              */
             to: string;
+        };
+        /** FolderContents */
+        FolderContents: {
+            /**
+             * Breadcrumb
+             * @description This folder's path from the project root.
+             */
+            breadcrumb: components["schemas"]["FolderCrumb"][];
+            /** Items */
+            items: (components["schemas"]["FolderItem"] | components["schemas"]["FolderRecord"])[];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
+        /** FolderContentsParams */
+        FolderContentsParams: {
+            /**
+             * Cursor
+             * @description From the previous page's next_cursor.
+             */
+            cursor?: string | null;
+            /**
+             * Exact Type
+             * @description Match the named types without their subtypes.
+             * @default false
+             */
+            exact_type: boolean;
+            /**
+             * Folder
+             * @description Omit for the project's top level.
+             */
+            folder?: string | null;
+            /**
+             * Kind
+             * @description Only folders or only records.
+             */
+            kind?: ("folder" | "record") | null;
+            /**
+             * Limit
+             * @description Items per page.
+             * @default 50
+             */
+            limit: number;
+            /**
+             * Sort
+             * @description Folders come first. position: folders by position then name, records by HRID. name: folders by name and records by HRID. newest: each group newest first. updated: folders by name, records last changed first.
+             * @default position
+             * @enum {string}
+             */
+            sort: "position" | "name" | "newest" | "updated";
+            /**
+             * Type
+             * @description Only records of these types and their subtypes. Repeat for several.
+             */
+            type?: string[];
+        };
+        /** FolderCrumb */
+        FolderCrumb: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** FolderFound */
+        FolderFound: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Parent Id */
+            parent_id: string | null;
+            /**
+             * Path
+             * @description Its path from the project root, itself last.
+             */
+            path: components["schemas"]["FolderCrumb"][];
+            /** Position */
+            position: number;
+        };
+        /** FolderIn */
+        FolderIn: {
+            /** Name */
+            name: string;
+            /**
+             * Parent
+             * @description The parent folder. Omit for the project root.
+             */
+            parent?: string | null;
+            /**
+             * Position
+             * @default 0
+             */
+            position: number;
+        };
+        /** FolderItem */
+        FolderItem: {
+            /**
+             * Has Subfolders
+             * @description Whether it holds folders of its own.
+             */
+            has_subfolders: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "folder";
+            /** Name */
+            name: string;
+            /** Parent Id */
+            parent_id: string | null;
+            /** Position */
+            position: number;
+        };
+        /** FolderMembership */
+        FolderMembership: {
+            /** Breadcrumb */
+            breadcrumb: components["schemas"]["FolderCrumb"][];
+            project: components["schemas"]["ProjectRef"];
+        };
+        /** FolderMoveIn */
+        FolderMoveIn: {
+            /** Folders */
+            folders: components["schemas"]["FolderMoveItem"][];
+            /**
+             * Parent
+             * @description The new parent folder. Null moves to the project root.
+             */
+            parent: string | null;
+        };
+        /** FolderMoveItem */
+        FolderMoveItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Position
+             * @description Omit to keep its current position.
+             */
+            position?: number | null;
+        };
+        /** FolderMoveOut */
+        FolderMoveOut: {
+            /** Folders */
+            folders: components["schemas"]["FolderOut"][];
+        };
+        /** FolderOut */
+        FolderOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Parent Id */
+            parent_id: string | null;
+            /** Position */
+            position: number;
+        };
+        /** FolderRecord */
+        FolderRecord: {
+            /** Archived */
+            archived: boolean;
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "record";
+            /**
+             * Locked
+             * @description Whether a state locks its values.
+             */
+            locked: boolean;
+            /** Title */
+            title: string;
+            /** Type */
+            type: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** FolderRecordParams */
+        FolderRecordParams: {
+            /**
+             * Cursor
+             * @description From the previous page's next_cursor.
+             */
+            cursor?: string | null;
+            /**
+             * Limit
+             * @description Items per page.
+             * @default 50
+             */
+            limit: number;
+            /**
+             * Project
+             * @description Disambiguate a record's ID as on its page.
+             */
+            project?: string | null;
+        };
+        /** FolderRenameIn */
+        FolderRenameIn: {
+            /** Name */
+            name: string;
+        };
+        /** FolderSearchParams */
+        FolderSearchParams: {
+            /**
+             * Cursor
+             * @description From the previous page's next_cursor.
+             */
+            cursor?: string | null;
+            /**
+             * Limit
+             * @description Items per page.
+             * @default 50
+             */
+            limit: number;
+            /**
+             * Q
+             * @description Only folders whose name contains this.
+             * @default
+             */
+            q: string;
         };
         /** FormatFacetParams */
         FormatFacetParams: {
@@ -14865,11 +15251,6 @@ export interface components {
              */
             cursor?: string | null;
             /**
-             * Folder
-             * @description Only entries filed directly in this folder. See root.
-             */
-            folder?: string | null;
-            /**
              * Limit
              * @description Items per page.
              * @default 50
@@ -14881,12 +15262,6 @@ export interface components {
              * @default
              */
             q: string;
-            /**
-             * Root
-             * @description Only entries at the root, in no folder.
-             * @default false
-             */
-            root: boolean;
         };
         /** NotebookEntrySummaryOut */
         NotebookEntrySummaryOut: {
@@ -14913,8 +15288,6 @@ export interface components {
             edited_at: string;
             /** @description Who made the last save. */
             edited_by: components["schemas"]["UserOut"] | null;
-            /** Folder */
-            folder: string | null;
             /** Hrid */
             hrid: string;
             /**
@@ -14949,30 +15322,6 @@ export interface components {
             title: string;
             /** Type */
             type: string;
-        };
-        /** NotebookFolderOut */
-        NotebookFolderOut: {
-            /**
-             * Entries
-             * @description The active entries filed directly in it.
-             */
-            entries: number;
-            /** Hrid */
-            hrid: string;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Name */
-            name: string;
-            /**
-             * Parent
-             * @description Empty at the root of the project's notebook.
-             */
-            parent: string | null;
-            /** Revision */
-            revision: number;
         };
         /** NotebookOriginPin */
         NotebookOriginPin: {
@@ -15141,7 +15490,10 @@ export interface components {
         };
         /** NotebookStartFromIn */
         NotebookStartFromIn: {
-            /** Folder */
+            /**
+             * Folder
+             * @description Optionally file the new record in this project folder.
+             */
             folder?: string | null;
             /** Part Of */
             part_of?: string | null;
@@ -15977,6 +16329,61 @@ export interface components {
             /** Roles */
             roles: ("org_admin" | "compute_admin" | "auditor" | "quarantine_admin")[];
         };
+        /** OrganizationEventOut */
+        OrganizationEventOut: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "folder.record_added" | "folder.record_removed" | "folder.record_moved" | "folder.path_changed";
+            /** Actor Email */
+            actor_email: string;
+            /** Actor Id */
+            actor_id: string | null;
+            /** Actor Name */
+            actor_name: string;
+            /** After */
+            after: components["schemas"]["FolderCrumb"][];
+            /** Before */
+            before: components["schemas"]["FolderCrumb"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            project: components["schemas"]["ProjectRef"];
+            /** Via */
+            via: string;
+        };
+        /** OrganizationEventParams */
+        OrganizationEventParams: {
+            /**
+             * Cursor
+             * @description From the previous page's next_cursor.
+             */
+            cursor?: string | null;
+            /**
+             * Limit
+             * @description Items per page.
+             * @default 50
+             */
+            limit: number;
+            /**
+             * Person
+             * @description Only organization events by this person.
+             */
+            person?: string | null;
+            /**
+             * Project
+             * @description Whose record, as for reading it.
+             */
+            project?: string | null;
+        };
         /** OriginFileOut */
         OriginFileOut: {
             /**
@@ -16379,6 +16786,26 @@ export interface components {
              */
             next_cursor: string | null;
         };
+        /** Page[FolderFound] */
+        Page_FolderFound_: {
+            /** Items */
+            items: components["schemas"]["FolderFound"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
+        /** Page[FolderMembership] */
+        Page_FolderMembership_: {
+            /** Items */
+            items: components["schemas"]["FolderMembership"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
         /** Page[FormatOut] */
         Page_FormatOut_: {
             /** Items */
@@ -16519,16 +16946,6 @@ export interface components {
              */
             next_cursor: string | null;
         };
-        /** Page[NotebookFolderOut] */
-        Page_NotebookFolderOut_: {
-            /** Items */
-            items: components["schemas"]["NotebookFolderOut"][];
-            /**
-             * Next Cursor
-             * @description Pass as cursor for the next page; null at the end.
-             */
-            next_cursor: string | null;
-        };
         /** Page[NotebookProtocolOut] */
         Page_NotebookProtocolOut_: {
             /** Items */
@@ -16583,6 +17000,16 @@ export interface components {
         Page_OptionOut_: {
             /** Items */
             items: components["schemas"]["OptionOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
+        /** Page[OrganizationEventOut] */
+        Page_OrganizationEventOut_: {
+            /** Items */
+            items: components["schemas"]["OrganizationEventOut"][];
             /**
              * Next Cursor
              * @description Pass as cursor for the next page; null at the end.
@@ -17559,6 +17986,38 @@ export interface components {
              * @description Why its record can't be put in the box at all; null if it can.
              */
             problem: string | null;
+        };
+        /** PlacementChangeIn */
+        PlacementChangeIn: {
+            /**
+             * From Folder
+             * @description The source folder. Null adds a placement.
+             */
+            from_folder: string | null;
+            /**
+             * Only
+             * @description With to_folder and no from_folder: also take each record out of every other folder in this project, so it is filed in to_folder only.
+             * @default false
+             */
+            only: boolean;
+            /**
+             * Records
+             * @description The IDs of records in this project.
+             */
+            records: string[];
+            /**
+             * To Folder
+             * @description The destination folder. Null removes a placement.
+             */
+            to_folder: string | null;
+        };
+        /** PlacementChangeOut */
+        PlacementChangeOut: {
+            /**
+             * Records
+             * @description The IDs of records whose placements changed.
+             */
+            records: string[];
         };
         /** @description A 400 problem that carries no more members: `bad_request`: The request couldn't be read.; `invalid_json`: The request body isn't valid JSON. */
         Plain400Problem: {
@@ -32792,6 +33251,85 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    iki_server_api_folders_list_record_folders: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+                /** @description Disambiguate a record's ID as on its page. */
+                project?: string | null;
+            };
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_FolderMembership_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     iki_server_api_graph_get_graph: {
         parameters: {
             query?: {
@@ -33572,6 +34110,87 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NotebookCaptureSource"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_trails_list_organization_events: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+                /** @description Whose record, as for reading it. */
+                project?: string | null;
+                /** @description Only organization events by this person. */
+                person?: string | null;
+            };
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_OrganizationEventOut_"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -44369,6 +44988,605 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    iki_server_api_folders_list_folder_contents: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+                /** @description Omit for the project's top level. */
+                folder?: string | null;
+                /** @description Only folders or only records. */
+                kind?: ("folder" | "record") | null;
+                /** @description Only records of these types and their subtypes. Repeat for several. */
+                type?: string[];
+                /** @description Match the named types without their subtypes. */
+                exact_type?: boolean;
+                /** @description Folders come first. position: folders by position then name, records by HRID. name: folders by name and records by HRID. newest: each group newest first. updated: folders by name, records last changed first. */
+                sort?: "position" | "name" | "newest" | "updated";
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderContents"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_folders_move_folders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FolderMoveIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderMoveOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_folders_change_folder_placements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlacementChangeIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlacementChangeOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_folders_search_folders: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+                /** @description Only folders whose name contains this. */
+                q?: string;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_FolderFound_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_folders_create_folder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FolderIn"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_folders_delete_folder: {
+        parameters: {
+            query?: {
+                mode?: "empty" | "move_up" | "remove_tree";
+            };
+            header?: never;
+            path: {
+                project_id: string;
+                folder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_folders_rename_folder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                folder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FolderRenameIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     iki_server_api_projects_grantable_teams: {
         parameters: {
             query?: {
@@ -45199,10 +46417,6 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Items per page. */
                 limit?: number;
-                /** @description Only entries filed directly in this folder. See root. */
-                folder?: string | null;
-                /** @description Only entries at the root, in no folder. */
-                root?: boolean;
                 /** @description Entries whose HRID or title contains it. */
                 q?: string;
                 /** @description Archived entries instead of active ones. */
@@ -45223,83 +46437,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_NotebookEntrySummaryOut_"];
-                };
-            };
-            /** @description Not signed in, or the token isn't one Iki gave. */
-            401: {
-                headers: {
-                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem401"];
-                };
-            };
-            /** @description Signed in, but not allowed to: `code` says why. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem403"];
-                };
-            };
-            /** @description There's no such thing, or you can't see it. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem404"];
-                };
-            };
-            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem422"];
-                };
-            };
-            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
-            429: {
-                headers: {
-                    RateLimit: components["headers"]["RateLimit"];
-                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
-                    "Retry-After": components["headers"]["Retry-After"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem429"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    iki_server_api_notebooks_list_notebook_folders: {
-        parameters: {
-            query?: {
-                /** @description From the previous page's next_cursor. */
-                cursor?: string | null;
-                /** @description Items per page. */
-                limit?: number;
-            };
-            header?: never;
-            path: {
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Page_NotebookFolderOut_"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */

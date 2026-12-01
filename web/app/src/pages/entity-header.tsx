@@ -41,6 +41,7 @@ import { signaturesQuery } from "./entity-signatures";
 import { HoldBadge, HoldDialog } from "./entity-hold";
 import { StateBadges } from "./entity-state";
 import { EntityWatch } from "./entity-watch";
+import { RecordFilingDialog, RecordFolders, useFiled, useFilingProjects } from "./record-folders";
 import {
   Badge,
   buttonClass,
@@ -192,6 +193,7 @@ export function EntityTabs({ entity, type }: { entity: Entity; type: EntityType 
           {" · changed "}
           <RelativeTime value={entity.updated_at} />
         </p>
+        <RecordFolders entity={entity} />
       </div>
       {phone ? <PhoneActions>{actions}</PhoneActions> : null}
       <TabStrip
@@ -332,6 +334,10 @@ function RecordActions({ entity, type }: { entity: Entity; type: EntityType | un
   const [archiving, setArchiving] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [holding, setHolding] = useState(false);
+  const [filing, setFiling] = useState<"add" | "move" | null>(null);
+  // Filed in a project's folders by its Editors (ADR 0337), signed and locked ones too.
+  const files = useFilingProjects(entity).length > 0;
+  const filed = useFiled(entity);
   const editable = entity.can.edit && type !== undefined;
   // Put on hold (ADR 0321) by those its type lets; its banner lifts it.
   const holdable = !entity.archived && !entity.hold && entity.can.hold?.set === true;
@@ -376,6 +382,8 @@ function RecordActions({ entity, type }: { entity: Entity; type: EntityType | un
               if (key === "export") setExporting(true);
               if (key === "archive") setArchiving(true);
               if (key === "hold") setHolding(true);
+              if (key === "file-add") setFiling("add");
+              if (key === "file-move") setFiling("move");
             }}
           >
             {exports ? (
@@ -386,6 +394,19 @@ function RecordActions({ entity, type }: { entity: Entity; type: EntityType | un
             <MenuItem id="trail" className="menu-item" href={trailCsvUrl(entity)} download>
               Download audit trail (CSV)
             </MenuItem>
+            {files ? (
+              <>
+                <Separator className="menu-separator" />
+                <MenuItem id="file-add" className="menu-item">
+                  Add to folder…
+                </MenuItem>
+                {filed ? (
+                  <MenuItem id="file-move" className="menu-item">
+                    Move to folder…
+                  </MenuItem>
+                ) : null}
+              </>
+            ) : null}
             {holdable ? (
               <>
                 <Separator className="menu-separator" />
@@ -415,6 +436,15 @@ function RecordActions({ entity, type }: { entity: Entity; type: EntityType | un
           isOpen={exporting}
           onClose={() => {
             setExporting(false);
+          }}
+        />
+      ) : null}
+      {filing ? (
+        <RecordFilingDialog
+          entity={entity}
+          mode={filing}
+          onClose={() => {
+            setFiling(null);
           }}
         />
       ) : null}

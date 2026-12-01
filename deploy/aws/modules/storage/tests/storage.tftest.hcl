@@ -61,8 +61,6 @@ run "buckets_are_named_for_the_deployment_and_the_account" {
 }
 
 run "every_version_is_kept" {
-  # Nothing expires by lifecycle here: setup_storage adds Iki's one rule, for abandoned
-  # uploads, and Iki expires artifacts and bundles itself.
   assert {
     condition     = one(aws_s3_bucket_versioning.files.versioning_configuration).status == "Enabled" && one(aws_s3_bucket_versioning.dr.versioning_configuration).status == "Enabled"
     error_message = "Both buckets should keep versions: a registered file pins one (ADR 0036)."
@@ -159,7 +157,7 @@ run "recovering_it_takes_on_the_lost_deployments_copy_as_its_files_bucket" {
   }
   assert {
     condition = alltrue([
-      for b in [aws_s3_bucket_versioning.files.bucket, aws_s3_bucket_server_side_encryption_configuration.files.bucket, aws_s3_bucket_public_access_block.files.bucket, aws_s3_bucket_ownership_controls.files.bucket, aws_s3_bucket_policy.files.bucket, aws_s3_bucket_logging.files.bucket, aws_s3_bucket_replication_configuration.files.bucket] :
+      for b in [aws_s3_bucket_versioning.files.bucket, aws_s3_bucket_server_side_encryption_configuration.files.bucket, aws_s3_bucket_public_access_block.files.bucket, aws_s3_bucket_ownership_controls.files.bucket, aws_s3_bucket_policy.files.bucket, aws_s3_bucket_logging.files.bucket, aws_s3_bucket_replication_configuration.files.bucket, aws_s3_bucket_lifecycle_configuration.files.bucket] :
       b == "iki-lost-files-dr-123456789012"
     ])
     error_message = "The copy should get every setting a files bucket has: versions, encryption, TLS only, no public access, logging, and its own copy elsewhere."
@@ -171,5 +169,29 @@ run "recovering_it_takes_on_the_lost_deployments_copy_as_its_files_bucket" {
   assert {
     condition     = aws_s3_bucket_replication_configuration.files.rule[0].destination[0].bucket == aws_s3_bucket.dr.arn
     error_message = "The recovered deployment's files should be copied to its own DR region."
+  }
+}
+
+run "the_file_bucket_expires_only_staged_uploads" {
+  variables {
+    prefix = "/prod/"
+  }
+  assert {
+    condition     = toset([for r in aws_s3_bucket_lifecycle_configuration.files.rule : r.id if r.status == "Enabled"]) == toset(["iki-uploads", "abort-incomplete-multipart-uploads"])
+    error_message = "OpenTofu should install staged upload cleanup and abort incomplete transfers."
+  }
+  assert {
+    condition     = [for r in aws_s3_bucket_lifecycle_configuration.files.rule : one(r.filter).prefix if length(r.expiration) != 0] == ["prod/uploads/"]
+    error_message = "Completed objects can expire only under the deployment's uploads prefix."
+  }
+  assert {
+    condition     = alltrue([for r in aws_s3_bucket_lifecycle_configuration.files.rule : length(r.noncurrent_version_expiration) == 0])
+    error_message = "The lifecycle configuration must not permanently delete any object versions."
+  }
+  assert {
+    condition = [for r in aws_s3_bucket_lifecycle_configuration.files.rule :
+      one(r.expiration).days == 2 && one(r.abort_incomplete_multipart_upload).days_after_initiation == 2 if r.id == "iki-uploads"
+    ] == [true]
+    error_message = "Staged objects and abandoned staging uploads expire after two days."
   }
 }

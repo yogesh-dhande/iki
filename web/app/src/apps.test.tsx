@@ -764,8 +764,8 @@ describe("an app can't", () => {
       expect(shown, String(index)).toBeInTheDocument();
       cleanup();
     }
-    // Nothing was fetched for them: only the page's own, whether you watch it, and the
-    // sidebar's.
+    // Nothing was fetched for them: only the page's own, whether you watch it, the folders
+    // it's in and the projects it can be filed in, and the sidebar's.
     expect(
       calls("GET").filter(
         (c) =>
@@ -775,7 +775,7 @@ describe("an app can't", () => {
           !/^\/api\/v1\/entities\/[0-9a-f-]+\/watch$/.test(c.path) &&
           c.path !== "/api/v1/saved-searches" &&
           c.path !== "/api/v1/entities/counts" &&
-          !(c.path === "/api/v1/projects" && c.query.get("member") === "true"),
+          c.path !== "/api/v1/projects",
       ),
     ).toEqual([]);
   });

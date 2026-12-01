@@ -6,13 +6,13 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from django.db import transaction
-from django.db.models import Count, F, OuterRef, Q, QuerySet, Subquery
-from django.db.models.functions import Coalesce, Greatest
+from django.db.models import F, OuterRef, Q, QuerySet, Subquery
+from django.db.models.functions import Greatest
 from django.http import HttpRequest, HttpResponse
 from ninja import Field, Query, Router, Schema
 from pydantic import ConfigDict, StrictBool, StrictFloat, StrictInt, StringConstraints
 
-from iki_plugin_iki__core.models import NotebookEntry, NotebookFolder
+from iki_plugin_iki__core.models import NotebookEntry
 from iki_server.accounts.models import User
 from iki_server.api import preconditions
 from iki_server.api.common import caller, project, require
@@ -22,9 +22,10 @@ from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import AgentOut, Page, UserOut, agent_out
 from iki_server.api.spreadsheets import FieldTargetOut, field_targets
-from iki_server.entities import access, notebook_capture, notebooks, protocols, services
+from iki_server.entities import access, folders, notebook_capture, notebooks, protocols, services
 from iki_server.entities.models import Entity, NotebookEdit, Revision
 from iki_server.entities.values import Invalid, shape
+from iki_server.org.models import Project
 from iki_server.org.permissions import Action
 from iki_server.reviews import pins
 from iki_server.spreadsheets import mapping
@@ -305,17 +306,7 @@ class NotebookChildOut(Schema):
     archived: bool
 
 
-class NotebookFolderOut(Schema):
-    id: UUID
-    hrid: str
-    name: str
-    parent: UUID | None = Field(description="Empty at the root of the project's notebook.")
-    revision: int
-    entries: int = Field(description="The active entries filed directly in it.")
-
-
 class NotebookEntrySummaryOut(NotebookChildOut):
-    folder: UUID | None
     part_of: UUID | None
     locked: bool
     created_by: UserOut | None = Field(description="Who started the entry.")
@@ -327,10 +318,6 @@ class NotebookEntrySummaryOut(NotebookChildOut):
 
 
 class NotebookEntryFilters(PageParams):
-    folder: UUID | None = Field(
-        None, description="Only entries filed directly in this folder. See root."
-    )
-    root: bool = Field(False, description="Only entries at the root, in no folder.")
     q: str = Field("", max_length=200, description="Entries whose HRID or title contains it.")
     archived: bool = Field(False, description="Archived entries instead of active ones.")
 
@@ -342,11 +329,13 @@ class NotebookStartFromIn(_Closed):
     type: str = Field(
         notebooks.ENTRY, description="The new entry's type, including any notebook entry subtype."
     )
-    folder: UUID | None = None
+    folder: UUID | None = Field(
+        None, description="Optionally file the new record in this project folder."
+    )
     part_of: str | None = None
 
     def start(self) -> notebooks.Start:
-        return notebooks.Start(self.title, self.section_date, self.type, self.folder, self.part_of)
+        return notebooks.Start(self.title, self.section_date, self.type, self.part_of)
 
 
 class NotebookOriginPin(Schema):
@@ -365,6 +354,23 @@ class NotebookStartOut(CreatedOut):
     protocol_start: NotebookProtocolSelection | None = Field(
         description="The current effective protocol version selected at creation, when applicable."
     )
+
+
+@transaction.atomic
+def _start_in_folder(
+    user: User,
+    target: Project,
+    folder: UUID | None,
+    create: Callable[[Project], services.Saved],
+) -> services.Saved:
+    if folder is not None:
+        # Filing takes the organization lock before locking records or creating links.
+        target = folders.lock_for_edit(user, target)
+        folders.get(target, folder)
+    saved = create(target)
+    if folder is not None:
+        folders.change_placements(user, target, [saved.entity.pk], None, folder)
+    return saved
 
 
 def _started(user: User, saved: services.Saved, response: HttpResponse) -> Any:  # noqa: ANN401
@@ -443,7 +449,7 @@ def _change(
 @transaction.atomic
 def get_notebook_draft(request: HttpRequest, ref: str, response: HttpResponse) -> dict[str, Any]:
     """Read the latest saved draft as a reader of the owning project. Use the entity API
-    for the title, folder, project and pinned review procedure."""
+    for the title, project and pinned review procedure. Project folders file the entry."""
     return _draft(_entry(request, ref, draft=True), response)
 
 
@@ -702,53 +708,12 @@ def _notebook_project(request: HttpRequest, project_id: UUID) -> Any:  # noqa: A
     return project(caller(request), project_id, Action.PROJECT_READ)
 
 
-@router.get(
-    "/projects/{project_id}/notebook/folders",
-    response=Page[NotebookFolderOut],
-    summary="List a project's notebook folders",
-)
-def list_notebook_folders(
-    request: HttpRequest, project_id: UUID, params: Query[PageParams]
-) -> dict[str, Any]:
-    """Active folders, oldest first, each with its parent and the number of active entries
-    filed directly in it. Create, rename and move folders through the entity API."""
-    target = _notebook_project(request, project_id)
-    filed = NotebookEntry.objects.filter(
-        folder=OuterRef("pk"), archived_at__isnull=True, purged_at__isnull=True
-    )
-    folders = NotebookFolder.objects.filter(
-        owner_project=target, archived_at__isnull=True, purged_at__isnull=True
-    ).annotate(
-        entries=Coalesce(
-            Subquery(filed.order_by().values("folder").annotate(n=Count("pk")).values("n")[:1]),
-            0,
-        )
-    )
-    result = page(folders, params)
-    result["items"] = [
-        {
-            "id": f.pk,
-            "hrid": f.hrid,
-            "name": f.name,
-            "parent": f.parent_id,
-            "revision": f.revision,
-            "entries": f.entries,
-        }
-        for f in result["items"]
-    ]
-    return result
-
-
 def _entries_in(target: Any, filters: NotebookEntryFilters) -> QuerySet[NotebookEntry]:  # noqa: ANN401 - Project
     entries = NotebookEntry.objects.filter(
         owner_project=target,
         purged_at__isnull=True,
         archived_at__isnull=not filters.archived,
     )
-    if filters.root:
-        entries = entries.filter(folder__isnull=True)
-    elif filters.folder is not None:
-        entries = entries.filter(folder_id=filters.folder)
     if q := filters.q.strip():
         entries = entries.filter(Q(hrid__icontains=q) | Q(title__icontains=q))
     latest = NotebookEdit.objects.filter(entity=OuterRef("pk")).order_by("-sequence")
@@ -804,7 +769,6 @@ def list_notebook_entries(
                 "revision": entry.revision,
                 **reviews[entry.pk],
                 "archived": entry.archived_at is not None,
-                "folder": entry.folder_id,
                 "part_of": entry.part_of_id,
                 "locked": entry.locked,
                 "created_by": entry.created_by,
@@ -904,7 +868,12 @@ def start_notebook_from(
     source = _entry(request, ref)
     target = project(user, payload.project, Action.PROJECT_EDIT)
     try:
-        saved = notebooks.start_from(user, source, number, target, payload.start())
+        saved = _start_in_folder(
+            user,
+            target,
+            payload.folder,
+            lambda owner: notebooks.start_from(user, source, number, owner, payload.start()),
+        )
     except Invalid as error:
         raise _invalid(error) from None
     return _started(user, saved, response)
