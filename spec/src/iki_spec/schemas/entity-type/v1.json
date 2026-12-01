@@ -218,7 +218,7 @@
       }
     },
     "review": {
-      "description": "Its records are reviewed under a review procedure a project chooses (ADRs 0301, 0302). Iki adds the state field the procedure drives (`review`, or the one `field` names) and two immutable fields the server stamps at create, `review_procedure` and `review_flow`. It says what it needs of a procedure, not which procedure it uses; any that fits can be chosen. Its subtypes inherit the state and pin. A subtype can refine the procedure requirements, guards and statements with `inherited: true`.",
+      "description": "Its records are reviewed under a review procedure a project chooses (ADRs 0301, 0302). Iki adds the state field the procedure drives (`review`, or the one `field` names) and two immutable fields the server stamps at create, `review_procedure` and `review_flow`. It says what it needs of a procedure, not which procedure it uses; any that fits can be chosen. Inheritance: `once`. Inherited, and declared once in a lineage: a subtype has its ancestor's, and can't declare another. A subtype can refine the procedure requirements, guards and statements with `inherited: true`.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
