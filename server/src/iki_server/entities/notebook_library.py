@@ -46,7 +46,7 @@ def named[E: Entity](items: QuerySet[E], ref: str) -> E | None:
 def validate_sharing(project: Project, sharing: dict[str, Any] | None) -> None:
     if not sharing:
         return
-    projects = {UUID(item) for item in sharing["projects"]}
+    projects = {UUID(item) for item in sharing.get("projects", [])}
     scope = sharing["scope"]
     if (scope == "projects") != bool(projects):
         raise Invalid({SHARING: ["List projects when sharing with selected projects."]})

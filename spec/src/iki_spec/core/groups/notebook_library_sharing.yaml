@@ -11,7 +11,7 @@ fields:
     schema:
       type: object
       additionalProperties: false
-      required: [scope, projects]
+      required: [scope]
       properties:
         scope: { enum: [project, projects, deployment] }
         projects:

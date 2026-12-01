@@ -5399,8 +5399,7 @@
               "type": "object",
               "additionalProperties": false,
               "required": [
-                "scope",
-                "projects"
+                "scope"
               ],
               "properties": {
                 "scope": {
@@ -7979,8 +7978,7 @@
               "type": "object",
               "additionalProperties": false,
               "required": [
-                "scope",
-                "projects"
+                "scope"
               ],
               "properties": {
                 "scope": {
@@ -11913,8 +11911,7 @@
               "type": "object",
               "additionalProperties": false,
               "required": [
-                "scope",
-                "projects"
+                "scope"
               ],
               "properties": {
                 "scope": {
@@ -17251,8 +17248,7 @@
             "type": "object",
             "additionalProperties": false,
             "required": [
-              "scope",
-              "projects"
+              "scope"
             ],
             "properties": {
               "scope": {
@@ -19790,8 +19786,7 @@
             "type": "object",
             "additionalProperties": false,
             "required": [
-              "scope",
-              "projects"
+              "scope"
             ],
             "properties": {
               "scope": {
