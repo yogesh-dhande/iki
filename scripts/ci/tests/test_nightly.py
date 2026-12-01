@@ -59,3 +59,15 @@ def test_release_requires_success_for_the_exact_commit(tmp_path: Path, found: bo
     assert {"branch=main", f"head_sha={head}", "status=success"} <= set(query)
     assert result.returncode == (0 if found else 1)
     assert head in (result.stdout if found else result.stderr)
+
+
+def test_the_nightly_issue_hears_from_every_job() -> None:
+    """A job left out of the report's needs could fail every night without anyone told."""
+    import yaml
+
+    jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "nightly.yml").read_text())["jobs"]
+    report = jobs.pop("report")
+    assert sorted(report["needs"]) == sorted(jobs)
+    result = report["steps"][-1]["env"]["RESULT"]
+    for job in jobs:
+        assert f"needs.{job}.result == 'success'" in result
