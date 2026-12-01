@@ -15,7 +15,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
+from asgiref.sync import async_to_sync
 from real_server import answer, app_role, free_port, manage, serve, server_env
+
+from iki_spec import wasm
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -66,6 +69,29 @@ def get(url: str, host: str | None = None) -> tuple[int, dict[str, object]]:
 def role() -> Iterator[tuple[str, str]]:
     with app_role() as created:
         yield created
+
+
+def test_server_does_not_start_without_its_rule_module(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from iki_server.asgi import application
+
+    missing = tmp_path / "iki_wasm.wasm"
+    monkeypatch.setattr(wasm, "WASM", missing)
+    monkeypatch.setattr(wasm, "_compiled", None)
+    messages = iter(("lifespan.startup", "lifespan.shutdown"))
+    sent: list[dict[str, str]] = []
+
+    async def receive() -> dict[str, str]:
+        return {"type": next(messages)}
+
+    async def send(message: dict[str, str]) -> None:
+        sent.append(message)
+
+    async_to_sync(application)({"type": "lifespan"}, receive, send)
+
+    assert [message["type"] for message in sent] == ["lifespan.startup.failed"]
+    assert str(missing) in sent[0]["message"]
 
 
 def test_server_serves_probes_logs_json_and_exports_traces(

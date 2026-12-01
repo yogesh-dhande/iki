@@ -23,7 +23,7 @@ from typing import Any
 
 import wasmtime
 
-__all__ = ["FUEL", "WASM", "UnavailableError", "call", "melting_temperature"]
+__all__ = ["FUEL", "WASM", "UnavailableError", "call", "melting_temperature", "preload"]
 
 #: Where the module is: built and copied here by scripts/build-wasm.sh, and by the image.
 WASM = Path(__file__).with_name("iki_wasm.wasm")
@@ -137,6 +137,11 @@ def _module() -> tuple[wasmtime.Engine, wasmtime.Module]:
                 raise UnavailableError(f"iki-wasm doesn't load: {error}") from error
             _compiled = (engine, module)
         return _compiled
+
+
+def preload() -> None:
+    """Load the process's shared module before accepting requests that need it."""
+    _module()
 
 
 class _Instance:

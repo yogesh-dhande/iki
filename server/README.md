@@ -216,11 +216,13 @@ native SHA-256 pins in Git, and install the native module for their architecture
 pull-request image check uses this build path on both architectures and runs
 the final ARM64 image on an ARM64 runner.
 
-The first guard evaluation in each web worker or maintenance process loads
-native code from the image-owned directory `/opt/iki/wasm`. The loader checks
-the portable and native digests, Wasmtime version, target and fuel settings.
-It logs a rejected artifact and compiles the packaged Wasm with one thread.
-Python installations without an image artifact also use this bounded fallback.
+Each web worker loads the shared rule engine during ASGI startup, before it can
+answer health probes. Maintenance processes load it when they first need it.
+The loader checks the portable and native digests, Wasmtime version, target and
+fuel settings before loading native code from the image-owned directory
+`/opt/iki/wasm`. It logs a rejected artifact and compiles the packaged Wasm with
+one thread. Python installations without an image artifact also use this bounded
+fallback.
 
 To reproduce the payload on native Linux AMD64, run this from the repository root.
 

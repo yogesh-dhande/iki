@@ -1,9 +1,9 @@
 """ASGI entry point.
 
 Telemetry is configured before Django builds its middleware chain, because
-OpenTelemetry's Django instrumentation inserts its own middleware. Django answers
-every request; the lifespan starts and stops what runs beside it (the MCP server's
-session manager), which Django itself has no hook for.
+OpenTelemetry's Django instrumentation inserts its own middleware. The lifespan
+loads the rule engine before Django answers requests and runs the MCP server's
+session manager alongside it.
 """
 
 import os
@@ -27,12 +27,15 @@ _django = get_asgi_application()
 
 async def _lifespan(receive: Any, send: Any) -> None:  # noqa: ANN401 - ASGI callables
     from iki_server.mcp import runtime
+    from iki_spec import wasm
 
     async with AsyncExitStack() as stack:
         while True:
             message = await receive()
             if message["type"] == "lifespan.startup":
                 try:
+                    # A portable install can spend seconds compiling the shared module.
+                    wasm.preload()
                     await stack.enter_async_context(runtime.running())
                 except Exception as exc:
                     await send({"type": "lifespan.startup.failed", "message": str(exc)})
