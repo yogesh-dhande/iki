@@ -365,9 +365,7 @@ def test_submission_signs_the_checkpoint_and_credits_its_editor(world: World) ->
     assert recorded["kind"] == "submit" and recorded["revision"] == stored["revision"]
     submitted = signed(world, "editor", entry["id"], "submitted", field="review").signature
     assert submitted is not None and submitted.revision == stored["revision"]
-    assert json.loads(submitted.content)["values"]["body"][0]["prose"] == [
-        {"text": "Submission content"}
-    ]
+    assert json.loads(submitted.content)["values"]["body"][0]["prose"] == stored["body"][0]["prose"]
     # A reviewer who merely checkpointed the author's autosave remains independent.
     reviewed = signed(world, "admin", entry["id"], "reviewed", field="review").signature
     assert reviewed is not None
