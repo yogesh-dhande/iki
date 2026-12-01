@@ -29,6 +29,10 @@ roles:
     label: Protocol publisher
     description: Publishes approved notebook protocol versions and withdraws them.
 
+  template_manager:
+    label: Template manager
+    description: Creates, revises, and shares notebook entry templates in their project.
+
 # The first media type is canonical. A suffix shared by variants in this plugin
 # lists its default variant first. See ADRs 0213 and 0214.
 formats:

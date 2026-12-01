@@ -450,7 +450,9 @@ def native_notebook(world: World, source_experiment: Entity) -> None:
     assert done.status_code == 200, done.content
     capture(world, experiment, None)
     proof = json.loads(sign(world, experiment, "admin", "witnessed").content)["values"]
-    assert proof["protocol_version"] == [{"record_id": version, "record_revision": number}]
+    assert proof["protocol_version"] == [
+        {"record_id": version, "record_revision": number, "selection": "current_effective"}
+    ]
     assert proof["protocol_steps"][0]["status"] == "done"
     assert proof.get("protocol_id") is None
 
@@ -724,3 +726,50 @@ def exercise(flow: str) -> None:
     assert experiment.revision == closed
     assert Movement.objects.filter(used_in=experiment).count() == 1
     assert Amount.objects.get(entity=lot).value == Decimal("1.75")
+
+
+def test_regulated_method_development_is_signed_with_reason_and_native_method() -> None:
+    from test_notebook_entries import prose, section
+
+    world = build_world("method-development-")
+    ready(world, second_factor_provider())
+    choose(world, "regulated_qc")
+    for who, role in (("editor", "author"), ("admin", "reviewer"), ("viewer", "qa")):
+        LabRoleGrant.objects.create(
+            membership=world.project.memberships.get(user=world.users[who]), role=PREFIX + role
+        )
+    author = world.users["editor"]
+    method = "Compare the two display settings."
+    reason = "We are developing the method for this instrument."
+    record = Entity.objects.get(
+        pk=services.create(
+            author,
+            PREFIX + "Experiment",
+            world.project,
+            {"title": "Develop a method", "body": [section("Method")]},
+        ).entity.pk
+    )
+    path = str(record.pk)
+    with pytest.raises(Refused, match="no established method"):
+        begin(world, "editor", path, "submitted", field="review")
+    with pytest.raises(services.Invalid):
+        services.update(author, record, {"no_established_method_reason": "  "}, expected_revision=1)
+    services.update(author, record, {"no_established_method_reason": reason}, expected_revision=1)
+    record.refresh_from_db()
+    with pytest.raises(Refused, match="write it in this entry"):
+        begin(world, "editor", path, "submitted", field="review")
+    with pytest.raises(services.Invalid):
+        services.update(
+            author, record, {"protocol_id": "SOP-42"}, expected_revision=record.revision
+        )
+    services.update(
+        author,
+        record,
+        {"body": [prose(method)]},
+        expected_revision=record.revision,
+    )
+    for who, state in (("editor", "submitted"), ("admin", "reviewed"), ("viewer", "released")):
+        proof = sign(world, record, who, state)
+        values = json.loads(proof.content)["values"]
+        assert values["no_established_method_reason"] == reason
+        assert values["body"][0]["prose"][0]["text"] == method

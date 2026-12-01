@@ -286,7 +286,8 @@ def test_required_outcomes_are_attributed_and_part_of_the_signature(world: World
     entry = response(start_with(world, source), 201)
     url = run_url(entry)
     open_run = response(api(world).get(url))
-    first, second, optional = [row["block_id"] for row in open_run["steps"]]
+    first, second = [row["block_id"] for row in open_run["steps"]]
+    optional = open_run["protocol"]["body"][2]["block_id"]
     with pytest.raises(Refused, match="required protocol step"):
         begin(world, "editor", entry["id"], "signed", field="review")
     assert (
@@ -328,7 +329,13 @@ def test_required_outcomes_are_attributed_and_part_of_the_signature(world: World
     )
     assert two["steps"][1]["reason"] == "Instrument out of service."
     assert two["steps"][1]["by"] == str(world.users["via_team"].pk)
-    assert two["steps"][2]["block_id"] == optional and two["steps"][2]["status"] == "pending"
+    assert two["differences"]["skipped"] == [two["steps"][1]]
+    assert (
+        api(world)
+        .put(f"{url}/steps/{optional}", {"status": "done"}, headers=seen(two["revision"]))
+        .status_code
+        == 404
+    )
     assert (
         response(api(world).get(url, revision=open_run["revision"]))["steps"] == open_run["steps"]
     )
@@ -351,15 +358,17 @@ def test_required_outcomes_are_attributed_and_part_of_the_signature(world: World
     after = response(api(world).get(url))
     assert (
         api(world)
-        .put(f"{url}/steps/{optional}", {"status": "done"}, headers=seen(after["revision"]))
+        .put(f"{url}/steps/{first}", {"status": "done"}, headers=seen(after["revision"]))
         .status_code
         == 409
     )
 
 
-def test_entry_copy_and_generic_actions_do_not_make_or_edit_a_protocol_run(world: World) -> None:
+def test_entry_copy_runs_the_current_protocol_and_generic_actions_cannot_forge_a_pin(
+    world: World,
+) -> None:
     method = family(world)
-    ref = draft(world, method, "1")
+    ref = draft(world, method, "1", days=-1)
     approve(world, ref)
     response(publish(world, ref))
     entry = response(start_with(world, ref), 201)
@@ -375,6 +384,23 @@ def test_entry_copy_and_generic_actions_do_not_make_or_edit_a_protocol_run(world
                 user, target.type, world.project, {"title": "Forged", name: []}, by_run=True
             )
 
+    newer = draft(world, method, "2", body=[step("Check the new display.")])
+    approve(world, newer)
+    response(publish(world, newer))
+    copy_url = f"/notebook-entries/{target.pk}/revisions/{target.revision}"
+    preview = response(
+        api(world).get(
+            copy_url + "/copy-preview", project_id=str(world.project.pk), section_date=date_in()
+        )
+    )
+    assert preview["protocol"] == {
+        "source_version": ref,
+        "effective_version": newer,
+        "version": "2",
+        "changed": True,
+    }
+    assert "current_effective_protocol" in preview["included"]
+    assert "step_outcomes" in preview["omitted"] and "signatures" in preview["omitted"]
     copied = response(
         api(world).post(
             f"/notebook-entries/{target.pk}/revisions/{target.revision}/start-from",
@@ -383,7 +409,13 @@ def test_entry_copy_and_generic_actions_do_not_make_or_edit_a_protocol_run(world
         201,
     )
     assert copied["values"]["started_from"][0]["record_id"] == entry["id"]
-    assert response(api(world).get(run_url(copied)))["protocol"] is None
+    pin = copied["protocol_start"]
+    assert pin["record_id"] == newer and pin["selection"] == "current_effective"
+    assert copied["values"]["protocol_version"] == [pin]
+    run = response(api(world).get(run_url(copied)))
+    assert run["protocol"]["id"] == newer
+    assert [row["status"] for row in run["steps"]] == ["pending"]
+    assert response(api(world).get(run_url(entry)))["protocol"]["id"] == ref
     assert response(api(world).get(run_url(make(world, title="Regular note"))))["steps"] == []
     assert Revision.objects.filter(entity=target, number=target.revision).exists()
 
@@ -481,3 +513,158 @@ def test_research_author_signs_and_publishes_their_own_method(world: World) -> N
     assert published["startable"]
     entry = response(start_with(world, ref), 201)
     assert response(api(world).get(run_url(entry)))["protocol"]["revision"] == proof.revision + 1
+
+
+def test_steps_keep_exact_ids_and_wording_through_draft_and_entity_writes(world: World) -> None:
+    ref = draft(world, family(world), "1", body=[step("Check the display.")] * 2)
+    approve(world, ref)
+    response(publish(world, ref))
+    entry = response(start_with(world, ref), 201)
+    client = api(world)
+    run = response(client.get(run_url(entry)))
+    original, next_original = run["steps"]
+    route = f"/notebook-entries/{entry['id']}/draft"
+    before = response(client.get(route))
+    first, second = before["body"]
+    assert first["source_block_id"] == original["block_id"]
+    assert second["source_block_id"] == next_original["block_id"]
+    assert [first["block_id"], second["block_id"]] == [
+        original["entry_block_id"],
+        next_original["entry_block_id"],
+    ]
+    for body in (
+        [{**first, "instruction": "Replace the published wording."}, second],
+        [second, first],
+        [first],
+        [{**first, "source_block_id": next_original["block_id"]}, second],
+    ):
+        problem(
+            client.put(
+                route, {"edit": before["edit"], "body": body}, headers=seen(run["revision"])
+            ),
+            422,
+            "validation_failed",
+        )
+        problem(
+            client.patch(
+                f"/entities/{entry['id']}",
+                {"values": {"body": body}},
+                headers=seen(run["revision"]),
+            ),
+            422,
+            "validation_failed",
+        )
+    body = [first, prose("An observation."), second]
+    after = response(
+        client.put(route, {"edit": before["edit"], "body": body}, headers=seen(run["revision"]))
+    )
+    response(
+        client.post(
+            f"/notebook-entries/{entry['id']}/checkpoints",
+            {"edit": after["edit"]},
+            headers=seen(run["revision"]),
+        )
+    )
+    difference = response(client.get(run_url(entry)))["differences"]["additions"]
+    assert len(difference) == 1 and difference[0]["block"]["prose"][0]["text"] == "An observation."
+    assert difference[0]["after_step"] == original["block_id"]
+    assert difference[0]["before_step"] == next_original["block_id"]
+
+
+def test_deviation_is_required_and_bulk_done_keeps_it_in_the_signed_content(world: World) -> None:
+    ref = draft(world, family(world), "1")
+    approve(world, ref)
+    response(publish(world, ref))
+    entry = response(start_with(world, ref), 201)
+    client = api(world)
+    url = run_url(entry)
+    initial = response(client.get(url))
+    path = f"{url}/steps/{initial['steps'][0]['block_id']}"
+    deviation = {
+        "status": "done_with_deviation",
+        "performed": "Used the backup display.",
+        "reason": "The primary display was offline.",
+    }
+    for missing in ("reason", "performed"):
+        problem(
+            client.put(path, {**deviation, missing: " "}, headers=seen(initial["revision"])),
+            422,
+            "validation_failed",
+        )
+    changed = response(client.put(path, deviation, headers=seen(initial["revision"])))
+    assert changed["differences"]["deviations"] == [changed["steps"][0]]
+    done = response(client.post(f"{url}/finish-steps", {}, headers=seen(changed["revision"])))
+    assert done["revision"] == changed["revision"] + 1
+    assert done["steps"][0] == changed["steps"][0]
+    assert done["steps"][1]["status"] == "done"
+    assert done["steps"][1]["reason"] is None and done["steps"][1]["at"]
+    assert response(client.post(f"{url}/finish-steps", {}, headers=seen(done["revision"]))) == done
+    signed(world, "editor", entry["id"], "signed", field="review")
+    proof = Signature.objects.get(entity_id=entry["id"])
+    assert all(check.ok for check in signing.verify(proof))
+    outcome = json.loads(proof.content)["values"][protocols.STEPS][0]
+    assert {key: outcome[key] for key in deviation} == deviation
+
+
+def test_the_running_project_controls_use_of_shared_publications(world: World) -> None:
+    receiving = build_world("receiving-")
+    other = build_world("unshared-")
+    choose(receiving, "author_signed")
+    method = family(world)
+    file = fixture_file(world, "image/png", "shared")
+    ref = draft(
+        world,
+        method,
+        "1",
+        body=[
+            step("Check the display."),
+            {"kind": "image", "image": str(file.pk), "caption": "Display"},
+        ],
+    )
+    approve(world, ref)
+    response(publish(world, ref))
+    pending = draft(world, method, "2", days=1)
+    owner = api(world)
+    route = f"/notebook-protocols/{method}"
+    # Only the destination's editor can run. It has no access to the owner's drafts.
+    assert start_with(receiving, ref).status_code == 404
+    shared = response(
+        owner.patch(
+            route,
+            {"sharing": {"scope": "projects", "projects": [str(receiving.project.pk)]}},
+            headers=seen(1),
+        )
+    )
+    reader = api(receiving)
+    dest = str(receiving.project.pk)
+    listed = response(reader.get("/notebook-protocols", project_id=dest))
+    assert [item["id"] for item in listed["items"]] == [method]
+    assert listed["items"][0]["sharing"] is None
+    assert [
+        row["id"] for row in response(reader.get(f"{route}/versions", project_id=dest))["items"]
+    ] == [ref]
+    assert reader.get(version(pending), project_id=dest).status_code == 404
+    response(reader.get(version(ref), project_id=dest))
+    response(reader.get(f"/files/{file.pk}"))
+    assert (
+        api(receiving, "viewer")
+        .post(
+            version(ref) + "/start-from",
+            {"project": dest, "title": "Denied", "section_date": date_in()},
+        )
+        .status_code
+        == 403
+    )
+    assert reader.patch(version(ref), {"version": "Hacked"}, headers=seen(4)).status_code == 404
+    entry = response(start_with(receiving, ref), 201)
+    assert entry["owner_project"]["id"] == dest
+    assert start_with(other, ref).status_code == 404
+    global_scope = response(
+        owner.patch(route, {"sharing": {"scope": "deployment"}}, headers=seen(shared["revision"]))
+    )
+    choose(other, "author_signed")
+    response(start_with(other, ref), 201)
+    response(owner.patch(route, {"sharing": None}, headers=seen(global_scope["revision"])))
+    assert start_with(receiving, ref).status_code == 404
+    assert response(reader.get(run_url(entry)))["protocol"]["id"] == ref
+    response(reader.get(f"/files/{file.pk}"))

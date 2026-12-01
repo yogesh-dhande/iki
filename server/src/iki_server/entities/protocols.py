@@ -2,25 +2,31 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Any, Literal, cast
 from uuid import UUID
 
 from django.db import transaction
-from django.db.models import Exists, OuterRef, QuerySet
+from django.db.models import Exists, OuterRef, Q, QuerySet, Subquery
 from django.http import Http404
 from django.utils import timezone
 
-from iki_plugin_iki__core.models import NotebookProtocol, NotebookProtocolVersion
+from iki_plugin_iki__core.models import (
+    NotebookProtocol,
+    NotebookProtocolVersion,
+    NotebookProtocolVersion_body,
+)
 from iki_server.audit import log
-from iki_server.entities import access, notebooks, registry
+from iki_server.entities import access, notebook_library, notebooks, registry
 from iki_server.entities.models import Entity, Revision
-from iki_server.entities.values import Invalid, to_json
+from iki_server.entities.values import Invalid, RowProblems, to_json
+from iki_server.files.models import File
 from iki_server.org import permissions
 from iki_server.org.permissions import Action
 from iki_server.org.services import Refused
+from iki_server.reviews import pins
 from iki_server.signatures.models import Signature
 
 if TYPE_CHECKING:
@@ -39,6 +45,13 @@ APPROVED = "approved"
 SIGNED = "signed"
 RESEARCH = "iki/core.notebook_protocol_review@2"
 SET_BY_RUN = "is recorded by Iki when starting or recording a step of a protocol run."
+STEP_LINK = "source_block_id"
+NO_METHOD = "no_established_method_reason"
+STEP_PROBLEM = (
+    "Keep every published protocol step in its original order and wording. "
+    "Record a departure as a deviation."
+)
+Outcome = Literal["done", "done_with_deviation", "skipped"]
 STEPS_NEEDED = "Record an outcome for each required protocol step before signing or locking."
 
 
@@ -47,6 +60,7 @@ class RunStart:
     version: UUID
     revision: int
     steps: list[dict[str, Any]]
+    files: frozenset[UUID]
 
 
 @dataclass
@@ -58,6 +72,7 @@ class Run:
     body: list[dict[str, Any]]
     newer_version_exists: bool
     steps: list[dict[str, Any]]
+    additions: list[dict[str, Any]]
 
 
 def is_version(type_name: str) -> bool:
@@ -65,7 +80,11 @@ def is_version(type_name: str) -> bool:
 
 
 def has_notebook_body(type_name: str) -> bool:
-    return notebooks.is_entry(type_name) or is_version(type_name)
+    return (
+        notebooks.is_entry(type_name)
+        or is_version(type_name)
+        or registry.is_a(type_name, notebook_library.TEMPLATE)
+    )
 
 
 def run_field(type_name: str, field: str) -> bool:
@@ -78,7 +97,7 @@ def versions(protocol: UUID, project: UUID | None) -> QuerySet[NotebookProtocolV
     )
 
 
-def _schedule(protocol: UUID, project: UUID | None) -> QuerySet[NotebookProtocolVersion]:
+def _schedule(candidates: QuerySet[NotebookProtocolVersion]) -> QuerySet[NotebookProtocolVersion]:
     # A withdrawal before the effective date cancels the scheduled change. A withdrawal
     # on or after that date does not put an older version back in force.
     canceled = Revision.objects.filter(
@@ -87,11 +106,7 @@ def _schedule(protocol: UUID, project: UUID | None) -> QuerySet[NotebookProtocol
         state_to="withdrawn",
         created_at__date__lt=OuterRef("effective_from"),
     )
-    return (
-        versions(protocol, project)
-        .filter(publication__in=["published", "withdrawn"])
-        .exclude(Exists(canceled))
-    )
+    return candidates.filter(publication__in=["published", "withdrawn"]).exclude(Exists(canceled))
 
 
 def _today() -> date:
@@ -100,12 +115,76 @@ def _today() -> date:
 
 def current_version(protocol: UUID, project: UUID | None) -> UUID | None:
     return (
-        _schedule(protocol, project)
+        _schedule(versions(protocol, project))
         .filter(effective_from__lte=_today())
         .order_by("-effective_from", "-pk")
         .values_list("pk", flat=True)
         .first()
     )
+
+
+def catalogue(project: Project) -> QuerySet[NotebookProtocol]:
+    return notebook_library.available(NotebookProtocol.objects.all(), project)
+
+
+def available_version(family: NotebookProtocol) -> NotebookProtocolVersion:
+    candidate = current_version(family.pk, family.owner_project_id)
+    if candidate is None:
+        raise Refused("This protocol has no current effective version available to run.")
+    version = (
+        versions(family.pk, family.owner_project_id)
+        .filter(pk=candidate, publication="published", archived_at__isnull=True)
+        .first()
+    )
+    if version is None:
+        raise Refused("This protocol has no current effective version available to run.")
+    return version
+
+
+def shared_versions(projects: QuerySet[Project]) -> QuerySet[NotebookProtocolVersion]:
+    """Current effective publications readable in the given destination projects."""
+    project_ids = list(projects.values_list("pk", flat=True))
+    scope = Q(sharing__scope="deployment")
+    for pk in project_ids:
+        scope |= Q(sharing__scope="projects", sharing__projects__contains=[str(pk)])
+    families = NotebookProtocol.objects.filter(
+        scope, owner_project__allow_sharing=True, archived_at__isnull=True, purged_at__isnull=True
+    )
+    current = (
+        _schedule(
+            NotebookProtocolVersion.objects.filter(
+                protocol_id=OuterRef("protocol_id"), purged_at__isnull=True
+            )
+        )
+        .filter(effective_from__lte=_today())
+        .order_by("-effective_from", "-pk")
+        .values("pk")[:1]
+    )
+    return (
+        NotebookProtocolVersion.objects.filter(
+            protocol_id__in=families.values("pk"),
+            pk=Subquery(current),
+            publication="published",
+            archived_at__isnull=True,
+            purged_at__isnull=True,
+        )
+        if project_ids
+        else NotebookProtocolVersion.objects.none()
+    )
+
+
+def shared_files(projects: QuerySet[Project]) -> QuerySet[File]:
+    """Files in the current shared method document, excluding draft and superseded files."""
+    blocks = NotebookProtocolVersion_body.objects.filter(entity__in=shared_versions(projects))
+    return File.objects.filter(Q(pk__in=blocks.values("file")) | Q(pk__in=blocks.values("image")))
+
+
+def visible_version(user: User, ref: str, project: Project) -> NotebookProtocolVersion | None:
+    direct = access.visible_of(user, NotebookProtocolVersion)
+    if found := notebook_library.named(direct, ref):
+        return found
+    projects = access.readable_projects(user).filter(pk=project.pk)
+    return notebook_library.named(shared_versions(projects), ref)
 
 
 def _research(values: Mapping[str, Any]) -> bool:
@@ -130,6 +209,9 @@ def approval_revision(entity: Entity, values: Mapping[str, Any]) -> int | None:
     """Find the revision carrying the method's final signature."""
     final = values[REVIEW]
     if final not in (APPROVED, SIGNED):
+        return None
+    procedure = pins.installed(values["review_procedure"])
+    if procedure.flows[values["review_flow"]].route[-1] != final:
         return None
     carried = (
         Revision.objects.filter(
@@ -191,7 +273,11 @@ def _publication_problem(
     family = _family(protocol, project, lock=lock)
     if family is None or family.archived_at is not None:
         return "Restore the notebook protocol before publishing a version."
-    if _schedule(protocol, project).filter(effective_from__gte=values["effective_from"]).exists():
+    if (
+        _schedule(versions(protocol, project))
+        .filter(effective_from__gte=values["effective_from"])
+        .exists()
+    ):
         return "A successor protocol version must take effect after its predecessor."
     return None
 
@@ -207,6 +293,13 @@ def state_problem(
         and any(row["required"] and row["status"] == "pending" for row in steps)
     ):
         return STEPS_NEEDED
+    if notebooks.is_entry(entity.type) and (state.signatures or state.locks):
+        try:
+            protect_body(
+                values.get(notebooks.BODY) or [], protected_steps(entity, values.get(SOURCE))
+            )
+        except RowProblems:
+            return STEP_PROBLEM
     if not is_version(entity.type):
         return None
     if field == PUBLICATION and state.name in ("published", "withdrawn"):
@@ -220,6 +313,20 @@ def state_problem(
 
 
 def validate_plan(plan: pipeline.Plan) -> None:
+    if registry.is_a(plan.type_name, PROTOCOL) and notebook_library.SHARING in plan.values:
+        assert plan.project is not None  # noqa: S101 - a protocol belongs to a project
+        notebook_library.validate_sharing(plan.project, plan.values[notebook_library.SHARING])
+    if notebooks.is_entry(plan.type_name):
+        method = (NO_METHOD, SOURCE, "protocol_id", "protocol_revision")
+        if any(key in plan.values for key in method):
+            fields = plan.form.fields()
+            values = {
+                key: plan.values[key] if key in plan.values else plan.stored.get(key)
+                for key in method
+                if key in fields
+            }
+            if values[NO_METHOD] and any(values.get(key) for key in method[1:]):
+                raise Invalid({NO_METHOD: ["Choose an established protocol or give a reason."]})
     if not is_version(plan.type_name):
         return
     if plan.new:
@@ -251,30 +358,32 @@ def validate_plan(plan: pipeline.Plan) -> None:
             raise Refused(why)
 
 
+def current_for(target: Project, protocol_id: UUID) -> NotebookProtocolVersion:
+    family = catalogue(target).filter(pk=protocol_id, archived_at__isnull=True).first()
+    if family is None:
+        raise Refused("This protocol is unavailable in the running project.")
+    return available_version(family)
+
+
 @transaction.atomic
-def start_from(
+def start_run(
     user: User,
     source: Entity,
     target: Project,
+    start: notebooks.Start,
     *,
-    title: str,
-    section_date: date,
-    type_name: str,
-    folder: UUID | None,
-    part_of: str | None,
+    extra: Sequence[dict[str, Any]] = (),
+    origin: notebooks.Origin | None = None,
 ) -> services.Saved:
     from iki_server.entities import services
 
-    if not is_version(source.type) or not access.can_read(user, source):
+    if not is_version(source.type):
         raise Http404
     permissions.require(user, Action.PROJECT_EDIT, target)
-    if source.owner_project_id != target.pk:
-        raise Refused("Start this protocol in the project that owns it.")
-    if not notebooks.is_entry(type_name):
-        raise Invalid({"type": ["Choose a notebook entry type."]})
+    start.check_type()
     locked = Entity.objects.select_for_update(no_key=True).get(pk=source.pk)
     values = services.current_values(services.specific(locked))
-    family = _family(values["protocol"], target.pk, lock=True)
+    family = _family(values["protocol"], locked.owner_project_id, lock=True)
     if (
         family is None
         or family.archived_at is not None
@@ -282,6 +391,10 @@ def start_from(
         or locked.purged_at is not None
     ):
         raise Refused("Choose an active notebook protocol.")
+    if not catalogue(target).filter(pk=family.pk).exists():
+        if access.can_read(user, source):
+            raise Refused("This protocol is not shared with the running project.")
+        raise Http404
     if values[PUBLICATION] != "published":
         raise Refused("Choose a published protocol version that has not been withdrawn.")
     revision = approval_revision(locked, values)
@@ -289,7 +402,7 @@ def start_from(
         raise Refused("Choose a protocol version approved by signature.")
     if values["effective_from"] > _today():
         raise Refused("This protocol version has not reached its effective date.")
-    if current_version(family.pk, target.pk) != locked.pk:
+    if current_version(family.pk, family.owner_project_id) != locked.pk:
         raise Refused("Choose the current effective version of this protocol.")
 
     body = services.values_at(locked, revision)[notebooks.BODY]
@@ -301,61 +414,175 @@ def start_from(
             "by": None,
             "at": None,
             "reason": None,
+            "performed": None,
         }
         for block in body
-        if block["kind"] == "step"
+        if block["kind"] == "step" and block["required"]
     ]
     copied = to_json(notebooks.body_field(), body)
     for block in copied:
-        block.pop("block_id")
+        source_id = block.pop("block_id")
+        if block["kind"] == "step":
+            block[STEP_LINK] = source_id
         if block["kind"] == "section":
-            block["date"] = section_date.isoformat()
+            block["date"] = start.section_date.isoformat()
         if block["kind"] == "checklist":
             for item in block["steps"]:
                 item["checked"] = False
     return services.create(
         user,
-        type_name,
+        start.type_name,
         target,
-        {
-            "title": title,
-            "folder": str(folder) if folder else None,
-            "part_of": part_of,
-            notebooks.BODY: copied,
-        },
-        _protocol_run=RunStart(locked.pk, revision, steps),
+        start.values([*copied, *extra]),
+        _notebook_origin=origin,
+        _protocol_run=RunStart(
+            locked.pk,
+            revision,
+            steps,
+            frozenset(
+                UUID(block[key]) for block in copied for key in ("image", "file") if block.get(key)
+            ),
+        ),
     )
+
+
+def _initial_body(entry: Entity) -> list[dict[str, Any]]:
+    from iki_server.entities import services
+
+    return cast("list[dict[str, Any]]", services.values_at(entry, 1)[notebooks.BODY])
+
+
+def _pinned_version(pin: dict[str, Any]) -> Entity:
+    return Entity.objects.filter(pk=pin["record_id"], purged_at__isnull=True).get()
+
+
+def copy_source(entry: Entity, pin: dict[str, Any]) -> tuple[UUID, UUID, set[str]]:
+    from iki_server.entities import services
+
+    try:
+        version = _pinned_version(pin)
+    except Entity.DoesNotExist:
+        raise Refused("The source's protocol is unavailable.") from None
+    values = services.values_at(version, pin["record_revision"])
+    ids = {row["block_id"] for row in _initial_body(entry)[: len(values[notebooks.BODY])]}
+    return version.pk, values["protocol"], ids
+
+
+def protected_steps(entry: Entity, pin: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    return [block for block in _initial_body(entry) if block["kind"] == "step"] if pin else []
+
+
+def restore_ids(
+    current: list[dict[str, Any]], protected: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    # Runs created before step protection may have lost a copied step. Preserve its
+    # original ID when an editor restores the published step.
+    ids = {row["block_id"] for row in current}
+    return [*current, *(row for row in protected if row["block_id"] not in ids)]
+
+
+def protect_body(rows: Sequence[dict[str, Any]], protected: list[dict[str, Any]]) -> None:
+    if not protected and not any(row.get(STEP_LINK) for row in rows):
+        return
+    expected = {row["block_id"]: row for row in protected}
+    kept = []
+    for index, row in enumerate(rows):
+        original = expected.get(row.get("block_id"))
+        if original is None:
+            if row.get(STEP_LINK):
+                raise RowProblems({f"{index}/{STEP_LINK}": ["is assigned by Iki."]})
+            continue
+        if any(
+            row.get(key) != value for key, value in original.items() if key != STEP_LINK
+        ) or row.get(STEP_LINK) not in (None, original.get(STEP_LINK)):
+            raise RowProblems({str(index): [STEP_PROBLEM]})
+        if original.get(STEP_LINK):
+            row[STEP_LINK] = original[STEP_LINK]
+        kept.append(row["block_id"])
+    if kept != list(expected):
+        raise RowProblems({"": [STEP_PROBLEM]})
+
+
+def _step_links(initial: list[dict[str, Any]], method: list[dict[str, Any]]) -> dict[str, str]:
+    original = (row["block_id"] for row in method if row["kind"] == "step")
+    copied = (row for row in initial[: len(method)] if row["kind"] == "step")
+    # The original 62u copy preserved order precisely at revision 1. Read that
+    # revision for older runs, even if someone changed the current document.
+    return {
+        row["block_id"]: row.get(STEP_LINK) or source
+        for row, source in zip(copied, original, strict=True)
+    }
+
+
+def _additions(
+    body: list[dict[str, Any]], initial_ids: set[str], links: dict[str, str]
+) -> list[dict[str, Any]]:
+    added = []
+    before = None
+    previous = None
+    for row in reversed(body):
+        if source := links.get(row["block_id"]):
+            previous = source
+        if row["block_id"] not in initial_ids:
+            added.append({"block": row, "before_step": previous, "after_step": None})
+    added.reverse()
+    by_block = {item["block"]["block_id"]: item for item in added}
+    for row in body:
+        if source := links.get(row["block_id"]):
+            before = source
+        if item := by_block.get(row["block_id"]):
+            item["after_step"] = before
+    return added
 
 
 def run_at(user: User, entry: Entity, revision: int) -> Run | None:
     from iki_server.entities import services
 
+    if not access.can_read(user, entry):
+        raise Http404
     values = services.values_at(entry, revision)
     if not (source := values.get(SOURCE)):
         return None
     pin = source[0]
-    version = access.visible(user).filter(pk=pin["record_id"]).first()
-    if version is None:
-        raise Http404("The pinned protocol version isn't available.")
+    try:
+        version = _pinned_version(pin)
+    except Entity.DoesNotExist:
+        raise Http404("The pinned protocol version isn't available.") from None
     number = pin["record_revision"]
     pinned = services.values_at(version, number)
-    newer = (
+    may_see_updates = access.can_read(user, version) or (
+        entry.owner_project is not None
+        and permissions.can(user, Action.PROJECT_READ, entry.owner_project)
+        and catalogue(entry.owner_project).filter(pk=pinned["protocol"]).exists()
+    )
+    newer = may_see_updates and (
         versions(pinned["protocol"], version.owner_project_id)
         .filter(
-            pk__in=access.visible(user).values("pk"),
             publication="published",
             effective_from__gt=pinned["effective_from"],
         )
         .exists()
     )
+    body = to_json(notebooks.body_field(), pinned[notebooks.BODY])
+    initial = _initial_body(entry)
+    links = _step_links(initial, pinned[notebooks.BODY])
+    by_source = {source: block_id for block_id, source in links.items()}
     return Run(
         version,
         number,
         pinned["version"],
         pinned["effective_from"],
-        to_json(notebooks.body_field(), pinned[notebooks.BODY]),
+        body,
         newer,
-        values.get(STEPS) or [],
+        [
+            {**row, "entry_block_id": by_source.get(row["block_id"])}
+            for row in values.get(STEPS) or []
+        ],
+        _additions(
+            to_json(notebooks.body_field(), values.get(notebooks.BODY) or []),
+            {block["block_id"] for block in initial[: len(body)]},
+            links,
+        ),
     )
 
 
@@ -364,8 +591,9 @@ def record_step(
     user: User,
     entry: Entity,
     step: UUID,
-    status: Literal["done", "skipped"],
+    status: Outcome,
     reason: str,
+    performed: str = "",
     *,
     revision: int,
 ) -> int:
@@ -376,16 +604,29 @@ def record_step(
     rows = cast("list[dict[str, Any]]", values.get(STEPS) or [])
     block_id = str(step)
     row = next((item for item in rows if item["block_id"] == block_id), None)
-    if row is None or not values.get(SOURCE):
+    if row is None or not row["required"] or not values.get(SOURCE):
         raise Http404("No such step in this notebook entry's protocol.")
-    reason = reason.strip()
-    if status == "skipped" and row["required"] and not reason:
-        raise Invalid({"reason": ["Say why you skipped this required step."]})
-    if len(reason) > 2000 or "\x00" in reason:
-        raise Invalid({"reason": ["Use at most 2000 characters and no null characters."]})
-    if (row["status"], row["by"], row["reason"]) == (status, user.pk, reason or None):
+    reason, performed = reason.strip(), performed.strip()
+    if status != "done" and not reason:
+        raise Invalid({"reason": ["Say why you deviated from or skipped the published step."]})
+    if status == "done_with_deviation" and not performed:
+        raise Invalid({"performed": ["Describe what you did in place of the published step."]})
+    if performed and status != "done_with_deviation":
+        raise Invalid({"performed": ["Describe substitute work only for a deviation."]})
+    if status == "done" and not locked.has_been_locked:
+        reason = ""
+    for name, text in (("reason", reason), ("performed", performed)):
+        if len(text) > 2000 or "\x00" in text:
+            raise Invalid({name: ["Use at most 2000 characters and no null characters."]})
+    outcome = {
+        "status": status,
+        "by": user.pk,
+        "reason": (reason or None) if status != "done" else None,
+        "performed": performed or None,
+    }
+    if all(row.get(key) == value for key, value in outcome.items()):
         return locked.revision
-    row.update(status=status, by=user.pk, at=timezone.now(), reason=reason or None)
+    row.update(outcome, at=timezone.now())
     saved = services.update(
         user, locked, {}, expected_revision=revision, reason=reason, _protocol_steps=rows
     )
@@ -399,6 +640,40 @@ def record_step(
             "step": block_id,
             "status": status,
             "reason": reason,
+            "performed": performed,
+            "revision": saved.revision.number,
+        },
+    )
+    return saved.revision.number
+
+
+@transaction.atomic
+def finish_steps(user: User, entry: Entity, *, revision: int, reason: str = "") -> int:
+    from iki_server.entities import services
+
+    locked = notebooks._locked(user, entry, revision)
+    values = services.current_values(services.specific(locked))
+    if not values.get(SOURCE):
+        raise Http404("This notebook entry has no protocol run.")
+    rows = cast("list[dict[str, Any]]", values.get(STEPS) or [])
+    pending = [row for row in rows if row["required"] and row["status"] == "pending"]
+    if not pending:
+        return locked.revision
+    now = timezone.now()
+    for row in pending:
+        row.update(status="done", by=user.pk, at=now, reason=None, performed=None)
+    saved = services.update(
+        user, locked, {}, expected_revision=revision, reason=reason.strip(), _protocol_steps=rows
+    )
+    assert saved.revision is not None  # noqa: S101 - pending steps changed
+    log.record(
+        "notebook.protocol_step_recorded",
+        actor=user,
+        target=locked,
+        project=locked.owner_project,
+        data={
+            "steps": [row["block_id"] for row in pending],
+            "status": "done",
             "revision": saved.revision.number,
         },
     )

@@ -13,6 +13,7 @@ from ninja import Field, Query, Router, Schema
 from pydantic import ConfigDict, StrictBool, StringConstraints
 
 from iki_plugin_iki__core.models import NotebookEntry, NotebookFolder
+from iki_server.accounts.models import User
 from iki_server.api import preconditions
 from iki_server.api.common import caller, project, require
 from iki_server.api.entities import CreatedOut, _created, _find, _invalid
@@ -20,7 +21,7 @@ from iki_server.api.pagination import PageParams, page, page_by
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import AgentOut, Page, UserOut, agent_out
-from iki_server.entities import access, notebooks, services
+from iki_server.entities import access, notebooks, protocols, services
 from iki_server.entities.models import Entity, NotebookEdit, Revision
 from iki_server.entities.values import Invalid
 from iki_server.org.permissions import Action
@@ -93,10 +94,26 @@ class ProtocolStepBlock(_Block):
     kind: Literal["step"]
     instruction: str = Field(min_length=1, max_length=4000)
     required: StrictBool = Field(description="A run must record an outcome for this required step.")
+    source_block_id: UUID | None = Field(
+        None, description="The published step ID, populated by Iki for a copied protocol step."
+    )
+
+
+class PromptBlock(_Block):
+    kind: Literal["prompt"]
+    prompt_label: str = Field(min_length=1, max_length=200)
+    prompt_hint: str | None = Field(None, max_length=2000)
+    prompt_answer: str | None = Field(None, max_length=10000)
 
 
 NotebookBlock = Annotated[
-    SectionBlock | ProseBlock | ChecklistBlock | ImageBlock | FileBlock | ProtocolStepBlock,
+    SectionBlock
+    | ProseBlock
+    | ChecklistBlock
+    | ImageBlock
+    | FileBlock
+    | ProtocolStepBlock
+    | PromptBlock,
     Field(discriminator="kind"),
 ]
 
@@ -219,6 +236,29 @@ class NotebookStartFromIn(_Closed):
     )
     folder: UUID | None = None
     part_of: str | None = None
+
+    def start(self) -> notebooks.Start:
+        return notebooks.Start(self.title, self.section_date, self.type, self.folder, self.part_of)
+
+
+class NotebookProtocolSelection(Schema):
+    record_id: UUID
+    record_revision: int
+    selection: Literal["current_effective"]
+
+
+class NotebookStartOut(CreatedOut):
+    protocol_start: NotebookProtocolSelection | None = Field(
+        description="The current effective protocol version selected at creation, when applicable."
+    )
+
+
+def _started(user: User, saved: services.Saved, response: HttpResponse) -> Any:  # noqa: ANN401
+    values = services.current_values(saved.entity)
+    pin = values.get(protocols.SOURCE) or []
+    created = _created(user, saved, response)
+    created.value["protocol_start"] = pin[0] if pin else None
+    return created
 
 
 def _entry(request: HttpRequest, ref: str, *, draft: bool = False) -> Entity:
@@ -564,10 +604,76 @@ def list_notebook_entries(
     return result
 
 
+class NotebookCopyProtocol(Schema):
+    source_version: UUID
+    effective_version: UUID
+    version: str
+    changed: bool = Field(description="The effective version differs from the source entry's pin.")
+
+
+class NotebookCopyPreview(Schema):
+    source: UUID
+    source_revision: int
+    body: list[NotebookBlock] = Field(
+        description="Reusable blocks. Starting a run supplies the effective method separately."
+    )
+    protocol: NotebookCopyProtocol | None
+    included: list[str] = Field(description="Categories of content carried into this new entry.")
+    omitted: list[str] = Field(description="Categories of content excluded by the copy policy.")
+
+
+@router.get(
+    "/notebook-entries/{ref}/revisions/{number}/copy-preview",
+    response=NotebookCopyPreview,
+    summary="Preview reusable content from a notebook entry",
+)
+def preview_notebook_copy(
+    request: HttpRequest, ref: str, number: int, project_id: UUID, section_date: date
+) -> dict[str, Any]:
+    """Preview the columns, prompts and method layout that carry over, and the effective
+    protocol that would start. Creation checks the effective version again."""
+    user = caller(request)
+    source = _entry(request, ref)
+    target = project(user, project_id, Action.PROJECT_EDIT)
+    copy = notebooks.preview_copy(user, source, number, target, section_date)
+    protocol = None
+    if copy.version is not None:
+        values = services.current_values(copy.version)
+        protocol = {
+            "source_version": copy.original_version,
+            "effective_version": copy.version.pk,
+            "version": values["version"],
+            "changed": copy.version.pk != copy.original_version,
+        }
+    return {
+        "source": source.pk,
+        "source_revision": number,
+        "body": _blocks(copy.body),
+        "protocol": protocol,
+        "included": sorted({row["kind"] for row in copy.body})
+        + (["current_effective_protocol"] if protocol else []),
+        "omitted": [
+            "step_outcomes",
+            "deviations",
+            "results",
+            "table_rows",
+            "linked_samples",
+            "requests",
+            "material_movements",
+            "signatures",
+            "observations",
+            "attachments",
+            "prompt_answers",
+            "review_history",
+            "method_development_reason",
+        ],
+    }
+
+
 @router.post(
     "/notebook-entries/{ref}/revisions/{number}/start-from",
-    response={201: CreatedOut},
-    summary="Start a new notebook entry from a saved revision",
+    response={201: NotebookStartOut},
+    summary="Copy reusable content from a notebook entry",
 )
 def start_notebook_from(
     request: HttpRequest,
@@ -576,24 +682,14 @@ def start_notebook_from(
     payload: NotebookStartFromIn,
     response: HttpResponse,
 ) -> Any:  # noqa: ANN401 - _created's status response
-    """Copy dated section headings and prose or checklist instructions explicitly marked
-    as method. The new entry gets fresh block IDs and unchecked checklists. Its own review
-    procedure is chosen at creation. Source provenance names the exact revision."""
+    """Copy reusable layout and instructions with fresh IDs and empty tables and prompts.
+    A protocol run starts from the current effective version. Provenance records the
+    source entry revision and which protocol version this copy selected."""
     user = caller(request)
     source = _entry(request, ref)
     target = project(user, payload.project, Action.PROJECT_EDIT)
     try:
-        saved = notebooks.start_from(
-            user,
-            source,
-            number,
-            target,
-            title=payload.title,
-            section_date=payload.section_date,
-            type_name=payload.type,
-            folder=payload.folder,
-            part_of=payload.part_of,
-        )
+        saved = notebooks.start_from(user, source, number, target, payload.start())
     except Invalid as error:
         raise _invalid(error) from None
-    return _created(user, saved, response)
+    return _started(user, saved, response)

@@ -1464,3 +1464,25 @@ def test_notebook_drafts_keep_both_save_preconditions(fake: FakeIki, client: Cli
     )
     assert fake.requests[-1].headers["If-Match"] == '"3"'
     assert json.loads(fake.requests[-1].content) == {"edit": 8, "kind": "idle"}
+
+
+def test_notebook_reuse_and_bulk_outcomes_use_their_contracts(
+    fake: FakeIki, client: Client
+) -> None:
+    base = "/api/v1/notebook-entries/NBK-000001"
+    target = "01a2330e-3a51-7298-9bf6-8ad4efc68ffa"
+    preview = {"included": ["current_effective_protocol"], "omitted": ["table_rows"]}
+    fake.on("GET", base + "/revisions/4/copy-preview", preview)
+    shown = client.notebooks.copy_preview(
+        "NBK-000001", 4, project=target, section_date="2026-12-01"
+    )
+    assert shown["included"] == preview["included"] and shown["omitted"] == preview["omitted"]
+    assert dict(fake.requests[-1].url.params) == {
+        "project_id": target,
+        "section_date": "2026-12-01",
+    }
+    done = {"revision": 5, "steps": [{"status": "done"}]}
+    fake.on("POST", base + "/protocol-run/finish-steps", done)
+    assert client.notebooks.finish_protocol_steps("NBK-000001", revision=4)["revision"] == 5
+    assert fake.requests[-1].headers["If-Match"] == '"4"'
+    assert json.loads(fake.requests[-1].content) == {"reason": ""}

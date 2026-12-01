@@ -1,0 +1,23 @@
+apiVersion: iki/v1
+kind: FieldGroup
+name: NotebookLibrarySharing
+label: Notebook library sharing
+schema_version: 1
+description: The projects that may use this notebook library item.
+fields:
+  sharing:
+    type: json
+    description: Start access for a notebook protocol or template. Ownership stays with its project.
+    schema:
+      type: object
+      additionalProperties: false
+      required: [scope, projects]
+      properties:
+        scope: { enum: [project, projects, deployment] }
+        projects:
+          type: array
+          uniqueItems: true
+          maxItems: 200
+          items:
+            type: string
+            pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"

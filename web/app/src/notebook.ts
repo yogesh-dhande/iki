@@ -74,11 +74,12 @@ export type Block = Keyed &
     | { kind: "file"; file: string | null; caption: string }
     // A protocol’s step (ADR 0335), copied from the version the entry started from: kept
     // as it is, never written in the entry. Its outcome is recorded apart from the body.
-    | { kind: "step"; instruction: string; required: boolean }
+    | { kind: "step"; instruction: string; required: boolean; source_block_id?: string }
+    | { kind: "prompt"; prompt_label: string; prompt_hint?: string; prompt_answer?: string }
   );
 export type BlockKind = Block["kind"];
 /** What a person adds to an entry: everything but a protocol's steps. */
-export type WrittenKind = Exclude<BlockKind, "step">;
+export type WrittenKind = Exclude<BlockKind, "step" | "prompt">;
 
 let counter = 0;
 /** A key for a block or step the editor made: never a block ID's shape. */
@@ -239,8 +240,24 @@ export function fromServer(body: readonly ServerBlock[]): Block[] {
         return { key, ...id, kind: "image", image: b.image, caption: b.caption };
       case "file":
         return { key, ...id, kind: "file", file: b.file, caption: b.caption };
+      case "prompt":
+        return {
+          key,
+          ...id,
+          kind: "prompt",
+          prompt_label: b.prompt_label,
+          ...(b.prompt_hint ? { prompt_hint: b.prompt_hint } : {}),
+          ...(b.prompt_answer ? { prompt_answer: b.prompt_answer } : {}),
+        };
       case "step":
-        return { key, ...id, kind: "step", instruction: b.instruction, required: b.required };
+        return {
+          key,
+          ...id,
+          kind: "step",
+          instruction: b.instruction,
+          required: b.required,
+          ...(b.source_block_id ? { source_block_id: b.source_block_id } : {}),
+        };
     }
   });
 }
@@ -276,6 +293,7 @@ export function blockProblem(block: Block): string | null {
       return null;
     }
     case "step":
+    case "prompt":
       return null;
   }
 }
@@ -306,9 +324,23 @@ export function serialize(block: Block): ServerBlock {
       return { ...id, kind: "image", image: block.image ?? "", caption: block.caption.trim() };
     case "file":
       return { ...id, kind: "file", file: block.file ?? "", caption: block.caption.trim() };
+    case "prompt":
+      return {
+        ...id,
+        kind: "prompt",
+        prompt_label: block.prompt_label,
+        ...(block.prompt_hint !== undefined ? { prompt_hint: block.prompt_hint } : {}),
+        ...(block.prompt_answer !== undefined ? { prompt_answer: block.prompt_answer } : {}),
+      };
     case "step":
       // Sent back exactly as Iki gave it.
-      return { ...id, kind: "step", instruction: block.instruction, required: block.required };
+      return {
+        ...id,
+        kind: "step",
+        instruction: block.instruction,
+        required: block.required,
+        ...(block.source_block_id ? { source_block_id: block.source_block_id } : {}),
+      };
   }
 }
 
@@ -381,6 +413,7 @@ const KIND_LABEL: Record<BlockKind, string> = {
   image: "Image",
   file: "File",
   step: "Protocol step",
+  prompt: "Prompt",
 };
 
 function clip(text: string, length = 48): string {
@@ -400,7 +433,9 @@ export function blockLabel(block: ServerBlock): string {
           ? (block.steps[0]?.text ?? "")
           : block.kind === "step"
             ? block.instruction
-            : block.caption;
+            : block.kind === "prompt"
+              ? block.prompt_label
+              : block.caption;
   const shown = clip(text);
   return shown ? `${kind} “${shown}”` : block.kind === "prose" ? "Empty text" : kind;
 }
@@ -923,30 +958,16 @@ export function protocolRunQuery(id: string) {
   });
 }
 
-/** Each of an entry's protocol steps' outcomes, by the step's block ID in the entry.
- *
- * An outcome names its step by its ID in the protocol version pinned, and the entry's copy
- * of each step has an ID of its own. So the entry's steps are paired with the version's in
- * order, each with the next of the version's that gives the same instruction: a step the
- * entry no longer has leaves its outcome unpaired rather than shifting the rest onto the
- * wrong steps. */
+/** Each protocol outcome is linked to the corresponding run block by Iki. */
 export function stepOutcomes(
   body: readonly (Block | ServerBlock)[],
-  pinned: readonly ServerBlock[],
   outcomes: readonly StepOutcome[],
 ): Map<string, StepOutcome> {
-  const rows = new Map(outcomes.map((o) => [o.block_id, o]));
-  const steps = pinned.flatMap((b) =>
-    b.kind === "step" ? [{ instruction: b.instruction, row: rows.get(b.block_id ?? "") }] : [],
-  );
+  const rows = new Map(outcomes.map((row) => [row.entry_block_id, row]));
   const paired = new Map<string, StepOutcome>();
-  let from = 0;
   for (const block of body) {
     if (block.kind !== "step" || !block.block_id) continue;
-    const at = steps.findIndex((s, i) => i >= from && s.instruction === block.instruction);
-    if (at < 0) continue;
-    from = at + 1;
-    const row = steps[at]?.row;
+    const row = rows.get(block.block_id);
     if (row) paired.set(block.block_id, row);
   }
   return paired;

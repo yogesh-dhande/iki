@@ -602,12 +602,21 @@ def _upload(user: User, upload_id: UUID) -> Upload:
 
 
 def _file(user: User, file_id: UUID) -> File:
+    from iki_server.entities import protocols
+
     found = (
         services.readable(user)
         .select_related("blob", "created_by", "agent")
         .filter(pk=file_id)
         .first()
     )
+    if found is None:
+        found = (
+            protocols.shared_files(access.readable_projects(user))
+            .select_related("blob", "created_by", "agent")
+            .filter(pk=file_id)
+            .first()
+        )
     if found is None:
         raise Problem(404, "No such file, or you can’t read it.")
     return found

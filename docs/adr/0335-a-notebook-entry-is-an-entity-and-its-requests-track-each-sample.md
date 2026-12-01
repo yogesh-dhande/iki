@@ -159,9 +159,12 @@ at its revision, or the outside ELN's entry and revision. A parent signature use
 signed evidence mechanism of ADR 0333 to bind each child's current numbered revision.
 It verifies that the child set and revisions stayed the same during reauthentication.
 
-Starting from a revision copies the section headings with the date requested for the new
-entry, and prose and checklists explicitly marked as method. Checklist completion resets
-and block IDs are new. The new record pins the source revision in its provenance.
+Starting from an entry revision reuses its layout, explicitly marked method
+instructions, and empty prompts and result tables. Section dates use the date selected
+for the new entry. Checklist completion resets and block IDs are new. The copy preview
+lists what carries over and what is excluded. A copy gets its own review and no step
+outcomes, observations, results, rows, attachments, samples, requests, material
+movements, or signatures. The new record pins the source revision in its provenance.
 
 ## Implementation of 62u
 
@@ -171,31 +174,65 @@ revision history. The same `NotebookDocument` field group supplies the ordered b
 for a version and an entry. A step block has an instruction and a flag that says
 whether the run requires an outcome. Checklists remain ordinary document blocks.
 
-The lab chooses a review procedure for protocol versions when setting up a project.
-Each new version pins that choice. The supplied procedure has an author submit the
-method and an independent approver sign it into the locking Approved state. Publication
-uses the same separation as specifications (ADR 0241). The Protocol publisher role
-publishes the already signed version or withdraws it with a reason. These are ordinary
-entity state revisions and audit events. Once published, the version keeps its
-approval and controlled content. A changed method is a new draft version.
+The project chooses its protocol version review during setup. A new version pins that
+choice. In Research the author signs for authorship and can publish their own signed
+method. In Regulated QC the author submits and an independent approver signs into the
+locking Approved state. A Protocol publisher then publishes the independently approved
+version, following the separation used for specifications (ADR 0241). A publisher can
+withdraw a publication with a reason. The original independent approval procedure
+remains available to records pinned under it. A changed published method is a new draft.
 
-New runs start in the method's owning project from the latest effective publication.
-A successor's effective date must be later than the dates already on the schedule.
-Publication permits new starts once both publication and the UTC effective date have
-arrived. Withdrawing a scheduled version before it takes effect cancels that scheduled
-change. Withdrawing an effective version closes it to new runs and leaves older
-versions superseded. Publication, withdrawal and starting lock the version then the
-method so these operations agree on the current schedule.
+The owning project can share a protocol with selected projects or the deployment. A
+destination project can see and run its current effective publication. Its project roles
+govern the run, and the owner's roles govern method editing, review, and publication.
+Sharing respects the originating project's permission to share. A receiving project has
+access to the published method's own attachments. A run keeps its pinned method and file
+evidence if the owner later revokes sharing.
 
-A run pins the revision that recorded approval. It also copies the method into its
-editable body with fresh block IDs. The protocol run read shows the pinned document
-and any newer publication, including a scheduled version. The signed content of the
-entry includes the pin and the outcomes, keyed by the original step block IDs. Iki
-records who marked each step done or skipped and when. Skipping a required step needs
-a reason, and each required step needs an outcome before signing or locking. The entity
-revision and audit event keep each change, including any earlier outcome. Copying an
-ordinary entry revision keeps its existing layout and method rules and makes a new
-entry with its own review.
+A successor takes effect after its predecessor. Withdrawing a scheduled version before
+it takes effect cancels that change. Withdrawing an effective version leaves the older
+versions superseded. Publication, withdrawal, and starting lock the version then the
+method, so they agree on the current schedule.
 
-An Experiment's native protocol pin satisfies its procedure's method citation.
-Experiments with outside methods still give their controlled method ID and revision.
+A run pins the revision that recorded the final method signature. It copies the method
+into its body with fresh block IDs. Every copied step carries the published block's ID as
+`source_block_id`. The run read also returns the entry block ID with each step outcome.
+For earlier runs, Iki derives the mapping from the unchanged creation revision, where
+the original copy preserved method order. The editing API preserves the published
+steps' instruction, required flag, and relative order. People can add and move their own
+blocks around them. This keeps the method and a person's recording of their work
+separately identifiable even when steps have identical instructions.
+
+Required steps need an outcome before the entry can lock or be signed. Done records the
+actor and time. Done with a deviation also records what was done instead and why.
+Skipped requires a reason. The bulk action marks the remaining required steps done in
+one revision. Optional steps appear as method text. The run read shows deviations,
+skips, and additions with their surrounding published step IDs. The entry's revisions
+and signatures bind the outcomes and document, and the audit trail keeps corrections.
+
+A copy of a run starts the current effective publication and records that selection in
+its provenance and creation response. The source revision and its original method pin
+stay available for inspection. A regulated experiment that has no established method
+records why and writes its method in the entry. The author, independent reviewer, and
+QA sign that reason and the recorded method. An experiment using an external controlled
+protocol still gives its identifier and revision.
+
+### Entry templates
+
+The template library stores the same ordered notebook document on
+`core.NotebookTemplate` records. Templates have ordinary revisions, belong to their
+owning project, and can be shared with selected projects or the deployment. Template
+managers with project editing access can create, edit, share, or archive them. They have
+no review or signatures and do not enter the ordinary notebook or search lists.
+
+A template keeps reusable instructions, prompts with labels and hints, and results
+tables with columns and no rows. Starting an entry from a template pins the template
+revision, fills in the chosen section date, and gives the new entry blank answers and
+tables. A template can choose a protocol from the library. Starting the entry then
+selects the currently effective version available in the running project, and pins
+both sources. The new entry follows its own project's review procedure. Informal reuse
+by copying an existing entry remains available.
+
+Benchling uses [Notebook templates and Template Collections](https://help.benchling.com/hc/en-us/articles/39939099777933-Configure-Notebook-templates-and-Template-Collections)
+to standardize how entries start. SciNote uses a [protocol repository](https://www.scinote.net/product/protocol-sop-management/)
+with versions that can be used in individual work.

@@ -1,0 +1,17 @@
+apiVersion: iki/v1
+kind: EntityType
+name: NotebookTemplate
+label: Notebook entry template
+label_plural: Notebook entry templates
+schema_version: 1
+description: A reusable notebook document marked as a template, with ordinary revision history and no signing.
+hrid: { prefix: NBT }
+includes: [NotebookDocument, NotebookLibrarySharing]
+fields:
+  title: { type: string, required: true, max_length: 200 }
+  protocol:
+    type: string
+    max_length: 36
+    pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    description: The protocol library ID. A new entry pins its current effective version.
+display: { title: "{{ title }}" }

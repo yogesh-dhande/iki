@@ -6,6 +6,7 @@
     "COL": "iki/core.Collection",
     "NBF": "iki/core.NotebookFolder",
     "NBK": "iki/core.NotebookEntry",
+    "NBT": "iki/core.NotebookTemplate",
     "NPT": "iki/core.NotebookProtocol",
     "NPV": "iki/core.NotebookProtocolVersion",
     "OPTION": "Iki's lab list options",
