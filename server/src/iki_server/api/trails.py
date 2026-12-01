@@ -12,6 +12,7 @@ none runs as a formula in a spreadsheet.
 from __future__ import annotations
 
 import datetime as dt
+import json
 import re
 from collections.abc import Iterable, Iterator, Mapping
 from typing import Any
@@ -20,7 +21,7 @@ from uuid import UUID
 from django.db import transaction
 from django.db.models import Q
 from django.http import HttpRequest
-from ninja import Field, Query, Router
+from ninja import Field, Query, Router, Schema
 
 from iki_server.accounts.models import User
 from iki_server.api import csvs
@@ -34,10 +35,11 @@ from iki_server.api.entities import (
     _type_out,
     refs_in,
 )
+from iki_server.api.folders import FolderCrumb
 from iki_server.api.pagination import PageParams, page_by
-from iki_server.api.schemas import Page, UserOut
+from iki_server.api.schemas import Page, ProjectRef, UserOut
 from iki_server.audit import log as audit
-from iki_server.entities import access, registry, services
+from iki_server.entities import access, folders, registry, services
 from iki_server.entities.models import Entity, Revision, RevisionKind
 from iki_server.entities.search_exports import text
 from iki_server.entities.values import ids_in, shape, to_json
@@ -131,18 +133,74 @@ class ContributorParams(PageParams):
 def list_contributors(
     request: HttpRequest, ref: str, params: Query[ContributorParams]
 ) -> dict[str, Any]:
-    """Everyone who made one of its revisions, by name: whom its audit trail can be
+    """Everyone who made a revision or visible organization change, by name: whom its trail can be
     narrowed to (``person``). For a record of a registry entry, also who made the entry's
     revisions, of those you're told who made. ``project`` says whose record, as for
     reading it."""
     me = caller(request)
     record = _find(me, ref, params.project)
-    made = Q(pk__in=Revision.objects.filter(entity=record).values("user_id"))
+    made = Q(pk__in=Revision.objects.filter(entity=record).values("user_id")) | Q(
+        pk__in=folders.events(me, record).values("actor_id")
+    )
     entry, readable, curates = _entry_revisions(me, record)
     if entry is not None:
         told = entry if curates else entry.filter(services.disclosing(readable))
         made |= Q(pk__in=told.values("user_id"))
     return page_by(User.objects.filter(made), params, by=("name", "email", "pk"))
+
+
+class OrganizationEventParams(ContributorParams):
+    person: UUID | None = Field(None, description="Only organization events by this person.")
+
+
+class OrganizationEventOut(Schema):
+    id: UUID
+    occurred_at: dt.datetime
+    action: folders.OrganizationAction
+    project: ProjectRef
+    actor_id: UUID | None
+    actor_name: str
+    actor_email: str
+    via: str
+    before: list[FolderCrumb]
+    after: list[FolderCrumb]
+
+
+@router.get(
+    "/entities/{ref}/organization-events",
+    response=Page[OrganizationEventOut],
+    summary="List a record's organization events",
+)
+def list_organization_events(
+    request: HttpRequest, ref: str, params: Query[OrganizationEventParams]
+) -> dict[str, Any]:
+    """Folder placement and path changes, newest first, for the record's audit trail.
+    Only events from projects whose folders the caller can read are shown.
+    """
+    user = caller(request)
+    record = _find(user, ref, params.project)
+    events = folders.events(user, record)
+    if params.person is not None:
+        events = events.filter(actor_id=params.person)
+    found = page_by(events, params, by=("-occurred_at", "-id"))
+    return {
+        **found,
+        "items": [
+            {
+                "id": e.pk,
+                "occurred_at": e.occurred_at,
+                "action": e.action,
+                "project": e.project,
+                "actor_id": e.actor_id,
+                "actor_name": e.actor.name if e.actor else "",
+                "actor_email": e.actor_label,
+                "via": e.via,
+                "before": e.data["before"],
+                "after": e.data["after"],
+            }
+            for e in found["items"]
+        ],
+    }
 
 
 _CSV = {"responses": {200: {"description": "As CSV", "content": {"text/csv": {}}}}}
@@ -160,6 +218,7 @@ def trail_csv(request: HttpRequest, ref: str, project: UUID | None = None) -> An
     0127). For a record of a registry entry, its entry's revisions follow, as you're told
     them: one made through a project you can't read says what it set, not who, how or when.
 
+    Organization events in readable projects follow the revisions with a blank revision number.
     Anyone who can read the record may download it, and each download is in the audit
     log (``entity.trail_exported``) before its first row is sent, with the record's
     ``revision`` and its entry's ``entry_revision``: the file holds those and the ones
@@ -179,7 +238,7 @@ def trail_csv(request: HttpRequest, ref: str, project: UUID | None = None) -> An
         )
         upto = bounds[record.pk]
         entry_upto = bounds.get(record.entry_id) if record.entry_id is not None else None
-        audit.record(
+        exported = audit.record(
             "entity.trail_exported",
             actor=me,
             target=record,
@@ -199,6 +258,28 @@ def trail_csv(request: HttpRequest, ref: str, project: UUID | None = None) -> An
                 told=None if curates else readable,
                 of="Registry entry",
             )
+
+        organization = folders.events(me, record).filter(occurred_at__lte=exported.occurred_at)
+        for event in organization.order_by("occurred_at", "id").iterator(chunk_size=_Trail.BATCH):
+            yield [
+                record.hrid,
+                event.project.name if event.project else "",
+                "Organization",
+                "",
+                _utc(event.occurred_at),
+                audit.ACTIONS[event.action],
+                event.actor.name if event.actor else "",
+                event.actor_label,
+                VIA.get(event.via, event.via),
+                "",
+                event.oauth_client,
+                "",
+                "Folder",
+                json.dumps(event.data["before"], ensure_ascii=False),
+                json.dumps(event.data["after"], ensure_ascii=False),
+                "",
+                "",
+            ]
 
     return csvs.streamed(request, csvs.chunks(table()), name)
 

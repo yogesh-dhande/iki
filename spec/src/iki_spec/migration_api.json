@@ -11,7 +11,7 @@
         "iki_audit": "0006_via_calculation",
         "iki_bundles": "0008_hrid_advance_counter",
         "iki_core": "0001_rate_limit",
-        "iki_entities": "0037_notebook_capture",
+        "iki_entities": "0038_project_folders",
         "iki_files": "0011_file_scan_results",
         "iki_graph": "0004_used_edges",
         "iki_notifications": "0002_notifications_about_records",

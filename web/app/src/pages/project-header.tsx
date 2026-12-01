@@ -131,7 +131,7 @@ export function ProjectTabs() {
         settled={settled}
         sure={[
           "Overview",
-          ...(project.can.read ? ["Entities", "Notebook", "Runs", "Files"] : []),
+          ...(project.can.read ? ["Entities", "Notebook", "Folders", "Runs", "Files"] : []),
           ...(project.can.read || project.can.manage_webhooks ? ["Automation"] : []),
           "Members",
         ]}
@@ -154,6 +154,11 @@ export function ProjectTabs() {
         {project.can.read ? (
           <Link to="/projects/$slug/notebook/" params={{ slug: project.slug }} activeProps={tab}>
             Notebook
+          </Link>
+        ) : null}
+        {project.can.read ? (
+          <Link to="/projects/$slug/folders/" params={{ slug: project.slug }} activeProps={tab}>
+            Folders
           </Link>
         ) : null}
         {project.can.read && types?.some((t) => t.name === "iki/reagents.StockItem") ? (

@@ -1638,14 +1638,20 @@ def other_registry(entity: Entity, owner: Project, project: Project) -> str:
 def unlink(user: User, entity: Entity, project: Project) -> bool:
     """Takes the entity out of a project. True if it was there. What a request linked there
     stays while the request needs it (ADR 0132)."""
+    from iki_server.entities import folders
+
     if project.pk == entity.owner_project_id:
         raise Refused("An entity always belongs to its owner project.")
     with transaction.atomic():
+        project = folders.lock_project(project)
         found = ProjectLink.objects.filter(entity=entity, project=project).first()
-        why = requests.why_kept(found) if found is not None else None
+        if found is None:
+            return False
+        why = requests.why_kept(found)
         if why:
             raise Refused(why)
-        removed, _ = ProjectLink.objects.filter(entity=entity, project=project).delete()
+        folders.remove_for_unlink(user, found)
+        removed, _ = found.delete()
         if removed:
             log.record("entity.unlinked", actor=user, target=entity, project=project)
     return bool(removed)

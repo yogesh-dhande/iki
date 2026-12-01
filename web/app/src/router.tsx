@@ -44,6 +44,7 @@ import { validateCostsSearch } from "./costs-search";
 import { validateWorkersSearch } from "./compute";
 import { validateQuarantineSearch } from "./quarantine";
 import { fileQuery, validateFileSearch } from "./files";
+import { validateFolderSearch } from "./folders";
 import {
   containerQuery,
   placesQuery,
@@ -341,13 +342,21 @@ const projectEntitiesRoute = createRoute({
   component: ProjectEntities,
 });
 
-// Its notebook (ADR 0335): ?folder= a folder's ID or "root", ?q=, ?show=archived.
+// Its notebook (ADR 0335): ?q=, ?show=archived, ?new=entry.
 const projectNotebookRoute = createRoute({
   getParentRoute: () => projectRoute,
   path: "notebook",
   validateSearch: validateNotebookSearch,
   loader: ({ context }) => context.queryClient.query(typesQuery),
   component: ProjectNotebook,
+});
+
+const projectFoldersRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: "folders",
+  // ?folder=<id>: the folder you're in, the top level without; ?type=, ?sort=updated|newest.
+  validateSearch: validateFolderSearch,
+  component: lazyRouteComponent(() => import("./pages/project-folders"), "ProjectFolders"),
 });
 
 const projectRequestsRoute = createRoute({
@@ -898,6 +907,7 @@ const routeTree = rootRoute.addChildren([
       projectMembersRoute,
       projectEntitiesRoute,
       projectNotebookRoute,
+      projectFoldersRoute,
       projectRequestsRoute,
       projectStockRoute,
       projectEntityNewRoute,

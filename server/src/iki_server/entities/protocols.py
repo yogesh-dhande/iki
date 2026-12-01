@@ -215,7 +215,6 @@ def start_from(
     title: str,
     section_date: date,
     type_name: str,
-    folder: UUID | None,
     part_of: str | None,
 ) -> services.Saved:
     from iki_server.entities import services
@@ -274,7 +273,6 @@ def start_from(
         target,
         {
             "title": title,
-            "folder": str(folder) if folder else None,
             "part_of": part_of,
             notebooks.BODY: copied,
         },

@@ -21,6 +21,14 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from iki_server.amounts.models import DrawPurpose
 from iki_server.api.entities import Condition, SortIn
+from iki_server.api.folders import (
+    FolderIn,
+    FolderItemKind,
+    FolderMoveIn,
+    FolderRenameIn,
+    FolderSort,
+    PlacementChangeIn,
+)
 from iki_server.api.graph import FollowedName
 from iki_server.api.notebooks import (
     NotebookAutosaveIn,
@@ -38,6 +46,7 @@ from iki_server.api.protocols import (
     ProtocolVersionPatch,
 )
 from iki_server.api.runs import MAX_BATCH
+from iki_server.entities.folders import DeleteMode
 from iki_server.entities.record_exports import MAX_RECORDS
 from iki_server.files.listing import Sort as FileSort
 from iki_server.graph import queries
@@ -920,6 +929,144 @@ def build() -> MCPServer:
         `relabelled.was` in `refs`."""
         return answer(
             await call("GET", path("/entities/{ref}/revisions/{number}", ref=ref, number=number))
+        )
+
+    @server.tool(annotations=READ, title="List project folder contents")
+    async def list_folder_contents(
+        project: UUID,
+        folder: UUID | None = None,
+        kind: FolderItemKind | None = None,
+        types: Types = None,
+        exact_type: bool = False,
+        sort: FolderSort = "position",
+        limit: Limit = DEFAULT_LIMIT,
+        cursor: Cursor = None,
+    ) -> CallToolResult:
+        """List child folders and visible records. Omit the folder for top-level folders
+        and unfiled records. A type filter keeps folders visible for navigation.
+        """
+        return answer(
+            await call(
+                "GET",
+                path("/projects/{project}/folder-contents", project=str(project)),
+                query={
+                    "folder": str(folder) if folder else None,
+                    "kind": kind,
+                    "type": types,
+                    "exact_type": exact_type,
+                    "sort": sort,
+                    "limit": limit,
+                    "cursor": cursor,
+                },
+            )
+        )
+
+    @server.tool(annotations=ADD, title="Create a project folder")
+    async def create_folder(project: UUID, folder: FolderIn) -> CallToolResult:
+        """Create a folder at the top level or inside a same-project parent."""
+        return answer(
+            await call(
+                "POST",
+                path("/projects/{project}/folders", project=str(project)),
+                body=folder.model_dump(mode="json"),
+            )
+        )
+
+    @server.tool(annotations=CHANGE, title="Rename a project folder")
+    async def rename_folder(project: UUID, folder: UUID, update: FolderRenameIn) -> CallToolResult:
+        """Rename a folder. The audit trail keeps its old name."""
+        return answer(
+            await call(
+                "PATCH",
+                path(
+                    "/projects/{project}/folders/{folder}", project=str(project), folder=str(folder)
+                ),
+                body=update.model_dump(mode="json"),
+            )
+        )
+
+    @server.tool(annotations=CHANGE, title="Move or reorder project folders")
+    async def move_folders(project: UUID, change: FolderMoveIn) -> CallToolResult:
+        """Move folders to a common parent, or set their positions. Use null for the
+        top level. Folders and their parents must belong to the same project.
+        """
+        return answer(
+            await call(
+                "POST",
+                path("/projects/{project}/folder-moves", project=str(project)),
+                body=change.model_dump(mode="json"),
+            )
+        )
+
+    @server.tool(annotations=CHANGE, title="Add, remove or move records in folders")
+    async def change_folder_placements(project: UUID, change: PlacementChangeIn) -> CallToolResult:
+        """Use null as the source to add, or as the destination to remove a placement.
+        When both folders are given, each record moves between them in one transaction.
+        Each other placement and the record's content, revisions and files stay as they are.
+        """
+        return answer(
+            await call(
+                "POST",
+                path("/projects/{project}/folder-placements", project=str(project)),
+                body=change.model_dump(mode="json"),
+            )
+        )
+
+    @server.tool(annotations=CHANGE, title="Delete a project folder")
+    async def delete_folder(
+        project: UUID, folder: UUID, mode: DeleteMode = "empty"
+    ) -> CallToolResult:
+        """Delete an empty folder by default. Use move_up to move its contents to its
+        parent, or remove_tree to delete its subtree and placements. Records survive.
+        """
+        await call(
+            "DELETE",
+            path("/projects/{project}/folders/{folder}", project=str(project), folder=str(folder)),
+            query={"mode": mode},
+        )
+        return answer({"deleted": str(folder)})
+
+    @server.tool(annotations=READ, title="List a record's folder breadcrumbs")
+    async def list_record_folders(
+        ref: Ref, project: UUID | None = None, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
+    ) -> CallToolResult:
+        """List each placement with its path from a project root. The optional project
+        disambiguates the record's HRID, and all readable placements are returned.
+        """
+        return answer(
+            await call(
+                "GET",
+                path("/entities/{ref}/folders", ref=ref),
+                query={
+                    "project": str(project) if project else None,
+                    "limit": limit,
+                    "cursor": cursor,
+                },
+            )
+        )
+
+    @server.tool(annotations=READ, title="List a record's organization events")
+    async def list_record_organization_events(
+        ref: Ref,
+        project: UUID | None = None,
+        person: UUID | None = None,
+        limit: Limit = DEFAULT_LIMIT,
+        cursor: Cursor = None,
+    ) -> CallToolResult:
+        """Read dated and attributed folder changes for the record, including paths
+        before and after. Only events in readable projects are shown.
+        """
+        return answer(
+            await call(
+                "GET",
+                path("/entities/{ref}/organization-events", ref=ref),
+                query={
+                    "project": str(project) if project else None,
+                    "person": str(person) if person else None,
+                    "limit": limit,
+                    "cursor": cursor,
+                },
+            )
         )
 
     @server.tool(annotations=READ, title="Resume a notebook entry")

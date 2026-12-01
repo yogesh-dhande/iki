@@ -490,9 +490,12 @@ describe("a project's entities", () => {
     expect(screen.queryByRole("link", { name: "Run action" })).not.toBeInTheDocument();
   });
 
-  it("offers no picking to those who can't run actions in the project", async () => {
+  it("offers no picking to those who can neither run actions nor file records in the project", async () => {
     withTypes();
-    answer("GET /api/v1/projects", page([project({ can: { ...KINASE.can, run: [] } })]));
+    answer(
+      "GET /api/v1/projects",
+      page([project({ can: { ...KINASE.can, run: [], edit: false } })]),
+    );
     answer("POST /api/v1/entities/search", page([entity()]));
     await renderApp("/projects/kinase-atlas/entities/?type=iki/protein.Protein");
     await screen.findByRole("table", { name: "1 protein" });
