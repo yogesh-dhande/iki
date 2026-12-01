@@ -40,7 +40,7 @@ type StateCan = Schemas["StateCan"];
 
 /** The badges for a page's header: each state field's state, and that the record's locked. */
 export function StateBadges({ entity, type }: { entity: Entity; type: EntityType | undefined }) {
-  const fields = stateFields(type);
+  const fields = useStateFields(entity, type).fields;
   if (!fields.length) return null;
   // A request's service states before it's sent (ADR 0132): one badge says so.
   const unsent = fields.filter((f) => unsentState(entity, f));
@@ -126,16 +126,22 @@ function usePinned(entity: Entity, type: EntityType | undefined): ReviewFlow | u
   return pinnedFlow(drawn.data);
 }
 
+/** A record's state fields, its review field with its pinned flow's states and their
+ * labels ("QA released" under Regulated QC), not the type's names ("released"). */
+function useStateFields(entity: Entity, type: EntityType | undefined) {
+  const pinned = usePinned(entity, type);
+  const fields = stateFields(type).map((f) =>
+    pinned?.field?.name === f.name ? { ...f, states: pinned.field.states } : f,
+  );
+  return { pinned, fields };
+}
+
 export function EntityState({ entity, type }: { entity: Entity; type: EntityType | undefined }) {
   const [chosen, setChosen] = useState<FieldDef | null>(null);
   // The state fields whose flow is open.
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const id = useId();
-  const pinned = usePinned(entity, type);
-  // A reviewed record's review field has its pinned flow's states, not the type's names.
-  const fields = stateFields(type).map((f) =>
-    pinned?.field?.name === f.name ? { ...f, states: pinned.field.states } : f,
-  );
+  const { pinned, fields } = useStateFields(entity, type);
   if (!fields.length) return null;
   return (
     <section className="card" aria-labelledby={`${id}-title`}>

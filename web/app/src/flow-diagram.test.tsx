@@ -367,8 +367,12 @@ describe("a reviewed record's page", () => {
     expect(
       await within(states).findByText("Reviewed under Result review, Regulated QC."),
     ).toBeInTheDocument();
-    // The state's own label, from the flow it's pinned to.
+    // The state's own label, from the flow it's pinned to: on the card, and in the
+    // header's badges, which don't fall back to the type's name for it ("submitted").
     expect(within(states).getByText("Review: Submitted")).toBeInTheDocument();
+    const pills = document.querySelector(".record-pills");
+    expect(pills).toHaveTextContent(/\bSubmitted\b/);
+    expect(pills).not.toHaveTextContent(/\bsubmitted\b/);
     const asked = sent.find((c) => c.path === `/api/v1/entity-types/${RESULT.name}/flow`);
     expect(Object.fromEntries(asked?.query ?? [])).toMatchObject({
       procedure: "iki/core.result_review@1",
