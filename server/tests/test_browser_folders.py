@@ -212,6 +212,38 @@ def test_an_editor_files_a_signed_entry_in_two_folders_and_nothing_in_it_changes
     page.context.close()
 
 
+def test_an_entry_started_in_a_folder_is_filed_there(open_as: Any, world: World) -> None:
+    notebook(world)
+    editor = world.users["editor"]
+    cloning = folders.create(editor, world.project, "Cloning", None, 0)
+    slug = world.project.slug
+
+    # The notebook leads to its entries by folder: the Folders tab, showing only entries.
+    page: Page = open_as("editor", f"/projects/{slug}/notebook/")
+    page.get_by_role("link", name="Browse by folder").click()
+    page.get_by_role("table", name="Top level").wait_for()
+    expect(page.get_by_role("combobox", name="Type")).to_have_value("iki/core.NotebookEntry")
+
+    page.get_by_role("navigation", name="Folders").get_by_role("link", name="Cloning").click()
+    page.get_by_role("heading", name="Cloning", exact=True).wait_for()
+    page.get_by_text("Nothing of that type here.").wait_for()
+    page.get_by_role("button", name="New entry").click()
+    page.get_by_role("menuitem", name="Blank entry").click()
+    dialog = page.get_by_role("alertdialog", name="New entry")
+    expect(dialog).to_contain_text("It’s filed in Cloning.")
+    dialog.get_by_role("textbox", name="Title").fill("Colony PCR of pUC19-GFP clones")
+    dialog.get_by_role("button", name="Create and start writing").click()
+    filed = page.get_by_role("list", name=re.compile(r"^In folders?$"))
+    filed.get_by_role("link", name="Cloning", exact=True).wait_for()
+    (placement,) = FolderPlacement.objects.filter(folder=cloning).select_related(
+        "membership__entity"
+    )
+    entry = placement.membership.entity
+    assert entry.type == "iki/core.NotebookEntry" and entry.revision == 1
+    assert_clean(page)
+    page.context.close()
+
+
 def test_a_folder_is_deleted_each_way_and_no_record_with_it(open_as: Any, world: World) -> None:
     editor = world.users["editor"]
     project = world.project

@@ -174,7 +174,7 @@ def test_a_new_entry_starts_from_another_entrys_method(open_as: Any, world: Worl
         ],
     )
     page = open_as("editor", f"/projects/{world.project.slug}/notebook/")
-    page.get_by_role("table", name="All entries").get_by_text(source.title).wait_for()
+    page.get_by_role("table", name="Entries").get_by_text(source.title).wait_for()
     page.get_by_role("button", name="New entry").click()
     page.get_by_role("menuitem", name="Start from another entry…").click()
     dialog = page.get_by_role("alertdialog", name="Start a new entry from another")
