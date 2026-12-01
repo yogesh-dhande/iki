@@ -856,7 +856,6 @@ function FormatButtons({ onMark, enabled }: { onMark: (mark: Mark) => void; enab
           key={m.mark}
           type="button"
           className="button button-quiet nb-format-button"
-          aria-label={`${m.label} (${keysText(m.keys)})`}
           title={`${m.label} (${keysText(m.keys)})`}
           aria-disabled={enabled ? undefined : "true"}
           // Keeps the selection in the text, where the mark goes.
@@ -867,7 +866,11 @@ function FormatButtons({ onMark, enabled }: { onMark: (mark: Mark) => void; enab
             if (enabled) onMark(m.mark);
           }}
         >
-          {glyph[m.mark]}
+          {/* Named by its words, not its glyph: what's shown is only a picture of it. */}
+          <span aria-hidden="true">{glyph[m.mark]}</span>
+          <span className="visually-hidden">
+            {m.label} ({keysText(m.keys)})
+          </span>
         </button>
       ))}
     </div>

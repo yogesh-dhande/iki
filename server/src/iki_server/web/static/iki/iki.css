@@ -7877,7 +7877,7 @@ button.scan-choice:disabled {
   font-size: var(--text-sm);
   font-weight: 600;
   letter-spacing: 0.02em;
-  color: var(--accent-text);
+  color: var(--accent);
   white-space: nowrap;
 }
 
@@ -8065,14 +8065,43 @@ button.scan-choice:disabled {
   display: flex;
   align-items: flex-start;
   gap: 0.6rem;
-  padding: 0.1rem 0;
+  /* Each step's box at least 24px from the next one's, in every engine (WCAG 2.5.8). */
+  min-height: 1.75rem;
+  padding: 0.15rem 0;
 }
 
+/* A step's box is drawn, not the browser's: WebKit keeps its own at 13px whatever it's told,
+   under the 24px a target needs (WCAG 2.5.8). The box is 24px to press, 18px to see. */
 .nb-step input[type="checkbox"] {
-  margin-top: 0.35rem;
-  width: 1rem;
-  height: 1rem;
-  accent-color: var(--accent);
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0;
+  border: 3px solid transparent;
+  border-radius: 6px;
+  background: var(--surface) padding-box;
+  box-shadow: inset 0 0 0 1.5px var(--muted);
+  appearance: none;
+  cursor: pointer;
+}
+
+.nb-step input[type="checkbox"]:checked {
+  background-color: var(--accent);
+  background-image: var(
+      --iki-light,
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    )
+    var(
+      --iki-dark,
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='%2306201e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    );
+  background-size: 100%;
+  box-shadow: none;
+}
+
+.nb-step input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 0;
 }
 
 .nb-step-text {
@@ -8335,7 +8364,7 @@ button.scan-choice:disabled {
 
 .nb-tree-link[aria-current="page"] {
   background: var(--accent-soft);
-  color: var(--accent-text);
+  color: var(--text);
   font-weight: 600;
 }
 
