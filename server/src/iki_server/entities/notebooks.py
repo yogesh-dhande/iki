@@ -49,6 +49,7 @@ BLOCK_FIELDS = {
     "checklist": ({"steps"}, {"method"}),
     "image": ({"image", "caption"}, set()),
     "file": ({"file", "caption"}, set()),
+    "step": ({"instruction", "required"}, set()),
 }
 CHECKPOINT_NEEDED = "Save a notebook checkpoint and review its revision before signing or locking."
 
@@ -75,7 +76,7 @@ def validate_body(rows: list[dict[str, Any]]) -> None:
             problems[f"{index}/{key}"] = ["is required for this kind of block."]
         for key in sorted(payload - required - optional):
             problems[f"{index}/{key}"] = ["isn't a field of this kind of block."]
-        for key in ("heading", "caption"):
+        for key in ("heading", "caption", "instruction"):
             text = block.get(key)
             if text is not None and not text.strip():
                 problems[f"{index}/{key}"] = ["needs text."]
@@ -86,7 +87,7 @@ def validate_body(rows: list[dict[str, Any]]) -> None:
     except UnicodeEncodeError:
         raise RowProblems({"": ["contains invalid Unicode."]}) from None
     for block in rows:
-        texts = [block.get("heading") or "", block.get("caption") or ""]
+        texts = [block.get(key) or "" for key in ("heading", "caption", "instruction")]
         texts.extend(item["text"] for item in (block.get("steps") or []))
         texts.extend(span["text"] for span in (block.get("prose") or []))
         if any("\x00" in text for text in texts):
@@ -327,8 +328,9 @@ def block_changes(
     before: Sequence[dict[str, Any]], after: Sequence[dict[str, Any]]
 ) -> list[dict[str, str]]:
     """Attribute insertions, removals, content edits and reorderings by stable block ID."""
-    old = {row["block_id"]: row for row in before}
-    new = {row["block_id"]: row for row in after}
+    # Older snapshots do not have cells added to the document schema later.
+    old = {row["block_id"]: {k: v for k, v in row.items() if v is not None} for row in before}
+    new = {row["block_id"]: {k: v for k, v in row.items() if v is not None} for row in after}
     stayed = old.keys() & new.keys()
     old_at = {key: i for i, key in enumerate(k for k in old if k in stayed)}
     new_at = {key: i for i, key in enumerate(k for k in new if k in stayed)}

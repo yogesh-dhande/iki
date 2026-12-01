@@ -274,11 +274,21 @@ def submit(
     return session.post(action, data={**inputs, **(data or {})}, headers={"Origin": IKI})
 
 
+#: The 30-second window of each dev user's last code: Keycloak takes a code only once.
+_OTP_WINDOWS: dict[str, int] = {}
+
+
 def totp(username: str) -> str:
-    """An RFC 6238 code from this dev user's generated authenticator seed."""
+    """An RFC 6238 code from this dev user's generated authenticator seed. Keycloak takes
+    each code once, so a second sign-in within the same 30 seconds waits for the next code,
+    as a person at their authenticator app would."""
     seed = base64.b32decode(secret("keycloak-dev-otp", f"IKI_DEV_OTP_{username.upper()}"))
-    counter = (int(time.time()) // 30).to_bytes(8, "big")
-    digest = hmac.digest(seed, counter, "sha1")
+    window = int(time.time()) // 30
+    while window <= _OTP_WINDOWS.get(username, -1):
+        time.sleep(30 - time.time() % 30 + 0.05)
+        window = int(time.time()) // 30
+    _OTP_WINDOWS[username] = window
+    digest = hmac.digest(seed, window.to_bytes(8, "big"), "sha1")
     offset = digest[-1] & 15
     value = int.from_bytes(digest[offset : offset + 4], "big") & 0x7FFFFFFF
     return f"{value % 1_000_000:06d}"

@@ -85,6 +85,22 @@ describe("the filter chips", () => {
     );
   });
 
+  it("drops a filter that settles once the person has gone to another page", async () => {
+    const user = userEvent.setup();
+    const onApply = vi.fn();
+    window.history.pushState({}, "", "/projects/atlas/entities/");
+    render(<Bar applied={[]} onApply={onApply} />);
+    const editor = await add(user, "Name");
+    await user.selectOptions(within(editor).getByLabelText("Filter 1: condition"), "is");
+    await user.type(within(editor).getByLabelText("Filter 1: value"), "ABL1");
+    // A record opened from Search everything before the filter settled: the list is still
+    // drawn while the record's page loads.
+    window.history.pushState({}, "", "/entities/PRT-000001/");
+    await new Promise((settled) => setTimeout(settled, 500));
+    expect(onApply).not.toHaveBeenCalledWith([{ field: "name", op: "eq", value: "ABL1" }]);
+    window.history.pushState({}, "", "/");
+  });
+
   it("finds what's on hold, by the field its hold makes (ADR 0321)", async () => {
     const user = userEvent.setup();
     const onApply = vi.fn();

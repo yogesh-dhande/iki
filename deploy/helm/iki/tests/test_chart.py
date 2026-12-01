@@ -2094,6 +2094,20 @@ def test_dev_fixture_services_and_secrets_are_opt_in(fixtures: bool) -> None:
         assert (namespace in run_namespaces) == fixtures
 
 
+def test_the_dev_cluster_lets_its_people_work_faster_than_a_lab_does() -> None:
+    """Lab journeys, e2e checks and browser QC do a week's work as alice in minutes: well
+    past the per-person limit a real deployment keeps (values.yaml's 600 a minute)."""
+    assert yaml.safe_load((CHART / "values.yaml").read_text())["api"]["rateLimitPerMinute"] == 600
+    limits = {
+        name: int(e["value"])
+        for name, spec in pod_specs(manifests(_merged(DEV)))
+        for e in spec["containers"][0].get("env", [])
+        if e["name"] == "IKI_API_RATE_LIMIT_PER_MINUTE"
+    }
+    assert "Deployment/iki-web" in limits
+    assert min(limits.values()) >= 5000, limits
+
+
 @pytest.mark.parametrize(
     "values",
     [

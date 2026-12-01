@@ -1,0 +1,48 @@
+apiVersion: iki/v1
+kind: EntityType
+name: NotebookProtocolVersion
+label: Notebook protocol version
+schema_version: 1
+description: One version of a notebook method, approved by signature before publication.
+hrid: { prefix: NPV }
+review:
+  needs:
+    final: [approved]
+    locks: signed
+    signed_final: true
+includes: [NotebookDocument]
+fields:
+  protocol:
+    type: ref
+    to: NotebookProtocol
+    required: true
+    immutable: true
+    indexed: true
+    description: The method this version belongs to, in the same project.
+  version: { type: string, required: true, max_length: 100 }
+  effective_from:
+    type: date
+    required: true
+    description: The UTC date from which the approved, published method can be run.
+  publication:
+    type: state
+    initial: unpublished
+    states:
+      unpublished:
+        label: Unpublished
+        description: This version has not been published for new notebook entries.
+      published:
+        label: Published
+        description: This version can start entries while it is current and effective.
+        set_by: [iki/core.protocol_publisher]
+      withdrawn:
+        label: Withdrawn
+        description: This version is closed to new entries. Existing entries keep their revision.
+        set_by: [iki/core.protocol_publisher]
+        reason: required
+rules:
+  distinct_version:
+    label: Give each protocol version a distinct identifier
+    unique: [protocol, version]
+    message: This notebook protocol already has that version identifier.
+display: { title: "Protocol version {{ version }}" }

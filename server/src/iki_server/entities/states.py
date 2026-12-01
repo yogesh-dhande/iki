@@ -377,7 +377,7 @@ def conditions_of(
     Their holds are read once, for the holds and the guards alike, and the plugins' rules
     reading each state field are checked for each type's records at once (unless not
     ``rules``)."""
-    from iki_server.entities import checking, holds, notebooks, requests
+    from iki_server.entities import checking, holds, notebooks, protocols, requests
 
     out: list[dict[str, tuple[str, str | None]]] = [{} for _ in asks]
     pending_notebooks = notebooks.pending_ids(
@@ -411,6 +411,10 @@ def conditions_of(
             for candidate in candidates:
                 if candidate.signatures or candidate.locks:
                     found[candidate.name] = (notebooks.CHECKPOINT_NEEDED, None)
+        for candidate in candidates:
+            why = protocols.state_problem(entity, field, candidate, ask.values)
+            if why and candidate.name not in found:
+                found[candidate.name] = (why, None)
         completion = requests.spec_of(entity.type)
         if completion and completion.completed_field == field:
             for st in candidates:

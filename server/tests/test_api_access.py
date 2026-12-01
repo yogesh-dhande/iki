@@ -9,6 +9,7 @@ import contextlib
 import typing
 from collections.abc import Callable
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from api_client import Api
@@ -578,6 +579,56 @@ def notebook(suffix: str, body: Any = None, *, checkpoint: bool = False) -> Buil
             notebooks.autosave(author, made, [], revision=made.revision, edit=1, reason="")
             payload = {"edit": 2}
         return f"/notebook-entries/{made.pk}{suffix}", payload, {"If-Match": '"1"'}
+
+    return build
+
+
+def notebook_protocol(
+    suffix: str = "", body: dict[str, Any] | None = None, *, version: bool = False
+) -> Build:
+    def build(w: World) -> tuple[Any, ...]:
+        from iki_server.entities import protocols, services
+        from iki_server.org.models import LabRoleGrant
+        from iki_server.reviews import choices
+
+        author = w.users["editor"]
+        method = services.create(author, protocols.PROTOCOL, w.project, {"title": "Method"})
+        if not version:
+            return f"/notebook-protocols/{method.entity.pk}{suffix}", body
+        choices.choose(
+            w.users["admin"],
+            project=w.project,
+            type_name=protocols.VERSION,
+            procedure="iki/core.notebook_protocol_review@1",
+            flow="approval",
+            binding={
+                "author": "iki/core.notebook_author",
+                "approver": "iki/core.protocol_approver",
+            },
+        )
+        if suffix == "/publication":
+            LabRoleGrant.objects.create(
+                membership=w.project.memberships.get(user=w.users["admin"]),
+                role="iki/core.protocol_publisher",
+            )
+        made = services.create(
+            author,
+            protocols.VERSION,
+            w.project,
+            {"protocol": str(method.entity.pk), "version": "1", "effective_from": "2026-12-01"},
+        )
+        body_for_request = body
+        if suffix == "/start-from":
+            body_for_request = {
+                "project": str(w.project.pk),
+                "title": "Run",
+                "section_date": "2026-12-01",
+            }
+        return (
+            f"/notebook-protocol-versions/{made.entity.pk}{suffix}",
+            body_for_request,
+            {"If-Match": '"1"'},
+        )
 
     return build
 
@@ -2607,6 +2658,63 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         "/notebook-entries/{ref}/revisions/{number}/start-from",
         notebook("/revisions/1/start-from"),
         editors(201),
+    ),
+    (
+        "GET",
+        "/notebook-protocols",
+        lambda w: (f"/notebook-protocols?project_id={w.project.pk}", None),
+        visible(200, org_admin=403),
+    ),
+    (
+        "POST",
+        "/notebook-protocols",
+        lambda w: ("/notebook-protocols", {"project": str(w.project.pk), "title": "Method"}),
+        visible(403, **dict.fromkeys(ENTITY_EDITORS, 201)),
+    ),
+    (
+        "GET",
+        "/notebook-protocols/{ref}/versions",
+        notebook_protocol("/versions"),
+        readers(200),
+    ),
+    (
+        "POST",
+        "/notebook-protocols/{ref}/versions",
+        notebook_protocol(
+            "/versions", {"version": "1", "effective_from": "2026-12-01", "body": []}
+        ),
+        editors(409),  # Authorized editors reach the missing procedure check.
+    ),
+    (
+        "GET",
+        "/notebook-protocol-versions/{ref}",
+        notebook_protocol(version=True),
+        readers(200),
+    ),
+    (
+        "PATCH",
+        "/notebook-protocol-versions/{ref}",
+        notebook_protocol(body={"version": "2"}, version=True),
+        editors(200),
+    ),
+    (
+        "POST",
+        "/notebook-protocol-versions/{ref}/publication",
+        notebook_protocol("/publication", {"state": "published"}, version=True),
+        readers(403, admin=409),  # The publisher reaches the approval check.
+    ),
+    (
+        "POST",
+        "/notebook-protocol-versions/{ref}/start-from",
+        notebook_protocol("/start-from", version=True),
+        editors(409),  # Authorized editors reach the publication check.
+    ),
+    ("GET", "/notebook-entries/{ref}/protocol-run", notebook("/protocol-run"), readers(200)),
+    (
+        "PUT",
+        "/notebook-entries/{ref}/protocol-run/steps/{block_id}",
+        notebook(f"/protocol-run/steps/{uuid4()}", {"status": "done"}),
+        editors(404),  # Editors reach the lookup of the step on this entry.
     ),
 ]
 

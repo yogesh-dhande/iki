@@ -20,6 +20,8 @@ def test_its_types_are_the_builtin_ones() -> None:
         "iki/core.Entity",
         "iki/core.NotebookEntry",
         "iki/core.NotebookFolder",
+        "iki/core.NotebookProtocol",
+        "iki/core.NotebookProtocolVersion",
         "iki/core.Organism",
         "iki/core.Sequence",
         "iki/core.View",
@@ -39,6 +41,14 @@ def test_its_types_are_the_builtin_ones() -> None:
     assert entry.fields["folder"].to == ("iki/core.NotebookFolder",)
     folder = BUILTIN_TYPES["iki/core.NotebookFolder"]
     assert folder.fields["parent"].to == ("iki/core.NotebookFolder",)
+
+    protocol = BUILTIN_TYPES["iki/core.NotebookProtocol"]
+    assert not protocol.identity and protocol.hrid_prefix == "NPT"
+    version = BUILTIN_TYPES["iki/core.NotebookProtocolVersion"]
+    assert not version.identity and version.hrid_prefix == "NPV"
+    assert version.fields["body"] == entry.fields["body"]
+    assert tuple(version.fields["publication"].states) == ("unpublished", "published", "withdrawn")
+    assert version.fields["protocol"].to == (protocol.qualified_name,)
 
     sequence = BUILTIN_TYPES["iki/core.Sequence"]
     assert sequence.abstract

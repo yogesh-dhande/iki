@@ -6,6 +6,8 @@
     "COL": "iki/core.Collection",
     "NBF": "iki/core.NotebookFolder",
     "NBK": "iki/core.NotebookEntry",
+    "NPT": "iki/core.NotebookProtocol",
+    "NPV": "iki/core.NotebookProtocolVersion",
     "OPTION": "Iki's lab list options",
     "RUN": "Iki's action runs",
     "SETUP": "Iki's environment setup builds",
