@@ -21,8 +21,10 @@ review:
       message: The experiment changed since its evidence was captured. Capture it again before signing.
     evidence:
       on: [signed]
-      check: size(record.result_pins) > 0 || size(record.observations) > 0 || size(record.attachments) > 0 || size(record.body) > 0
-      message: Capture a result, record a dated observation or attach evidence before signing.
+      check: >-
+        size(record.result_pins) > 0 || size(record.observations) > 0 ||
+        size(record.attachments) > 0 || size(record.body) > 0 || size(record.native_notebook) > 0
+      message: Capture a result, record notebook content or a dated observation, or attach evidence before signing.
     cited_exactly:
       description: A notebook entry or protocol isn't always needed, but one that's cited names its revision.
       on: [signed]

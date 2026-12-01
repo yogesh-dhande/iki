@@ -68,6 +68,21 @@ def test_direct_attachment_clears_an_old_selection(capture: Any) -> None:
     assert capture(doc)["updates"]["experiment"][0]["values"]["result_pins"] == []
 
 
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"body": [{"kind": "prose", "prose": [{"text": "Notebook observation"}]}]},
+        {"native_notebook": [{"record_id": "entry-id", "record_revision": 2}]},
+    ],
+)
+def test_native_notebook_evidence_can_be_captured_without_results(
+    capture: Any, values: dict[str, Any]
+) -> None:
+    [update] = capture(run(**values))["updates"]["experiment"]
+    assert update["require_unchanged"] is True
+    assert update["values"] == {"result_pins": [], "capture_id": "capture-run"}
+
+
 @pytest.mark.parametrize("flow", ["author_signed", "research", "regulated_qc"])
 def test_capture_keeps_the_procedure_the_experiment_was_created_under(
     capture: Any, flow: str

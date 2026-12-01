@@ -92,7 +92,7 @@ def pinned(experiment: Entity) -> tuple[str, str]:
     return values["review_procedure"], values["review_flow"]
 
 
-def capture(world: World, experiment: Entity, result: Entity, *, reason: str = "") -> None:
+def capture(world: World, experiment: Entity, result: Entity | None, *, reason: str = "") -> None:
     """Launch the installed capture action, give its command the worker payload and commit it."""
     action = catalog.action(PREFIX + "capture_results")
     assert action is not None
@@ -102,7 +102,7 @@ def capture(world: World, experiment: Entity, result: Entity, *, reason: str = "
         world.users["editor"],
         action,
         world.project,
-        {"experiment": [experiment.pk], "results": [result.pk]},
+        {"experiment": [experiment.pk], "results": [result.pk] if result else []},
         {},
         reason=reason,
         reuse_results=False,
@@ -317,6 +317,21 @@ def uncited(world: World, result: Entity) -> None:
     assert evidence.get("eln_url") is None and evidence.get("protocol_id") is None
     assert evidence["review_flow"] == "author_signed"
 
+    native = Entity.objects.get(
+        pk=services.create(
+            editor,
+            PREFIX + "Experiment",
+            world.project,
+            {
+                "title": "Notebook-only experiment",
+                "body": [{"kind": "prose", "prose": [{"text": "The gel ran as expected."}]}],
+            },
+        ).entity.pk
+    )
+    capture(world, native, None)
+    body = json.loads(sign(world, native, "editor", "signed").content)["values"]["body"]
+    assert body[0]["prose"] == [{"text": "The gel ran as expected."}]
+
 
 def native_notebook(world: World, source_experiment: Entity) -> None:
     """A witness can sign a native citation, and a new experiment keeps no evidence."""
@@ -357,6 +372,7 @@ def native_notebook(world: World, source_experiment: Entity) -> None:
     assert made.status_code == 201, made.content
     experiment = Entity.objects.get(pk=made.json()["id"])
     services.update(user, source, {"title": "Later title"}, expected_revision=1)
+    capture(world, experiment, None)
     signature = sign(world, experiment, "admin", "witnessed")
     signed_values = json.loads(signature.content)["values"]
     assert signed_values["native_notebook"] == values["native_notebook"]
