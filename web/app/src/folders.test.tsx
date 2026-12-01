@@ -140,24 +140,50 @@ describe("a project's folders", () => {
       await within(tree).findByRole("link", { name: "Round 2 minipreps" }),
     ).toBeInTheDocument();
     expect(screen.getByText(/Filing never changes a record/)).toBeInTheDocument();
+    // Going in and back out leaves it open, as a file browser does.
+    await user.click(within(tree).getByRole("link", { name: "Round 2 minipreps" }));
+    await screen.findByRole("table", { name: "Round 2 minipreps" });
+    await user.click(within(tree).getByRole("link", { name: "Top level" }));
+    await screen.findByRole("table", { name: "Top level" });
+    expect(within(tree).getByRole("link", { name: "Round 2 minipreps" })).toBeInTheDocument();
+    await user.click(within(tree).getByRole("button", { name: "Hide folders in Cloning" }));
+    expect(within(tree).queryByRole("link", { name: "Round 2 minipreps" })).not.toBeInTheDocument();
   });
 
-  it("adds a picked record to a folder found by name, keeping it where it is", async () => {
+  it("files a record from the top level in a folder found by name", async () => {
     onFolders();
     const { user } = await renderApp("/projects/kinase-atlas/folders/");
     await screen.findByRole("table", { name: "Top level" });
     await user.click(
       screen.getByRole("checkbox", { name: "Select Gibson assembly of pUC19-GFP (NBE-000004)" }),
     );
-    await user.click(screen.getByRole("button", { name: "Add to folder…" }));
-    const picker = await screen.findByRole("dialog", { name: "Add NBE-000004 to a folder" });
+    // At the top level it's in no folder: it's moved into one, not added beside where it is.
+    expect(screen.queryByRole("button", { name: "Add to folder…" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Move to…" }));
+    const picker = await screen.findByRole("dialog", { name: "Move NBE-000004 to" });
     await user.type(within(picker).getByRole("searchbox", { name: "Find a folder" }), "round");
     await user.click(await within(picker).findByRole("radio", { name: /Round 2 minipreps/ }));
     expect(within(picker).getByText("in Cloning")).toBeInTheDocument();
-    await user.click(within(picker).getByRole("button", { name: "Add to folder" }));
-    await screen.findByText(/Added NBE-000004 to Round 2 minipreps\./);
+    await user.click(within(picker).getByRole("button", { name: "Move" }));
+    await screen.findByText(/Moved NBE-000004 to Round 2 minipreps\./);
     expect(calls("POST", `${BASE}/folder-placements`).map((c) => c.body)).toEqual([
       { records: [ENTRY_ID], from_folder: null, to_folder: ROUND_2, only: false },
+    ]);
+  });
+
+  it("adds a record in a folder to another, keeping it where it is", async () => {
+    onFolders();
+    const { user } = await renderApp(`/projects/kinase-atlas/folders/?folder=${ROUND_2}`);
+    await screen.findByRole("table", { name: "Round 2 minipreps" });
+    await user.click(screen.getByRole("button", { name: "Actions for PRT-000001" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Add to folder…" }));
+    const picker = await screen.findByRole("dialog", { name: "Add PRT-000001 to a folder" });
+    expect(picker).toHaveTextContent("It stays in Round 2 minipreps too.");
+    await user.click(await within(picker).findByRole("radio", { name: "Cloning" }));
+    await user.click(within(picker).getByRole("button", { name: "Add to folder" }));
+    await screen.findByText(/Added PRT-000001 to Cloning\. It’s still where it was too\./);
+    expect(calls("POST", `${BASE}/folder-placements`).map((c) => c.body)).toEqual([
+      { records: [PROTEIN_ID], from_folder: null, to_folder: CLONING, only: false },
     ]);
   });
 

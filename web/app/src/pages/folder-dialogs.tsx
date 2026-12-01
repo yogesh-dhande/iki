@@ -148,20 +148,26 @@ export function RenameFolderDialog({ at, onClose }: { at: FolderAt; onClose: () 
 export function DeleteFolderDialog({
   at,
   onClose,
+  onDeleting,
   onDeleted,
 }: {
   at: FolderAt;
   onClose: () => void;
+  /** As it's sent (true), and if it fails (false): what reads the folder stops, so what's
+   * refreshed once it's gone doesn't ask for it. */
+  onDeleting?: (deleting: boolean) => void;
   /** Once it's deleted: going elsewhere, say, before the message is said there. */
   onDeleted?: () => Promise<void> | void;
 }) {
   const folder = at.path.at(-1);
   const parent = at.path.slice(0, -1);
   const { say } = useMessages();
+  const [sending, setSending] = useState(false);
   // Whether there's anything in it: one item is enough to know.
   const inside = useInfiniteQuery({
     ...folderContentsQuery(at.project.id, folder?.id),
     select: (data) => (data.pages[0]?.items.length ?? 0) > 0,
+    enabled: !sending,
   });
   const [mode, setMode] = useState<Exclude<DeleteMode, "empty">>("move_up");
   const remove = useApiMutation(async (chosen: DeleteMode) => {
@@ -187,7 +193,13 @@ export function DeleteFolderDialog({
       problem={remove.error ? problemOf(remove.error) : undefined}
       onCancel={onClose}
       onConfirm={() => {
+        setSending(true);
+        onDeleting?.(true);
         remove.mutate(empty ? "empty" : mode, {
+          onError: () => {
+            setSending(false);
+            onDeleting?.(false);
+          },
           onSuccess: () => {
             onClose();
             void Promise.resolve(onDeleted?.()).then(() => {

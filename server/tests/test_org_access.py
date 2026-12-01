@@ -162,6 +162,7 @@ CASES: list[Case] = [
         project_url("entities/import/01a1c452-a14b-7195-acd0-4b6ba266a654/"),
         row(OK),
     ),
+    ("project_folders", "GET", project_url("folders/"), row(OK)),
     ("project_requests", "GET", project_url("requests/"), row(OK)),
     ("project_runs", "GET", project_url("runs/"), row(OK)),
     ("project_run_new", "GET", project_url("runs/new/"), row(OK)),

@@ -10,7 +10,7 @@
 
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { useId, useState, type DragEvent, type ReactNode } from "react";
+import { createContext, useContext, useId, useState, type DragEvent, type ReactNode } from "react";
 import {
   Button as AriaButton,
   Menu,
@@ -83,17 +83,23 @@ type Open =
 
 const key = (item: FolderItem | FolderRecord) => `${item.kind}:${item.id}`;
 
+/** Folders being deleted: nothing reads what's in them, so the refresh once they're gone
+ * doesn't ask for them. */
+const Deleting = createContext<ReadonlySet<string>>(new Set());
+
 export function ProjectFolders() {
   const project = useProject();
   const search = useSearch({ from: "/projects/$slug/folders" });
   const navigate = useNavigate({ from: "/projects/$slug/folders" });
   const editable = project.can.edit && !project.archived;
-  const contents = useInfiniteQuery(
-    folderContentsQuery(project.id, search.folder, {
+  const [deleting, setDeleting] = useState<ReadonlySet<string>>(new Set());
+  const contents = useInfiniteQuery({
+    ...folderContentsQuery(project.id, search.folder, {
       type: search.type,
       sort: search.sort ?? "name",
     }),
-  );
+    enabled: !(search.folder && deleting.has(search.folder)),
+  });
   const items = contents.data?.pages.flatMap((p) => p.items) ?? [];
   // The path to the folder you're in, from the top level: nothing at the top level.
   const path: FolderCrumb[] = search.folder ? (contents.data?.pages[0]?.breadcrumb ?? []) : [];
@@ -135,214 +141,225 @@ export function ProjectFolders() {
   const go = (folder: string | undefined) => navigate({ search: (prev) => ({ ...prev, folder }) });
   const missing = contents.error && problemOf(contents.error).status === 404;
   return (
-    <div className="folders-page">
-      <FolderTree project={project} path={path} current={search.folder} onDrop={drop} />
-      <section className="folders-main" aria-labelledby="folder-title">
-        <FolderPath project={project} path={path} onDrop={drop} />
-        <div className="folders-heading">
-          <h2 className="folders-title" id="folder-title">
-            <FolderIcon open />
-            {here ? here.name : "Top level"}
-          </h2>
-          {editable ? (
-            <div className="actions folders-heading-actions">
-              <Button
-                onClick={() => {
-                  setOpen({ kind: "new" });
-                }}
-              >
-                New folder
-              </Button>
-              {here ? (
-                <FolderMenu
-                  label={`Actions for ${here.name}`}
-                  onAction={(action) => {
-                    const at = { project, path };
-                    if (action === "rename") setOpen({ kind: "rename", at });
-                    if (action === "delete") setOpen({ kind: "delete", at });
-                    if (action === "move")
-                      setOpen({
-                        kind: "move",
-                        picked: {
-                          records: [],
-                          folders: [
-                            {
-                              kind: "folder",
-                              id: here.id,
-                              name: here.name,
-                              parent_id: path.at(-2)?.id ?? null,
-                              position: 0,
-                              has_subfolders: false,
-                            },
-                          ],
-                        },
-                      });
+    <Deleting.Provider value={deleting}>
+      <div className="folders-page">
+        <FolderTree project={project} path={path} current={search.folder} onDrop={drop} />
+        <section className="folders-main" aria-labelledby="folder-title">
+          <FolderPath project={project} path={path} onDrop={drop} />
+          <div className="folders-heading">
+            <h2 className="folders-title" id="folder-title">
+              <FolderIcon open />
+              {here ? here.name : "Top level"}
+            </h2>
+            {editable ? (
+              <div className="actions folders-heading-actions">
+                <Button
+                  onClick={() => {
+                    setOpen({ kind: "new" });
                   }}
-                />
+                >
+                  New folder
+                </Button>
+                {here ? (
+                  <FolderMenu
+                    label={`Actions for ${here.name}`}
+                    onAction={(action) => {
+                      const at = { project, path };
+                      if (action === "rename") setOpen({ kind: "rename", at });
+                      if (action === "delete") setOpen({ kind: "delete", at });
+                      if (action === "move")
+                        setOpen({
+                          kind: "move",
+                          picked: {
+                            records: [],
+                            folders: [
+                              {
+                                kind: "folder",
+                                id: here.id,
+                                name: here.name,
+                                parent_id: path.at(-2)?.id ?? null,
+                                position: 0,
+                                has_subfolders: false,
+                              },
+                            ],
+                          },
+                        });
+                    }}
+                  />
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+          <p className="folders-lede">
+            {here
+              ? "Folders hold references: a record is stored once, and can be in several folders."
+              : `Folders at the top level of ${project.name}, and the records filed in none of them.`}
+          </p>
+          <FolderFilters project={project} search={search} />
+          <ProblemAlert
+            problem={file.error ? problemOf(file.error) : undefined}
+            pending={file.isPending}
+          />
+          {missing ? (
+            <div className="empty">
+              <p>This folder isn’t in {project.name} any more. Someone may have deleted it.</p>
+              <Link
+                to="/projects/$slug/folders/"
+                params={{ slug: project.slug }}
+                search={{}}
+                className={buttonClass()}
+              >
+                Go to the top level
+              </Link>
+            </div>
+          ) : contents.error ? (
+            <ProblemAlert problem={problemOf(contents.error)} />
+          ) : null}
+          {contents.isPending ? <Loading label="Loading folder…" /> : null}
+          {contents.isSuccess && items.length === 0 ? (
+            <div className="empty">
+              <p>
+                {search.type
+                  ? "Nothing of that type here."
+                  : here
+                    ? "This folder is empty."
+                    : `Nothing in ${project.name} yet.`}
+              </p>
+              {!search.type && editable ? (
+                <p className="muted">
+                  {here
+                    ? "Drag records here, or choose Add to folder… on a record or in a list of records."
+                    : "Records show here until they’re filed in a folder."}
+                </p>
               ) : null}
             </div>
           ) : null}
-        </div>
-        <p className="folders-lede">
-          {here
-            ? "Folders hold references: a record is stored once, and can be in several folders."
-            : `Folders at the top level of ${project.name}, and the records filed in none of them.`}
-        </p>
-        <FolderFilters project={project} search={search} />
-        <ProblemAlert
-          problem={file.error ? problemOf(file.error) : undefined}
-          pending={file.isPending}
-        />
-        {missing ? (
-          <div className="empty">
-            <p>This folder isn’t in {project.name} any more. Someone may have deleted it.</p>
-            <Link
-              to="/projects/$slug/folders/"
-              params={{ slug: project.slug }}
-              search={{}}
-              className={buttonClass()}
-            >
-              Go to the top level
-            </Link>
-          </div>
-        ) : contents.error ? (
-          <ProblemAlert problem={problemOf(contents.error)} />
-        ) : null}
-        {contents.isPending ? <Loading label="Loading folder…" /> : null}
-        {contents.isSuccess && items.length === 0 ? (
-          <div className="empty">
-            <p>
-              {search.type
-                ? "Nothing of that type here."
-                : here
-                  ? "This folder is empty."
-                  : `Nothing in ${project.name} yet.`}
-            </p>
-            {!search.type && editable ? (
-              <p className="muted">
-                {here
-                  ? "Drag records here, or choose Add to folder… on a record or in a list of records."
-                  : "Records show here until they’re filed in a folder."}
-              </p>
-            ) : null}
-          </div>
-        ) : null}
-        {items.length ? (
-          <>
-            {editable ? (
-              <SelectionBar
-                picked={pickedItems}
+          {items.length ? (
+            <>
+              {editable ? (
+                <SelectionBar
+                  picked={pickedItems}
+                  inFolder={Boolean(here)}
+                  busy={file.isPending}
+                  onMove={() => {
+                    setOpen({ kind: "move", picked: pickedItems });
+                  }}
+                  onAdd={() => {
+                    setOpen({ kind: "add", picked: pickedItems });
+                  }}
+                  onRemove={() => {
+                    drop({ records: pickedItems.records, folders: [] }, null, false);
+                  }}
+                  onClear={() => {
+                    pick(new Set());
+                  }}
+                />
+              ) : null}
+              <ContentsTable
+                project={project}
+                items={items}
+                editable={editable}
                 inFolder={Boolean(here)}
-                busy={file.isPending}
-                onMove={() => {
-                  setOpen({ kind: "move", picked: pickedItems });
-                }}
-                onAdd={() => {
-                  setOpen({ kind: "add", picked: pickedItems });
-                }}
-                onRemove={() => {
-                  drop({ records: pickedItems.records, folders: [] }, null, false);
-                }}
-                onClear={() => {
-                  pick(new Set());
+                picked={picked}
+                busy={contents.isPlaceholderData}
+                onPick={pick}
+                onDrop={drop}
+                onAction={(item, action) => {
+                  const one: Picked =
+                    item.kind === "record"
+                      ? { records: [item], folders: [] }
+                      : { records: [], folders: [item] };
+                  if (action === "move") setOpen({ kind: "move", picked: one });
+                  if (action === "add") setOpen({ kind: "add", picked: one });
+                  if (action === "remove") drop(one, null, false);
+                  if (item.kind === "folder" && (action === "rename" || action === "delete")) {
+                    const at = { project, path: [...path, { id: item.id, name: item.name }] };
+                    setOpen({ kind: action, at });
+                  }
                 }}
               />
-            ) : null}
-            <ContentsTable
-              project={project}
-              items={items}
-              editable={editable}
-              inFolder={Boolean(here)}
-              picked={picked}
-              busy={contents.isPlaceholderData}
-              onPick={pick}
-              onDrop={drop}
-              onAction={(item, action) => {
-                const one: Picked =
-                  item.kind === "record"
-                    ? { records: [item], folders: [] }
-                    : { records: [], folders: [item] };
-                if (action === "move") setOpen({ kind: "move", picked: one });
-                if (action === "add") setOpen({ kind: "add", picked: one });
-                if (action === "remove") drop(one, null, false);
-                if (item.kind === "folder" && (action === "rename" || action === "delete")) {
-                  const at = { project, path: [...path, { id: item.id, name: item.name }] };
-                  setOpen({ kind: action, at });
-                }
-              }}
-            />
-            {contents.hasNextPage ? (
-              <div className="actions">
-                <Button
-                  busy={contents.isFetchingNextPage}
-                  busyText="Loading…"
-                  onClick={() => void contents.fetchNextPage()}
-                >
-                  Show more
-                </Button>
-              </div>
-            ) : null}
-          </>
-        ) : null}
-        <p className="folders-note">
-          {editable ? (
-            <>
-              Drag to move. Hold <kbd className="kbd">Alt</kbd> (<kbd className="kbd">Option</kbd>{" "}
-              on a Mac) as you drop to add a record to a folder and keep it where it is.{" "}
+              {contents.hasNextPage ? (
+                <div className="actions">
+                  <Button
+                    busy={contents.isFetchingNextPage}
+                    busyText="Loading…"
+                    onClick={() => void contents.fetchNextPage()}
+                  >
+                    Show more
+                  </Button>
+                </div>
+              ) : null}
             </>
           ) : null}
-          Filing never changes a record: it makes no new revision, and signatures stay as they are.
-          Folders list only the records you can open.
-        </p>
-      </section>
-      {open?.kind === "new" ? (
-        <NewFolderDialog project={project} parent={path} onClose={close} />
-      ) : null}
-      {open?.kind === "rename" ? <RenameFolderDialog at={open.at} onClose={close} /> : null}
-      {open?.kind === "delete" ? (
-        <DeleteFolderDialog
-          at={open.at}
-          onClose={close}
-          onDeleted={async () => {
-            // Deleting the folder you're in takes you to where it was.
-            if (open.at.path.at(-1)?.id === here?.id) await go(open.at.path.at(-2)?.id);
-          }}
-        />
-      ) : null}
-      {open?.kind === "move" || open?.kind === "add" ? (
-        <FolderPicker
-          title={`${open.kind === "move" ? "Move" : "Add"} ${countText(open.picked.records, open.picked.folders.length)} ${open.kind === "move" ? "to" : "to a folder"}`}
-          intro={
-            <p className="muted">
-              {open.kind === "add"
-                ? `${open.picked.records.length === 1 ? "It stays" : "They stay"} ${here ? `in ${here.name}` : "where they are"} too. A record is stored once, however many folders it’s in.`
-                : here
-                  ? `${open.picked.records.length + open.picked.folders.length === 1 ? "It leaves" : "They leave"} ${here.name}. Records stay in any other folders they’re in.`
-                  : "Records stay in any other folders they’re in."}
-            </p>
-          }
-          projects={[project]}
-          confirmLabel={open.kind === "move" ? "Move" : "Add to folder"}
-          allowTopLevel={open.kind === "move" && Boolean(here)}
-          excluded={(folder) =>
-            folder.id === here?.id ||
-            open.picked.folders.some((f) => folder.path.some((c) => c.id === f.id))
-          }
-          onConfirm={async (_, to) => {
-            const message = await fileItems(
-              project,
-              here?.id ?? null,
-              open.picked,
-              to,
-              open.kind === "add",
-            );
-            pick(new Set());
-            return message;
-          }}
-          onClose={close}
-        />
-      ) : null}
-    </div>
+          <p className="folders-note">
+            {editable ? (
+              <>
+                Drag to move. To add a record to a folder and keep it where it is too, hold{" "}
+                <kbd className="kbd">Alt</kbd> or, on a Mac, <kbd className="kbd">Option</kbd> as
+                you drop.{" "}
+              </>
+            ) : null}
+            Filing never changes a record: it makes no new revision, and signatures stay as they
+            are. Folders list only the records you can open.
+          </p>
+        </section>
+        {open?.kind === "new" ? (
+          <NewFolderDialog project={project} parent={path} onClose={close} />
+        ) : null}
+        {open?.kind === "rename" ? <RenameFolderDialog at={open.at} onClose={close} /> : null}
+        {open?.kind === "delete" ? (
+          <DeleteFolderDialog
+            at={open.at}
+            onClose={close}
+            onDeleting={(yes) => {
+              const id = open.at.path.at(-1)?.id;
+              if (!id) return;
+              const next = new Set(deleting);
+              if (yes) next.add(id);
+              else next.delete(id);
+              setDeleting(next);
+            }}
+            onDeleted={async () => {
+              // Deleting the folder you're in takes you to where it was.
+              if (open.at.path.at(-1)?.id === here?.id) await go(open.at.path.at(-2)?.id);
+            }}
+          />
+        ) : null}
+        {open?.kind === "move" || open?.kind === "add" ? (
+          <FolderPicker
+            title={`${open.kind === "move" ? "Move" : "Add"} ${countText(open.picked.records, open.picked.folders.length)} ${open.kind === "move" ? "to" : "to a folder"}`}
+            intro={
+              <p className="muted">
+                {open.kind === "add"
+                  ? `${open.picked.records.length === 1 ? "It stays" : "They stay"} ${here ? `in ${here.name}` : "where they are"} too. A record is stored once, however many folders it’s in.`
+                  : here
+                    ? `${open.picked.records.length + open.picked.folders.length === 1 ? "It leaves" : "They leave"} ${here.name}. Records stay in any other folders they’re in.`
+                    : "Records stay in any other folders they’re in."}
+              </p>
+            }
+            projects={[project]}
+            confirmLabel={open.kind === "move" ? "Move" : "Add to folder"}
+            allowTopLevel={open.kind === "move" && Boolean(here)}
+            excluded={(folder) =>
+              folder.id === here?.id ||
+              open.picked.folders.some((f) => folder.path.some((c) => c.id === f.id))
+            }
+            onConfirm={async (_, to) => {
+              const message = await fileItems(
+                project,
+                here?.id ?? null,
+                open.picked,
+                to,
+                open.kind === "add",
+              );
+              pick(new Set());
+              return message;
+            }}
+            onClose={close}
+          />
+        ) : null}
+      </div>
+    </Deleting.Provider>
   );
 }
 
@@ -455,7 +472,10 @@ function Branch({
   current: string | undefined;
   onDrop: (what: Picked, to: Destination, add: boolean) => void;
 }) {
-  const folders = useQuery(subfoldersQuery(project.id, parent));
+  const deleting = useContext(Deleting);
+  const gone = parent !== undefined && deleting.has(parent);
+  const folders = useQuery({ ...subfoldersQuery(project.id, parent), enabled: !gone });
+  if (gone) return null;
   if (folders.isPending) return <p className="folder-tree-loading muted">Loading…</p>;
   if (folders.error) return <ProblemAlert problem={problemOf(folders.error)} />;
   if (!folders.data.length) return null;
@@ -491,9 +511,11 @@ function TreeNode({
   current: string | undefined;
   onDrop: (what: Picked, to: Destination, add: boolean) => void;
 }) {
-  // Open along the path to where you are, unless closed by hand.
+  // Opened along the path to where you are, and where you are, and left open as you go
+  // elsewhere, as in a file browser; open or closed by hand, it stays as chosen.
   const [chosen, setChosen] = useState<boolean | undefined>(undefined);
-  const onPath = path.slice(0, -1).some((c) => c.id === folder.id);
+  const onPath = path.some((c) => c.id === folder.id);
+  if (onPath && chosen === undefined) setChosen(true);
   const open = folder.has_subfolders && (chosen ?? onPath);
   const editable = project.can.edit && !project.archived;
   const here = current === folder.id;
@@ -694,7 +716,7 @@ function SelectionBar({
           <Button variant="primary" disabled={busy} onClick={onMove}>
             Move to…
           </Button>
-          {picked.records.length && !picked.folders.length ? (
+          {inFolder && picked.records.length && !picked.folders.length ? (
             <Button disabled={busy} onClick={onAdd}>
               Add to folder…
             </Button>
@@ -781,6 +803,7 @@ function ContentsTable({
               <th scope="col" className="folders-pick">
                 <input
                   type="checkbox"
+                  className="grid-tick"
                   aria-label="Select all shown"
                   checked={all}
                   ref={(node) => {
@@ -795,7 +818,9 @@ function ContentsTable({
             <th scope="col">Name</th>
             <th scope="col">Type</th>
             <th scope="col">Status</th>
-            <th scope="col">Last changed</th>
+            <th scope="col" className="folders-changed">
+              Last changed
+            </th>
             {editable ? (
               <th scope="col">
                 <span className="visually-hidden">Actions</span>
@@ -812,6 +837,7 @@ function ContentsTable({
                   <td className="folders-pick">
                     <input
                       type="checkbox"
+                      className="grid-tick"
                       aria-label={`Select ${item.kind === "folder" ? item.name : `${item.title} (${item.hrid})`}`}
                       checked={isPicked}
                       onChange={() => {
@@ -1045,15 +1071,16 @@ function RowMenu({
           <MenuItem id="move" className="menu-item">
             Move to…
           </MenuItem>
-          {item.kind === "record" ? (
+          {item.kind === "record" && inFolder ? (
             <MenuItem id="add" className="menu-item">
               Add to folder…
             </MenuItem>
-          ) : (
+          ) : null}
+          {item.kind === "folder" ? (
             <MenuItem id="rename" className="menu-item">
               Rename…
             </MenuItem>
-          )}
+          ) : null}
           {item.kind === "record" && inFolder ? (
             <MenuItem id="remove" className="menu-item">
               Remove from this folder

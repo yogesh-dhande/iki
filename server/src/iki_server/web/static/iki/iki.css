@@ -2148,7 +2148,7 @@ main.admin-main {
 }
 
 .folder-tree-list .folder-tree-list {
-  margin-left: calc(0.6rem - 0.5px);
+  margin-left: calc(12rem / 13 - 0.5px);
   padding-left: 0.35rem;
   border-left: 1px solid var(--border);
 }
@@ -2161,11 +2161,12 @@ main.admin-main {
   border-radius: var(--radius-sm);
 }
 
+/* At least 24px, as a target beside its folder's link. */
 .folder-tree-toggle,
 .folder-tree-toggle-space {
   flex: none;
-  width: 1.2rem;
-  height: 1.2rem;
+  width: calc(24rem / 13);
+  height: calc(24rem / 13);
 }
 
 .folder-tree-toggle {
@@ -2237,7 +2238,7 @@ main.admin-main {
 }
 
 .folder-tree-loading {
-  margin: 0.15rem 0 0.15rem 1.6rem;
+  margin: 0.15rem 0 0.15rem calc(28rem / 13);
   font-size: var(--text-sm);
 }
 
@@ -2396,6 +2397,15 @@ main.admin-main {
     border-right: 0;
     border-bottom: 1px solid var(--border);
   }
+
+  /* A name reads on a line or two; when it changed is on the record's page. */
+  .folders-name {
+    min-width: 10rem;
+  }
+
+  .folders-table .folders-changed {
+    display: none;
+  }
 }
 
 /* The folders a record is in, under its title. */
@@ -2453,9 +2463,9 @@ main.admin-main {
   display: grid;
   flex: none;
   place-items: center;
-  width: 1.35rem;
-  height: 1.35rem;
-  margin-right: 0.2rem;
+  width: calc(24rem / 13);
+  height: calc(24rem / 13);
+  margin-right: 0.1rem;
   padding: 0;
   border: 0;
   border-radius: 999px;
