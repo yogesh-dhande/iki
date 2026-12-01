@@ -8105,8 +8105,6 @@ export interface components {
              * @description Returned by Iki. Preserve it for a kept block and omit it for a new one.
              */
             block_id?: string | null;
-            /** Items */
-            items: components["schemas"]["ChecklistItem"][];
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -8117,6 +8115,8 @@ export interface components {
              * @description Copy these instructions with every item unchecked.
              */
             method?: boolean | null;
+            /** Steps */
+            steps: components["schemas"]["ChecklistItem"][];
         };
         /** ChecklistItem */
         ChecklistItem: {
@@ -37955,6 +37955,8 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    /** @description The entity revision. */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {

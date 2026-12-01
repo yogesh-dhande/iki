@@ -39,13 +39,14 @@ def served() -> dict[str, Any]:
     from first_party_dependencies import FIRST_PARTY, PLUGINS
 
     from iki_server.api.entities import _flow_field
-    from iki_spec import procedures
+    from iki_spec import effective, procedures
     from iki_spec.builtin import core_plugin
     from iki_spec.validate import load_plugin
 
     types: list[dict[str, Any]] = []
     roles: dict[str, str] = {}
-    installed = dict(core_plugin().procedures)
+    core = core_plugin()
+    installed = dict(core.procedures)
     for plugin, names in DRAWN.items():
         directory = PLUGINS / plugin
         loaded = load_plugin(directory, dependencies=list(FIRST_PARTY[directory]))
@@ -56,7 +57,8 @@ def served() -> dict[str, Any]:
             roles[role.qualified_name] = role.label
         for name in names:
             spec = loaded.plugin.types[f"iki/{plugin}.{name}"]
-            review = spec.review
+            found = effective.review_of({**core.types, **loaded.plugin.types}, spec)
+            review = found[1] if found is not None else None
             drawn: dict[str, Any] = {
                 "type": spec.qualified_name,
                 "label": spec.label,

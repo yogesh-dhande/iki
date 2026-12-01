@@ -99,7 +99,7 @@ class Migration(migrations.Migration):
                 ('date', models.DateField(null=True)),
                 ('heading', models.CharField(max_length=200, null=True)),
                 ('prose', models.JSONField(null=True)),
-                ('items', models.JSONField(null=True)),
+                ('steps', models.JSONField(null=True)),
                 ('method', models.BooleanField(null=True)),
                 ('caption', models.TextField(null=True)),
                 ('file', models.ForeignKey(null=True, on_delete=django.db.models.deletion.PROTECT, related_name='+', to='iki_files.file')),

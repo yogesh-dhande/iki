@@ -874,17 +874,6 @@ def _release_on_review(every: Sequence[_Loaded]) -> None:
     dependencies, whose types its results extend: core's have no review."""
     types = {n: t for loaded in every if loaded.plugin for n, t in loaded.plugin.types.items()}
 
-    def review_of(t: EntityType) -> ReviewSpec | None:
-        review = None
-        for owner in [*reversed(effective.ancestors(types, t)), t]:
-            if owner.review is not None:
-                review = (
-                    review.refined_by(owner.review)
-                    if review is not None and owner.review.inherited
-                    else owner.review
-                )
-        return review if review is not None and not review.opens else None
-
     for loaded in every:
         plugin = loaded.plugin
         if plugin is None:
@@ -894,8 +883,9 @@ def _release_on_review(every: Sequence[_Loaded]) -> None:
             result = t.service.result
             if result is None or result.released_field:
                 continue
-            review = review_of(t)
-            if review is not None:
+            found = effective.review_of(types, t)
+            if found is not None and not found[1].opens:
+                _, review = found
                 released = dataclasses.replace(
                     result, released_field=review.field, released_states=review.needs.final
                 )
@@ -2670,11 +2660,8 @@ class _Semantics:
 
     def review_spec(self, entity_type: EntityType) -> ReviewSpec | None:
         """The review its records follow, its own or an ancestor's."""
-        review = None
-        for t in [*reversed(self.ancestors(entity_type)), entity_type]:
-            if t.review is not None:
-                review = review.refined_by(t.review) if review and t.review.inherited else t.review
-        return review
+        found = effective.review_of(self.types, entity_type)
+        return found[1] if found is not None else None
 
     def review(self, entity_type: EntityType, source: Document) -> None:
         """A reviewed type (ADR 0301): what it needs of a procedure, where its procedure is

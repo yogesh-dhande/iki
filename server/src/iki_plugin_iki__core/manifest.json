@@ -3281,10 +3281,10 @@
                   "roles": {},
                   "closed": false
                 },
-                "items": {
-                  "name": "items",
+                "steps": {
+                  "name": "steps",
                   "type": "json",
-                  "label": "Items",
+                  "label": "Steps",
                   "description": "A checklist's ordered items and whether each has been checked.",
                   "required": false,
                   "immutable": false,
@@ -9795,10 +9795,10 @@
                 "roles": {},
                 "closed": false
               },
-              "items": {
-                "name": "items",
+              "steps": {
+                "name": "steps",
                 "type": "json",
-                "label": "Items",
+                "label": "Steps",
                 "description": "A checklist's ordered items and whether each has been checked.",
                 "required": false,
                 "immutable": false,

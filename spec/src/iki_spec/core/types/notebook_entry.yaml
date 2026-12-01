@@ -55,7 +55,7 @@ fields:
                   type: array
                   uniqueItems: true
                   items: { enum: [bold, italic, underline, code, subscript, superscript] }
-        items:
+        steps:
           type: json
           description: A checklist's ordered items and whether each has been checked.
           schema:

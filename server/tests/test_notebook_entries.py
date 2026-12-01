@@ -138,7 +138,7 @@ def test_autosaves_resume_and_checkpoint_with_attributed_block_history(world: Wo
     body = [
         initial["body"][0],
         prose(literal),
-        {"kind": "checklist", "items": [{"text": "Inspect fits", "checked": False}]},
+        {"kind": "checklist", "steps": [{"text": "Inspect fits", "checked": False}]},
         {"kind": "image", "image": str(image.pk), "caption": "Side view"},
         {"kind": "file", "file": str(file.pk), "caption": "Instrument output"},
     ]
@@ -207,8 +207,8 @@ def test_autosaves_resume_and_checkpoint_with_attributed_block_history(world: Wo
         {"kind": "prose", "prose": [{"text": "Click", "href": "https://example.com"}]},
         {"kind": "prose", "prose": [{"text": "Null\x00"}]},
         {"kind": "prose", "prose": [{"text": "Click"}], "date": "2026-11-30"},
-        {"kind": "checklist", "items": [{"text": "", "checked": True}]},
-        {"kind": "checklist", "items": [{"text": "Inspect", "checked": 1}]},
+        {"kind": "checklist", "steps": [{"text": "", "checked": True}]},
+        {"kind": "checklist", "steps": [{"text": "Inspect", "checked": 1}]},
         {"kind": "prose", "prose": [], "block_id": str(uuid4())},
     ],
 )
@@ -383,7 +383,7 @@ def test_start_from_chosen_revision_only_copies_layout_and_method(world: World) 
             section(),
             prose("Method", method=True),
             prose("Result"),
-            {"kind": "checklist", "method": True, "items": [{"text": "Weigh", "checked": True}]},
+            {"kind": "checklist", "method": True, "steps": [{"text": "Weigh", "checked": True}]},
             {"kind": "file", "file": str(file.pk), "caption": "Analysis"},
         ],
     )
@@ -404,7 +404,7 @@ def test_start_from_chosen_revision_only_copies_layout_and_method(world: World) 
     assert [b["kind"] for b in body] == ["section", "prose", "checklist"]
     assert body[0]["date"] == "2026-12-01" and body[0]["heading"] == "Materials and methods"
     assert body[1]["prose"][0]["text"] == "Method"
-    assert body[2]["items"] == [{"text": "Weigh", "checked": False}]
+    assert body[2]["steps"] == [{"text": "Weigh", "checked": False}]
     ids = {b["block_id"] for b in entry["values"]["body"] + updated["values"]["body"]}
     assert not ids.intersection(b["block_id"] for b in body)
     assert duplicate["values"]["started_from"] == [{"record_id": entry["id"], "record_revision": 1}]

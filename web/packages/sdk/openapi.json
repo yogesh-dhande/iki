@@ -3385,15 +3385,6 @@
             "description": "Returned by Iki. Preserve it for a kept block and omit it for a new one.",
             "title": "Block Id"
           },
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/ChecklistItem"
-            },
-            "maxItems": 100,
-            "minItems": 1,
-            "title": "Items",
-            "type": "array"
-          },
           "kind": {
             "const": "checklist",
             "title": "Kind",
@@ -3410,11 +3401,20 @@
             ],
             "description": "Copy these instructions with every item unchecked.",
             "title": "Method"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/ChecklistItem"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Steps",
+            "type": "array"
           }
         },
         "required": [
           "kind",
-          "items"
+          "steps"
         ],
         "title": "ChecklistBlock",
         "type": "object"
@@ -65601,7 +65601,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "The entity revision.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {

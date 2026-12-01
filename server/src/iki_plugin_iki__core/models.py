@@ -704,7 +704,7 @@ class NotebookEntry_body(models.Model):
     date = models.DateField(null=True)
     heading = models.CharField(max_length=200, null=True)
     prose = models.JSONField(null=True)
-    items = models.JSONField(null=True)
+    steps = models.JSONField(null=True)
     method = models.BooleanField(null=True)
     caption = models.TextField(null=True)
     image = models.ForeignKey(File, models.PROTECT, related_name='+', null=True)

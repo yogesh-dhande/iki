@@ -68,7 +68,7 @@ class ProseBlock(_Block):
 
 class ChecklistBlock(_Block):
     kind: Literal["checklist"]
-    items: list[ChecklistItem] = Field(min_length=1, max_length=100)
+    steps: list[ChecklistItem] = Field(min_length=1, max_length=100)
     method: StrictBool | None = Field(
         None, description="Copy these instructions with every item unchecked."
     )
@@ -217,7 +217,18 @@ def _change(
 
 
 @router.get(
-    "/notebook-entries/{ref}/draft", response=NotebookDraftOut, summary="Resume a notebook entry"
+    "/notebook-entries/{ref}/draft",
+    response=NotebookDraftOut,
+    summary="Resume a notebook entry",
+    openapi_extra={
+        "responses": {
+            200: {
+                "headers": {
+                    "ETag": {"description": "The entity revision.", "schema": {"type": "string"}}
+                }
+            }
+        }
+    },
 )
 @transaction.atomic
 def get_notebook_draft(request: HttpRequest, ref: str, response: HttpResponse) -> dict[str, Any]:

@@ -832,10 +832,10 @@ class CheckedReceiptOut(TypedDict):
 class ChecklistBlock(TypedDict):
     #: Returned by Iki. Preserve it for a kept block and omit it for a new one.
     block_id: NotRequired[str | None]
-    items: list[ChecklistItem]
     kind: Literal['checklist']
     #: Copy these instructions with every item unchecked.
     method: NotRequired[bool | None]
+    steps: list[ChecklistItem]
 
 
 class ChecklistItem(TypedDict):

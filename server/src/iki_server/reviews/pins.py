@@ -26,7 +26,7 @@ from iki_server.entities import registry
 from iki_server.org.services import Refused
 from iki_server.reviews import readiness, sync
 from iki_server.reviews.models import Choice, Procedure
-from iki_spec import procedures
+from iki_spec import effective, procedures
 from iki_spec.model import (
     PINNED_FIELDS,
     Field,
@@ -81,18 +81,9 @@ class Pin:
 
 def review_of(type_name: str) -> tuple[str, ReviewSpec] | None:
     """The type in ``type_name``'s lineage that declares its review, and the review."""
-    if type_name not in registry.types() or type_name == "iki/core.Entity":
-        return None
     types = registry.types()
-    found = None
-    for name in reversed(registry.effective(type_name).chain):
-        if (review := types[name].review) is None:
-            continue
-        if found is not None and review.inherited:
-            found = (found[0], found[1].refined_by(review))
-        else:
-            found = (name, review)
-    return found
+    found = types.get(type_name)
+    return effective.review_of(types, found) if found is not None else None
 
 
 @cache

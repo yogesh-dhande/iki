@@ -46,7 +46,7 @@ MAX_BODY_BYTES = 2 * 1024 * 1024
 BLOCK_FIELDS = {
     "section": ({"date", "heading"}, set()),
     "prose": ({"prose"}, {"method"}),
-    "checklist": ({"items"}, {"method"}),
+    "checklist": ({"steps"}, {"method"}),
     "image": ({"image", "caption"}, set()),
     "file": ({"file", "caption"}, set()),
 }
@@ -87,7 +87,7 @@ def validate_body(rows: list[dict[str, Any]]) -> None:
         raise RowProblems({"": ["contains invalid Unicode."]}) from None
     for block in rows:
         texts = [block.get("heading") or "", block.get("caption") or ""]
-        texts.extend(item["text"] for item in (block.get("items") or []))
+        texts.extend(item["text"] for item in (block.get("steps") or []))
         texts.extend(span["text"] for span in (block.get("prose") or []))
         if any("\x00" in text for text in texts):
             raise RowProblems({"": ["contains a null character."]})
@@ -411,8 +411,8 @@ def start_from(
         elif row["method"] is True and kind == "prose":
             blocks.append({"kind": kind, "prose": row["prose"], "method": True})
         elif row["method"] is True and kind == "checklist":
-            items = [{"text": item["text"], "checked": False} for item in row["items"]]
-            blocks.append({"kind": kind, "items": items, "method": True})
+            steps = [{"text": item["text"], "checked": False} for item in row["steps"]]
+            blocks.append({"kind": kind, "steps": steps, "method": True})
     return services.create(
         user,
         type_name,
