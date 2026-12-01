@@ -14,6 +14,7 @@ import { Link, useNavigate, useRouterState, useSearch } from "@tanstack/react-ro
 import { useEffect, useId, useState } from "react";
 
 import { fieldErrors, iki, meQuery, problemOf, useApiMutation } from "../api";
+import { useLiveDraft } from "../notebook-live";
 import { apiRef, ENTITIES, recordSearch, type Entity } from "../entities";
 import { useRevisioned, type IfMatch } from "../revisioned";
 import { authenticationSummary } from "../signature-authentication";
@@ -106,6 +107,7 @@ export function EntitySignatures({
         Signatures
       </h2>
       {signing ? <SigningResult entity={entity} signing={signing} /> : null}
+      {wanted.length ? <CheckpointFirst entity={entity} to={wanted[0]?.to ?? ""} /> : null}
       {wanted.map((change) => (
         <Wanted
           key={`${change.field}:${change.to}`}
@@ -174,6 +176,38 @@ export function EntitySignatures({
         />
       ) : null}
     </section>
+  );
+}
+
+/**
+ * A notebook entry being written on this page, with writing not in a revision yet (ADR
+ * 0335): a signature is on a revision, so it waits for a checkpoint. This says so, and
+ * takes the checkpoint here, rather than leaving the reason on each Sign button.
+ */
+function CheckpointFirst({ entity, to }: { entity: Entity; to: string }) {
+  const { draft, state } = useLiveDraft(entity.id);
+  const { say } = useMessages();
+  if (!draft || (!state.pending && !state.dirty)) return null;
+  return (
+    <div className="alert alert-info nb-sign-first" role="note">
+      <p>
+        {state.dirty
+          ? "Your latest typing isn’t saved yet."
+          : "Your latest writing is autosaved but isn’t in a revision yet."}{" "}
+        A signature is given on a revision, so checkpoint it first, then read the revision you sign.
+      </p>
+      <Button
+        busy={state.checkpointing}
+        busyText="Checkpointing…"
+        onClick={() => {
+          void draft.checkpoint(to === "submitted" ? "submit" : "sign").then((made) => {
+            if (made) say(`Checkpointed ${entity.hrid}. Read the new revision, then sign.`);
+          });
+        }}
+      >
+        Checkpoint now
+      </Button>
+    </div>
   );
 }
 

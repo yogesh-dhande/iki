@@ -29,6 +29,7 @@ import {
   type EntityType,
 } from "../entities";
 import { type LineageEntity } from "../lineage";
+import { isNotebookType } from "../notebook";
 import { PhoneActions, TopBar, usePhone } from "../page-top";
 import { changedProblem, useRevisioned, type IfMatch } from "../revisioned";
 import { TabStrip } from "../tab-strip";
@@ -186,6 +187,18 @@ export function EntityTabs({ page }: { page: Schemas["RecordPageOut"] }) {
         >
           Overview
         </Link>
+        {/* A notebook entry's saves, checkpoints and differences (ADR 0335). */}
+        {isNotebookType(type) ? (
+          <Link
+            to="/entities/$ref/history/"
+            params={{ ref: entity.hrid }}
+            search={search}
+            activeOptions={{ includeSearch: false }}
+            activeProps={tab}
+          >
+            History
+          </Link>
+        ) : null}
         {(type?.viewers ?? []).map((v) => (
           <Link
             key={v.viewer}

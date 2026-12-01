@@ -2639,6 +2639,19 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         stock_lots,
         visible(200, org_admin=403),
     ),
+    # A project's notebook: its folders and entries, for whoever reads the project.
+    (
+        "GET",
+        "/projects/{project_id}/notebook/folders",
+        project("/notebook/folders"),
+        visible(200, org_admin=403),
+    ),
+    (
+        "GET",
+        "/projects/{project_id}/notebook/entries",
+        project("/notebook/entries"),
+        visible(200, org_admin=403),
+    ),
     # Project notebook drafts and edit snapshots are private to the owning project.
     ("GET", "/notebook-entries/{ref}/draft", notebook("/draft"), readers(200)),
     (

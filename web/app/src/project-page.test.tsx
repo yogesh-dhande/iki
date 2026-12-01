@@ -139,7 +139,16 @@ describe("a project's page", () => {
       within(tabs)
         .getAllByRole("link")
         .map((a) => a.textContent),
-    ).toEqual(["Overview", "Entities", "Runs", "Files", "Automation", "Members 3", "Settings"]);
+    ).toEqual([
+      "Overview",
+      "Entities",
+      "Notebook",
+      "Runs",
+      "Files",
+      "Automation",
+      "Members 3",
+      "Settings",
+    ]);
     const members = screen.getByRole("list", { name: "Members" });
     expect(
       within(members)
@@ -420,7 +429,7 @@ describe("a project's New menu", () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((m) => m.textContent),
-    ).toEqual(["Entity", "Run", "Workflow run"]);
+    ).toEqual(["Entity", "Notebook entry", "Run", "Workflow run"]);
     await user.click(within(menu).getByRole("menuitem", { name: "Run" }));
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/projects/kinase-atlas/runs/new/");

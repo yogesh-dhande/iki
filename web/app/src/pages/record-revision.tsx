@@ -31,6 +31,8 @@ import { useEntity } from "./entity-header";
 import { Value } from "./entity-value";
 import { NotFound } from "./errors";
 import { UtcTime } from "./revision-text";
+import { NotebookDocument } from "./notebook-document";
+import { isNotebookType, type ServerBlock } from "../notebook";
 import { buttonClass, Loading, PageHeader, PageTitle, ProblemAlert } from "../ui";
 
 /** A revision's number from its address: a whole number from 1, or null. */
@@ -327,7 +329,11 @@ function RevisionValues({
   owner: { slug: string } | null | undefined;
 }) {
   const values = detail.values;
-  const known = (type?.fields ?? []).filter((f) => f.name in values);
+  // A notebook entry's document reads as a document, beside its other values (ADR 0335).
+  const notebook = isNotebookType(type);
+  const known = (type?.fields ?? []).filter(
+    (f) => f.name in values && !(notebook && f.name === "body"),
+  );
   const names = new Set(known.map((f) => f.name));
   const removed = Object.keys(values).filter((n) => !names.has(n) && values[n] != null);
   const set = known.filter((f) => values[f.name] != null);
@@ -367,6 +373,12 @@ function RevisionValues({
       </dl>
       {unset.length ? (
         <p className="muted field-rows-unset">Not set: {unset.map((f) => f.label).join(", ")}.</p>
+      ) : null}
+      {notebook ? (
+        <div className="nb-revision-body">
+          <h3 className="section-title">The entry</h3>
+          <NotebookDocument body={(values["body"] ?? []) as ServerBlock[]} />
+        </div>
       ) : null}
     </>
   );

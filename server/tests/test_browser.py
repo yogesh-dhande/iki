@@ -1457,15 +1457,19 @@ def test_a_projects_tabs_stay_put_while_its_records_load(open_as: Any, world: Wo
     tabs = page.get_by_role("navigation", name="Project")
     tabs.get_by_role("link", name=re.compile(r"^Requests\b")).wait_for()
     entities = tabs.get_by_role("link", name=re.compile(r"^Entities \d"))
+    notebook = tabs.get_by_role("link", name="Notebook", exact=True)
+    assert notebook.get_attribute("href") == f"/projects/{world.project.slug}/notebook/"
     strip = tabs.element_handle()
     geometry = "(tab) => [tab.offsetLeft, tab.offsetTop, tab.offsetWidth]"
     position = entities.evaluate(geometry)
+    notebook_position = notebook.evaluate(geometry)
     catalog = re.compile(r"/api/v1/projects/[^/]+/records-page$")
     held: list[Route] = []
     page.route(catalog, lambda route: held.append(route))
     with page.expect_request(catalog):
         entities.click()
     assert entities.evaluate(geometry) == position
+    assert notebook.evaluate(geometry) == notebook_position
     assert strip.evaluate("(nav) => nav.isConnected")
     for route in held:
         route.continue_()
