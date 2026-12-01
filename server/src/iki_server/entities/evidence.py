@@ -19,7 +19,7 @@ from uuid import UUID
 
 import structlog
 
-from iki_server.entities import access, checking, referrers
+from iki_server.entities import access, checking, notebooks, referrers
 from iki_server.entities.models import Entity
 from iki_spec import rules as spec_rules
 from iki_spec.model import Evidence, State
@@ -51,7 +51,7 @@ def find_each(user: User, asks: Sequence[tuple[Entity, State]]) -> list[list[Fou
     """:func:`find` for each of ``asks``, a page of records' at once: their sets are read
     together, whoever asks' access checked once, and each ``where`` evaluated once for
     every member it's asked of."""
-    out: list[list[Found]] = [[] for _ in asks]
+    out = _notebook_children(user, asks)
     wanted = [
         (i, entity, state)
         for i, (entity, state) in enumerate(asks)
@@ -86,6 +86,40 @@ def find_each(user: User, asks: Sequence[tuple[Entity, State]]) -> list[list[Fou
                 found = [m for m in found if (entity.pk, m.entity.pk) in true_of]
             shown = [m.entity for m in found if m.entity.pk in readable]
             out[i].append(Found(ev, shown, len(found) - len(shown)))
+    return out
+
+
+_NOTEBOOK_CHILDREN = Evidence(
+    name="notebook_children",
+    label="Child notebook entries",
+    referrers="",
+    description="Each child entry at the revision this signature covers.",
+)
+
+
+def _notebook_children(user: User, asks: Sequence[tuple[Entity, State]]) -> list[list[Found]]:
+    out: list[list[Found]] = [[] for _ in asks]
+    parents = {
+        entity.pk for entity, state in asks if state.signatures and notebooks.is_entry(entity.type)
+    }
+    if not parents:
+        return out
+    children = list(notebooks.children(parents))
+    readable = set(
+        access.visible(user).filter(pk__in=[c.pk for c in children]).values_list("pk", flat=True)
+    )
+    found: dict[UUID, list[Entity]] = defaultdict(list)
+    hidden: dict[UUID, int] = defaultdict(int)
+    for child in children:
+        parent = child.part_of_id
+        assert parent is not None  # noqa: S101 - queried by part_of
+        if child.pk in readable:
+            found[parent].append(child)
+        else:
+            hidden[parent] += 1
+    for index, (entity, state) in enumerate(asks):
+        if state.signatures and (found[entity.pk] or hidden[entity.pk]):
+            out[index].append(Found(_NOTEBOOK_CHILDREN, found[entity.pk], hidden[entity.pk]))
     return out
 
 

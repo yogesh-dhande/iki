@@ -878,6 +878,8 @@ class ReviewNeeds:
     states: tuple[str, ...] = ()
     #: ``signed``: every signed state locks; ``final``: each final state locks.
     locks: str | None = None
+    #: Every flow must end in a signature.
+    signed_final: bool = False
     #: The slots its own fields and guards name.
     slots: tuple[str, ...] = ()
 
@@ -927,6 +929,22 @@ class ReviewSpec:
     statements: dict[str, str] = dataclasses.field(default_factory=dict)
     #: The fields of its records ``independent_of`` reads, as its validation found them.
     reads: tuple[str, ...] = ()
+    inherited: bool = False
+
+    def refined_by(self, subtype: ReviewSpec) -> ReviewSpec:
+        """Keep the review field and pin while adding a subtype's requirements."""
+        needs = self.needs
+        return dataclasses.replace(
+            self,
+            needs=dataclasses.replace(
+                needs,
+                final=subtype.needs.final or needs.final,
+                states=tuple(dict.fromkeys((*needs.states, *subtype.needs.states))),
+                slots=tuple(dict.fromkeys((*needs.slots, *subtype.needs.slots))),
+            ),
+            guards={**self.guards, **subtype.guards},
+            statements={**self.statements, **subtype.statements},
+        )
 
     @classmethod
     def read(cls, data: object) -> ReviewSpec | None:
@@ -936,6 +954,7 @@ class ReviewSpec:
         pinned = data.get("pinned")
         opens = data.get("opens") is True
         return cls(
+            inherited=data.get("inherited") is True,
             field="" if opens else str(data.get("field") or "review"),
             label=str(data.get("label") or "Review"),
             by=pinned["by"]
@@ -948,6 +967,7 @@ class ReviewSpec:
                 final=tuple(needs.get("final") or ()),
                 states=tuple(needs.get("states") or ()),
                 locks=needs.get("locks"),
+                signed_final=needs.get("signed_final") is True,
                 slots=tuple(needs.get("slots") or ()),
             ),
             independent_of=Exclusion.read_all(data.get("independent_of")),

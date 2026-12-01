@@ -1003,3 +1003,40 @@ class RecordExport(models.Model):
 
     def __str__(self) -> str:
         return f"{self.name}"[:254]
+
+
+class NotebookEdit(models.Model):
+    """An append-only document save or checkpoint, serialized by the entry's row lock."""
+
+    APPEND_ONLY = True
+
+    pk = models.CompositePrimaryKey("entity", "sequence")
+    entity = models.ForeignKey(Entity, on_delete=models.PROTECT, related_name="+")
+    sequence = models.PositiveIntegerField()
+    base_revision = models.PositiveIntegerField()
+    revision = models.PositiveIntegerField(null=True)
+    kind = models.CharField(max_length=16)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="+"
+    )
+    via = models.CharField(max_length=16)
+    client = models.CharField(max_length=255, blank=True)
+    agent = models.ForeignKey("iki_audit.Agent", null=True, on_delete=models.PROTECT)
+    body = models.JSONField()
+    changes = models.JSONField()
+    created_at = models.DateTimeField(db_default=Now())
+
+    class Meta:
+        db_table = "iki_notebook_edit"
+        db_table_comment = "Every saved notebook document edit and its checkpoint."
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(
+                condition=Q(sequence__gt=0, base_revision__gt=0),
+                name="iki_notebook_edit_numbers",
+            ),
+            models.CheckConstraint(
+                condition=Q(kind="autosave", revision__isnull=True)
+                | Q(kind__in=["checkpoint", "idle", "submit", "sign"], revision__isnull=False),
+                name="iki_notebook_edit_checkpoint",
+            ),
+        ]

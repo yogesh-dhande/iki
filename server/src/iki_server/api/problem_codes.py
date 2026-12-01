@@ -156,6 +156,12 @@ CODES: dict[str, Code] = {
             },
         },
     ),
+    "stale_notebook_draft": Code(
+        409,
+        "The notebook draft has changed since it was read.",
+        {"edit": {"type": "integer", "minimum": 0, "description": "The current draft version."}},
+        ("edit",),
+    ),
     "conflict": Code(409, "It conflicts with what's recorded now."),
     "refused": Code(
         409,

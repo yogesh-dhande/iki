@@ -16,8 +16,7 @@ class Migration(iki.Migration):
         iki.CreateModel(
             name='Experiment',
             fields=[
-                ('entity', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to=iki.ENTITY)),
-                ('title', iki.CharField(max_length=200)),
+                ('notebookentry_ptr', iki.OneToOneField(db_column='entity_id', on_delete=iki.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki__core.notebookentry')),
                 ('eln_id', iki.CharField(max_length=256, null=True)),
                 ('eln_url', iki.CharField(max_length=2048, null=True)),
                 ('eln_revision', iki.CharField(max_length=256, null=True)),
@@ -25,18 +24,9 @@ class Migration(iki.Migration):
                 ('protocol_revision', iki.CharField(max_length=256, null=True)),
                 ('capture_id', iki.CharField(max_length=36, null=True)),
                 ('material_draws', iki.JSONField(null=True)),
-                ('review', iki.CharField(db_comment="A review state (ADR 0301): one of its pinned procedure flow's states.", max_length=50)),
-                ('review_procedure', iki.CharField(db_index=True, max_length=160, null=True)),
-                ('review_flow', iki.CharField(db_index=True, max_length=50, null=True)),
             ],
             table='iki__experiments_experiment',
-            indexes=[
-                iki.GinIndex(fields=['review_procedure'], name='review_pro_trgm_073ab73453734d', opclasses=['gin_trgm_ops']),
-                iki.GinIndex(fields=['review_flow'], name='review_flo_trgm_062700d608c1e0', opclasses=['gin_trgm_ops']),
-            ],
             constraints=[
-                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('title'), 1), name='iki__experiments_experiment__title__not_empty'),
-                iki.CheckConstraint(condition=iki.Q(('title__regex', '[\\r\\n]'), negated=True), name='iki__experiments_experiment__title__one_line'),
                 iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('eln_id'), 1), name='iki__experiments_experiment__eln_id__not_empty'),
                 iki.CheckConstraint(condition=iki.Q(('eln_id__regex', '[\\r\\n]'), negated=True), name='iki__experiments_experiment__eln_id__one_line'),
                 iki.CheckConstraint(condition=iki.Q(('eln_id__regex', '^(?:.*\\S.*)$')), name='iki__experiments_experiment__eln_id__pattern'),
@@ -55,12 +45,8 @@ class Migration(iki.Migration):
                 iki.CheckConstraint(condition=iki.Q(('protocol_revision__regex', '^(?:.*\\S.*)$')), name='iki__experiments_experiment__protocol_revision__pattern'),
                 iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('capture_id'), 1), name='iki__experiments_experiment__capture_id__not_empty'),
                 iki.CheckConstraint(condition=iki.Q(('capture_id__regex', '[\\r\\n]'), negated=True), name='iki__experiments_experiment__capture_id__one_line'),
-                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_procedure'), 1), name='iki__experiments_experiment__review_procedure__not_empty'),
-                iki.CheckConstraint(condition=iki.Q(('review_procedure__regex', '[\\r\\n]'), negated=True), name='iki__experiments_experiment__review_procedure__one_line'),
-                iki.CheckConstraint(condition=iki.GreaterThanOrEqual(iki.Length('review_flow'), 1), name='iki__experiments_experiment__review_flow__not_empty'),
-                iki.CheckConstraint(condition=iki.Q(('review_flow__regex', '[\\r\\n]'), negated=True), name='iki__experiments_experiment__review_flow__one_line'),
             ],
-            bases=(iki.ENTITY,),
+            bases=('iki__core.notebookentry',),
         ),
         iki.CreateModel(
             name='Experiment_History',
@@ -68,7 +54,7 @@ class Migration(iki.Migration):
                 ('pk', iki.CompositePrimaryKey('entity_id', 'revision')),
                 ('entity_id', iki.UUIDField()),
                 ('revision', iki.PositiveIntegerField()),
-                ('title', iki.TextField(null=True)),
+                ('native_notebook', iki.JSONField(null=True)),
                 ('eln_id', iki.TextField(null=True)),
                 ('eln_url', iki.TextField(null=True)),
                 ('eln_revision', iki.TextField(null=True)),
@@ -80,9 +66,6 @@ class Migration(iki.Migration):
                 ('result_pins', iki.JSONField(null=True)),
                 ('capture_id', iki.TextField(null=True)),
                 ('material_draws', iki.JSONField(null=True)),
-                ('review', iki.TextField(null=True)),
-                ('review_procedure', iki.TextField(null=True)),
-                ('review_flow', iki.TextField(null=True)),
             ],
             table='iki__experiments_experiment__history',
         ),
@@ -99,6 +82,21 @@ class Migration(iki.Migration):
             table='iki__experiments_experiment__attachments',
             constraints=[
                 iki.CheckConstraint(condition=iki.Q(('position__lt', 100)), name='iki__experiments_experiment__attachments__position__max_items'),
+            ],
+        ),
+        iki.CreateModel(
+            name='Experiment_native_notebook',
+            fields=[
+                ('pk', iki.CompositePrimaryKey('entity', 'position')),
+                ('entity', iki.ForeignKey(db_column='entity_id', on_delete=iki.CASCADE, related_name='+', to='iki__experiments.experiment')),
+                ('position', iki.PositiveIntegerField()),
+                ('record_revision', iki.BigIntegerField()),
+            ],
+            table='iki__experiments_experiment__native_notebook',
+            constraints=[
+                iki.CheckConstraint(condition=iki.Q(('record_revision__gte', 1)), name='iki__experiments_experiment__native_notebook__recor__efa4d12dea'),
+                iki.CheckConstraint(condition=iki.Q(('record_revision__lte', 2147483647)), name='iki__experiments_experiment__native_notebook__recor__caeb86dc50'),
+                iki.CheckConstraint(condition=iki.Q(('position__lt', 1)), name='iki__experiments_experiment__native_notebook__posit__32de0e434e'),
             ],
         ),
         iki.CreateModel(
@@ -159,6 +157,11 @@ class Migration(iki.Migration):
             model_name='experiment_attachments',
             name='item',
             field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to=iki.FILE),
+        ),
+        iki.AddField(
+            model_name='experiment_native_notebook',
+            name='record_id',
+            field=iki.ForeignKey(on_delete=iki.PROTECT, related_name='+', to='iki__core.notebookentry'),
         ),
         iki.AddField(
             model_name='experiment_result_pins',

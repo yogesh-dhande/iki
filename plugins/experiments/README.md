@@ -1,15 +1,16 @@
 # Experiment records
 
 Keep the versions of the notebook entry, protocol, material usage and results
-that belong to one experiment. The lab continues to write and retain its
-notebook in the ELN.
+that belong to one experiment. An experiment is an Iki notebook entry and
+can also cite another Iki entry or a revision in the lab’s outside ELN.
 
 ## Record the work
 
-1. Create an **Experiment** and enter its title. Enter the ELN entry ID or URL
-   and its revision, and the external protocol ID and the exact revision used.
-   Research and Regulated QC need both. Author sign-off needs neither, but a
-   cited entry or protocol needs its revision.
+1. Create an **Experiment** and enter its title. Write in its body or cite
+   another Iki entry at its exact revision. For an outside ELN, enter the
+   entry ID or URL and revision. Research and Regulated QC require a notebook
+   and the protocol ID and revision. Author sign-off makes those optional
+   and requires the revision of anything cited.
 2. Select the samples, add dated observations and attach the raw evidence
    or a rendition exported from the ELN.
 3. From a lot's amount ledger, choose **Draw**, enter the amount and unit, and

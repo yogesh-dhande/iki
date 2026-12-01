@@ -84,10 +84,15 @@ def review_of(type_name: str) -> tuple[str, ReviewSpec] | None:
     if type_name not in registry.types() or type_name == "iki/core.Entity":
         return None
     types = registry.types()
-    for name in registry.effective(type_name).chain:
-        if (review := types[name].review) is not None:
-            return name, review
-    return None
+    found = None
+    for name in reversed(registry.effective(type_name).chain):
+        if (review := types[name].review) is None:
+            continue
+        if found is not None and review.inherited:
+            found = (found[0], found[1].refined_by(review))
+        else:
+            found = (name, review)
+    return found
 
 
 @cache
@@ -232,6 +237,10 @@ def stamp(project: Project, type_name: str, given: Mapping[str, Any]) -> dict[st
         pin = Pin(choice.procedure_id, choice.flow)
         if review.opens:
             unfit = misfits(type_name, installed(pin.procedure), [pin.flow], own=False)
+            if unfit:
+                raise _unfit(unfit)
+        elif choice.entity_type != type_name and review_of(choice.entity_type) != found:
+            unfit = misfits(type_name, installed(pin.procedure), [pin.flow])
             if unfit:
                 raise _unfit(unfit)
     out: dict[str, Any] = {"review_procedure": pin.procedure, "review_flow": pin.flow}

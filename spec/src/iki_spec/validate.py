@@ -1195,7 +1195,7 @@ def _entity_type(plugin: str, body: dict[str, Any], document: Document) -> Entit
     # its ledger and review last. A declared field of the same name is refused by the
     # semantic checks.
     first, last = _made_fields(body, plugin)
-    if review is not None:
+    if review is not None and not review.inherited:
         last = {**last, **_review_fields(review)}
     fields = {
         **{n: f for n, f in first.items() if n not in fields},
@@ -2661,14 +2661,17 @@ class _Semantics:
         """The type in its lineage whose ``review`` its records follow: its own, or the
         nearest ancestor's (``review`` is declared once in a lineage)."""
         for t in [entity_type, *self.ancestors(entity_type)]:
-            if t.review is not None:
+            if t.review is not None and not t.review.inherited:
                 return t
         return None
 
     def review_spec(self, entity_type: EntityType) -> ReviewSpec | None:
         """The review its records follow, its own or an ancestor's."""
-        owner = self.review_owner(entity_type)
-        return owner.review if owner is not None else None
+        review = None
+        for t in [*reversed(self.ancestors(entity_type)), entity_type]:
+            if t.review is not None:
+                review = review.refined_by(t.review) if review and t.review.inherited else t.review
+        return review
 
     def review(self, entity_type: EntityType, source: Document) -> None:
         """A reviewed type (ADR 0301): what it needs of a procedure, where its procedure is
@@ -2680,7 +2683,35 @@ class _Semantics:
         parents = self.ancestors(entity_type)
         parent = parents[0] if parents else None
         ancestor = self.review_owner(parent) if parent is not None else None
-        if ancestor is not None:
+        if review.inherited:
+            inherited = self.review_spec(parent) if parent is not None else None
+            if inherited is None or inherited.opens or inherited.derived:
+                self.add(
+                    "review-inherited",
+                    "This type has no inherited review to refine.",
+                    source,
+                    ("review", "inherited"),
+                )
+                return
+            if (
+                inherited.needs.final
+                and review.needs.final
+                and not set(review.needs.final) <= set(inherited.needs.final)
+            ):
+                self.add(
+                    "review-inherited",
+                    "A subtype can only narrow its inherited review's final states.",
+                    source,
+                    ("review", "needs", "final"),
+                )
+            for name in review.guards.keys() & inherited.guards.keys():
+                self.add(
+                    "review-inherited",
+                    f"`{name}` is already a guard on the inherited review.",
+                    source,
+                    ("review", "guards", name),
+                )
+        elif ancestor is not None:
             self.add(
                 "review-inherited",
                 f"`{entity_type.name}` is reviewed as `{ancestor.qualified_name}` is, "
@@ -2693,8 +2724,9 @@ class _Semantics:
             return
         body = self.loaded.raw.get(id(source)) or {}
         added = [*([] if review.opens else [review.field]), "review_procedure", "review_flow"]
-        for name in added:
-            self.made_field_declared(entity_type, source, name, ("review",))
+        if not review.inherited:
+            for name in added:
+                self.made_field_declared(entity_type, source, name, ("review",))
         raw = body.get("review") or {}
         if review.opens:
             extra = [
@@ -2722,7 +2754,8 @@ class _Semantics:
             return
         if review.by is not None:
             self.review_pinned_by(entity_type, review, source)
-        named = set(review.needs.named)
+        effective_review = self.review_spec(entity_type)
+        named = set(effective_review.needs.named if effective_review else review.needs.named)
         for name, own in review.guards.items():
             at: Path = ("review", "guards", name)
             if name in procedures.COMPILED_GUARDS:

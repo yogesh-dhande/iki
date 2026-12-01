@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from iki_server.amounts.models import DrawPurpose
 from iki_server.api.entities import Condition, SortIn
 from iki_server.api.graph import FollowedName
+from iki_server.api.notebooks import NotebookAutosaveIn, NotebookCheckpointIn, NotebookStartFromIn
 from iki_server.api.pagination import DEFAULT_LIMIT, MAX_LIMIT
 from iki_server.api.runs import MAX_BATCH
 from iki_server.entities.record_exports import MAX_RECORDS
@@ -906,6 +907,100 @@ def build() -> MCPServer:
         `relabelled.was` in `refs`."""
         return answer(
             await call("GET", path("/entities/{ref}/revisions/{number}", ref=ref, number=number))
+        )
+
+    @server.tool(annotations=READ, title="Resume a notebook entry")
+    async def get_notebook_draft(ref: Ref) -> CallToolResult:
+        """Read the entry's latest saved document and the revision and edit numbers to
+        use when saving. The entity read gives its title, placement and review procedure."""
+        return answer(await call("GET", path("/notebook-entries/{ref}/draft", ref=ref)))
+
+    @server.tool(annotations=CHANGE, title="Autosave a notebook entry")
+    async def save_notebook_draft(
+        ref: Ref, revision: Revision, draft: NotebookAutosaveIn
+    ) -> CallToolResult:
+        """Save the whole ordered body against the draft edit and entity revision you
+        read. Keep existing block IDs; leave new ones out. Use checkpoint_notebook to
+        make a numbered revision."""
+        return answer(
+            await call(
+                "PUT",
+                path("/notebook-entries/{ref}/draft", ref=ref),
+                if_match=f'"{revision}"',
+                body=draft.model_dump(mode="json", exclude_none=True),
+            )
+        )
+
+    @server.tool(annotations=CHANGE, title="Checkpoint a notebook entry")
+    async def checkpoint_notebook(
+        ref: Ref, revision: Revision, checkpoint: NotebookCheckpointIn
+    ) -> CallToolResult:
+        """Save pending edits as an entity revision, at a manual checkpoint, after idle,
+        or before signing or submission. A person reviews and signs the revision in Iki."""
+        return answer(
+            await call(
+                "POST",
+                path("/notebook-entries/{ref}/checkpoints", ref=ref),
+                if_match=f'"{revision}"',
+                body=checkpoint.model_dump(mode="json"),
+            )
+        )
+
+    @server.tool(annotations=READ, title="List notebook block edits")
+    async def list_notebook_edits(
+        ref: Ref, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
+    ) -> CallToolResult:
+        """List autosaves and checkpoints with their actors and changed block IDs."""
+        return answer(
+            await call(
+                "GET",
+                path("/notebook-entries/{ref}/edits", ref=ref),
+                query={"limit": limit, "cursor": cursor},
+            )
+        )
+
+    @server.tool(annotations=READ, title="Read a notebook block edit")
+    async def get_notebook_edit(
+        ref: Ref, sequence: Annotated[int, Field(ge=1, description="The edit's sequence number.")]
+    ) -> CallToolResult:
+        """Read the exact saved draft document for a notebook edit or checkpoint."""
+        return answer(
+            await call(
+                "GET",
+                path("/notebook-entries/{ref}/edits/{sequence}", ref=ref, sequence=sequence),
+            )
+        )
+
+    @server.tool(annotations=READ, title="List child notebook entries")
+    async def list_notebook_children(
+        ref: Ref, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
+    ) -> CallToolResult:
+        """List the entry's current children and their review states. Use get_signatures
+        to see which child revisions a parent signature covers."""
+        return answer(
+            await call(
+                "GET",
+                path("/notebook-entries/{ref}/children", ref=ref),
+                query={"limit": limit, "cursor": cursor},
+            )
+        )
+
+    @server.tool(annotations=ADD, title="Start a notebook entry from a revision")
+    async def start_notebook_from(
+        ref: Ref, revision: Revision, into: NotebookStartFromIn
+    ) -> CallToolResult:
+        """Copy section layout and explicitly marked method blocks with fresh IDs and
+        unchecked checklists. The new entry keeps a reference to the source revision."""
+        return answer(
+            await call(
+                "POST",
+                path(
+                    "/notebook-entries/{ref}/revisions/{number}/start-from",
+                    ref=ref,
+                    number=revision,
+                ),
+                body=into.model_dump(mode="json", exclude_none=True),
+            )
         )
 
     @server.tool(annotations=READ, title="Get a record's signatures")

@@ -1,0 +1,11 @@
+apiVersion: iki/v1
+kind: EntityType
+name: NotebookFolder
+label: Notebook folder
+schema_version: 1
+description: A folder in one project's notebook. An empty parent places it at the notebook root.
+hrid: { prefix: NBF }
+fields:
+  name: { type: string, required: true, max_length: 200 }
+  parent: { type: ref, to: NotebookFolder, indexed: true }
+display: { title: "{{ name }}" }

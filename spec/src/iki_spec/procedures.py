@@ -379,13 +379,10 @@ def misfits(
                     f"its flow `{flow_name}` doesn't end in a state that locks, and "
                     f"{type_label}'s completed records must not change."
                 )
-        if review.derived:
+        if review.derived or needs.signed_final:
             final = procedure.states.get(route[-1])
             if len(route) == 1 or final is None or final.signature is None:
-                no(
-                    f"its flow `{flow_name}` doesn't end in a signed state, and {type_label} "
-                    "re-issues a signed record."
-                )
+                no(f"its flow `{flow_name}` doesn't end in a signed state.")
     return out
 
 
