@@ -5,7 +5,13 @@
  * and person, before anything changes.
  */
 import { isProblem, unwrap, type Schemas } from "@ikisci/sdk";
-import { infiniteQueryOptions, queryOptions, useQuery } from "@tanstack/react-query";
+import {
+  infiniteQueryOptions,
+  queryOptions,
+  useInfiniteQuery,
+  type InfiniteData,
+  type UseInfiniteQueryResult,
+} from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useId, useRef, useState } from "react";
 
@@ -35,19 +41,28 @@ export const STATES: Record<Import["state"], string> = {
 
 export const IMPORTS = "imports";
 
+/** The project's imports, newest first, a page at a time ("Show older"); read again while
+ * one is being checked or applied. */
 function importsQuery(projectId: string) {
-  return queryOptions({
+  return infiniteQueryOptions({
     queryKey: [IMPORTS, "project", projectId],
-    queryFn: async ({ signal }) =>
+    initialPageParam: undefined as string | undefined,
+    queryFn: async ({ pageParam, signal }) =>
       unwrap(
         await iki.GET("/api/v1/projects/{project_id}/imports", {
-          params: { path: { project_id: projectId } },
+          params: {
+            path: { project_id: projectId },
+            query: { limit: 25, ...(pageParam ? { cursor: pageParam } : {}) },
+          },
           signal,
         }),
-      ).items,
+      ),
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
     refetchInterval: (query) =>
-      query.state.data?.some(
-        (i) => i.state === "scanning" || i.state === "planning" || i.state === "applying",
+      query.state.data?.pages.some((p) =>
+        p.items.some(
+          (i) => i.state === "scanning" || i.state === "planning" || i.state === "applying",
+        ),
       )
         ? 2000
         : false,
@@ -197,7 +212,7 @@ export function Imports({ project }: { project: Project }) {
   const { say } = useMessages();
   const navigate = useNavigate();
   const id = useId();
-  const imports = useQuery(importsQuery(project.id));
+  const imports = useInfiniteQuery(importsQuery(project.id));
   const [file, setFile] = useState<File>();
   const [progress, setProgress] = useState<Progress>();
   const [error, setError] = useState<string>();
@@ -224,7 +239,7 @@ export function Imports({ project }: { project: Project }) {
   }
 
   return (
-    <section className={imports.data?.length ? "card card-wide" : "card"}>
+    <section className={imports.data?.pages[0]?.items.length ? "card card-wide" : "card"}>
       <h2 className="section-title">Import</h2>
       <p>
         Bring in a bundle exported from another Iki deployment that this one trusts, such as from
@@ -295,53 +310,68 @@ function ImportList({
   query,
 }: {
   project: Project;
-  query: ReturnType<typeof useQuery<Import[]>>;
+  query: UseInfiniteQueryResult<InfiniteData<Schemas["Page_ImportOut_"]>>;
 }) {
   if (query.isError) return <ProblemAlert problem={problemOf(query.error)} />;
   if (!query.data) return <Loading label="Finding its imports…" />;
-  if (query.data.length === 0) return null;
+  const items = query.data.pages.flatMap((p) => p.items);
+  if (items.length === 0) return null;
   return (
-    <table className="table">
-      <caption className="visually-hidden">Imports, newest first</caption>
-      <thead>
-        <tr>
-          <th scope="col">Uploaded</th>
-          <th scope="col">From</th>
-          <th scope="col">State</th>
-        </tr>
-      </thead>
-      <tbody>
-        {query.data.map((made) => (
-          <tr key={made.id}>
-            <td>
-              <Link
-                to="/projects/$slug/imports/$importId/"
-                params={{ slug: project.slug, importId: made.id }}
-              >
-                {made.name}
-              </Link>
-              <br />
-              <span className="muted">
-                <Time value={made.created_at} /> by {made.requested_by.name}
-              </span>
-            </td>
-            <td>
-              {made.source ? (
-                <>
-                  {made.source.deployment}
-                  <br />
-                  <span className="muted">{made.source.selection}</span>
-                </>
-              ) : (
-                <span className="muted">Not read yet</span>
-              )}
-            </td>
-            <td>
-              <Badge muted={made.state !== "planned"}>{STATES[made.state]}</Badge>
-            </td>
+    <>
+      <table className="table">
+        <caption className="visually-hidden">Imports, newest first</caption>
+        <thead>
+          <tr>
+            <th scope="col">Uploaded</th>
+            <th scope="col">From</th>
+            <th scope="col">State</th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {items.map((made) => (
+            <tr key={made.id}>
+              <td>
+                <Link
+                  to="/projects/$slug/imports/$importId/"
+                  params={{ slug: project.slug, importId: made.id }}
+                >
+                  {made.name}
+                </Link>
+                <br />
+                <span className="muted">
+                  <Time value={made.created_at} /> by {made.requested_by.name}
+                </span>
+              </td>
+              <td>
+                {made.source ? (
+                  <>
+                    {made.source.deployment}
+                    <br />
+                    <span className="muted">{made.source.selection}</span>
+                  </>
+                ) : (
+                  <span className="muted">Not read yet</span>
+                )}
+              </td>
+              <td>
+                <Badge muted={made.state !== "planned"}>{STATES[made.state]}</Badge>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {query.hasNextPage ? (
+        <div className="actions">
+          <Button
+            busy={query.isFetchingNextPage}
+            busyText="Loading…"
+            label="Show older imports"
+            onClick={() => void query.fetchNextPage()}
+          >
+            Show older
+          </Button>
+        </div>
+      ) : null}
+    </>
   );
 }

@@ -4,7 +4,7 @@
  */
 
 import { unwrap, type Schemas } from "@ikisci/sdk";
-import { queryOptions, useQueryClient } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions, useQueryClient } from "@tanstack/react-query";
 
 import { everyPage, iki } from "./api";
 import { useStream } from "./runs";
@@ -26,18 +26,26 @@ export const volumesQuery = queryOptions({
 /** How often the builds are read again while one hasn't finished. */
 export const BUILD_POLL_MS = 5_000;
 
+/** An environment's setup builds, newest first, a page at a time ("Show older"); read again
+ * while one hasn't finished. */
 export function setupsQuery(environment: string) {
-  return queryOptions({
+  return infiniteQueryOptions({
     queryKey: [...VOLUMES, "builds", environment],
-    queryFn: async ({ signal }) =>
+    initialPageParam: undefined as string | undefined,
+    queryFn: async ({ pageParam, signal }) =>
       unwrap(
         await iki.GET("/api/v1/compute/setups", {
-          params: { query: { environment, limit: 20 } },
+          params: {
+            query: { environment, limit: 20, ...(pageParam ? { cursor: pageParam } : {}) },
+          },
           signal,
         }),
-      ).items,
+      ),
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
     refetchInterval: (query) =>
-      (query.state.data ?? []).some((b) => !FINISHED.has(b.state)) ? BUILD_POLL_MS : false,
+      (query.state.data?.pages ?? []).some((p) => p.items.some((b) => !FINISHED.has(b.state)))
+        ? BUILD_POLL_MS
+        : false,
   });
 }
 

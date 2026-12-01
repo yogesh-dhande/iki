@@ -8,12 +8,22 @@ import { unwrap } from "@ikisci/sdk";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
+import {
+  Button as AriaButton,
+  Header,
+  Menu,
+  MenuItem,
+  MenuSection,
+  MenuTrigger,
+  Popover,
+} from "react-aria-components";
 
-import { iki, meQuery, problemOf, useApiMutation } from "../api";
+import { iki, meQuery, problemOf, useApiMutation, type Project } from "../api";
 import { BoxMap, MapLegend, slotKey } from "../box-map";
-import { personName, typeLabel, typesQuery } from "../entities";
+import { personName, typeLabel, typesQuery, type EntityType } from "../entities";
 import { LabelDialog } from "../labels";
 import { usePageTitle } from "../layout";
+import { useReadableProjects } from "../lists";
 import {
   awaitingPutAwayQuery,
   checkedOutQuery,
@@ -98,6 +108,70 @@ function ScanResults({ code, matches }: { code: string; matches: ScanMatch[] }) 
   );
 }
 
+/** The types a place in storage is a record of, such as a freezer or a box: those that hold
+ * others. The largest first, as a lab's storage nests: a freezer before its shelves, a rack
+ * before its boxes. */
+export function placeTypes(types: readonly EntityType[]): EntityType[] {
+  return types
+    .filter((t) => !t.abstract && !t.detached && (t.storage?.holds.length ?? 0) > 0)
+    .sort(
+      (a, b) =>
+        (b.storage?.holds.length ?? 0) - (a.storage?.holds.length ?? 0) ||
+        a.label.localeCompare(b.label),
+    );
+}
+
+/** "New place": a freezer, a shelf, a rack or a box is a record, made in a project, so it
+ * offers each type in each project its maker edits; with one, its types alone. */
+function NewPlace({ types, projects }: { types: EntityType[]; projects: Project[] }) {
+  const navigate = useNavigate();
+  const [first] = projects;
+  if (!types.length || !first) return null;
+  const one = projects.length === 1;
+  const items = (p: Project) =>
+    types.map((t) => (
+      <MenuItem
+        key={`${p.slug} ${t.name}`}
+        id={`${p.slug} ${t.name}`}
+        className="menu-item"
+        textValue={one ? t.label : `${t.label} in ${p.name}`}
+      >
+        {t.label}
+      </MenuItem>
+    ));
+  return (
+    <MenuTrigger>
+      <AriaButton className={buttonClass("primary")}>
+        New place
+        <span aria-hidden="true"> ▾</span>
+      </AriaButton>
+      <Popover className="menu-popover" placement="bottom end" offset={4}>
+        {/* Named by its button, as a menu opened from one is. */}
+        <Menu
+          className="menu"
+          onAction={(key) => {
+            const [slug = "", type = ""] = String(key).split(" ");
+            void navigate({
+              to: "/projects/$slug/entities/new/",
+              params: { slug },
+              search: { type },
+            });
+          }}
+        >
+          {one
+            ? items(first)
+            : projects.map((p) => (
+                <MenuSection key={p.slug}>
+                  <Header className="menu-heading">In {p.name}</Header>
+                  {items(p)}
+                </MenuSection>
+              ))}
+        </Menu>
+      </Popover>
+    </MenuTrigger>
+  );
+}
+
 export function StoragePage() {
   usePageTitle("Storage");
   const places = useQuery(placesQuery);
@@ -106,6 +180,8 @@ export function StoragePage() {
   const awaiting = useInfiniteQuery(awaitingPutAwayQuery);
   const waiting = awaiting.data?.pages.flatMap((p) => p.items);
   const types = useQuery(typesQuery).data ?? [];
+  const kinds = placeTypes(types);
+  const editable = useReadableProjects().projects.filter((p) => p.can.edit && !p.archived);
   const open = useOpenScanned();
   const [scanned, setScanned] = useState<{ code: string; matches: ScanMatch[] } | null>(null);
   const [checkingIn, setCheckingIn] = useState<Chosen[] | null>(null);
@@ -116,9 +192,12 @@ export function StoragePage() {
         title="Storage"
         description="Freezers, racks and boxes: what’s in each position, and who has what out."
         actions={
-          <Link className={buttonClass()} to="/requests/">
-            Receive a request’s tubes
-          </Link>
+          <>
+            <Link className={buttonClass()} to="/requests/">
+              Receive a request’s tubes
+            </Link>
+            <NewPlace types={kinds} projects={editable} />
+          </>
         }
       />
       <ScanBar
@@ -147,8 +226,11 @@ export function StoragePage() {
         {places.isPending ? <Loading label="Loading places…" /> : null}
         {places.data && !places.data.length ? (
           <p className="muted">
-            Nothing is kept anywhere yet. Add a freezer, a shelf or a box as a record of its type,
-            then put things in it.
+            {kinds.length && editable.length
+              ? "Nothing is kept anywhere yet. Add a freezer, a shelf or a box with New place, then put things in it."
+              : kinds.length
+                ? "Nothing is kept anywhere yet. A project’s Editors add its freezers, shelves and boxes."
+                : "Nothing is kept anywhere yet, and no installed plugin has a type of place to keep things in."}
           </p>
         ) : null}
         {places.data?.length ? (

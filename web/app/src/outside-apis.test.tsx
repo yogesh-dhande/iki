@@ -247,6 +247,7 @@ describe("Admin → Outside APIs", () => {
     withTypes();
     answer("GET /api/v1/projects", page([KINASE, other]));
     answer("GET /api/v1/outside-apis", page([outsideApi(true)]));
+    answer("GET /api/v1/actions", page([PREDICT]));
     answer(`POST /api/v1/outside-apis/${API}/approvals`, () => ({
       ...outsideApi(true).approvals[0],
       project: other.id,
@@ -275,5 +276,42 @@ describe("Admin → Outside APIs", () => {
       project: other.id,
       note: "DPA signed",
     });
+  });
+
+  it("lists the actions that reach the internet, with each one's hosts, though no API needs approval", async () => {
+    const fetch: Schemas["ActionOut"] = {
+      ...ACTION,
+      name: "iki/dna.fetch_sequences",
+      plugin: "iki/dna",
+      label: "Fetch DNA sequences from NCBI",
+      network: ["eutils.ncbi.nlm.nih.gov"],
+    };
+    const lims: Schemas["ActionOut"] = {
+      ...ACTION,
+      name: "acme/lims.sync",
+      plugin: "acme/lims",
+      label: "Sync with the LIMS",
+      network: ["lims.example.org", "files.lims.example.org"],
+      available: false,
+      unavailable_reason: "There are no backend workers.",
+    };
+    withTypes();
+    answer("GET /api/v1/projects", page([KINASE]));
+    answer("GET /api/v1/outside-apis", page([]));
+    answer("GET /api/v1/actions", page([ACTION, fetch, lims]));
+    await renderApp("/admin/outside-apis/");
+    expect(
+      await screen.findByText(
+        "No installed plugin sends data to an outside model or service, so there’s nothing to approve.",
+      ),
+    ).toBeVisible();
+    const section = await screen.findByRole("region", { name: "Actions that reach the internet" });
+    const table = await within(section).findByRole("table");
+    const rows = within(table).getAllByRole("row").slice(1);
+    // Only those that reach a host: an action that reaches nothing isn't listed.
+    expect(rows.map((r) => r.textContent)).toEqual([
+      "Fetch DNA sequences from NCBIiki/dnaeutils.ncbi.nlm.nih.gov",
+      "Sync with the LIMSacme/lims · Can’t run here: There are no backend workers.lims.example.org, files.lims.example.org",
+    ]);
   });
 });

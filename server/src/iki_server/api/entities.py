@@ -116,7 +116,14 @@ from iki_server.entities.values import (
 from iki_server.notifications import declared
 from iki_server.org import lab_roles, permissions
 from iki_server.org.permissions import Action
-from iki_server.runs.models import EntityMaking, ExternalOrigin, MadeBy, Recalculation, RunEffect
+from iki_server.runs.models import (
+    EntityMaking,
+    ExternalOrigin,
+    MadeBy,
+    ProjectCalculation,
+    Recalculation,
+    RunEffect,
+)
 from iki_server.runs.services import visible_runs
 from iki_server.signatures import changes as sig_changes
 from iki_server.signatures import entries as signed_entries
@@ -1218,6 +1225,14 @@ class HoldOccurrenceOut(Schema):
     )
 
 
+class HoldLiftedOut(Schema):
+    """The lifting of the hold a derived hold extends (ADR 0321)."""
+
+    revision: int = Field(description="The record's revision that lifted it.")
+    lifted_by: UserOut | None
+    lifted_at: datetime
+
+
 class HeldBecauseOut(Schema):
     """The hold a derived hold extends (ADR 0321): the record it was made from, as the
     revision it names had it, and who put that on hold."""
@@ -1230,6 +1245,11 @@ class HeldBecauseOut(Schema):
     held_as_label: str | None = Field(description="What people call that role, such as QA.")
     held_by: UserOut | None = Field(description="Who put it on hold.")
     held_at: datetime | None
+    lifted: HoldLiftedOut | None = Field(
+        None,
+        description="If that hold has been lifted since: who lifted it, when, and at which "
+        "revision. Null while it's still in place. Lifting it doesn't lift this one.",
+    )
 
 
 class OnHoldOut(Schema):
@@ -1429,6 +1449,12 @@ class RecalculationOut(Schema):
         description="Why no run is working it out, if none could start: the calculation is "
         "off in the project, or whoever made the change can't run it there. Someone who can "
         "runs it."
+    )
+    turned_off: str | None = Field(
+        None,
+        description="While the calculation is turned off in the record's project now: why, "
+        "as the project Admin who turned it off said. Null while it's on there, whatever "
+        "`why` said when the record was flagged.",
     )
 
 
@@ -2447,15 +2473,32 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
     from iki_server.runs import calculations
 
     recalculations: dict[UUID, list[dict[str, Any]]] = defaultdict(list)
-    for flag in (
+    flags = list(
         Recalculation.objects.filter(entity__in=entities).select_related("run").order_by("action")
-    ):
+    )
+    # Whether each is off in its record's project now, which may differ from when it was
+    # flagged: one read for the page.
+    owners = {e.pk: e.owner_project_id for e in entities}
+    off: dict[tuple[UUID | None, str], str] = (
+        {
+            (row.project_id, row.action): row.reason
+            for row in ProjectCalculation.objects.filter(
+                project_id__in={p for p in owners.values() if p is not None},
+                action__in={f.action for f in flags},
+                enabled=False,
+            )
+        }
+        if flags
+        else {}
+    )
+    for flag in flags:
         recalculations[flag.entity_id].append(
             {
                 "calculation": flag.action,
                 "label": calculations.label(flag.action),
                 "run": flag.run,
                 "why": flag.why,
+                "turned_off": off.get((owners.get(flag.entity_id), flag.action)),
             }
         )
     values = services.current_values_of(entities)
@@ -2609,6 +2652,15 @@ def _on_hold_out(
             "held_as_label": lab_roles.label(source.held_as) if source.held_as else None,
             "held_by": source.by,
             "held_at": source.at,
+            "lifted": (
+                {
+                    "revision": source.lifted.revision,
+                    "lifted_by": source.lifted.by,
+                    "lifted_at": source.lifted.at,
+                }
+                if source.lifted is not None
+                else None
+            ),
         }
     _, lifting = lifters(entity, values)
     return {

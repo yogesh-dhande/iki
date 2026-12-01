@@ -318,6 +318,17 @@ def _derived_holds(world: Any, mia: User, quinn: User) -> None:
     )
     assert (because["reason"], because["held_by"]["id"]) == (EXCURSION, str(quinn.pk))
     assert [r["name"] for r in shown["lifted_by"]] == [QA]
+    assert because["lifted"] is None
+    # QA lifts the vial's hold: the aliquot's stays, and says the hold it extends was lifted,
+    # by whom and at which revision.
+    source.refresh_from_db()
+    holding.lift(quinn, source, "Excursion assessed: no impact.", expected_revision=source.revision)
+    source.refresh_from_db()
+    still = Api(world.browser("editor")).get(f"/entities/{aliquot.pk}").json()["hold"]
+    assert still["because"]["revision"] == held_at
+    assert still["because"]["lifted"]["revision"] == source.revision
+    assert still["because"]["lifted"]["lifted_by"]["id"] == str(quinn.pk)
+    holding.hold(quinn, source, EXCURSION, expected_revision=source.revision, role=QA)
     # It extends QA's hold, so Mia, a coordinator, doesn't lift it, though she set it.
     with pytest.raises(PermissionDenied, match="extends one set as Sample and result QA"):
         holding.lift(mia, aliquot, "Not needed", expected_revision=aliquot.revision)

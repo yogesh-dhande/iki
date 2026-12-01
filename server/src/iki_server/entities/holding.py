@@ -50,6 +50,7 @@ __all__ = [
     "SET_AS_A_HOLD",
     "AlreadyOnHold",
     "Current",
+    "Lifted",
     "NotOnHold",
     "RoleNeeded",
     "Source",
@@ -110,6 +111,17 @@ class Source:
     #: Who put it on hold, and when, by its revision that did.
     by: User | None
     at: datetime | None
+    #: The revision that lifted that hold since, if one did: its history's, as it is now.
+    lifted: Lifted | None = None
+
+
+@dataclass(frozen=True)
+class Lifted:
+    """The lifting of a hold that a derived hold extends: who, when, at which revision."""
+
+    revision: int
+    by: User | None
+    at: datetime
 
 
 @dataclass(frozen=True)
@@ -191,6 +203,12 @@ def source_of(entity_id: Any, number: int) -> Source | None:  # noqa: ANN401 - i
         .order_by("-number")
         .first()
     )
+    lifted_by = (
+        Revision.objects.filter(entity=entity, kind=RevisionKind.HOLD_LIFTED, number__gt=number)
+        .select_related("user")
+        .order_by("number")
+        .first()
+    )
     return Source(
         entity=entity,
         revision=number,
@@ -198,6 +216,11 @@ def source_of(entity_id: Any, number: int) -> Source | None:  # noqa: ANN401 - i
         held_as=then.get("held_as") or "",
         by=set_by.user if set_by is not None else None,
         at=set_by.created_at if set_by is not None else None,
+        lifted=(
+            Lifted(revision=lifted_by.number, by=lifted_by.user, at=lifted_by.created_at)
+            if lifted_by is not None
+            else None
+        ),
     )
 
 

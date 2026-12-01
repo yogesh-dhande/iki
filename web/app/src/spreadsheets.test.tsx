@@ -1039,6 +1039,29 @@ describe("an import's steps", () => {
     });
   });
 
+  it("counts the imported records in the project's tabs once its run has written them", async () => {
+    const run = { id: "r1", hrid: "RUN-000042", status: "running", progress: 0.5, message: "" };
+    let made: SheetImport = { ...PREVIEWED, state: "importing", run, can: {} };
+    onImport(made);
+    answer(`GET ${BASE}`, () => made);
+    let total = 1;
+    answer("GET /api/v1/entities/counts", () => ({ types: [], total }));
+    await renderApp(`/projects/kinase-atlas/entities/import/${ID}/`);
+    const tabs = await screen.findByRole("navigation", { name: "Project" });
+    expect(await within(tabs).findByRole("link", { name: "Entities 1" })).toBeVisible();
+    // The run writes the rows; the page sees the import done as it next reads it.
+    total = 5;
+    made = { ...made, state: "imported", run: { ...run, status: "succeeded", progress: 1 } };
+    expect(
+      await screen.findByText(
+        "Imported 4 rows of kinases.xlsx into Kinase Atlas.",
+        {},
+        { timeout: 3000 },
+      ),
+    ).toBeTruthy();
+    expect(await within(tabs).findByRole("link", { name: "Entities 5" })).toBeVisible();
+  });
+
   it("says why an import failed, by row and column", async () => {
     const run = { id: "r1", hrid: "RUN-000042", status: "failed", progress: 1, message: "" };
     onImport({

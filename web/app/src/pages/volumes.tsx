@@ -6,7 +6,7 @@
  */
 
 import { unwrap } from "@ikisci/sdk";
-import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState, type SubmitEvent } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 
@@ -75,8 +75,9 @@ export function ComputeVolumes() {
 
 function EnvironmentCard({ environment, meId }: { environment: EnvironmentVolumes; meId: string }) {
   const [asking, setAsking] = useState(false);
-  const builds = useQuery(setupsQuery(environment.environment));
-  const going = (builds.data ?? []).some((b) => !FINISHED.has(b.state));
+  const builds = useInfiniteQuery(setupsQuery(environment.environment));
+  const items = builds.data?.pages.flatMap((p) => p.items) ?? [];
+  const going = items.some((b) => !FINISHED.has(b.state));
   const titleId = `environment-${environment.environment}`;
   return (
     <section className="card" aria-labelledby={titleId}>
@@ -193,15 +194,27 @@ function EnvironmentCard({ environment, meId }: { environment: EnvironmentVolume
         <Loading label="Loading setup builds…" />
       ) : builds.isError ? (
         <ProblemAlert problem={problemOf(builds.error)} />
-      ) : builds.data.length === 0 ? (
+      ) : items.length === 0 ? (
         <p className="muted">None yet.</p>
       ) : (
-        <ul className="rows">
-          {builds.data.map((build) => (
+        <ul className="rows" aria-label={`Setup builds of ${environment.label}`}>
+          {items.map((build) => (
             <BuildRow key={build.id} build={build} meId={meId} environment={environment} />
           ))}
         </ul>
       )}
+      {builds.hasNextPage ? (
+        <div className="actions">
+          <Button
+            busy={builds.isFetchingNextPage}
+            busyText="Loading…"
+            label={`Show older setup builds of ${environment.label}`}
+            onClick={() => void builds.fetchNextPage()}
+          >
+            Show older
+          </Button>
+        </div>
+      ) : null}
     </section>
   );
 }

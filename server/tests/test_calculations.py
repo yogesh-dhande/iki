@@ -114,6 +114,7 @@ def test_a_new_record_is_worked_out_as_whoever_made_it(
             "label": LABEL,
             "run": {"id": str(run.pk), "hrid": run.hrid, "status": "queued"},
             "why": "",
+            "turned_off": None,
         }
     ]
     assert api_as(world, "viewer").get(f"/runs/{run.hrid}").json()["via"] == "calculation"
@@ -360,14 +361,20 @@ def test_an_admin_turns_one_off_in_a_project_with_a_reason(
     assert runs_of(kit) == []
     assert flag(kit).why == f"It's turned off in {world.project.name}: {reason['reason']}"
     assert calculations_of(world)[COMPUTE]["flagged"] == 1
+    # The record says it's off there now, so a page can say so and offer to run it.
+    [shown] = api_as(world, "viewer").get(f"/entities/{kit['id']}").json()["needs_recalculation"]
+    assert (shown["run"], shown["turned_off"]) == (None, reason["reason"])
     # Turned on again, from the setting as it is.
     problem(admin.post(f"{url}/enable", headers={"If-Match": '"7"'}), 412, "stale")
     on = admin.post(f"{url}/enable", headers={"If-Match": off["ETag"]})
     assert on.status_code == 200, on.content
     assert (on.json()["enabled"], on.json()["reason"], on["ETag"]) == (True, "", '"2"')
     assert AuditEvent.objects.get(action="calculation.enabled").actor == world.users["admin"]
-    # A record flagged while it was off stays flagged until someone runs it.
+    # A record flagged while it was off stays flagged until someone runs it; it's no
+    # longer off there, whatever the flag's reason said then.
     assert flag(kit).run is None
+    [shown] = api_as(world, "viewer").get(f"/entities/{kit['id']}").json()["needs_recalculation"]
+    assert (shown["run"], shown["turned_off"]) == (None, None)
     problem(
         admin.get(f"/projects/{world.project.pk}/calculations/acme/protein.nothing"),
         404,

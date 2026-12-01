@@ -63,6 +63,19 @@ export interface Entity {
   pinned?: Pinned[];
   /** The people its values name, by ID. */
   people?: Record<string, Person>;
+  /** Its calculations (ADR 0310) waiting to be worked out again, as its page says them. */
+  needs_recalculation?: Recalculation[];
+}
+
+/** A calculation an entity waits for: the run working it out, or why none is, and, while
+ * it's turned off in the entity's project, why an Admin turned it off. */
+export interface Recalculation {
+  /** The calculation's qualified name: its action's. */
+  calculation: string;
+  label: string;
+  run: { id: string; hrid: string; status: string } | null;
+  why: string;
+  turned_off?: string | null;
 }
 
 /** A record as it was at the revision a row pins. */

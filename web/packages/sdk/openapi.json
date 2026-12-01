@@ -10809,6 +10809,17 @@
             "title": "Id",
             "type": "string"
           },
+          "lifted": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HoldLiftedOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "If that hold has been lifted since: who lifted it, when, and at which revision. Null while it's still in place. Lifting it doesn't lift this one."
+          },
           "reason": {
             "description": "Why it's on hold, as whoever held it said.",
             "title": "Reason",
@@ -11460,6 +11471,38 @@
           "reason"
         ],
         "title": "HoldIn",
+        "type": "object"
+      },
+      "HoldLiftedOut": {
+        "description": "The lifting of the hold a derived hold extends (ADR 0321).",
+        "properties": {
+          "lifted_at": {
+            "format": "date-time",
+            "title": "Lifted At",
+            "type": "string"
+          },
+          "lifted_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "description": "The record's revision that lifted it.",
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "lifted_by",
+          "lifted_at"
+        ],
+        "title": "HoldLiftedOut",
         "type": "object"
       },
       "HoldOccurrenceOut": {
@@ -25058,6 +25101,18 @@
               }
             ],
             "description": "The run working it out again, while one is."
+          },
+          "turned_off": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "While the calculation is turned off in the record's project now: why, as the project Admin who turned it off said. Null while it's on there, whatever `why` said when the record was flagged.",
+            "title": "Turned Off"
           },
           "why": {
             "description": "Why no run is working it out, if none could start: the calculation is off in the project, or whoever made the change can't run it there. Someone who can runs it.",

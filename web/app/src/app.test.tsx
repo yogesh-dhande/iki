@@ -1074,6 +1074,40 @@ describe("settings", () => {
     expect(within(importing).getByText("staging")).toBeVisible();
   });
 
+  it("lists every import and export, the older ones a page at a time", async () => {
+    signedIn();
+    importer();
+    answer("POST /api/v1/entities/search", page([]));
+    const older = planned({
+      id: "00000000-0000-7000-8000-0000000000i0",
+      name: "march.iki-bundle.tar.gz",
+    });
+    answer(`GET /api/v1/projects/${PROJECT.id}/imports`, (call: Sent) =>
+      call.query.get("cursor") === "page-2"
+        ? { items: [older], next_cursor: null }
+        : { items: [planned()], next_cursor: "page-2" },
+    );
+    const oldExport = exported({
+      id: "00000000-0000-7000-8000-0000000000e0",
+      selection: "Collection COL-000002, March screen",
+    });
+    answer(`GET /api/v1/projects/${PROJECT.id}/bundles`, (call: Sent) =>
+      call.query.get("cursor") === "page-2"
+        ? { items: [oldExport], next_cursor: null }
+        : { items: [exported()], next_cursor: "page-2" },
+    );
+    const { user } = await renderApp("/projects/kinase-atlas/settings/");
+    const importing = card("Import");
+    await within(importing).findByRole("link", { name: planned().name });
+    expect(within(importing).queryByRole("link", { name: older.name })).not.toBeInTheDocument();
+    await user.click(within(importing).getByRole("button", { name: "Show older imports" }));
+    expect(await within(importing).findByRole("link", { name: older.name })).toBeVisible();
+    expect(within(importing).queryByRole("button", { name: /Show older/ })).not.toBeInTheDocument();
+    const exporting = card("Export");
+    await user.click(await within(exporting).findByRole("button", { name: "Show older exports" }));
+    expect(await within(exporting).findByText("Collection COL-000002, March screen")).toBeVisible();
+  });
+
   it("is for Admins only", async () => {
     signedIn();
     onProjectPage({

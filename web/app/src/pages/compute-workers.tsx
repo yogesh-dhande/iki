@@ -594,7 +594,8 @@ const EXPIRY = [
 ] as const;
 
 function Registrations() {
-  const tokens = useQuery(registrationsQuery);
+  const tokens = useInfiniteQuery(registrationsQuery);
+  const items = tokens.data?.pages.flatMap((p) => p.items) ?? [];
   const [made, setMade] = useState<RegistrationCreated | undefined>();
   const [revoking, setRevoking] = useState<Registration | undefined>();
   return (
@@ -623,7 +624,7 @@ function Registrations() {
         <Loading label="Loading registration tokens…" />
       ) : tokens.isError ? (
         <ProblemAlert problem={problemOf(tokens.error)} />
-      ) : tokens.data.length ? (
+      ) : items.length ? (
         <div className="table-scroll">
           <table className="table">
             <thead>
@@ -639,7 +640,7 @@ function Registrations() {
               </tr>
             </thead>
             <tbody>
-              {tokens.data.map((token) => (
+              {items.map((token) => (
                 <tr key={token.id}>
                   <th scope="row">
                     {token.label}
@@ -692,6 +693,18 @@ function Registrations() {
       ) : (
         <p className="muted">None yet.</p>
       )}
+      {tokens.hasNextPage ? (
+        <div className="actions">
+          <Button
+            busy={tokens.isFetchingNextPage}
+            busyText="Loading…"
+            label="Show older registration tokens"
+            onClick={() => void tokens.fetchNextPage()}
+          >
+            Show older
+          </Button>
+        </div>
+      ) : null}
       {revoking ? (
         <RevokeToken
           token={revoking}

@@ -22,7 +22,7 @@ import {
   type QueryExecuteOptions,
   type QueryKey,
 } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
 import { BACKGROUND_HEADER, isIdle } from "./activity";
 import { fetchPageRead, runPageQuery } from "./page-reads";
@@ -640,6 +640,26 @@ export interface MutateCallbacks<TResult, TVariables> {
  * deleted row). TanStack Query's own `mutate` drops callbacks then, so a
  * "Saved" message would sometimes never show.
  */
+/**
+ * When `done` turns true as the page watches, as when an import or a run it's showing ends,
+ * what `keys` cover is read again wherever it shows: a project's counts, its lists. Undefined
+ * while it isn't known yet, so a page that opens on something already done reads nothing
+ * again.
+ */
+export function useRefreshWhenDone(
+  done: boolean | undefined,
+  keys: readonly (readonly unknown[])[],
+): void {
+  const client = useQueryClient();
+  const was = useRef(done);
+  useEffect(() => {
+    if (done === true && was.current === false) {
+      for (const queryKey of keys) void client.invalidateQueries({ queryKey });
+    }
+    if (done !== undefined) was.current = done;
+  }, [done, keys, client]);
+}
+
 export function useApiMutation<TVariables, TResult>(
   mutationFn: (variables: TVariables) => Promise<TResult>,
   invalidate: readonly (readonly unknown[])[],
