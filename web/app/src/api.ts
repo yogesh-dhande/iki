@@ -65,7 +65,14 @@ export const iki: IkiClient = createIkiClient({
  * as its keys come from modules only pages load. */
 let declared: Promise<typeof import("./refreshes").refreshesOf> | undefined;
 function refreshesOf(): NonNullable<typeof declared> {
-  declared ??= import("./refreshes").then((loaded) => loaded.refreshesOf);
+  declared ??= import("./refreshes").then(
+    (loaded) => loaded.refreshesOf,
+    (error: unknown) => {
+      // Not loaded, as when the page is left while it loads: the next write tries again.
+      declared = undefined;
+      throw error;
+    },
+  );
   return declared;
 }
 
@@ -80,10 +87,15 @@ iki.use({
   onResponse({ request, response, schemaPath, params }) {
     if (!WRITES.has(request.method) || !response.ok) return;
     const id = nextRefresh++;
-    const refreshed = refreshesOf().then((of) => {
-      const keys = of(request.method, schemaPath, params.path ?? {}) ?? [];
-      return Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
-    });
+    const refreshed = refreshesOf().then(
+      (of) => {
+        const keys = of(request.method, schemaPath, params.path ?? {}) ?? [];
+        return Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+      },
+      // The write was made: only refreshing what it changed was lost, which the page's next
+      // read of it brings back.
+      () => undefined,
+    );
     refreshing.set(
       id,
       refreshed.finally(() => refreshing.delete(id)),
