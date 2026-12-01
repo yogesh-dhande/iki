@@ -1811,11 +1811,17 @@ def _history_rows(history: type[Model], wanted: set[tuple[Any, int]]) -> dict[An
 def revision_values(entity: Entity, number: int, fields: Mapping[str, Field]) -> dict[str, Any]:
     """Revision ``number``'s values of ``fields``, as reading it back gives them: every field
     the type has now, and each field since removed that held a value then (ADR 0035)."""
-    return {
-        n: v
-        for n, v in values_at(entity, number, removed=True).items()
-        if n in fields and (v is not None or not fields[n].removed)
-    }
+    found = {}
+    for name, value in values_at(entity, number, removed=True).items():
+        field = fields.get(name)
+        if field is None or (value is None and field.removed):
+            continue
+        # Older snapshots can hold null for an empty related table. A current record
+        # reads that same table as an empty list, so history reads it that way too.
+        if value is None and stored_in_list_table(field):
+            value = []
+        found[name] = value
+    return found
 
 
 def changes(entity: Entity, revision: Revision) -> dict[str, tuple[Any, Any]]:
