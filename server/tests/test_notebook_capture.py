@@ -293,3 +293,24 @@ def test_simultaneous_submissions_with_the_same_key_make_one_result(world: World
         ).count()
         == 1
     )
+
+
+def test_draft_distinguishes_a_refused_boolean_cell_from_zero(world: World) -> None:
+    api = Api(world.browser("editor"))
+    cells = row(False, "A1", None, 98, None)
+    entry = make(world, title="Zero concentration", body=[{"kind": "table", "table": table(cells)}])
+    url = draft_path(entry)
+    draft = response(api.get(url + "/draft"))
+    block = draft["body"][0]
+    assert block["table"]["rows"][0]["cells"][0] is False
+    before = response(api.post(url + "/result-tables/check", {"table": block["table"]}))
+    assert "truth value" in before["rows"][0]["problems"][0]["detail"]
+
+    block["table"]["rows"][0]["cells"][0] = 0
+    corrected = response(save(api, url, draft, [block]))
+    assert corrected["edit"] == draft["edit"] + 1
+    assert type(corrected["body"][0]["table"]["rows"][0]["cells"][0]) is int
+    edit = response(api.get(f"{url}/edits/{corrected['edit']}"))
+    assert edit["changes"] == [{"block_id": block["block_id"], "kind": "edited"}]
+    saved = checkpoint(api, url, corrected)
+    assert type(saved["body"][0]["table"]["rows"][0]["cells"][0]) is int

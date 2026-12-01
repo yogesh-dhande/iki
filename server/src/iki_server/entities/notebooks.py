@@ -251,7 +251,7 @@ def autosave(
     }
     if File.objects.filter(pk__in=new_files).exclude(project=project).exists():
         raise Invalid({BODY: ["Upload draft attachments to this entry's project."]})
-    if after != before:
+    if not same_document(before, after):
         saved = _record(locked, user, previous, after, before, "autosave", revision)
         log.record(
             "notebook.autosaved",
@@ -327,13 +327,25 @@ def _record(
     )
 
 
+def _block_snapshot(block: Mapping[str, Any]) -> str:
+    # Absent optional fields read as null after a schema change. JSON also distinguishes
+    # a result cell's Boolean from an equal Python number, such as false and zero.
+    return json.dumps(
+        {key: value for key, value in block.items() if value is not None}, sort_keys=True
+    )
+
+
+def same_document(before: Sequence[dict[str, Any]], after: Sequence[dict[str, Any]]) -> bool:
+    return list(map(_block_snapshot, before)) == list(map(_block_snapshot, after))
+
+
 def block_changes(
     before: Sequence[dict[str, Any]], after: Sequence[dict[str, Any]]
 ) -> list[dict[str, str]]:
     """Attribute insertions, removals, content edits and reorderings by stable block ID."""
     # Older snapshots do not have cells added to the document schema later.
-    old = {row["block_id"]: {k: v for k, v in row.items() if v is not None} for row in before}
-    new = {row["block_id"]: {k: v for k, v in row.items() if v is not None} for row in after}
+    old = {row["block_id"]: _block_snapshot(row) for row in before}
+    new = {row["block_id"]: _block_snapshot(row) for row in after}
     stayed = old.keys() & new.keys()
     old_at = {key: i for i, key in enumerate(k for k in old if k in stayed)}
     new_at = {key: i for i, key in enumerate(k for k in new if k in stayed)}

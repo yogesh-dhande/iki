@@ -1286,6 +1286,7 @@ def update(
                 )
                 continue
             using = service_refs if requests.is_service_field(locked.type, name) else refs
+            is_body = name == notebooks.BODY and protocols.has_notebook_body(locked.type)
             try:
                 # Whoever it names already may stay named, though they couldn't be named
                 # anew (ADR 0122): an edit of something else keeps them.
@@ -1296,7 +1297,7 @@ def update(
                 ):
                     converted = form.field_value(f, value, using)
                     existing = current
-                    if name == notebooks.BODY and protocols.has_notebook_body(locked.type):
+                    if is_body:
                         converted = converted or []
                         notebooks.validate_body(converted)
                         if _notebook_draft is not None:
@@ -1306,7 +1307,7 @@ def update(
                         ):
                             raise Refused(notebooks.CHECKPOINT_NEEDED)
                     converted = _row_ids(f, converted, existing)
-                    if name == notebooks.BODY and protocols.has_notebook_body(locked.type):
+                    if is_body:
                         before = to_json(f, existing or [])
                         after = to_json(f, converted)
                         notebook_capture.validate_document(locked.type, after, before)
@@ -1331,7 +1332,12 @@ def update(
                     new[made] = unit
             if name in errors:
                 continue
-            if converted == current:
+            equal = (
+                notebooks.same_document(to_json(f, current or []), to_json(f, converted))
+                if is_body
+                else converted == current
+            )
+            if equal:
                 continue
             if part.entry:
                 for_entry[name] = converted

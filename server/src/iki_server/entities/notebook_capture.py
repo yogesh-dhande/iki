@@ -125,11 +125,13 @@ def protect_submitted(
         "rows"
     )
     for capture in captures:
+        block_id = str(capture.block_id)
+        was, now = old[block_id], new.get(block_id)
+        if now is not None and was["type"] != now["type"]:
+            raise Refused("Use a new table to capture a different record type.")
         submitted = {str(row.row_id) for row in capture.rows.all()}
         if not submitted:
             continue
-        block_id = str(capture.block_id)
-        was, now = old[block_id], new.get(block_id)
         if now is None or _binding(was) != _binding(now):
             raise Refused("Keep the submitted table and its type, columns and step.")
         old_rows = {row["id"]: row for row in was["rows"]}
