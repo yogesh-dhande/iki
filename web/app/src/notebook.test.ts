@@ -324,6 +324,7 @@ describe("merging another person's save", () => {
 
   it.each([
     ["different distances for the same block", "bacd", "bcad"],
+    ["an ambiguous adjacent swap and a longer move", "acbd", "cabd"],
     ["incompatible relative orders", "acbd", "bacd"],
   ])("asks for a choice for %s and keeps the chosen order", (_name, mine, theirs) => {
     const original = "abcd".split("").map((id) => prose(id, id));

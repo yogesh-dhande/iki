@@ -653,15 +653,53 @@ export interface Merged {
 // Block IDs are assigned by Iki and cannot use this key.
 const ORDER_CONFLICT = "$order";
 
-function movedBlocks(base: readonly string[], side: readonly string[]): Set<string> {
-  const baseIds = new Set(base);
+interface Moves {
+  /** The moved blocks using the same tie break as notebook history. */
+  moved: Set<string>;
+  /** Every block that could have moved when there is more than one shortest edit. */
+  possible: Set<string>;
+}
+
+function movedBlocks(base: readonly string[], side: readonly string[]): Moves {
+  const position = new Map(base.map((id, index) => [id, index]));
   const sideIds = new Set(side);
   const before = base.filter((id) => sideIds.has(id));
-  const after = side.filter((id) => baseIds.has(id));
-  if (before.every((id, index) => id === after[index])) return new Set();
-  // Use the same interpretation of ambiguous moves as the notebook history.
+  const after = side.filter((id) => position.has(id));
+  if (before.every((id, index) => id === after[index])) {
+    return { moved: new Set(), possible: new Set() };
+  }
   const stayed = longestCommon(before, after);
-  return new Set(after.filter((id) => !stayed.has(id)));
+  const moved = new Set(after.filter((id) => !stayed.has(id)));
+
+  // In side order, an increasing sequence of base positions can stay in place.
+  // For each block, find the longest such sequences ending and starting there.
+  const blocks = after.map((id) => ({ id, position: position.get(id) ?? -1, left: 1, right: 1 }));
+  for (const [index, block] of blocks.entries()) {
+    for (const earlier of blocks.slice(0, index)) {
+      if (earlier.position < block.position) block.left = Math.max(block.left, earlier.left + 1);
+    }
+  }
+  for (const [index, block] of [...blocks.entries()].reverse()) {
+    for (const later of blocks.slice(index + 1)) {
+      if (block.position < later.position) block.right = Math.max(block.right, later.right + 1);
+    }
+  }
+
+  // A block stayed for certain only if it is the sole candidate at its rank
+  // among all longest sequences. Either block in an adjacent swap could move.
+  const candidates = new Map<number, number>();
+  const possible = new Set<string>();
+  for (const block of blocks) {
+    if (block.left + block.right - 1 === stayed.size) {
+      candidates.set(block.left, (candidates.get(block.left) ?? 0) + 1);
+    } else {
+      possible.add(block.id);
+    }
+  }
+  for (const block of blocks) {
+    if ((candidates.get(block.left) ?? 0) > 1) possible.add(block.id);
+  }
+  return { moved, possible };
 }
 
 /** Each changed pair takes precedence over its base order. Two independent moves can
@@ -670,21 +708,22 @@ function mergeOrder(
   base: readonly string[],
   mine: readonly string[],
   theirs: readonly string[],
-  myMoves: ReadonlySet<string>,
-  theirMoves: ReadonlySet<string>,
+  myMoves: Moves,
+  theirMoves: Moves,
   preferred: "mine" | "theirs" | undefined,
 ): string[] | undefined {
   const myPosition = new Map(mine.map((id, index) => [id, index]));
   const theirPosition = new Map(theirs.map((id, index) => [id, index]));
-  const moves = (id: string) => {
-    if (myMoves.has(id)) return theirMoves.has(id) ? "both" : "mine";
-    return theirMoves.has(id) ? "theirs" : "neither";
+  const moves = (id: string, mine: ReadonlySet<string>, theirs: ReadonlySet<string>) => {
+    if (mine.has(id)) return theirs.has(id) ? "both" : "mine";
+    return theirs.has(id) ? "theirs" : "neither";
   };
   interface Node {
     id: string;
     mine: number;
     theirs: number;
     moves: ReturnType<typeof moves>;
+    possible: ReturnType<typeof moves>;
     before: Node[];
     after: Node[];
     incoming: number;
@@ -693,7 +732,8 @@ function mergeOrder(
     id,
     mine: myPosition.get(id) ?? -1,
     theirs: theirPosition.get(id) ?? -1,
-    moves: moves(id),
+    moves: moves(id, myMoves.moved, theirMoves.moved),
+    possible: moves(id, myMoves.possible, theirMoves.possible),
     before: [],
     after: [],
     incoming: 0,
@@ -711,8 +751,8 @@ function mergeOrder(
       // A shared move has incompatible destinations if it crosses an anchor on
       // one side only, or if two blocks both people moved disagree on their order.
       const sharedMove =
-        (a.moves === "both" && (b.moves === "neither" || b.moves === "both")) ||
-        (b.moves === "both" && a.moves === "neither");
+        (a.possible === "both" && (b.possible === "neither" || b.possible === "both")) ||
+        (b.possible === "both" && a.possible === "neither");
       if (sharedMove && myOrder !== theirOrder) {
         precedes(a, b);
         precedes(b, a);
@@ -789,8 +829,8 @@ export function merge(
     const my = mineById.get(id);
     const their = theirsById.get(id);
     const myVersion = my ? serialize(my) : undefined;
-    const myChanged = !sameContent(was, myVersion) || (!their && myMoves.has(id));
-    const theirChanged = !sameContent(was, their) || (!my && theirMoves.has(id));
+    const myChanged = !sameContent(was, myVersion) || (!their && myMoves.possible.has(id));
+    const theirChanged = !sameContent(was, their) || (!my && theirMoves.possible.has(id));
     const take = (block: ServerBlock | undefined): Block | undefined => {
       if (!block) return undefined;
       taken.push(block);
@@ -829,8 +869,8 @@ export function merge(
 
   if (!order) {
     const id =
-      mineShared.find((key) => myMoves.has(key) && theirMoves.has(key)) ??
-      mineShared.find((key) => myMoves.has(key));
+      mineShared.find((key) => myMoves.possible.has(key) && theirMoves.possible.has(key)) ??
+      mineShared.find((key) => myMoves.possible.has(key));
     conflicts.push({
       key: ORDER_CONFLICT,
       base: id ? baseById.get(id) : undefined,
