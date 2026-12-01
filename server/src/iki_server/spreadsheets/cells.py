@@ -24,6 +24,7 @@ import csv
 import dataclasses
 import datetime as dt
 import io
+import math
 import re
 import uuid
 import zoneinfo
@@ -324,9 +325,12 @@ def _one(f: Field, column: Column, value: Cell) -> Any:  # noqa: ANN401 - JSON, 
         return _truth(column, value)
     if kind == "int":
         number = _number(column, value)
-        if not float(number).is_integer():
+        integer = int(number)
+        if integer != number:
             raise ValueError("isn't a whole number.")
-        return int(number)
+        if not -(1 << 63) <= integer < (1 << 63):
+            raise ValueError("is outside the range of a whole number.")
+        return integer
     if kind == "float":
         return float(_number(column, value))
     if kind == "quantity":
@@ -375,7 +379,7 @@ def _number(column: Column, value: Cell, *, exact: bool = False) -> float | int 
     if isinstance(value, bool):
         raise ValueError("is a truth value, not a number.")
     if isinstance(value, int | float):
-        return value
+        return _finite(value, exact)
     if not isinstance(value, str):
         raise ValueError("isn't a number.")
     return _parse_number(column, value.strip(), exact=exact)
@@ -388,23 +392,36 @@ def _parse_number(column: Column, text: str, *, exact: bool = False) -> float | 
     if column.decimal is None:
         readings = {r for r in (point, comma) if r is not None}
         if len(readings) > 1:
+            for reading in readings:
+                _finite(reading, exact)
             raise Ambiguous(
                 f"reads as {shown(point)} with a decimal point, and {shown(comma)} with a "
                 "decimal comma: say which the sheet's numbers have."
             )
         if readings:
-            return readings.pop()
+            return _finite(readings.pop(), exact)
         raise ValueError("isn't a number.")
     number, other = (comma, point) if column.decimal == "comma" else (point, comma)
     if number is None:
         hint = (
             f" With a decimal {'point' if column.decimal == 'comma' else 'comma'} it would be "
-            f"{shown(other)}: check how the sheet's numbers are written."
+            f"{shown(_finite(other, exact))}: check how the sheet's numbers are written."
             if other is not None
             else ""
         )
         raise ValueError(f"isn't a number with a decimal {column.decimal}.{hint}")
-    return number
+    return _finite(number, exact)
+
+
+def _finite(number: float | int | Decimal, exact: bool) -> float | int | Decimal:
+    if exact:
+        return number
+    try:
+        if math.isfinite(number):
+            return number
+    except OverflowError:
+        pass
+    raise ValueError("is too large for a finite number.")
 
 
 def _as_point(text: str) -> str:

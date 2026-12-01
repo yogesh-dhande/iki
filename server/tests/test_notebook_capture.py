@@ -314,3 +314,14 @@ def test_draft_distinguishes_a_refused_boolean_cell_from_zero(world: World) -> N
     assert edit["changes"] == [{"block_id": block["block_id"], "kind": "edited"}]
     saved = checkpoint(api, url, corrected)
     assert type(saved["body"][0]["table"]["rows"][0]["cells"][0]) is int
+
+
+@pytest.mark.parametrize("value", [10**500, "1e309 ug/mL"])
+def test_out_of_range_measurement_is_a_cell_problem(world: World, value: int | str) -> None:
+    api = Api(world.browser("editor"))
+    entry = make(world, title="Instrument reading")
+    rows = table(row(value, "A1", None, 98, None))
+    checked = response(api.post(draft_path(entry) + "/result-tables/check", {"table": rows}))
+    issue = checked["rows"][0]["problems"][0]
+    assert issue["column"] == 0
+    assert "finite number" in issue["detail"]
