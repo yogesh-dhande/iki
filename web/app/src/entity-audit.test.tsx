@@ -352,7 +352,7 @@ describe("a record's header", () => {
 });
 
 describe("a record's audit trail", () => {
-  it("shows each revision's signatures with their meaning and reason", async () => {
+  it("shows each revision's signatures with their meaning, reason and how each was authenticated", async () => {
     onPlasmid();
     await renderApp("/entities/PLS-000001/audit/");
     const signed = await screen.findByRole("list", { name: "Signatures of revision 2" });
@@ -362,6 +362,17 @@ describe("a record's audit trail", () => {
     expect(
       await within(signed).findByText(/Reason: “Map matches GenBank L09137.2.”/),
     ).toBeVisible();
+    expect(
+      within(signed).getByText(
+        "Signed with a second factor, verified by the identity provider (amr: pwd, otp).",
+      ),
+    ).toBeVisible();
+    // Each opens its own page, with the evidence in full.
+    expect(
+      within(signed).getByRole("link", {
+        name: "Approved by Ada Lovelace on 2026-11-19 at 16:00:00 UTC. Meaning: Approval.",
+      }),
+    ).toHaveAttribute("href", `/entities/PLS-000001/signatures/${APPROVAL.id}/`);
     expect(screen.getByText("Revision 3: Edited by Ada Lovelace")).toBeInTheDocument();
     expect(screen.getByText(/19 Nov 2026, 16:40 UTC/)).toBeInTheDocument();
   });

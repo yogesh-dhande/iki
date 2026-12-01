@@ -5,6 +5,7 @@ at the revision it signs, and verifying it again finds anything changed since.""
 
 import datetime as dt
 import json
+import re
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -871,6 +872,35 @@ def test_org_admin_changes_signing_assurance_with_a_reason(lab: World) -> None:
     assert "Iki requires a second factor for signing" in (
         admin.get("/admin/signatures/").content.decode()
     )
+
+
+def test_sign_in_settings_explain_each_signing_assurance_choice(lab: World) -> None:
+    """Each choice says what Iki checks and what the provider must send, described to
+    assistive technology, and the page links the guide with each provider's steps."""
+    from iki_server.accounts.signing_forms import GUIDE_URL
+
+    page = lab.browser("org_admin").get("/admin/sign-in/").content.decode()
+    for value, label, sends in (
+        ("re_sign_in", "Signing in again only", "Iki doesn’t check for a second factor"),
+        ("oidc_acr", "Second factor required (OpenID Connect acr)", "<code>acr_values</code>"),
+        ("oidc_amr", "Second factor required (OpenID Connect amr)", "<code>mfa</code>"),
+        (
+            "entra_acrs",
+            "Second factor required (Microsoft Entra authentication context)",
+            "<code>auth_time</code> optional claim",
+        ),
+    ):
+        radio = re.search(rf'<input type="radio"[^>]*value="{value}"[^>]*>', page)
+        assert radio is not None, value
+        described = re.search(r'aria-describedby="([^"]+)"', radio.group(0))
+        assert described is not None, value
+        description = re.search(rf'id="{described.group(1)}">(.*?)</span>', page, re.S)
+        assert description is not None, value
+        assert sends in description.group(1), value
+        assert f">{label}</label>" in page
+    assert "saml_context" not in page  # an OpenID Connect provider's choices only
+    assert "return a fresh <code>auth_time</code> in the ID token" in page
+    assert f'href="{GUIDE_URL}"' in page
 
 
 def test_an_in_flight_request_cannot_use_a_changed_policy(lab: World, oidc: FakeIdP) -> None:

@@ -1,7 +1,7 @@
 # Configure signing assurance
 
 Open **Admin → Sign-in and provisioning → Signing assurance** as an Org
-Admin. Choose **Re-sign-in only** to let the identity provider decide how
+Admin. Choose **Signing in again only** to let the identity provider decide how
 people authenticate again. Choose a **Second factor required** option to have
 Iki verify the evidence below. Give a reason and save. The audit log records
 the change. You can also choose the policy in the setup wizard.
@@ -65,6 +65,18 @@ For SAML, choose **Second factor required (SAML authentication context)** and
 enter the exact class references that the provider honors with `ForceAuthn`
 and returns in the signed assertion. Separate multiple acceptable contexts
 with spaces.
+
+## Check how a signature was authenticated
+
+Each signature records the check Iki made. On a record, its **Signatures**
+section and its **Audit trail** say in one line how each signature was
+authenticated, such as "Signed with a second factor, verified by the identity
+provider (acr: mfa)". Open a signature for its own page: the check Iki made,
+when the signer signed in again, the provider and the signer's account there,
+and the authentication context and methods the provider reported. Signatures
+given before Iki recorded its check say so. The API reports the same as
+`authentication.assurance`, `authentication.context`,
+`authentication.methods` and `authentication.authenticated_at`.
 
 ## Review readiness and deployment checks
 

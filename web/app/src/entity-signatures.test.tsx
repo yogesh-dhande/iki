@@ -581,3 +581,154 @@ describe("a record's signatures", () => {
     });
   });
 });
+
+describe("how each signature was authenticated", () => {
+  const ACR: Schemas["SignatureOut"] = {
+    ...GIVEN,
+    authentication: { ...GIVEN.authentication, assurance: "oidc_acr", context: "mfa", methods: [] },
+  };
+
+  it("says in the record's signatures how each was authenticated, and opens its page", async () => {
+    onLot([ACR]);
+    answer(`GET /api/v1/signatures/${SIGNATURE_ID}`, ACR);
+    const { user, router } = await renderApp("/entities/LOT-000001/");
+    const given = await screen.findByRole("list", { name: "Signatures given" });
+    expect(given).toHaveTextContent(
+      "Signed with a second factor, verified by the identity provider (acr: mfa).",
+    );
+    await user.click(within(given).getByRole("link", { name: GIVEN.manifestation }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(
+        `/entities/LOT-000001/signatures/${SIGNATURE_ID}/`,
+      );
+    });
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Review signature on LOT-000001" }),
+    ).toBeVisible();
+  });
+
+  it("shows a signature's evidence in full on its own page, and checks it again", async () => {
+    onLot([ACR]);
+    answer(`GET /api/v1/signatures/${SIGNATURE_ID}`, ACR);
+    const { user } = await renderApp(`/entities/LOT-000001/signatures/${SIGNATURE_ID}/`);
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Review signature on LOT-000001" }),
+    ).toBeVisible();
+    // Its own page, not the record's tabs: those are the record as it is now.
+    expect(screen.queryByRole("navigation", { name: "Record" })).toBeNull();
+    const how = await screen.findByRole("region", { name: "How it was authenticated" });
+    expect(how).toHaveTextContent(
+      "Signed with a second factor, verified by the identity provider (acr: mfa).",
+    );
+    expect(how).toHaveTextContent(
+      `Iki checked that ${ME.name} signed in again at the identity provider for this signature, ` +
+        "and that the provider’s signed ID token gave an authentication context (acr) Iki " +
+        "accepts as a second factor: mfa. The provider checks the factors themselves.",
+    );
+    const facts = Object.fromEntries(
+      within(how)
+        .getAllByRole("term")
+        .map((term) => [term.textContent, term.nextElementSibling?.textContent]),
+    );
+    expect(facts).toEqual({
+      "Check Iki made": "Second factor required (OpenID Connect acr)",
+      "Signed in again": "18 Nov 2026, 14:03:20 UTC",
+      "Identity provider": "OpenID Connect · https://idp.example.com",
+      "Account at the provider": "uid-1",
+      "Authentication context (acr)": "mfa",
+      "Authentication methods (amr)": "None reported",
+    });
+    const what = screen.getByRole("region", { name: "What it signed" });
+    expect(what).toHaveTextContent("Review. I reviewed this record and found it in order.");
+    expect(within(what).getByRole("link", { name: "LOT-000001 revision 2" })).toHaveAttribute(
+      "href",
+      "/entities/LOT-000001/revisions/2/",
+    );
+    expect(what).toHaveTextContent("Setting status from In review to Approved, signature 1 of 2");
+    expect(what).toHaveTextContent("“Data checked”");
+    answer(`GET /api/v1/signatures/${SIGNATURE_ID}/verification`, {
+      valid: true,
+      verified_at: "2026-11-18T15:00:00Z",
+      checks: [],
+    });
+    const check = screen.getByRole("region", { name: "Check it" });
+    await user.click(within(check).getByRole("button", { name: "Check this signature" }));
+    expect(await within(check).findByRole("status")).toHaveTextContent(
+      "Verified Its key, what it signed and the record’s history all check out.",
+    );
+  });
+
+  it("says when how a signature was authenticated wasn't recorded, and claims no check", async () => {
+    const older: Schemas["SignatureOut"] = {
+      ...GIVEN,
+      authentication: { ...GIVEN.authentication, assurance: null },
+    };
+    onLot([older]);
+    answer(`GET /api/v1/signatures/${SIGNATURE_ID}`, older);
+    await renderApp(`/entities/LOT-000001/signatures/${SIGNATURE_ID}/`);
+    const how = await screen.findByRole("region", { name: "How it was authenticated" });
+    expect(how).toHaveTextContent("How this sign-in was authenticated wasn’t recorded.");
+    expect(how).toHaveTextContent("Check Iki madeNot recorded");
+    // What the provider reported is still shown, as it reported it.
+    expect(how).toHaveTextContent("Authentication methods (amr)pwd, otp");
+    expect(how).not.toHaveTextContent("verified by the identity provider");
+  });
+
+  it("shows a SAML signature's context without OpenID Connect's methods", async () => {
+    const saml: Schemas["SignatureOut"] = {
+      ...GIVEN,
+      authentication: {
+        ...GIVEN.authentication,
+        protocol: "saml",
+        methods: [],
+        assurance: "saml_context",
+        context: "urn:oasis:names:tc:SAML:2.0:ac:classes:MultiFactor",
+      },
+    };
+    onLot([saml]);
+    answer(`GET /api/v1/signatures/${SIGNATURE_ID}`, saml);
+    await renderApp(`/entities/LOT-000001/signatures/${SIGNATURE_ID}/`);
+    const how = await screen.findByRole("region", { name: "How it was authenticated" });
+    expect(how).toHaveTextContent(
+      "Authentication context (AuthnContextClassRef)" +
+        "urn:oasis:names:tc:SAML:2.0:ac:classes:MultiFactor",
+    );
+    expect(how).toHaveTextContent("Identity providerSAML 2.0 · https://idp.example.com");
+    expect(how).not.toHaveTextContent("amr");
+  });
+
+  it("doesn't show another record's signature under this record", async () => {
+    onLot([]);
+    answer(`GET /api/v1/signatures/${SIGNATURE_ID}`, {
+      ...GIVEN,
+      record: "00000000-0000-7000-8000-00000000e799",
+      hrid: "LOT-000009",
+    });
+    await renderApp(`/entities/LOT-000001/signatures/${SIGNATURE_ID}/`);
+    expect(await screen.findByRole("heading", { level: 1, name: "Not found" })).toBeVisible();
+  });
+
+  it("says in the Sign dialog when Iki requires a second factor", async () => {
+    onLot();
+    answer("GET /api/v1/me/signing", {
+      can_sign: true,
+      why_not: null,
+      acknowledged: true,
+      acknowledgment: "",
+      provider: "Acme SSO",
+      requires_second_factor: true,
+      locked: false,
+    });
+    const { user } = await renderApp("/entities/LOT-000001/");
+    const section = await screen.findByRole("region", { name: "Signatures" });
+    await user.click(within(section).getByRole("button", { name: "Sign: QA approval" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Sign LOT-000001: QA approval" });
+    expect(
+      await within(dialog).findByText(/Iki requires a second factor for this signature\./),
+    ).toHaveTextContent(
+      "Next, Acme SSO asks you to sign in again. Iki requires a second factor for this " +
+        "signature. That sign-in is your signature. It’s kept with your name, the date and " +
+        "time, what it means and how you signed in, and can’t be changed or taken off the record.",
+    );
+  });
+});

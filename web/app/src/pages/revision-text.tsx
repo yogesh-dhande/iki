@@ -81,12 +81,24 @@ const UTC = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
 });
 
-/** “19 Nov 2026, 16:40 UTC”: a trail's times are in UTC, whoever reads them. */
-export function utcText(value: string): string {
-  return `${UTC.format(new Date(value))} UTC`;
+const UTC_SECONDS = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+  timeZone: "UTC",
+});
+
+/** “19 Nov 2026, 16:40 UTC”: a trail's times are in UTC, whoever reads them. To the
+ * second, “19 Nov 2026, 16:40:05 UTC”, as a signature's manifestation is. */
+export function utcText(value: string, seconds = false): string {
+  return `${(seconds ? UTC_SECONDS : UTC).format(new Date(value))} UTC`;
 }
 
 /** A time in UTC, as a trail says it, marked up as a time. */
-export function UtcTime({ value }: { value: string }) {
-  return <time dateTime={value}>{utcText(value)}</time>;
+export function UtcTime({ value, seconds = false }: { value: string; seconds?: boolean }) {
+  return <time dateTime={value}>{utcText(value, seconds)}</time>;
 }

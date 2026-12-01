@@ -101,17 +101,19 @@ declare module "@tanstack/react-router" {
  * drawn here, once for all its tabs, not by each tab: a tab's page can wait on what it
  * reads (the record again, under the `?project=` its tabs' links carry, or its code) after
  * the address has changed, and a strip each tab drew afresh was replaced under the reader
- * when the new tab came, with whatever they were pressing or reading. Its edit page, and
- * its page at a past revision, have a header of their own and no tabs.
+ * when the new tab came, with whatever they were pressing or reading. Its edit page, its
+ * page at a past revision and a signature's page have a header of their own and no tabs.
  */
 export function RecordPages() {
-  // Its edit page, and the record as it was at a revision, which isn't the record as its
-  // tabs show it now.
+  // Its edit page, the record as it was at a revision, and one of its signatures, none of
+  // which is the record as its tabs show it now.
   const editing = useMatches({
     select: (matches) =>
       matches.some(
         (m) =>
-          m.routeId === "/entities/$ref/edit" || m.routeId === "/entities/$ref/revisions/$number",
+          m.routeId === "/entities/$ref/edit" ||
+          m.routeId === "/entities/$ref/revisions/$number" ||
+          m.routeId === "/entities/$ref/signatures/$signatureId",
       ),
   });
   return (

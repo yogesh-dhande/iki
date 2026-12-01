@@ -5,8 +5,10 @@
  */
 
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 
-import { apiRef, personName, type Entity, type Revision } from "../entities";
+import { apiRef, personName, recordSearch, type Entity, type Revision } from "../entities";
+import { authenticationSummary } from "../signature-authentication";
 import { RelativeTime } from "../ui";
 import { signaturesQuery } from "./entity-signatures";
 import { KIND, revisionWhat, UtcTime, Via } from "./revision-text";
@@ -51,7 +53,7 @@ function HoldsOpened({ revision }: { revision: Revision }) {
 }
 
 /** The electronic signatures that set a revision's state (ADR 0126), as people read them,
- * with each signer's reason. */
+ * with each signer's reason and how they were authenticated. Each opens its own page. */
 function SignedWith({ entity, revision }: { entity: Entity; revision: Revision }) {
   const listed = revision.state?.signatures ?? [];
   const given = useQuery({
@@ -74,10 +76,23 @@ function SignedWith({ entity, revision }: { entity: Entity; revision: Revision }
               <path d="m9 12 2 2 4-4" />
             </svg>
             <span>
-              {s.present
-                ? s.manifestation
-                : `Signature ${s.id} is gone from the database: something outside Iki deleted it.`}
+              {s.present ? (
+                <Link
+                  to="/entities/$ref/signatures/$signatureId/"
+                  params={{ ref: entity.hrid, signatureId: s.id }}
+                  search={recordSearch(entity)}
+                >
+                  {s.manifestation}
+                </Link>
+              ) : (
+                `Signature ${s.id} is gone from the database: something outside Iki deleted it.`
+              )}
               {found?.reason ? <> Reason: “{found.reason}”</> : null}
+              {found ? (
+                <span className="trail-signature-auth">
+                  {authenticationSummary(found.authentication)}.
+                </span>
+              ) : null}
             </span>
           </li>
         );
