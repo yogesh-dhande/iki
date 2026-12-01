@@ -17,8 +17,8 @@ _FACTOR_METHODS = (
     frozenset({"face", "fpt", "iris", "retina", "vbm"}),
 )
 SECOND_FACTOR_REQUIRED = (
-    "This review procedure needs signatures with a second factor. An Org Admin can require "
-    "one in Admin → Sign-in and provisioning."
+    "This review procedure needs signatures with a second factor, which Iki doesn’t require "
+    "yet. An Org Admin can require one in Admin → Sign-in and provisioning → Signing assurance."
 )
 
 

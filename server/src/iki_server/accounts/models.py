@@ -196,7 +196,7 @@ class TokenAuthMethod(models.TextChoices):
 
 
 class SigningAssurance(models.TextChoices):
-    RE_SIGN_IN = "re_sign_in", "Re-sign-in only"
+    RE_SIGN_IN = "re_sign_in", "Signing in again only"
     OIDC_ACR = "oidc_acr", "Second factor required (OpenID Connect acr)"
     OIDC_AMR = "oidc_amr", "Second factor required (OpenID Connect amr)"
     ENTRA_ACRS = "entra_acrs", "Second factor required (Microsoft Entra authentication context)"

@@ -14,8 +14,9 @@ import { Link, useNavigate, useRouterState, useSearch } from "@tanstack/react-ro
 import { useEffect, useId, useState } from "react";
 
 import { fieldErrors, iki, meQuery, problemOf, useApiMutation } from "../api";
-import { apiRef, ENTITIES, type Entity } from "../entities";
+import { apiRef, ENTITIES, recordSearch, type Entity } from "../entities";
 import { useRevisioned, type IfMatch } from "../revisioned";
+import { authenticationSummary } from "../signature-authentication";
 import {
   Badge,
   Button,
@@ -124,6 +125,7 @@ export function EntitySignatures({ entity, signing }: { entity: Entity; signing?
             {signatures.map((s) => (
               <Given
                 key={s.id}
+                entity={entity}
                 signature={s}
                 onWithdraw={() => {
                   setWithdrawing(s);
@@ -169,7 +171,7 @@ export function EntitySignatures({ entity, signing }: { entity: Entity; signing?
 }
 
 /** How many records, in projects whoever reads it can't open, beside those it names. */
-function unseenText(count: number): string {
+export function unseenText(count: number): string {
   return count === 1
     ? "Iki also found 1 record in a project you can’t open."
     : `Iki also found ${String(count)} records in projects you can’t open.`;
@@ -274,20 +276,38 @@ function Wanted({ change, onSign }: { change: SignCan; onSign: (slot: Slot) => v
   );
 }
 
-function Given({ signature, onWithdraw }: { signature: Signature; onWithdraw: () => void }) {
+function Given({
+  entity,
+  signature,
+  onWithdraw,
+}: {
+  entity: Entity;
+  signature: Signature;
+  onWithdraw: () => void;
+}) {
   const me = useQuery(meQuery).data;
   const checked = signature.verification;
   const mine = me?.id === signature.signer.id;
   return (
     <li className="row">
       <div className="row-main">
-        <span className="row-title">{signature.manifestation}</span>
+        <span className="row-title">
+          {/* Its own page: how it was authenticated, in full, and its check. */}
+          <Link
+            to="/entities/$ref/signatures/$signatureId/"
+            params={{ ref: entity.hrid, signatureId: signature.id }}
+            search={recordSearch(entity)}
+          >
+            {signature.manifestation}
+          </Link>
+        </span>
         <span className="row-meta">
           {signature.label}: “{signature.statement}” · revision {signature.revision} ·{" "}
           {signature.change.field_label} {signature.change.from_label} to{" "}
           {signature.change.to_label}
           {signature.reason ? ` · Reason: ${signature.reason}` : ""}
         </span>
+        <span className="row-meta">{authenticationSummary(signature.authentication)}.</span>
         {signature.evidence.map((each) => (
           <span key={each.name} className="row-meta">
             On its {each.label.toLowerCase()}:{" "}
@@ -507,8 +527,8 @@ function SignDialog({
         {mine?.requires_second_factor
           ? " Iki requires a second factor for this signature."
           : ""}{" "}
-        That sign-in is your signature. It’s kept with your name, the date and time, and what it
-        means, and can’t be changed or taken off the record.
+        That sign-in is your signature. It’s kept with your name, the date and time, what it means
+        and how you signed in, and can’t be changed or taken off the record.
       </p>
     </ConfirmDialog>
   );

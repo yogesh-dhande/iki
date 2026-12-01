@@ -789,6 +789,28 @@ describe("a run's page", () => {
     });
   });
 
+  it("closes its stream as a navigation away begins, and opens it if the page stays", async () => {
+    onRun(
+      () => run(),
+      () => [attempt()],
+    );
+    withLog(() => "hello\n");
+    await renderApp("/runs/RUN-000001/");
+    await screen.findByRole("log", { name: "Log of attempt 1" });
+    const stream = runStream();
+    act(() => {
+      window.dispatchEvent(new Event("beforeunload"));
+    });
+    expect(stream.readyState).toBe(FakeEventSource.CLOSED);
+    // The navigation didn't happen: the next thing done on the page opens it again.
+    act(() => {
+      // Shift: a key react-aria, which also listens, doesn't take as keyboard use.
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift" }));
+    });
+    expect(runStream()).not.toBe(stream);
+    expect(runStream().readyState).not.toBe(FakeEventSource.CLOSED);
+  });
+
   it("doesn't open a stream for a run that has ended, and says why it failed", async () => {
     onRun(
       () =>

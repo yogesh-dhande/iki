@@ -160,6 +160,7 @@ const EntityApp = lazyRouteComponent(() => import("./pages/entity-app"), "Entity
 const revisionPages = () => import("./pages/record-revision");
 const RecordRevision = lazyRouteComponent(revisionPages, "RecordRevision");
 const EntryRevision = lazyRouteComponent(revisionPages, "EntryRevision");
+const SignaturePage = lazyRouteComponent(() => import("./pages/signature"), "SignaturePage");
 const registryPages = () => import("./pages/registries");
 const RegistryEntries = lazyRouteComponent(registryPages, "RegistryEntries");
 const EntryPage = lazyRouteComponent(registryPages, "EntryPage");
@@ -687,6 +688,14 @@ const entityRevisionRoute = createRoute({
   component: RecordRevision,
 });
 
+// One of its electronic signatures, read only (ADR 0126): how its signer was authenticated,
+// what it signed, and its check, for whoever reviews it.
+const entitySignatureRoute = createRoute({
+  getParentRoute: () => entityRoute,
+  path: "signatures/$signatureId",
+  component: SignaturePage,
+});
+
 // A registry's entries, for its registrars (ADR 0115).
 const registryEntriesRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -899,6 +908,7 @@ const routeTree = rootRoute.addChildren([
       entityComponentRoute,
       entityAppRoute,
       entityRevisionRoute,
+      entitySignatureRoute,
     ]),
   ]),
   requestsRoute,

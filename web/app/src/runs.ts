@@ -11,6 +11,7 @@ import { useEffect, useRef } from "react";
 import { everyPage, iki, isSignedOut, markSignedOut } from "./api";
 import { searchEntities, type FieldDef } from "./entities";
 import { HIDDEN_GRACE_MS, REFUSED_RETRY_MS } from "./events";
+import { isLeaving, whileHere } from "./page-reads";
 import { RUN_STATUS } from "./status-words";
 
 export type Run = Schemas["RunOut"];
@@ -578,8 +579,9 @@ export const BATCH_REFRESH_MS = 500;
  *   shows before the stream listened, and a change in between comes as no
  *   event: a run that ended then would look as if it never did. Each later
  *   `ready` means the stream reconnected, and something may have been missed.
- * - Like the app's own stream, a tab hidden for a while closes it, and one the
- *   server refused tries again later.
+ * - Like the app's own stream, a tab hidden for a while closes it, one the
+ *   server refused tries again later, and leaving the page closes it as the
+ *   navigation begins, opening it again if the page stays or is back.
  */
 export function useStream(
   url: string,
@@ -608,7 +610,7 @@ export function useStream(
     };
 
     const open = () => {
-      if (source || isSignedOut()) return;
+      if (source || isSignedOut() || isLeaving()) return;
       const stream = new EventSource(url, { withCredentials: true });
       source = stream;
       stream.addEventListener("ready", reread);
@@ -639,13 +641,22 @@ export function useStream(
       }
     };
 
-    open();
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      document.removeEventListener("visibilitychange", onVisibility);
+    const leave = () => {
       clearTimeout(hiddenTimer);
       clearTimeout(retryTimer);
       close();
+    };
+    const back = () => {
+      if (document.visibilityState !== "hidden") open();
+    };
+
+    open();
+    document.addEventListener("visibilitychange", onVisibility);
+    const stopWatching = whileHere(leave, back);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      stopWatching();
+      leave();
     };
   }, [url, enabled, kinds]);
 }

@@ -5,6 +5,8 @@ let restored: Promise<void> | undefined;
 let restore: (() => void) | undefined;
 /** Listening for a sign that a departure was called off, from beforeunload until pagehide. */
 let watching: AbortController | undefined;
+/** What else the page holds open, and stops as it leaves: its live-update streams. */
+const holders = new Set<{ leave: () => void; back: () => void }>();
 
 function depart(): void {
   if (restored) return;
@@ -12,6 +14,7 @@ function depart(): void {
     restore = resolve;
   });
   lifetime.abort(left);
+  for (const holder of [...holders]) holder.leave();
 }
 
 function resume(): void {
@@ -22,12 +25,14 @@ function resume(): void {
   restored = undefined;
   restore?.();
   restore = undefined;
+  for (const holder of [...holders]) holder.back();
 }
 
 // A browser stops a document's loads once a navigation away begins: WebKit before pagehide,
-// reporting each read it cuts off as an access-control failure. So the page's reads stop at
-// beforeunload. The navigation may still not happen (a download, a 204, the person stopping
-// it or choosing to stay): the next thing they do on the page resumes them. Waiting for that
+// reporting each read it cuts off, and each reconnection of a live-update stream, as an
+// access-control failure. So the page's reads and streams stop at beforeunload. The navigation
+// may still not happen (a download, a 204, the person stopping it or choosing to stay): the
+// next thing they do on the page resumes them. Waiting for that
 // rather than a timer keeps a slow navigation's old page from starting reads again.
 window.addEventListener(
   "beforeunload",
@@ -57,6 +62,23 @@ window.addEventListener(
   },
   { capture: true },
 );
+
+/** Whether the document is leaving: nothing new is to start until it stays or comes back. */
+export function isLeaving(): boolean {
+  return restored !== undefined;
+}
+
+/** For what a page holds open rather than reads: a live-update stream. `leave` is called as
+ * the document begins to leave (at beforeunload, or pagehide if that comes first), and `back`
+ * when the departure is called off or the page is restored from the back/forward cache. Returns
+ * what stops watching. */
+export function whileHere(leave: () => void, back: () => void): () => void {
+  const holder = { leave, back };
+  holders.add(holder);
+  return () => {
+    holders.delete(holder);
+  };
+}
 
 /** Aborted when either is. `AbortSignal.any` arrived in Safari 17.4 and Firefox 124, after
  * some of the ES2023 browsers the app is built for. Without it, the page's listener is

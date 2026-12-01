@@ -83,6 +83,8 @@ urlpatterns: list[URLPattern | URLResolver] = [
     path("entities/<str:ref>/apps/<str:app>/", web.app, name="entity_app"),
     # A record as it was at a revision, read only (ADR 0189).
     path("entities/<str:ref>/revisions/<int:number>/", web.app, name="entity_revision"),
+    # One of its electronic signatures: how it was authenticated, and its check (ADR 0124).
+    path("entities/<str:ref>/signatures/<uuid:signature_id>/", web.app, name="entity_signature"),
     # Registry entries (ADR 0115): a registry's, for its registrars, and one entry.
     path("registries/<uuid:registry_id>/entries/", web.app, name="registry_entries"),
     path("entries/<str:ref>/", web.app, name="entry"),

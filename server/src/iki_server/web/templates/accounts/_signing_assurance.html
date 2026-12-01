@@ -1,0 +1,27 @@
+{# Signing assurance (ADR 0124), in setup and Admin → Sign-in and provisioning: each choice says what Iki checks and what the provider must send, and the guide has the steps. Iki checks the provider's signed answer; the provider checks the factors themselves. #}
+{% with field=signing_form.signing_assurance %}
+<fieldset class="field field-choices{% if field.errors %} field-invalid{% endif %}" aria-describedby="{{ field.auto_id }}_helptext">
+  <legend>{{ field.label }}</legend>
+  {% if field.errors %}<p class="field-error" id="{{ field.auto_id }}_error">{{ field.errors|join:" " }}</p>{% endif %}
+  <p class="field-help" id="{{ field.auto_id }}_helptext">What Iki checks each time someone signs in again to sign a record. With every choice, the provider must {% if signing_form.protocol == "saml" %}honour <code>ForceAuthn</code> and return a fresh <code>AuthnInstant</code>{% else %}return a fresh <code>auth_time</code> in the ID token{% endif %}. <a href="{{ signing_form.guide_url }}" target="_blank" rel="noreferrer">Configure signing assurance<span class="visually-hidden"> (opens in a new tab)</span></a> has the steps for Keycloak, Okta, Microsoft Entra ID and other providers.</p>
+  <div class="choices">
+    {% for choice in field %}
+    <div class="choice choice-described">
+      {{ choice.tag }}
+      <span class="choice-text">
+        <label for="{{ choice.id_for_label }}">{{ choice.choice_label }}</label>
+        <span class="choice-help" id="{{ choice.id_for_label }}_description">
+          {% if choice.data.value == "re_sign_in" %}Iki checks only that the person signed in again for the signature. The provider decides what that sign-in asks for, and Iki doesn’t check for a second factor.
+          {% elif choice.data.value == "oidc_acr" %}Iki asks for the context values below in <code>acr_values</code>, and signs only when the signed ID token’s <code>acr</code> is one of them. Configure the provider to return those values only after a second factor.
+          {% elif choice.data.value == "oidc_amr" %}Iki signs only when the signed ID token’s <code>amr</code> includes <code>mfa</code>, or methods of two different kinds, such as <code>pwd</code> and <code>otp</code>. Configure the provider to ask for a second factor and to return <code>amr</code> in the ID token.
+          {% elif choice.data.value == "entra_acrs" %}Iki asks Microsoft Entra ID for the authentication context below, and signs only when the signed ID token’s <code>acrs</code> includes it. Target the context with a Conditional Access policy that requires multifactor authentication, and add the <code>auth_time</code> optional claim.
+          {% elif choice.data.value == "saml_context" %}Iki sends the class references below in <code>RequestedAuthnContext</code>, and signs only when the signed assertion’s <code>AuthnContextClassRef</code> is one of them. Use class references the provider returns only after a second factor.
+          {% endif %}
+        </span>
+      </span>
+    </div>
+    {% endfor %}
+  </div>
+</fieldset>
+{% endwith %}
+{% include "web/_field.html" with field=signing_form.signing_contexts %}

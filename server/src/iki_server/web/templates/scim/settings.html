@@ -17,13 +17,12 @@
   {% endif %}
   <p class="muted">To change how people sign in, run <code>iki-server setup_link --recover</code> in the cluster. Changes to sign-in need cluster access, and are recorded in the audit log.</p>
   <h3 class="section-title">Signing assurance</h3>
-  <p class="muted">Choose what Iki checks when people sign in again to sign a record.</p>
+  <p class="muted">Every electronic signature signs in again at {{ provider.display_name }}. Choose whether Iki also requires a second factor. The audit log keeps each change with its reason.</p>
   <form method="post" data-busy-form>
     {% csrf_token %}
     <input type="hidden" name="action" value="save_signing_assurance">
     <input type="hidden" name="provider" value="{{ provider.pk }}">
-    {% include "web/_field.html" with field=signing_form.signing_assurance %}
-    {% include "web/_field.html" with field=signing_form.signing_contexts %}
+    {% include "accounts/_signing_assurance.html" %}
     {% include "web/_field.html" with field=signing_form.signing_reason %}
     <button class="button" type="submit" data-busy-text="Saving…">Save signing assurance</button>
   </form>

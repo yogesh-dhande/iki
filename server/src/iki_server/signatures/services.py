@@ -336,7 +336,8 @@ def slots_of(user: User, signings: Sequence[Signable], *, cant: str | None) -> l
             auth = document.get("authentication") or {}
             if entity.pk in regulated and auth.get("assurance") not in VERIFIED_SECOND_FACTOR:
                 lapsed[s.index] = (
-                    "This signature needs to be given again with a verified second factor."
+                    "This review procedure needs signatures with a second factor, and this one "
+                    "wasn’t checked for one. It needs to be given again."
                 )
                 continue
             if (
@@ -730,8 +731,9 @@ def signing_policy(signing: Signing, provider: IdentityProvider) -> assurance.Si
 def weak_signing() -> Failure:
     return Failure(
         "weak",
-        "Your sign-in didn’t show a second factor, so it didn’t sign. Try again with "
-        "your security key or authenticator. If you aren’t asked for one, contact an Org Admin.",
+        "Your sign-in didn’t show a second factor, so it didn’t sign. Try again, and use your "
+        "second factor when your identity provider asks for it. If it doesn’t ask, contact an "
+        "Org Admin.",
     )
 
 
