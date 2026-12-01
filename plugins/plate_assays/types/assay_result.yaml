@@ -19,7 +19,8 @@ fields:
     computed: true
     description: Measured points including the pinned reading revision, dose in mol/L with the unit it was entered in, response and any exclusion with its author and reason.
   channel: { type: string, computed: true, max_length: 100 }
-  response_unit: { type: enum, computed: true, values: [AU, percent] }
+  response_unit:
+    { type: enum, computed: true, values: [AU, percent], value_labels: { percent: "%" } }
   endpoint_kind: { type: enum, values: [IC50, EC50], computed: true }
   # Kept in mol/L, so results compare whatever their series was diluted in, and shown in
   # the series' own unit (ADR 0316).

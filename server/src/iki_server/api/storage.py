@@ -1,7 +1,8 @@
 """Where material is kept, and how it's received, moved and counted (ADR 0180).
 
 - ``GET /storage/places``: the outermost places you can read: freezers, rooms, shelves.
-- ``GET /storage/containers/{ref}``: a container, where it is, its grid and what's in it.
+- ``GET /storage/containers/{ref}``: a container, where it is, its grid and what's in it,
+  each with what it holds and how much is left.
 - ``GET /entities/{ref}/location`` and ``.../location/events``: where a record is, and its
   location history.
 - ``POST /storage/moves``: put records away, move them, or take them out, all or none;
@@ -33,16 +34,18 @@ from ninja import Field, Query, Router, Schema, Status
 from pydantic import ConfigDict
 
 from iki_server.accounts.models import User
+from iki_server.amounts import services as amounts
 from iki_server.api import preconditions
 from iki_server.api.common import caller
-from iki_server.api.entities import RefOut, _find, _invalid, _lookup
+from iki_server.api.entities import AmountOut, RefOut, _amount, _find, _invalid, _lookup
 from iki_server.api.pagination import PageParams, page, page_by
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import AgentOut, Page, UserOut, agent_out
 from iki_server.entities import access
+from iki_server.entities import services as entity_services
 from iki_server.entities.models import Entity
-from iki_server.entities.values import Invalid
+from iki_server.entities.values import UNREADABLE_REFERENCE, Invalid
 from iki_server.storage import labels as labelling
 from iki_server.storage import receipts, reconciliations, scan_identity
 from iki_server.storage import services as storage
@@ -98,7 +101,26 @@ class LocationOut(Schema):
     custody_since: datetime | None
 
 
-class OccupantOut(Schema):
+class MaterialOut(RefOut):
+    id: UUID
+
+
+class StockOut(Schema):
+    """What a stored record holds and how much is left, where its type keeps an amount."""
+
+    material: MaterialOut | Literal["unreadable"] | None = Field(
+        description="What it holds, by its type's amount `material`: such as a tube's lot. "
+        "`unreadable` for a record you can't read. Null if its type doesn't say, it names "
+        "none, or you can't read the record itself."
+    )
+    amount: AmountOut | None = Field(
+        description="How much is left, after every draw, transfer and split. Null for a type "
+        "that keeps no amount (its type's `amount` says whether it does), a record with none "
+        "recorded, or one you can't read."
+    )
+
+
+class OccupantOut(StockOut):
     id: UUID | None = Field(description="Null for a record you can't read: its position is taken.")
     ref: RefOut | None
     row: int | None
@@ -160,6 +182,43 @@ def _refs(me: User, ids: Iterable[Any]) -> dict[Any, dict[str, Any]]:
     return found
 
 
+_NO_STOCK: dict[str, Any] = {"material": None, "amount": None}
+
+
+def _stock(me: User, shown: Sequence[Entity]) -> dict[Any, dict[str, Any]]:
+    """What each of ``shown`` holds and how much is left, as ``StockOut``, by ID: in a few
+    queries however many there are. ``shown`` are records ``me`` can read; what one holds
+    is named only if ``me`` can read that too."""
+    specs = {e.pk: wanted for e in shown if (wanted := amounts.spec(e.type)) is not None}
+    kept = [e for e in shown if e.pk in specs]
+    values = entity_services.current_values_of(kept) if kept else {}
+    recorded = amounts.amounts_of(kept) if kept else {}
+    named: dict[Any, UUID] = {}
+    for e in kept:
+        # A record that's its own material (``material: id``) holds nothing else to name.
+        of = specs[e.pk].material
+        held = values[e.pk].get(of) if of is not None and of != "id" else None
+        if held:
+            named[e.pk] = UUID(str(held))
+    refs = _refs(me, named.values())
+
+    def material(pk: Any) -> dict[str, Any] | str | None:  # noqa: ANN401 - an ID
+        found = named.get(pk)
+        if found is None:
+            return None
+        return {**refs[found], "id": found} if found in refs else UNREADABLE_REFERENCE
+
+    return {
+        e.pk: {
+            "material": material(e.pk),
+            "amount": _amount(e, recorded.get(e.pk), values[e.pk]),
+        }
+        if e.pk in specs
+        else _NO_STOCK
+        for e in shown
+    }
+
+
 def _location(me: User, entity: Entity) -> dict[str, Any]:
     where = storage.where(me, entity)
     refs = _refs(me, [s.entity.pk for s in where.path])
@@ -212,6 +271,7 @@ def _occupants(me: User, places: Sequence[Place], shape: Shape | None) -> list[d
     codes = storage.codes_of(shown)
     inner = [e.pk for e in shown if storage.is_container(e.type)]
     counted = storage.counts(inner)
+    stock = _stock(me, shown)
     by_id = {e.pk: e for e in entities}
     out: list[dict[str, Any]] = []
     for p in places:
@@ -219,6 +279,7 @@ def _occupants(me: User, places: Sequence[Place], shape: Shape | None) -> list[d
         e = by_id.get(p.pk)
         out.append(
             {
+                **(stock[p.pk] if mine else _NO_STOCK),
                 "id": p.pk if mine else None,
                 "ref": refs.get(p.pk) if mine else None,
                 "row": p.row,
@@ -282,8 +343,8 @@ def list_places(request: HttpRequest, filters: Query[PlaceFilters]) -> dict[str,
     "/storage/containers/{ref}", response=ContainerOut, summary="A container and what's in it"
 )
 def get_container(request: HttpRequest, ref: str) -> dict[str, Any]:
-    """Where it is, its grid, and what's in each position: a record you can't read shows as
-    a position taken, and nothing more."""
+    """Where it is, its grid, and what's in each position, with what that holds and how much
+    is left: a record you can't read shows as a position taken, and nothing more."""
     me = caller(request)
     entity = _container(me, ref)
     shape = storage.shapes([entity.pk]).get(entity.pk)
@@ -715,7 +776,7 @@ def hand_over(request: HttpRequest, payload: HandOverIn) -> dict[str, Any]:
     return _custody_out(me, [record], [event])
 
 
-class ScanMatchOut(StepOut):
+class ScanMatchOut(StepOut, StockOut):
     storable: bool = Field(description="Its type is kept somewhere.")
     container: bool = Field(description="Its type holds things.")
     location: LocationOut | None
@@ -740,6 +801,7 @@ def scan(request: HttpRequest, params: Query[ScanParams]) -> dict[str, Any]:
     code = params.code
     found = storage.find(me, code)[:20]
     refs = _refs(me, [e.pk for e in found])
+    stock = _stock(me, [e for e in found if e.pk in refs])
     items = []
     for e in found:
         if e.pk not in refs:
@@ -748,6 +810,7 @@ def scan(request: HttpRequest, params: Query[ScanParams]) -> dict[str, Any]:
         items.append(
             {
                 **refs[e.pk],
+                **stock[e.pk],
                 "id": e.pk,
                 # Its position in the last container its path shows.
                 "position": where["position"] if where else None,
@@ -759,7 +822,7 @@ def scan(request: HttpRequest, params: Query[ScanParams]) -> dict[str, Any]:
     return {"code": code, "matches": items}
 
 
-class AwaitingPutAwayOut(RefOut):
+class AwaitingPutAwayOut(RefOut, StockOut):
     id: UUID
     custodian: UserOut
     custody_since: datetime
@@ -777,15 +840,22 @@ def list_awaiting_put_away(request: HttpRequest, params: Query[PageParams]) -> d
     result = page_by(receipts.awaiting_put_away(me), params, by=("custody_since", "pk"))
     places = result["items"]
     refs = _refs(me, [p.pk for p in places])
+    stock = _stock(me, list(Entity.objects.filter(pk__in=list(refs))))
     result["items"] = [
-        {**refs[p.pk], "id": p.pk, "custodian": p.custodian, "custody_since": p.custody_since}
+        {
+            **refs[p.pk],
+            **stock[p.pk],
+            "id": p.pk,
+            "custodian": p.custodian,
+            "custody_since": p.custody_since,
+        }
         for p in places
         if p.pk in refs
     ]
     return result
 
 
-class CheckedOutOut(StepOut):
+class CheckedOutOut(StepOut, StockOut):
     custodian: UserOut
     custody_since: datetime
     location: LocationOut
@@ -806,11 +876,13 @@ def list_checked_out(request: HttpRequest, filters: Query[CheckedOutFilters]) ->
     places = found["items"]
     refs = _refs(me, [p.pk for p in places])
     entities = {e.pk: e for e in Entity.objects.filter(pk__in=[p.pk for p in places])}
+    stock = _stock(me, [e for pk, e in entities.items() if pk in refs])
     return {
         **found,
         "items": [
             {
                 **refs[p.pk],
+                **stock[p.pk],
                 "id": p.pk,
                 "position": None,
                 "custodian": who,

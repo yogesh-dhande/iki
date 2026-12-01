@@ -33,7 +33,6 @@ from iki_server.api.entities import (
     _CSV_OUT,
     _NOT_IN_A_NAME,
     AmountIn,
-    _amount,
     _table_rows,
     _type_out,
 )
@@ -298,11 +297,9 @@ def _describe(me: User, type_name: str, rows: list[sheets.Row]) -> Any:  # noqa:
                 }
             if row.amount is not None and (kept := held.get(entity.pk)) is not None:
                 # In the column's unit, which its heading says, as a quantity's cell is.
-                said = _amount(entity, kept, table["values"])
-                display = said["display"] if said else None
-                outcome.shown["amount"] = (
-                    display.rsplit(" ", 1)[0] if display else amounts.shown(kept.value)
-                )
+                wanted = amounts.spec(entity.type)
+                number = amounts.in_display_unit(wanted, kept.value) if wanted else None
+                outcome.shown["amount"] = number or amounts.shown(kept.value)
 
     return describe
 

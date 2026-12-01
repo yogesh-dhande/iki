@@ -16,6 +16,11 @@ fields:
     type: enum
     label: Report profile
     values: [iki_mass_table_1, iki_peptide_map_1]
+    value_labels:
+      {
+        iki_mass_table_1: "Iki mass table, version 1",
+        iki_peptide_map_1: "Iki peptide map, version 1",
+      }
     computed: true
     immutable: true
     description: The versioned Iki interchange table the report follows, as the plugin README defines it.

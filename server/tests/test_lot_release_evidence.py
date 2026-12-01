@@ -514,9 +514,11 @@ def exercise() -> None:
     # A new version of the plugin whose records are in the lot's sets may have migrated
     # them: the next deploy checks the lots again, and the one after doesn't.
     installed = registry.plugins()
+    spec = installed[SPEC.rstrip(".")]
+    major, minor, patch = spec.version.split(".")[:3]
     bumped = {
         **installed,
-        SPEC.rstrip("."): dataclasses.replace(installed[SPEC.rstrip(".")], version="0.4.1"),
+        SPEC.rstrip("."): dataclasses.replace(spec, version=f"{major}.{minor}.{int(patch) + 1}"),
     }
     with mock.patch.object(registry, "plugins", lambda: bumped):
         with transaction.atomic():

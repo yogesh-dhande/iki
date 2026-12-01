@@ -14,11 +14,15 @@ import {
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 import { everyPage, iki } from "./api";
+import { amountText } from "./entities";
 import { fetchPageRead } from "./page-reads";
 
 export type Shape = Schemas["ShapeOut"];
 export type Container = Schemas["ContainerOut"];
 export type Occupant = Schemas["OccupantOut"];
+/** What a stored record holds, by its type's amount `material` (such as a tube's lot), and
+ * how much is left (ADR 0139). */
+export type Stock = Pick<Occupant, "material" | "amount">;
 export type Location = Schemas["LocationOut"];
 export type Step = Schemas["StepOut"];
 export type LocationEvent = Schemas["EventOut"];
@@ -652,3 +656,17 @@ export const EVENT_KINDS: Record<LocationEvent["kind"], string> = {
   handed_over: "Handed over",
   received: "Received",
 };
+
+/** What a stored record holds and how much is left, as a phrase for a list or a map's
+ * position: “holds PLOT-000003 ADH1-P3, 400 μL left”. Undefined when there's neither. */
+export function stockText({ material, amount }: Stock): string | undefined {
+  const holds =
+    material === "unreadable"
+      ? "holds a record you can’t read"
+      : material
+        ? `holds ${material.hrid}${material.title !== material.hrid ? ` ${material.title}` : ""}`
+        : null;
+  const held = amount?.held_by === "on_hold" ? ", on hold" : amount?.held_by ? ", held" : "";
+  const left = amount ? `${amountText(amount.value, amount)} left${held}` : null;
+  return [holds, left].filter(Boolean).join(", ") || undefined;
+}

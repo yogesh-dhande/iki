@@ -38,6 +38,8 @@ function tube(row: number, column: number, more: Partial<Occupant> = {}): Occupa
     custodian: null,
     custody_since: null,
     container: false,
+    material: null,
+    amount: null,
     count: 0,
     ...more,
   };

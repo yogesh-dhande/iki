@@ -1899,7 +1899,7 @@ record's revision keeps, as a container's "in use" flag does.
 | `int`      | `min`, `max`                                                    | 64-bit.                                                                                                       |
 | `float`    | `min`, `max`                                                    | Double precision.                                                                                             |
 | `bool`     |                                                                 |                                                                                                               |
-| `enum`     | `values` (required), `format`                                   | Letters, digits and `_ . + -`; UCUM units with `format: ucum`.                                                |
+| `enum`     | `values` (required), `value_labels`, `format`                   | Letters, digits and `_ . + -`; UCUM units with `format: ucum`. `value_labels`: see below.                     |
 | `date`     |                                                                 | Defaults are written `YYYY-MM-DD`.                                                                            |
 | `datetime` |                                                                 | Always with a time zone. No default.                                                                          |
 | `quantity` | `unit` (required), `display_unit`, `units`, `min`, `max`        | Stored in `unit`, a UCUM code. `min`/`max` are in that unit. `units`: see below.                              |
@@ -1909,6 +1909,26 @@ record's revision keeps, as a container's "in use" flag does.
 | `list`     | `items` (required), `min_items`, `max_items`                    | `items` is a type and its options, without the flags, or a row (below). No lists of lists.                    |
 | `json`     | `schema`                                                        | Opt-in. `schema` is a JSON Schema the value must match; forms start from its `default`. Not indexable.        |
 | `state`    | `initial`, `states` (both required)                             | One of its states, set on its own by their lab roles. See States.                                             |
+
+An enum's values are names kept as they are written, and read as people say
+them wherever Iki shows one: its forms, lists, filters, titles and the API's
+field descriptions. A value reads as `value_labels` names it, a UCUM unit as
+people write it (`uL` reads µL), a lower-case name with its underscores as
+spaces and a capital first (`does_not_conform` reads Does not conform), and
+anything else, such as `IC50`, as it is. Name the values that would read
+wrong that way, such as abbreviations, symbols and proper names; a label for
+a value the enum hasn't got is refused (`value-label-unknown`):
+
+```yaml
+outcome:
+  type: enum
+  values: [pass, oos]
+  value_labels: { oos: Out of specification }
+isotype:
+  type: enum
+  values: [igg1, igg4, igm]
+  value_labels: { igg1: IgG1, igg4: IgG4, igm: IgM }
+```
 
 A quantity can list the `units` its values are entered in, each of the kind
 its `unit` is, `unit` among them

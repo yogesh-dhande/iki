@@ -19,7 +19,14 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { fieldErrors, iki, problemOf, useApiMutation } from "../api";
-import { ENTITIES, personName, type Entity, type EntityType, type FieldDef } from "../entities";
+import {
+  amountText,
+  ENTITIES,
+  personName,
+  type Entity,
+  type EntityType,
+  type FieldDef,
+} from "../entities";
 import { RecordPicker } from "../entity-inputs";
 import type { Picked } from "../entity-values";
 import { useRevisioned, type Precondition } from "../revisioned";
@@ -78,9 +85,9 @@ const KINDS: Record<Movement["kind"], string> = {
   adjusted: "Adjusted",
 };
 
-/** What a movement changed, signed: "−20 uL", "+5 uL". */
+/** What a movement changed, signed: "−20 μL", "+5 μL". */
 function changeOf(m: Movement): string {
-  return `${m.change.startsWith("-") ? `−${m.change.slice(1)}` : `+${m.change}`} ${m.unit}`;
+  return amountText(m.change.startsWith("-") ? `−${m.change.slice(1)}` : `+${m.change}`, m);
 }
 
 /** The movements from the balance a count was started against (`from`) to the one it's
@@ -154,9 +161,7 @@ export function EntityAmount({
       <p className="amount">
         {amount ? (
           <>
-            <span className="amount-value">
-              {amount.value} {amount.unit}
-            </span>
+            <span className="amount-value">{amountText(amount.value, amount)}</span>
             {amount.display ? <span className="cell-meta">{amount.display}</span> : null}
           </>
         ) : (
@@ -420,7 +425,7 @@ function AmountDialog({
             },
             onSuccess: ({ moved, aliquots }) => {
               onClose();
-              const left = `${moved.amount.value} ${moved.amount.unit}`;
+              const left = amountText(moved.amount.value, moved.amount);
               say(
                 aliquots.length
                   ? `Split ${entity.hrid} into ${aliquots.map((a) => a.hrid).join(", ")}: ${left} left.`
@@ -446,14 +451,14 @@ function AmountDialog({
       {doing === "adjust" ? (
         <p>
           {observed
-            ? `It had ${observed.value} ${observed.unit} when this count began. If that changes before you record your count, you’ll recount it.`
+            ? `It had ${amountText(observed.value, observed)} when this count began. If that changes before you record your count, you’ll recount it.`
             : "None is recorded yet. If someone records it before you do, you’ll recount it."}{" "}
           Each change is kept in its ledger, with your name and reason.
         </p>
       ) : entity.amount ? (
         <p>
-          It has {entity.amount.value} {entity.amount.unit}. Each change is kept in its ledger, with
-          your name and reason.
+          It has {amountText(entity.amount.value, entity.amount)}. Each change is kept in its
+          ledger, with your name and reason.
         </p>
       ) : null}
       {doing === "draw" ? (
@@ -620,13 +625,8 @@ function StaleBalance({
           <p>
             {now ? (
               <>
-                It has {now.value} {now.unit} now
-                {from ? (
-                  <>
-                    , not the {from.value} {from.unit} you started from
-                  </>
-                ) : null}
-                .
+                It has {amountText(now.value, now)} now
+                {from ? <>, not the {amountText(from.value, from)} you started from</> : null}.
               </>
             ) : (
               "None is recorded now."
@@ -713,14 +713,10 @@ function Ledger({ entity, label }: { entity: Entity; label: string }) {
                     <td className="numeric">
                       {changeOf(m)}
                       {m.given && m.given.unit !== m.unit ? (
-                        <span className="cell-meta">
-                          {m.given.value} {m.given.unit}
-                        </span>
+                        <span className="cell-meta">{amountText(m.given.value, m.given)}</span>
                       ) : null}
                     </td>
-                    <td className="numeric">
-                      {m.balance} {m.unit}
-                    </td>
+                    <td className="numeric">{amountText(m.balance, m)}</td>
                     <td>{personName(m.user)}</td>
                     <td>{m.reason}</td>
                   </tr>

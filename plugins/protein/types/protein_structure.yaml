@@ -37,6 +37,7 @@ fields:
     type: enum
     registry: derived
     values: [xray, nmr, cryo_em, electron_crystallography, neutron, predicted, other]
+    value_labels: { xray: X-ray, nmr: NMR, cryo_em: Cryo-EM }
     indexed: true
     description: >-
       How it was determined: for a structure determined by several methods,
@@ -62,6 +63,7 @@ fields:
         method:
           type: enum
           values: [xray, nmr, cryo_em, electron_crystallography, neutron, predicted, other]
+          value_labels: { xray: X-ray, nmr: NMR, cryo_em: Cryo-EM }
           required: true
           description: The method.
         resolution:

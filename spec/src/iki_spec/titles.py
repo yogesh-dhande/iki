@@ -8,7 +8,8 @@ nothing. Types without a title of their own use their nearest parent's, and
 an entity whose title comes out blank is called by its HRID.
 
 Values read as people write them: quantities with their unit's symbol
-(``52.3 %``), yes-or-no fields as ``Yes`` and ``No``, dates as ISO 8601.
+(``52.3 %``), yes-or-no fields as ``Yes`` and ``No``, an enum's values by their labels
+(:func:`value_label`), dates as ISO 8601.
 """
 
 from __future__ import annotations
@@ -20,13 +21,35 @@ from typing import Any
 from iki_spec import units
 from iki_spec.model import Field, entered_unit_field
 
-__all__ = ["TOKEN", "render"]
+__all__ = ["TOKEN", "render", "value_label", "value_labels"]
 
 #: One token of a ``{{ … }}`` part: quoted text, a word, or anything else (an error).
 TOKEN = re.compile(
     r"\s*(?:(?P<string>\"[^\"]*\"|'[^']*')|(?P<word>[A-Za-z_][A-Za-z0-9_]*)|(?P<other>\S))"
 )
 _PART = re.compile(r"\{\{(.*?)\}\}", re.DOTALL)
+#: A value written as a name: lower case, words joined by underscores (``does_not_conform``).
+_NAME = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*")
+
+
+def value_label(f: Field, value: str) -> str:
+    """How people read one of an enum's values, wherever Iki shows it: the label its type
+    gives it (``value_labels``); a UCUM unit as people write it (``uL`` reads µL); a name
+    with its underscores as spaces and a capital first (``does_not_conform`` reads Does not
+    conform); anything else, such as ``IC50`` or ``siRNA``, as it's written."""
+    if value in f.value_labels:
+        return f.value_labels[value]
+    if f.format == "ucum":
+        return units.symbol(value)
+    if _NAME.fullmatch(value):
+        return value.replace("_", " ").capitalize()
+    return value
+
+
+def value_labels(f: Field) -> dict[str, str]:
+    """An enum's values (a list of them's, for a list), each as people read it, in order."""
+    enum = f.items if f.type == "list" and f.items is not None else f
+    return {v: value_label(enum, v) for v in enum.values} if enum.type == "enum" else {}
 
 
 def render(
@@ -73,6 +96,8 @@ def _value(f: Field, value: Any, values: Mapping[str, Any] | None = None) -> str
     ):
         shown = float(f"{units.convert(float(value), f.unit, entered):.12g}")
         return f"{repr(shown).removesuffix('.0')} {units.symbol(entered)}"
+    if f.type == "enum" and isinstance(value, str):
+        return value_label(f, value)
     text = repr(value).removesuffix(".0") if isinstance(value, float) else str(value).strip()
     if f.type == "quantity" and f.unit and text:
         return f"{text} {units.symbol(f.unit)}".strip()

@@ -498,10 +498,11 @@ class FieldOut(Schema):
         "entered in, to show it in. The value itself is in `unit`. Null for a quantity "
         "that keeps only `unit`.",
     )
-    value_symbols: dict[str, str] = Field(
+    value_labels: dict[str, str] = Field(
         default_factory=dict,
-        description="Enums of UCUM units (`format: ucum`), and lists of them: how people "
-        "write each value, such as µL for uL. Empty otherwise.",
+        description="Enums, and lists of them: how people read each of `values`, in order, "
+        "such as Out of specification for `oos`, Does not conform for `does_not_conform`, or "
+        "µL for the unit `uL`. Show these, never the values themselves. Empty otherwise.",
     )
     to: list[str] = Field(
         description="References: the types they may refer to, any one of them or one of its "
@@ -1412,11 +1413,12 @@ class AmountOut(Schema):
     value: str = Field(
         pattern=r"^\d+(\.\d+)?$", description="How much there is, exactly, in `unit`."
     )
-    unit: str = Field(description="The unit its type keeps it in.")
+    unit: str = Field(description="The unit its type keeps it in: UCUM, such as uL.")
+    unit_symbol: str = Field(description="`unit` as people write it, such as μL.")
     label: str = Field(description="What its type calls it, such as Volume.")
     display: str | None = Field(
-        description="As its type shows it, in its `display_unit`, such as 0.25 mL. None if "
-        "it's shown in `unit`."
+        description="As its type shows it, in its `display_unit` as people write it, such as "
+        "0.25 mL. None if it's shown in `unit`."
     )
     held_by: str | None = Field(
         description="What holds it: `on_hold`, while its hold stops drawing, transferring or "
@@ -1945,7 +1947,7 @@ def field_out(name: str, f: SpecField, plugin: str) -> dict[str, Any]:
         **_display(f.unit, f.display_unit),
         "input_units": _input_units(f.unit, f.display_unit, f.units),
         "entered_unit_field": entered_unit_field(f),
-        "value_symbols": _value_symbols(item),
+        "value_labels": titles.value_labels(f),
         "to": list(item.to),
         # A list of choices offers its items. A reviewed type can name required
         # states, while the versioned procedure supplies their wording in /flow.
@@ -2251,13 +2253,6 @@ def _input_units(
         offset = 0.0 if code == unit else shown["display_offset"]
         out.append({"code": code, "symbol": units.symbol(code), "scale": scale, "offset": offset})
     return out
-
-
-def _value_symbols(f: SpecField) -> dict[str, str]:
-    """An enum of UCUM units' values as people write them (ADR 0316)."""
-    if f.type != "enum" or f.format != "ucum":
-        return {}
-    return {v: units.symbol(v) for v in f.values}
 
 
 def _display(unit: str | None, display_unit: str | None) -> dict[str, float | None]:
@@ -3260,6 +3255,7 @@ def _amount(entity: Entity, amount: Any, values: dict[str, Any]) -> dict[str, An
     return {
         "value": _plain(amount.value),
         "unit": amount.unit,
+        "unit_symbol": units.symbol(amount.unit),
         "label": wanted.label,
         "display": amounts.displayed(wanted, amount.value),
         "held_by": amounts.held(entity, values),

@@ -1174,14 +1174,21 @@ def _rounded(exact: Fraction) -> Decimal:
 
 
 def displayed(wanted: AmountSpec, value: Decimal) -> str | None:
-    """``value`` in its type's ``display_unit``, as people read it: ``0.25 mL``. None if
-    it's shown in the unit it's kept in."""
+    """``value`` in its type's ``display_unit``, as people read it: ``0.25 mL``, ``250 μL``.
+    None if it's shown in the unit it's kept in."""
+    number = in_display_unit(wanted, value)
+    if number is None or wanted.display_unit is None:
+        return None
+    return f"{number} {units.symbol(wanted.display_unit)}"
+
+
+def in_display_unit(wanted: AmountSpec, value: Decimal) -> str | None:
+    """``value``'s number in its type's ``display_unit``: ``0.25`` for 250 uL shown in mL.
+    None if it's shown in the unit it's kept in."""
     if wanted.display_unit is None or wanted.unit is None:
         return None
     kept, display = units.parse(wanted.unit), units.parse(wanted.display_unit)
-    return (
-        f"{shown(_rounded(Fraction(value) * kept.factor / display.factor))} {wanted.display_unit}"
-    )
+    return shown(_rounded(Fraction(value) * kept.factor / display.factor))
 
 
 def shown(value: Decimal) -> str:

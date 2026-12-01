@@ -299,6 +299,14 @@
             "maxLength": 200
           }
         },
+        "value_labels": {
+          "description": "How people read an enum's values, by value, such as `oos: Out of specification`: in lists, filters, forms and exports. A value not named reads as itself, a lower-case one with underscores as spaces and a capital first (`does_not_conform` reads Does not conform), and a UCUM unit as people write it (µL for uL). Name the values that would read wrong that way: abbreviations, names and symbols.",
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 500,
+          "propertyNames": { "minLength": 1, "maxLength": 200 },
+          "additionalProperties": { "$ref": "#/$defs/label" }
+        },
         "unit": {
           "description": "The canonical UCUM unit values are stored in. People can enter and see other units of the same kind.",
           "$ref": "https://ikisci.org/schemas/unit/v1"
@@ -617,6 +625,7 @@
                 "removed",
                 "default",
                 "values",
+                "value_labels",
                 "format"
               ]
             },
@@ -1053,6 +1062,7 @@
           "min",
           "max",
           "values",
+          "value_labels",
           "unit",
           "display_unit",
           "units",

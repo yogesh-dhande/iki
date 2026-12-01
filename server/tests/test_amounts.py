@@ -87,6 +87,7 @@ def test_a_records_amount_is_recorded_and_drawn(world: World) -> None:
     assert made["amount"] == {
         "value": "250",
         "unit": "uL",
+        "unit_symbol": "μL",
         "label": "Volume",
         "display": None,
         "held_by": None,
@@ -113,7 +114,7 @@ def test_a_records_amount_is_recorded_and_drawn(world: World) -> None:
     assert by_mass.status_code == 200, by_mass.content
     movement = by_mass.json()["movement"]
     assert (movement["kind"], movement["change"], movement["balance"]) == ("drawn", "-25", "212.5")
-    assert movement["given"] == {"value": "50", "unit": "ug"}
+    assert movement["given"] == {"value": "50", "unit": "ug", "unit_symbol": "μg"}
     # Never below zero: it says how much there is.
     too_much = api.post(
         f"/entities/{made['hrid']}/amount/draw", {"amount": {"value": 1, "unit": "mL"}}
@@ -209,7 +210,7 @@ def test_a_mass_given_when_its_made_is_its_volume_at_its_concentration(world: Wo
     assert made["amount"]["value"] == "25"
     (recorded,) = api.get(f"/entities/{made['hrid']}/amount/movements").json()["items"]
     assert (recorded["kind"], recorded["change"], recorded["balance"]) == ("recorded", "25", "25")
-    assert recorded["given"] == {"value": "50", "unit": "ug"}
+    assert recorded["given"] == {"value": "50", "unit": "ug", "unit_symbol": "μg"}
     # Without a concentration, a mass isn't a volume.
     unmade = create(
         api, world.project, {"label": "S-2"}, SAMPLE, amount={"value": 50, "unit": "ug"}
@@ -898,9 +899,17 @@ def test_the_ledger_keeps_what_was_asked_for_exactly(world: World) -> None:
     )
     assert drawn.status_code == 200, drawn.content
     assert drawn.json()["movement"]["change"] == "-0.0000001"
-    assert drawn.json()["movement"]["given"] == {"value": "0.0000000000001", "unit": "L"}
+    assert drawn.json()["movement"]["given"] == {
+        "value": "0.0000000000001",
+        "unit": "L",
+        "unit_symbol": "L",
+    }
     (listed, *_) = api.get(f"/entities/{tube['hrid']}/amount/movements").json()["items"]
-    assert listed["given"] == {"value": "0.0000000000001", "unit": "L"}
+    assert listed["given"] == {
+        "value": "0.0000000000001",
+        "unit": "L",
+        "unit_symbol": "L",
+    }
     assert Movement.objects.get(pk=listed["id"]).given_value == Decimal("1E-13")
     beyond = api.post(
         f"/entities/{tube['hrid']}/amount/draw",

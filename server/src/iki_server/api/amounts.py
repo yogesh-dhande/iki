@@ -46,6 +46,7 @@ from iki_server.entities import access
 from iki_server.entities.models import Entity
 from iki_server.entities.values import UNREADABLE_REFERENCE, Invalid
 from iki_server.storage import services as storage
+from iki_spec import units
 
 router = Router(tags=["amounts"])
 
@@ -56,6 +57,7 @@ QuantityIn = AmountIn
 class GivenOut(Schema):
     value: str
     unit: str
+    unit_symbol: str = Field(description="`unit` as people write it, such as μL.")
 
 
 class MovementOut(Schema):
@@ -74,6 +76,7 @@ class MovementOut(Schema):
     )
     balance: str = Field(pattern=r"^\d+(\.\d+)?$", description="How much it had after.")
     unit: str
+    unit_symbol: str = Field(description="`unit` as people write it, such as μL.")
     given: GivenOut | None = Field(description="What was asked for, in the unit it was asked in.")
     counterpart: UUID | Literal["unreadable"] | None = Field(
         description="The other record's ID, or `unreadable` if you can't read it."
@@ -184,7 +187,12 @@ def movement_out(m: Movement, refs: Collection[str]) -> dict[str, Any]:
         "change": _plain(m.change),
         "balance": _plain(m.balance),
         "unit": m.unit,
-        "given": {"value": _plain(m.given_value), "unit": m.given_unit}
+        "unit_symbol": units.symbol(m.unit),
+        "given": {
+            "value": _plain(m.given_value),
+            "unit": m.given_unit,
+            "unit_symbol": units.symbol(m.given_unit),
+        }
         if m.given_value is not None
         else None,
         "counterpart": readable(m.counterpart_id),
