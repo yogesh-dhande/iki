@@ -534,7 +534,7 @@ describe("a plugin's starter", () => {
     onStarters(procedureStarter(), SERVICE, [ADA, carl]);
     const { user } = await renderApp("/projects/assay-core/settings/starters/");
     const card = await starterCard();
-    const reviewers = within(card).getByRole("group", { name: "Members who hold Reviewer" });
+    const reviewers = await within(card).findByRole("group", { name: "Members who hold Reviewer" });
     expect(within(reviewers).getByRole("checkbox", { name: "Carl Woese" })).toBeChecked();
     const reviewed = {
       starter: SEARCH_REVIEW,
@@ -654,7 +654,7 @@ describe("a plugin's starter", () => {
     ]);
     const { user } = await renderApp("/projects/assay-core/settings/starters/");
     const card = await starterCard();
-    const reviewers = within(card).getByRole("group", { name: "Members who hold Reviewer" });
+    const reviewers = await within(card).findByRole("group", { name: "Members who hold Reviewer" });
     expect(within(reviewers).getByRole("checkbox", { name: "Carl Woese" })).toBeChecked();
     answer(`POST /api/v1/starters/${SEARCH_REVIEW}/preview`, {
       starter: SEARCH_REVIEW,
