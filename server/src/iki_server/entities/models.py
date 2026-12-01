@@ -1040,3 +1040,44 @@ class NotebookEdit(models.Model):
                 name="iki_notebook_edit_checkpoint",
             ),
         ]
+
+
+class NotebookCapture(models.Model):
+    """One logical submission of a result table in a notebook entry."""
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    entity = models.ForeignKey(Entity, on_delete=models.PROTECT, related_name="+")
+    block_id = models.UUIDField()
+    key = models.UUIDField()
+    completed_at = models.DateTimeField(null=True)
+
+    class Meta:
+        db_table = "iki_notebook_capture"
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["entity", "block_id"], name="iki_capture_block"),
+            models.UniqueConstraint(fields=["entity", "key"], name="iki_capture_key"),
+        ]
+
+
+class NotebookCaptureRow(models.Model):
+    """A submitted row, its document edit and the exact result revisions it produced."""
+
+    APPEND_ONLY = True
+
+    pk = models.CompositePrimaryKey("capture", "row_id")
+    capture = models.ForeignKey(NotebookCapture, on_delete=models.PROTECT, related_name="rows")
+    row_id = models.UUIDField()
+    edit = models.PositiveIntegerField()
+    record = models.OneToOneField(Entity, on_delete=models.PROTECT, related_name="+")
+    revision = models.PositiveIntegerField()
+    entry_revision = models.PositiveIntegerField(null=True)
+
+    class Meta:
+        db_table = "iki_notebook_capture_row"
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(
+                condition=Q(edit__gt=0, revision__gt=0)
+                & (Q(entry_revision__isnull=True) | Q(entry_revision__gt=0)),
+                name="iki_capture_row_numbers",
+            ),
+        ]

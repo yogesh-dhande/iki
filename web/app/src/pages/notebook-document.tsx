@@ -187,6 +187,44 @@ export function ProtocolStep({
   );
 }
 
+type ResultTable = Extract<ServerBlock, { kind: "table" }>["table"];
+
+function cellText(cell: ResultTable["rows"][number]["cells"][number]): string {
+  return Array.isArray(cell) ? cell.join(", ") : String(cell ?? "");
+}
+
+function columnText(column: ResultTable["columns"][number]): string {
+  return column.unit ? `${column.field} (${column.unit})` : column.field;
+}
+
+function ResultTableView({ table }: { table: ResultTable }) {
+  return (
+    <div className="table-scroll">
+      <table className="table">
+        <caption>Result table · {table.type}</caption>
+        <thead>
+          <tr>
+            {table.columns.map((column) => (
+              <th key={column.field} scope="col">
+                {columnText(column)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {table.rows.map((row) => (
+            <tr key={row.id}>
+              {table.columns.map((column, index) => (
+                <td key={column.field}>{cellText(row.cells[index] ?? null)}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 /** One block, as it reads. */
 export function BlockView({
   block,
@@ -237,6 +275,8 @@ export function BlockView({
           <figcaption className="nb-caption-read">{block.caption}</figcaption>
         </figure>
       );
+    case "table":
+      return <ResultTableView table={block.table} />;
     case "step":
       return (
         <ProtocolStep instruction={block.instruction} required={block.required} outcome={outcome} />
@@ -330,6 +370,12 @@ function blockText(block: ServerBlock): string {
     case "image":
     case "file":
       return block.caption;
+    case "table":
+      return [
+        block.table.type,
+        block.table.columns.map(columnText).join("\t"),
+        ...block.table.rows.map((row) => row.cells.map(cellText).join("\t")),
+      ].join("\n");
     case "step":
       return `${block.instruction}${block.required ? " (required)" : ""}`;
   }

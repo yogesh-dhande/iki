@@ -1582,6 +1582,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/entities/{ref}/notebook-source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a captured record's source notebook row
+         * @description Locate the entry, edit, block and row that produced this record, when the caller
+         *     can read the source notebook's owning project.
+         */
+        get: operations["iki_server_api_notebooks_get_notebook_result_source"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/entities/{ref}/origins": {
         parameters: {
             query?: never;
@@ -3075,6 +3096,94 @@ export interface paths {
          */
         put: operations["iki_server_api_protocols_record_notebook_protocol_step"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notebook-entries/{ref}/result-tables/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check result table cells without saving
+         * @description Check unsaved cells using the same conversion, field and record rules as submission.
+         *     Send all rows to check for duplicates across the table. Problems name the row ID and
+         *     column position. A null column identifies a problem that belongs to the whole row.
+         */
+        post: operations["iki_server_api_notebooks_check_notebook_result_table"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notebook-entries/{ref}/result-tables/columns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List fields and input units for a result table
+         * @description Fields the selected type can take from table cells, including reference targets,
+         *     choices and suggested input units. A field with why_not cannot be selected.
+         */
+        get: operations["iki_server_api_notebooks_get_notebook_result_columns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notebook-entries/{ref}/result-tables/{block_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a saved result table's submission status
+         * @description Find the submission key and result revisions after reopening the draft. Pending
+         *     rows have not been captured. Use the check operation to see current problems.
+         */
+        get: operations["iki_server_api_notebooks_get_notebook_result_table"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notebook-entries/{ref}/result-tables/{block_id}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit or resume a notebook result table
+         * @description Submit the saved table. Each successful row makes a record and keeps its exact
+         *     result revision for review. If some rows fail, correct the pending rows in the draft
+         *     and retry with the same idempotency key and the new edit number. Already submitted
+         *     rows keep their records. A completed submission can be replayed with its original
+         *     key and preconditions. Correct a submitted value through the record's API.
+         */
+        post: operations["iki_server_api_notebooks_submit_notebook_result_table"];
         delete?: never;
         options?: never;
         head?: never;
@@ -10329,9 +10438,14 @@ export interface components {
         };
         /**
          * EvidenceRecordOut
-         * @description A record a signature is given on (ADR 0333), at its current revision.
+         * @description A record a signature is given on (ADR 0333), at the revision it covers.
          */
         EvidenceRecordOut: {
+            /**
+             * Entry Revision
+             * @description The registry entry revision pinned with a captured result.
+             */
+            entry_revision?: number | null;
             /**
              * Final
              * @description Whether its review is in a final state (ADR 0301); null for a type without a review.
@@ -14244,7 +14358,7 @@ export interface components {
              * Body
              * @description The entire document, in order. Preserve the block IDs you received.
              */
-            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"])[];
+            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["ResultTableBlock"])[];
             /**
              * Edit
              * @description The draft version you read.
@@ -14269,6 +14383,140 @@ export interface components {
              * @enum {string}
              */
             kind: "inserted" | "edited" | "removed" | "moved";
+        };
+        /** NotebookCaptureCheckIn */
+        NotebookCaptureCheckIn: {
+            /**
+             * Block Id
+             * @description Existing table block ID. Omit to check a new table before autosave.
+             */
+            block_id?: string | null;
+            table: components["schemas"]["NotebookResultTable"];
+        };
+        /** NotebookCaptureOut */
+        NotebookCaptureOut: {
+            /** Complete */
+            complete: boolean;
+            /** Edit */
+            edit: number;
+            /** Idempotency Key */
+            idempotency_key: string | null;
+            /** Rows */
+            rows: components["schemas"]["NotebookCaptureRowOut"][];
+            /** Submission Id */
+            submission_id: string | null;
+        };
+        /** NotebookCaptureProblem */
+        NotebookCaptureProblem: {
+            /**
+             * Column
+             * @description Zero-based column position, or null for a row issue.
+             */
+            column: number | null;
+            /** Detail */
+            detail: string;
+            /**
+             * Field
+             * @description The corresponding field of the type, when known.
+             */
+            field: string | null;
+            /** Kind */
+            kind?: "ambiguous" | null;
+        };
+        /** NotebookCaptureRowOut */
+        NotebookCaptureRowOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Problems */
+            problems: components["schemas"]["NotebookCaptureProblem"][];
+            /** @description The submitted result and its pin, if readable. */
+            record: components["schemas"]["NotebookCapturedRecord"] | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "ready" | "invalid" | "submitted";
+        };
+        /** NotebookCaptureSource */
+        NotebookCaptureSource: {
+            /**
+             * Block Id
+             * Format: uuid
+             */
+            block_id: string;
+            /** Entry Hrid */
+            entry_hrid: string;
+            /**
+             * Entry Id
+             * Format: uuid
+             */
+            entry_id: string;
+            /** Entry Revision */
+            entry_revision: number | null;
+            /** Revision */
+            revision: number;
+            /**
+             * Row Id
+             * Format: uuid
+             */
+            row_id: string;
+            /**
+             * Source Edit
+             * @description Read this edit to see the exact source cells.
+             */
+            source_edit: number;
+            /**
+             * Submission Id
+             * Format: uuid
+             */
+            submission_id: string;
+        };
+        /** NotebookCaptureSubmitIn */
+        NotebookCaptureSubmitIn: {
+            /**
+             * Edit
+             * @description The saved draft edit containing the table to submit.
+             */
+            edit: number;
+            /**
+             * Idempotency Key
+             * Format: uuid
+             * @description Generate once for this table submission. Reuse it after a timeout or when resuming after fixing failed rows.
+             */
+            idempotency_key: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
+        /** NotebookCapturedRecord */
+        NotebookCapturedRecord: {
+            /**
+             * Entry Revision
+             * @description The corresponding registry entry revision.
+             */
+            entry_revision: number | null;
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Revision
+             * @description The result revision originally created by this row.
+             */
+            revision: number;
+            /**
+             * Source Edit
+             * @description The exact notebook edit from which the row was captured.
+             */
+            source_edit: number;
         };
         /** NotebookCheckpointIn */
         NotebookCheckpointIn: {
@@ -14324,7 +14572,7 @@ export interface components {
         /** NotebookDraftOut */
         NotebookDraftOut: {
             /** Body */
-            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"])[];
+            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["ResultTableBlock"])[];
             /**
              * Edit
              * @description The draft version. Send it as edit on autosave and checkpoint.
@@ -14527,6 +14775,57 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** NotebookResultColumn */
+        NotebookResultColumn: {
+            /**
+             * Field
+             * @description The target type's field name.
+             */
+            field: string;
+            /**
+             * Unit
+             * @description Input UCUM unit of a quantity column. Defaults to the type's unit.
+             */
+            unit?: string | null;
+        };
+        /** NotebookResultColumnsOut */
+        NotebookResultColumnsOut: {
+            /** Fields */
+            fields: components["schemas"]["FieldTargetOut"][];
+            /** Type */
+            type: string;
+        };
+        /** NotebookResultRow */
+        NotebookResultRow: {
+            /**
+             * Cells
+             * @description One value per ordered column, with null for a blank. Quantities accept a number in the column unit or text with an explicit unit. List fields accept arrays.
+             */
+            cells: (string | number | boolean | (string | number | boolean | null)[] | null)[];
+            /**
+             * Id
+             * Format: uuid
+             * @description Client-generated stable row ID. Keep it when editing or retrying.
+             */
+            id: string;
+        };
+        /** NotebookResultTable */
+        NotebookResultTable: {
+            /** Columns */
+            columns: components["schemas"]["NotebookResultColumn"][];
+            /** Rows */
+            rows: components["schemas"]["NotebookResultRow"][];
+            /**
+             * Step Id
+             * @description The stable block ID of an earlier step in this entry's body, if linked.
+             */
+            step_id?: string | null;
+            /**
+             * Type
+             * @description The qualified record type name.
+             */
+            type: string;
+        };
         /** NotebookSavedEditOut */
         NotebookSavedEditOut: {
             /** @description The agent that saved it, acting for user, if one did (ADR 0072). */
@@ -14534,7 +14833,7 @@ export interface components {
             /** Base Revision */
             base_revision: number;
             /** Body */
-            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"])[];
+            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["ResultTableBlock"])[];
             /** Changes */
             changes: components["schemas"]["NotebookBlockChangeOut"][];
             /**
@@ -19765,6 +20064,20 @@ export interface components {
              * @description The revision signed for release, if signed.
              */
             signed_revision: number | null;
+        };
+        /** ResultTableBlock */
+        ResultTableBlock: {
+            /**
+             * Block Id
+             * @description Returned by Iki. Preserve it for a kept block and omit it for a new one.
+             */
+            block_id?: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "table";
+            table: components["schemas"]["NotebookResultTable"];
         };
         /**
          * ResultTypeOut
@@ -32598,6 +32911,78 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    iki_server_api_notebooks_get_notebook_result_source: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotebookCaptureSource"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     iki_server_api_entities_list_origins: {
         parameters: {
             query?: {
@@ -39122,6 +39507,351 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProtocolRunOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description `stale`: what you read isn't current. Nothing changed. Its current ETag comes with it. */
+            412: {
+                headers: {
+                    /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem412"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description `precondition_required`: send the ETag you read as If-Match. */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem428"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_notebooks_check_notebook_result_table: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotebookCaptureCheckIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotebookCaptureOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_notebooks_get_notebook_result_columns: {
+        parameters: {
+            query: {
+                type: string;
+            };
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotebookResultColumnsOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_notebooks_get_notebook_result_table: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+                block_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotebookCaptureOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_notebooks_submit_notebook_result_table: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The ETag of the revision you read, such as `"3"`. Required. */
+                "If-Match"?: string | null;
+            };
+            path: {
+                ref: string;
+                block_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotebookCaptureSubmitIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotebookCaptureOut"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */

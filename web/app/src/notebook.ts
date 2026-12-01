@@ -75,10 +75,11 @@ export type Block = Keyed &
     // A protocol’s step (ADR 0335), copied from the version the entry started from: kept
     // as it is, never written in the entry. Its outcome is recorded apart from the body.
     | { kind: "step"; instruction: string; required: boolean }
+    | { kind: "table"; table: Schemas["NotebookResultTable"] }
   );
 export type BlockKind = Block["kind"];
-/** What a person adds to an entry: everything but a protocol's steps. */
-export type WrittenKind = Exclude<BlockKind, "step">;
+/** The kinds this editor inserts into a document. */
+export type WrittenKind = Exclude<BlockKind, "step" | "table">;
 
 let counter = 0;
 /** A key for a block or step the editor made: never a block ID's shape. */
@@ -241,6 +242,8 @@ export function fromServer(body: readonly ServerBlock[]): Block[] {
         return { key, ...id, kind: "file", file: b.file, caption: b.caption };
       case "step":
         return { key, ...id, kind: "step", instruction: b.instruction, required: b.required };
+      case "table":
+        return { key, ...id, kind: "table", table: b.table };
     }
   });
 }
@@ -276,6 +279,7 @@ export function blockProblem(block: Block): string | null {
       return null;
     }
     case "step":
+    case "table":
       return null;
   }
 }
@@ -309,6 +313,8 @@ export function serialize(block: Block): ServerBlock {
     case "step":
       // Sent back exactly as Iki gave it.
       return { ...id, kind: "step", instruction: block.instruction, required: block.required };
+    case "table":
+      return { ...id, kind: "table", table: block.table };
   }
 }
 
@@ -381,6 +387,7 @@ const KIND_LABEL: Record<BlockKind, string> = {
   image: "Image",
   file: "File",
   step: "Protocol step",
+  table: "Result table",
 };
 
 function clip(text: string, length = 48): string {
@@ -400,7 +407,9 @@ export function blockLabel(block: ServerBlock): string {
           ? (block.steps[0]?.text ?? "")
           : block.kind === "step"
             ? block.instruction
-            : block.caption;
+            : block.kind === "table"
+              ? block.table.type
+              : block.caption;
   const shown = clip(text);
   return shown ? `${kind} “${shown}”` : block.kind === "prose" ? "Empty text" : kind;
 }

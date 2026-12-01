@@ -1464,3 +1464,19 @@ def test_notebook_drafts_keep_both_save_preconditions(fake: FakeIki, client: Cli
     )
     assert fake.requests[-1].headers["If-Match"] == '"3"'
     assert json.loads(fake.requests[-1].content) == {"edit": 8, "kind": "idle"}
+
+
+def test_notebook_capture_submission_sends_the_saved_edit_and_key(
+    fake: FakeIki, client: Client
+) -> None:
+    from iki.schema import NotebookCaptureSubmitIn
+
+    base = "/api/v1/notebook-entries/NBK-000001/result-tables/block"
+    pending = {"submission_id": "sub", "idempotency_key": "key", "complete": False, "rows": []}
+    fake.on("POST", base + "/submit", pending)
+    payload: NotebookCaptureSubmitIn = {"edit": 9, "idempotency_key": "key"}
+    assert (
+        client.notebooks.submit_result_table("NBK-000001", "block", payload, revision=4) == pending
+    )
+    assert fake.requests[-1].headers["If-Match"] == '"4"'
+    assert json.loads(fake.requests[-1].content) == payload

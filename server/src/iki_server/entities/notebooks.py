@@ -50,6 +50,7 @@ BLOCK_FIELDS = {
     "image": ({"image", "caption"}, set()),
     "file": ({"file", "caption"}, set()),
     "step": ({"instruction", "required"}, set()),
+    "table": ({"table"}, set()),
 }
 CHECKPOINT_NEEDED = "Save a notebook checkpoint and review its revision before signing or locking."
 
@@ -221,7 +222,7 @@ def _match(edit: NotebookEdit | None, expected: int) -> None:
 def autosave(
     user: User, entity: Entity, body: list[dict[str, Any]], *, revision: int, edit: int, reason: str
 ) -> None:
-    from iki_server.entities import services
+    from iki_server.entities import notebook_capture, services
 
     locked = _locked(user, entity, revision)
     if locked.has_been_locked and not reason.strip():
@@ -237,9 +238,11 @@ def autosave(
         rows = shape(locked.type).field_value(field, body, access.refs_for(user, project))
         validate_body(rows)
         rows = services._row_ids(field, rows, from_history(field, before))
+        after = to_json(field, rows)
+        notebook_capture.validate_document(locked.type, after, before)
     except ValueError as error:
         raise Invalid(problems_of(BODY, error)) from None
-    after = to_json(field, rows)
+    notebook_capture.protect_submitted(locked, before, after)
     # Draft-only attachments remain accessible to the people who read the project,
     # including when removed before a checkpoint.
     file_ids = {row[k] for row in rows for k in ("image", "file") if row[k] is not None}
@@ -248,7 +251,7 @@ def autosave(
     }
     if File.objects.filter(pk__in=new_files).exclude(project=project).exists():
         raise Invalid({BODY: ["Upload draft attachments to this entry's project."]})
-    if after != before:
+    if not same_document(before, after):
         saved = _record(locked, user, previous, after, before, "autosave", revision)
         log.record(
             "notebook.autosaved",
@@ -324,13 +327,25 @@ def _record(
     )
 
 
+def _block_snapshot(block: Mapping[str, Any]) -> str:
+    # Absent optional fields read as null after a schema change. JSON also distinguishes
+    # a result cell's Boolean from an equal Python number, such as false and zero.
+    return json.dumps(
+        {key: value for key, value in block.items() if value is not None}, sort_keys=True
+    )
+
+
+def same_document(before: Sequence[dict[str, Any]], after: Sequence[dict[str, Any]]) -> bool:
+    return list(map(_block_snapshot, before)) == list(map(_block_snapshot, after))
+
+
 def block_changes(
     before: Sequence[dict[str, Any]], after: Sequence[dict[str, Any]]
 ) -> list[dict[str, str]]:
     """Attribute insertions, removals, content edits and reorderings by stable block ID."""
     # Older snapshots do not have cells added to the document schema later.
-    old = {row["block_id"]: {k: v for k, v in row.items() if v is not None} for row in before}
-    new = {row["block_id"]: {k: v for k, v in row.items() if v is not None} for row in after}
+    old = {row["block_id"]: _block_snapshot(row) for row in before}
+    new = {row["block_id"]: _block_snapshot(row) for row in after}
     stayed = old.keys() & new.keys()
     old_at = {key: i for i, key in enumerate(k for k in old if k in stayed)}
     new_at = {key: i for i, key in enumerate(k for k in new if k in stayed)}
