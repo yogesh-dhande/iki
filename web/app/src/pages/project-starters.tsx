@@ -221,7 +221,9 @@ function ProcedureStarterCard({ starter, project }: { starter: Starter; project:
     }
     return out;
   }, [members.data, roles]);
-  const chosen = picked ?? held;
+  // Who holds a role is chosen for it until the Admin chooses, or previews: a role bound
+  // to a part later starts from its holders too.
+  const chosen = { ...held, ...picked };
   const setup: StarterSetup = {
     project: project.id,
     version: starter.version,
@@ -268,6 +270,10 @@ function ProcedureStarterCard({ starter, project }: { starter: Starter; project:
     if (!previewed) {
       apply.reset();
       setChanges(null);
+      // Who was chosen is now the Admin's choice, not who holds each role as the members
+      // were last read: reading them again (another Admin's change, the tab shown again)
+      // leaves the plan previewed in place, and applying says what changed (ADR 0207).
+      setPicked(chosen);
       preview.mutate(setup, {
         onSuccess: (result) => {
           setPlan({ key, plan: result });

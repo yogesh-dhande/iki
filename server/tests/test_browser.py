@@ -5562,6 +5562,9 @@ def test_a_starter_whose_plan_changed_is_reviewed_again_before_it_applies(
     card = page.get_by_role("region", name="Purity checks")
     card.get_by_text("Not applied here").wait_for()
     card.get_by_role("radio", name=re.compile("^Research")).check()
+    # Its flow is drawn above the form's buttons once read, moving them down: pressing one
+    # before that can release over a member's label instead, which clicks nothing.
+    card.get_by_role("list", name="Review’s states", exact=True).wait_for()
     # Research asks only for its reviewer, whom the viewer already is.
     reviewers = card.get_by_role("group", name="Reviewer", exact=True)
     expect(reviewers.get_by_role("checkbox", name=re.compile("^Viewer"))).to_be_checked()
