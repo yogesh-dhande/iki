@@ -31,7 +31,7 @@ variables {
   files = {
     bucket_arn  = "arn:aws:s3:::iki-test-files-123456789012"
     kms_key_arn = "arn:aws:kms:eu-west-1:123456789012:key/files"
-    prefix      = "prod/"
+    prefix      = "/prod/"
   }
   external_secrets = {
     secret_arns = ["arn:aws:secretsmanager:eu-west-1:123456789012:secret:iki-test/django-AbCdEf"]
@@ -205,4 +205,43 @@ run "external_dns_plans_before_its_zone_exists" {
   module {
     source = "./tests/zone_made_alongside"
   }
+}
+
+run "only_temporary_file_versions_can_be_deleted" {
+  assert {
+    condition = toset(flatten([
+      for s in data.aws_iam_policy_document.server.statement : tolist(s.resources)
+      if contains(s.actions, "s3:DeleteObjectVersion")
+      ])) == toset([
+      for kind in ["artifacts", "bundles", "checkpoints", "imports", "record-exports", "spreadsheets"] :
+      "arn:aws:s3:::iki-test-files-123456789012/prod/${kind}/*"
+    ])
+    error_message = "Permanent deletion must be limited to the server's temporary version prefixes."
+  }
+  assert {
+    condition = toset(flatten([
+      for s in data.aws_iam_policy_document.server.statement : tolist(s.resources)
+      if contains(s.actions, "s3:DeleteObject")
+      ])) == toset([
+      for kind in ["artifacts", "bundles", "checkpoints", "imports", "record-exports", "spreadsheets", "uploads"] :
+      "arn:aws:s3:::iki-test-files-123456789012/prod/${kind}/*"
+    ])
+    error_message = "The server can discard staged uploads and temporary files."
+  }
+  assert {
+    condition     = !anytrue([for s in data.aws_iam_policy_document.server.statement : contains(s.actions, "s3:PutLifecycleConfiguration")])
+    error_message = "Only OpenTofu manages lifecycle rules."
+  }
+}
+
+run "rejects_wildcards_in_the_iam_prefix" {
+  command = plan
+  variables {
+    files = {
+      bucket_arn  = "arn:aws:s3:::iki-test-files-123456789012"
+      kms_key_arn = "arn:aws:kms:eu-west-1:123456789012:key/files"
+      prefix      = "prod*"
+    }
+  }
+  expect_failures = [var.files]
 }

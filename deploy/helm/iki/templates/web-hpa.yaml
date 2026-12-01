@@ -1,4 +1,4 @@
-{{- if .Values.web.autoscaling.enabled }}
+{{- if and .Values.web.autoscaling.enabled (not .Values.recoveryMode) }}
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:

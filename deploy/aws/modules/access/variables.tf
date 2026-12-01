@@ -37,6 +37,11 @@ variable "files" {
     kms_key_arn = string
     prefix      = optional(string, "")
   })
+
+  validation {
+    condition     = !can(regex("[*?]|[&$]\\{", var.files.prefix))
+    error_message = "The files prefix must be literal: IAM wildcards and policy variables are forbidden."
+  }
 }
 
 variable "register_locations" {

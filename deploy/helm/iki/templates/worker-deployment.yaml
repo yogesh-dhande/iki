@@ -20,7 +20,7 @@ metadata:
     {{- include "iki.labels" . | nindent 4 }}
     app.kubernetes.io/component: worker
 spec:
-  replicas: {{ $w.replicas }}
+  replicas: {{ ternary 0 $w.replicas .Values.recoveryMode }}
   revisionHistoryLimit: 5
   selector:
     matchLabels:

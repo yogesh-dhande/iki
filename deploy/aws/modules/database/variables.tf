@@ -100,11 +100,12 @@ variable "deletion_protection" {
 variable "dr_backup_retention_days" {
   description = "How far back the copy in the DR region reaches, in days."
   type        = number
-  default     = 7
+  default     = 35
+  nullable    = false
 
   validation {
-    condition     = var.dr_backup_retention_days >= 1 && var.dr_backup_retention_days <= 35
-    error_message = "Keep 1 to 35 days of backups in the DR region."
+    condition     = var.dr_backup_retention_days >= var.backup_retention_days && var.dr_backup_retention_days <= 35
+    error_message = "The DR backup retention must cover the database recovery window and cannot exceed 35 days."
   }
 }
 

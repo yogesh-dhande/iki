@@ -11,6 +11,7 @@ metadata:
     app.kubernetes.io/component: maintenance
 spec:
   schedule: {{ .Values.maintenance.schedule | quote }}
+  suspend: {{ .Values.recoveryMode }}
   timeZone: Etc/UTC
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 3600

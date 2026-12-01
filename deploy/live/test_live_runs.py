@@ -74,6 +74,25 @@ def test_a_cloud_is_due_after_a_relevant_change_and_not_after_another(repo: Path
     assert all(v.due for v in live_runs.due("HEAD", repo, record))
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "deploy/helm/iki/templates/maintenance-cronjob.yaml",
+        "deploy/live/iki_live.py",
+        "server/src/iki_server/core/management/commands/check_restore.py",
+        "server/src/iki_server/core/restore.py",
+    ],
+)
+def test_a_recovery_change_makes_every_cloud_due(repo: Path, path: str) -> None:
+    tested = commit(repo, {path: "a"}, "tested")
+    record = repo / "runs.json"
+    for cloud in live_runs.CLOUDS:
+        live_runs.append(entry(cloud, tested), record)
+
+    commit(repo, {path: "b"}, "change recovery")
+    assert all(v.due and v.paths == [path] for v in live_runs.due("HEAD", repo, record))
+
+
 def test_a_change_to_what_the_backend_run_runs_makes_every_cloud_due(repo: Path) -> None:
     """The action's script runs on each cloud's nodes, in the worker the run tests too."""
     script = "plugins/protein/scripts/proteins.py"

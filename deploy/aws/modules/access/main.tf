@@ -11,7 +11,7 @@ locals {
   account   = data.aws_caller_identity.here.account_id
   partition = data.aws_partition.here.partition
   tags      = merge(var.tags, { "iki.ikisci.org/deployment" = var.name })
-  prefix    = var.files.prefix
+  prefix    = trim(var.files.prefix, "/") == "" ? "" : "${trim(var.files.prefix, "/")}/"
   # Iki's own server pods: web, task runners and the hourly maintenance job. Each has its
   # own role, so CloudTrail says which one did what, with the same permissions.
   server = {
@@ -44,8 +44,8 @@ data "aws_iam_policy_document" "assume" {
 
 # --- Iki's server pods -------------------------------------------------------------------
 
-# The files bucket under Iki's prefix: read, write, and delete versions (artifacts and
-# bundles expire, ADR 0068 and 0096), with its key. Registered locations, read only.
+# Read and write under Iki's prefix, with its key. Only temporary files can be
+# permanently deleted. Registered locations are read only.
 data "aws_iam_policy_document" "server" {
   statement {
     sid       = "FindFiles"
@@ -62,10 +62,10 @@ data "aws_iam_policy_document" "server" {
   }
   statement {
     sid = "CheckTheBucket"
-    # `iki-server setup_storage` checks versioning and sets Iki's CORS and lifecycle rules.
+    # Setup checks versioning and the lifecycle rules OpenTofu set, and can set CORS.
     actions = [
       "s3:GetBucketVersioning", "s3:GetBucketLocation", "s3:GetBucketCORS", "s3:PutBucketCORS",
-      "s3:GetLifecycleConfiguration", "s3:PutLifecycleConfiguration",
+      "s3:GetLifecycleConfiguration",
     ]
     resources = [var.files.bucket_arn]
   }
@@ -73,10 +73,24 @@ data "aws_iam_policy_document" "server" {
     sid = "ReadAndWriteFiles"
     actions = [
       "s3:GetObject", "s3:GetObjectVersion",
-      "s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion",
+      "s3:PutObject",
       "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts",
     ]
     resources = ["${var.files.bucket_arn}/${local.prefix}*"]
+  }
+  statement {
+    sid       = "DiscardStagedUploads"
+    actions   = ["s3:DeleteObject"]
+    resources = ["${var.files.bucket_arn}/${local.prefix}uploads/*"]
+  }
+  statement {
+    sid     = "DeleteTemporaryFileVersions"
+    actions = ["s3:DeleteObject", "s3:DeleteObjectVersion"]
+    # These are the keys passed to storage.delete_for_good. Staged uploads
+    # only use storage.delete and the bucket's lifecycle rule.
+    resources = [for kind in ["artifacts", "bundles", "checkpoints", "imports", "record-exports", "spreadsheets"] :
+      "${var.files.bucket_arn}/${local.prefix}${kind}/*"
+    ]
   }
   statement {
     sid       = "UseTheFilesKey"

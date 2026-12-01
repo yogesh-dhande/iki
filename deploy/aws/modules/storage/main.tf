@@ -1,7 +1,7 @@
 # The files bucket (ADR 0036, 0097): versioned, encrypted with a key of its own, private,
 # TLS only, its access logged, and every version replicated to the DR region. Iki never
-# overwrites what it stores, so versions are its history, not churn. Its lifecycle rule
-# and CORS are Iki's own: `iki-server setup_storage` sets them, beside any others.
+# overwrites what it stores. OpenTofu expires staged uploads only; durable
+# versions have no lifecycle expiry in either region. Iki sets its own CORS.
 
 data "aws_region" "here" {}
 
@@ -78,7 +78,6 @@ data "aws_kms_key" "adopted" {
 
 resource "aws_s3_bucket" "files" {
   #checkov:skip=CKV2_AWS_62:Iki learns of uploads through its own API, not S3 events.
-  #checkov:skip=CKV2_AWS_61:`iki-server setup_storage` owns the lifecycle rule (abandoned uploads) and CORS, merged with any others; OpenTofu would overwrite them. Nothing else expires here: Iki expires artifacts and bundles itself, and records it.
   count  = local.adopted ? 0 : 1
   bucket = local.files
   tags   = local.tags
@@ -88,6 +87,36 @@ resource "aws_s3_bucket_versioning" "files" {
   bucket = local.adopted ? data.aws_s3_bucket.adopted[0].id : aws_s3_bucket.files[0].id
   versioning_configuration {
     status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "files" {
+  bucket     = local.adopted ? data.aws_s3_bucket.adopted[0].id : aws_s3_bucket.files[0].id
+  depends_on = [aws_s3_bucket_versioning.files]
+
+  rule {
+    id     = "iki-uploads"
+    status = "Enabled"
+    filter {
+      prefix = "${join("/", compact([trim(var.prefix, "/"), "uploads"]))}/"
+    }
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 2
+    }
+    expiration {
+      days = 2
+    }
+  }
+
+  # Server-side copies of large files also use multipart uploads. Abort only
+  # unfinished transfers, leaving every completed version outside uploads/ intact.
+  rule {
+    id     = "abort-incomplete-multipart-uploads"
+    status = "Enabled"
+    filter {}
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
   }
 }
 
@@ -295,7 +324,7 @@ resource "aws_s3_bucket" "dr" {
   #checkov:skip=CKV_AWS_18:Only replication writes here; reading it, to recover, is an AWS API call CloudTrail records.
   #checkov:skip=CKV_AWS_144:This is the replica.
   #checkov:skip=CKV2_AWS_62:Nothing acts on replicated files.
-  #checkov:skip=CKV2_AWS_61:Replicas are kept as long as the files they copy; Iki's own expiry removes the originals.
+  #checkov:skip=CKV2_AWS_61:Replica versions have no lifecycle expiry so any database recovery point can still read its files.
   provider = aws.dr
   bucket   = local.dr
   tags     = local.tags

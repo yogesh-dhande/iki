@@ -1,4 +1,4 @@
-{{- if .Values.migrate.enabled }}
+{{- if and .Values.migrate.enabled (not .Values.recoveryMode) }}
 # Migrates the database to this release's build before any new web pod
 # starts, as the migrator (the schema's owner). Rolling back to an older build
 # reverses the plugin migrations it lacks, unless that could lose data (ADR

@@ -296,6 +296,10 @@ monitoring:
     # Labels the operator's ruleSelector matches, e.g. release: kube-prometheus-stack.
     labels: {}
 
+# During recovery, keep writers at zero and suspend maintenance while checking
+# the restored data. See docs/disaster-recovery.md before using this.
+recoveryMode: false
+
 web:
   replicas: 2
   # Seconds an idle connection stays open. Must be longer than your load
