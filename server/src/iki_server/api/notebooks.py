@@ -6,19 +6,22 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from django.db import transaction
+from django.db.models import Count, F, OuterRef, Q, QuerySet, Subquery
+from django.db.models.functions import Coalesce, Greatest
 from django.http import HttpRequest, HttpResponse
 from ninja import Field, Query, Router, Schema
 from pydantic import ConfigDict, StrictBool, StringConstraints
 
+from iki_plugin_iki__core.models import NotebookEntry, NotebookFolder
 from iki_server.api import preconditions
 from iki_server.api.common import caller, project, require
 from iki_server.api.entities import CreatedOut, _created, _find, _invalid
-from iki_server.api.pagination import PageParams, page
+from iki_server.api.pagination import PageParams, page, page_by
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
-from iki_server.api.schemas import Page
+from iki_server.api.schemas import AgentOut, Page, UserOut, agent_out
 from iki_server.entities import access, notebooks, services
-from iki_server.entities.models import Entity, NotebookEdit
+from iki_server.entities.models import Entity, NotebookEdit, Revision
 from iki_server.entities.values import Invalid
 from iki_server.org.permissions import Action
 from iki_server.reviews import pins
@@ -136,13 +139,25 @@ class NotebookEditOut(Schema):
     revision: int | None = Field(description="The new entity revision for a checkpoint.")
     kind: Literal["autosave", "checkpoint", "idle", "submit", "sign"]
     user_id: UUID | None
+    user: UserOut | None = Field(description="Who saved it.")
     via: str
+    agent: AgentOut | None = Field(
+        description="The agent that saved it, acting for user, if one did (ADR 0072)."
+    )
     created_at: datetime
     changes: list[NotebookBlockChangeOut]
+
+    @staticmethod
+    def resolve_agent(edit: NotebookEdit) -> dict[str, Any] | None:
+        return agent_out(edit.agent, edit.client)
 
 
 class NotebookSavedEditOut(NotebookEditOut):
     body: list[NotebookBlock]
+
+    @staticmethod
+    def resolve_body(edit: NotebookEdit) -> list[dict[str, Any]]:
+        return _blocks(edit.body)
 
 
 class NotebookChildOut(Schema):
@@ -152,8 +167,41 @@ class NotebookChildOut(Schema):
     type: str
     revision: int
     review: str
+    review_label: str | None = Field(
+        description="The review state's label in the procedure the entry is pinned to."
+    )
     signed: bool = Field(description="Whether the entry is in a signed final state.")
     archived: bool
+
+
+class NotebookFolderOut(Schema):
+    id: UUID
+    hrid: str
+    name: str
+    parent: UUID | None = Field(description="Empty at the root of the project's notebook.")
+    revision: int
+    entries: int = Field(description="The active entries filed directly in it.")
+
+
+class NotebookEntrySummaryOut(NotebookChildOut):
+    folder: UUID | None
+    part_of: UUID | None
+    locked: bool
+    created_by: UserOut | None = Field(description="Who started the entry.")
+    created_at: datetime
+    checkpointed_at: datetime = Field(description="When its current revision was saved.")
+    edited_at: datetime = Field(description="When its document or record last changed.")
+    edited_by: UserOut | None = Field(description="Who made the last save.")
+    pending: bool = Field(description="Whether autosaves are waiting for a checkpoint.")
+
+
+class NotebookEntryFilters(PageParams):
+    folder: UUID | None = Field(
+        None, description="Only entries filed directly in this folder. See root."
+    )
+    root: bool = Field(False, description="Only entries at the root, in no folder.")
+    q: str = Field("", max_length=200, description="Entries whose HRID or title contains it.")
+    archived: bool = Field(False, description="Archived entries instead of active ones.")
 
 
 class NotebookStartFromIn(_Closed):
@@ -317,7 +365,7 @@ def list_notebook_edits(
     """Newest first. Checkpoints include the resulting entity revision.
     Read a single edit to see its document snapshot."""
     entry = _entry(request, ref, draft=True)
-    edits = NotebookEdit.objects.filter(entity=entry).defer("body")
+    edits = NotebookEdit.objects.filter(entity=entry).defer("body").select_related("user", "agent")
     return page(edits, params, key="sequence", newest_first=True)
 
 
@@ -326,10 +374,10 @@ def list_notebook_edits(
     response=NotebookSavedEditOut,
     summary="Read the notebook document saved by an edit",
 )
-def get_notebook_edit(request: HttpRequest, ref: str, sequence: int) -> dict[str, Any]:
-    edit = NotebookEdit.objects.get(entity=_entry(request, ref, draft=True), sequence=sequence)
-    info = NotebookEditOut.from_orm(edit).model_dump()
-    return {**info, "body": _blocks(edit.body)}
+def get_notebook_edit(request: HttpRequest, ref: str, sequence: int) -> NotebookEdit:
+    return NotebookEdit.objects.select_related("user", "agent").get(
+        entity=_entry(request, ref, draft=True), sequence=sequence
+    )
 
 
 @router.get(
@@ -350,18 +398,10 @@ def list_notebook_children(
     result = page(notebooks.children([parent.pk]).filter(pk__in=visible), params)
     entries = result["items"]
     values = services.current_values_of(entries)
-    pinned = pins.pins_of(entries)
+    reviews = _reviews(entries, values)
     children = []
     for entry in entries:
         fields = values[entry.pk]
-        state = fields["review"]
-        pin = pinned[entry.pk]
-        signed = False
-        if pin is not None:
-            procedure = pins.installed(pin.procedure)
-            signed = state == procedure.flows[pin.flow].route[-1] and bool(
-                procedure.states[state].signature
-            )
         children.append(
             {
                 "id": entry.pk,
@@ -369,12 +409,152 @@ def list_notebook_children(
                 "title": fields["title"],
                 "type": entry.type,
                 "revision": entry.revision,
-                "review": state,
-                "signed": signed,
+                **reviews[entry.pk],
                 "archived": entry.archived_at is not None,
             }
         )
     result["items"] = children
+    return result
+
+
+def _reviews(entries: list[Any], values: dict[Any, dict[str, Any]]) -> dict[Any, dict[str, Any]]:
+    """Each entry's review state, its label, and whether it's a signed final state."""
+    pinned = pins.pins_of(entries)
+    out = {}
+    for entry in entries:
+        state = values[entry.pk]["review"]
+        pin = pinned[entry.pk]
+        label = None
+        signed = False
+        if pin is not None:
+            procedure = pins.installed(pin.procedure)
+            found = procedure.states.get(state)
+            label = found.label if found is not None else None
+            signed = state == procedure.flows[pin.flow].route[-1] and bool(
+                found is not None and found.signature
+            )
+        out[entry.pk] = {"review": state, "review_label": label, "signed": signed}
+    return out
+
+
+def _notebook_project(request: HttpRequest, project_id: UUID) -> Any:  # noqa: ANN401 - Project
+    return project(caller(request), project_id, Action.PROJECT_READ)
+
+
+@router.get(
+    "/projects/{project_id}/notebook/folders",
+    response=Page[NotebookFolderOut],
+    summary="List a project's notebook folders",
+)
+def list_notebook_folders(
+    request: HttpRequest, project_id: UUID, params: Query[PageParams]
+) -> dict[str, Any]:
+    """Active folders, oldest first, each with its parent and the number of active entries
+    filed directly in it. Create, rename and move folders through the entity API."""
+    target = _notebook_project(request, project_id)
+    filed = NotebookEntry.objects.filter(
+        folder=OuterRef("pk"), archived_at__isnull=True, purged_at__isnull=True
+    )
+    folders = NotebookFolder.objects.filter(
+        owner_project=target, archived_at__isnull=True, purged_at__isnull=True
+    ).annotate(
+        entries=Coalesce(
+            Subquery(filed.order_by().values("folder").annotate(n=Count("pk")).values("n")[:1]),
+            0,
+        )
+    )
+    result = page(folders, params)
+    result["items"] = [
+        {
+            "id": f.pk,
+            "hrid": f.hrid,
+            "name": f.name,
+            "parent": f.parent_id,
+            "revision": f.revision,
+            "entries": f.entries,
+        }
+        for f in result["items"]
+    ]
+    return result
+
+
+def _entries_in(target: Any, filters: NotebookEntryFilters) -> QuerySet[NotebookEntry]:  # noqa: ANN401 - Project
+    entries = NotebookEntry.objects.filter(
+        owner_project=target,
+        purged_at__isnull=True,
+        archived_at__isnull=not filters.archived,
+    )
+    if filters.root:
+        entries = entries.filter(folder__isnull=True)
+    elif filters.folder is not None:
+        entries = entries.filter(folder_id=filters.folder)
+    if q := filters.q.strip():
+        entries = entries.filter(Q(hrid__icontains=q) | Q(title__icontains=q))
+    latest = NotebookEdit.objects.filter(entity=OuterRef("pk")).order_by("-sequence")
+    revised = Revision.objects.filter(entity_id=OuterRef("pk")).order_by("-number")
+    return entries.annotate(
+        saved_at=Subquery(latest.values("created_at")[:1]),
+        saver=Subquery(latest.values("user")[:1]),
+        last_revision=Subquery(latest.values("revision")[:1]),
+        has_edits=Subquery(latest.values("sequence")[:1]),
+        reviser=Subquery(revised.values("user")[:1]),
+        # An autosave, a checkpoint, or a change to the record itself (renamed, signed).
+        edited_at=Greatest(F("saved_at"), F("updated_at")),
+    )
+
+
+@router.get(
+    "/projects/{project_id}/notebook/entries",
+    response=Page[NotebookEntrySummaryOut],
+    summary="List a project's notebook entries",
+)
+def list_notebook_entries(
+    request: HttpRequest, project_id: UUID, filters: Query[NotebookEntryFilters]
+) -> dict[str, Any]:
+    """The project's notebook entries, including experiments, most recently edited first.
+    An autosave counts as an edit, so a draft being written comes first. Each says who
+    started it and made the last save, and whether autosaves wait for a checkpoint."""
+    from iki_server.accounts.models import User
+
+    target = _notebook_project(request, project_id)
+    result = page_by(
+        _entries_in(target, filters).select_related("created_by"),
+        filters,
+        by=("-edited_at", "-pk"),
+    )
+    entries = result["items"]
+    # The title and review state are the entry table's own columns: the body isn't read.
+    reviews = _reviews(entries, {e.pk: {"review": e.review} for e in entries})
+
+    def editor(entry: Any) -> Any:  # noqa: ANN401 - a user's ID
+        saved = entry.saved_at is not None and entry.saved_at >= entry.updated_at
+        return entry.saver if saved else entry.reviser
+
+    editors = User.objects.in_bulk({editor(e) for e in entries} - {None})
+    items = []
+    for entry in entries:
+        pending = entry.has_edits is not None and entry.last_revision is None
+        items.append(
+            {
+                "id": entry.pk,
+                "hrid": entry.hrid,
+                "title": entry.title,
+                "type": entry.type,
+                "revision": entry.revision,
+                **reviews[entry.pk],
+                "archived": entry.archived_at is not None,
+                "folder": entry.folder_id,
+                "part_of": entry.part_of_id,
+                "locked": entry.locked,
+                "created_by": entry.created_by,
+                "created_at": entry.created_at,
+                "checkpointed_at": entry.updated_at,
+                "edited_at": entry.edited_at,
+                "edited_by": editors.get(editor(entry)),
+                "pending": pending,
+            }
+        )
+    result["items"] = items
     return result
 
 
