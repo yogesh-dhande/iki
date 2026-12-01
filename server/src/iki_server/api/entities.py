@@ -984,7 +984,7 @@ class SignatureCan(Schema):
 
 
 class EvidenceRecordOut(Schema):
-    """A record a signature is given on (ADR 0333), at its current revision."""
+    """A record a signature is given on (ADR 0333), at the revision it covers."""
 
     id: UUID
     hrid: str
@@ -992,6 +992,10 @@ class EvidenceRecordOut(Schema):
     type: str
     type_label: str
     revision: int = Field(description="The revision each signature names.")
+    entry_revision: int | None = Field(
+        None,
+        description="The registry entry revision pinned with a captured result.",
+    )
     final: bool | None = Field(
         description="Whether its review is in a final state (ADR 0301); null for a type "
         "without a review."
@@ -2926,25 +2930,52 @@ def _evidence_of(
     found = [every[i] if i is not None else [] for i in at]
     records = list({r.pk: r for each in found for f in each for r in f.records}.values())
     values = services.current_values_of(records) if records else {}
+    wanted = {
+        (record.pk, *f.revisions[record.pk]): record
+        for each in found
+        for f in each
+        for record in f.records
+        if record.pk in f.revisions
+    }
+    historical = (
+        {
+            key: vals
+            for key, (vals, _) in zip(
+                wanted,
+                services.values_and_entries_at(
+                    [(record, rev, entry_rev) for (_, rev, entry_rev), record in wanted.items()]
+                ),
+                strict=True,
+            )
+        }
+        if wanted
+        else {}
+    )
     types = registry.types()
 
-    def final(record: Entity) -> bool | None:
-        review = pins.review_of(record.type)
-        if review is None or review[1].opens:
-            return None
-        return values.get(record.pk, {}).get(review[1].field) in review[1].needs.final
-
-    def record_out(record: Entity) -> dict[str, Any]:
+    def record_out(
+        record: Entity,
+        pinned: tuple[int, int | None] | None,
+    ) -> dict[str, Any]:
+        rev, entry_rev = pinned or (record.revision, None)
+        actual = (
+            values.get(record.pk, {}) if pinned is None else historical[record.pk, rev, entry_rev]
+        )
         fields = shape(record.type).fields()
-        shown = {n: to_json(fields[n], v) for n, v in values.get(record.pk, {}).items()}
+        shown = {n: to_json(fields[n], v) for n, v in actual.items()}
+        review = pins.review_of(record.type)
+        final = None
+        if review is not None and not review[1].opens:
+            final = actual.get(review[1].field) in review[1].needs.final
         return {
             "id": record.pk,
             "hrid": record.hrid,
             "title": _title(record, shown),
             "type": record.type,
             "type_label": types[record.type].label,
-            "revision": record.revision,
-            "final": final(record),
+            "revision": rev,
+            "entry_revision": entry_rev,
+            "final": final,
         }
 
     return [
@@ -2953,7 +2984,7 @@ def _evidence_of(
                 "name": f.evidence.name,
                 "label": f.evidence.label,
                 "description": f.evidence.description,
-                "records": [record_out(r) for r in f.records],
+                "records": [record_out(r, f.revisions.get(r.pk)) for r in f.records],
                 "unseen": f.unseen,
             }
             for f in each

@@ -49,6 +49,7 @@ if TYPE_CHECKING:
         EntityOut,
         EntityTypeOut,
         EntryOut,
+        FieldTargetOut,
         FileCountOut,
         FileOut,
         FileRowOut,
@@ -59,6 +60,10 @@ if TYPE_CHECKING:
         MeOut,
         MovementOut,
         NotebookAutosaveIn,
+        NotebookCaptureCheckIn,
+        NotebookCaptureOut,
+        NotebookCaptureSource,
+        NotebookCaptureSubmitIn,
         NotebookCheckpointIn,
         NotebookChildOut,
         NotebookDraftOut,
@@ -1038,6 +1043,65 @@ class Notebooks(_Part):
                 json=payload,
                 headers=if_match(revision),
             ),
+        )
+
+    def result_columns(self, ref: str, type: str) -> builtins.list[FieldTargetOut]:
+        """Find the fields and input units available to a result table."""
+        return cast(
+            "builtins.list[FieldTargetOut]",
+            self._client.request(
+                "GET",
+                _path("/notebook-entries/{ref}/result-tables/columns", ref=ref),
+                params={"type": type},
+            ),
+        )
+
+    def check_result_table(self, ref: str, payload: NotebookCaptureCheckIn) -> NotebookCaptureOut:
+        """Check unsaved cells and find row and column problems without saving."""
+        return cast(
+            "NotebookCaptureOut",
+            self._client.request(
+                "POST",
+                _path("/notebook-entries/{ref}/result-tables/check", ref=ref),
+                json=payload,
+            ),
+        )
+
+    def result_table(self, ref: str, block_id: str) -> NotebookCaptureOut:
+        """Read submission status and original result revisions for a saved table."""
+        return cast(
+            "NotebookCaptureOut",
+            self._client.request(
+                "GET",
+                _path(
+                    "/notebook-entries/{ref}/result-tables/{block_id}", ref=ref, block_id=block_id
+                ),
+            ),
+        )
+
+    def submit_result_table(
+        self, ref: str, block_id: str, payload: NotebookCaptureSubmitIn, *, revision: int
+    ) -> NotebookCaptureOut:
+        """Submit the saved table, or resume it with the same submission key."""
+        return cast(
+            "NotebookCaptureOut",
+            self._client.request(
+                "POST",
+                _path(
+                    "/notebook-entries/{ref}/result-tables/{block_id}/submit",
+                    ref=ref,
+                    block_id=block_id,
+                ),
+                json=payload,
+                headers=if_match(revision),
+            ),
+        )
+
+    def result_source(self, ref: str) -> NotebookCaptureSource:
+        """Read the source notebook row for a result record."""
+        return cast(
+            "NotebookCaptureSource",
+            self._client.request("GET", _path("/entities/{ref}/notebook-source", ref=ref)),
         )
 
     def checkpoint(

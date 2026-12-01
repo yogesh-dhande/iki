@@ -714,6 +714,7 @@ class NotebookEntry_body(models.Model):
     file = models.ForeignKey(File, models.PROTECT, related_name='+', null=True)
     instruction = models.TextField(null=True)
     required = models.BooleanField(null=True)
+    table = models.JSONField(null=True)
 
     class Meta:
         db_table = 'iki__core_notebookentry__body'
@@ -733,7 +734,9 @@ class NotebookEntry_body(models.Model):
                 name='iki__core_notebookentry__body__block_id__pattern',
             ),
             models.CheckConstraint(
-                condition=Q(kind__in=['section', 'prose', 'checklist', 'image', 'file', 'step']),
+                condition=Q(
+                    kind__in=['section', 'prose', 'checklist', 'image', 'file', 'step', 'table'],
+                ),
                 name='iki__core_notebookentry__body__kind__values',
             ),
             models.CheckConstraint(
@@ -1096,6 +1099,7 @@ class NotebookProtocolVersion_body(models.Model):
     file = models.ForeignKey(File, models.PROTECT, related_name='+', null=True)
     instruction = models.TextField(null=True)
     required = models.BooleanField(null=True)
+    table = models.JSONField(null=True)
 
     class Meta:
         db_table = 'iki__core_notebookprotocolversion__body'
@@ -1115,7 +1119,9 @@ class NotebookProtocolVersion_body(models.Model):
                 name='iki__core_notebookprotocolversion__body__block_id__pattern',
             ),
             models.CheckConstraint(
-                condition=Q(kind__in=['section', 'prose', 'checklist', 'image', 'file', 'step']),
+                condition=Q(
+                    kind__in=['section', 'prose', 'checklist', 'image', 'file', 'step', 'table'],
+                ),
                 name='iki__core_notebookprotocolversion__body__kind__values',
             ),
             models.CheckConstraint(

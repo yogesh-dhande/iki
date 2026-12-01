@@ -50,6 +50,7 @@ BLOCK_FIELDS = {
     "image": ({"image", "caption"}, set()),
     "file": ({"file", "caption"}, set()),
     "step": ({"instruction", "required"}, set()),
+    "table": ({"table"}, set()),
 }
 CHECKPOINT_NEEDED = "Save a notebook checkpoint and review its revision before signing or locking."
 
@@ -221,7 +222,7 @@ def _match(edit: NotebookEdit | None, expected: int) -> None:
 def autosave(
     user: User, entity: Entity, body: list[dict[str, Any]], *, revision: int, edit: int, reason: str
 ) -> None:
-    from iki_server.entities import services
+    from iki_server.entities import notebook_capture, services
 
     locked = _locked(user, entity, revision)
     if locked.has_been_locked and not reason.strip():
@@ -237,9 +238,11 @@ def autosave(
         rows = shape(locked.type).field_value(field, body, access.refs_for(user, project))
         validate_body(rows)
         rows = services._row_ids(field, rows, from_history(field, before))
+        after = to_json(field, rows)
+        notebook_capture.validate_document(locked.type, after, before)
     except ValueError as error:
         raise Invalid(problems_of(BODY, error)) from None
-    after = to_json(field, rows)
+    notebook_capture.protect_submitted(locked, before, after)
     # Draft-only attachments remain accessible to the people who read the project,
     # including when removed before a checkpoint.
     file_ids = {row[k] for row in rows for k in ("image", "file") if row[k] is not None}

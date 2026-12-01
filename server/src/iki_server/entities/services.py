@@ -87,6 +87,7 @@ from iki_server.entities.values import (
     set_with,
     shape,
     subtypes,
+    to_json,
 )
 from iki_server.org.models import Project, registry_of
 from iki_server.org.services import Refused
@@ -961,7 +962,7 @@ def prepare(
     without the plugins' rules (``check_rules=False``): they work a chunk's computed values
     out (ADR 0297) and check its rules at once.
     """
-    from iki_server.entities import notebooks, protocols
+    from iki_server.entities import notebook_capture, notebooks, protocols
 
     if type_name not in registry.types() or type_name == "iki/core.Entity":
         raise Invalid({"type": [f"There's no entity type {type_name}."]})
@@ -1020,6 +1021,7 @@ def prepare(
                     converted = converted or []
                     notebooks.validate_body(converted)
                     given[name] = _row_ids(f, converted, [])
+                    notebook_capture.validate_document(type_name, to_json(f, given[name]))
                 else:
                     given[name] = _row_ids(f, converted)
             except ValueError as error:
@@ -1150,7 +1152,7 @@ def update(
     (ADR 0115). The checks reading them have their results cleared and run again, as an
     edit of them would.
     """
-    from iki_server.entities import notebooks, protocols
+    from iki_server.entities import notebook_capture, notebooks, protocols
     from iki_server.runs import calculations
 
     # Its entry's change is worked out once its own revision is saved, with what it cleared.
@@ -1304,6 +1306,11 @@ def update(
                         ):
                             raise Refused(notebooks.CHECKPOINT_NEEDED)
                     converted = _row_ids(f, converted, existing)
+                    if name == notebooks.BODY and protocols.has_notebook_body(locked.type):
+                        before = to_json(f, existing or [])
+                        after = to_json(f, converted)
+                        notebook_capture.validate_document(locked.type, after, before)
+                        notebook_capture.protect_submitted(locked, before, after)
             except ValueError as error:
                 errors.update(problems_of(name, error))
                 continue

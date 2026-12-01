@@ -12,15 +12,15 @@ revision still holds that content.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 import structlog
 
 from iki_server.entities import access, checking, notebooks, referrers
-from iki_server.entities.models import Entity
+from iki_server.entities.models import Entity, NotebookCaptureRow
 from iki_spec import rules as spec_rules
 from iki_spec.model import Evidence, State
 
@@ -40,6 +40,7 @@ class Found:
     evidence: Evidence
     records: list[Entity]
     unseen: int
+    revisions: Mapping[UUID, tuple[int, int | None]] = field(default_factory=dict)
 
 
 def find(user: User, entity: Entity, state: State) -> list[Found]:
@@ -52,6 +53,7 @@ def find_each(user: User, asks: Sequence[tuple[Entity, State]]) -> list[list[Fou
     together, whoever asks' access checked once, and each ``where`` evaluated once for
     every member it's asked of."""
     out = _notebook_children(user, asks)
+    _add_notebook_results(user, asks, out)
     wanted = [
         (i, entity, state)
         for i, (entity, state) in enumerate(asks)
@@ -123,6 +125,51 @@ def _notebook_children(user: User, asks: Sequence[tuple[Entity, State]]) -> list
     return out
 
 
+_NOTEBOOK_RESULTS = Evidence(
+    name="notebook_results",
+    label="Captured notebook results",
+    referrers="",
+    description="Each captured result at the revision created from its source row.",
+)
+
+
+def _add_notebook_results(
+    user: User, asks: Sequence[tuple[Entity, State]], out: list[list[Found]]
+) -> None:
+    parents = {
+        entity.pk for entity, state in asks if state.signatures and notebooks.is_entry(entity.type)
+    }
+    if not parents:
+        return
+    links = list(
+        NotebookCaptureRow.objects.filter(capture__entity_id__in=parents)
+        .select_related("capture", "record")
+        .order_by("capture_id", "row_id")
+    )
+    if not links:
+        return
+    readable = set(
+        access.visible(user)
+        .filter(pk__in=[link.record_id for link in links])
+        .values_list("pk", flat=True)
+    )
+    records: dict[UUID, list[Entity]] = defaultdict(list)
+    pinned: dict[UUID, tuple[int, int | None]] = {}
+    hidden: dict[UUID, int] = defaultdict(int)
+    for link in links:
+        parent = link.capture.entity_id
+        if link.record_id in readable:
+            records[parent].append(link.record)
+            pinned[link.record_id] = (link.revision, link.entry_revision)
+        else:
+            hidden[parent] += 1
+    for index, (entity, state) in enumerate(asks):
+        if state.signatures and (records[entity.pk] or hidden[entity.pk]):
+            out[index].append(
+                Found(_NOTEBOOK_RESULTS, records[entity.pk], hidden[entity.pk], pinned)
+            )
+
+
 def _where(
     type_name: str,
     name: str,
@@ -160,21 +207,23 @@ def pinned(found: Sequence[Found]) -> dict[str, Any]:
     for each in found:
         records = []
         for record in each.records:
-            entry = (
-                Entity.objects.values_list("revision", flat=True).get(pk=record.entry_id)
-                if record.entry_id is not None
-                else None
-            )
+            if record.pk in each.revisions:
+                revision, entry = each.revisions[record.pk]
+            else:
+                revision = record.revision
+                entry = (
+                    Entity.objects.values_list("revision", flat=True).get(pk=record.entry_id)
+                    if record.entry_id is not None
+                    else None
+                )
             records.append(
                 {
                     "id": str(record.pk),
                     "type": record.type,
                     "hrid": record.hrid,
-                    "revision": record.revision,
+                    "revision": revision,
                     "entry_revision": entry,
-                    "content_sha256": proof.sha256(
-                        canonical_content(record, record.revision, entry)
-                    ),
+                    "content_sha256": proof.sha256(canonical_content(record, revision, entry)),
                 }
             )
         out[each.evidence.name] = {

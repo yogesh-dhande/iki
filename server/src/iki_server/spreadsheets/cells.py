@@ -27,7 +27,7 @@ import io
 import re
 import uuid
 import zoneinfo
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -287,7 +287,7 @@ def items(value: str, separator: str = SEPARATOR) -> list[str]:
     return [part.strip() for row in rows for part in row]
 
 
-def convert(f: Field, column: Column, value: Cell) -> Any:  # noqa: ANN401 - JSON
+def convert(f: Field, column: Column, value: Cell | list[Cell]) -> Any:  # noqa: ANN401 - JSON
     """The cell's value as a create gives it to ``f``, or None for an empty cell. A
     reference is a :class:`Reference` (a list's, a list of them), found later. Raises
     ``ValueError`` with what's wrong with it."""
@@ -295,17 +295,22 @@ def convert(f: Field, column: Column, value: Cell) -> Any:  # noqa: ANN401 - JSO
         return None
     if f.type == "list":
         assert f.items is not None  # noqa: S101 - lists always have items
-        if isinstance(value, str):
+        parts: Sequence[Cell]
+        if isinstance(value, list):
+            parts = value
+        elif isinstance(value, str):
             parts = items(value, column.separator or SEPARATOR)
         else:
             parts = [text_of(value)]
         out = []
-        for number, part in enumerate((p for p in parts if p), start=1):
+        for number, part in enumerate((p for p in parts if p is not None and p != ""), start=1):
             try:
                 out.append(_one(f.items, column, part))
             except ValueError as error:
                 raise ValueError(f"Its item {number}, “{part}”, {error}") from None
         return out
+    if isinstance(value, list):
+        raise ValueError("needs a single value.")
     return _one(f, column, value)
 
 

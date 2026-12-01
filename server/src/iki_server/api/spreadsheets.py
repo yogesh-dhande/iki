@@ -445,15 +445,25 @@ def _target(target: mapping.Target, identity: set[str]) -> dict[str, Any]:
     }
 
 
+def field_targets(
+    type_name: str, targets: list[mapping.Target] | None = None
+) -> list[dict[str, Any]]:
+    entity_type = registry.types().get(type_name)
+    if entity_type is None:
+        return []
+    owner = registry.identity_owner(entity_type)
+    identity = set(owner.identity) if owner else set()
+    if targets is None:
+        targets = mapping.targets(type_name)
+    return [_target(target, identity) for target in targets]
+
+
 def _out(me: User, imported: SpreadsheetImport) -> dict[str, Any]:
     sheet = services.sheet_of(imported)
     sample: list[list[str]] = sheet.get("sample", [])
     headers = services.headers_of(imported)
-    exists = imported.type in registry.types()
-    targets = mapping.targets(imported.type) if exists else []
-    entity_type = registry.types().get(imported.type)
-    owner = registry.identity_owner(entity_type) if entity_type else None
-    identity = set(owner.identity) if owner else set()
+    targets = mapping.targets(imported.type) if imported.type in registry.types() else []
+    options = field_targets(imported.type, targets)
     by_index = {c.index: c for c in mapping.columns_from_json(imported.columns)}
     columns = []
     start = max(imported.first_row, 1)
@@ -481,7 +491,7 @@ def _out(me: User, imported: SpreadsheetImport) -> dict[str, Any]:
     mapped = {c.field for c in by_index.values() if c.field}
     warnings = [
         f"{t['label']} is required, and no column is mapped to it."
-        for t in (_target(x, identity) for x in targets)
+        for t in options
         if t["required"]
         and t["why_not"] is None
         and t["name"] not in mapped
@@ -554,7 +564,7 @@ def _out(me: User, imported: SpreadsheetImport) -> dict[str, Any]:
         "readings": services.readings(imported),
         "sample": sample,
         "columns": columns,
-        "fields": [_target(t, identity) for t in targets],
+        "fields": options,
         "mapping": shown_mapping,
         "applied_mapping": pinned,
         "mappings": suggested,
