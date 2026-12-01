@@ -46,6 +46,8 @@ import {
   type Revision,
 } from "../entities";
 
+import { useFeatureEditor } from "../feature-editor";
+import { featuresViewer } from "../features";
 import { entryQuery, entryRevisionQuery } from "../registries";
 import { usePageTitle } from "../layout";
 import { isServiceField } from "../requests";
@@ -75,7 +77,14 @@ import {
   Value,
 } from "./entity-value";
 import { CalculationsWatch } from "./calculations-watch";
-import { FeatureTable, MiniMap, useMiniMap, type MapOf } from "./record-map";
+import {
+  FeatureTable,
+  focusFeatureRow,
+  MiniMap,
+  miniMapOf,
+  useMiniMap,
+  type MapOf,
+} from "./record-map";
 import { UtcTime, Via } from "./revision-text";
 import { Button, ConfirmDialog, Loading, RelativeTime, TextField, Time } from "../ui";
 import { refreshFor } from "../refreshed-when";
@@ -1010,6 +1019,16 @@ export function EntityOverview() {
   const asked = sides ? own.filter((f) => !isServiceField(sides, f.name)) : own;
   const served = sides ? own.filter((f) => isServiceField(sides, f.name)) : [];
   const map = useMiniMap(entity, type);
+  // Its features, edited from their table and the map, for a reader who may change them; a
+  // feature pressed on the map is marked in the table, where its editing is.
+  const [picked, setPicked] = useState<{ index: number } | null>(null);
+  const editor = useFeatureEditor(
+    entity,
+    type,
+    map?.field ?? (type ? featuresViewer(type)?.features : null),
+    focusFeatureRow,
+  );
+  const features = map ?? (editor.editable && type ? miniMapOf(entity, type, true) : null);
   const lineage = lineageOf(entity.type, types);
   const gel = lineage.includes("iki/plasmid.Assembly")
     ? "assembly"
@@ -1128,12 +1147,23 @@ export function EntityOverview() {
               />
             </section>
           ) : null}
-          {map ? <FeatureTable map={map} entity={entity} /> : null}
+          {features ? (
+            <FeatureTable map={features} entity={entity} editor={editor} picked={picked} />
+          ) : null}
+          {editor.dialog}
           {collection ? <CollectionMembers entity={entity} types={types} /> : null}
           {app ? <AppSpec app={entity} /> : null}
         </div>
         <aside className="record-rail" aria-label="About this record">
-          {map ? <MiniMap map={map} entity={entity} /> : null}
+          {map ? (
+            <MiniMap
+              map={map}
+              entity={entity}
+              onPick={(index) => {
+                setPicked({ index });
+              }}
+            />
+          ) : null}
           <Details entity={entity} type={type} />
           <LineageCard entity={entity} />
         </aside>

@@ -302,16 +302,17 @@ describe("a record's header", () => {
       "href",
       "/entities/PLS-000001/viewers/sequence/",
     );
-    // Its features' table: what they are and where they lie.
+    // Its features' table: what they are and where they lie, and, for someone who may
+    // change them, their editing.
     const table = screen.getByRole("table", { name: "Features of pUC19c" });
     expect(
       within(table)
         .getAllByRole("row")
         .map((r) => r.textContent),
     ).toEqual([
-      "FeatureKindStartEndStrand",
-      "lac promoterpromoter1090reverse",
-      "AmpRCDS200380reverse",
+      "FeatureKindStartEndStrandChange",
+      "lac promoterpromoter1090reverseEditRemove",
+      "AmpRCDS200380reverseEditRemove",
     ]);
   });
 

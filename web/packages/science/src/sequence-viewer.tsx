@@ -108,7 +108,19 @@ export interface SequenceData {
   library?: { features?: readonly SequenceFeature[]; version?: string };
   tracks?: SequenceTrack[];
   feature?: FeatureRef;
+  /** Its recorded features may be changed by the person viewing them: the viewer offers to
+   * add one over what's selected, and to edit or remove each, and asks its host to
+   * (`feature-edit`), which saves the change and gives it the features as they are then.
+   * Library features are found, not recorded, so they aren't offered. */
+  editable?: boolean;
 }
+
+/** What the person asked to do to the recorded features, as `feature-edit` says it: add one
+ * over the bases selected (from 1, inclusive; an end before the start runs across the
+ * origin), if any are, or edit or remove the one at `index` in `features`. */
+export type FeatureEditRequest =
+  | { action: "add"; start: number | null; end: number | null }
+  | { action: "edit" | "remove"; index: number };
 
 export interface SequenceSelection {
   /** Zero-based insertion point, from before the first residue to after the last. */
@@ -160,14 +172,35 @@ const tenths = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 1,
 });
 
+/** The feature shown, found again in features that changed (the host saved an edit): where
+ * one is just as it was, else at its place in the list if the list is as long as it was
+ * (it was the one edited), else none (it was removed). */
+function foundAgain(
+  shown: Feature | null,
+  was: readonly Feature[],
+  features: readonly Feature[],
+): Feature | null {
+  if (!shown) return null;
+  const ref = featureRef(shown);
+  const same = features.find((f) => f.index === shown.index && sameFeature(f, ref));
+  if (same) return same;
+  const moved = features.find((f) => sameFeature(f, ref));
+  if (moved) return moved;
+  const listed = (list: readonly Feature[]) => list.reduce((n, f) => Math.max(n, f.index + 1), 0);
+  if (listed(was) !== listed(features)) return null;
+  return features.find((f) => f.index === shown.index) ?? null;
+}
+
 function SequenceView({
   data,
   reportFeature,
   reportSelection,
+  reportEdit,
 }: {
   data: SequenceData;
   reportFeature: (feature: FeatureRef | null) => void;
   reportSelection: (selection: SequenceSelection) => void;
+  reportEdit: (request: FeatureEditRequest) => void;
 }) {
   const ids = useId();
   const { sequence, alphabet, feature } = data;
@@ -213,6 +246,13 @@ function SequenceView({
   const [shown, setShown] = useState<Feature | null>(() =>
     feature ? (features.find((f) => sameFeature(f, feature)) ?? null) : null,
   );
+  // Features given again (the host saved a change to them): the one shown is found again.
+  const [shownAmong, setShownAmong] = useState(features);
+  if (shownAmong !== features) {
+    setShownAmong(features);
+    setShown(foundAgain(shown, shownAmong, features));
+  }
+  const editable = Boolean(data.editable && data.features);
   const [at, setAt] = useState<Caret>(AT_START);
   const circular = data.topology === "circular";
   // What copying said, of the selection it copied: once that changes, it's old news.
@@ -225,7 +265,10 @@ function SequenceView({
   const tools = useRef<HTMLDivElement | null>(null);
   // A row to bring into view, asked for afresh each time (a new object): the rows' own
   // scrolling does it.
-  const [revealed, setRevealed] = useState<{ row: number } | null>(null);
+  // A feature a view names is brought into view as it opens.
+  const [revealed, setRevealed] = useState<{ row: number } | null>(() =>
+    shown ? { row: Math.floor((shown.start - 1) / ROW) } : null,
+  );
   // Finding a motif: what's typed, where it's looked for, and the match gone to.
   const [typed, setTyped] = useState("");
   const [bothStrands, setBothStrands] = useState(true);
@@ -341,6 +384,12 @@ function SequenceView({
             : `Copied ${count} ${noun}.`,
       });
     });
+  }
+
+  /** Shows a feature from a table, bringing its first row into view; or stops showing one. */
+  function show(f: Feature | null) {
+    setShown(f);
+    if (f) setRevealed({ row: Math.floor((f.start - 1) / ROW) });
   }
 
   const kinds = [...new Set(features.map((f) => kindOf(f.type)))];
@@ -513,11 +562,35 @@ function SequenceView({
                 Copy reverse complement
               </button>
             )}
+            {editable ? (
+              <button
+                type="button"
+                className="button"
+                aria-describedby={span ? `${ids}-at` : undefined}
+                onClick={() => {
+                  reportEdit({ action: "add", start: span?.[0] ?? null, end: span?.[1] ?? null });
+                }}
+              >
+                Add feature
+              </button>
+            ) : null}
             <span role="status" className={said ? undefined : "visually-hidden"}>
               {said}
             </span>
           </div>
         </div>
+        {shown ? (
+          <ShownFeature
+            feature={shown}
+            length={sequence.length}
+            unit={unit}
+            editable={editable && recordedFeatures.includes(shown)}
+            reportEdit={reportEdit}
+            onHide={() => {
+              setShown(null);
+            }}
+          />
+        ) : null}
       </div>
       <Residues
         sequence={sequence}
@@ -525,6 +598,7 @@ function SequenceView({
         features={features}
         tracks={drawn}
         shown={shown}
+        onPick={setShown}
         paired={double && pairing}
         lanes={lanes}
         label={`${data.label ?? "Sequence"} of ${data.title}`}
@@ -555,7 +629,8 @@ function SequenceView({
           features={recordedFeatures}
           length={sequence.length}
           shown={shown}
-          onShow={setShown}
+          onShow={show}
+          {...(editable ? { reportEdit } : {})}
         />
       ) : null}
       {data.library ? (
@@ -563,7 +638,7 @@ function SequenceView({
           features={libraryFeatures}
           length={sequence.length}
           shown={shown}
-          onShow={setShown}
+          onShow={show}
           library={{
             id: `${ids}-library`,
             searched: Array.isArray(data.library.features),
@@ -572,6 +647,69 @@ function SequenceView({
         />
       ) : null}
     </>
+  );
+}
+
+const STRAND_WORDS = {
+  forward: "forward strand",
+  reverse: "reverse strand",
+  mixed: "both strands",
+  none: "no strand",
+} as const;
+
+/** The feature shown, in words over the rows, where it stays as they scroll: what it is,
+ * where and on which strand; with editing it or removing it, for a recorded feature the
+ * person may change. */
+function ShownFeature({
+  feature,
+  length,
+  unit,
+  editable,
+  reportEdit,
+  onHide,
+}: {
+  feature: Feature;
+  length: number;
+  unit: string;
+  editable: boolean;
+  reportEdit: (request: FeatureEditRequest) => void;
+  onHide: () => void;
+}) {
+  const name = featureName(feature);
+  return (
+    <div className="sequence-shown" role="group" aria-label={`Shown feature: ${name}`}>
+      <p className="sequence-shown-text">
+        <strong>{name}</strong>: {feature.type}, {locationText(feature)},{" "}
+        {STRAND_WORDS[feature.strand]}, {lengthText(feature, length, number)} {unit}
+      </p>
+      <div className="sequence-copy">
+        {editable ? (
+          <>
+            <button
+              type="button"
+              className="button"
+              onClick={() => {
+                reportEdit({ action: "edit", index: feature.index });
+              }}
+            >
+              Edit
+            </button>
+            <button
+              type="button"
+              className="button"
+              onClick={() => {
+                reportEdit({ action: "remove", index: feature.index });
+              }}
+            >
+              Remove
+            </button>
+          </>
+        ) : null}
+        <button type="button" className="button button-quiet" onClick={onHide}>
+          Hide
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -913,6 +1051,7 @@ function Residues({
   features,
   tracks,
   shown,
+  onPick,
   paired,
   lanes: translated,
   label,
@@ -932,6 +1071,8 @@ function Residues({
   features: readonly Feature[];
   tracks: Drawn[];
   shown: Feature | null;
+  /** A feature's bar was pressed: it's shown, and its bases selected. */
+  onPick: (feature: Feature) => void;
   /** Whether to draw the complementary strand under each row. */
   paired: boolean;
   /** Translation lanes: coding sequences', then reading frames'. */
@@ -1001,12 +1142,10 @@ function Residues({
     scrollMargin: margin,
     scrollPaddingStart: overlaid,
   });
-  // Showing a feature brings its first row into view.
-  useEffect(() => {
-    if (shown) virtualizer.scrollToIndex(Math.floor((shown.start - 1) / ROW), { align: "center" });
-  }, [shown, virtualizer]);
   const [focused, setFocused] = useState(false);
   const dragging = useRef(false);
+  /** The feature whose bar was pressed, shown once it's released. */
+  const pressedBar = useRef<Feature | null>(null);
   useEffect(() => {
     if (revealed) virtualizer.scrollToIndex(revealed.row, { align: "center" });
   }, [revealed, virtualizer]);
@@ -1076,6 +1215,9 @@ function Residues({
       event.target instanceof Element ? event.target.closest<HTMLElement>("[data-feature]") : null;
     const picked = bar ? features.find((f) => String(f.index) === bar.dataset["feature"]) : null;
     if (picked) {
+      // Shown on release, not here: the card that says it goes above the rows, and the
+      // press and release must land on the same bar.
+      pressedBar.current = picked;
       onMove({
         anchor: picked.start - 1,
         caret: picked.end,
@@ -1110,6 +1252,9 @@ function Residues({
 
   function released(event: PointerEvent<HTMLDivElement>) {
     dragging.current = false;
+    const bar = pressedBar.current;
+    pressedBar.current = null;
+    if (bar && event.type === "pointerup") onPick(bar);
     if (
       "hasPointerCapture" in event.currentTarget &&
       event.currentTarget.hasPointerCapture(event.pointerId)
@@ -1397,17 +1542,45 @@ function FeatureTable({
   shown,
   onShow,
   library,
+  reportEdit,
 }: {
   features: readonly Feature[];
   length: number;
   shown: Feature | null;
   onShow: (feature: Feature | null) => void;
   library?: { id: string; searched: boolean; version: string | null };
+  /** Its features may be changed: each row offers editing and removing it, and the table
+   * adding one. */
+  reportEdit?: ((request: FeatureEditRequest) => void) | undefined;
 }) {
-  if (!library && !features.length) return <p className="muted">It has no features yet.</p>;
+  const add = reportEdit ? (
+    <button
+      type="button"
+      className="button"
+      data-add-feature=""
+      onClick={() => {
+        reportEdit({ action: "add", start: null, end: null });
+      }}
+    >
+      Add feature
+    </button>
+  ) : null;
+  if (!library && !features.length) {
+    return add ? (
+      <section className="card sequence-features" aria-label="Features">
+        <p className="muted">It has no features yet.</p>
+        {add}
+      </section>
+    ) : (
+      <p className="muted">It has no features yet.</p>
+    );
+  }
   return (
-    <section className="card" aria-labelledby={library?.id}>
-      <h2 id={library?.id}>{library ? "Library features" : "Features"}</h2>
+    <section className="card sequence-features" aria-labelledby={library?.id}>
+      <div className="sequence-features-head">
+        <h2 id={library?.id}>{library ? "Library features" : "Features"}</h2>
+        {add}
+      </div>
       {library?.version ? <p className="muted">{library.version}</p> : null}
       {features.length ? (
         <div className="table-scroll">
@@ -1423,13 +1596,18 @@ function FeatureTable({
                 <th scope="col">
                   <span className="visually-hidden">Show</span>
                 </th>
+                {reportEdit ? (
+                  <th scope="col">
+                    <span className="visually-hidden">Change</span>
+                  </th>
+                ) : null}
               </tr>
             </thead>
             <tbody>
               {features.map((f) => {
                 const showing = shown?.index === f.index;
                 return (
-                  <tr key={f.index}>
+                  <tr key={f.index} data-feature-row={f.index}>
                     <th scope="row">
                       <span
                         className={`feature-swatch feature-${kindOf(f.type)}`}
@@ -1457,6 +1635,31 @@ function FeatureTable({
                         {showing ? "Hide" : "Show"}
                       </button>
                     </td>
+                    {reportEdit ? (
+                      <td className="sequence-feature-change">
+                        <button
+                          type="button"
+                          className="button button-quiet"
+                          data-edit=""
+                          aria-label={`Edit ${featureName(f)}`}
+                          onClick={() => {
+                            reportEdit({ action: "edit", index: f.index });
+                          }}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="button button-quiet"
+                          aria-label={`Remove ${featureName(f)}`}
+                          onClick={() => {
+                            reportEdit({ action: "remove", index: f.index });
+                          }}
+                        >
+                          Remove
+                        </button>
+                      </td>
+                    ) : null}
                   </tr>
                 );
               })}
@@ -1470,6 +1673,21 @@ function FeatureTable({
       )}
     </section>
   );
+}
+
+/** Whether two inputs show the same sequence, the same way, differing at most in their
+ * features: what a host gives once it's saved a change to them. */
+function sameSequence(was: SequenceData | null, next: SequenceData | null): boolean {
+  if (!was || !next) return false;
+  const keys = ["sequence", "title", "alphabet", "label", "topology", "strands"] as const;
+  if (keys.some((k) => was[k] !== next[k])) return false;
+  const a = was.feature;
+  const b = next.feature;
+  return a === b || (!!a && !!b && sameRef(a, b));
+}
+
+function sameRef(a: FeatureRef, b: FeatureRef): boolean {
+  return a.type === b.type && a.start === b.start && a.end === b.end && a.name === b.name;
 }
 
 /** A client-side element. Assign a new data object to replace its input. */
@@ -1488,10 +1706,25 @@ export class SequenceViewerElement extends ReactElement {
   }
   set data(next: SequenceData | null) {
     if (next === this.value) return;
+    // The same sequence with its features changed (its host saved an edit) is drawn again
+    // where it is, keeping what's selected, found and switched on, and where focus is.
+    // Anything else starts afresh.
+    if (!sameSequence(this.value, next)) this.revision++;
     this.value = next;
-    this.revision++;
     this.feature = next?.feature ?? null;
     this.invalidate();
+  }
+
+  /** Puts focus where a removed feature's row was: on the row in its place, or the one
+   * before it, or else on adding one. */
+  focusFeature(index: number) {
+    const edit = (at: number) =>
+      this.querySelector<HTMLElement>(`[data-feature-row="${String(at)}"] [data-edit]`);
+    (
+      edit(index) ??
+      edit(index - 1) ??
+      this.querySelector<HTMLElement>("[data-add-feature]")
+    )?.focus();
   }
 
   get shownFeature(): FeatureRef | null {
@@ -1509,6 +1742,11 @@ export class SequenceViewerElement extends ReactElement {
       new CustomEvent("selection-change", { detail: selection, bubbles: true, composed: true }),
     );
   };
+  private readonly reportEdit = (request: FeatureEditRequest) => {
+    this.dispatchEvent(
+      new CustomEvent("feature-edit", { detail: request, bubbles: true, composed: true }),
+    );
+  };
 
   protected override renderView() {
     return (
@@ -1524,6 +1762,7 @@ export class SequenceViewerElement extends ReactElement {
             data={this.value}
             reportFeature={this.reportFeature}
             reportSelection={this.reportSelection}
+            reportEdit={this.reportEdit}
           />
         </>
       )

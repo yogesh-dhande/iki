@@ -44,6 +44,7 @@ import {
   type FieldDef,
 } from "../entities";
 import { FieldInput } from "../entity-inputs";
+import { featuresContext } from "../feature-editor";
 import {
   blankMessage,
   encode,
@@ -203,6 +204,7 @@ function Fields({
             note={notes[field.name]}
             disabled={locked.has(field.name)}
             projectId={typeof projectId === "string" ? projectId : projectId(field)}
+            features={featuresContext(type, field.name, drafts)}
           />
           {after?.[field.name]}
         </Fragment>

@@ -7,6 +7,7 @@
 import { createElement, useCallback, useMemo } from "react";
 import "@ikisci/science/sequence-viewer";
 import type {
+  FeatureEditRequest,
   SequenceViewerElement,
   SequenceData,
   SequenceFeature,
@@ -36,6 +37,13 @@ export function hasFeatureLibrary(
   return viewer.alphabet === "dna" && type.fields.some((f) => f.name === "library_features");
 }
 
+/** A sequence viewer's features being edited by its reader: what they ask for goes to
+ * `request`, and `onElement` is given the viewer, to put focus back in it. */
+export interface FeatureEditing {
+  request: (request: FeatureEditRequest) => void;
+  onElement: (element: SequenceViewerElement | null) => void;
+}
+
 /** A viewer, showing `source` as `state` says: for a tab, or for one entity of a saved
  * view. */
 export function ViewerBody({
@@ -45,6 +53,7 @@ export function ViewerBody({
   state,
   camera,
   onCapture,
+  editing,
 }: {
   source: Source;
   type: EntityType;
@@ -54,6 +63,8 @@ export function ViewerBody({
   /** Where a saved view's camera was, for the structure viewer. */
   camera?: Camera | undefined;
   onCapture?: ((capture: Capture | null) => void) | undefined;
+  /** A tab's, for a reader who may change its features. */
+  editing?: FeatureEditing | undefined;
 }) {
   if (viewer.viewer === "alignment") {
     return (
@@ -82,6 +93,7 @@ export function ViewerBody({
       viewer={viewer}
       feature={state?.feature}
       onCapture={onCapture}
+      editing={editing}
     />
   );
 }
@@ -92,13 +104,16 @@ function SequenceViewer({
   viewer,
   feature,
   onCapture,
+  editing,
 }: {
   source: Source;
   type: EntityType;
   viewer: Extract<AnyViewer, { viewer: "sequence" }>;
   feature?: FeatureRef | undefined;
   onCapture?: ((capture: Capture | null) => void) | undefined;
+  editing?: FeatureEditing | undefined;
 }) {
+  const editable = Boolean(editing && viewer.features);
   const data = useMemo((): SequenceData => {
     const value = source.values[viewer.sequence];
     const strands = viewer.strands ? source.values[viewer.strands] : undefined;
@@ -134,20 +149,34 @@ function SequenceViewer({
         id: track.field,
         values: source.values[track.field] as (number | null)[] | null,
       })),
+      ...(editable ? { editable } : {}),
     };
-  }, [source, type, viewer, feature]);
+  }, [source, type, viewer, feature, editable]);
+  const onElement = editing?.onElement;
   const setViewer = useCallback(
-    (element: SequenceViewerElement | null) => {
-      if (!element) {
+    (viewing: SequenceViewerElement | null) => {
+      onElement?.(viewing);
+      if (!viewing) {
         onCapture?.(null);
         return;
       }
       onCapture?.(() => {
-        const shown = element.shownFeature;
+        const shown = viewing.shownFeature;
         return Promise.resolve({ targets: [shown ? { feature: shown } : {}] });
       });
     },
-    [onCapture],
+    [onCapture, onElement],
   );
-  return createElement("iki-sequence-viewer", { data, ref: setViewer });
+  const request = editing?.request;
+  return createElement("iki-sequence-viewer", {
+    data,
+    ref: setViewer,
+    ...(request
+      ? {
+          "onfeature-edit": (event: CustomEvent<FeatureEditRequest>) => {
+            request(event.detail);
+          },
+        }
+      : {}),
+  });
 }

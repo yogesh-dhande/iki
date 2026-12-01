@@ -2966,6 +2966,50 @@ a.lineage-node:focus-visible {
   border-top: 1px solid var(--border);
 }
 
+/* The feature editor (its dialog, a row's Edit and Remove, a form's list of them). */
+.feature-note {
+  margin: 0;
+  padding: calc(9rem / 13) calc(14rem / 13);
+}
+
+.feature-table .feature-change {
+  white-space: nowrap;
+  text-align: right;
+}
+
+.feature-table tr.is-target > * {
+  background: var(--accent-soft);
+}
+
+.feature-table [data-feature-name]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.dialog.feature-dialog {
+  max-width: 32rem;
+}
+
+/* Where it lies: start and end side by side, one above the other on a phone. */
+.feature-place {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0 1rem;
+}
+
+.features-input {
+  min-width: 0;
+}
+
+.features-input .feature-table {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.features-input .features-json {
+  margin-top: 0.75rem;
+}
+
 /* The Audit trail tab: Timeline or By field, narrowed by person and field. */
 /* One row at a desk: the views, the filters, then what can't change beside its download. */
 .trail-toolbar {
