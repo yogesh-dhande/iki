@@ -32,6 +32,13 @@ from iki_server.api.folders import (
 from iki_server.api.graph import FollowedName
 from iki_server.api.notebooks import NotebookAutosaveIn, NotebookCheckpointIn, NotebookStartFromIn
 from iki_server.api.pagination import DEFAULT_LIMIT, MAX_LIMIT
+from iki_server.api.protocols import (
+    NotebookProtocolIn,
+    ProtocolPublicationIn,
+    ProtocolStepIn,
+    ProtocolVersionIn,
+    ProtocolVersionPatch,
+)
 from iki_server.api.runs import MAX_BATCH
 from iki_server.entities.folders import DeleteMode
 from iki_server.entities.record_exports import MAX_RECORDS
@@ -1147,6 +1154,133 @@ def build() -> MCPServer:
                     number=revision,
                 ),
                 body=into.model_dump(mode="json", exclude_none=True),
+            )
+        )
+
+    @server.tool(annotations=READ, title="List a project's notebook protocols")
+    async def list_notebook_protocols(
+        project: UUID, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
+    ) -> CallToolResult:
+        """List a project's notebook methods, with their IDs and archive dates."""
+        return answer(
+            await call(
+                "GET",
+                "/notebook-protocols",
+                query={"project_id": str(project), "limit": limit, "cursor": cursor},
+            )
+        )
+
+    @server.tool(annotations=ADD, title="Create a notebook protocol")
+    async def create_notebook_protocol(protocol: NotebookProtocolIn) -> CallToolResult:
+        """Create the method's catalogue record. Draft a version to define the method."""
+        return answer(
+            await call("POST", "/notebook-protocols", body=protocol.model_dump(mode="json"))
+        )
+
+    @server.tool(annotations=READ, title="List a notebook protocol's versions")
+    async def list_notebook_protocol_versions(
+        ref: Ref, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
+    ) -> CallToolResult:
+        """List drafts and publications. A version marked startable is effective now."""
+        return answer(
+            await call(
+                "GET",
+                path("/notebook-protocols/{ref}/versions", ref=ref),
+                query={"limit": limit, "cursor": cursor},
+            )
+        )
+
+    @server.tool(annotations=ADD, title="Draft a notebook protocol version")
+    async def create_notebook_protocol_version(
+        ref: Ref, draft: ProtocolVersionIn
+    ) -> CallToolResult:
+        """Draft a method with ordered notebook blocks under the project's review procedure.
+        A person submits and approves it by electronic signature in Iki."""
+        return answer(
+            await call(
+                "POST",
+                path("/notebook-protocols/{ref}/versions", ref=ref),
+                body=draft.model_dump(mode="json", exclude_none=True),
+            )
+        )
+
+    @server.tool(annotations=READ, title="Read a notebook protocol version")
+    async def get_notebook_protocol_version(ref: Ref) -> CallToolResult:
+        """Read a protocol version's method, review and publication states and revision."""
+        return answer(await call("GET", path("/notebook-protocol-versions/{ref}", ref=ref)))
+
+    @server.tool(annotations=CHANGE, title="Edit a notebook protocol draft")
+    async def edit_notebook_protocol_version(
+        ref: Ref, revision: Revision, draft: ProtocolVersionPatch
+    ) -> CallToolResult:
+        """Change a draft's identifier, effective date or ordered method. Keep the block
+        IDs of existing blocks. A signed method is locked."""
+        return answer(
+            await call(
+                "PATCH",
+                path("/notebook-protocol-versions/{ref}", ref=ref),
+                body=draft.model_dump(mode="json", exclude_unset=True),
+                if_match=f'"{revision}"',
+            )
+        )
+
+    @server.tool(annotations=CHANGE, title="Publish or withdraw a notebook protocol version")
+    async def set_notebook_protocol_publication(
+        ref: Ref, revision: Revision, publication: ProtocolPublicationIn
+    ) -> CallToolResult:
+        """Publish an approved version under the Protocol publisher role, or withdraw a
+        published version with a reason. Entries already pinned keep that version."""
+        return answer(
+            await call(
+                "POST",
+                path("/notebook-protocol-versions/{ref}/publication", ref=ref),
+                body=publication.model_dump(mode="json"),
+                if_match=f'"{revision}"',
+            )
+        )
+
+    @server.tool(annotations=ADD, title="Start a notebook entry from a protocol")
+    async def start_notebook_from_protocol(ref: Ref, into: NotebookStartFromIn) -> CallToolResult:
+        """Start an entry in the method's project from a published, effective version.
+        The entry keeps its approved method revision and has pending protocol steps."""
+        return answer(
+            await call(
+                "POST",
+                path("/notebook-protocol-versions/{ref}/start-from", ref=ref),
+                body=into.model_dump(mode="json", exclude_none=True),
+            )
+        )
+
+    @server.tool(annotations=READ, title="Read an entry's pinned protocol and step outcomes")
+    async def get_notebook_protocol_run(
+        ref: Ref, revision: Revision | None = None
+    ) -> CallToolResult:
+        """Read the pinned method and step outcomes at the current or chosen entry revision.
+        The method includes a note when a newer version has been published."""
+        return answer(
+            await call(
+                "GET",
+                path("/notebook-entries/{ref}/protocol-run", ref=ref),
+                query={"revision": revision},
+            )
+        )
+
+    @server.tool(annotations=CHANGE, title="Record a required or optional protocol step")
+    async def record_notebook_protocol_step(
+        ref: Ref, revision: Revision, block_id: UUID, outcome: ProtocolStepIn
+    ) -> CallToolResult:
+        """Record done or skipped for a step from the pinned method. A required skip
+        needs a reason. Iki records who and when with the entry's revision."""
+        return answer(
+            await call(
+                "PUT",
+                path(
+                    "/notebook-entries/{ref}/protocol-run/steps/{block_id}",
+                    ref=ref,
+                    block_id=str(block_id),
+                ),
+                body=outcome.model_dump(mode="json"),
+                if_match=f'"{revision}"',
             )
         )
 

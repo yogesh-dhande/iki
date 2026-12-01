@@ -86,8 +86,14 @@ class FileBlock(_Block):
     caption: Caption
 
 
+class ProtocolStepBlock(_Block):
+    kind: Literal["step"]
+    instruction: str = Field(min_length=1, max_length=4000)
+    required: StrictBool = Field(description="A run must record an outcome for this required step.")
+
+
 NotebookBlock = Annotated[
-    SectionBlock | ProseBlock | ChecklistBlock | ImageBlock | FileBlock,
+    SectionBlock | ProseBlock | ChecklistBlock | ImageBlock | FileBlock | ProtocolStepBlock,
     Field(discriminator="kind"),
 ]
 

@@ -165,3 +165,40 @@ It verifies that the child set and revisions stayed the same during reauthentica
 Starting from a revision copies the section headings with the date requested for the new
 entry, and prose and checklists explicitly marked as method. Checklist completion resets
 and block IDs are new. The new record pins the source revision in its provenance.
+
+## Implementation of 62u
+
+A project's `core.NotebookProtocol` record names a method. Each
+`core.NotebookProtocolVersion` has its own version identifier, UTC effective date, and
+revision history. The same `NotebookDocument` field group supplies the ordered blocks
+for a version and an entry. A step block has an instruction and a flag that says
+whether the run requires an outcome. Checklists remain ordinary document blocks.
+
+The lab chooses a review procedure for protocol versions when setting up a project.
+Each new version pins that choice. The supplied procedure has an author submit the
+method and an independent approver sign it into the locking Approved state. Publication
+uses the same separation as specifications (ADR 0241). The Protocol publisher role
+publishes the already signed version or withdraws it with a reason. These are ordinary
+entity state revisions and audit events. Once published, the version keeps its
+approval and controlled content. A changed method is a new draft version.
+
+New runs start in the method's owning project from the latest effective publication.
+A successor's effective date must be later than the dates already on the schedule.
+Publication permits new starts once both publication and the UTC effective date have
+arrived. Withdrawing a scheduled version before it takes effect cancels that scheduled
+change. Withdrawing an effective version closes it to new runs and leaves older
+versions superseded. Publication, withdrawal and starting lock the version then the
+method so these operations agree on the current schedule.
+
+A run pins the revision that recorded approval. It also copies the method into its
+editable body with fresh block IDs. The protocol run read shows the pinned document
+and any newer publication, including a scheduled version. The signed content of the
+entry includes the pin and the outcomes, keyed by the original step block IDs. Iki
+records who marked each step done or skipped and when. Skipping a required step needs
+a reason, and each required step needs an outcome before signing or locking. The entity
+revision and audit event keep each change, including any earlier outcome. Copying an
+ordinary entry revision keeps its existing layout and method rules and makes a new
+entry with its own review.
+
+An Experiment's native protocol pin satisfies its procedure's method citation.
+Experiments with outside methods still give their controlled method ID and revision.

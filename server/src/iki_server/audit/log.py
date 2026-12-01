@@ -255,6 +255,7 @@ ACTIONS: dict[str, str] = {
     "folder.record_removed": "Removed a record from a project folder",
     "folder.record_moved": "Moved a record between project folders",
     "folder.path_changed": "Changed the path of a folder holding a record",
+    "notebook.protocol_step_recorded": "Recorded a notebook protocol step",
     "notebook.autosaved": "Autosaved a notebook draft",
     "scim.group_deleted": "Identity provider removed a group",
     "scim.group_linked": "Linked a group to a team",
