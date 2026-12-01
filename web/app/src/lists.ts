@@ -62,8 +62,8 @@ export const everySavedSearchQuery = queryOptions({
 /** The projects whose records the reader can read, by name: what a list's Project filter
  * offers. Projects they only see (an Org Admin sees them all) hold nothing for them.
  * `ready` once they're listed. */
-export function useReadableProjects(): { projects: Project[]; ready: boolean } {
-  const found = useQuery(projectsQuery);
+export function useReadableProjects(enabled = true): { projects: Project[]; ready: boolean } {
+  const found = useQuery({ ...projectsQuery, enabled });
   const projects = (found.data ?? [])
     .filter((p) => p.can.read)
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));

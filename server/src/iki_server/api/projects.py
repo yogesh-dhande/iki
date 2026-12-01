@@ -67,14 +67,15 @@ def project_roles(request: HttpRequest, params: Query[PageParams]) -> dict[str, 
     found = page_sorted(ProjectRole, params, by=("rank",), key=lambda r: (int(r),))
     return {
         **found,
-        "items": [
-            {
-                "name": role.name.lower(),
-                "label": role.label,
-                "description": PROJECT_ROLE_DESCRIPTIONS[role],
-            }
-            for role in found["items"]
-        ],
+        "items": [role_out(role) for role in found["items"]],
+    }
+
+
+def role_out(role: ProjectRole) -> dict[str, str]:
+    return {
+        "name": role.name.lower(),
+        "label": role.label,
+        "description": PROJECT_ROLE_DESCRIPTIONS[role],
     }
 
 

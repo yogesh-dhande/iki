@@ -9,6 +9,7 @@
  * one the reader can read; one only in a project they aren't in never appears.
  */
 
+import type { Schemas } from "@ikisci/sdk";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -514,6 +515,7 @@ function directionWords(field: FieldDef, descending: boolean): string {
  */
 export function EntityGrid({
   project: fixedProject,
+  projectGrid,
   types,
   search,
   change,
@@ -528,6 +530,11 @@ export function EntityGrid({
   pills = false,
 }: GridScope & {
   project?: Project | undefined;
+  projectGrid?: {
+    views: Schemas["ComponentOut"][];
+    saved: Schemas["SavedSearchOut"][];
+    counts: Schemas["CountsOut"] | null;
+  };
   types: EntityType[];
   search: ListSearch;
   change: (update: (prev: ListSearch) => ListSearch, replace?: boolean) => void;
@@ -543,7 +550,7 @@ export function EntityGrid({
   };
   const across = !fixedProject;
   // Across projects, the project the reader picked, if any: it's then held to it.
-  const { projects: readable, ready: projectsLoaded } = useReadableProjects();
+  const { projects: readable, ready: projectsLoaded } = useReadableProjects(across);
   const chosen = across ? readable.find((p) => p.slug === search.project) : undefined;
   const project = fixedProject ?? chosen;
   // With one type to offer, it's that type's grid.
@@ -603,7 +610,8 @@ export function EntityGrid({
   // the API would answer for it: it isn't searched across every project instead.
   const unknownProject = across && Boolean(search.project) && !chosen;
   // Plugins' components that show this type's results another way (ADR 0117), in a project.
-  const components = useQuery(componentsQuery).data ?? [];
+  const installed = useQuery({ ...componentsQuery, enabled: !projectGrid });
+  const components = projectGrid?.views ?? installed.data ?? [];
   const views = project ? gridViews(type?.name, types, components) : [];
   const shownAs = views.find((v) => v.component.name === search.view);
   const list = useInfiniteQuery({
@@ -613,7 +621,8 @@ export function EntityGrid({
   // How many there are, when the counts know: of the types it shows, current ones, with no
   // search or filter. The sidebar asks the same, so it's usually there already.
   const countable = !unknownProject && !search.collection && !search.run && show === "current";
-  const counts = useQuery({ ...countsQuery(project?.id), enabled: countable });
+  const counted = useQuery({ ...countsQuery(project?.id), enabled: countable && !projectGrid });
+  const counts = projectGrid ? projectGrid.counts : counted.data;
   const applyFilters = (next: Filter[]) => {
     navigate({
       search: (prev) => ({ ...prev, filters: next.length ? next : undefined }),
@@ -682,8 +691,12 @@ export function EntityGrid({
   const pickedRows = rows.filter((e) => picked.has(e.hrid));
   // What's picked runs, or is reassigned (ADR 0122), in a project: the grid's, or across
   // projects, one every picked record is in.
+  const pickedProjects = useReadableProjects(!across && pickedRows.length > 0);
+  const runProjects = across ? readable : pickedProjects.projects;
   const shared = across
-    ? readable.filter((p) => pickedRows.every((e) => (e.projects ?? []).some((q) => q.id === p.id)))
+    ? runProjects.filter((p) =>
+        pickedRows.every((e) => (e.projects ?? []).some((q) => q.id === p.id)),
+      )
     : [];
   const runIn = project?.can.run.length
     ? project
@@ -691,7 +704,7 @@ export function EntityGrid({
       ? shared.find((p) => p.can.run.length && !p.archived)
       : undefined;
   const owners = new Set(pickedRows.map((e) => e.owner_project?.id));
-  const owner = owners.size === 1 ? readable.find((p) => owners.has(p.id)) : undefined;
+  const owner = owners.size === 1 ? runProjects.find((p) => owners.has(p.id)) : undefined;
   const editIn = project ?? owner;
   const assignable = Boolean(type?.fields.some((f) => f.assignment));
   const reassignable = Boolean(assignable && editIn?.can.edit && !editIn.archived);
@@ -799,7 +812,7 @@ export function EntityGrid({
       : fixed.length === 0
         ? null
         : new Set(fixed.flatMap((f) => (Array.isArray(f.value) ? f.value.map(String) : [])));
-  const exact = countable && covered !== undefined ? countOf(counts.data, covered) : null;
+  const exact = countable && covered !== undefined ? countOf(counts ?? undefined, covered) : null;
   const loaded = list.hasNextPage ? `${String(rows.length)}+` : String(rows.length);
   // Unnarrowed, the count the counts know, if they do; narrowed, how many of them match.
   const shown = !narrowed && exact !== null ? exact : rows.length;
@@ -1022,8 +1035,8 @@ export function EntityGrid({
       </div>
       {pills ? (
         <TypePills
-          counts={counts.data?.types}
-          total={counts.data?.total}
+          counts={counts?.types}
+          total={counts?.total}
           types={types}
           chosen={type}
           onPick={pickType}
@@ -1048,7 +1061,7 @@ export function EntityGrid({
         <CollectionBanner reference={search.collection} project={project} />
       ) : null}
       {!library || !project || search.collection ? null : (
-        <SavedSearches project={project} search={search} />
+        <SavedSearches project={project} search={search} items={projectGrid?.saved} />
       )}
       {shownAs && project ? (
         <ShownAs

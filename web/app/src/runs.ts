@@ -326,6 +326,14 @@ export function runQuery(ref: string) {
   });
 }
 
+export function runPageQuery(ref: string) {
+  return queryOptions({
+    queryKey: [...RUNS, "page", ref.toUpperCase()],
+    queryFn: async ({ signal }) =>
+      unwrap(await iki.GET("/api/v1/runs/{ref}/page", { params: { path: { ref } }, signal })),
+  });
+}
+
 /** A batch, by ID or HRID (BAT-000123). */
 export function batchQuery(ref: string) {
   return queryOptions({
@@ -418,17 +426,19 @@ export function moreEffectsQuery(ref: string, after: string) {
   });
 }
 
-export function attemptsQuery(ref: string) {
+export function attemptsQuery(ref: string, cursor?: string) {
   return queryOptions({
-    queryKey: [...RUNS, "attempts", ref.toUpperCase()],
+    queryKey: [...RUNS, "attempts", ref.toUpperCase(), ...(cursor ? [cursor] : [])],
     queryFn: ({ signal }) =>
-      everyPage(async (page) =>
-        unwrap(
-          await iki.GET("/api/v1/runs/{ref}/attempts", {
-            params: { path: { ref }, query: page },
-            signal,
-          }),
-        ),
+      everyPage(
+        async (page) =>
+          unwrap(
+            await iki.GET("/api/v1/runs/{ref}/attempts", {
+              params: { path: { ref }, query: page },
+              signal,
+            }),
+          ),
+        cursor,
       ),
   });
 }
@@ -436,17 +446,19 @@ export function attemptsQuery(ref: string) {
 export type Artifact = Schemas["RunArtifactOut"];
 
 /** Files the run's command wrote that its action keeps (ADR 0068). */
-export function artifactsQuery(ref: string) {
+export function artifactsQuery(ref: string, cursor?: string) {
   return queryOptions({
-    queryKey: [...RUNS, "artifacts", ref.toUpperCase()],
+    queryKey: [...RUNS, "artifacts", ref.toUpperCase(), ...(cursor ? [cursor] : [])],
     queryFn: ({ signal }) =>
-      everyPage(async (page) =>
-        unwrap(
-          await iki.GET("/api/v1/runs/{ref}/artifacts", {
-            params: { path: { ref }, query: page },
-            signal,
-          }),
-        ),
+      everyPage(
+        async (page) =>
+          unwrap(
+            await iki.GET("/api/v1/runs/{ref}/artifacts", {
+              params: { path: { ref }, query: page },
+              signal,
+            }),
+          ),
+        cursor,
       ),
   });
 }
@@ -503,27 +515,28 @@ export function useRunUpdates(
   ref: string,
   enabled: boolean,
   onLog: (attempt: number, size: number) => void,
+  onReady: (refresh: () => void) => void,
 ): void {
   const client = useQueryClient();
-  const logged = useRef(onLog);
-  useEffect(() => {
-    logged.current = onLog;
-  });
+  const refresh = async () => {
+    const queryKey = runPageQuery(ref).queryKey;
+    // Data sent before an event might still be in flight.
+    await client.cancelQueries({ queryKey });
+    await client.invalidateQueries({ queryKey });
+  };
   useStream(
     runEventsUrl(ref),
     enabled,
-    () =>
-      Promise.all([
-        client.invalidateQueries({ queryKey: runQuery(ref).queryKey }),
-        client.invalidateQueries({ queryKey: attemptsQuery(ref).queryKey }),
-      ]),
+    refresh,
     (event, data) => {
       const attempt = data["attempt"];
       const size = data["size"];
       if (event === "log" && typeof attempt === "number" && typeof size === "number") {
-        logged.current(attempt, size);
+        onLog(attempt, size);
       }
     },
+    ["run"],
+    onReady,
   );
 }
 
@@ -590,10 +603,11 @@ export function useStream(
   onEvent?: (event: string, data: Record<string, unknown>) => void,
   /** The events that call `refresh`, besides `resync`. */
   changes: readonly string[] = ["run"],
+  onReady?: (refresh: () => void) => void,
 ): void {
-  const handlers = useRef({ refresh, onEvent });
+  const handlers = useRef({ refresh, onEvent, onReady });
   useEffect(() => {
-    handlers.current = { refresh, onEvent };
+    handlers.current = { refresh, onEvent, onReady };
   });
   // A string, so a new array each render doesn't open the stream again.
   const kinds = changes.join(" ");
@@ -613,7 +627,11 @@ export function useStream(
       if (source || isSignedOut() || isLeaving()) return;
       const stream = new EventSource(url, { withCredentials: true });
       source = stream;
-      stream.addEventListener("ready", reread);
+      stream.addEventListener("ready", () => {
+        const ready = handlers.current.onReady;
+        if (ready) ready(reread);
+        else reread();
+      });
       for (const change of kinds.split(" ")) stream.addEventListener(change, reread);
       stream.addEventListener("resync", reread);
       stream.addEventListener("log", (event: MessageEvent<string>) => {

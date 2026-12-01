@@ -16,7 +16,7 @@ import {
 } from "@tanstack/react-router";
 import type { QueryClient } from "@tanstack/react-query";
 
-import { meQuery, projectQuery, projectsQuery, queryClient, rolesQuery } from "./api";
+import { meQuery, projectsQuery, queryClient, rolesQuery } from "./api";
 import { outsideApisQuery } from "./outside-apis";
 import { deploymentStartersQuery } from "./starters";
 import { Frame } from "./admin";
@@ -25,7 +25,6 @@ import { Home } from "./pages/home";
 import { componentsQuery } from "./components";
 import {
   recordPageQuery,
-  savedSearchesQuery,
   typesQuery,
   validateEntityPageSearch,
   validateEntitySearch,
@@ -56,10 +55,11 @@ import {
   actionsQuery,
   batchQuery,
   validateRunsSearch,
-  runQuery,
   workflowRunQuery,
   type RunStatus,
 } from "./runs";
+import { projectPageQuery, projectRecordsQuery } from "./project";
+
 import { RUN_STATUS } from "./status-words";
 
 // Pages fetched when they're first opened (or a link to one is pointed at), so the first page
@@ -296,11 +296,7 @@ const projectNewRoute = createRoute({
 const projectRoute = createRoute({
   getParentRoute: () => projectsRoute,
   path: "$slug",
-  loader: ({ context, params }) =>
-    Promise.all([
-      context.queryClient.query(projectQuery(params.slug)),
-      context.queryClient.query(rolesQuery),
-    ]),
+  loader: ({ context, params }) => context.queryClient.query(projectPageQuery(params.slug)),
   component: () => (
     <>
       <ProjectTabs />
@@ -326,19 +322,11 @@ const projectEntitiesRoute = createRoute({
   path: "entities",
   // ?type=iki/dna.DNASequence: one type and its subtypes; ?show=archived|all.
   validateSearch: validateEntitySearch,
-  // All the toolbar and the rows above the grid show, before they're drawn: nothing there
-  // arrives late and moves what someone is reaching for.
-  loader: ({ context, params }) =>
-    Promise.all([
-      context.queryClient.query(typesQuery),
-      // Plugins' other views of the results, and the project's saved searches: the page
-      // shows without them if they can't be listed.
-      context.queryClient.query(componentsQuery).catch(() => undefined),
-      context.queryClient
-        .query(projectQuery(params.slug))
-        .then((project) => context.queryClient.query(savedSearchesQuery(project.id)))
-        .catch(() => undefined),
-    ]),
+  // Keep the grid's toolbar stable as the first page opens.
+  loader: async ({ context, params }) => {
+    const { project } = await context.queryClient.query(projectPageQuery(params.slug));
+    if (project.can.read) await context.queryClient.query(projectRecordsQuery(project.id));
+  },
   component: ProjectEntities,
 });
 
@@ -450,7 +438,7 @@ const projectAutomationIndexRoute = createRoute({
   getParentRoute: () => projectAutomationRoute,
   path: "/",
   beforeLoad: async ({ context, params }) => {
-    const project = await context.queryClient.query(projectQuery(params.slug));
+    const { project } = await context.queryClient.query(projectPageQuery(params.slug));
     redirect({
       throw: true,
       to:
@@ -783,11 +771,6 @@ const reconcileRoute = createRoute({
 const runRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "runs/$ref",
-  loader: ({ context, params }) =>
-    Promise.all([
-      context.queryClient.query(runQuery(params.ref)),
-      context.queryClient.query(actionsQuery),
-    ]),
   component: RunPage,
 });
 

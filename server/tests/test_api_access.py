@@ -1373,6 +1373,19 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     ),
     ("GET", "/project-roles", fixed("/project-roles"), row(200)),
     ("GET", "/projects/{project_id}/members", project("/members"), visible(200)),
+    (
+        "GET",
+        "/projects/{slug}/page",
+        lambda w: (f"/projects/{w.project.slug}/page", None),
+        visible(200),
+    ),
+    ("GET", "/projects/{project_id}/overview", project("/overview"), visible(200, org_admin=403)),
+    (
+        "GET",
+        "/projects/{project_id}/records-page",
+        project("/records-page"),
+        visible(200, org_admin=403),
+    ),
     ("GET", "/projects/{project_id}/costs", project("/costs"), visible(200)),
     (
         "GET",
@@ -1888,6 +1901,7 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     # A queued run has no results to compare with yet: those who may run it are told so.
     ("POST", "/runs/{ref}/reproduce", run("/reproduce", {}), editors(409)),
     ("GET", "/runs/{ref}/effects", run("/effects"), readers(200)),
+    ("GET", "/runs/{ref}/page", run("/page"), readers(200)),
     ("GET", "/runs/{ref}/attempts", run("/attempts"), readers(200)),
     ("GET", "/runs/{ref}/artifacts", run("/artifacts"), readers(200)),
     # It has none: readers learn that; others, that there's no such run.

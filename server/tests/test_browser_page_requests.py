@@ -72,11 +72,11 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
     record = Entity.objects.get(pk=protein.pk)
     cookie = session_cookie(user)
     project = f"/projects/{world.project.slug}/"
-    for name, path, heading in (
-        ("record", f"/entities/{record.hrid}/?project={world.project.slug}", "ABL1"),
-        ("project", project, world.project.name),
-        ("records list", project + "entities/", world.project.name),
-        ("run", f"/runs/{run.hrid}/", run.hrid),
+    for name, path, heading, budget in (
+        ("record", f"/entities/{record.hrid}/?project={world.project.slug}", "ABL1", 8),
+        ("project", project, world.project.name, 8),
+        ("records list", project + "entities/", world.project.name, 8),
+        ("run", f"/runs/{run.hrid}/", run.hrid, 7),
     ):
         with browser.new_context(base_url=server.url) as context:
             context.add_cookies([{"name": "iki_session", "value": cookie, "url": server.url}])
@@ -85,9 +85,8 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
             sys.stdout.write(f"\n{name}: {asked.total()} API requests\n")
             for request, count in sorted(asked.items()):
                 sys.stdout.write(f"  {count} × {request}\n")
-            assert asked
+            assert asked.total() <= budget, (name, asked)
+            assert all(count == 1 for count in asked.values()), (name, asked)
             if name == "record":
-                assert asked.total() <= 8, asked
-                assert all(count == 1 for count in asked.values()), asked
                 assert not any("/revisions" in request for request in asked), asked
                 assert not any("/graph?" in request for request in asked), asked

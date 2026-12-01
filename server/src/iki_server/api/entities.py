@@ -3742,7 +3742,11 @@ def count_entities(request: HttpRequest, project: UUID | None = None) -> dict[st
     me = caller(request)
     if project is not None:
         common.project(me, project)
-    found = counts.by_type(me, project)
+    return record_counts(me, project)
+
+
+def record_counts(me: User, project_id: UUID | None) -> dict[str, Any]:
+    found = counts.by_type(me, project_id)
     types = _types()
     if found is None:
         listed = sorted(
@@ -4275,7 +4279,11 @@ def project_changes(
     ``/revisions``."""
     me = caller(request)
     found = project(me, project_id, Action.PROJECT_READ)
-    records = search.queryset(me, search.Search(project=found.pk)).values("pk")
+    return recent_project_changes(me, found.pk, params)
+
+
+def recent_project_changes(me: User, project_id: UUID, params: PageParams) -> dict[str, Any]:
+    records = search.queryset(me, search.Search(project=project_id)).values("pk")
     # Revisions' IDs are UUIDv7, in the order they were made, imported ones' included:
     # newest first by the primary key's index, without sorting the project's history.
     paged = page(

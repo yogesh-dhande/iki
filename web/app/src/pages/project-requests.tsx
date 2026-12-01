@@ -36,7 +36,7 @@ export function ProjectRequestsPage() {
   const search = useSearch({ from: "/projects/$slug/requests" });
   const navigate = useNavigate({ from: "/projects/$slug/requests" });
   const types = useSuspenseQuery(typesQuery).data;
-  const sides = useRequestSides(project);
+  const sides = useRequestSides();
   if (!project.can.read) {
     return <p className="empty">Only the project’s members can see its requests.</p>;
   }

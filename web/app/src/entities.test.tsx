@@ -374,7 +374,7 @@ describe("a project's entities", () => {
       await within(pills).findByRole("button", { name: "All types 5 records" }),
     ).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByRole("combobox", { name: "Type" })).not.toBeInTheDocument();
-    expect(calls("GET", "/api/v1/entities/counts").at(-1)?.query.get("project")).toBe(KINASE.id);
+    expect(calls("GET", "/api/v1/projects/kinase-atlas/page")).toHaveLength(1);
     await user.click(within(pills).getByRole("button", { name: "Protein structure 1 record" }));
     // Archived ones are a filter, as the Filter menu offers it.
     await user.click(screen.getByRole("button", { name: "Filter" }));

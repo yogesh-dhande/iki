@@ -7,21 +7,12 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
-import {
-  meQuery,
-  membersQuery,
-  problemOf,
-  rolesQuery,
-  webhooksQuery,
-  type Member,
-  type Project,
-} from "../api";
+import { meQuery, problemOf, type Member, type Project } from "../api";
+import { projectOverviewQuery, useProjectPage } from "../project";
 import { personName, typesQuery } from "../entities";
 import { initials, swatchOf } from "../project-color";
 import { TypeDot } from "../type-color";
-import { changeWords, changedBy, projectChangesQuery, type ProjectChange } from "../project-page";
-import { countsQuery } from "../lists";
-import { projectTriggersQuery, workflowsQuery } from "../runs";
+import { changeWords, changedBy, type ProjectChange } from "../project-page";
 import { Reserve, useSettled } from "../settling";
 import { Loading, ProblemAlert, RelativeTime, Time } from "../ui";
 
@@ -50,8 +41,7 @@ export function Box({
 
 /** How many of each type of record the project has, each opening that type's table. */
 export function EntityCounts({ project }: { project: Project }) {
-  const counts = useQuery(countsQuery(project.id));
-  const late = useSettled(!counts.isLoading);
+  const { counts } = useProjectPage();
   // The lists across projects name a project by its slug (ADR 0176).
   const held = { project: project.slug };
   return (
@@ -64,48 +54,39 @@ export function EntityCounts({ project }: { project: Project }) {
         </Link>
       }
     >
-      <Reserve
-        late={late}
-        ready={!counts.isLoading}
-        size="reserve-counts"
-        label="Counting its entities…"
-        name="Entities by type"
-      >
-        {counts.isError ? <ProblemAlert problem={problemOf(counts.error)} /> : null}
-        {counts.isPending ? <Loading label="Counting its entities…" /> : null}
-        {counts.data?.types.length === 0 ? (
-          <p className="box-body muted">
-            No entities yet.{" "}
-            {project.can.edit && !project.archived ? (
-              <Link to="/projects/$slug/entities/new/" params={{ slug: project.slug }}>
-                Add one
+      {counts === null ? <p className="box-body muted">Couldn’t count its entities.</p> : null}
+      {counts?.types.length === 0 ? (
+        <p className="box-body muted">
+          No entities yet.{" "}
+          {project.can.edit && !project.archived ? (
+            <Link to="/projects/$slug/entities/new/" params={{ slug: project.slug }}>
+              Add one
+            </Link>
+          ) : null}
+        </p>
+      ) : null}
+      {counts?.types.length ? (
+        <ul className="type-counts" aria-label="Entities by type">
+          {counts.types.map((t) => (
+            <li key={t.type}>
+              <Link to="/entities/types/$/" params={{ _splat: t.type }} search={held}>
+                <span className="type-count-label">
+                  <TypeDot type={t.type} />
+                  {t.label}
+                </span>{" "}
+                {t.count === null ? (
+                  <span className="type-count-value muted" title="Not counted: it would be slow">
+                    <span aria-hidden="true">–</span>
+                    <span className="visually-hidden">not counted</span>
+                  </span>
+                ) : (
+                  <span className="type-count-value">{t.count.toLocaleString("en-GB")}</span>
+                )}
               </Link>
-            ) : null}
-          </p>
-        ) : null}
-        {counts.data?.types.length ? (
-          <ul className="type-counts" aria-label="Entities by type">
-            {counts.data.types.map((t) => (
-              <li key={t.type}>
-                <Link to="/entities/types/$/" params={{ _splat: t.type }} search={held}>
-                  <span className="type-count-label">
-                    <TypeDot type={t.type} />
-                    {t.label}
-                  </span>{" "}
-                  {t.count === null ? (
-                    <span className="type-count-value muted" title="Not counted: it would be slow">
-                      <span aria-hidden="true">–</span>
-                      <span className="visually-hidden">not counted</span>
-                    </span>
-                  ) : (
-                    <span className="type-count-value">{t.count.toLocaleString("en-GB")}</span>
-                  )}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </Reserve>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </Box>
   );
 }
@@ -165,7 +146,10 @@ function ChangeRow({ change, project }: { change: ProjectChange; project: Projec
 
 /** What changed in the project lately, newest first; Auditors open the audit log from it. */
 export function RecentChanges({ project }: { project: Project }) {
-  const changes = useQuery(projectChangesQuery(project.id));
+  const changes = useQuery({
+    ...projectOverviewQuery(project.id),
+    select: (overview) => overview.changes,
+  });
   const me = useQuery(meQuery);
   // Its audit log link is beside its heading, by what the reader may read.
   const late = useSettled(!changes.isLoading && !me.isLoading);
@@ -206,11 +190,7 @@ export function RecentChanges({ project }: { project: Project }) {
 
 /** What the project is for, its team, your role in it, and when it began. */
 export function About({ project }: { project: Project }) {
-  const roles = useQuery(rolesQuery);
-  const late = useSettled(!roles.isLoading);
-  const role = roles.data?.find((r) => r.name === project.my_role);
-  // Whether there's a role is known with the project; what it's called comes with the roles.
-  const roleRow = late ? Boolean(project.my_role) : Boolean(role);
+  const { role } = useProjectPage();
   return (
     <Box id="project-about-title" title="About">
       <div className="box-body">
@@ -220,25 +200,11 @@ export function About({ project }: { project: Project }) {
           <dd>
             <a href={`/teams/${project.team.slug}/`}>{project.team.name}</a>
           </dd>
-          {roleRow ? (
+          {role ? (
             <>
               <dt>Your role</dt>
               <dd>
-                <Reserve
-                  late={late}
-                  ready={!roles.isLoading}
-                  size="reserve-role"
-                  label="Finding your role…"
-                  name="Your role"
-                >
-                  {role ? (
-                    <>
-                      <strong>{role.label}</strong>: {role.description}
-                    </>
-                  ) : (
-                    project.my_role
-                  )}
-                </Reserve>
+                <strong>{role.label}</strong>: {role.description}
               </dd>
             </>
           ) : null}
@@ -253,18 +219,14 @@ export function About({ project }: { project: Project }) {
 }
 
 /** The most members the card shows; the Members tab has them all. */
-const MEMBERS_SHOWN = 12;
-
 function memberName(member: Member): string {
   return member.user ? personName(member.user) : (member.team?.name ?? "");
 }
 
 /** Who's in the project: people, and teams as one each. */
 export function Members({ project }: { project: Project }) {
-  const members = useQuery(membersQuery(project.id));
-  const late = useSettled(!members.isLoading);
-  const found = members.data ?? [];
-  const more = found.length - MEMBERS_SHOWN;
+  const { members_preview: found, member_count: total } = useProjectPage();
+  const more = total - found.length;
   return (
     <Box
       id="project-members-title"
@@ -275,26 +237,16 @@ export function Members({ project }: { project: Project }) {
         </Link>
       }
     >
-      <Reserve
-        late={late}
-        ready={!members.isLoading}
-        size="reserve-members"
-        label="Finding its members…"
-        name="Members"
-      >
-        {members.isError ? <ProblemAlert problem={problemOf(members.error)} /> : null}
-        {members.isPending ? <Loading label="Finding its members…" /> : null}
-        {found.length ? (
-          <ul className="avatars" aria-label="Members">
-            {found.slice(0, MEMBERS_SHOWN).map((m) => (
-              <li key={m.id}>
-                <Avatar id={m.user?.id ?? m.team?.id ?? m.id} name={memberName(m)} />
-              </li>
-            ))}
-            {more > 0 ? <li className="avatars-more muted">+{more}</li> : null}
-          </ul>
-        ) : null}
-      </Reserve>
+      {found.length ? (
+        <ul className="avatars" aria-label="Members">
+          {found.map((m) => (
+            <li key={m.id}>
+              <Avatar id={m.user?.id ?? m.team?.id ?? m.id} name={memberName(m)} />
+            </li>
+          ))}
+          {more > 0 ? <li className="avatars-more muted">+{more}</li> : null}
+        </ul>
+      ) : null}
     </Box>
   );
 }
@@ -305,30 +257,26 @@ function counted(n: number, one: string, many: string): string {
 
 /** How much runs by itself: the workflows it may run, its triggers on, its webhooks. */
 export function Automation({ project }: { project: Project }) {
-  const read = {
-    workflows: useQuery(workflowsQuery),
-    triggers: useQuery(projectTriggersQuery(project.id)),
-    // A query that isn't asked, for one who can't manage them, isn't loading.
-    webhooks: useQuery({ ...webhooksQuery(project.id), enabled: project.can.manage_webhooks }),
-  };
-  const ready = Object.values(read).every((q) => !q.isLoading);
-  const late = useSettled(ready);
-  const workflows = read.workflows.data;
-  const triggers = read.triggers.data;
-  const webhooks = read.webhooks.data;
-  const parts = [
-    workflows ? counted(workflows.length, "workflow", "workflows") : "",
-    triggers
-      ? `${String(triggers.filter((t) => t.enabled).length)} of ${counted(triggers.length, "trigger", "triggers")} on`
-      : "",
-    webhooks ? counted(webhooks.length, "webhook", "webhooks") : "",
-  ].filter(Boolean);
+  const found = useQuery({
+    ...projectOverviewQuery(project.id),
+    select: (overview) => overview.automation,
+  });
+  const late = useSettled(!found.isLoading);
+  const parts = found.data
+    ? [
+        counted(found.data.workflows, "workflow", "workflows"),
+        `${String(found.data.triggers_on)} of ${counted(found.data.triggers, "trigger", "triggers")} on`,
+        ...(found.data.webhooks === null
+          ? []
+          : [counted(found.data.webhooks, "webhook", "webhooks")]),
+      ]
+    : [];
   return (
     <Box id="project-automation-title" title="Automation">
       <div className="box-body">
         <Reserve
           late={late}
-          ready={ready}
+          ready={!found.isLoading}
           size="reserve-line"
           label="Counting its automation…"
           name="Automation"

@@ -54,6 +54,20 @@ resource. Run and import completion use the existing `ENTITIES` refresh
 rules. The overview uses the existing source-list cursors for additional
 pages.
 
+The project header combines the project, role, tab counts and request
+directions. Overview reads its cards together, while opening Plugin panels
+or the notification dialog loads its contents. Entities loads the grid's
+types, saved searches and other views together. The filtered rows keep their
+own cursor. These reads use the entities prefix, with targeted refreshes for
+settings such as intake, the dashboard, saved searches and automation.
+
+A run's page uses the runs prefix for its run, action, project and first
+pages of attempts and artifacts. It subscribes before taking the first
+snapshot so opening a live run needs no startup reread. After a slow or
+failed stream handshake the page can read on its own and catch up on a
+connection or reconnection. Attempt logs are read only while open and when
+the attempt has printed something.
+
 ## Consequences
 
 - Positive: a page that shows something no longer depends on every writer

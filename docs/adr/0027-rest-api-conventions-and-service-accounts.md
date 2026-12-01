@@ -54,7 +54,7 @@ so clients can't forge them to skip filters.
 share 1,200 requests per minute (`IKI_API_RATE_LIMIT_PER_MINUTE`). Bearer access
 tokens share a separate 600 per minute for their account
 (`IKI_API_TOKEN_RATE_LIMIT_PER_MINUTE`), including scripts, agents and service
-accounts. Issuing or refreshing a token does not create a new allowance.
+accounts. Token issue and refresh reuse the same allowance.
 Unauthenticated requests share 60 per client address. Postgres counts each
 allowance across web pods. Responses carry `RateLimit` and `RateLimit-Policy`
 (draft-ietf-httpapi-ratelimit-headers). A `429` adds `Retry-After`.

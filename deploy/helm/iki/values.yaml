@@ -92,8 +92,9 @@ sessions:
 
 api:
   # Browser requests per account per minute. At one cold page every two seconds,
-  # the heaviest measured page (25 requests) uses 750/min. Reserve another 120
-  # for writes, stream reconnects and refreshes, leaving 330 for bursts.
+  # the four measured pages use up to 240/min (8 requests each). Budget for
+  # richer pages at the baseline's 25 requests per load (750/min), plus 120
+  # for writes, stream reconnects and refreshes. That leaves 330 for bursts.
   rateLimitPerMinute: 1200
   # Bearer requests per account per minute, shared by its scripts and agents.
   # Four concurrent jobs doing one write and one read-back each second use

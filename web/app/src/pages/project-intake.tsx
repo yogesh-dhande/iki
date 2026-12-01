@@ -275,7 +275,7 @@ function IntakeForm({
 
 /** What the Requests card reads: the project's sides, the types, and its latest requests. */
 function useProjectRequests(project: Project) {
-  const sides = useRequestSides(project);
+  const sides = useRequestSides();
   const read = useQuery(typesQuery);
   const any = sides.received || sides.sent;
   const latest = useQuery({

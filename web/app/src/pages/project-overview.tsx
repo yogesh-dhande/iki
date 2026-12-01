@@ -4,11 +4,10 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useLayoutEffect, useState } from "react";
 
-import { membersQuery, problemOf, type Project } from "../api";
-import { dashboardQuery } from "../apps";
+import { problemOf, type Project } from "../api";
 import { entityQuery, typesQuery } from "../entities";
 import { usePageTitle } from "../layout";
-import { useJoinAsAdmin, useProject } from "../project";
+import { projectOverviewQuery, useJoinAsAdmin, useProject, useProjectPage } from "../project";
 import { Settling, useSettled } from "../settling";
 import { Button, Loading, ProblemAlert } from "../ui";
 import { AppPanel } from "./app";
@@ -69,7 +68,7 @@ export function ProjectOverview() {
               summary), drawn together once all of it, and the summary's last card, is in. */}
           <Settling className="project-tail">
             {/* What plugins' components find in the project (ADR 0117). */}
-            <PluginSections kind="project.page" project={project} />
+            <ProjectPluginPanels project={project} />
             <ProjectCosts project={project} />
             <ChooseDashboard project={project} />
             <RequestsSettled project={project} />
@@ -90,7 +89,10 @@ export const OVERVIEW_BUDGET_MS = 400;
 
 /** What the project's page opens with, and whether it's all in. */
 function useDashboard(project: Project) {
-  const dashboard = useQuery(dashboardQuery(project.id));
+  const dashboard = useQuery({
+    ...projectOverviewQuery(project.id),
+    select: (overview) => overview.dashboard,
+  });
   const chosen = dashboard.data?.app;
   const app = useQuery({ ...entityQuery(chosen?.hrid ?? ""), enabled: Boolean(chosen) });
   const types = useQuery(typesQuery);
@@ -151,7 +153,10 @@ function DashboardView({
 
 /** For its Admins, while the project has no app for its page: how to choose one. */
 function ChooseDashboard({ project }: { project: Project }) {
-  const dashboard = useQuery(dashboardQuery(project.id));
+  const dashboard = useQuery({
+    ...projectOverviewQuery(project.id),
+    select: (overview) => overview.dashboard,
+  });
   useSettled(!dashboard.isLoading);
   if (!dashboard.data || dashboard.data.app || !project.can.manage || project.archived) {
     return null;
@@ -167,9 +172,27 @@ function ChooseDashboard({ project }: { project: Project }) {
   );
 }
 
+/** A project's plugin frames and data are opened together on demand. */
+function ProjectPluginPanels({ project }: { project: Project }) {
+  const overview = useQuery(projectOverviewQuery(project.id));
+  useSettled(!overview.isLoading);
+  const [open, setOpen] = useState(false);
+  if (!overview.data?.has_plugin_panels) return null;
+  return (
+    <details
+      className="card"
+      onToggle={(event) => {
+        setOpen(event.currentTarget.open);
+      }}
+    >
+      <summary>Plugin panels</summary>
+      {open ? <PluginSections kind="project.page" project={project} /> : null}
+    </details>
+  );
+}
+
 function NotAMember({ project }: { project: Project }) {
-  const members = useQuery(membersQuery(project.id)).data;
-  const admins = members?.filter((m) => m.role === "admin").length;
+  const { has_admin: hasAdmin } = useProjectPage();
   const { join, busy, problem } = useJoinAsAdmin(project);
   return (
     <section className="card">
@@ -178,7 +201,7 @@ function NotAMember({ project }: { project: Project }) {
         As an Org Admin you can see that it exists and who its members are, but not its data. To
         work in it, add yourself as an Admin. This is recorded.
       </p>
-      {admins === 0 ? (
+      {!hasAdmin ? (
         <p>
           <strong>This project has no Admins.</strong> Add yourself to manage it, then hand it to
           someone on the team.

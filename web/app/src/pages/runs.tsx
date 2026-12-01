@@ -4,6 +4,7 @@
  * prints, as it prints it.
  */
 
+import type { Schemas } from "@ikisci/sdk";
 import { unwrap } from "@ikisci/sdk";
 import {
   useInfiniteQuery,
@@ -15,15 +16,7 @@ import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router"
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { AgentRows, Through } from "../agent";
-import {
-  fieldErrors,
-  iki,
-  meQuery,
-  problemOf,
-  projectByIdQuery,
-  useApiMutation,
-  type Project,
-} from "../api";
+import { fieldErrors, iki, meQuery, problemOf, useApiMutation, type Project } from "../api";
 import { capacityText, slurmRequestText, type AttemptSlurm } from "../compute";
 import { machineTime, money } from "../costs";
 import { formatSize, typeLabel, typesQuery } from "../entities";
@@ -45,6 +38,7 @@ import {
   pluginOf,
   projectRunsQuery,
   readLog,
+  runPageQuery,
   runQuery,
   useRunUpdates,
   type Artifact,
@@ -424,11 +418,6 @@ function RunList({
 }
 
 // --- A run's page --------------------------------------------------------------------
-
-function useRun(): Run {
-  const { ref } = useParams({ from: "/runs/$ref" });
-  return useSuspenseQuery(runQuery(ref)).data;
-}
 
 function CancelRun({ run }: { run: Run }) {
   const [asking, setAsking] = useState(false);
@@ -1245,13 +1234,13 @@ function ParamValue({
 function AttemptLog({ runRef, attempt, size }: { runRef: string; attempt: Attempt; size: number }) {
   const [text, setText] = useState("");
   const [next, setNext] = useState(0);
-  const [read, setRead] = useState(false);
+  const [read, setRead] = useState(size === 0);
   const [problem, setProblem] = useState<ReturnType<typeof problemOf>>();
   const box = useRef<HTMLPreElement>(null);
   const atBottom = useRef(true);
   const ended = attempt.finished_at !== null;
   // Past what's kept, the size keeps counting but there's nothing more to read.
-  const behind = !read || (next < size && next < LOG_KEPT_BYTES);
+  const behind = next < size && next < LOG_KEPT_BYTES;
 
   useEffect(() => {
     if (!behind || problem) return;
@@ -1303,7 +1292,7 @@ function AttemptLog({ runRef, attempt, size }: { runRef: string; attempt: Attemp
         ) : null}
       </div>
       <ProblemAlert problem={problem} />
-      {!read ? <Loading label="Loading the log…" /> : null}
+      {!read && behind ? <Loading label="Loading the log…" /> : null}
       {read && !text ? (
         <p className="muted">{ended ? "It printed nothing." : "Nothing printed yet."}</p>
       ) : null}
@@ -1627,23 +1616,73 @@ function AttemptRow({
 }
 
 export function RunPage() {
-  const run = useRun();
-  const actions = useQuery(actionsQuery).data;
-  const action = actions?.find((a) => a.name === run.action);
-  const label = actionLabel(actions, run.action);
-  usePageTitle(`${label} (${run.hrid})`);
-  const project = useQuery(projectByIdQuery(run.project)).data;
-  const attempts = useQuery(attemptsQuery(run.hrid));
-  const artifacts = useQuery(artifactsQuery(run.hrid)).data ?? [];
+  const { ref } = useParams({ from: "/runs/$ref" });
+  return <RunPageRead key={ref} runRef={ref} />;
+}
+
+function RunPageRead({ runRef }: { runRef: string }) {
+  const client = useQueryClient();
+  const query = runPageQuery(runRef);
+  const [started, setStarted] = useState(
+    () => client.getQueryState(query.queryKey)?.status === "success",
+  );
+  const read = useQuery({ ...query, enabled: started });
   const [sizes, setSizes] = useState<Record<number, number>>({});
+  // Subscribe before taking the first snapshot. A slow or unavailable stream still
+  // lets the page load, and catches up when it eventually connects.
+  useEffect(() => {
+    if (started) return;
+    const fallback = setTimeout(() => {
+      setStarted(true);
+    }, 400);
+    return () => {
+      clearTimeout(fallback);
+    };
+  }, [started]);
+  useRunUpdates(
+    runRef,
+    !read.data || !finished(read.data.run.status),
+    (attempt, size) => {
+      setSizes((known) => ({ ...known, [attempt]: Math.max(known[attempt] ?? 0, size) }));
+    },
+    (refresh) => {
+      const known = client.getQueryState(query.queryKey);
+      if (known?.data || known?.fetchStatus === "fetching") refresh();
+      setStarted(true);
+    },
+  );
+  useRefreshWhenDone(read.data && finished(read.data.run.status), "run ended", runRef);
+
+  if (read.isError) throw read.error;
+  if (!read.data) return <Loading label="Opening the run…" />;
+  return <RunDetails page={read.data} sizes={sizes} />;
+}
+
+function RunDetails({
+  page,
+  sizes,
+}: {
+  page: Schemas["RunPageOut"];
+  sizes: Record<number, number>;
+}) {
+  const { run, project, action } = page;
+  const label = action?.label ?? actionLabel(undefined, run.action);
+  usePageTitle(`${label} (${run.hrid})`);
   const done = finished(run.status);
-  useRunUpdates(run.hrid, !done, (attempt, size) => {
-    setSizes((known) => ({ ...known, [attempt]: Math.max(known[attempt] ?? 0, size) }));
+  const [showMoreAttempts, setMoreAttempts] = useState(false);
+  const [showMoreArtifacts, setMoreArtifacts] = useState(false);
+  const attempts = useQuery({
+    ...attemptsQuery(run.hrid, page.attempts.next_cursor ?? undefined),
+    enabled: showMoreAttempts && Boolean(page.attempts.next_cursor),
   });
-
-  // When it ends, what it changed is read again wherever it shows.
-  useRefreshWhenDone(done, "run ended", run.hrid);
-
+  const artifacts = useQuery({
+    ...artifactsQuery(run.hrid, page.artifacts.next_cursor ?? undefined),
+    enabled: showMoreArtifacts && Boolean(page.artifacts.next_cursor),
+  });
+  const files = [
+    ...page.artifacts.items,
+    ...(page.artifacts.next_cursor ? (artifacts.data ?? []) : []),
+  ];
   const tense = tenseOf(run);
   const paramLabels = new Map(action?.params.map((p) => [p.name, p.label]) ?? []);
   const paramNotes = new Map(action?.params.map((p) => [p.name, p.description]) ?? []);
@@ -1653,19 +1692,18 @@ export function RunPage() {
   const metricLabels = new Map(action?.metrics.map((m) => [m.name, m.label]) ?? []);
   const params = Object.entries(run.params);
   const metrics = Object.entries(run.metrics);
-  const items = attempts.data ?? [];
+  const items = [
+    ...page.attempts.items,
+    ...(page.attempts.next_cursor ? (attempts.data ?? []) : []),
+  ];
   return (
     <>
       <PageHeader
         crumbs={[
           <Link to="/runs/">Runs</Link>,
-          ...(project
-            ? [
-                <Link to="/projects/$slug/runs/" params={{ slug: project.slug }}>
-                  {project.name}
-                </Link>,
-              ]
-            : []),
+          <Link to="/projects/$slug/runs/" params={{ slug: project.slug }}>
+            {project.name}
+          </Link>,
           run.hrid,
         ]}
         title={label}
@@ -1766,7 +1804,19 @@ export function RunPage() {
         </section>
       ) : null}
 
-      {artifacts.length ? <RunArtifacts runRef={run.hrid} artifacts={artifacts} /> : null}
+      {files.length ? <RunArtifacts runRef={run.hrid} artifacts={files} /> : null}
+      {artifacts.error ? <ProblemAlert problem={problemOf(artifacts.error)} /> : null}
+      {page.artifacts.next_cursor && !artifacts.data ? (
+        <Button
+          busy={artifacts.isFetching}
+          onClick={() => {
+            if (showMoreArtifacts) void artifacts.refetch();
+            else setMoreArtifacts(true);
+          }}
+        >
+          Show all artifacts
+        </Button>
+      ) : null}
 
       <RunOutsideApis run={run} />
 
@@ -1774,7 +1824,6 @@ export function RunPage() {
         <h2 className="section-title" id="attempts-title">
           Attempts
         </h2>
-        {attempts.isPending ? <Loading label="Loading attempts…" /> : null}
         {attempts.error ? <ProblemAlert problem={problemOf(attempts.error)} /> : null}
         {items.length ? (
           <ul className="rows">
@@ -1784,12 +1833,26 @@ export function RunPage() {
                 runRef={run.hrid}
                 attempt={attempt}
                 size={Math.max(attempt.log_size, sizes[attempt.attempt] ?? 0)}
-                latest={index === items.length - 1}
+                latest={
+                  index === items.length - 1 &&
+                  (!page.attempts.next_cursor || Boolean(attempts.data))
+                }
                 runError={run.error !== null}
                 there={workedThere(run.imported, attempt.attempt)}
               />
             ))}
           </ul>
+        ) : null}
+        {page.attempts.next_cursor && !attempts.data ? (
+          <Button
+            busy={attempts.isFetching}
+            onClick={() => {
+              if (showMoreAttempts) void attempts.refetch();
+              else setMoreAttempts(true);
+            }}
+          >
+            Show all attempts
+          </Button>
         ) : null}
       </section>
 

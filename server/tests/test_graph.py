@@ -478,7 +478,7 @@ def test_the_graph_goes_as_far_as_asked_and_stops_when_too_big(
 
 
 def test_the_record_header_counts_links_beyond_its_rail_preview(world: World) -> None:
-    record = protein(api_as(world), world.project, "linked protein")
+    record = protein(api_as(world), world.project, "linked")
     for n in range(10):
         sample(world, world.project, f"Sample {n}", record)
 

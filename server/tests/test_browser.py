@@ -1441,20 +1441,10 @@ def test_a_projects_automation_and_tabs_fit_any_screen(
     page.context.close()
 
 
-@pytest.mark.parametrize("press", ["across", "after"])
-def test_a_projects_tabs_stay_put_as_their_counts_and_tabs_arrive(
-    open_as: Any, world: World, press: str
-) -> None:
-    """A tab is where it's first drawn. The Entities count and the installed types (which
-    say whether there's a Requests tab) are held back, then answered, while Runs is pressed
-    on a phone: "across" presses it as soon as it can be pressed, and lets go after they
-    arrive; "after" clicks, once they have, where Runs was first drawn. Either opens Runs.
-    It didn't: drawn before them, Runs moved right as they arrived, so a press that began
-    on it ended on Entities, and Firefox clicked their row instead, which opens nothing;
-    and a click where it had been opened Entities or Requests."""
+def test_a_projects_tabs_stay_put_while_its_records_load(open_as: Any, world: World) -> None:
+    """The complete tab strip stays in place as the selected tab reads its own data."""
     from iki_server.entities import requests
 
-    # A service: it has a Requests tab, which it knows of once the types are answered.
     requests.set_intake(
         world.project,
         types=["acme/protein.AssayRequest"],
@@ -1464,64 +1454,25 @@ def test_a_projects_tabs_stay_put_as_their_counts_and_tabs_arrive(
     )
     page: Page = open_as("admin", f"/projects/{world.project.slug}/")
     page.set_viewport_size({"width": 390, "height": 844})
-    held: list[Route] = []
-    counts = re.compile(rf"/api/v1/entities/counts\?project={world.project.id}$")
-    types = re.compile(r"/api/v1/entity-types(\?[^/]*)?$")
-    page.route(counts, lambda route: held.append(route))
-    page.route(types, lambda route: held.append(route))
-    page.reload()
-    deadline = time.monotonic() + 10
-    while len(held) < 2 and time.monotonic() < deadline:
-        page.wait_for_timeout(50)
-    assert len(held) == 2, [r.request.url for r in held]
-
-    def answer_them() -> None:
-        for route in held:
-            route.continue_()
-        page.unroute(counts)
-        page.unroute(types)
-
     tabs = page.get_by_role("navigation", name="Project")
-    runs = tabs.get_by_role("link", name="Runs", exact=True)
-    page.evaluate(NEXT_FRAMES)
-    # What's in the tabs' place while they're held: as tall as the tabs, where they'll be.
-    holding = page.locator(".tabs.project-tabs:visible").bounding_box()
-    # Where Runs can first be pressed: now, if the tabs can be pressed before they're known.
-    early = runs.is_visible()
-    if not early:
-        answer_them()
-    runs.wait_for()
-    first = runs.bounding_box()
-    assert first
-    x, y = first["x"] + first["width"] / 2, first["y"] + first["height"] / 2
-
-    def answered() -> None:
-        tabs.get_by_role("link", name=re.compile(r"^Entities \d")).wait_for()
-        tabs.get_by_role("link", name=re.compile(r"^Requests\b")).wait_for()
-        page.evaluate(NEXT_FRAMES)
-
-    if press == "across":
-        page.mouse.move(x, y)
-        page.mouse.down()
-        if early:
-            answer_them()
-        answered()
-        settled = runs.bounding_box()
-        page.mouse.up()
-    else:
-        if early:
-            answer_them()
-        answered()
-        settled = runs.bounding_box()
-        page.mouse.click(x, y)
-    try:
-        page.wait_for_url(re.compile(r"/runs/$"), timeout=5000)
-    except PlaywrightTimeoutError as error:
-        raise AssertionError(
-            f"Pressed Runs at {(x, y)}, drawn at {first}, then at {settled}. " + what_happened(page)
-        ) from error
-    assert settled == first
-    assert holding == tabs.bounding_box()
+    tabs.get_by_role("link", name=re.compile(r"^Requests\b")).wait_for()
+    entities = tabs.get_by_role("link", name=re.compile(r"^Entities \d"))
+    strip = tabs.element_handle()
+    geometry = "(tab) => [tab.offsetLeft, tab.offsetTop, tab.offsetWidth]"
+    position = entities.evaluate(geometry)
+    catalog = re.compile(r"/api/v1/projects/[^/]+/records-page$")
+    held: list[Route] = []
+    page.route(catalog, lambda route: held.append(route))
+    with page.expect_request(catalog):
+        entities.click()
+    assert entities.evaluate(geometry) == position
+    assert strip.evaluate("(nav) => nav.isConnected")
+    for route in held:
+        route.continue_()
+    page.unroute(catalog)
+    page.wait_for_url(re.compile(r"/entities/$"))
+    assert entities.get_attribute("aria-current") == "page"
+    assert strip.evaluate("(nav) => nav.isConnected")
     assert page.evaluate(NO_SIDEWAYS_SCROLL)
     assert_clean(page)
     page.context.close()
@@ -2996,18 +2947,23 @@ def test_dna_feature_library_workflow_in_the_sequence_viewer(
 
     def with_library_result(route: Route) -> None:
         response = route.fetch()
-        entity = response.json()
+        answer = response.json()
+        entity = answer["record"]
+        if answer["type"] is not None:
+            fields = answer["type"]["fields"]
+            original = next(field for field in fields if field["name"] == "features")
+            fields.append({**original, "name": "library_features", "computed": True})
         entity["values"].update(
             library_features=result,
             library_annotated_with="Routine cloning-vector features 1.0"
             if result is not None
             else None,
         )
-        route.fulfill(response=response, json=entity)
+        route.fulfill(response=response, json=answer)
 
     page.route(re.compile(r"/api/v1/entity-types(\?[^/]*)?$"), with_library_field)
     page.route(re.compile(r"/api/v1/actions\?takes="), with_library_action)
-    page.route(re.compile(rf"/api/v1/entities/{hrid}(?:\?.*)?$"), with_library_result)
+    page.route(re.compile(rf"/api/v1/entities/{hrid}/page(?:\?.*)?$"), with_library_result)
     page.set_viewport_size({"width": 390, "height": 844})
     viewer = f"/entities/{hrid}/viewers/sequence/?project=kinase-atlas"
     page.goto(viewer)
@@ -4171,6 +4127,7 @@ def test_a_component_shows_many_entities_in_each_of_its_places(open_as: Any, wor
     # A section of the project's page, of everything there.
     page.context.close()
     page = open_as("viewer", "/projects/kinase-atlas/")
+    page.get_by_text("Plugin panels", exact=True).click()
     section = page.get_by_role("region", name="Protein board")
     section.frame_locator("iframe").get_by_text("Protein board: 3 shown").wait_for()
     assert_clean(page)

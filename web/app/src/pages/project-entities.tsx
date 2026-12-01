@@ -4,32 +4,36 @@
  * besides: its collections, saved searches and new entities.
  */
 
-import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 
-import { typesQuery } from "../entities";
 import { sentToField } from "../filters";
 import { usePageTitle } from "../layout";
-import { sentToQuery } from "../requests";
 import { EntityGrid } from "./entity-grid";
-import { useProject } from "../project";
+import { projectRecordsQuery, useProjectPage } from "../project";
+import { Loading, ProblemAlert } from "../ui";
+import { problemOf } from "../api";
 
 /** The project's entities: every type, its collections and saved searches. */
 export function ProjectEntities() {
-  const project = useProject();
+  const { project, counts } = useProjectPage();
   const search = useSearch({ from: "/projects/$slug/entities" });
   const navigate = useNavigate({ from: "/projects/$slug/entities" });
-  const types = useSuspenseQuery(typesQuery).data;
+  const grid = useQuery({ ...projectRecordsQuery(project.id), enabled: project.can.read });
+  const types = grid.data?.types ?? [];
   const type = types.find((t) => t.name === search.type);
   usePageTitle(`${type ? type.label_plural : "Entities"} · ${project.name}`);
-  // Requests (ADR 0132) are found by the service they were sent to: this project, as a
-  // service, or one it sent requests to.
-  const sentTo = useQuery({ ...sentToQuery(project.id), enabled: project.can.read }).data ?? [];
+  if (!project.can.read)
+    return <p className="empty">Only its members can see this project’s entities.</p>;
+  if (grid.isError) return <ProblemAlert problem={problemOf(grid.error)} />;
+  if (!grid.data) return <Loading label="Opening its table…" />;
+  const sentTo = grid.data.sent_to;
   const requests = type ? Boolean(type.request) : types.some((t) => t.request);
   return (
     <EntityGrid
       project={project}
       types={types}
+      projectGrid={{ views: grid.data.views, saved: grid.data.saved_searches, counts }}
       search={search}
       change={(update, replace) => {
         void navigate({ search: update, ...(replace ? { replace } : {}) });

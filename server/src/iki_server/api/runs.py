@@ -21,7 +21,15 @@ from iki_server.api.common import caller, project, require
 from iki_server.api.entities import FieldOut, RunRefOut, field_out
 from iki_server.api.pagination import PageParams, cursor_after, page, page_by, page_sorted
 from iki_server.api.problems import Problem, downloads
-from iki_server.api.schemas import AgentOut, FileScanOut, Page, PersonRef, StatusWording, agent_out
+from iki_server.api.schemas import (
+    AgentOut,
+    FileScanOut,
+    Page,
+    PersonRef,
+    ProjectRef,
+    StatusWording,
+    agent_out,
+)
 from iki_server.audit.models import Via
 from iki_server.entities import access, registry, schema
 from iki_server.entities.models import Entity, ProjectLink
@@ -2145,6 +2153,10 @@ def _slurm_out(job: Job) -> dict[str, Any] | None:
 def list_attempts(request: HttpRequest, ref: str, params: Query[PageParams]) -> dict[str, Any]:
     """Oldest first. A run is attempted again when its machine goes away."""
     run = _find(caller(request), ref)
+    return run_attempts(run, params)
+
+
+def run_attempts(run: ActionRun, params: PageParams) -> dict[str, Any]:
     found = page(
         Job.objects.filter(run=run)
         .select_related(
@@ -2400,6 +2412,10 @@ def list_artifacts(request: HttpRequest, ref: str, params: Query[PageParams]) ->
     """Files its command wrote besides its results, that its action keeps (ADR 0068): each
     attempt's, by attempt then path. At most 1,000 an attempt."""
     run = _find(caller(request), ref)
+    return run_artifacts(run, params)
+
+
+def run_artifacts(run: ActionRun, params: PageParams) -> dict[str, Any]:
     found = page_by(
         RunArtifact.objects.filter(run=run).select_related("upload", "job"),
         params,
@@ -2411,6 +2427,31 @@ def list_artifacts(request: HttpRequest, ref: str, params: Query[PageParams]) ->
         if a.upload.state in (UploadState.READY, UploadState.SCANNING)
     )
     return {**found, "items": [_artifact_out(a, scans.get(a.upload_id)) for a in found["items"]]}
+
+
+class RunPageOut(Schema):
+    run: RunOut
+    project: ProjectRef
+    action: ActionOut | None
+    attempts: Page[RunAttemptOut]
+    artifacts: Page[RunArtifactOut]
+
+
+@router.get("/runs/{ref}/page", response=RunPageOut, summary="A run's detail page")
+def run_page(request: HttpRequest, ref: str, response: HttpResponse) -> dict[str, Any]:
+    """The run, the project and action it names, and the first page of attempts and files."""
+    me = caller(request)
+    run = _find(me, ref)
+    action = catalog.action(run.action)
+    first = PageParams(cursor=None, limit=100)
+    response["Cache-Control"] = "no-store"
+    return {
+        "run": _runs_out(me, [run])[0],
+        "project": run.project,
+        "action": _action_out(action) if action else None,
+        "attempts": run_attempts(run, first),
+        "artifacts": run_artifacts(run, first),
+    }
 
 
 @router.get(

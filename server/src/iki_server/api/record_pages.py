@@ -57,7 +57,9 @@ class RecordPageOut(Schema):
     watch: notifications.WatchOut | None
     apps: list[apps.EntityAppOut]
     components: list[ComponentTabOut]
-    linked_count: int | None = Field(description="Linked records in the one-step preview.")
+    linked_count: int | None = Field(
+        description="Readable links within one step, including those beyond the rail preview."
+    )
     audit_count: int = Field(description="Revisions of this record and its registry entry.")
     lineage_preview: RecordLineageOut | None = Field(
         description="The Overview's one-step rail preview. Null if the graph timed out."

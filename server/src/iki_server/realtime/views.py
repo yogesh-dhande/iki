@@ -229,6 +229,11 @@ async def run_events(request: HttpRequest, ref: str) -> HttpResponseBase:
     except Problem as problem:
         return response(problem)
     stream = streams.subscribe(user.pk, live.topic(UUID(run_id)))
+    try:
+        await streams.caught_up()
+    except BaseException:
+        streams.unsubscribe(stream)
+        raise
     ready = sse("ready", {"id": run_id})
     return _streaming(
         _run(streams, stream, user, still_valid, ready, partial(_prepare_run, run_id))

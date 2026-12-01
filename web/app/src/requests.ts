@@ -1,3 +1,4 @@
+import { useProjectPage } from "./project";
 /**
  * Requests between projects (ADR 0132): a project asks another's service for work, such
  * as a core facility's assay, by sending it a record of a request type. The asking project
@@ -6,13 +7,12 @@
  */
 
 import { unwrap, type Schemas } from "@ikisci/sdk";
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { queryOptions } from "@tanstack/react-query";
 
-import { everyPage, iki, type Project } from "./api";
+import { everyPage, iki } from "./api";
 import {
   searchEntities,
   ENTITIES,
-  typesQuery,
   validateEntitySearch,
   type Entity,
   type EntitySearch,
@@ -159,27 +159,13 @@ export function ownsRequestsQuery(projectId: string, types: readonly string[]) {
  * them or was sent some; `sent`, as one that asks, with requests of its own. Its Requests
  * tab shows when either holds. Only its members can tell.
  */
-export function useRequestSides(project: Project) {
-  const types = useQuery(typesQuery).data;
-  // A request type and its subtypes are found together: ask of the topmost ones.
-  const requests = (types ?? []).filter((t) => t.request);
-  const names = requests
-    .filter((t) => !requests.some((parent) => parent.name === t.extends))
-    .map((t) => t.name);
-  // Without a request type in the deployment, no project takes or sends a request: ask
-  // nothing more.
-  const enabled = project.can.read && names.length > 0;
-  const intake = useQuery({ ...intakeQuery(project.id), enabled });
-  const queued = useQuery({ ...queuedQuery(project.id), enabled });
-  const sentTo = useQuery({ ...sentToQuery(project.id), enabled });
-  const owns = useQuery({ ...ownsRequestsQuery(project.id, names), enabled });
-  const all = [intake, queued, sentTo, owns];
+export function useRequestSides() {
+  const page = useProjectPage();
   return {
-    received: Boolean(intake.data?.types.length) || queued.data === true,
-    sent: Boolean(sentTo.data?.length) || owns.data === true,
-    // A query that isn't asked yet, or wasn't allowed, isn't loading.
-    ready: types !== undefined && all.every((q) => !q.isLoading),
-    intake: intake.data,
+    received: page.receives_requests,
+    sent: page.sends_requests,
+    ready: true,
+    intake: page.intake ?? undefined,
   };
 }
 
