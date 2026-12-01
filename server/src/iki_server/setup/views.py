@@ -41,6 +41,8 @@ from iki_server.accounts.models import (
     new_provider_id,
 )
 from iki_server.accounts.oidc import DiscoveryError, discover
+from iki_server.accounts.signing import SigningPolicy, active_provider
+from iki_server.accounts.signing_forms import SigningAssuranceForm
 from iki_server.audit import log as audit
 from iki_server.org import services
 from iki_server.org.models import OrgRole
@@ -173,12 +175,20 @@ def identity_provider(request: HttpRequest) -> HttpResponse:
         protocol = Protocol(current.protocol) if current else Protocol.OIDC
     if current is not None and current.protocol != protocol:
         current = None
+    signing_form = SigningAssuranceForm(
+        request.POST if request.method == "POST" else None,
+        protocol=protocol,
+        provider=current,
+        pending=grant.signing_policy if current is not None else None,
+    )
     if protocol == Protocol.SAML:
-        return _saml_provider(request, current)
-    return _oidc_provider(request, current)
+        return _saml_provider(request, current, signing_form)
+    return _oidc_provider(request, current, signing_form)
 
 
-def _oidc_provider(request: HttpRequest, current: IdentityProvider | None) -> HttpResponse:
+def _oidc_provider(
+    request: HttpRequest, current: IdentityProvider | None, signing_form: SigningAssuranceForm
+) -> HttpResponse:
     provider_id = (
         current.provider_id
         if current
@@ -196,7 +206,7 @@ def _oidc_provider(request: HttpRequest, current: IdentityProvider | None) -> Ht
     form = IdentityProviderForm(
         request.POST or None, initial=initial, has_secret=current is not None
     )
-    if request.method == "POST" and form.is_valid():
+    if request.method == "POST" and form.is_valid() and signing_form.is_valid():
         data = form.cleaned_data
         existing = IdentityProvider.objects.filter(
             protocol=Protocol.OIDC, issuer=data["issuer"]
@@ -218,29 +228,44 @@ def _oidc_provider(request: HttpRequest, current: IdentityProvider | None) -> Ht
                     provider.client_secret = data["client_secret"]
                 provider.token_auth_method = metadata.token_auth_method
                 provider.authorization_endpoint = metadata.authorization_endpoint
-                provider.save()
-                return _saved(request, provider)
+                if existing:
+                    provider.save(
+                        update_fields=[
+                            "display_name",
+                            "client_id",
+                            "client_secret_encrypted",
+                            "token_auth_method",
+                            "authorization_endpoint",
+                            "updated_at",
+                        ]
+                    )
+                else:
+                    provider.save()
+                return _saved(request, provider, signing_form.cleaned_data["policy"])
     return _render(
         request,
         "setup/identity_provider.html",
         2,
         {
             "form": form,
+            "signing_form": signing_form,
             "protocol": Protocol.OIDC,
             "redirect_uri": _redirect_uri(request, provider_id),
         },
-        status=400 if form.errors else 200,
+        status=400 if form.errors or signing_form.errors else 200,
     )
 
 
-def _saml_provider(request: HttpRequest, current: IdentityProvider | None) -> HttpResponse:
+def _saml_provider(
+    request: HttpRequest, current: IdentityProvider | None, signing_form: SigningAssuranceForm
+) -> HttpResponse:
     initial = (
         {"display_name": current.display_name, "metadata_url": current.saml_metadata_url}
         if current
         else {}
     )
     form = SamlProviderForm(request.POST or None, initial=initial)
-    if request.method == "POST" and form.is_valid():
+    if request.method == "POST" and form.is_valid() and signing_form.is_valid():
         data = form.cleaned_data
         try:
             metadata = (
@@ -251,9 +276,10 @@ def _saml_provider(request: HttpRequest, current: IdentityProvider | None) -> Ht
         except DiscoveryError as error:
             form.add_error("metadata_url" if data["metadata_url"] else "metadata_xml", str(error))
         else:
-            provider = IdentityProvider.objects.filter(
+            existing = IdentityProvider.objects.filter(
                 protocol=Protocol.SAML, issuer=metadata.entity_id
-            ).first() or IdentityProvider(
+            ).first()
+            provider = existing or IdentityProvider(
                 protocol=Protocol.SAML,
                 issuer=metadata.entity_id,
                 provider_id=request.session.pop(_PENDING_PROVIDER_ID, None) or new_provider_id(),
@@ -265,19 +291,39 @@ def _saml_provider(request: HttpRequest, current: IdentityProvider | None) -> Ht
             provider.saml_metadata_url = data["metadata_url"] or ""
             provider.client_id, provider.client_secret_encrypted = "", ""
             provider.token_auth_method = TokenAuthMethod.CLIENT_SECRET_BASIC
-            provider.save()
-            return _saved(request, provider)
+            if existing:
+                provider.save(
+                    update_fields=[
+                        "display_name",
+                        "authorization_endpoint",
+                        "saml_certificate",
+                        "saml_certificate_expires_at",
+                        "saml_metadata_url",
+                        "client_id",
+                        "client_secret_encrypted",
+                        "token_auth_method",
+                        "updated_at",
+                    ]
+                )
+            else:
+                provider.save()
+            return _saved(request, provider, signing_form.cleaned_data["policy"])
     return _render(
         request,
         "setup/identity_provider.html",
         2,
-        {"form": form, "protocol": Protocol.SAML, **_saml_urls(request)},
-        status=400 if form.errors else 200,
+        {
+            "form": form,
+            "signing_form": signing_form,
+            "protocol": Protocol.SAML,
+            **_saml_urls(request),
+        },
+        status=400 if form.errors or signing_form.errors else 200,
     )
 
 
-def _saved(request: HttpRequest, provider: IdentityProvider) -> HttpResponse:
-    grants.set_identity_provider(request, provider)
+def _saved(request: HttpRequest, provider: IdentityProvider, policy: SigningPolicy) -> HttpResponse:
+    grants.set_identity_provider(request, provider, policy)
     request.session.pop(_PENDING_PROVIDER_ID, None)
     logger.info(
         "identity_provider_saved",
@@ -321,17 +367,25 @@ def verify(request: HttpRequest) -> HttpResponse:
 def complete(request: HttpRequest) -> HttpResponse:
     grant = grants.current(request)
     provider = grant.identity_provider() if grant else None
-    if provider is None or not _signed_in_with(request, provider):
+    if grant is None or provider is None or not _signed_in_with(request, provider):
         return redirect("setup:verify")
+    policy = grant.signing_policy or SigningPolicy.read(provider)
     user: User = request.user  # type: ignore[assignment]
     if request.method == "POST":
-        recovery = bool(grant and grant.recovery)
+        recovery = grant.recovery
         with transaction.atomic():
+            active_provider(lock=True)
             now = timezone.now()
             IdentityProvider.objects.exclude(pk=provider.pk).filter(is_enabled=True).update(
                 is_enabled=False, enabled_at=None
             )
-            IdentityProvider.objects.filter(pk=provider.pk).update(is_enabled=True, enabled_at=now)
+            IdentityProvider.objects.filter(pk=provider.pk).update(
+                is_enabled=True,
+                enabled_at=now,
+                updated_at=now,
+                signing_assurance=policy.mode,
+                signing_contexts=list(policy.contexts),
+            )
             services.grant_org_role(user, OrgRole.ORG_ADMIN, by=None)
             installation = Installation.get()
             if installation.setup_completed_at is None:
@@ -346,6 +400,8 @@ def complete(request: HttpRequest) -> HttpResponse:
                     "issuer": provider.issuer,
                     "provider_id": provider.provider_id,
                     "protocol": provider.protocol,
+                    "signing_assurance": policy.mode,
+                    "signing_contexts": list(policy.contexts),
                 },
             )
             audit.record("setup.completed", actor=user, target=user, data={"recovery": recovery})

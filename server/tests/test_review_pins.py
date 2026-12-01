@@ -16,9 +16,10 @@ from django.db import IntegrityError, transaction
 from org_world import World
 from test_api_entities import api_as, create
 from test_runs import world
-from test_signatures import begin, ready, signed
+from test_signatures import begin, ready, second_factor_provider, signed
 from test_states import ANALYST, QA, REVIEWER, roles
 
+from iki_server.accounts.models import IdentityProvider
 from iki_server.audit.models import AuditEvent
 from iki_server.entities import registry, states
 from iki_server.entities.models import Entity
@@ -66,6 +67,8 @@ def choose(
 
 
 def chosen(world: World, flow: str, **kw: Any) -> dict[str, Any]:
+    if flow == "regulated_qc":
+        second_factor_provider()
     answer = choose(world, flow, **kw)
     assert answer.status_code == 200, answer.content
     body: dict[str, Any] = answer.json()
@@ -201,6 +204,21 @@ def test_regulated_qc_takes_three_different_people(world: World) -> None:
     entity = Entity.objects.get(pk=ref)
     assert states.values_of(entity)["review"] == "released"
     assert entity.locked_by == ["review"]
+
+
+def test_a_pinned_regulated_record_requires_signing_assurance_after_a_provider_change(
+    world: World,
+) -> None:
+    chosen(world, "regulated_qc")
+    ready(world)
+    roles(world, editor=(ANALYST,))
+    ref = made(world)["id"]
+    IdentityProvider.objects.filter(is_enabled=True).update(signing_assurance="re_sign_in")
+    assert "second factor" in (offered(world, "editor", ref)["submitted"] or "")
+    with pytest.raises(Refused, match="second factor"):
+        begin(world, "editor", ref, "submitted", field="review")
+    second_factor_provider()
+    signed(world, "editor", ref, "submitted", field="review")
 
 
 def test_the_types_own_people_and_guards_join_the_procedure(world: World) -> None:

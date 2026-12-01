@@ -195,6 +195,14 @@ class TokenAuthMethod(models.TextChoices):
     CLIENT_SECRET_POST = "client_secret_post", "Form POST"
 
 
+class SigningAssurance(models.TextChoices):
+    RE_SIGN_IN = "re_sign_in", "Re-sign-in only"
+    OIDC_ACR = "oidc_acr", "Second factor required (OpenID Connect acr)"
+    OIDC_AMR = "oidc_amr", "Second factor required (OpenID Connect amr)"
+    ENTRA_ACRS = "entra_acrs", "Second factor required (Microsoft Entra authentication context)"
+    SAML_CONTEXT = "saml_context", "Second factor required (SAML authentication context)"
+
+
 def new_provider_id() -> str:
     return f"sso-{uuid7().hex[-8:]}"
 
@@ -232,6 +240,10 @@ class IdentityProvider(models.Model):
     saml_certificate_expires_at = models.DateTimeField(null=True, blank=True)
     #: Where the metadata was read from, if it came from a URL. Informational.
     saml_metadata_url = models.URLField(max_length=1000, blank=True)
+    signing_assurance = models.CharField(
+        max_length=16, choices=SigningAssurance.choices, default=SigningAssurance.RE_SIGN_IN
+    )
+    signing_contexts = models.JSONField(default=list, blank=True)
     is_enabled = models.BooleanField(default=False)
     enabled_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

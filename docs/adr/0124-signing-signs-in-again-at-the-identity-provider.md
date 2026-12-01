@@ -25,24 +25,52 @@ would be weaker than what the provider asks.
 ## Decision
 
 **Every signature signs in again at the identity provider**, however
-recently the person did, with both components each time: Iki doesn't use
-§11.200's allowance for later signings in a session, since the provider asks
-for the same either way.
+recently the person did. The organization's identity-provider configuration
+in Iki says whether the provider decides what fresh sign-in needs or Iki also
+requires verified second-factor evidence. An Org Admin changes the policy
+in Admin → Sign-in and provisioning with a reason recorded in the audit log.
+Setup saves the policy when the provider is enabled. A signing whose
+provider or policy changed since it began must be started again.
 
 - **OpenID Connect**: an authorization request with `prompt=login` and
   `max_age=0`, a fresh `state`, `nonce` and PKCE (S256) verifier, the
-  person's email as `login_hint`, and `acr_values` if the deployment asks
-  for an assurance level (`IKI_SIGNING_AUTHN_CONTEXTS`). The ID token is
+  person's email as `login_hint`. The ID token is
   checked as sign-in checks one (signature against the provider's keys, an
   allowed algorithm, issuer, audience, `azp`, expiry), then its `nonce` must
   be this request's, its `sub` the person's own account at the provider,
   and its `auth_time` present and no earlier than when they started signing
   (allowing a minute of clock skew). A provider that ignored `prompt=login`
   gives an old `auth_time`, and the signature fails.
-- **SAML**: an AuthnRequest with `ForceAuthn="true"` (and the requested
-  context, if set). The response must answer it (`InResponseTo`), be signed
+- **SAML**: an AuthnRequest with `ForceAuthn="true"`. The response must answer it (`InResponseTo`), be signed
   as sign-in's are (ADR 0026), name the person, and its `AuthnInstant` must
   be no earlier than when they started signing.
+
+When Iki requires a second factor, the provider's policy chooses the check:
+
+- **OpenID Connect context** sends the configured values in `acr_values`
+  and requires a signed ID token with one of those values as `acr`.
+- **OpenID Connect methods** requests the `amr` ID token claim. The IdP must
+  enforce MFA in its own policy. Iki requires either `mfa` or reported
+  methods from two distinct factor types under RFC 8176.
+- **Microsoft Entra ID** requests the configured Conditional Access context
+  in the ID token's `acrs` via the `claims` parameter. The signed ID token
+  must contain that context. The tenant binds the context to an MFA policy.
+- **SAML context** sends `RequestedAuthnContext` with exact comparison and
+  requires one of the configured `AuthnContextClassRef` values in the
+  signed assertion.
+
+Iki refuses and audits a signing when the required evidence is missing.
+The signer can try again or ask an Org Admin to check the provider settings.
+Both signing pages describe the configured check. The signed document stores
+the check that passed alongside the provider's claims, including when Iki
+checked fresh sign-in only. Older documents keep their original proof and
+the API reports their assurance as unknown.
+
+Regulated QC and signed flows of a procedure with
+`annotations.signing_assurance: second_factor` require an MFA-configured
+provider. Setup of these flows refuses weaker policies, and signing a record
+already pinned to one also requires a second factor. A production deployment
+check flags a provider without the requirement.
 
 Both answer at the URLs sign-in already uses, so nothing more is registered
 at the provider: Iki hands a callback to signing when its `state` (or
@@ -79,6 +107,6 @@ sign someone in, fails the signing without counting.
 - A provider must give `auth_time` (OIDC) or honour `ForceAuthn` (SAML).
   Keycloak, Okta and Entra ID do; one that doesn't can't be used for
   signing, and the signature says why.
-- The organization's provider policy decides the two components; Iki records
-  what the provider reports and can require an assurance level, but doesn't
-  second-guess it.
+- Operators configure the accepted evidence and verify that the IdP only issues
+  it when the sign-in satisfies their multi-factor policy. See
+  [Configure signing assurance](../guides/configure-signing-assurance.md).

@@ -66,6 +66,15 @@ def provider(issuer: str = "https://idp.example.com/realms/test", **kw: Any) -> 
     return made
 
 
+def second_factor_provider() -> IdentityProvider:
+    """The fixture provider reports distinct methods for signings of regulated records."""
+    found = provider()
+    found.signing_assurance = "oidc_amr"
+    found.signing_contexts = []
+    found.save(update_fields=["signing_assurance", "signing_contexts"])
+    return found
+
+
 def ready(
     world: World, found: IdentityProvider | None = None, *, certify: bool = True
 ) -> IdentityProvider:
@@ -760,6 +769,151 @@ def test_signing_signs_in_again_at_the_identity_provider(lab: World, oidc: FakeI
     assert api.get("/me").json()["email"] == "editor@example.com"
 
 
+@pytest.mark.parametrize(
+    ("assurance", "contexts", "claims", "accepted"),
+    [
+        ("oidc_acr", ["mfa"], {}, False),
+        ("oidc_acr", ["mfa"], {"acr": "password", "amr": ["mfa"]}, False),
+        ("oidc_acr", ["mfa"], {"acr": "mfa"}, True),
+        ("oidc_amr", [], {"amr": ["pwd"]}, False),
+        ("oidc_amr", [], {"amr": ["otp"]}, False),
+        ("oidc_amr", [], {"amr": ["pwd", "pin"]}, False),
+        ("oidc_amr", [], {"amr": ["pwd", "otp"]}, True),
+        ("oidc_amr", [], {"amr": ["mfa"]}, True),
+        ("entra_acrs", ["c1"], {"acr": "c1"}, False),
+        ("entra_acrs", ["c1"], {"acrs": "c1"}, False),
+        ("entra_acrs", ["c1"], {"acrs": ["c2", "c1"]}, True),
+    ],
+)
+def test_signing_requires_the_configured_evidence(
+    lab: World,
+    oidc: FakeIdP,
+    assurance: str,
+    contexts: list[str],
+    claims: dict[str, Any],
+    accepted: bool,
+) -> None:
+    IdentityProvider.objects.filter(is_enabled=True).update(
+        signing_assurance=assurance, signing_contexts=contexts
+    )
+    made = lot(lab)
+    api = api_as(lab, "editor")
+    started = start(api, made["id"], "in_review")
+    at_idp(api, oidc, started, sub="uid-editor", **claims)
+    request = oidc.authorizations[-1]
+    if assurance == "oidc_acr":
+        assert request["acr_values"] == "mfa"
+    elif assurance == "oidc_amr":
+        assert json.loads(request["claims"]) == {"id_token": {"amr": {"essential": True}}}
+    else:
+        assert json.loads(request["claims"]) == {
+            "id_token": {"acrs": {"essential": True, "value": "c1"}}
+        }
+    done = api.get(f"/signings/{started['id']}").json()
+    if accepted:
+        assert done["status"] == "signed", done
+        auth = api.get(f"/signatures/{done['signature']}").json()["authentication"]
+        assert auth["assurance"] == assurance
+        assert auth["authenticated_at"]
+        assert auth["context"] == (contexts[0] if contexts else "")
+        assert auth["methods"] == claims.get("amr", [])
+    else:
+        assert done["status"] == "failed", done
+        assert "second factor" in done["message"]
+        assert not Signature.objects.exists()
+        refused = AuditEvent.objects.get(action="signature.failed", data__signing=started["id"])
+        assert refused.data["code"] == "weak"
+        assert not refused.data["counts"]
+
+
+def test_re_sign_in_only_copy_and_signature(lab: World, oidc: FakeIdP) -> None:
+    made = lot(lab)
+    api = api_as(lab, "editor")
+    assert api.get("/me/signing").json()["requires_second_factor"] is False
+    assert (
+        "second factor" not in lab.browser("org_admin").get("/admin/signatures/").content.decode()
+    )
+    started = start(api, made["id"], "in_review")
+    at_idp(api, oidc, started, sub="uid-editor", amr=["pwd"])
+    assert "acr_values" not in oidc.authorizations[-1]
+    assert "claims" not in oidc.authorizations[-1]
+    done = api.get(f"/signings/{started['id']}").json()
+    assert done["status"] == "signed", done
+    auth = api.get(f"/signatures/{done['signature']}").json()["authentication"]
+    assert auth["assurance"] == "re_sign_in"
+
+
+def test_org_admin_changes_signing_assurance_with_a_reason(lab: World) -> None:
+    from org_world import post
+
+    path = "/admin/sign-in/"
+    found = IdentityProvider.objects.get(is_enabled=True)
+    data = {
+        "action": "save_signing_assurance",
+        "provider": str(found.pk),
+        "signing_assurance": "entra_acrs",
+        "signing_contexts": "c1",
+        "signing_reason": "Conditional Access requires multifactor authentication",
+    }
+    assert post(lab.browser("admin"), path, data).status_code == 403
+    admin = lab.browser("org_admin")
+    assert post(admin, path, {**data, "signing_contexts": "c99"}).status_code == 400
+    assert post(admin, path, data).status_code == 302
+    found.refresh_from_db()
+    assert (found.signing_assurance, found.signing_contexts) == ("entra_acrs", ["c1"])
+    changed = AuditEvent.objects.get(action="identity_provider.signing_assurance_changed")
+    assert changed.actor_id == lab.users["org_admin"].pk
+    assert changed.data == {
+        "before": {"mode": "re_sign_in", "contexts": []},
+        "after": {"mode": "entra_acrs", "contexts": ["c1"]},
+        "reason": data["signing_reason"],
+    }
+    assert "Iki requires a second factor for signing" in (
+        admin.get("/admin/signatures/").content.decode()
+    )
+
+
+def test_an_in_flight_request_cannot_use_a_changed_policy(lab: World, oidc: FakeIdP) -> None:
+    found = IdentityProvider.objects.get(is_enabled=True)
+    found.signing_assurance = "oidc_acr"
+    found.signing_contexts = ["mfa"]
+    found.save(update_fields=["signing_assurance", "signing_contexts"])
+    api = api_as(lab, "editor")
+    started = start(api, lot(lab)["id"], "in_review")
+    go = api.browser.get(started["sign_in_url"])
+    assert go.status_code == 302
+    IdentityProvider.objects.filter(pk=found.pk).update(
+        signing_assurance="re_sign_in", signing_contexts=[]
+    )
+    callback = urlsplit(oidc.authorize(go["Location"], {"sub": "uid-editor", "amr": ["pwd"]}))
+    api.browser.get(f"{callback.path}?{callback.query}")
+    done = api.get(f"/signings/{started['id']}").json()
+    assert done["status"] == "failed"
+    assert done["message"] == "Signing settings changed. Start signing again."
+    assert not Signature.objects.exists()
+
+
+def test_production_check_flags_re_sign_in_only(lab: World, settings: Any) -> None:
+    from django.core.checks import Tags, run_checks
+
+    settings.IKI_ENVIRONMENT = "production"
+
+    def findings() -> list[str]:
+        return [
+            c.id
+            for c in run_checks(
+                tags=[Tags.security], include_deployment_checks=True, databases=["default"]
+            )
+            if c.id == "iki_signatures.W001"
+        ]
+
+    assert findings() == ["iki_signatures.W001"]
+    IdentityProvider.objects.filter(is_enabled=True).update(
+        signing_assurance="oidc_acr", signing_contexts=["mfa"]
+    )
+    assert not findings()
+
+
 def test_an_earlier_sign_in_doesnt_sign(lab: World, oidc: FakeIdP) -> None:
     made = lot(lab)
     api = api_as(lab, "editor")
@@ -973,6 +1127,7 @@ def test_saml_signing_forces_authentication(lab: World, saml_idp: Any, settings:
         assert go.status_code == 302, go.content
         request = FakeSamlIdP.read_request(go["Location"])
         assert request.force_authn is True
+        assert request.contexts == tuple(IdentityProvider.objects.get(pk=found.pk).signing_contexts)
         response = saml_idp.respond(request, name_id=kw.pop("name_id", "editor@example.com"), **kw)
         acs = api.browser.post(
             "/accounts/saml/sso/acs/",
@@ -990,11 +1145,22 @@ def test_saml_signing_forces_authentication(lab: World, saml_idp: Any, settings:
     assert "didn’t make you sign in again" in sign(authn_instant=old)["message"]
     assert "Someone else" in sign(name_id="admin@example.com")["message"]
     assert sign(tamper=True)["status"] == "failed"
-    done = sign()
+    mfa = "https://refeds.org/profile/mfa"
+    IdentityProvider.objects.filter(pk=found.pk).update(
+        signing_assurance="saml_context", signing_contexts=[mfa]
+    )
+    refused = sign()
+    assert refused["status"] == "failed"
+    assert "second factor" in refused["message"]
+    assert not Signature.objects.exists()
+    failed = AuditEvent.objects.get(action="signature.failed", data__signing=refused["id"])
+    assert failed.data["code"] == "weak"
+    done = sign(authn_context=mfa)
     assert done["status"] == "signed", done
     [shown] = standing(lab, made["id"])
     assert shown["authentication"]["protocol"] == "saml"
-    assert shown["authentication"]["context"].endswith("PasswordProtectedTransport")
+    assert shown["authentication"]["context"] == mfa
+    assert shown["authentication"]["assurance"] == "saml_context"
     assert api.get("/me").json()["email"] == "editor@example.com"
 
 

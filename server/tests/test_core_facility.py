@@ -16,7 +16,7 @@ from org_world import World, build_world
 from scan_fixtures import clean_blob
 from service_reviews import CORE, serve
 from test_plugin_migrations import database, django, iki, migrate, sync
-from test_signatures import begin, ready, signed
+from test_signatures import begin, ready, second_factor_provider, signed
 
 from iki_server.amounts import services as amounts
 from iki_server.amounts.models import DrawPurpose
@@ -174,7 +174,7 @@ def _make(
 def _facility(*request_types: str) -> tuple[World, Project]:
     """A core taking ``request_types`` (any request, by default) from its asking project."""
     world = build_world()
-    ready(world)
+    ready(world, second_factor_provider())
     core = world.project
     asking = Project.objects.create(team=world.team, name="Training requester")
     ProjectMembership.objects.create(

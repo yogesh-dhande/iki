@@ -15636,6 +15636,11 @@
             "description": "The identity provider you sign in again at.",
             "title": "Provider"
           },
+          "requires_second_factor": {
+            "description": "Iki requires second-factor evidence for your signing.",
+            "title": "Requires Second Factor",
+            "type": "boolean"
+          },
           "why_not": {
             "anyOf": [
               {
@@ -15654,6 +15659,7 @@
           "acknowledged",
           "acknowledgment",
           "provider",
+          "requires_second_factor",
           "locked"
         ],
         "title": "MySigningOut",
@@ -22635,6 +22641,18 @@
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "readiness_problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the deployment needs before this flow can be chosen.",
+            "title": "Readiness Problem"
           },
           "route": {
             "description": "Its states in order: the first is where records start.",
@@ -34028,6 +34046,25 @@
       },
       "SignatureAuthenticationOut": {
         "properties": {
+          "assurance": {
+            "anyOf": [
+              {
+                "enum": [
+                  "re_sign_in",
+                  "oidc_acr",
+                  "oidc_amr",
+                  "entra_acrs",
+                  "saml_context"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The signing check Iki made. `re_sign_in` means Iki checked fresh sign-in only. The other modes verified second-factor evidence. Null for older signatures whose signed document did not record the check.",
+            "title": "Assurance"
+          },
           "authenticated_at": {
             "description": "When they signed in again.",
             "format": "date-time",
@@ -34035,7 +34072,7 @@
             "type": "string"
           },
           "context": {
-            "description": "OIDC's `acr`, or SAML's AuthnContextClassRef.",
+            "description": "OIDC's `acr`, the verified Entra `acrs` ID, or SAML's AuthnContextClassRef.",
             "title": "Context",
             "type": "string"
           },
@@ -34071,7 +34108,8 @@
           "subject",
           "authenticated_at",
           "methods",
-          "context"
+          "context",
+          "assurance"
         ],
         "title": "SignatureAuthenticationOut",
         "type": "object"
@@ -36365,6 +36403,18 @@
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "readiness_problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the deployment needs before this flow can be applied.",
+            "title": "Readiness Problem"
           },
           "required_roles": {
             "description": "Qualified lab roles needed to run this flow.",

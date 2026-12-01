@@ -12,6 +12,7 @@ from api_client import Api, problem
 from django.db import connection, transaction
 from django.http import Http404
 from org_world import World, build_world
+from test_signatures import second_factor_provider
 from test_states import ANALYST, QA, REVIEWER
 
 from iki_server.accounts.models import User
@@ -42,6 +43,7 @@ class Setup:
 @pytest.fixture
 def setup() -> Setup:
     world = build_world()
+    second_factor_provider()
     member = world.project.memberships.get
     roles = {
         ANALYST: [member(user=world.users["editor"]).pk],

@@ -23,7 +23,7 @@ from iki_server.api import common
 from iki_server.api.pagination import PageParams, page_sorted
 from iki_server.api.schemas import Page
 from iki_server.org.permissions import Action
-from iki_server.reviews import choices, pins, sync
+from iki_server.reviews import choices, pins, readiness, sync
 from iki_server.reviews.models import Choice
 from iki_spec import procedures
 
@@ -40,6 +40,9 @@ class ProcedureFlowOut(Schema):
     id: str
     label: str
     summary: str
+    readiness_problem: str | None = Field(
+        default=None, description="What the deployment needs before this flow can be chosen."
+    )
     route: list[str] = Field(description="Its states in order: the first is where records start.")
     states: list[str] = Field(description="Every state its records can be in.")
     final: str
@@ -152,6 +155,7 @@ def _procedure_out(qualified: str) -> dict[str, Any]:
                 "id": n,
                 "label": f.label,
                 "summary": f.summary,
+                "readiness_problem": readiness.signing_problem(p, n),
                 "route": list(f.route),
                 "states": list(f.states),
                 "final": f.final,

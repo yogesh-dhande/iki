@@ -24,7 +24,7 @@ from django.db.models import Q
 
 from iki_server.entities import registry
 from iki_server.org.services import Refused
-from iki_server.reviews import sync
+from iki_server.reviews import readiness, sync
 from iki_server.reviews.models import Choice, Procedure
 from iki_spec import procedures
 from iki_spec.model import (
@@ -255,8 +255,11 @@ def not_ready(service: Project, type_name: str) -> str | None:
     """Why ``service`` can't take ``type_name``'s requests yet, for whoever would send it
     one: requests are pinned as they're sent, from the service's choice of how their
     deliverables are reviewed (ADR 0305), and it hasn't chosen. None when it can."""
-    if not at_send(type_name) or chosen(service, type_name) is not None:
+    if not at_send(type_name):
         return None
+    choice = chosen(service, type_name)
+    if choice is not None:
+        return readiness.signing_problem(installed(choice.procedure_id), choice.flow)
     t = registry.types()[type_name]
     return (
         f"It hasn't chosen how the deliverables of its {(t.label_plural or t.label).lower()} "
@@ -282,6 +285,8 @@ def pin_sent(entity: Entity, service: Project) -> Pin:
     unfit = misfits(entity.type, installed(pin.procedure), [pin.flow], own=False)
     if unfit:
         raise _unfit(unfit)
+    if problem := readiness.signing_problem(installed(pin.procedure), pin.flow):
+        raise ProcedureUnfit(problem)
     part = shape(entity.type).part_of("review_procedure")
     part.model._default_manager.filter(pk=entity.pk, review_procedure__isnull=True).update(
         review_procedure=pin.procedure, review_flow=pin.flow

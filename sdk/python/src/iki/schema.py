@@ -3588,6 +3588,8 @@ class MySigningOut(TypedDict):
     locked: bool
     #: The identity provider you sign in again at.
     provider: str | None
+    #: Iki requires second-factor evidence for your signing.
+    requires_second_factor: bool
     why_not: str | None
 
 
@@ -5049,6 +5051,8 @@ class ProcedureFlowOut(TypedDict):
     final: str
     id: str
     label: str
+    #: What the deployment needs before this flow can be chosen.
+    readiness_problem: NotRequired[str | None]
     #: Its states in order: the first is where records start.
     route: list[str]
     #: Every state its records can be in.
@@ -7438,9 +7442,11 @@ the web app.
 
 
 class SignatureAuthenticationOut(TypedDict):
+    #: The signing check Iki made. `re_sign_in` means Iki checked fresh sign-in only. The other modes verified second-factor evidence. Null for older signatures whose signed document did not record the check.
+    assurance: Literal['re_sign_in', 'oidc_acr', 'oidc_amr', 'entra_acrs', 'saml_context'] | None
     #: When they signed in again.
     authenticated_at: str
-    #: OIDC's `acr`, or SAML's AuthnContextClassRef.
+    #: OIDC's `acr`, the verified Entra `acrs` ID, or SAML's AuthnContextClassRef.
     context: str
     issuer: str
     #: How, as the provider says (OIDC's `amr`).
@@ -7986,6 +7992,8 @@ class StarterFlowOut(TypedDict):
     #: Required roles whose signatures must come from different people: each group of them needs at least as many people as it has roles.
     independent_roles: list[str]
     label: str
+    #: What the deployment needs before this flow can be applied.
+    readiness_problem: NotRequired[str | None]
     #: Qualified lab roles needed to run this flow.
     required_roles: list[str]
     #: Qualified result type whose states this flow's records pass through.

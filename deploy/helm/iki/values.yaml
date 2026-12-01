@@ -18,6 +18,10 @@ imagePullSecrets: []
 # required: name of this deployment, e.g. "prod". Attached to logs and traces.
 environment: ""
 
+# Signing assurance is set on the identity provider in Iki's setup wizard or
+# Admin → Sign-in and provisioning. Check the saved policy after deployment
+# with `iki-server check --deploy --database default`.
+
 plugins:
   # Accept plugins built from local directories (`iki deploy build
   # --allow-local`) rather than pinned git commits. Only for development:

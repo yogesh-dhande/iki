@@ -17,7 +17,7 @@ from first_party_dependencies import FIRST_PARTY, PLUGINS, ROOT, build_order
 from org_world import World, build_world
 from scan_fixtures import clean_blob
 from test_plugin_migrations import database, django, iki, migrate, sync
-from test_signatures import begin, ready, signed, standing
+from test_signatures import begin, ready, second_factor_provider, signed, standing
 from test_states import roles
 
 from iki_server.amounts import services as amounts
@@ -732,7 +732,7 @@ def exercise_manual_case(*, flow: str) -> None:
     recorded: Equipment QA opens its case, which then needs the flow's signers as a traced
     case does, and the trace leaves it the result's only case for that failure."""
     world = build_world()
-    ready(world)
+    ready(world, second_factor_provider())
     regulated = flow == "regulated_qc"
     # The runner is Equipment QA, an equipment reviewer and the performing engineer; the
     # editor reviews, and the admin, a second QA, signs off or releases.

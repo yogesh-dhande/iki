@@ -5483,9 +5483,12 @@ def test_an_admin_sets_a_project_up_from_a_starter(
     signers. The screen checks they can sign independently, previews what applying them
     changes, and applying makes the project's choice. At 1440px and 390px, in both schemes
     (ADRs 0207 and 0303)."""
+    from test_signatures import second_factor_provider
+
     from iki_server.org.models import LabRoleGrant
     from iki_server.reviews import pins
 
+    second_factor_provider()
     page: Page = open_as("admin", "/projects/kinase-atlas/settings/", color_scheme)
     page.set_viewport_size({"width": 1440, "height": 900})
     page.get_by_role("link", name="Set it up from a starter").click()
@@ -6027,6 +6030,7 @@ def test_signing_a_record_signs_in_again_and_shows_the_signature(
     section.get_by_role("button", name="Sign: Authorship").click()
     dialog = page.get_by_role("alertdialog", name=f"Sign {hrid}: Authorship")
     dialog.get_by_text("Next, Test SSO asks you to sign in again").wait_for()
+    assert dialog.get_by_text("second factor").count() == 0
     assert_clean(page)
     # Without agreeing first, it says so, before asking Iki.
     dialog.get_by_role("button", name="Sign in again to sign").click()

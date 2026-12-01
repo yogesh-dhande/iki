@@ -22,7 +22,7 @@ from service_reviews import serve
 from test_api_entities import patch
 from test_plate_review import _read_evidence, _requests
 from test_plugin_migrations import database, django, iki, migrate, sync
-from test_signatures import begin, ready, signed
+from test_signatures import begin, ready, second_factor_provider, signed
 
 from iki_server.entities import services, states
 from iki_server.entities.models import Entity
@@ -80,7 +80,7 @@ def exercise_qc() -> None:
     actions = importlib.import_module("qc_release")
     specifications = importlib.import_module("qc")
     world = build_world()
-    ready(world)
+    ready(world, second_factor_provider())
     project, editor = world.project, world.users["editor"]
     plate, lab = "iki/plate_assays.", "iki/lab_roles."
     for person, roles in {

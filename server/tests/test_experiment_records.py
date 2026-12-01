@@ -24,7 +24,7 @@ from first_party_dependencies import PLUGINS, build_order
 from org_world import World, build_world
 from scan_fixtures import clean_blob
 from test_plugin_migrations import database, django, iki, migrate, sync
-from test_signatures import begin, ready, signed
+from test_signatures import begin, ready, second_factor_provider, signed
 from test_signatures import evidence as authenticated
 
 from iki_server.amounts import services as amounts
@@ -320,7 +320,7 @@ def uncited(world: World, result: Entity) -> None:
 
 def exercise(flow: str) -> None:
     world = build_world(flow + "-")
-    ready(world)
+    ready(world, second_factor_provider())
     editor = world.users["editor"]
     choose(world, flow)
     for who, held in {

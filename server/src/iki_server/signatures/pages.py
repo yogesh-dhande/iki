@@ -16,6 +16,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 
 from iki_server.accounts.models import User
+from iki_server.accounts.signing import active_provider, requires_second_factor
 from iki_server.audit.models import AuditEvent
 from iki_server.entities.values import Invalid
 from iki_server.org import permissions
@@ -111,5 +112,6 @@ def signatures(request: HttpRequest) -> HttpResponse:
             "locked": locked(),
             "keys": signing_keys.own(),
             "deployment": services.deployment(),
+            "requires_second_factor": requires_second_factor(active_provider()),
         },
     )

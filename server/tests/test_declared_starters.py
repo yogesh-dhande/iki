@@ -8,6 +8,7 @@ from api_client import problem
 from org_world import World
 from test_api_entities import api_as, create
 from test_runs import world
+from test_signatures import provider, second_factor_provider
 from test_states import ANALYST, QA, REVIEWER
 
 from iki_server.entities.models import Entity
@@ -81,7 +82,46 @@ def test_applying_it_is_the_projects_choice_for_its_type(world: World) -> None:
     assert pin == pins.Pin("iki/core.result_review@1", "research")
 
 
+def test_regulated_qc_requires_signing_with_a_second_factor(world: World) -> None:
+    provider()
+    api = api_as(world, "admin")
+    research, regulated = listed(world)["flows"]
+    assert research["readiness_problem"] is None
+    message = regulated["readiness_problem"]
+    assert "needs signatures with a second factor" in message
+    body = setup(
+        world, "regulated_qc", **{ANALYST: ("editor",), REVIEWER: ("runner",), QA: ("viewer",)}
+    )
+    path = f"/starters/{STARTER}"
+    assert problem(api.post(f"{path}/preview", body), 409, "refused")["detail"] == message
+    assert not Choice.objects.exists()
+    second_factor_provider()
+    assert listed(world)["flows"][1]["readiness_problem"] is None
+    plan = api.post(f"{path}/preview", body)
+    assert plan.status_code == 200, plan.content
+    from iki_server.accounts.models import IdentityProvider
+
+    IdentityProvider.objects.filter(is_enabled=True).update(signing_assurance="re_sign_in")
+    again = api.post(f"{path}/apply", {**body, "plan": plan.json()["plan"]})
+    assert problem(again, 409, "refused")["detail"] == message
+    assert not Choice.objects.exists()
+
+
+def test_a_lab_can_require_a_second_factor_for_its_own_signed_procedure(world: World) -> None:
+    from dataclasses import replace
+
+    from iki_server.reviews import readiness, sync
+
+    procedure = sync.declared()["acme/protein.two_person@1"]
+    gxp = replace(procedure, annotations={"signing_assurance": "second_factor"})
+    assert readiness.signing_problem(procedure, "two_person") is None
+    assert "second factor" in (readiness.signing_problem(gxp, "two_person") or "")
+    second_factor_provider()
+    assert readiness.signing_problem(gxp, "two_person") is None
+
+
 def test_regulated_qc_needs_three_people_who_can_each_be_someone_else(world: World) -> None:
+    second_factor_provider()
     api = api_as(world, "admin")
     same = setup(
         world, "regulated_qc", **{ANALYST: ("editor",), REVIEWER: ("editor",), QA: ("admin",)}
@@ -119,6 +159,7 @@ def test_a_part_is_played_by_the_role_the_projects_admin_binds_it_to(world: Worl
 
 def test_an_org_admin_sets_the_deployments_default_with_a_reason(world: World) -> None:
     """ADR 0302: a project that hasn't chosen follows it; one that has keeps its own."""
+    second_factor_provider()
     url = f"/starters/{STARTER}/default"
     body = {"version": "1.0.0", "flow": "regulated_qc", "reason": "SOP-QA-014 v3"}
     problem(api_as(world, "admin").post(url, body), 403, "forbidden")

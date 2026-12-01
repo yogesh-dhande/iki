@@ -24,7 +24,7 @@ from org_world import build_world
 from scan_fixtures import clean_blob
 from service_reviews import serve
 from test_plugin_migrations import database, django, iki, migrate, sync
-from test_signatures import begin, ready, signed
+from test_signatures import begin, ready, second_factor_provider, signed
 
 from iki_server.accounts.models import User
 from iki_server.amounts import services as amounts
@@ -257,7 +257,7 @@ def exercise_stability() -> None:
     workflow = importlib.import_module("stability")
     specifications = importlib.import_module("qc")
     world = build_world("stability-")
-    ready(world)
+    ready(world, second_factor_provider())
     editor = world.users["editor"]
     for who, grants in {
         "editor": (LAB + "coordinator", LAB + "analyst", LAB + "reviewer", "iki/lots.qa"),

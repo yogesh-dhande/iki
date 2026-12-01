@@ -123,6 +123,9 @@ function StarterCard({ starter, project }: { starter: Starter; project: Project 
         <div className="starter-flow" key={flow.id}>
           <h3 className="starter-flow-title">{flow.label}</h3>
           <p>{flow.summary}</p>
+          {flow.readiness_problem ? (
+            <p className="alert alert-warning">{flow.readiness_problem}</p>
+          ) : null}
           <ProcedureFlow starter={starter} flow={flow.id} project={project} />
         </div>
       ))}
@@ -355,6 +358,11 @@ function ProcedureStarterCard({ starter, project }: { starter: Starter; project:
         {flow ? (
           <div className="starter-flow">
             <h3 className="starter-flow-title">How a {flow.label} record moves</h3>
+            {flow.readiness_problem ? (
+              <p className="alert alert-warning" role="note">
+                {flow.readiness_problem}
+              </p>
+            ) : null}
             <ProcedureFlow starter={starter} flow={flow.id} project={project} />
           </div>
         ) : null}

@@ -13,6 +13,10 @@ Choose **Research** for one sign-off by someone who didn't record the fit, or
 **Regulated QC** for the analyst's submission, an independent review and QA
 release. Then choose who holds the lab roles that play each part: Analyst,
 Reviewer and Sample and result QA. The analyst needs at least Editor access.
+Regulated QC requires the organization's identity provider to verify a second
+factor for signatures. [Configure signing assurance](configure-signing-assurance.md)
+before setting up this flow.
+
 A reviewer or QA signer needs at least Viewer access. Regulated QC needs three
 different people. [Deployment configuration](../../deploy/config-template/README.md)
 
