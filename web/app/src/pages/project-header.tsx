@@ -131,7 +131,7 @@ export function ProjectTabs() {
         settled={settled}
         sure={[
           "Overview",
-          ...(project.can.read ? ["Entities", "Runs", "Files"] : []),
+          ...(project.can.read ? ["Entities", "Folders", "Runs", "Files"] : []),
           ...(project.can.read || project.can.manage_webhooks ? ["Automation"] : []),
           "Members",
         ]}
@@ -149,6 +149,11 @@ export function ProjectTabs() {
           <Link to="/projects/$slug/entities/" params={{ slug: project.slug }} activeProps={tab}>
             Entities
             <TabCount count={counts?.total ?? undefined} />
+          </Link>
+        ) : null}
+        {project.can.read ? (
+          <Link to="/projects/$slug/folders/" params={{ slug: project.slug }} activeProps={tab}>
+            Folders
           </Link>
         ) : null}
         {project.can.read && types?.some((t) => t.name === "iki/reagents.StockItem") ? (

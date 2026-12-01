@@ -3606,6 +3606,8 @@ export interface paths {
          * @description Apply the same placement change to one or more records in one transaction. Each move
          *     changes the specified source and destination only. Other placements stay as they are.
          *     A move to a folder that already holds the record removes just the source placement.
+         *     With only, each record leaves every other folder here and is filed in the destination:
+         *     a move from wherever it is, recorded as a move from each folder it leaves.
          */
         post: operations["iki_server_api_folders_change_folder_placements"];
         delete?: never;
@@ -3621,7 +3623,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Find a project's folders by name
+         * @description Every folder in the project, or those whose name contains ``q``, by name, each with
+         *     its path: what a folder picker searches.
+         */
+        get: operations["iki_server_api_folders_search_folders"];
         put?: never;
         /** Create a folder */
         post: operations["iki_server_api_folders_create_folder"];
@@ -11311,11 +11318,11 @@ export interface components {
             limit: number;
             /**
              * Sort
-             * @description Folders come first. position: folders by position then name, records by HRID. name: folders by name and records by HRID. newest: each group newest first.
+             * @description Folders come first. position: folders by position then name, records by HRID. name: folders by name and records by HRID. newest: each group newest first. updated: folders by name, records last changed first.
              * @default position
              * @enum {string}
              */
-            sort: "position" | "name" | "newest";
+            sort: "position" | "name" | "newest" | "updated";
             /**
              * Type
              * @description Only records of these types and their subtypes. Repeat for several.
@@ -11331,6 +11338,25 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+        };
+        /** FolderFound */
+        FolderFound: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Parent Id */
+            parent_id: string | null;
+            /**
+             * Path
+             * @description Its path from the project root, itself last.
+             */
+            path: components["schemas"]["FolderCrumb"][];
+            /** Position */
+            position: number;
         };
         /** FolderIn */
         FolderIn: {
@@ -11349,6 +11375,11 @@ export interface components {
         };
         /** FolderItem */
         FolderItem: {
+            /**
+             * Has Subfolders
+             * @description Whether it holds folders of its own.
+             */
+            has_subfolders: boolean;
             /**
              * Id
              * Format: uuid
@@ -11430,10 +11461,20 @@ export interface components {
              * @constant
              */
             kind: "record";
+            /**
+             * Locked
+             * @description Whether a state locks its values.
+             */
+            locked: boolean;
             /** Title */
             title: string;
             /** Type */
             type: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /** FolderRecordParams */
         FolderRecordParams: {
@@ -11458,6 +11499,26 @@ export interface components {
         FolderRenameIn: {
             /** Name */
             name: string;
+        };
+        /** FolderSearchParams */
+        FolderSearchParams: {
+            /**
+             * Cursor
+             * @description From the previous page's next_cursor.
+             */
+            cursor?: string | null;
+            /**
+             * Limit
+             * @description Items per page.
+             * @default 50
+             */
+            limit: number;
+            /**
+             * Q
+             * @description Only folders whose name contains this.
+             * @default
+             */
+            q: string;
         };
         /** FormatFacetParams */
         FormatFacetParams: {
@@ -15471,6 +15532,16 @@ export interface components {
              */
             next_cursor: string | null;
         };
+        /** Page[FolderFound] */
+        Page_FolderFound_: {
+            /** Items */
+            items: components["schemas"]["FolderFound"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
         /** Page[FolderMembership] */
         Page_FolderMembership_: {
             /** Items */
@@ -16619,6 +16690,12 @@ export interface components {
              * @description The source folder. Null adds a placement.
              */
             from_folder: string | null;
+            /**
+             * Only
+             * @description With to_folder and no from_folder: also take each record out of every other folder in this project, so it is filed in to_folder only.
+             * @default false
+             */
+            only: boolean;
             /**
              * Records
              * @description The IDs of records in this project.
@@ -41044,8 +41121,8 @@ export interface operations {
                 type?: string[];
                 /** @description Match the named types without their subtypes. */
                 exact_type?: boolean;
-                /** @description Folders come first. position: folders by position then name, records by HRID. name: folders by name and records by HRID. newest: each group newest first. */
-                sort?: "position" | "name" | "newest";
+                /** @description Folders come first. position: folders by position then name, records by HRID. name: folders by name and records by HRID. newest: each group newest first. updated: folders by name, records last changed first. */
+                sort?: "position" | "name" | "newest" | "updated";
             };
             header?: never;
             path: {
@@ -41264,6 +41341,85 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_folders_search_folders: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+                /** @description Only folders whose name contains this. */
+                q?: string;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_FolderFound_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
                 };
             };
             /** @description Some fields or parameters are invalid: `errors` says which, and why. */

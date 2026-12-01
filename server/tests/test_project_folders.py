@@ -1,6 +1,7 @@
 """Folder references organize records independently of revisioned content and access."""
 
 import csv
+import datetime as dt
 import io
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -103,11 +104,111 @@ def test_contents_sort_page_and_filter_without_creating_entity_rows(world: World
     assert paged == [b, a, ref, sequence["id"]] and cursor is None
     page = response(viewer.get(route, folder=b))
     assert page["items"] == [
-        {"kind": "folder", "id": sub, "name": "Nested", "parent_id": b, "position": 0}
+        {
+            "kind": "folder",
+            "id": sub,
+            "name": "Nested",
+            "parent_id": b,
+            "position": 0,
+            "has_subfolders": False,
+        }
     ]
+    assert [
+        (row["id"], row["has_subfolders"])
+        for row in viewer.every(route, kind="folder", sort="name")
+    ] == [(a, False), (b, True)]
     assert page["breadcrumb"] == [{"id": b, "name": "beta"}]
     assert b not in {row["id"] for row in viewer.every("/entities", project=str(project.pk))}
     problem(editor.post(prefix(project) + "/folders", {"name": " \n "}), 422, "validation_failed")
+
+
+def test_records_say_when_they_changed_and_sort_last_changed_first(world: World) -> None:
+    editor = Api(world.browser("editor"))
+    project = world.project
+    folder = create(editor, project, "Plasmid maps")
+    older = make(world, title="Gibson assembly of pUC19-GFP")
+    newer = protein(editor, world)
+    Entity.objects.filter(pk=older["id"]).update(updated_at=dt.datetime(2026, 11, 2, tzinfo=dt.UTC))
+    Entity.objects.filter(pk=newer["id"]).update(updated_at=dt.datetime(2026, 11, 3, tzinfo=dt.UTC))
+    assert contents(editor, project, sort="updated") == [folder, newer["id"], older["id"]]
+    paged, cursor = [], None
+    for _ in range(3):
+        query: dict[str, Any] = {"cursor": cursor} if cursor else {}
+        found = response(
+            editor.get(prefix(project) + "/folder-contents", sort="updated", limit=1, **query)
+        )
+        paged.append(found["items"][0]["id"])
+        cursor = found["next_cursor"]
+    assert paged == [folder, newer["id"], older["id"]] and cursor is None
+    row = response(editor.get(prefix(project) + "/folder-contents", kind="record", sort="updated"))[
+        "items"
+    ][1]
+    assert (row["id"], row["locked"], row["updated_at"]) == (
+        older["id"],
+        False,
+        "2026-11-02T00:00:00Z",
+    )
+
+
+def test_filing_in_one_folder_only_moves_each_record_from_wherever_it_was(world: World) -> None:
+    editor = Api(world.browser("editor"))
+    project = world.project
+    elisa, western, final = (create(editor, project, n) for n in ("ELISA", "Western", "Final"))
+    twice, there, unfiled, done = (make(world, title=t)["id"] for t in ("A", "B", "C", "D"))
+    place(editor, project, [twice], None, elisa)
+    place(editor, project, [twice], None, western)
+    place(editor, project, [there], None, final)
+    place(editor, project, [there], None, elisa)
+    place(editor, project, [done], None, final)
+    route = prefix(project) + "/folder-placements"
+    body = {"records": [twice, there, unfiled, done], "from_folder": None, "to_folder": final}
+    assert response(editor.post(route, {**body, "only": True}))["records"] == [
+        twice,
+        there,
+        unfiled,
+    ]
+    assert contents(editor, project, final) == [twice, there, unfiled, done]
+    assert contents(editor, project, elisa) == contents(editor, project, western) == []
+    trail = {
+        record: [
+            (e["action"], [c["name"] for c in e["before"]], [c["name"] for c in e["after"]])
+            for e in reversed(editor.every(f"/entities/{record}/organization-events"))
+        ][-2:]
+        for record in (twice, there, unfiled)
+    }
+    first, second = sorted([elisa, western])
+    names = {elisa: "ELISA", western: "Western"}
+    assert trail[twice] == [
+        ("folder.record_moved", [names[first]], ["Final"]),
+        ("folder.record_moved", [names[second]], ["Final"]),
+    ]
+    assert trail[there][-1] == ("folder.record_removed", ["ELISA"], [])
+    assert trail[unfiled] == [("folder.record_added", [], ["Final"])]
+    problem(
+        editor.post(route, {**body, "from_folder": elisa, "only": True}), 422, "validation_failed"
+    )
+    problem(editor.post(route, {**body, "to_folder": None, "only": True}), 422, "validation_failed")
+
+
+def test_folders_are_found_by_name_with_their_paths(world: World) -> None:
+    editor, viewer = Api(world.browser("editor")), Api(world.browser("viewer"))
+    outsider = Api(world.browser("outsider"))
+    project = world.project
+    cloning = create(editor, project, "Cloning")
+    round_two = create(editor, project, "Round 2 minipreps", parent=cloning)
+    assays = create(editor, project, "Assays")
+    route = prefix(project) + "/folders"
+    assert [(row["id"], [c["name"] for c in row["path"]]) for row in viewer.every(route)] == [
+        (assays, ["Assays"]),
+        (cloning, ["Cloning"]),
+        (round_two, ["Cloning", "Round 2 minipreps"]),
+    ]
+    assert [row["id"] for row in viewer.every(route, q="  MINIPREP ")] == [round_two]
+    assert viewer.every(route, q="sequencing") == []
+    first = response(viewer.get(route, limit=2))
+    rest = response(viewer.get(route, limit=2, cursor=first["next_cursor"]))
+    assert [r["id"] for r in first["items"] + rest["items"]] == [assays, cloning, round_two]
+    problem(outsider.get(route), 404, "not_found")
 
 
 def test_placements_follow_project_membership_and_readability(world: World) -> None:

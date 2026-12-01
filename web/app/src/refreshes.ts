@@ -18,6 +18,7 @@ import { dashboardKey } from "./apps";
 import { COMPUTE } from "./compute";
 import { ENTITIES, SAVED_SEARCHES } from "./entities";
 import { FILES } from "./files";
+import { FOLDERS } from "./folders";
 import { LAB_LISTS } from "./lab-lists";
 import { OUTSIDE_APIS } from "./outside-apis";
 import { IMPORTS } from "./pages/project-imports";
@@ -64,6 +65,7 @@ const ME = ["me"] as const;
 const VIEWS = ["views"] as const;
 const EXPORTS = ["entity-exports"] as const;
 const COSTS = ["costs"] as const;
+const CONTRIBUTORS = [...ENTITIES, "contributors"] as const;
 
 /**
  * Every write the app makes, and what it refreshes. Keys are prefixes: `ENTITIES` refreshes
@@ -102,6 +104,14 @@ export const REFRESHES = {
   "POST /api/v1/apps/check": NOTHING,
   "POST /api/v1/projects/{project_id}/sheet-edits": () => [ENTITIES],
   "POST /api/v1/projects/{project_id}/sheet-edits/check": NOTHING,
+
+  // Folders (ADR 0337): what folders list, the folders a record is in and its folder
+  // changes, and who its audit trail can be narrowed to.
+  "POST /api/v1/projects/{project_id}/folders": () => [FOLDERS],
+  "PATCH /api/v1/projects/{project_id}/folders/{folder_id}": () => [FOLDERS, CONTRIBUTORS],
+  "DELETE /api/v1/projects/{project_id}/folders/{folder_id}": () => [FOLDERS, CONTRIBUTORS],
+  "POST /api/v1/projects/{project_id}/folder-moves": () => [FOLDERS, CONTRIBUTORS],
+  "POST /api/v1/projects/{project_id}/folder-placements": () => [FOLDERS, CONTRIBUTORS],
 
   // Registries and lab lists
   "PATCH /api/v1/entries/{ref}": () => [ENTITIES, REGISTRIES],

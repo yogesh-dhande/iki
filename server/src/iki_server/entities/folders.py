@@ -262,10 +262,14 @@ def change_placements(
     record_ids: Sequence[UUID],
     from_id: UUID | None,
     to_id: UUID | None,
+    *,
+    only: bool = False,
 ) -> list[UUID]:
     project = lock_for_edit(user, project)
     if from_id == to_id:
         raise Refused("Choose different source and destination folders.")
+    if only and (from_id is not None or to_id is None):
+        raise Refused("Filing a record in one folder only takes a destination, not a source.")
     source, destination = get(project, from_id), get(project, to_id)
     visible = access.visible(user).filter(pk__in=record_ids)
     memberships = ProjectLink.objects.filter(project=project, entity__in=visible).select_related(
@@ -274,7 +278,63 @@ def change_placements(
     by_record = {membership.entity_id: membership for membership in memberships}
     if len(by_record) != len(record_ids):
         raise Http404("A record does not belong to this project or cannot be read.")
-    return _change_placements(user, [by_record[pk] for pk in record_ids], source, destination)
+    chosen = [by_record[pk] for pk in record_ids]
+    if only and destination is not None:
+        return _file_only_in(user, chosen, destination)
+    return _change_placements(user, chosen, source, destination)
+
+
+def _file_only_in(
+    user: User, memberships: Sequence[ProjectLink], destination: Folder
+) -> list[UUID]:
+    """File each record in the destination alone: a move from each other folder it was in,
+    or an addition if it was in none. A record filed there only already is unchanged."""
+    held: dict[UUID, list[UUID]] = {m.pk: [] for m in memberships}
+    for membership_id, folder_id in (
+        FolderPlacement.objects.filter(membership__in=memberships)
+        .order_by("folder_id")
+        .values_list("membership_id", "folder_id")
+    ):
+        held[membership_id].append(folder_id)
+    places = paths({destination.pk, *(f for found in held.values() for f in found)})
+    FolderPlacement.objects.bulk_create(
+        FolderPlacement(project_id=m.project_id, folder=destination, membership=m)
+        for m in memberships
+        if destination.pk not in held[m.pk]
+    )
+    FolderPlacement.objects.filter(membership__in=memberships).exclude(folder=destination).delete()
+    changed = []
+    for m in memberships:
+        others = [f for f in held[m.pk] if f != destination.pk]
+        if not others and destination.pk in held[m.pk]:
+            continue
+        changed.append(m.entity_id)
+        if not others:
+            _placement_event(user, m, "folder.record_added", [], places[destination.pk])
+        for folder_id in others:
+            # Moved from each folder it leaves; already there, it only leaves the others.
+            action: OrganizationAction = (
+                "folder.record_removed" if destination.pk in held[m.pk] else "folder.record_moved"
+            )
+            after = [] if action == "folder.record_removed" else places[destination.pk]
+            _placement_event(user, m, action, places[folder_id], after)
+    return changed
+
+
+def _placement_event(
+    user: User,
+    membership: ProjectLink,
+    action: OrganizationAction,
+    before: list[Crumb],
+    after: list[Crumb],
+) -> None:
+    audit.record(
+        action,
+        actor=user,
+        target=membership.entity,
+        project=membership.project,
+        data={"before": before, "after": after},
+    )
 
 
 def _change_placements(

@@ -43,6 +43,7 @@ import { validateCostsSearch } from "./costs-search";
 import { validateWorkersSearch } from "./compute";
 import { validateQuarantineSearch } from "./quarantine";
 import { fileQuery, validateFileSearch } from "./files";
+import { validateFolderSearch } from "./folders";
 import {
   containerQuery,
   placesQuery,
@@ -333,6 +334,14 @@ const projectEntitiesRoute = createRoute({
         .catch(() => undefined),
     ]),
   component: ProjectEntities,
+});
+
+const projectFoldersRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: "folders",
+  // ?folder=<id>: the folder you're in, the top level without; ?type=, ?sort=updated|newest.
+  validateSearch: validateFolderSearch,
+  component: lazyRouteComponent(() => import("./pages/project-folders"), "ProjectFolders"),
 });
 
 const projectRequestsRoute = createRoute({
@@ -874,6 +883,7 @@ const routeTree = rootRoute.addChildren([
       projectOverviewRoute,
       projectMembersRoute,
       projectEntitiesRoute,
+      projectFoldersRoute,
       projectRequestsRoute,
       projectStockRoute,
       projectEntityNewRoute,

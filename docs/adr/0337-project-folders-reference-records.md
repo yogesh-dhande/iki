@@ -26,7 +26,9 @@ Folders use the project's permissions. Editors can organize the project, includi
 the placement of signed and locked records. A folder lists only records its reader
 can open. Filing a linked record grants no additional access.
 
-A bulk edit commits all its changes together. Adding a placement leaves all other
+A bulk edit commits all its changes together. Filing records in one folder only takes each
+out of every other folder in the project and adds it there, recorded as a move from each
+folder it leaves: what moving records picked in a list does, where their folders differ. Adding a placement leaves all other
 placements in place. A move removes the source placement and adds the destination
 in one operation, reusing the destination placement if one is already there. Removing
 a placement keeps the record. Deleting an empty folder is the default. An explicit
@@ -39,6 +41,14 @@ audit trail and its inspection CSV expose placements added, removed and moved, a
 changes to a path that holds the record. Events include who acted, when, and the
 paths as they were at the time. The trail discloses events only to readers of the
 project where they occurred. Folder organization creates no content revisions.
+
+The web app gives each project a Folders tab: the tree beside the folder's contents, its
+folders first, then its records of every type with their status and when they last
+changed, filtered by type and sorted by name, last change or creation. Records and
+folders move by dragging them onto a folder in the table, the tree or the path, by
+keyboard from Move to…, and in bulk. The picker finds folders by name with their paths.
+A record's page lists every folder it's in, each removable, and its audit trail lists
+folder changes after its revisions and apart from them.
 
 ## Consequences
 

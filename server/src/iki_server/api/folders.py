@@ -1,9 +1,10 @@
 """Project folders, and the records and subfolders they hold."""
 
+import datetime as dt
 from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
-from django.db.models import F, QuerySet, Value
+from django.db.models import DateTimeField, Exists, F, OuterRef, QuerySet, Value
 from django.db.models.functions import Lower
 from django.http import HttpRequest
 from ninja import Field, Query, Router, Schema, Status
@@ -11,7 +12,7 @@ from pydantic import ConfigDict, StringConstraints, model_validator
 
 from iki_server.api.common import caller, project
 from iki_server.api.entities import _find, _referenced, _title
-from iki_server.api.pagination import PageParams, page, page_union
+from iki_server.api.pagination import PageParams, page, page_by, page_union
 from iki_server.api.schemas import Page, ProjectRef
 from iki_server.entities import folders, registry, services
 from iki_server.entities.models import Folder
@@ -26,7 +27,7 @@ FolderName = Annotated[
         strip_whitespace=True, min_length=1, max_length=200, pattern=r"^[^\x00\r\n]+$"
     ),
 ]
-FolderSort = Literal["position", "name", "newest"]
+FolderSort = Literal["position", "name", "newest", "updated"]
 FolderItemKind = Literal["folder", "record"]
 FolderPosition = Annotated[int, Field(ge=0, le=2_147_483_647)]
 
@@ -43,6 +44,11 @@ class FolderOut(FolderCrumb):
 
 class FolderItem(FolderOut):
     kind: Literal["folder"]
+    has_subfolders: bool = Field(description="Whether it holds folders of its own.")
+
+
+class FolderFound(FolderOut):
+    path: list[FolderCrumb] = Field(description="Its path from the project root, itself last.")
 
 
 class FolderRecord(Schema):
@@ -52,6 +58,8 @@ class FolderRecord(Schema):
     title: str
     type: str
     archived: bool
+    locked: bool = Field(description="Whether a state locks its values.")
+    updated_at: dt.datetime
 
 
 class FolderContents(Page[FolderItem | FolderRecord]):
@@ -76,9 +84,14 @@ class FolderContentsParams(PageParams):
         "position",
         description=(
             "Folders come first. position: folders by position then name, records by HRID. "
-            "name: folders by name and records by HRID. newest: each group newest first."
+            "name: folders by name and records by HRID. newest: each group newest first. "
+            "updated: folders by name, records last changed first."
         ),
     )
+
+
+class FolderSearchParams(PageParams):
+    q: str = Field("", max_length=200, description="Only folders whose name contains this.")
 
 
 class FolderRecordParams(PageParams):
@@ -129,11 +142,22 @@ class PlacementChangeIn(_Write):
     )
     from_folder: UUID | None = Field(description="The source folder. Null adds a placement.")
     to_folder: UUID | None = Field(description="The destination folder. Null removes a placement.")
+    only: bool = Field(
+        False,
+        description=(
+            "With to_folder and no from_folder: also take each record out of every other "
+            "folder in this project, so it is filed in to_folder only."
+        ),
+    )
 
     @model_validator(mode="after")
     def valid_placement_change(self) -> Self:
         if self.from_folder == self.to_folder:
             raise ValueError("Choose different source and destination folders.")
+        if self.only and (self.from_folder is not None or self.to_folder is None):
+            raise ValueError(
+                "Filing a record in one folder only takes a destination, not a source."
+            )
         if len(set(self.records)) != len(self.records):
             raise ValueError("Each record may appear once.")
         return self
@@ -147,7 +171,10 @@ _SORTS: dict[FolderSort, tuple[str, ...]] = {
     "position": ("item_kind", "item_position", "item_label", "item_id"),
     "name": ("item_kind", "item_label", "item_id"),
     "newest": ("item_kind", "-item_id"),
+    "updated": ("item_kind", "-item_updated", "item_label", "item_id"),
 }
+#: Folders carry no change time: one value for all keeps them in name order when sorted so.
+_NEVER = dt.datetime(1970, 1, 1, tzinfo=dt.UTC)
 
 
 @router.get(
@@ -180,6 +207,7 @@ def list_folder_contents(
                 item_kind=Value(0),
                 item_position=F("position"),
                 item_label=Lower("name"),
+                item_updated=Value(_NEVER, output_field=DateTimeField()),
                 item_id=F("pk"),
             )
         )
@@ -189,12 +217,15 @@ def list_folder_contents(
                 item_kind=Value(1),
                 item_position=Value(0),
                 item_label=Lower("hrid"),
+                item_updated=F("updated_at"),
                 item_id=F("pk"),
             )
         )
     result = page_union(queries, params, by=_SORTS[params.sort])
     rows = result["items"]
-    subfolders = children.in_bulk(row["item_id"] for row in rows if row["item_kind"] == 0)
+    subfolders = children.annotate(
+        has_subfolders=Exists(Folder.objects.filter(parent=OuterRef("pk")))
+    ).in_bulk(row["item_id"] for row in rows if row["item_kind"] == 0)
     entities = records.in_bulk(row["item_id"] for row in rows if row["item_kind"] == 1)
     values = services.current_values_of(list(entities.values()))
     refs, _ = _referenced(user, list(entities.values()), values)
@@ -202,7 +233,14 @@ def list_folder_contents(
     for row in rows:
         pk = row["item_id"]
         if row["item_kind"] == 0 and pk in subfolders:
-            items.append({"kind": "folder", **FolderOut.from_orm(subfolders[pk]).model_dump()})
+            sub = subfolders[pk]
+            items.append(
+                {
+                    "kind": "folder",
+                    **FolderOut.from_orm(sub).model_dump(),
+                    "has_subfolders": sub.has_subfolders,
+                }
+            )
         if row["item_kind"] == 1 and pk in entities:
             record = entities[pk]
             fields = shape(record.type).fields()
@@ -218,10 +256,38 @@ def list_folder_contents(
                     "hrid": record.hrid,
                     "title": _title(record, shown),
                     "archived": record.archived_at is not None,
+                    "locked": record.locked,
+                    "updated_at": record.updated_at,
                 }
             )
     breadcrumb = folders.paths([folder.pk])[folder.pk] if folder else []
     return {**result, "items": items, "breadcrumb": breadcrumb}
+
+
+@router.get(
+    "/projects/{project_id}/folders",
+    response=Page[FolderFound],
+    summary="Find a project's folders by name",
+)
+def search_folders(
+    request: HttpRequest, project_id: UUID, params: Query[FolderSearchParams]
+) -> dict[str, Any]:
+    """Every folder in the project, or those whose name contains ``q``, by name, each with
+    its path: what a folder picker searches."""
+    user = caller(request)
+    found = project(user, project_id, Action.PROJECT_READ)
+    matches = Folder.objects.filter(project=found).annotate(label=Lower("name"))
+    if text := params.q.strip():
+        matches = matches.filter(name__icontains=text)
+    result = page_by(matches, params, by=("label", "id"))
+    crumbs = folders.paths(folder.pk for folder in result["items"])
+    return {
+        **result,
+        "items": [
+            {**FolderOut.from_orm(folder).model_dump(), "path": crumbs[folder.pk]}
+            for folder in result["items"]
+        ],
+    }
 
 
 @router.post("/projects/{project_id}/folders", response={201: FolderOut}, summary="Create a folder")
@@ -266,11 +332,13 @@ def change_folder_placements(
     """Apply the same placement change to one or more records in one transaction. Each move
     changes the specified source and destination only. Other placements stay as they are.
     A move to a folder that already holds the record removes just the source placement.
+    With only, each record leaves every other folder here and is filed in the destination:
+    a move from wherever it is, recorded as a move from each folder it leaves.
     """
     user = caller(request)
     found = project(user, project_id, Action.PROJECT_EDIT)
     changed = folders.change_placements(
-        user, found, payload.records, payload.from_folder, payload.to_folder
+        user, found, payload.records, payload.from_folder, payload.to_folder, only=payload.only
     )
     return {"records": changed}
 
