@@ -283,7 +283,7 @@ def test_evaluate_a_stability_time_point_against_its_shelf_life_specification(
             "3-month pull at 25 °C / 60% RH."
         )
         dialog.get_by_role("button", name="Draw").click()
-        toast(page, f"{tube} has 4000 uL now.")
+        toast(page, f"{tube} has 4000 μL now.")
 
     with step("Alice records the pull's date and closes it as pulled"):
         page = alice.record(pull)

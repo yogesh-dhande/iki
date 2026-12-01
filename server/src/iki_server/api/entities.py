@@ -1412,11 +1412,12 @@ class AmountOut(Schema):
     value: str = Field(
         pattern=r"^\d+(\.\d+)?$", description="How much there is, exactly, in `unit`."
     )
-    unit: str = Field(description="The unit its type keeps it in.")
+    unit: str = Field(description="The unit its type keeps it in: UCUM, such as uL.")
+    unit_symbol: str = Field(description="`unit` as people write it, such as μL.")
     label: str = Field(description="What its type calls it, such as Volume.")
     display: str | None = Field(
-        description="As its type shows it, in its `display_unit`, such as 0.25 mL. None if "
-        "it's shown in `unit`."
+        description="As its type shows it, in its `display_unit` as people write it, such as "
+        "0.25 mL. None if it's shown in `unit`."
     )
     held_by: str | None = Field(
         description="What holds it: `on_hold`, while its hold stops drawing, transferring or "
@@ -3248,6 +3249,7 @@ def _amount(entity: Entity, amount: Any, values: dict[str, Any]) -> dict[str, An
     return {
         "value": _plain(amount.value),
         "unit": amount.unit,
+        "unit_symbol": units.symbol(amount.unit),
         "label": wanted.label,
         "display": amounts.displayed(wanted, amount.value),
         "held_by": amounts.held(entity, values),

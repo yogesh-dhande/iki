@@ -803,6 +803,8 @@ function incoming(): Schemas["ContainerOut"] {
         custody_since: null,
         container: false,
         count: 0,
+        material: null,
+        amount: null,
       },
     ],
     free: 3,

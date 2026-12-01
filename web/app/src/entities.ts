@@ -577,6 +577,12 @@ export function quantity(
   return { shown: stored, stored };
 }
 
+/** An amount (ADR 0139) as people write it, exactly, in the unit it's in: "400 μL", "3 vial".
+ * A count kept in plain numbers (UCUM's "1") is the number alone. */
+export function amountText(value: string, unit: { unit: string; unit_symbol: string }): string {
+  return unit.unit === "1" ? value : `${value} ${unit.unit_symbol}`;
+}
+
 export function formatDate(value: string): string {
   return new Date(`${value}T00:00:00Z`).toLocaleDateString("en-GB", {
     day: "numeric",

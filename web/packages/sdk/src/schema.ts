@@ -5557,8 +5557,8 @@ export interface paths {
         };
         /**
          * A container and what's in it
-         * @description Where it is, its grid, and what's in each position: a record you can't read shows as
-         *     a position taken, and nothing more.
+         * @description Where it is, its grid, and what's in each position, with what that holds and how much
+         *     is left: a record you can't read shows as a position taken, and nothing more.
          */
         get: operations["iki_server_api_storage_get_container"];
         put?: never;
@@ -6712,7 +6712,7 @@ export interface components {
         AmountOut: {
             /**
              * Display
-             * @description As its type shows it, in its `display_unit`, such as 0.25 mL. None if it's shown in `unit`.
+             * @description As its type shows it, in its `display_unit` as people write it, such as 0.25 mL. None if it's shown in `unit`.
              */
             display: string | null;
             /**
@@ -6732,9 +6732,14 @@ export interface components {
             revision: number;
             /**
              * Unit
-             * @description The unit its type keeps it in.
+             * @description The unit its type keeps it in: UCUM, such as uL.
              */
             unit: string;
+            /**
+             * Unit Symbol
+             * @description `unit` as people write it, such as μL.
+             */
+            unit_symbol: string;
             /**
              * Updated At
              * Format: date-time
@@ -7426,6 +7431,8 @@ export interface components {
         };
         /** AwaitingPutAwayOut */
         AwaitingPutAwayOut: {
+            /** @description How much is left, after every draw, transfer and split. Null for a type that keeps no amount (its type's `amount` says whether it does), a record with none recorded, or one you can't read. */
+            amount: components["schemas"]["AmountOut"] | null;
             /** Archived */
             archived: boolean;
             /**
@@ -7451,6 +7458,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Material
+             * @description What it holds, by its type's amount `material`: such as a tube's lot. `unreadable` for a record you can't read. Null if its type doesn't say, it names none, or you can't read the record itself.
+             */
+            material: components["schemas"]["MaterialOut"] | "unreadable" | null;
             /**
              * Purged
              * @description Its plugin's data was purged (ADR 0092): only its HRID and type are left.
@@ -8032,6 +8044,8 @@ export interface components {
         };
         /** CheckedOutOut */
         CheckedOutOut: {
+            /** @description How much is left, after every draw, transfer and split. Null for a type that keeps no amount (its type's `amount` says whether it does), a record with none recorded, or one you can't read. */
+            amount: components["schemas"]["AmountOut"] | null;
             /** Archived */
             archived: boolean;
             /**
@@ -8058,6 +8072,11 @@ export interface components {
              */
             id: string;
             location: components["schemas"]["LocationOut"];
+            /**
+             * Material
+             * @description What it holds, by its type's amount `material`: such as a tube's lot. `unreadable` for a record you can't read. Null if its type doesn't say, it names none, or you can't read the record itself.
+             */
+            material: components["schemas"]["MaterialOut"] | "unreadable" | null;
             /**
              * Position
              * @description Where, in it, the next step in is (or the record): such as C7.
@@ -11189,6 +11208,11 @@ export interface components {
         GivenOut: {
             /** Unit */
             unit: string;
+            /**
+             * Unit Symbol
+             * @description `unit` as people write it, such as μL.
+             */
+            unit_symbol: string;
             /** Value */
             value: string;
         };
@@ -13422,6 +13446,47 @@ export interface components {
             /** Unread */
             unread: number;
         };
+        /** MaterialOut */
+        MaterialOut: {
+            /** Archived */
+            archived: boolean;
+            /**
+             * Code
+             * @description For a lab list's option (ADR 0270): its code, its identity in the list, which never changes when it's relabelled.
+             */
+            code?: string | null;
+            /**
+             * Formerly
+             * @description The HRIDs it had where it was imported from, when it got a new one here (ADR 0096): files made there, such as an alignment's, name it by them.
+             */
+            formerly?: string[];
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Purged
+             * @description Its plugin's data was purged (ADR 0092): only its HRID and type are left.
+             */
+            purged: boolean;
+            /** @description For a lab list's option, on reading a record that stands signed or locked, or one of its revisions that did: its label then, when it's been relabelled since. Its title is what it's called now. */
+            relabelled?: components["schemas"]["RelabelledOut"] | null;
+            /**
+             * Superseded
+             * @description For a lab list's option: whether it was superseded by another, which dropdowns offer instead. Other references haven't got it.
+             */
+            superseded?: boolean | null;
+            /**
+             * Title
+             * @description What it's called: its type's display title, or its HRID.
+             */
+            title: string;
+            /** Type */
+            type: string;
+        };
         /** MeCan */
         MeCan: {
             /**
@@ -13776,6 +13841,11 @@ export interface components {
             source?: string | "unreadable" | null;
             /** Unit */
             unit: string;
+            /**
+             * Unit Symbol
+             * @description `unit` as people write it, such as μL.
+             */
+            unit_symbol: string;
             /**
              * Used In
              * @description What a draw went into. An unreadable record is shown as `unreadable`.
@@ -14306,6 +14376,8 @@ export interface components {
         };
         /** OccupantOut */
         OccupantOut: {
+            /** @description How much is left, after every draw, transfer and split. Null for a type that keeps no amount (its type's `amount` says whether it does), a record with none recorded, or one you can't read. */
+            amount: components["schemas"]["AmountOut"] | null;
             /**
              * Code
              * @description What's scanned to find it: its barcode or HRID.
@@ -14332,6 +14404,11 @@ export interface components {
              * @description Null for a record you can't read: its position is taken.
              */
             id: string | null;
+            /**
+             * Material
+             * @description What it holds, by its type's amount `material`: such as a tube's lot. `unreadable` for a record you can't read. Null if its type doesn't say, it names none, or you can't read the record itself.
+             */
+            material: components["schemas"]["MaterialOut"] | "unreadable" | null;
             /** Position */
             position: string | null;
             ref: components["schemas"]["RefOut"] | null;
@@ -20512,6 +20589,8 @@ export interface components {
         };
         /** ScanMatchOut */
         ScanMatchOut: {
+            /** @description How much is left, after every draw, transfer and split. Null for a type that keeps no amount (its type's `amount` says whether it does), a record with none recorded, or one you can't read. */
+            amount: components["schemas"]["AmountOut"] | null;
             /** Archived */
             archived: boolean;
             /**
@@ -20537,6 +20616,11 @@ export interface components {
              */
             id: string;
             location: components["schemas"]["LocationOut"] | null;
+            /**
+             * Material
+             * @description What it holds, by its type's amount `material`: such as a tube's lot. `unreadable` for a record you can't read. Null if its type doesn't say, it names none, or you can't read the record itself.
+             */
+            material: components["schemas"]["MaterialOut"] | "unreadable" | null;
             /**
              * Position
              * @description Where, in it, the next step in is (or the record): such as C7.
