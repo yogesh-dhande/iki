@@ -288,6 +288,97 @@ describe("merging another person's save", () => {
     ]);
   });
 
+  it("keeps a paragraph under the heading I moved it to, with their edit to that heading", () => {
+    const first = section("a", "Day 1");
+    const paragraph = prose("p", "Recorded the measurement");
+    const second = section("b", "Day 2");
+    const edited = { ...second, heading: "Day 2: measurements" };
+
+    const merged = merge([first, paragraph, second], fromServer([first, second, paragraph]), [
+      first,
+      paragraph,
+      edited,
+    ]);
+    expect(merged.conflicts).toEqual([]);
+    expect(merged.blocks.map(serialize)).toEqual([first, edited, paragraph]);
+    expect(merged.taken).toEqual([edited]);
+  });
+
+  it.each([
+    ["their move", "abcd", "abcd", "adbc", "adbc"],
+    ["the same move", "abcd", "bcad", "bcad", "bcad"],
+    ["moves in separate sections", "abcdef", "bacdef", "abcdfe", "bacdfe"],
+    ["moves past different anchors", "abcd", "bcad", "adbc", "dbca"],
+    ["a move and inserts on both sides", "abcd", "baxcd", "abycd", "byaxcd"],
+    ["a move and inserts after the same anchor", "abcd", "baxcd", "aybcd", "baxycd"],
+    ["a move and removal of another block", "abcd", "bcad", "abc", "bca"],
+    ["a move with an insert whose anchor was removed", "abcde", "cbde", "axbcde", "xcbde"],
+  ])("merges %s", (_name, before, mine, theirs, expected) => {
+    const original = before.split("").map((id) => prose(id, id));
+    const local = fromServer(mine.split("").map((id) => prose(id, id)));
+    const remote = theirs.split("").map((id) => prose(id, id));
+    const merged = merge(original, local, remote);
+    expect(merged.conflicts).toEqual([]);
+    expect(merged.blocks.map((block) => block.key).join("")).toBe(expected);
+  });
+
+  it.each([
+    ["different distances for the same block", "bacd", "bcad"],
+    ["incompatible relative orders", "acbd", "bacd"],
+  ])("asks for a choice for %s and keeps the chosen order", (_name, mine, theirs) => {
+    const original = "abcd".split("").map((id) => prose(id, id));
+    const local = fromServer(mine.split("").map((id) => prose(id, id)));
+    const remote = theirs.split("").map((id) => prose(id, id));
+    const merged = merge(original, local, remote);
+    expect(merged.conflicts).toHaveLength(1);
+    expect(merged.conflicts[0]?.order).toEqual({ mine: mine.split(""), theirs: theirs.split("") });
+    expect(merged.blocks.map((block) => block.key).join("")).toBe(mine);
+
+    // The controller remerges its provisional document after the person chooses.
+    const [conflict] = merged.conflicts;
+    if (!conflict) throw new Error("Expected an order conflict");
+    for (const [choice, expected] of [
+      ["mine", mine],
+      ["theirs", theirs],
+    ] as const) {
+      const settled = merge(original, merged.blocks, remote, new Map([[conflict.key, choice]]));
+      expect(settled.conflicts).toEqual([]);
+      expect(settled.blocks.map((block) => block.key).join("")).toBe(expected);
+    }
+  });
+
+  it("keeps independent moves, inserted blocks and edits when settling an order conflict", () => {
+    const original = "abcdef".split("").map((id) => prose(id, id));
+    const local = fromServer("bacdfe".split("").map((id) => prose(id, id)));
+    const remote = "bcadefz".split("").map((id) => prose(id, id === "a" ? "their edit" : id));
+    const merged = merge(original, local, remote);
+    expect(merged.conflicts).toHaveLength(1);
+    const [conflict] = merged.conflicts;
+    if (!conflict) throw new Error("Expected an order conflict");
+    const settled = merge(original, merged.blocks, remote, new Map([[conflict.key, "theirs"]]));
+    expect(settled.conflicts).toEqual([]);
+    expect(settled.blocks.map((block) => block.key).join("")).toBe("bcadfze");
+    expect(settled.blocks.map(serialize)).toContainEqual(prose("a", "their edit"));
+  });
+
+  it.each(["mine", "theirs"] as const)(
+    "asks if %s removed a block the other side moved",
+    (side) => {
+      const original = "abcd".split("").map((id) => prose(id, id));
+      const moved = "bcad".split("").map((id) => prose(id, id));
+      const deleted = "bcd".split("").map((id) => prose(id, id));
+      const [local, remote] = side === "mine" ? [deleted, moved] : [moved, deleted];
+      const merged = merge(original, fromServer(local), remote);
+      expect(merged.conflicts.map((conflict) => conflict.key)).toEqual(["a"]);
+
+      for (const choice of ["mine", "theirs"] as const) {
+        const settled = merge(original, merged.blocks, remote, new Map([["a", choice]]));
+        expect(settled.conflicts).toEqual([]);
+        expect(settled.blocks.map(serialize)).toEqual(choice === side ? deleted : moved);
+      }
+    },
+  );
+
   it("keeps my new blocks after the block they followed", () => {
     const fresh: Block = { key: "k-new", kind: "prose", prose: [{ text: "new" }], method: false };
     const [a, b] = fromServer(base);
