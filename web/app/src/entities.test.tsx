@@ -1056,7 +1056,8 @@ describe("an entity's page", () => {
       expect(await screen.findByRole("status", { name: "Calculations" })).toHaveTextContent(
         "Its calculated values are being worked out again from what changed.",
       );
-      const read = calls("GET", "/api/v1/entities/PRT-000001").length;
+      const recordPage = "/api/v1/entities/PRT-000001/page";
+      const read = calls("GET", recordPage).length;
       const stream = await waitFor(() => {
         const open = FakeEventSource.opened.find((s) => s.url === "/api/v1/runs/RUN-000041/events");
         if (!open) throw new Error("Nothing follows RUN-000041");
@@ -1069,7 +1070,7 @@ describe("an entity's page", () => {
       await waitFor(() => {
         expect(screen.queryByRole("status", { name: "Calculations" })).not.toBeInTheDocument();
       });
-      expect(calls("GET", "/api/v1/entities/PRT-000001").length).toBeGreaterThan(read);
+      expect(calls("GET", recordPage).length).toBeGreaterThan(read);
       // Its run ended, so nothing follows it any more.
       expect(stream.readyState).toBe(FakeEventSource.CLOSED);
     } finally {
