@@ -22,6 +22,7 @@ def test_its_types_are_the_builtin_ones() -> None:
         "iki/core.NotebookFolder",
         "iki/core.NotebookProtocol",
         "iki/core.NotebookProtocolVersion",
+        "iki/core.NotebookTemplate",
         "iki/core.Organism",
         "iki/core.Sequence",
         "iki/core.View",
@@ -49,6 +50,10 @@ def test_its_types_are_the_builtin_ones() -> None:
     assert version.fields["body"] == entry.fields["body"]
     assert tuple(version.fields["publication"].states) == ("unpublished", "published", "withdrawn")
     assert version.fields["protocol"].to == (protocol.qualified_name,)
+
+    template = BUILTIN_TYPES["iki/core.NotebookTemplate"]
+    assert not template.identity and template.hrid_prefix == "NBT"
+    assert template.review is None and template.fields["body"] == entry.fields["body"]
 
     sequence = BUILTIN_TYPES["iki/core.Sequence"]
     assert sequence.abstract
