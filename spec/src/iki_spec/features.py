@@ -33,11 +33,11 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, replace
-from typing import Any, TypeGuard
+from typing import Any
 
 from iki_spec.identity import Placement
 
-__all__ = ["place_feature", "place_location"]
+__all__ = ["coordinate", "place_feature", "place_location"]
 
 _FLIPPED = {"forward": "reverse", "reverse": "forward"}
 _RANGE = re.compile(r"(<)?([0-9]+)\.\.(>)?([0-9]+)")
@@ -88,8 +88,8 @@ def place_feature(
     left as it is."""
     if not isinstance(feature, dict) or length <= 0:
         return feature
-    start, end = feature.get("start"), feature.get("end")
-    if not _position(start, length) or not _position(end, length):
+    start, end = _position(feature.get("start"), length), _position(feature.get("end"), length)
+    if start is None or end is None:
         return feature
     out = dict(feature)
     bounds = _moved(_Span(start, end), placement, length)
@@ -179,9 +179,21 @@ def place_location(text: str, placement: Placement, length: int, *, circular: bo
     return _written(placed, operator)
 
 
-def _position(value: object, length: int) -> TypeGuard[int]:
-    """Whether ``value`` is a base of a sequence of ``length``, counting from 1."""
-    return isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= length
+def coordinate(value: object) -> int | None:
+    """A whole-number JSON coordinate, including an integral number written with a decimal."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return None
+
+
+def _position(value: object, length: int) -> int | None:
+    """A base of a sequence of ``length``, counting from 1, or None if it lies outside it."""
+    at = coordinate(value)
+    return at if at is not None and 1 <= at <= length else None
 
 
 def _parts(feature: dict[str, Any], start: int, end: int, length: int) -> list[_Span] | None:
@@ -197,8 +209,8 @@ def _parts(feature: dict[str, Any], start: int, end: int, length: int) -> list[_
     for part in parts:
         if not isinstance(part, dict):
             return None
-        first, last = part.get("start"), part.get("end")
-        if not _position(first, length) or not _position(last, length):
+        first, last = _position(part.get("start"), length), _position(part.get("end"), length)
+        if first is None or last is None:
             return None
         out.append(
             _Span(

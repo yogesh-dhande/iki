@@ -57,9 +57,17 @@ links to editing them on that record.
   as it's typed.
 - The table is generic: any type whose viewer names a features field of objects with a
   type and a start and end gets it, without plugin code.
-- The server still checks only the field's schema. A feature past the sequence's end, or
-  across a linear sequence's origin, saved through the API isn't refused; the viewer
-  draws what it can.
+- The server checks the field's schema and the range on every save that changes the
+  features, their sequence or its topology. This applies to API and MCP saves, action
+  results and imports. Start and end are 1-based and inclusive for each feature and
+  each part. An end before the start wraps the origin and requires a circular sequence.
+  Between-base sites name adjacent positions, including the last and first on a circle.
+  The field's schema controls type and strand. DNA sequence features allow custom type
+  keys and accept mixed strands for imported joins.
+- Shortening a sequence is refused if it leaves a feature or part outside the new bounds.
+  Correct or remove those annotations in the same edit. The refusal identifies the
+  feature and leaves the record and its revision history intact. An unrelated edit can
+  still be saved on an older record with an annotation that fails these checks.
 - A change sends the whole list, so a sequence with thousands of features sends them all
   for each change. The schema's `maxItems` bounds it.
 

@@ -515,6 +515,24 @@ def plasmid(bases: str, name: str, file_id: str, *features: tuple[int, int]) -> 
     }
 
 
+def test_an_out_of_bounds_feature_refuses_the_whole_import(world: World) -> None:
+    def content(file_id: str) -> bytes:
+        good = plasmid("AAGTCC", "Accepted on its own", file_id, (1, 6))
+        bad = plasmid("AAGTCG", "Invalid annotation", file_id, (1, 7))
+        bad["values"]["features"][0]["name"] = "Outside site"
+        return lines(good, bad)
+
+    run, _ = started(world, content)
+    body = finished(world, run)
+    assert body["status"] == "failed", body
+    errors = body["error"]["errors"]
+    assert len(errors) == 1
+    assert errors[0]["pointer"] == "#/creates_file/2/values/features"
+    assert "Outside site" in errors[0]["detail"]
+    assert "1 through 6" in errors[0]["detail"]
+    assert not Entity.objects.filter(type="acme/dna.Plasmid").exists()
+
+
 def test_lines_of_an_entry_spelled_otherwise_are_placed_along_it(world: World) -> None:
     """ADR 0138, as a create makes a record: a line giving a plasmid registered elsewhere
     from another origin has its features placed along the entry's bases, and its record's

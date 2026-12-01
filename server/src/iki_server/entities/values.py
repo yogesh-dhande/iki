@@ -28,7 +28,7 @@ from jsonschema.exceptions import best_match
 
 from iki_server.api.problems import Problem
 from iki_server.core.sizes import human_size
-from iki_server.entities import registry
+from iki_server.entities import registry, sequence_features
 from iki_server.entities.models import Entity
 from iki_server.files.scan_state import status_from_decision
 from iki_server.storage.codes import RESERVED_VENDOR_MESSAGE, has_iki_prefix
@@ -116,7 +116,13 @@ class Shape:
         """Convert an entity field under its concrete type's storage declaration."""
         if self.is_reserved_vendor_code(field.name, value):
             raise ValueError(RESERVED_VENDOR_MESSAGE)
-        return to_db(field, value, refs)
+        return to_db(
+            field,
+            value,
+            refs,
+            feature_list=field.type == "json"
+            and field.name in sequence_features.sources(self.entity_type.qualified_name),
+        )
 
     def is_reserved_vendor_code(self, name: str, value: object) -> bool:
         return name == self.vendor_barcode and isinstance(value, str) and has_iki_prefix(value)
@@ -535,7 +541,13 @@ class Refs:
         return None if self.held_file is None else self.held_file(file_id)
 
 
-def to_db(f: Field, value: Any, refs: Refs) -> Any:  # noqa: ANN401 - JSON in, a model value out
+def to_db(
+    f: Field,
+    value: Any,  # noqa: ANN401 - JSON
+    refs: Refs,
+    *,
+    feature_list: bool = False,
+) -> Any:  # noqa: ANN401 - a model value
     """``value`` from JSON as the database stores it. Raises ``ValueError`` with what's wrong."""
     if value is None:
         return None
@@ -589,6 +601,8 @@ def to_db(f: Field, value: Any, refs: Refs) -> Any:  # noqa: ANN401 - JSON in, a
         if f.schema is not None:
             mismatch = best_match(Draft202012Validator(f.schema).iter_errors(value))
             if mismatch is not None:
+                if feature_list and (issue := sequence_features.schema_problem(mismatch, value)):
+                    raise ValueError(issue)
                 where = ".".join(str(p) for p in mismatch.absolute_path)
                 at = f" at `{where}`" if where else ""
                 raise ValueError(f"doesn't fit its schema{at}: {mismatch.message}.")
