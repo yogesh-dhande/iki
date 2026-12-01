@@ -1,0 +1,1566 @@
+/**
+ * Writing a notebook entry (ADR 0335): its dated sections, text, checklists, images and
+ * files, saved as they're typed and checkpointed as revisions.
+ *
+ * Keyboard first: typing "/" in an empty line, or Mod+/, offers the blocks to add; marks,
+ * moving blocks, checklists and checkpoints have keys, listed under "Keyboard shortcuts".
+ * Each section's date stands in the margin, as a bound notebook's page is dated, and stays
+ * in view while its section is read.
+ */
+
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
+import {
+  Button as AriaButton,
+  Dialog,
+  Heading,
+  Menu,
+  MenuItem,
+  MenuTrigger,
+  Modal,
+  ModalOverlay,
+  Popover,
+  Separator,
+} from "react-aria-components";
+
+import { fileQuery } from "../files";
+import {
+  blockLabel,
+  blockProblem,
+  emptyBlock,
+  grouped,
+  MARKS,
+  MAX_BLOCKS,
+  newKey,
+  sectionDate,
+  serialize,
+  textOf,
+  today,
+  type Block,
+  type Conflict,
+  type WrittenKind,
+  type Mark,
+  type ServerBlock,
+  type Span,
+} from "../notebook";
+import type { DraftController, DraftSnapshot } from "../notebook-draft";
+import { Button, useLeaveGuard, useMessages, useNow } from "../ui";
+import { upload, uploadError, type Progress } from "../uploads";
+import { UploadStatus } from "../file-upload";
+import {
+  BlockView,
+  NotebookFigure,
+  NotebookFileCard,
+  ProtocolStep,
+  type Outcome,
+} from "./notebook-document";
+import { ProseInput, type ProseHandle, type ProseKeys } from "./notebook-prose";
+
+export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/tiff", "image/webp", "image/gif"];
+
+/** The blocks people add, as the "/" menu and the Insert menu offer them. */
+const KINDS: readonly { kind: WrittenKind; label: string; hint: string; words: string }[] = [
+  {
+    kind: "section",
+    label: "Dated section",
+    hint: "A heading with today’s date",
+    words: "section date day heading",
+  },
+  { kind: "prose", label: "Text", hint: "A paragraph", words: "text paragraph prose write" },
+  {
+    kind: "checklist",
+    label: "Checklist",
+    hint: "Steps to tick off",
+    words: "checklist steps todo list tick",
+  },
+  {
+    kind: "image",
+    label: "Image",
+    hint: "PNG, JPEG, TIFF, WebP or GIF, with a caption",
+    words: "image picture photo figure gel blot",
+  },
+  {
+    kind: "file",
+    label: "File",
+    hint: "Any file, with a caption",
+    words: "file attachment upload data",
+  },
+];
+
+function matching(query: string) {
+  const q = query.trim().toLowerCase();
+  return q ? KINDS.filter((k) => k.label.toLowerCase().includes(q) || k.words.includes(q)) : KINDS;
+}
+
+/** The shortcuts, as the dialog lists them. "Mod" is ⌘ on a Mac, Ctrl elsewhere. */
+const SHORTCUTS: readonly { keys: string; does: string }[] = [
+  { keys: "/", does: "In an empty line: add a section, text, checklist, image or file" },
+  { keys: "Mod+/", does: "Add a block after this one" },
+  { keys: "Enter", does: "New paragraph, or new step in a checklist" },
+  { keys: "Shift+Enter", does: "Line break within the text" },
+  ...MARKS.map((m) => ({ keys: m.keys, does: m.label })),
+  { keys: "Mod+Enter", does: "In a checklist: tick or untick the step" },
+  { keys: "Alt+Shift+↑ / ↓", does: "Move the block up or down" },
+  { keys: "Mod+Shift+M", does: "Mark the text or checklist as method, or unmark it" },
+  { keys: "Backspace", does: "In an empty block: remove it" },
+  { keys: "Mod+S", does: "Checkpoint now" },
+];
+
+const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+
+export function keysText(keys: string): string {
+  return keys.replace(/Mod/g, MAC ? "⌘" : "Ctrl");
+}
+
+function isMod(event: { metaKey: boolean; ctrlKey: boolean }): boolean {
+  return MAC ? event.metaKey : event.ctrlKey;
+}
+
+const MARK_KEYS: Record<string, Mark> = {
+  b: "bold",
+  i: "italic",
+  u: "underline",
+  e: "code",
+  ",": "subscript",
+  ".": "superscript",
+};
+
+interface Upload {
+  name: string;
+  progress: Progress;
+  abort: AbortController;
+  error?: string;
+  /** What was chosen, shown at once while it uploads. */
+  local?: string;
+}
+
+interface Slash {
+  key: string;
+  index: number;
+}
+
+/** The status line: whether what's typed is in Iki, and the revision it'd checkpoint. */
+export function saveStatus(
+  draft: DraftSnapshot,
+  now: number,
+): { text: string; tone: "" | "warning" | "error" } {
+  if (draft.conflict) return { text: "Not saved: choose which changes to keep", tone: "error" };
+  if (draft.error?.kind === "refused") return { text: "Not saved", tone: "error" };
+  if (draft.error?.kind === "offline") {
+    const seconds = Math.max(0, Math.ceil((draft.error.retryAt - now) / 1000));
+    return {
+      text: seconds
+        ? `Couldn’t save. Trying again in ${String(seconds)} s`
+        : "Couldn’t save. Trying again…",
+      tone: "warning",
+    };
+  }
+  if (draft.saving || draft.dirty) return { text: "Saving…", tone: "" };
+  const held = draft.held.length;
+  const heldText = held
+    ? ` ${String(held)} ${held === 1 ? "block isn’t" : "blocks aren’t"} ready to save yet.`
+    : "";
+  if (draft.savedAt) {
+    const at = new Date(draft.savedAt).toLocaleTimeString(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+    return { text: `Saved at ${at}.${heldText}`, tone: held ? "warning" : "" };
+  }
+  return {
+    text: draft.pending ? `Saved.${heldText}` : `All saved.${heldText}`,
+    tone: held ? "warning" : "",
+  };
+}
+
+export function NotebookEditor({
+  draft,
+  controller,
+  projectId,
+  title,
+  actions,
+  outcomes,
+}: {
+  draft: DraftSnapshot;
+  controller: DraftController;
+  projectId: string;
+  title: string;
+  /** More in the bar: history, starting a new entry from this one. */
+  actions?: ReactNode;
+  /** Its protocol steps' outcomes, by block ID, where they're known. */
+  outcomes?: ReadonlyMap<string, Outcome>;
+}) {
+  const id = useId();
+  const { say } = useMessages();
+  const client = useQueryClient();
+  const blocks = draft.blocks;
+  const handles = useRef(new Map<string, ProseHandle>());
+  const focusers = useRef(new Map<string, (at?: "start" | "end") => void>());
+  const [focusKey, setFocusKey] = useState<{ key: string; at: "start" | "end" } | null>(null);
+  const [current, setCurrent] = useState<string | null>(null);
+  const [slash, setSlash] = useState<Slash | null>(null);
+  const [inserting, setInserting] = useState(false);
+  const [uploads, setUploads] = useState<ReadonlyMap<string, Upload>>(new Map());
+  const [shortcuts, setShortcuts] = useState(false);
+  const chooser = useRef<HTMLInputElement>(null);
+  const chosenKind = useRef<{ kind: "image" | "file"; after: string | null }>({
+    kind: "image",
+    after: null,
+  });
+  const now = useNow();
+  const status = saveStatus(draft, now);
+  const unsaved = draft.dirty || draft.saving || draft.conflict !== null || draft.error !== null;
+  const guard = useLeaveGuard(unsaved);
+  const full = blocks.length >= MAX_BLOCKS;
+
+  // Leaving with typing not yet saved: save it, then go, without asking if that worked.
+  useEffect(() => {
+    if (!guard.asking) return;
+    void controller.flush().then((saved) => {
+      if (saved) guard.leave();
+    });
+  }, [guard.asking]); // eslint-disable-line react-hooks/exhaustive-deps -- once per ask
+
+  useEffect(() => {
+    if (!focusKey) return;
+    const focus = focusers.current.get(focusKey.key);
+    if (focus) {
+      focus(focusKey.at);
+      setFocusKey(null);
+    }
+  }, [focusKey, blocks]);
+
+  const change = (next: Block[]) => {
+    controller.change(next);
+  };
+  const update = (key: string, make: (b: Block) => Block) => {
+    change(blocks.map((b) => (b.key === key ? make(b) : b)));
+  };
+  const insertAfter = (after: string | null, block: Block, focus = true) => {
+    if (full) {
+      say(
+        `An entry can have at most ${String(MAX_BLOCKS)} blocks. Start a new entry, linked as part of this one, for more.`,
+      );
+      return;
+    }
+    const at = after === null ? blocks.length : blocks.findIndex((b) => b.key === after) + 1;
+    const next = [...blocks];
+    next.splice(at, 0, block);
+    change(next);
+    if (focus) setFocusKey({ key: block.key, at: "start" });
+  };
+  const remove = (key: string, focusPrevious = true) => {
+    const at = blocks.findIndex((b) => b.key === key);
+    const kind = blocks[at]?.kind;
+    if (kind === "step" || kind === "table") return;
+    const previous = blocks[at - 1];
+    uploads.get(key)?.abort.abort();
+    change(blocks.filter((b) => b.key !== key));
+    if (focusPrevious && previous) setFocusKey({ key: previous.key, at: "end" });
+  };
+  const move = (key: string, by: -1 | 1) => {
+    const at = blocks.findIndex((b) => b.key === key);
+    const to = at + by;
+    if (at < 0 || to < 0 || to >= blocks.length) return;
+    const next = [...blocks];
+    const [moved] = next.splice(at, 1);
+    if (!moved || moved.kind === "step" || moved.kind === "table") return;
+    next.splice(to, 0, moved);
+    change(next);
+    setFocusKey({ key, at: "end" });
+    const label = blockLabel(serialize(moved));
+    say(`Moved ${label} ${by < 0 ? "up" : "down"}.`);
+  };
+  const toggleMethod = (key: string) => {
+    const block = blocks.find((b) => b.key === key);
+    if (!block || (block.kind !== "prose" && block.kind !== "checklist")) return;
+    update(key, (b) =>
+      b.kind === "prose" || b.kind === "checklist" ? { ...b, method: !b.method } : b,
+    );
+    say(
+      block.method
+        ? "No longer marked as method."
+        : "Marked as method: it’s copied when a new entry starts from this one.",
+    );
+  };
+
+  /** Adds a block of a kind after `after` (the end, for null); images and files ask for
+   * the file first. */
+  const add = (kind: WrittenKind, after: string | null, replacing?: string) => {
+    if (kind === "image" || kind === "file") {
+      chosenKind.current = {
+        kind,
+        after: replacing
+          ? (blocks[blocks.findIndex((b) => b.key === replacing) - 1]?.key ?? null)
+          : after,
+      };
+      if (replacing) remove(replacing, false);
+      if (chooser.current) {
+        chooser.current.accept = kind === "image" ? IMAGE_TYPES.join(",") : "";
+        chooser.current.value = "";
+        chooser.current.click();
+      }
+      return;
+    }
+    const block = emptyBlock(kind, today());
+    if (replacing) {
+      change(blocks.map((b) => (b.key === replacing ? { ...block, key: b.key } : b)));
+      setFocusKey({ key: replacing, at: "start" });
+      return;
+    }
+    insertAfter(after, block);
+  };
+
+  /** Uploads files as image or file blocks after `after`, each with progress. */
+  const addFiles = (files: readonly File[], after: string | null, kind?: "image" | "file") => {
+    let anchor = after;
+    const next = [...blocks];
+    const added: { block: Block; file: File }[] = [];
+    for (const file of files) {
+      if (next.length >= MAX_BLOCKS) break;
+      const asImage = (kind ?? (IMAGE_TYPES.includes(file.type) ? "image" : "file")) === "image";
+      const block: Block = asImage
+        ? { key: newKey(), kind: "image", image: null, caption: captionOf(file.name) }
+        : { key: newKey(), kind: "file", file: null, caption: captionOf(file.name) };
+      const at = anchor === null ? next.length : next.findIndex((b) => b.key === anchor) + 1;
+      next.splice(at, 0, block);
+      anchor = block.key;
+      added.push({ block, file });
+    }
+    change(next);
+    for (const { block, file } of added) void send(block, file);
+  };
+
+  const send = async (block: Block, file: File) => {
+    const abort = new AbortController();
+    const local =
+      block.kind === "image" && file.type !== "image/tiff" ? URL.createObjectURL(file) : undefined;
+    const set = (patch: Partial<Upload>) => {
+      setUploads((was) => {
+        const now = new Map(was);
+        const prior = now.get(block.key);
+        now.set(block.key, {
+          name: file.name,
+          progress: { phase: "hashing", done: 0, total: file.size },
+          abort,
+          ...(local ? { local } : {}),
+          ...prior,
+          ...patch,
+        });
+        return now;
+      });
+    };
+    set({});
+    try {
+      const uploaded = await upload(
+        file,
+        projectId,
+        (progress) => {
+          set({ progress });
+        },
+        abort.signal,
+        block.kind === "image" ? IMAGE_TYPES : [],
+      );
+      void client.query(fileQuery(uploaded.id)).catch(() => undefined);
+      const latest = controller.getSnapshot().blocks;
+      controller.change(
+        latest.map((b) =>
+          b.key !== block.key
+            ? b
+            : b.kind === "image"
+              ? { ...b, image: uploaded.id }
+              : b.kind === "file"
+                ? { ...b, file: uploaded.id }
+                : b,
+        ),
+      );
+      setUploads((was) => {
+        const now = new Map(was);
+        now.delete(block.key);
+        return now;
+      });
+      say(`Uploaded ${file.name}.`);
+    } catch (error) {
+      if (abort.signal.aborted) return;
+      set({ error: uploadError(error) });
+    } finally {
+      if (local) {
+        setTimeout(() => {
+          URL.revokeObjectURL(local);
+        }, 60_000);
+      }
+    }
+  };
+
+  /** Keys every block takes. True if handled. */
+  const blockKeys = (event: KeyboardEvent, key: string): boolean => {
+    if (event.altKey && event.shiftKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+      move(key, event.key === "ArrowUp" ? -1 : 1);
+      return true;
+    }
+    if (isMod(event) && event.key === "/") {
+      setCurrent(key);
+      setInserting(true);
+      return true;
+    }
+    if (isMod(event) && event.shiftKey && event.key.toLowerCase() === "m") {
+      toggleMethod(key);
+      return true;
+    }
+    return false;
+  };
+
+  const proseKeys = (block: Extract<Block, { kind: "prose" }>, keys: ProseKeys): boolean => {
+    const { event, start, end, length, spans } = keys;
+    const text = textOf(spans);
+    const menu = slash?.key === block.key ? matching(text.slice(1)) : [];
+    if (slash?.key === block.key && menu.length) {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        const by = event.key === "ArrowDown" ? 1 : -1;
+        setSlash({ key: block.key, index: (slash.index + by + menu.length) % menu.length });
+        return true;
+      }
+      if (event.key === "Enter" || event.key === "Tab") {
+        const chosen = menu[slash.index] ?? menu[0];
+        setSlash(null);
+        if (chosen) add(chosen.kind, block.key, block.key);
+        return true;
+      }
+      if (event.key === "Escape") {
+        setSlash(null);
+        return true;
+      }
+    }
+    if (blockKeys(event, block.key)) return true;
+    const mark = isMod(event) && !event.altKey ? MARK_KEYS[event.key.toLowerCase()] : undefined;
+    if (mark) {
+      handles.current.get(block.key)?.toggle(mark);
+      return true;
+    }
+    if (event.key === "Enter" && !event.shiftKey && !isMod(event)) {
+      // Split here: what follows the caret goes to a new text block after this one.
+      const before = sliceText(spans, 0, start);
+      const after = sliceText(spans, end, length);
+      const at = blocks.findIndex((b) => b.key === block.key);
+      // At the end, with the empty line the document keeps after it: go there.
+      const following = blocks[at + 1];
+      if (
+        !after.length &&
+        following?.kind === "prose" &&
+        !following.prose.length &&
+        at + 1 === blocks.length - 1
+      ) {
+        setFocusKey({ key: following.key, at: "start" });
+        return true;
+      }
+      const next: Block = { key: newKey(), kind: "prose", prose: after, method: block.method };
+      const updated = [...blocks];
+      updated.splice(at, 1, { ...block, prose: before }, next);
+      if (updated.length > MAX_BLOCKS) return true;
+      change(updated);
+      setFocusKey({ key: next.key, at: "start" });
+      return true;
+    }
+    if (event.key === "Backspace" && start === 0 && end === 0) {
+      const at = blocks.findIndex((b) => b.key === block.key);
+      const previous = blocks[at - 1];
+      if (!length) {
+        if (previous || blocks.length > 1) remove(block.key);
+        return Boolean(previous);
+      }
+      if (previous?.kind === "prose") {
+        // Joined onto the text before it.
+        const joinedAt = textOf(previous.prose).length;
+        const merged = [...previous.prose, ...spans];
+        change(
+          blocks
+            .filter((b) => b.key !== block.key)
+            .map((b) => (b.key === previous.key ? { ...previous, prose: merged } : b)),
+        );
+        setTimeout(() => handles.current.get(previous.key)?.focus(joinedAt), 0);
+        return true;
+      }
+      return false;
+    }
+    if (
+      (event.key === "ArrowUp" && start === 0) ||
+      (event.key === "ArrowLeft" && start === 0 && end === 0)
+    ) {
+      return focusNeighbour(block.key, -1);
+    }
+    if (
+      (event.key === "ArrowDown" && end === length) ||
+      (event.key === "ArrowRight" && start === length)
+    ) {
+      return focusNeighbour(block.key, 1);
+    }
+    return false;
+  };
+
+  const focusNeighbour = (key: string, by: -1 | 1): boolean => {
+    const at = blocks.findIndex((b) => b.key === key);
+    // Past a protocol's steps, which aren't written in.
+    for (let i = at + by; i >= 0 && i < blocks.length; i += by) {
+      const focus = focusers.current.get(blocks[i]?.key ?? "");
+      if (focus) {
+        focus(by < 0 ? "end" : "start");
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const checkpoint = async () => {
+    const was = draft.revision;
+    const ok = await controller.checkpoint("checkpoint");
+    const revision = controller.getSnapshot().revision;
+    if (ok)
+      say(
+        revision > was
+          ? `Saved revision ${String(revision)}.`
+          : `Nothing new since revision ${String(revision)}.`,
+      );
+  };
+
+  // ⌘S / Ctrl+S anywhere on the entry's page checkpoints it, rather than saving the page
+  // as a file, as in a document editor.
+  // The block being written in: where the toolbar's marks and the Insert menu act.
+  const docRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const doc = docRef.current;
+    if (!doc) return;
+    const focused = (event: FocusEvent) => {
+      const block = (event.target as Element | null)?.closest<HTMLElement>("[data-block]");
+      if (block?.dataset["block"]) setCurrent(block.dataset["block"]);
+    };
+    doc.addEventListener("focusin", focused);
+    return () => {
+      doc.removeEventListener("focusin", focused);
+    };
+  }, []);
+  const checkpointRef = useRef(checkpoint);
+  useEffect(() => {
+    checkpointRef.current = checkpoint;
+  });
+  useEffect(() => {
+    const keys = (event: globalThis.KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        void checkpointRef.current();
+      }
+    };
+    window.addEventListener("keydown", keys);
+    return () => {
+      window.removeEventListener("keydown", keys);
+    };
+  }, []);
+
+  // The document always ends where the person can type.
+  const last = blocks[blocks.length - 1];
+  const trailing = last?.kind !== "prose" || textOf(last.prose).length > 0;
+  useEffect(() => {
+    if (draft.loaded && trailing && !full && !draft.conflict) {
+      controller.change([...blocks, emptyBlock("prose")]);
+    }
+  }, [draft.loaded, trailing]); // eslint-disable-line react-hooks/exhaustive-deps -- when it's needed
+
+  const groups = grouped(blocks);
+  const statusId = `${id}-status`;
+
+  return (
+    <section className="card notebook" aria-labelledby={`${id}-title`}>
+      <div className="nb-bar">
+        <h2 className="section-title" id={`${id}-title`}>
+          <span className="visually-hidden">{title}:</span> Entry
+        </h2>
+        <p
+          className={`nb-status${status.tone ? ` nb-status-${status.tone}` : ""}`}
+          id={statusId}
+          role="status"
+        >
+          {status.text}
+        </p>
+        <span className="nb-revision" title="The entry’s current revision">
+          {draft.pending
+            ? `Changes since revision ${String(draft.revision)}`
+            : `Revision ${String(draft.revision)}`}
+        </span>
+        <div className="nb-bar-actions">
+          <FormatButtons
+            onMark={(mark) => {
+              if (current) handles.current.get(current)?.toggle(mark);
+            }}
+            enabled={Boolean(current && blocks.find((b) => b.key === current)?.kind === "prose")}
+          />
+          <MenuTrigger isOpen={inserting} onOpenChange={setInserting}>
+            <AriaButton className="button" isDisabled={full}>
+              Insert
+              <svg className="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </AriaButton>
+            <Popover className="menu-popover" placement="bottom end">
+              <Menu
+                className="menu"
+                aria-label="Insert a block"
+                onAction={(key) => {
+                  add(key as WrittenKind, current);
+                }}
+              >
+                {KINDS.map((k) => (
+                  <MenuItem key={k.kind} id={k.kind} className="menu-item" textValue={k.label}>
+                    <span className="nb-menu-label">{k.label}</span>
+                    <span className="nb-menu-hint">{k.hint}</span>
+                  </MenuItem>
+                ))}
+              </Menu>
+            </Popover>
+          </MenuTrigger>
+          <Button
+            busy={draft.checkpointing}
+            busyText="Checkpointing…"
+            disabled={!draft.pending && !draft.dirty}
+            label={
+              draft.pending || draft.dirty
+                ? "Checkpoint now"
+                : "Checkpoint now: nothing new to checkpoint"
+            }
+            onClick={() => void checkpoint()}
+          >
+            Checkpoint now
+          </Button>
+          <Button
+            variant="quiet"
+            label="Keyboard shortcuts"
+            onClick={() => {
+              setShortcuts(true);
+            }}
+          >
+            <svg className="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <rect x="3" y="6" width="18" height="12" rx="2" />
+              <path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10" />
+            </svg>
+          </Button>
+          {actions}
+        </div>
+      </div>
+      {draft.pending && !draft.dirty ? (
+        <p className="nb-pending muted">
+          Autosaved and in the entry’s history. Checkpoint to make it revision{" "}
+          {String(draft.revision + 1)}: signing needs a revision.
+        </p>
+      ) : null}
+      {draft.notice ? (
+        <div className="alert alert-info nb-notice" role="status">
+          <p>{draft.notice}</p>
+          <Button
+            variant="quiet"
+            onClick={() => {
+              controller.dismissNotice();
+            }}
+          >
+            Dismiss
+          </Button>
+        </div>
+      ) : null}
+      {draft.error?.kind === "refused" ? (
+        <div className="alert alert-error" role="alert">
+          <p>
+            {draft.error.message} What you wrote is kept in this browser, and saved once the entry
+            can change again.
+          </p>
+          <Button
+            onClick={() => {
+              controller.retry();
+            }}
+          >
+            Try again
+          </Button>
+        </div>
+      ) : null}
+      {draft.conflict ? (
+        <ConflictPanel
+          conflicts={draft.conflict.conflicts}
+          by={draft.conflict.by}
+          onResolve={(choices) => {
+            controller.resolve(choices);
+          }}
+        />
+      ) : null}
+      <div className="nb-doc" aria-describedby={statusId} ref={docRef}>
+        {groups.map((group) => (
+          <div className="nb-group" key={group.section?.key ?? "undated"}>
+            <div className="nb-margin">
+              {group.section ? (
+                <SectionDate
+                  block={group.section}
+                  onChange={(date) => {
+                    update(group.section?.key ?? "", (b) =>
+                      b.kind === "section" ? { ...b, date } : b,
+                    );
+                  }}
+                />
+              ) : null}
+            </div>
+            <div className="nb-blocks">
+              {group.blocks.map((block) => (
+                <Fragment key={block.key}>
+                  <EditableBlock
+                    block={block}
+                    outcome={block.block_id ? outcomes?.get(block.block_id) : undefined}
+                    upload={uploads.get(block.key)}
+                    held={draft.held.includes(block.key)}
+                    first={blocks[0]?.key === block.key}
+                    lastBlock={last?.key === block.key}
+                    only={blocks.length === 1}
+                    slash={slash?.key === block.key ? slash.index : null}
+                    registerProse={(handle) => {
+                      if (handle) handles.current.set(block.key, handle);
+                      else handles.current.delete(block.key);
+                    }}
+                    registerFocus={(focus) => {
+                      if (focus) focusers.current.set(block.key, focus);
+                      else focusers.current.delete(block.key);
+                    }}
+                    onChange={(make) => {
+                      update(block.key, make);
+                    }}
+                    onProseChange={(spans) => {
+                      const text = textOf(spans);
+                      setSlash(
+                        /^\/[\p{L} ]{0,20}$/u.test(text) ? { key: block.key, index: 0 } : null,
+                      );
+                      update(block.key, (b) => (b.kind === "prose" ? { ...b, prose: spans } : b));
+                    }}
+                    onProseKeys={(keys) =>
+                      block.kind === "prose" ? proseKeys(block, keys) : false
+                    }
+                    onBlockKeys={(event) => blockKeys(event, block.key)}
+                    onSlashPick={(kind) => {
+                      setSlash(null);
+                      add(kind, block.key, block.key);
+                    }}
+                    onInsertAfter={(made) => {
+                      insertAfter(block.key, made);
+                    }}
+                    onRemove={() => {
+                      remove(block.key);
+                    }}
+                    onMove={(by) => {
+                      move(block.key, by);
+                    }}
+                    onToggleMethod={() => {
+                      toggleMethod(block.key);
+                    }}
+                    onFiles={(files) => {
+                      addFiles(files, block.key);
+                    }}
+                    onCancelUpload={() => {
+                      remove(block.key);
+                      say("Upload cancelled.");
+                    }}
+                    canMoveUp={blocks[0]?.key !== block.key}
+                    canMoveDown={last?.key !== block.key}
+                  />
+                </Fragment>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+      <input
+        ref={chooser}
+        type="file"
+        multiple
+        hidden
+        aria-hidden="true"
+        tabIndex={-1}
+        onChange={(event) => {
+          const files = [...(event.target.files ?? [])];
+          if (files.length) addFiles(files, chosenKind.current.after, chosenKind.current.kind);
+        }}
+      />
+      <ShortcutsDialog
+        isOpen={shortcuts}
+        onClose={() => {
+          setShortcuts(false);
+        }}
+      />
+    </section>
+  );
+}
+
+function captionOf(name: string): string {
+  return (
+    name
+      .replace(/\.[A-Za-z0-9]{1,6}$/, "")
+      .replace(/[_-]+/g, " ")
+      .trim() || name
+  );
+}
+
+function sliceText(spans: readonly Span[], start: number, end: number): Span[] {
+  const out: Span[] = [];
+  let at = 0;
+  for (const span of spans) {
+    const from = Math.max(start, at);
+    const to = Math.min(end, at + span.text.length);
+    if (from < to) out.push({ ...span, text: span.text.slice(from - at, to - at) });
+    at += span.text.length;
+  }
+  return out;
+}
+
+function SectionDate({
+  block,
+  onChange,
+}: {
+  block: Extract<Block, { kind: "section" }>;
+  onChange: (date: string) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="nb-stamp">
+      <label htmlFor={id} className="visually-hidden">
+        Date of section {block.heading || "without a heading"}
+      </label>
+      <input
+        id={id}
+        type="date"
+        className="nb-stamp-input"
+        value={block.date}
+        required
+        onChange={(event) => {
+          onChange(event.target.value);
+        }}
+      />
+      <span className="nb-stamp-text" aria-hidden="true">
+        {block.date ? sectionDate(block.date) : "No date"}
+      </span>
+    </div>
+  );
+}
+
+function FormatButtons({ onMark, enabled }: { onMark: (mark: Mark) => void; enabled: boolean }) {
+  const glyph: Record<Mark, ReactNode> = {
+    bold: <b>B</b>,
+    italic: <i>I</i>,
+    underline: <u>U</u>,
+    code: <code>{"{}"}</code>,
+    subscript: (
+      <>
+        X<sub>2</sub>
+      </>
+    ),
+    superscript: (
+      <>
+        X<sup>2</sup>
+      </>
+    ),
+  };
+  return (
+    <div className="nb-format" role="toolbar" aria-label="Text formatting">
+      {MARKS.map((m) => (
+        <button
+          key={m.mark}
+          type="button"
+          className="button button-quiet nb-format-button"
+          title={`${m.label} (${keysText(m.keys)})`}
+          aria-disabled={enabled ? undefined : "true"}
+          // Keeps the selection in the text, where the mark goes.
+          onMouseDown={(event) => {
+            event.preventDefault();
+          }}
+          onClick={() => {
+            if (enabled) onMark(m.mark);
+          }}
+        >
+          {/* Named by its words, not its glyph: what's shown is only a picture of it. */}
+          <span aria-hidden="true">{glyph[m.mark]}</span>
+          <span className="visually-hidden">
+            {m.label} ({keysText(m.keys)})
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+interface EditableProps {
+  block: Block;
+  /** A protocol step's outcome, where it's known. */
+  outcome?: Outcome | undefined;
+  upload: Upload | undefined;
+  held: boolean;
+  first: boolean;
+  lastBlock: boolean;
+  only: boolean;
+  slash: number | null;
+  registerProse: (handle: ProseHandle | null) => void;
+  registerFocus: (focus: ((at?: "start" | "end") => void) | null) => void;
+  onChange: (make: (b: Block) => Block) => void;
+  onProseChange: (spans: Span[]) => void;
+  onProseKeys: (keys: ProseKeys) => boolean;
+  onBlockKeys: (event: KeyboardEvent) => boolean;
+  onSlashPick: (kind: WrittenKind) => void;
+  onInsertAfter: (block: Block) => void;
+  onRemove: () => void;
+  onMove: (by: -1 | 1) => void;
+  onToggleMethod: () => void;
+  onFiles: (files: File[]) => void;
+  onCancelUpload: () => void;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+}
+
+function EditableBlock(props: EditableProps) {
+  const { block, held, upload } = props;
+  const id = useId();
+  const problem = blockProblem(block);
+  const noteId = `${id}-note`;
+  const showProblem = held && problem && !upload;
+  const methodical = (block.kind === "prose" || block.kind === "checklist") && block.method;
+  return (
+    <div
+      className="nb-block"
+      role="group"
+      aria-label={
+        block.kind === "step"
+          ? "Protocol step"
+          : block.kind === "table"
+            ? "Result table"
+            : (KINDS.find((k) => k.kind === block.kind)?.label ?? block.kind)
+      }
+      data-kind={block.kind}
+      data-method={methodical ? "" : undefined}
+      data-block={block.key}
+    >
+      {block.kind === "step" || block.kind === "table" ? null : <BlockMenu {...props} />}
+      {methodical ? (
+        <span className="nb-method-tag" title="Copied when a new entry starts from this one">
+          Method
+        </span>
+      ) : null}
+      <div className="nb-block-body">
+        <BlockInput {...props} describedBy={showProblem ? noteId : undefined} />
+      </div>
+      {showProblem ? (
+        <p className="nb-block-note" id={noteId}>
+          {problem} Until then it’s not saved
+          {block.block_id ? ", and the entry keeps it as it was last saved" : ""}.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function BlockMenu(props: EditableProps) {
+  const { block } = props;
+  const label = block.kind === "section" ? "section" : block.kind === "prose" ? "text" : block.kind;
+  return (
+    <MenuTrigger>
+      <AriaButton
+        className="button button-quiet button-icon nb-block-menu"
+        aria-label={`Actions for this ${label}`}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <circle cx="9" cy="6" r="1.4" />
+          <circle cx="15" cy="6" r="1.4" />
+          <circle cx="9" cy="12" r="1.4" />
+          <circle cx="15" cy="12" r="1.4" />
+          <circle cx="9" cy="18" r="1.4" />
+          <circle cx="15" cy="18" r="1.4" />
+        </svg>
+      </AriaButton>
+      <Popover className="menu-popover" placement="bottom start">
+        <Menu
+          className="menu"
+          aria-label={`Actions for this ${label}`}
+          disabledKeys={[
+            ...(props.canMoveUp ? [] : ["up"]),
+            ...(props.canMoveDown ? [] : ["down"]),
+          ]}
+          onAction={(key) => {
+            if (key === "up") props.onMove(-1);
+            if (key === "down") props.onMove(1);
+            if (key === "method") props.onToggleMethod();
+            if (key === "remove") props.onRemove();
+          }}
+        >
+          <MenuItem id="up" className="menu-item" textValue="Move up">
+            Move up <kbd className="nb-kbd">{keysText("Alt+Shift+↑")}</kbd>
+          </MenuItem>
+          <MenuItem id="down" className="menu-item" textValue="Move down">
+            Move down <kbd className="nb-kbd">{keysText("Alt+Shift+↓")}</kbd>
+          </MenuItem>
+          {block.kind === "prose" || block.kind === "checklist" ? (
+            <MenuItem
+              id="method"
+              className="menu-item"
+              textValue={block.method ? "Unmark as method" : "Mark as method"}
+            >
+              {block.method ? "Unmark as method" : "Mark as method"}
+            </MenuItem>
+          ) : null}
+          <Separator className="menu-separator" />
+          <MenuItem id="remove" className="menu-item menu-item-danger">
+            Remove {label}
+          </MenuItem>
+        </Menu>
+      </Popover>
+    </MenuTrigger>
+  );
+}
+
+function BlockInput(props: EditableProps & { describedBy: string | undefined }) {
+  const { block } = props;
+  switch (block.kind) {
+    case "section":
+      return <SectionInput {...props} block={block} />;
+    case "prose":
+      return <ProseBlock {...props} block={block} />;
+    case "checklist":
+      return <ChecklistInput {...props} block={block} />;
+    case "image":
+    case "file":
+      return <AttachmentInput {...props} block={block} />;
+    case "table":
+      return <BlockView block={serialize(block)} />;
+    case "step":
+      // Where recording its outcome goes, as `actions`.
+      return (
+        <ProtocolStep
+          instruction={block.instruction}
+          required={block.required}
+          outcome={props.outcome}
+        />
+      );
+  }
+}
+
+function SectionInput(
+  props: EditableProps & {
+    block: Extract<Block, { kind: "section" }>;
+    describedBy: string | undefined;
+  },
+) {
+  const { block } = props;
+  const ref = useRef<HTMLInputElement>(null);
+  const { registerFocus } = props;
+  useEffect(() => {
+    registerFocus((at) => {
+      const input = ref.current;
+      if (!input) return;
+      input.focus();
+      const end = at === "start" ? 0 : input.value.length;
+      input.setSelectionRange(end, end);
+    });
+    return () => {
+      registerFocus(null);
+    };
+  }, [registerFocus]);
+  return (
+    <input
+      ref={ref}
+      className="nb-heading"
+      type="text"
+      value={block.heading}
+      maxLength={200}
+      placeholder="Section heading, such as Transfection"
+      aria-label="Section heading"
+      aria-describedby={props.describedBy}
+      aria-invalid={props.held && !block.heading.trim() ? "true" : undefined}
+      onChange={(event) => {
+        const heading = event.target.value;
+        props.onChange((b) => (b.kind === "section" ? { ...b, heading } : b));
+      }}
+      onKeyDown={(event) => {
+        if (props.onBlockKeys(event)) {
+          event.preventDefault();
+          return;
+        }
+        if (event.key === "Enter") {
+          event.preventDefault();
+          props.onInsertAfter(emptyBlock("prose"));
+        }
+        if (event.key === "Backspace" && !block.heading && !props.first) {
+          event.preventDefault();
+          props.onRemove();
+        }
+      }}
+    />
+  );
+}
+
+function ProseBlock(
+  props: EditableProps & {
+    block: Extract<Block, { kind: "prose" }>;
+    describedBy: string | undefined;
+  },
+) {
+  const { block, registerProse, registerFocus } = props;
+  const handle = useRef<ProseHandle | null>(null);
+  const listId = useId();
+  useEffect(() => {
+    registerFocus((at) => handle.current?.focus(at === "start" ? 0 : "end"));
+    return () => {
+      registerFocus(null);
+    };
+  }, [registerFocus]);
+  const text = textOf(block.prose);
+  const options = props.slash !== null ? matching(text.slice(1)) : [];
+  return (
+    <div className="nb-prose-wrap">
+      <ProseInput
+        ref={(h) => {
+          handle.current = h;
+          registerProse(h);
+        }}
+        spans={block.prose}
+        label={block.method ? "Text, marked as method" : "Text"}
+        placeholder={
+          props.only || props.lastBlock
+            ? "Write here, or type / to add a section, checklist, image or file"
+            : "Write here"
+        }
+        describedBy={props.describedBy}
+        onChange={props.onProseChange}
+        onKeys={props.onProseKeys}
+        onFiles={props.onFiles}
+        {...(options.length
+          ? { controls: listId, active: `${listId}-${String(props.slash ?? 0)}` }
+          : {})}
+      />
+      {options.length ? (
+        <div className="nb-slash menu" id={listId} role="listbox" aria-label="Add a block">
+          {options.map((option, i) => (
+            <div
+              key={option.kind}
+              id={`${listId}-${String(i)}`}
+              role="option"
+              tabIndex={-1}
+              aria-selected={i === props.slash}
+              className="menu-item"
+              data-focused={i === props.slash ? "true" : undefined}
+              onMouseDown={(event) => {
+                event.preventDefault();
+                props.onSlashPick(option.kind);
+              }}
+            >
+              <span className="nb-menu-label">{option.label}</span>
+              <span className="nb-menu-hint">{option.hint}</span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** A textarea that grows with what's in it. */
+function Growing({
+  value,
+  onChange,
+  inputRef,
+  ...rest
+}: Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, "onChange" | "value"> & {
+  value: string;
+  onChange: (value: string) => void;
+  inputRef?: (el: HTMLTextAreaElement | null) => void;
+}) {
+  const ref = useRef<HTMLTextAreaElement | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${String(el.scrollHeight)}px`;
+  }, [value]);
+  return (
+    <textarea
+      {...rest}
+      ref={(el) => {
+        ref.current = el;
+        inputRef?.(el);
+      }}
+      rows={1}
+      value={value}
+      onChange={(event) => {
+        onChange(event.target.value.replaceAll("\u0000", ""));
+      }}
+    />
+  );
+}
+
+function ChecklistInput(
+  props: EditableProps & {
+    block: Extract<Block, { kind: "checklist" }>;
+    describedBy: string | undefined;
+  },
+) {
+  const { block, registerFocus } = props;
+  const inputs = useRef(new Map<string, HTMLTextAreaElement>());
+  const [focusStep, setFocusStep] = useState<{ key: string; at: "start" | "end" } | null>(null);
+  useEffect(() => {
+    registerFocus((at) => {
+      const step = at === "start" ? block.steps[0] : block.steps[block.steps.length - 1];
+      if (step) setFocusStep({ key: step.key, at: at ?? "end" });
+    });
+    return () => {
+      registerFocus(null);
+    };
+  }, [registerFocus, block.steps]);
+  useEffect(() => {
+    if (!focusStep) return;
+    const el = inputs.current.get(focusStep.key);
+    if (!el) return;
+    el.focus();
+    const at = focusStep.at === "start" ? 0 : el.value.length;
+    el.setSelectionRange(at, at);
+    setFocusStep(null);
+  }, [focusStep, block.steps]);
+  const setSteps = (steps: typeof block.steps) => {
+    props.onChange((b) => (b.kind === "checklist" ? { ...b, steps } : b));
+  };
+  return (
+    <ul
+      className="nb-checklist"
+      aria-label={block.method ? "Checklist, marked as method" : "Checklist"}
+      aria-describedby={props.describedBy}
+    >
+      {block.steps.map((step, i) => (
+        <li key={step.key} className="nb-step">
+          <input
+            type="checkbox"
+            checked={step.checked}
+            aria-label={`Done: ${step.text || `step ${String(i + 1)}`}`}
+            onChange={(event) => {
+              const checked = event.target.checked;
+              setSteps(block.steps.map((s) => (s.key === step.key ? { ...s, checked } : s)));
+            }}
+          />
+          <Growing
+            className="nb-step-text"
+            value={step.text}
+            maxLength={1000}
+            aria-label={`Step ${String(i + 1)}`}
+            placeholder={i === 0 ? "A step, such as Thaw the cells" : "Next step"}
+            inputRef={(el) => {
+              if (el) inputs.current.set(step.key, el);
+              else inputs.current.delete(step.key);
+            }}
+            onChange={(text) => {
+              setSteps(block.steps.map((s) => (s.key === step.key ? { ...s, text } : s)));
+            }}
+            onKeyDown={(event) => {
+              if (props.onBlockKeys(event)) {
+                event.preventDefault();
+                return;
+              }
+              const el = event.currentTarget;
+              const atStart = el.selectionStart === 0 && el.selectionEnd === 0;
+              const atEnd = el.selectionStart === el.value.length;
+              if (event.key === "Enter" && isMod(event)) {
+                event.preventDefault();
+                setSteps(
+                  block.steps.map((s) => (s.key === step.key ? { ...s, checked: !s.checked } : s)),
+                );
+                return;
+              }
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                if (!step.text.trim() && i === block.steps.length - 1 && block.steps.length > 1) {
+                  // An empty last step: leave the checklist for a new paragraph.
+                  setSteps(block.steps.slice(0, -1));
+                  props.onInsertAfter(emptyBlock("prose"));
+                  return;
+                }
+                if (block.steps.length >= 100) return;
+                const made = {
+                  key: newKey(),
+                  text: el.value.slice(el.selectionEnd),
+                  checked: false,
+                };
+                const kept = { ...step, text: el.value.slice(0, el.selectionStart) };
+                const steps = [...block.steps];
+                steps.splice(i, 1, kept, made);
+                setSteps(steps);
+                setFocusStep({ key: made.key, at: "start" });
+                return;
+              }
+              if (event.key === "Backspace" && atStart) {
+                event.preventDefault();
+                if (block.steps.length === 1 && !step.text) {
+                  props.onRemove();
+                  return;
+                }
+                const previous = block.steps[i - 1];
+                if (!previous) return;
+                const joined = { ...previous, text: previous.text + step.text };
+                setSteps(
+                  block.steps
+                    .filter((s) => s.key !== step.key)
+                    .map((s) => (s.key === previous.key ? joined : s)),
+                );
+                setFocusStep({ key: previous.key, at: "end" });
+                return;
+              }
+              if (event.key === "ArrowUp" && atStart) {
+                const previous = block.steps[i - 1];
+                if (previous) {
+                  event.preventDefault();
+                  setFocusStep({ key: previous.key, at: "end" });
+                }
+              }
+              if (event.key === "ArrowDown" && atEnd) {
+                const next = block.steps[i + 1];
+                if (next) {
+                  event.preventDefault();
+                  setFocusStep({ key: next.key, at: "start" });
+                }
+              }
+            }}
+          />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function AttachmentInput(
+  props: EditableProps & {
+    block: Extract<Block, { kind: "image" | "file" }>;
+    describedBy: string | undefined;
+  },
+) {
+  const { block, upload, registerFocus } = props;
+  const caption = useRef<HTMLTextAreaElement | null>(null);
+  useEffect(() => {
+    registerFocus((at) => {
+      const el = caption.current;
+      if (!el) return;
+      el.focus();
+      const to = at === "start" ? 0 : el.value.length;
+      el.setSelectionRange(to, to);
+    });
+    return () => {
+      registerFocus(null);
+    };
+  }, [registerFocus]);
+  const id = block.kind === "image" ? block.image : block.file;
+  return (
+    <figure className={`nb-figure nb-figure-${block.kind}`}>
+      {upload ? (
+        <div className="nb-upload" role="status">
+          {upload.local ? <img className="nb-image" src={upload.local} alt="" /> : null}
+          <p>{upload.error ?? <UploadStatus name={upload.name} progress={upload.progress} />}</p>
+          {!upload.error &&
+          upload.progress.phase !== "scanning" &&
+          upload.progress.phase !== "checking" ? (
+            <progress
+              max={1}
+              value={upload.progress.total ? upload.progress.done / upload.progress.total : 1}
+              aria-label={`Uploading ${upload.name}`}
+            />
+          ) : null}
+          <Button variant="quiet" onClick={props.onCancelUpload}>
+            {upload.error ? "Remove" : "Cancel upload"}
+          </Button>
+        </div>
+      ) : id ? (
+        block.kind === "image" ? (
+          <NotebookFigure id={id} caption={block.caption} />
+        ) : (
+          <NotebookFileCard id={id} />
+        )
+      ) : null}
+      <figcaption>
+        <Growing
+          className="nb-caption"
+          value={block.caption}
+          maxLength={2000}
+          aria-label={block.kind === "image" ? "Image caption" : "File caption"}
+          aria-describedby={props.describedBy}
+          placeholder={
+            block.kind === "image"
+              ? "Caption: what the image shows"
+              : "Caption: what the file holds"
+          }
+          inputRef={(el) => {
+            caption.current = el;
+          }}
+          onChange={(text) => {
+            props.onChange((b) =>
+              b.kind === "image" || b.kind === "file" ? { ...b, caption: text } : b,
+            );
+          }}
+          onKeyDown={(event) => {
+            if (props.onBlockKeys(event)) {
+              event.preventDefault();
+              return;
+            }
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              props.onInsertAfter(emptyBlock("prose"));
+            }
+          }}
+        />
+      </figcaption>
+    </figure>
+  );
+}
+
+/** Blocks both people changed: each one's version, and which to keep. */
+function ConflictPanel({
+  conflicts,
+  by,
+  onResolve,
+}: {
+  conflicts: Conflict[];
+  by: string[];
+  onResolve: (choices: ReadonlyMap<string, "mine" | "theirs">) => void;
+}) {
+  const id = useId();
+  const [choices, setChoices] = useState<Map<string, "mine" | "theirs">>(new Map());
+  const who = by.length ? by.join(" and ") : "Someone";
+  const all = conflicts.every((c) => choices.has(c.key));
+  return (
+    <section className="alert alert-warning nb-conflict" aria-labelledby={`${id}-title`}>
+      <h3 className="section-title" id={`${id}-title`}>
+        {who} changed the same{" "}
+        {conflicts.length === 1 ? "block" : `${String(conflicts.length)} blocks`} as you
+      </h3>
+      <p>
+        Everything else from both of you is in the entry. For{" "}
+        {conflicts.length === 1 ? "this block" : "each block"}, choose which version to keep. Saving
+        waits until you do; what you type meanwhile is kept.
+      </p>
+      <ol className="nb-conflicts">
+        {conflicts.map((conflict, i) => {
+          const mine = conflict.mine ? serialize(conflict.mine) : undefined;
+          return (
+            <li key={conflict.key}>
+              <fieldset>
+                <legend>
+                  {String(i + 1)}.{" "}
+                  {blockLabel(
+                    conflict.base ?? mine ?? conflict.theirs ?? { kind: "prose", prose: [] },
+                  )}
+                </legend>
+                <div className="nb-conflict-sides">
+                  <Side
+                    title="Yours"
+                    block={mine}
+                    chosen={choices.get(conflict.key) === "mine"}
+                    onChoose={() => {
+                      setChoices((was) => new Map(was).set(conflict.key, "mine"));
+                    }}
+                    name={`${id}-${conflict.key}`}
+                  />
+                  <Side
+                    title={by.length === 1 ? `${by[0] ?? ""}’s` : "Theirs"}
+                    block={conflict.theirs}
+                    chosen={choices.get(conflict.key) === "theirs"}
+                    onChoose={() => {
+                      setChoices((was) => new Map(was).set(conflict.key, "theirs"));
+                    }}
+                    name={`${id}-${conflict.key}`}
+                  />
+                </div>
+              </fieldset>
+            </li>
+          );
+        })}
+      </ol>
+      <div className="actions">
+        <Button
+          variant="primary"
+          disabled={!all}
+          onClick={() => {
+            onResolve(choices);
+          }}
+        >
+          Keep these versions
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+function Side({
+  title,
+  block,
+  chosen,
+  onChoose,
+  name,
+}: {
+  title: string;
+  block: ServerBlock | undefined;
+  chosen: boolean;
+  onChoose: () => void;
+  name: string;
+}) {
+  return (
+    <label className={`nb-side${chosen ? " nb-side-chosen" : ""}`}>
+      <span className="nb-side-head">
+        <input type="radio" name={name} checked={chosen} onChange={onChoose} />
+        Keep {title.toLowerCase() === "yours" ? "yours" : title}
+      </span>
+      <span className="nb-side-body">
+        {block ? <BlockView block={block} /> : <em className="muted">Removed</em>}
+      </span>
+    </label>
+  );
+}
+
+function ShortcutsDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
+  return (
+    <ModalOverlay
+      className="dialog-overlay"
+      isOpen={isOpen}
+      isDismissable
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <Modal className="dialog">
+        <Dialog className="dialog-body">
+          <Heading slot="title" className="section-title">
+            Keyboard shortcuts
+          </Heading>
+          <table className="nb-shortcuts">
+            <caption className="visually-hidden">Keys in a notebook entry</caption>
+            <thead>
+              <tr>
+                <th scope="col">Keys</th>
+                <th scope="col">What they do</th>
+              </tr>
+            </thead>
+            <tbody>
+              {SHORTCUTS.map((s) => (
+                <tr key={s.keys}>
+                  <td>
+                    <kbd className="nb-kbd">{keysText(s.keys)}</kbd>
+                  </td>
+                  <td>{s.does}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="actions">
+            <Button variant="primary" onClick={onClose}>
+              Close
+            </Button>
+          </div>
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
+  );
+}

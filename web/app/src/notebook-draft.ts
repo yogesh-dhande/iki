@@ -1,0 +1,590 @@
+/**
+ * Writing a notebook entry (ADR 0335): the editor's copy of its document, saved as the
+ * person types and checkpointed when it matters.
+ *
+ * - **Autosave**: a moment after typing stops (and every few seconds while it doesn't), the
+ *   whole document goes to Iki with the draft's edit number and the entry's revision. Iki
+ *   appends it to the entry's edit history; the entry's revision doesn't change.
+ * - **Someone else saved meanwhile** (409, or 412 with a newer edit): their save and this
+ *   person's typing are merged block by block. Blocks both changed differently are put to
+ *   the person, both versions shown; nothing typed is dropped.
+ * - **The record changed but the draft didn't** (412 with the same edit, after a rename or
+ *   a state change): the save is made again from the new revision. Nothing to settle.
+ * - **It couldn't be saved** (offline, or Iki failed): it's tried again, waiting longer each
+ *   time, and the page says so. What's typed is kept in this browser until it's saved, so
+ *   closing the tab loses nothing: opening the entry again brings it back.
+ * - **Checkpoint**: on demand, after five minutes without typing, and before submitting or
+ *   signing, the saved draft becomes a numbered revision of the entry.
+ */
+
+import { ifMatch, isStale, unwrap, type Problem } from "@ikisci/sdk";
+import { useEffect, useState, useSyncExternalStore } from "react";
+
+import { iki, problemOf } from "./api";
+import { registerDraft } from "./notebook-live";
+import {
+  fromServer,
+  merge,
+  savable,
+  sameBody,
+  serialize,
+  type Block,
+  type CheckpointKind,
+  type Conflict,
+  type Draft,
+  type NotebookEdit,
+  type ServerBlock,
+} from "./notebook";
+
+/** Waits, in milliseconds. Tests shorten them. */
+export const draftTiming = {
+  /** After the last keystroke, before saving. */
+  quiet: 800,
+  /** At most this long between saves while someone keeps typing. */
+  most: 5000,
+  /** Without typing, before the saved draft is checkpointed. */
+  idle: 5 * 60_000,
+  /** Before trying a failed save again, doubling to `retryMost`. */
+  retry: 2000,
+  retryMost: 30_000,
+  /** Between keeping a copy of what's typed in this browser. */
+  backup: 400,
+};
+
+export type SaveError =
+  | { kind: "offline"; message: string; retryAt: number }
+  /** Iki refused it: the entry was locked, archived or the person can't edit it now. */
+  | { kind: "refused"; message: string };
+
+export interface ConflictState {
+  /** The other people's save the person is settling against. */
+  theirs: Draft;
+  /** The document both started from. */
+  base: ServerBlock[];
+  conflicts: Conflict[];
+  /** Who saved the other changes, by name. */
+  by: string[];
+}
+
+export interface DraftSnapshot {
+  loaded: boolean;
+  loadProblem: Problem | null;
+  blocks: Block[];
+  /** The draft as Iki has it, which this copy was last saved over. */
+  revision: number;
+  edit: number;
+  /** Autosaves wait for a checkpoint. */
+  pending: boolean;
+  /** Typed and not yet in Iki. */
+  dirty: boolean;
+  saving: boolean;
+  checkpointing: boolean;
+  savedAt: number | null;
+  /** Blocks not saved as they are, as they're incomplete (an image uploading, a caption to
+   * write): their editor keys. */
+  held: string[];
+  error: SaveError | null;
+  conflict: ConflictState | null;
+  /** Something the person should know that happened to their document: changes merged in,
+   * or text brought back from this browser. */
+  notice: string | null;
+}
+
+interface Backup {
+  edit: number;
+  revision: number;
+  base: ServerBlock[];
+  blocks: Block[];
+  at: number;
+}
+
+function backupKey(entityId: string, userId: string): string {
+  return `iki.notebook.${userId}.${entityId}`;
+}
+
+function readBackup(key: string): Backup | null {
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as Backup) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeBackup(key: string, backup: Backup | null): void {
+  try {
+    if (backup) window.localStorage.setItem(key, JSON.stringify(backup));
+    else window.localStorage.removeItem(key);
+  } catch {
+    // Storage is full or blocked: the page still saves to Iki.
+  }
+}
+
+function names(edits: readonly NotebookEdit[], after: number, me: string): string[] {
+  const seen = new Set<string>();
+  for (const edit of edits) {
+    if (edit.sequence <= after) continue;
+    const who = edit.agent
+      ? `${edit.agent.name} for ${edit.user?.name ?? "someone"}`
+      : edit.user?.name;
+    if (who && edit.user?.id !== me) seen.add(who);
+  }
+  return [...seen];
+}
+
+const INITIAL: DraftSnapshot = {
+  loaded: false,
+  loadProblem: null,
+  blocks: [],
+  revision: 0,
+  edit: 0,
+  pending: false,
+  dirty: false,
+  saving: false,
+  checkpointing: false,
+  savedAt: null,
+  held: [],
+  error: null,
+  conflict: null,
+  notice: null,
+};
+
+/**
+ * One entry's draft, as one person edits it. A store outside React, so saves and their
+ * timers carry on between renders; the hook below reads it.
+ */
+export class DraftController {
+  private state: DraftSnapshot = INITIAL;
+  private readonly listeners = new Set<() => void>();
+  /** The document as Iki has it at `edit`. */
+  private base: ServerBlock[] = [];
+  /** Each block as it was last saved, by editor key. */
+  private readonly lastSaved = new Map<string, ServerBlock>();
+  private quietTimer: ReturnType<typeof setTimeout> | undefined;
+  private mostTimer: ReturnType<typeof setTimeout> | undefined;
+  private idleTimer: ReturnType<typeof setTimeout> | undefined;
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  private backupTimer: ReturnType<typeof setTimeout> | undefined;
+  private retries = 0;
+  private again = false;
+  private inFlight: Promise<boolean> | null = null;
+  private disposed = false;
+  private loading: Promise<void> | null = null;
+  private generation = 0;
+  private readonly storageKey: string;
+
+  constructor(
+    readonly entityId: string,
+    private readonly me: string,
+    /** Told when the entry's revision changes, or whether autosaves wait for a
+     * checkpoint, so the page reads the record again: what can be signed changes. */
+    private readonly onChanged: () => void = () => undefined,
+  ) {
+    this.storageKey = backupKey(entityId, me);
+  }
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  getSnapshot = (): DraftSnapshot => this.state;
+
+  private set(next: Partial<DraftSnapshot>): void {
+    this.state = { ...this.state, ...next };
+    for (const listener of this.listeners) listener();
+  }
+
+  /** Begins, or begins again after `dispose` (as React does in development). */
+  start(): number {
+    this.disposed = false;
+    this.generation += 1;
+    if (!this.state.loaded && !this.loading) {
+      this.loading = this.load().finally(() => {
+        this.loading = null;
+      });
+    }
+    return this.generation;
+  }
+
+  /** Saves what's typed, then stops, unless it was started again meanwhile. */
+  stop(generation: number): void {
+    void this.flush().finally(() => {
+      if (generation === this.generation) this.dispose();
+    });
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    for (const timer of [
+      this.quietTimer,
+      this.mostTimer,
+      this.idleTimer,
+      this.retryTimer,
+      this.backupTimer,
+    ]) {
+      clearTimeout(timer);
+    }
+    this.keepCopy();
+  }
+
+  /** Reads the draft, and brings back what this browser kept of unsaved typing. */
+  async load(draft?: Draft): Promise<void> {
+    let read = draft;
+    if (!read) {
+      try {
+        read = await this.read();
+      } catch (error) {
+        this.set({ loadProblem: problemOf(error) });
+        return;
+      }
+    }
+    this.adopt(read);
+    const blocks = fromServer(read.body);
+    for (const block of blocks) this.lastSaved.set(block.key, serialize(block));
+    this.set({ loaded: true, blocks, savedAt: null });
+    const kept = readBackup(this.storageKey);
+    if (!kept) return;
+    if (kept.edit === read.edit) {
+      if (
+        sameBody(savable(kept.blocks, this.lastSaved).body, read.body) &&
+        !kept.blocks.some((b) => !b.block_id)
+      ) {
+        writeBackup(this.storageKey, null);
+        return;
+      }
+      this.set({
+        blocks: kept.blocks,
+        dirty: true,
+        notice: "Brought back what you wrote here before the page closed. It’s being saved now.",
+      });
+      this.schedule(0);
+      return;
+    }
+    // Someone saved since: settle this browser's copy against theirs.
+    this.base = kept.base;
+    this.state = { ...this.state, blocks: kept.blocks, edit: kept.edit };
+    await this.reconcile(read, "Brought back what you wrote here before the page closed.");
+  }
+
+  private async read(): Promise<Draft> {
+    return unwrap(
+      await iki.GET("/api/v1/notebook-entries/{ref}/draft", {
+        params: { path: { ref: this.entityId } },
+      }),
+    );
+  }
+
+  private adopt(draft: Draft): void {
+    const changed =
+      this.state.loaded &&
+      (draft.revision !== this.state.revision || draft.pending !== this.state.pending);
+    this.base = draft.body;
+    this.set({ revision: draft.revision, edit: draft.edit, pending: draft.pending });
+    if (changed) this.onChanged();
+  }
+
+  /** The person changed the document. */
+  change(blocks: Block[]): void {
+    if (this.disposed) return;
+    this.set({ blocks, dirty: true, notice: this.state.notice });
+    clearTimeout(this.idleTimer);
+    this.queueBackup();
+    if (this.state.conflict || this.state.error?.kind === "refused") return;
+    this.schedule(draftTiming.quiet);
+  }
+
+  dismissNotice(): void {
+    this.set({ notice: null });
+  }
+
+  private queueBackup(): void {
+    if (this.backupTimer !== undefined) return;
+    this.backupTimer = setTimeout(() => {
+      this.backupTimer = undefined;
+      this.keepCopy();
+    }, draftTiming.backup);
+  }
+
+  private keepCopy(): void {
+    if (!this.state.loaded) return;
+    if (!this.state.dirty && !this.state.held.length) {
+      writeBackup(this.storageKey, null);
+      return;
+    }
+    writeBackup(this.storageKey, {
+      edit: this.state.edit,
+      revision: this.state.revision,
+      base: this.base,
+      blocks: this.state.blocks,
+      at: Date.now(),
+    });
+  }
+
+  private schedule(delay: number): void {
+    clearTimeout(this.quietTimer);
+    this.quietTimer = setTimeout(() => void this.save(), delay);
+    this.mostTimer ??= setTimeout(() => {
+      this.mostTimer = undefined;
+      void this.save();
+    }, draftTiming.most);
+  }
+
+  /** Saves what's typed now, if anything is, and waits for it: true once it's in Iki. */
+  async flush(): Promise<boolean> {
+    if (this.inFlight) await this.inFlight;
+    if (this.state.dirty) return this.save();
+    return !this.state.conflict && this.state.error === null;
+  }
+
+  private save(): Promise<boolean> {
+    clearTimeout(this.quietTimer);
+    clearTimeout(this.mostTimer);
+    this.mostTimer = undefined;
+    if (this.inFlight) {
+      this.again = true;
+      return this.inFlight;
+    }
+    if (this.disposed || this.state.conflict || this.state.error?.kind === "refused") {
+      return Promise.resolve(false);
+    }
+    this.inFlight = this.send().finally(() => {
+      this.inFlight = null;
+      if (this.again && !this.disposed) {
+        this.again = false;
+        if (this.state.dirty) void this.save();
+      }
+    });
+    return this.inFlight;
+  }
+
+  private async send(): Promise<boolean> {
+    const { body, keys, held } = savable(this.state.blocks, this.lastSaved);
+    if (sameBody(body, this.base)) {
+      this.set({ dirty: false, held, error: null });
+      this.keepCopy();
+      return true;
+    }
+    this.set({ saving: true, held });
+    const sentBlocks = this.state.blocks;
+    try {
+      const saved = unwrap(
+        await iki.PUT("/api/v1/notebook-entries/{ref}/draft", {
+          params: {
+            path: { ref: this.entityId },
+            header: ifMatch(this.state.revision),
+          },
+          body: { edit: this.state.edit, body, reason: "" },
+        }),
+      );
+      this.retries = 0;
+      // The IDs Iki gave new blocks go on them, wherever they are in the document now.
+      const ids = new Map<string, string>();
+      keys.forEach((key, i) => {
+        const block = saved.body[i];
+        if (block) {
+          this.lastSaved.set(key, block);
+          if (block.block_id) ids.set(key, block.block_id);
+        }
+      });
+      const blocks = this.state.blocks.map((b) => {
+        const id = ids.get(b.key);
+        return id && b.block_id !== id ? { ...b, block_id: id } : b;
+      });
+      this.adopt(saved);
+      const still =
+        this.state.blocks !== sentBlocks ||
+        !sameBody(savable(blocks, this.lastSaved).body, saved.body);
+      this.set({ blocks, saving: false, dirty: still, savedAt: Date.now(), error: null });
+      this.keepCopy();
+      if (still) this.schedule(draftTiming.quiet);
+      else this.idleLater();
+      return !still;
+    } catch (error) {
+      this.set({ saving: false });
+      return this.failed(error);
+    }
+  }
+
+  private async failed(error: unknown): Promise<boolean> {
+    const problem = problemOf(error);
+    if (isStale(error) || problem.code === "stale_notebook_draft") {
+      let current: Draft;
+      try {
+        current = await this.read();
+      } catch (again) {
+        return this.failed(again);
+      }
+      if (current.edit === this.state.edit) {
+        // Only the record moved on (renamed, say): save again from its new revision, as
+        // part of this save (whoever waits for it waits for that).
+        this.adopt(current);
+        return this.send();
+      }
+      await this.reconcile(current);
+      return false;
+    }
+    if (problem.status === 0 || problem.status >= 500 || problem.status === 429) {
+      const wait = Math.min(draftTiming.retry * 2 ** this.retries, draftTiming.retryMost);
+      this.retries += 1;
+      this.set({
+        error: {
+          kind: "offline",
+          message:
+            problem.status === 0
+              ? "Couldn’t reach Iki. Your changes are kept in this browser."
+              : "Iki couldn’t save just now. Your changes are kept in this browser.",
+          retryAt: Date.now() + wait,
+        },
+      });
+      clearTimeout(this.retryTimer);
+      this.retryTimer = setTimeout(() => void this.save(), wait);
+      return false;
+    }
+    // Locked, archived, no longer theirs to edit, or a block Iki won't take.
+    this.set({
+      error: {
+        kind: "refused",
+        message: problem.errors?.[0]?.detail ?? problem.detail,
+      },
+    });
+    return false;
+  }
+
+  /** Someone else saved: merge their save with what's typed here. */
+  private async reconcile(theirs: Draft, said?: string): Promise<void> {
+    const base = this.base;
+    let by: string[] = [];
+    try {
+      const page = unwrap(
+        await iki.GET("/api/v1/notebook-entries/{ref}/edits", {
+          params: { path: { ref: this.entityId }, query: { limit: 50 } },
+        }),
+      );
+      by = names(page.items, this.state.edit, this.me);
+    } catch {
+      // Who it was is a courtesy: the merge doesn't need it.
+    }
+    const merged = merge(base, this.state.blocks, theirs.body);
+    for (const block of theirs.body) if (block.block_id) this.lastSaved.set(block.block_id, block);
+    this.adopt(theirs);
+    const who = by.length ? by.join(" and ") : "Someone";
+    if (merged.conflicts.length) {
+      this.set({
+        conflict: { theirs, base, conflicts: merged.conflicts, by },
+        blocks: merged.blocks,
+        dirty: true,
+        notice: said ?? null,
+      });
+      this.keepCopy();
+      return;
+    }
+    const changed = merged.taken.length;
+    this.set({
+      blocks: merged.blocks,
+      dirty: true,
+      conflict: null,
+      notice:
+        (said ? `${said} ` : "") +
+        (changed
+          ? `${who} changed ${String(changed)} ${changed === 1 ? "block" : "blocks"} while you were writing. Their changes and yours are both in the entry now.`
+          : `${who} saved this entry while you were writing. Your changes are kept.`),
+    });
+    this.schedule(0);
+  }
+
+  /** The person chose, for each block both changed, whose version to keep. */
+  resolve(choices: ReadonlyMap<string, "mine" | "theirs">): void {
+    const conflict = this.state.conflict;
+    if (!conflict) return;
+    const merged = merge(conflict.base, this.state.blocks, conflict.theirs.body, choices);
+    if (merged.conflicts.length) {
+      this.set({ conflict: { ...conflict, conflicts: merged.conflicts } });
+      return;
+    }
+    this.set({ blocks: merged.blocks, conflict: null, dirty: true, notice: null });
+    this.schedule(0);
+  }
+
+  /** Tries again after Iki refused a save, once whatever stopped it has changed. */
+  retry(): void {
+    this.retries = 0;
+    this.set({ error: null });
+    void this.save();
+  }
+
+  private idleLater(): void {
+    clearTimeout(this.idleTimer);
+    if (!this.state.pending) return;
+    this.idleTimer = setTimeout(() => {
+      if (!this.state.dirty && this.state.pending && !this.state.conflict)
+        void this.checkpoint("idle");
+    }, draftTiming.idle);
+  }
+
+  /** Saves what's typed, then makes the saved draft a numbered revision. True once it is. */
+  async checkpoint(kind: CheckpointKind = "checkpoint"): Promise<boolean> {
+    if (this.state.checkpointing) return false;
+    this.set({ checkpointing: true });
+    try {
+      if (!(await this.flush())) return false;
+      if (!this.state.pending) return true;
+      for (let tries = 0; tries < 3; tries++) {
+        try {
+          const saved = unwrap(
+            await iki.POST("/api/v1/notebook-entries/{ref}/checkpoints", {
+              params: {
+                path: { ref: this.entityId },
+                header: ifMatch(this.state.revision),
+              },
+              body: { edit: this.state.edit, kind, reason: "" },
+            }),
+          );
+          this.adopt(saved);
+          clearTimeout(this.idleTimer);
+          return true;
+        } catch (error) {
+          const problem = problemOf(error);
+          if (!isStale(error) && problem.code !== "stale_notebook_draft") {
+            this.set({
+              error: { kind: "refused", message: problem.detail },
+            });
+            return false;
+          }
+          const current = await this.read();
+          if (current.edit !== this.state.edit) {
+            await this.reconcile(current);
+            return false;
+          }
+          this.adopt(current);
+        }
+      }
+      return false;
+    } finally {
+      this.set({ checkpointing: false });
+    }
+  }
+}
+
+/** The draft of an entry, as this person edits it. */
+export function useDraft(
+  entityId: string,
+  me: string,
+  onChanged?: () => void,
+): { draft: DraftSnapshot; controller: DraftController } {
+  const [controller] = useState(() => new DraftController(entityId, me, onChanged));
+  useEffect(() => {
+    const generation = controller.start();
+    const hide = () => {
+      if (document.visibilityState === "hidden") void controller.flush();
+    };
+    document.addEventListener("visibilitychange", hide);
+    return () => {
+      document.removeEventListener("visibilitychange", hide);
+      controller.stop(generation);
+    };
+  }, [controller]);
+  useEffect(() => registerDraft(entityId, controller), [entityId, controller]);
+  const draft = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
+  return { draft, controller };
+}

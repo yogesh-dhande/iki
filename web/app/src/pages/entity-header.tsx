@@ -31,6 +31,7 @@ import {
   type EntityType,
 } from "../entities";
 import { entityAppsQuery } from "../apps";
+import { isNotebookType } from "../notebook";
 import { lineageGraphQuery, type LineageEntity, type LineageGraph } from "../lineage";
 import { PhoneActions, TopBar, usePhone } from "../page-top";
 import { changedProblem, useRevisioned, type IfMatch } from "../revisioned";
@@ -209,6 +210,18 @@ export function EntityTabs({ entity, type }: { entity: Entity; type: EntityType 
         >
           Overview
         </Link>
+        {/* A notebook entry's saves, checkpoints and differences (ADR 0335). */}
+        {isNotebookType(type) ? (
+          <Link
+            to="/entities/$ref/history/"
+            params={{ ref: entity.hrid }}
+            search={search}
+            activeOptions={{ includeSearch: false }}
+            activeProps={tab}
+          >
+            History
+          </Link>
+        ) : null}
         {(type?.viewers ?? []).map((v) => (
           <Link
             key={v.viewer}

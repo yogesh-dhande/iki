@@ -1490,6 +1490,9 @@ def test_a_projects_tabs_stay_put_as_their_counts_and_tabs_arrive(
     if not early:
         answer_them()
     runs.wait_for()
+    # Past a phone's edge, as the tabs before it are: swiped to, as a person would.
+    runs.scroll_into_view_if_needed()
+    page.evaluate(NEXT_FRAMES)
     first = runs.bounding_box()
     assert first
     x, y = first["x"] + first["width"] / 2, first["y"] + first["height"] / 2

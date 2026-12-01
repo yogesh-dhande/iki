@@ -16397,6 +16397,18 @@
             "title": "Review",
             "type": "string"
           },
+          "review_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The review state's label in the procedure the entry is pinned to.",
+            "title": "Review Label"
+          },
           "revision": {
             "title": "Revision",
             "type": "integer"
@@ -16422,6 +16434,7 @@
           "type",
           "revision",
           "review",
+          "review_label",
           "signed",
           "archived"
         ],
@@ -16504,6 +16517,17 @@
       },
       "NotebookEditOut": {
         "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The agent that saved it, acting for user, if one did (ADR 0072)."
+          },
           "base_revision": {
             "title": "Base Revision",
             "type": "integer"
@@ -16547,6 +16571,17 @@
             "title": "Sequence",
             "type": "integer"
           },
+          "user": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who saved it."
+          },
           "user_id": {
             "anyOf": [
               {
@@ -16570,11 +16605,264 @@
           "revision",
           "kind",
           "user_id",
+          "user",
           "via",
+          "agent",
           "created_at",
           "changes"
         ],
         "title": "NotebookEditOut",
+        "type": "object"
+      },
+      "NotebookEntryFilters": {
+        "properties": {
+          "archived": {
+            "default": false,
+            "description": "Archived entries instead of active ones.",
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From the previous page's next_cursor.",
+            "title": "Cursor"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only entries filed directly in this folder. See root.",
+            "title": "Folder"
+          },
+          "limit": {
+            "default": 50,
+            "description": "Items per page.",
+            "maximum": 100,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "q": {
+            "default": "",
+            "description": "Entries whose HRID or title contains it.",
+            "maxLength": 200,
+            "title": "Q",
+            "type": "string"
+          },
+          "root": {
+            "default": false,
+            "description": "Only entries at the root, in no folder.",
+            "title": "Root",
+            "type": "boolean"
+          }
+        },
+        "title": "NotebookEntryFilters",
+        "type": "object"
+      },
+      "NotebookEntrySummaryOut": {
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "checkpointed_at": {
+            "description": "When its current revision was saved.",
+            "format": "date-time",
+            "title": "Checkpointed At",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who started the entry."
+          },
+          "edited_at": {
+            "description": "When its document or record last changed.",
+            "format": "date-time",
+            "title": "Edited At",
+            "type": "string"
+          },
+          "edited_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who made the last save."
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
+          },
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "locked": {
+            "title": "Locked",
+            "type": "boolean"
+          },
+          "part_of": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part Of"
+          },
+          "pending": {
+            "description": "Whether autosaves are waiting for a checkpoint.",
+            "title": "Pending",
+            "type": "boolean"
+          },
+          "review": {
+            "title": "Review",
+            "type": "string"
+          },
+          "review_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The review state's label in the procedure the entry is pinned to.",
+            "title": "Review Label"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "signed": {
+            "description": "Whether the entry is in a signed final state.",
+            "title": "Signed",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "hrid",
+          "title",
+          "type",
+          "revision",
+          "review",
+          "review_label",
+          "signed",
+          "archived",
+          "folder",
+          "part_of",
+          "locked",
+          "created_by",
+          "created_at",
+          "checkpointed_at",
+          "edited_at",
+          "edited_by",
+          "pending"
+        ],
+        "title": "NotebookEntrySummaryOut",
+        "type": "object"
+      },
+      "NotebookFolderOut": {
+        "properties": {
+          "entries": {
+            "description": "The active entries filed directly in it.",
+            "title": "Entries",
+            "type": "integer"
+          },
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Empty at the root of the project's notebook.",
+            "title": "Parent"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "hrid",
+          "name",
+          "parent",
+          "revision",
+          "entries"
+        ],
+        "title": "NotebookFolderOut",
         "type": "object"
       },
       "NotebookProtocolIn": {
@@ -16810,6 +17098,17 @@
       },
       "NotebookSavedEditOut": {
         "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The agent that saved it, acting for user, if one did (ADR 0072)."
+          },
           "base_revision": {
             "title": "Base Revision",
             "type": "integer"
@@ -16894,6 +17193,17 @@
             "title": "Sequence",
             "type": "integer"
           },
+          "user": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who saved it."
+          },
           "user_id": {
             "anyOf": [
               {
@@ -16917,7 +17227,9 @@
           "revision",
           "kind",
           "user_id",
+          "user",
           "via",
+          "agent",
           "created_at",
           "changes",
           "body"
@@ -19529,6 +19841,64 @@
           "next_cursor"
         ],
         "title": "Page[NotebookEditOut]",
+        "type": "object"
+      },
+      "Page_NotebookEntrySummaryOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NotebookEntrySummaryOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as cursor for the next page; null at the end.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[NotebookEntrySummaryOut]",
+        "type": "object"
+      },
+      "Page_NotebookFolderOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NotebookFolderOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as cursor for the next page; null at the end.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[NotebookFolderOut]",
         "type": "object"
       },
       "Page_NotebookProtocolOut_": {
@@ -74823,6 +75193,348 @@
         "summary": "Set a grant's lab roles",
         "tags": [
           "projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/notebook/entries": {
+      "get": {
+        "description": "The project's notebook entries, including experiments, most recently edited first.\nAn autosave counts as an edit, so a draft being written comes first. Each says who\nstarted it and made the last save, and whether autosaves wait for a checkpoint.",
+        "operationId": "iki_server_api_notebooks_list_notebook_entries",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "From the previous page's next_cursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From the previous page's next_cursor.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only entries filed directly in this folder. See root.",
+            "in": "query",
+            "name": "folder",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only entries filed directly in this folder. See root.",
+              "title": "Folder"
+            }
+          },
+          {
+            "description": "Only entries at the root, in no folder.",
+            "in": "query",
+            "name": "root",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only entries at the root, in no folder.",
+              "title": "Root",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Entries whose HRID or title contains it.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "Entries whose HRID or title contains it.",
+              "maxLength": 200,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Archived entries instead of active ones.",
+            "in": "query",
+            "name": "archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Archived entries instead of active ones.",
+              "title": "Archived",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_NotebookEntrySummaryOut_"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List a project's notebook entries",
+        "tags": [
+          "notebooks"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/notebook/folders": {
+      "get": {
+        "description": "Active folders, oldest first, each with its parent and the number of active entries\nfiled directly in it. Create, rename and move folders through the entity API.",
+        "operationId": "iki_server_api_notebooks_list_notebook_folders",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "From the previous page's next_cursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From the previous page's next_cursor.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_NotebookFolderOut_"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List a project's notebook folders",
+        "tags": [
+          "notebooks"
         ]
       }
     },
