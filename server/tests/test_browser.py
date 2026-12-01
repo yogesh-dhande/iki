@@ -2979,12 +2979,14 @@ def test_dna_feature_library_workflow_in_the_sequence_viewer(
     assert action.input_value() == action_name
     page.get_by_role("group", name="Sequence").get_by_text(accession).wait_for()
 
-    # The Lineage tab's count is held back until after the feature is shown, so the record's
-    # tabs settle (and the one you're on is brought into view across them) with the reader
-    # scrolled down to the feature: that mustn't take the page back up to the tabs.
-    lineage: list[Route] = []
-    graph = re.compile(r"/api/v1/entities/[^/]+/graph\?")
-    page.route(graph, lambda route: lineage.append(route))
+    # A viewer has its record header without fetching the Lineage tab's graph.
+    lineage: list[str] = []
+
+    def sent(request: Request) -> None:
+        if re.search(r"/api/v1/entities/[^/]+/graph\?", request.url):
+            lineage.append(request.url)
+
+    page.on("request", sent)
     result = [
         {
             "type": "promoter",
@@ -3013,11 +3015,8 @@ def test_dna_feature_library_workflow_in_the_sequence_viewer(
     page.locator(shown).wait_for()
     assert page.evaluate(IN_VIEW, shown)
     tabs = page.locator("nav.record-tabs")
-    assert lineage and tabs.is_hidden()
-    page.unroute(graph)
-    for held in lineage:
-        held.continue_()
     tabs.wait_for()
+    assert lineage == []
     assert page.evaluate(IN_VIEW, shown)
     assert page.get_by_role("heading", name="Features", exact=True).is_visible()
     assert page.evaluate("() => document.documentElement.scrollWidth - innerWidth <= 1")
