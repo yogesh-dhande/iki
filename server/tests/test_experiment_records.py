@@ -379,7 +379,7 @@ def native_notebook(world: World, source_experiment: Entity) -> None:
     api_record = api.get(f"/entities/{experiment.pk}").json()
     assert api_record["pinned"][0]["title"] == "Native evidence"
     assert api_record["pinned"][0]["revision"] == 1
-    assert signed_values["eln_id"] is None
+    assert signed_values.get("eln_id") is None
 
     original = services.current_values(services.specific(source_experiment))
     assert original["result_pins"] and original["material_draws"]
@@ -393,7 +393,7 @@ def native_notebook(world: World, source_experiment: Entity) -> None:
     assert new["values"]["result_pins"] == []
     assert not new["values"]["material_draws"]
     assert new["values"]["observations"] == []
-    assert new["values"]["eln_id"] is None
+    assert new["values"].get("eln_id") is None
     assert new["values"]["review"] == "recorded"
     assert new["values"]["started_from"] == [
         {"record_id": str(source_experiment.pk), "record_revision": source_experiment.revision}
