@@ -38,6 +38,7 @@ FINDING = "acme/protein.CaseFinding"
 ACTION = "acme/protein.CorrectiveAction"
 CHECK = "acme/protein.EffectivenessCheck"
 CORE = "iki/core.result_review@1"
+NOTEBOOK = "iki/core.notebook_review@1"
 LAB = "acme/protein.two_person@1"
 BINDING = {"analyst": ANALYST, "reviewer": REVIEWER, "qa": QA}
 
@@ -177,7 +178,11 @@ def test_a_procedure_that_doesnt_fit_the_type_is_refused(world: World) -> None:
         "complete."
     )
     fitting = api_as(world, "viewer").get(f"/review-choices/{PURITY}").json()["fitting"]
-    assert fitting == {CORE: ["research", "regulated_qc"], LAB: ["two_person"]}
+    assert fitting == {
+        CORE: ["research", "regulated_qc"],
+        NOTEBOOK: ["regulated_qc"],
+        LAB: ["two_person"],
+    }
 
 
 def test_regulated_qc_takes_three_different_people(world: World) -> None:
@@ -360,7 +365,11 @@ def test_a_procedure_chosen_for_a_record_that_others_follow_must_fit_what_they_n
     assert not Choice.objects.filter(entity_type=CASE).exists()
     # Only the flows that fit every record that follows the case are offered.
     fitting = api_as(world, "viewer").get(f"/review-choices/{CASE}").json()["fitting"]
-    assert fitting == {CORE: ["research", "regulated_qc"], LAB: ["two_person"]}
+    assert fitting == {
+        CORE: ["research", "regulated_qc"],
+        NOTEBOOK: ["regulated_qc"],
+        LAB: ["two_person"],
+    }
     assert choices.fitting(CASE) == fitting
 
 
