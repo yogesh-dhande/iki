@@ -37,6 +37,8 @@ export const REFRESHED_WHEN = {
   "spreadsheet imported": () => [ENTITIES, RUN_LISTS],
   /** Files sent and checked, each ready to list or refused. */
   "files uploaded": () => [FILES],
+  /** A record moved to its registry entry's new ID, once the page is the moved record's. */
+  "record moved": () => [ENTITIES],
   /** Signed at the identity provider: the record's signatures and state. */
   "signing signed": () => [ENTITIES],
 } satisfies Record<string, (...args: never[]) => readonly QueryKey[]>;

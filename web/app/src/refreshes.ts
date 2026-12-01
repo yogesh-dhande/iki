@@ -86,7 +86,9 @@ export const REFRESHES = {
   "POST /api/v1/entities/{ref}/hold/lift": () => [ENTITIES, WORK],
   "POST /api/v1/entities/{ref}/holds/{hold_id}/review": () => [ENTITIES, WORK],
   "POST /api/v1/entities/{ref}/states/{field}": () => [ENTITIES, WORK],
-  "POST /api/v1/entities/{ref}/move": () => [ENTITIES],
+  // Read again once the page is the moved record's ("record moved"): reading this one
+  // first would ask the project for an ID it no longer has.
+  "POST /api/v1/entities/{ref}/move": NOTHING,
   "POST /api/v1/entities/{ref}/receipts": () => [STORAGE],
   "POST /api/v1/entities/{ref}/signatures": () => [ENTITIES],
   "POST /api/v1/signatures/{signature_id}/withdrawal": () => [ENTITIES],

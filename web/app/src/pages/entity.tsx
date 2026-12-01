@@ -7,7 +7,7 @@
  */
 
 import { isStale, unwrap, type Schemas } from "@ikisci/sdk";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Link,
   Outlet,
@@ -77,6 +77,7 @@ import {
 import { FeatureTable, MiniMap, useMiniMap, type MapOf } from "./record-map";
 import { UtcTime, Via } from "./revision-text";
 import { Button, ConfirmDialog, Loading, RelativeTime, TextField, Time } from "../ui";
+import { refreshFor } from "../refreshed-when";
 
 const EntityGel = lazy(() => import("./entity-gel"));
 
@@ -288,6 +289,7 @@ function Superseded({ entity }: { entity: Entity }) {
   const entry = entity.entry;
   const by = entry?.superseded;
   const navigate = useNavigate();
+  const client = useQueryClient();
   const types = useQuery(typesQuery).data;
   const [asking, setAsking] = useState(false);
   const [reason, setReason] = useState("");
@@ -403,6 +405,8 @@ function Superseded({ entity }: { entity: Entity }) {
                       ...(carries ? { across: kind } : {}),
                     },
                   }),
+                }).then(() => {
+                  refreshFor(client, "record moved");
                 });
               },
             });
