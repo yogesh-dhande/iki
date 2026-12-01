@@ -2919,8 +2919,8 @@ def _evidence_of(
     at: list[int | None] = []
     for entity, change in changes:
         state = change.how.states.get(change.to) if change.how is not None else None
-        at.append(len(asks) if state is not None and state.evidence else None)
-        if state is not None and state.evidence:
+        at.append(len(asks) if state is not None else None)
+        if state is not None:
             asks.append((entity, state))
     every = state_evidence.find_each(user, asks) if asks else []
     found = [every[i] if i is not None else [] for i in at]

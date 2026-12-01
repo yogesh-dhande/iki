@@ -247,6 +247,7 @@ ACTIONS: dict[str, str] = {
     "scim.token_rotated": "Scheduled a SCIM token to expire during rotation",
     "scim.group_created": "Identity provider pushed a group",
     "scim.group_updated": "Identity provider changed a group",
+    "notebook.autosaved": "Autosaved a notebook draft",
     "scim.group_deleted": "Identity provider removed a group",
     "scim.group_linked": "Linked a group to a team",
     "scim.group_unlinked": "Unlinked a group from a team",

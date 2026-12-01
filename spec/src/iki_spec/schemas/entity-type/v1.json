@@ -218,10 +218,14 @@
       }
     },
     "review": {
-      "description": "Its records are reviewed under a review procedure a project chooses (ADRs 0301, 0302). Iki adds the state field the procedure drives (`review`, or the one `field` names) and two immutable fields the server stamps at create, `review_procedure` and `review_flow`. It says what it needs of a procedure, not which procedure it uses; any that fits can be chosen. Its subtypes are reviewed the same way. Inheritance: `once`. Inherited, and declared once in a lineage: a subtype has its ancestor's, and can't declare another.",
+      "description": "Its records are reviewed under a review procedure a project chooses (ADRs 0301, 0302). Iki adds the state field the procedure drives (`review`, or the one `field` names) and two immutable fields the server stamps at create, `review_procedure` and `review_flow`. It says what it needs of a procedure, not which procedure it uses; any that fits can be chosen. Inheritance: `once`. Inherited, and declared once in a lineage: a subtype has its ancestor's, and can't declare another. A subtype can refine the procedure requirements, guards and statements with `inherited: true`.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "inherited": {
+          "const": true,
+          "description": "Reuse the ancestor’s state and pin and refine the review requirements. Only needs, guards and statements may be declared here."
+        },
         "field": {
           "description": "The name of the state field the procedure drives. `review` if left out.",
           "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
@@ -289,6 +293,10 @@
               "description": "`signed`: every signed state locks the record. `final`: each flow's final state locks it.",
               "enum": ["signed", "final"]
             },
+            "signed_final": {
+              "description": "Every flow ends in a signature.",
+              "const": true
+            },
             "slots": {
               "description": "The slots its own fields and guards name: the procedure declares each.",
               "type": "array",
@@ -352,6 +360,13 @@
               }
             }
           }
+        }
+      },
+      "if": { "required": ["inherited"] },
+      "then": {
+        "propertyNames": { "enum": ["inherited", "needs", "guards", "statements"] },
+        "properties": {
+          "needs": { "propertyNames": { "enum": ["final", "states", "slots"] } }
         }
       }
     },

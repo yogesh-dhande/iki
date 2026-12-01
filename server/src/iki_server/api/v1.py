@@ -31,6 +31,7 @@ from iki_server.api import (
     helm,
     lists,
     me,
+    notebooks,
     notifications,
     outside_apis,
     plugins,
@@ -105,6 +106,7 @@ for module in (
     # Before entities: its `/entities/assign` would otherwise be read as `/entities/{ref}`.
     work,
     entities,
+    notebooks,
     requests,
     amounts,
     stock,

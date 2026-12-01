@@ -69,7 +69,7 @@ from iki_server.entities import (
     unique,
 )
 from iki_server.entities.history import FieldNames
-from iki_server.entities.models import Entity, ProjectLink, Revision, RevisionKind
+from iki_server.entities.models import Entity, NotebookEdit, ProjectLink, Revision, RevisionKind
 from iki_server.entities.people import Namer
 from iki_server.entities.values import (
     FOREIGN_KEYS,
@@ -79,6 +79,7 @@ from iki_server.entities.values import (
     RowProblems,
     Shape,
     entered_units,
+    from_history,
     history_value,
     problems_of,
     read_rows,
@@ -263,6 +264,7 @@ def create(
     amount_reason: str | None = None,
     fills: frozenset[str] = frozenset(),
     keeping: frozenset[Any] = frozenset(),
+    _notebook_origin: tuple[uuid.UUID, int] | None = None,
 ) -> Saved:
     """A new entity of ``type_name`` in ``project``. For a type with an identity, the
     project's record of its registry entry: a new one, or the one the project has, as it is.
@@ -280,6 +282,7 @@ def create(
     (ADR 0165).
     """
     from iki_server.amounts import services as amounts
+    from iki_server.entities import notebooks
 
     if amount is not None and amounts.spec(type_name) is None:
         raise amounts.Wrong({"amount": [f"{type_name} has no amount."]})
@@ -296,6 +299,9 @@ def create(
             hold_reason=hold_reason,
             defer_result_check=True,
         )
+    if _notebook_origin is not None:
+        source, number = _notebook_origin
+        given[notebooks.ORIGIN] = [{"record_id": source, "record_revision": number}]
     from iki_server.runs import calculations
 
     # Its calculations run once it's in its project, and its entry's registered.
@@ -904,7 +910,10 @@ def _row_ids(
     others = [c for c in f.items.fields if c != name]
 
     def content(row: dict[str, Any]) -> tuple[Any, ...]:
-        return tuple(row.get(c) for c in others)
+        return tuple(
+            json.dumps(v, sort_keys=True) if isinstance(v, (dict, list)) else v
+            for v in (row.get(c) for c in others)
+        )
 
     # Older clients can keep an unchanged list as it is. For a changed list, incomplete
     # requests can preserve a unique content match, but cannot identify identical rows.
@@ -946,6 +955,8 @@ def prepare(
     without the plugins' rules (``check_rules=False``): they work a chunk's computed values
     out (ADR 0297) and check its rules at once.
     """
+    from iki_server.entities import notebooks
+
     if type_name not in registry.types() or type_name == "iki/core.Entity":
         raise Invalid({"type": [f"There's no entity type {type_name}."]})
     form = shape(type_name)
@@ -978,6 +989,8 @@ def prepare(
             errors[name] = [PINNED_BY_SERVER]
         elif f.made_by == "holds":
             errors[name] = [holding.SET_AS_A_HOLD]
+        elif name == notebooks.ORIGIN and notebooks.is_entry(type_name):
+            errors[name] = ["is recorded when starting from an existing revision."]
         elif f.computed and not by_run:
             errors[name] = ["is computed: only actions set it."]
         elif f.type == "state":
@@ -988,7 +1001,13 @@ def prepare(
             ]
         else:
             try:
-                given[name] = _row_ids(f, form.field_value(f, value, refs))
+                converted = form.field_value(f, value, refs)
+                if name == notebooks.BODY and notebooks.is_entry(type_name):
+                    converted = converted or []
+                    notebooks.validate_body(converted)
+                    given[name] = _row_ids(f, converted, [])
+                else:
+                    given[name] = _row_ids(f, converted)
             except ValueError as error:
                 errors.update(problems_of(name, error))
                 continue
@@ -1092,6 +1111,8 @@ def update(
     _recording_draw: bool = False,
     _repointing: frozenset[str] = frozenset(),
     _entry_moved: frozenset[str] = frozenset(),
+    _notebook_checkpoint: str = "",
+    _notebook_draft: NotebookEdit | None = None,
 ) -> Saved:
     """Changes some of an entity's fields. Fields not named keep their values. Its registry
     entry's are set only while they're empty (see :func:`fill_entry`).
@@ -1114,6 +1135,7 @@ def update(
     (ADR 0115). The checks reading them have their results cleared and run again, as an
     edit of them would.
     """
+    from iki_server.entities import notebooks
     from iki_server.runs import calculations
 
     # Its entry's change is worked out once its own revision is saved, with what it cleared.
@@ -1215,6 +1237,9 @@ def update(
             if f.made_by == "holds":
                 errors[name] = [holding.SET_AS_A_HOLD]
                 continue
+            if name == notebooks.ORIGIN and notebooks.is_entry(locked.type):
+                errors[name] = ["is recorded when starting from an existing revision."]
+                continue
             if f.computed and not by_run and name != ledger_field and name not in _repointing:
                 errors[name] = ["is computed: only actions set it."]
                 continue
@@ -1249,7 +1274,16 @@ def update(
                     using.namer.keeping(_named_in(f, current)),
                     using.keeping(_referred_in(f, current)),
                 ):
-                    converted = _row_ids(f, form.field_value(f, value, using), current)
+                    converted = form.field_value(f, value, using)
+                    existing = current
+                    if name == notebooks.BODY and notebooks.is_entry(locked.type):
+                        converted = converted or []
+                        notebooks.validate_body(converted)
+                        if _notebook_draft is not None:
+                            existing = from_history(f, _notebook_draft.body)
+                        elif locked.pk in notebooks.pending_ids([locked]):
+                            raise Refused(notebooks.CHECKPOINT_NEEDED)
+                    converted = _row_ids(f, converted, existing)
             except ValueError as error:
                 errors.update(problems_of(name, error))
                 continue
@@ -1309,6 +1343,7 @@ def update(
             group=group,
             entry_revision=checked_entry_revision,
             sides=allowed or frozenset(),
+            notebook_checkpoint=_notebook_checkpoint,
         )
         checked = pipeline.evaluate(plan)
         if returns:

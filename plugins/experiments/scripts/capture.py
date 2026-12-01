@@ -9,9 +9,16 @@ def capture(run: dict[str, Any]) -> dict[str, Any]:
     experiment = run["inputs"]["experiment"][0]
     results = run["inputs"].get("results", [])
     values = experiment["values"]
-    if not (results or values.get("observations") or values.get("attachments")):
+    if not (
+        results
+        or values.get("observations")
+        or values.get("attachments")
+        or values.get("body")
+        or values.get("native_notebook")
+    ):
         raise ValueError(
-            "Select results, enter a dated observation or attach evidence before capture."
+            "Select results, enter a dated observation, attach evidence or "
+            "record notebook content before capture."
         )
 
     pins = []

@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 from api_client import Api
 from org_world import World, build_world
-from record_field_cases import DECIMAL, OTHER, SCALARS, TYPE, declarations, resolve
+from record_field_cases import CELLS, DECIMAL, OTHER, SCALARS, TYPE, declarations, resolve
 from scan_fixtures import clean_blob
 from test_sheet_edits import checked, save, to_save
 from test_spreadsheet_imports import committed, previewed, started
@@ -32,7 +32,7 @@ def test_every_supported_field_kind_has_a_value_to_round_trip() -> None:
     fields = declarations()
     assert fields["rows"]["items"]["type"] == spec["row"]["properties"]["type"]["const"]
     cell_forbidden = spec["cell"]["properties"]["type"]["not"]["enum"]
-    assert set(SCALARS) == {*FIELD_TYPES, "state"} - set(cell_forbidden)
+    assert set(CELLS) == {*FIELD_TYPES, "state"} - set(cell_forbidden)
     item_forbidden = spec["item"]["else"]["properties"]["type"]["not"]["enum"]
     # The manifest validator also refuses state changes on individual list items.
     assert set(SCALARS) == {*FIELD_TYPES, "state"} - {*item_forbidden, "state"}
@@ -82,7 +82,9 @@ def direct_values(context: dict[str, str]) -> tuple[dict[str, Any], dict[str, An
         value, read = resolve(case.given, context), resolve(case.read, context)
         given[f"value_{kind}"], expected[f"value_{kind}"] = value, read
         given[f"list_{kind}"], expected[f"list_{kind}"] = [value], [read]
-        row_in[f"cell_{kind}"], row_out[f"cell_{kind}"] = value, read
+    for kind, case in CELLS.items():
+        row_in[f"cell_{kind}"] = resolve(case.given, context)
+        row_out[f"cell_{kind}"] = resolve(case.read, context)
     for kind, case in OTHER.items():
         if case.given is not None:
             given[f"value_{kind}"] = case.given

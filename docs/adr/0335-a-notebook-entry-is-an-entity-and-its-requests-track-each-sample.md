@@ -138,3 +138,27 @@ remain after M1 (roadmap "Planning work per test").
   request types. Pre-M1, so their migrations are regenerated (no data to keep).
 - Negative: a "part of" tree can grow deep. The parent page shows one level with counts, and
   search finds entries anywhere in it.
+
+## Implementation of 62t
+
+The document field uses Iki's ordered typed rows, with server-assigned block IDs.
+Its prose is literal text spans with allowlisted marks. Image and file blocks use
+Iki file IDs, so the ordinary signature content includes their checksums. A project's
+folders are `core.NotebookFolder` records with an optional same-project parent.
+
+Autosaves append document snapshots and changed block IDs to the entry's edit history.
+They carry a separate version from the entity revision. The editor requests a checkpoint
+after idle, on demand, or before submission or signing. A pending autosave prevents
+signing until the author checkpoints it and the signer reviews the resulting revision.
+The procedure's independence checks count each contributing editor.
+
+An experiment keeps its own record prefix and the guards specific to its evidence.
+It inherits the notebook review field and pin, refining the procedures that fit it.
+Research and Regulated QC accept the experiment's native body, another Iki entry pinned
+at its revision, or the outside ELN's entry and revision. A parent signature uses the
+signed evidence mechanism of ADR 0333 to bind each child's current numbered revision.
+It verifies that the child set and revisions stayed the same during reauthentication.
+
+Starting from a revision copies the section headings with the date requested for the new
+entry, and prose and checklists explicitly marked as method. Checklist completion resets
+and block IDs are new. The new record pins the source revision in its provenance.

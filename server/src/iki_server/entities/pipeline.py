@@ -157,6 +157,8 @@ class Plan:
     signatures: tuple[Any, ...] = ()
     #: A bulk change it's part of, which its assignments' audit records name (ADR 0122).
     group: str = ""
+    #: A notebook draft checkpoint requested by an editor (ADR 0335).
+    notebook_checkpoint: str = ""
     #: The registry entry revision its holds name (ADR 0127).
     entry_revision: int | None = None
     #: A request's sides it writes as (ADR 0132), or None for a type with none.
@@ -333,12 +335,15 @@ def commit(plan: Plan, checked: Checked | None) -> Committed:
 
 
 def _commit(plan: Plan, checked: Checked | None) -> Committed:
+    from iki_server.entities import notebooks
+
     entity = plan.entity
     record = getattr(entity, "registry_id", None) is None
     fields = plan.form.fields()
     revision: Revision | None = None
     was = {} if plan.new or not plan.values else {n: plan.stored.get(n) for n in plan.values}
-    if plan.values or plan.kind != RevisionKind.EDITED:
+    if plan.values or plan.kind != RevisionKind.EDITED or plan.notebook_checkpoint:
+        notebooks.validate_plan(plan)
         touched: list[Part] = []
         writing = requests.writing(plan.sides) if plan.sides is not None else nullcontext()
         with writing:
@@ -354,6 +359,10 @@ def _commit(plan: Plan, checked: Checked | None) -> Committed:
         if touched:
             _write_history(touched, plan.stored, revision.number)
         use_files(fields, entity.pk, plan.values, revision.number)
+        if notebooks.is_entry(plan.type_name) and (
+            notebooks.BODY in plan.values or plan.notebook_checkpoint
+        ):
+            notebooks.capture(plan, revision, was)
         if not record and plan.kind in _REACHES_HOLDERS and plan.values:
             _reach_holders(plan, revision)
         if plan.new and record:

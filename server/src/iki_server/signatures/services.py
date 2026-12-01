@@ -214,7 +214,7 @@ def _signed_on(user: User, entity: Entity, change: Change) -> dict[str, Any]:
     from iki_server.entities import evidence
 
     state = change.how.states.get(change.to) if change.how is not None else None
-    if state is None or not state.evidence:
+    if state is None:
         return {}
     return evidence.pinned(evidence.find(user, entity, state))
 

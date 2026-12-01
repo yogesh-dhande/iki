@@ -1436,3 +1436,31 @@ def test_every_list_is_read_a_page_of_limit_at_a_time(client: Client) -> None:
                 assert signature.parameters["limit"].default == 50, f"{type(part).__name__}.{name}"
                 checked += 1
     assert checked >= 20
+
+
+def test_notebook_drafts_keep_both_save_preconditions(fake: FakeIki, client: Client) -> None:
+    from iki.schema import NotebookAutosaveIn
+
+    base = "/api/v1/notebook-entries/NBK-000001"
+    draft = {"id": "entry", "revision": 3, "edit": 7, "body": [], "pending": False}
+    fake.on("GET", base + "/draft", draft)
+    read = client.notebooks.draft("NBK-000001")
+    payload: NotebookAutosaveIn = {
+        "edit": read["edit"],
+        "body": [{"kind": "prose", "prose": [{"text": "Work recorded"}]}],
+    }
+    saved = {**draft, "edit": 8, "pending": True}
+    fake.on("PUT", base + "/draft", saved)
+    assert client.notebooks.save("NBK-000001", payload, revision=read["revision"]) == saved
+    request = fake.requests[-1]
+    assert request.headers["If-Match"] == '"3"'
+    assert json.loads(request.content) == payload
+
+    recorded = {**saved, "revision": 4, "edit": 9, "pending": False}
+    fake.on("POST", base + "/checkpoints", recorded)
+    assert (
+        client.notebooks.checkpoint("NBK-000001", {"edit": 8, "kind": "idle"}, revision=3)
+        == recorded
+    )
+    assert fake.requests[-1].headers["If-Match"] == '"3"'
+    assert json.loads(fake.requests[-1].content) == {"edit": 8, "kind": "idle"}

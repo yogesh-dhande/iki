@@ -51,7 +51,19 @@ def test_lists_the_lab_roles_plugins_declare(world: World) -> None:
     listed = api_as(world, "viewer").every("/lab-roles")
     for role in listed:  # the rules and guards tests' own type (ADRs 0127, 0128)
         role["uses"] = [u for u in role["uses"] if u["owner"] != "acme/protein.Batch"]
-    assert [r["name"] for r in listed] == [ANALYST, QA, REVIEWER]
+    assert [r["name"] for r in listed] == [
+        ANALYST,
+        QA,
+        REVIEWER,
+        "iki/core.notebook_author",
+        "iki/core.notebook_qa",
+        "iki/core.notebook_reviewer",
+    ]
+    assert [r["label"] for r in listed[3:]] == [
+        "Notebook author",
+        "Notebook QA",
+        "Notebook reviewer",
+    ]
     qa = listed[1]
     assert (qa["label"], qa["plugin"], qa["description"]) == (
         "QA",

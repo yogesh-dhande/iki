@@ -1,0 +1,427 @@
+"""Notebook documents, edit history and provenance (ADR 0335)."""
+
+from __future__ import annotations
+
+import json
+from collections import defaultdict
+from collections.abc import Iterable, Mapping, Sequence
+from datetime import date
+from typing import TYPE_CHECKING, Any, cast
+from uuid import UUID
+
+from django.core.exceptions import PermissionDenied
+from django.db import connection, transaction
+from django.db.models import F, QuerySet
+from django.http import Http404
+
+from iki_plugin_iki__core.models import NotebookEntry
+from iki_server.audit import log
+from iki_server.entities import access, registry
+from iki_server.entities.models import Entity, NotebookEdit, Revision
+from iki_server.entities.values import (
+    Invalid,
+    RowProblems,
+    from_history,
+    problems_of,
+    shape,
+    to_json,
+)
+from iki_server.files.models import File
+from iki_server.org import permissions
+from iki_server.org.permissions import Action
+from iki_server.org.services import Refused
+
+if TYPE_CHECKING:
+    from iki_server.accounts.models import User
+    from iki_server.entities import pipeline, services
+    from iki_server.org.models import Project
+    from iki_spec.model import Field
+
+ENTRY = "iki/core.NotebookEntry"
+FOLDER = "iki/core.NotebookFolder"
+BODY = "body"
+ORIGIN = "started_from"
+CITATION = "native_notebook"
+MAX_BODY_BYTES = 2 * 1024 * 1024
+BLOCK_FIELDS = {
+    "section": ({"date", "heading"}, set()),
+    "prose": ({"prose"}, {"method"}),
+    "checklist": ({"steps"}, {"method"}),
+    "image": ({"image", "caption"}, set()),
+    "file": ({"file", "caption"}, set()),
+}
+CHECKPOINT_NEEDED = "Save a notebook checkpoint and review its revision before signing or locking."
+
+
+def is_entry(type_name: str) -> bool:
+    return registry.is_a(type_name, ENTRY)
+
+
+def body_field() -> Field:
+    return shape(ENTRY).fields()[BODY]
+
+
+def validate_body(rows: list[dict[str, Any]]) -> None:
+    """Enforce each block's layout and accept only text spans with known marks.
+
+    The field's JSON Schema rejects markup nodes, attributes and URLs. Text in spans,
+    headings, captions and checklist items is literal UTF-8. It never becomes HTML.
+    """
+    problems: dict[str, list[str]] = {}
+    for index, block in enumerate(rows):
+        required, optional = BLOCK_FIELDS[block["kind"]]
+        payload = {k for k, value in block.items() if value is not None} - {"block_id", "kind"}
+        for key in sorted(required - payload):
+            problems[f"{index}/{key}"] = ["is required for this kind of block."]
+        for key in sorted(payload - required - optional):
+            problems[f"{index}/{key}"] = ["isn't a field of this kind of block."]
+        for key in ("heading", "caption"):
+            text = block.get(key)
+            if text is not None and not text.strip():
+                problems[f"{index}/{key}"] = ["needs text."]
+    if problems:
+        raise RowProblems(problems)
+    try:
+        serialized = json.dumps(to_json(body_field(), rows), ensure_ascii=False).encode()
+    except UnicodeEncodeError:
+        raise RowProblems({"": ["contains invalid Unicode."]}) from None
+    for block in rows:
+        texts = [block.get("heading") or "", block.get("caption") or ""]
+        texts.extend(item["text"] for item in (block.get("steps") or []))
+        texts.extend(span["text"] for span in (block.get("prose") or []))
+        if any("\x00" in text for text in texts):
+            raise RowProblems({"": ["contains a null character."]})
+    if len(serialized) > MAX_BODY_BYTES:
+        raise RowProblems({"": ["can have at most 2 MiB of document data."]})
+
+
+def validate_plan(plan: pipeline.Plan) -> None:
+    """Check the project boundaries and tree topology under a project transaction lock."""
+    notebook = is_entry(plan.type_name)
+    folder = registry.is_a(plan.type_name, FOLDER)
+    if not (notebook or folder):
+        return
+    fields: tuple[str, ...] = ("folder", "part_of") if notebook else ("parent",)
+    if registry.is_a(plan.type_name, "iki/experiments.Experiment"):
+        fields += (CITATION,)
+    if not any(plan.values.get(name) for name in fields):
+        return
+    project = plan.project
+    assert project is not None  # noqa: S101 - notebooks belong to projects
+    tree = "part_of" if notebook else "parent"
+    if plan.values.get(tree):
+        # Both legs of concurrent A → B and B → A must see the other, even though
+        # their entity row locks are different. No other entity row is locked here.
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                [f"iki-notebook-tree:{project.pk}"],
+            )
+    for field in fields:
+        value = plan.values.get(field)
+        if not value:
+            continue
+        if field == CITATION:
+            chosen = value[0]
+            _citation(project, plan.entity, chosen["record_id"], chosen["record_revision"])
+            continue
+        target_type = FOLDER if field in ("folder", "parent") else ENTRY
+        model = shape(target_type).model
+        targets = model._default_manager.filter(owner_project=project, purged_at__isnull=True)
+        if not targets.filter(pk=value, archived_at__isnull=True).exists():
+            raise Invalid({field: ["Choose an active record in this project."]})
+        if field == tree:
+            seen = {plan.entity.pk}
+            while value is not None:
+                if value in seen:
+                    raise Invalid({field: ["That would create a cycle."]})
+                seen.add(value)
+                value = targets.filter(pk=value).values_list(f"{tree}_id", flat=True).first()
+
+
+def _citation(project: Project, entity: Entity, target: UUID, revision: int) -> None:
+    if (
+        entity.pk == target
+        or not Entity.objects.filter(
+            pk=target, owner_project=project, purged_at__isnull=True
+        ).exists()
+        or not Revision.objects.filter(entity_id=target, number=revision).exists()
+    ):
+        raise Invalid({CITATION: ["Choose a saved revision of another entry in this project."]})
+
+
+def latest(entity: Entity) -> NotebookEdit | None:
+    return NotebookEdit.objects.filter(entity=entity).order_by("-sequence").first()
+
+
+def pending_ids(entities: Iterable[Entity]) -> set[UUID]:
+    ids = {e.pk for e in entities if is_entry(e.type)}
+    if not ids:
+        return set()
+    return {
+        pk
+        for pk, revision in (
+            NotebookEdit.objects.filter(entity_id__in=ids)
+            .order_by("entity_id", "-sequence")
+            .distinct("entity_id")
+            .values_list("entity_id", "revision")
+        )
+        if revision is None
+    }
+
+
+def _sequence(edit: NotebookEdit | None) -> int:
+    return edit.sequence if edit is not None else 0
+
+
+class StaleDraft(Refused):
+    code = "stale_notebook_draft"
+
+    def __init__(self, sequence: int) -> None:
+        super().__init__("The notebook draft changed. Read it again before saving.")
+        self.extensions = {"edit": sequence}
+
+
+def _locked(user: User, entity: Entity, revision: int) -> Entity:
+    from iki_server.entities import services, states
+
+    entity = Entity.objects.select_for_update(no_key=True).get(pk=entity.pk)
+    if not access.can_edit(user, entity):
+        raise PermissionDenied
+    if entity.revision != revision:
+        raise services.Stale(entity.revision)
+    if entity.archived_at or entity.purged_at:
+        raise Refused("Restore this notebook entry before editing its draft.")
+    if why := states.locked_why(entity):
+        raise Refused(why)
+    return entity
+
+
+def _current(entity: Entity) -> list[dict[str, Any]]:
+    from iki_server.entities import services
+
+    values = services.current_values(services.specific(entity))
+    return cast("list[dict[str, Any]]", to_json(body_field(), values[BODY]))
+
+
+def draft(entity: Entity) -> tuple[int, list[dict[str, Any]], bool]:
+    edit = latest(entity)
+    if edit is not None and edit.revision is None:
+        return edit.sequence, edit.body, True
+    return _sequence(edit), _current(entity), False
+
+
+def _match(edit: NotebookEdit | None, expected: int) -> None:
+    if (sequence := _sequence(edit)) != expected:
+        raise StaleDraft(sequence)
+
+
+@transaction.atomic
+def autosave(
+    user: User, entity: Entity, body: list[dict[str, Any]], *, revision: int, edit: int, reason: str
+) -> None:
+    from iki_server.entities import services
+
+    locked = _locked(user, entity, revision)
+    if locked.has_been_locked and not reason.strip():
+        raise Invalid({"reason": ["Give a reason for editing this entry after lifting its lock."]})
+    previous = latest(locked)
+    _match(previous, edit)
+    before = (
+        previous.body if previous is not None and previous.revision is None else _current(locked)
+    )
+    project = services.owner_of(locked)
+    field = body_field()
+    try:
+        rows = shape(locked.type).field_value(field, body, access.refs_for(user, project))
+        validate_body(rows)
+        rows = services._row_ids(field, rows, from_history(field, before))
+    except ValueError as error:
+        raise Invalid(problems_of(BODY, error)) from None
+    after = to_json(field, rows)
+    # Draft-only attachments remain accessible to the people who read the project,
+    # including when removed before a checkpoint.
+    file_ids = {row[k] for row in rows for k in ("image", "file") if row[k] is not None}
+    new_files = file_ids - {
+        UUID(block[key]) for block in before for key in ("image", "file") if block.get(key)
+    }
+    if File.objects.filter(pk__in=new_files).exclude(project=project).exists():
+        raise Invalid({BODY: ["Upload draft attachments to this entry's project."]})
+    if after != before:
+        saved = _record(locked, user, previous, after, before, "autosave", revision)
+        log.record(
+            "notebook.autosaved",
+            actor=user,
+            target=locked,
+            project=project,
+            data={"edit": saved.sequence, "blocks": saved.changes, "reason": reason.strip()},
+        )
+
+
+@transaction.atomic
+def checkpoint(
+    user: User, entity: Entity, kind: str, *, revision: int, edit: int, reason: str
+) -> None:
+    from iki_server.entities import services
+
+    locked = _locked(user, entity, revision)
+    previous = latest(locked)
+    _match(previous, edit)
+    if previous is not None and previous.revision is None:
+        services.update(
+            user,
+            locked,
+            {BODY: previous.body},
+            expected_revision=revision,
+            reason=reason,
+            _notebook_checkpoint=kind,
+            _notebook_draft=previous,
+        )
+
+
+def capture(plan: pipeline.Plan, revision: Revision, was: Mapping[str, Any]) -> None:
+    """Record ordinary body writes too, alongside their entity revision."""
+    field = body_field()
+    before = to_json(field, was.get(BODY) or [])
+    after = to_json(field, plan.values[BODY]) if BODY in plan.values else before
+    previous = latest(plan.entity)
+    _record(
+        plan.entity,
+        plan.user,
+        previous,
+        after,
+        before,
+        plan.notebook_checkpoint or "checkpoint",
+        max(1, revision.number - 1),
+        revision=revision,
+    )
+
+
+def _record(
+    entity: Entity,
+    user: User | None,
+    previous: NotebookEdit | None,
+    body: list[dict[str, Any]],
+    before: list[dict[str, Any]],
+    kind: str,
+    base_revision: int,
+    *,
+    revision: Revision | None = None,
+) -> NotebookEdit:
+    return NotebookEdit.objects.create(
+        entity=entity,
+        sequence=_sequence(previous) + 1,
+        base_revision=base_revision,
+        revision=revision.number if revision is not None else None,
+        kind=kind,
+        user=user,
+        via=revision.via if revision is not None else log.current_via(),
+        client=revision.client if revision is not None else log.current_oauth_client(),
+        agent=revision.agent if revision is not None else log.current_agent(),
+        body=body,
+        changes=block_changes(before, body),
+    )
+
+
+def block_changes(
+    before: Sequence[dict[str, Any]], after: Sequence[dict[str, Any]]
+) -> list[dict[str, str]]:
+    """Attribute insertions, removals, content edits and reorderings by stable block ID."""
+    old = {row["block_id"]: row for row in before}
+    new = {row["block_id"]: row for row in after}
+    stayed = old.keys() & new.keys()
+    old_at = {key: i for i, key in enumerate(k for k in old if k in stayed)}
+    new_at = {key: i for i, key in enumerate(k for k in new if k in stayed)}
+    changes = []
+    for key in dict.fromkeys([*new, *old]):
+        if key not in old:
+            changes.append({"block_id": key, "kind": "inserted"})
+        elif key not in new:
+            changes.append({"block_id": key, "kind": "removed"})
+        else:
+            if old[key] != new[key]:
+                changes.append({"block_id": key, "kind": "edited"})
+            if old_at[key] != new_at[key]:
+                changes.append({"block_id": key, "kind": "moved"})
+    return changes
+
+
+def authors_at(
+    entities: Iterable[Entity],
+) -> dict[tuple[UUID, int], list[dict[str, Any]]]:
+    """Autosave authors in the checkpoint that incorporated their work."""
+    ids = {e.pk for e in entities if is_entry(e.type)}
+    out = {}
+    authors: dict[UUID, dict[UUID, None]] = defaultdict(dict)
+    for pk, revision, user_id in (
+        NotebookEdit.objects.filter(entity_id__in=ids)
+        .order_by("entity_id", "sequence")
+        .values_list("entity_id", "revision", "user_id")
+    ):
+        if revision is None and user_id is not None:
+            authors[pk][user_id] = None
+        elif pk in authors:
+            out[pk, revision] = [
+                {"by": str(author), "fields": [BODY]} for author in authors.pop(pk)
+            ]
+    return out
+
+
+def children(parent_ids: Iterable[UUID]) -> QuerySet[NotebookEntry]:
+    """Current children in their parent's project, including archived children."""
+    return NotebookEntry.objects.filter(
+        part_of_id__in=parent_ids,
+        part_of__owner_project_id=F("owner_project_id"),
+        purged_at__isnull=True,
+    ).order_by("created_at", "pk")
+
+
+@transaction.atomic
+def start_from(
+    user: User,
+    source: Entity,
+    number: int,
+    target: Project,
+    *,
+    title: str,
+    section_date: date,
+    type_name: str,
+    folder: UUID | None,
+    part_of: str | None,
+) -> services.Saved:
+    from iki_server.entities import services
+
+    if not (is_entry(source.type) and access.can_read(user, source)):
+        raise Http404
+    permissions.require(user, Action.PROJECT_EDIT, target)
+    if not access.shareable_into(user, target).filter(pk=source.pk).exists():
+        raise Refused(services.unshareable(user, source, target))
+    if not is_entry(type_name):
+        raise Invalid({"type": ["Choose a notebook entry type."]})
+    if not Revision.objects.filter(entity=source, number=number).exists():
+        raise Http404
+    values = services.values_at(source, number)
+    blocks = []
+    for row in values.get(BODY) or []:
+        kind = row["kind"]
+        if kind == "section":
+            blocks.append(
+                {"kind": kind, "date": section_date.isoformat(), "heading": row["heading"]}
+            )
+        elif row["method"] is True and kind == "prose":
+            blocks.append({"kind": kind, "prose": row["prose"], "method": True})
+        elif row["method"] is True and kind == "checklist":
+            steps = [{"text": item["text"], "checked": False} for item in row["steps"]]
+            blocks.append({"kind": kind, "steps": steps, "method": True})
+    return services.create(
+        user,
+        type_name,
+        target,
+        {
+            "title": title,
+            "folder": str(folder) if folder else None,
+            "part_of": part_of,
+            BODY: blocks,
+        },
+        _notebook_origin=(source.pk, number),
+    )

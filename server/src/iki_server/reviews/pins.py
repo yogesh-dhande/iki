@@ -26,7 +26,7 @@ from iki_server.entities import registry
 from iki_server.org.services import Refused
 from iki_server.reviews import readiness, sync
 from iki_server.reviews.models import Choice, Procedure
-from iki_spec import procedures
+from iki_spec import effective, procedures
 from iki_spec.model import (
     PINNED_FIELDS,
     Field,
@@ -81,13 +81,9 @@ class Pin:
 
 def review_of(type_name: str) -> tuple[str, ReviewSpec] | None:
     """The type in ``type_name``'s lineage that declares its review, and the review."""
-    if type_name not in registry.types() or type_name == "iki/core.Entity":
-        return None
     types = registry.types()
-    for name in registry.effective(type_name).chain:
-        if (review := types[name].review) is not None:
-            return name, review
-    return None
+    found = types.get(type_name)
+    return effective.review_of(types, found) if found is not None else None
 
 
 @cache
@@ -232,6 +228,10 @@ def stamp(project: Project, type_name: str, given: Mapping[str, Any]) -> dict[st
         pin = Pin(choice.procedure_id, choice.flow)
         if review.opens:
             unfit = misfits(type_name, installed(pin.procedure), [pin.flow], own=False)
+            if unfit:
+                raise _unfit(unfit)
+        elif choice.entity_type != type_name and review_of(choice.entity_type) != found:
+            unfit = misfits(type_name, installed(pin.procedure), [pin.flow])
             if unfit:
                 raise _unfit(unfit)
     out: dict[str, Any] = {"review_procedure": pin.procedure, "review_flow": pin.flow}

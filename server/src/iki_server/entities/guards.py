@@ -38,7 +38,7 @@ from uuid import UUID
 
 import structlog
 
-from iki_server.entities import checking, referrers, registry, requests
+from iki_server.entities import checking, notebooks, referrers, registry, requests
 from iki_server.entities.history import FieldNames
 from iki_server.entities.models import Entity, ProjectLink, Revision, RevisionKind, RuleHold
 from iki_server.entities.values import shape
@@ -127,6 +127,7 @@ def _history(
     with_edits: bool,
     revisions: Sequence[Revision] | None = None,
     names: FieldNames | None = None,
+    notebook_authors: Mapping[tuple[UUID, int], list[dict[str, Any]]] | None = None,
 ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, dict[str, list[dict[str, Any]]]]]:
     """``revisions``: the record's (:func:`_revisions`), read if not given; ``names``:
     its type's (:meth:`FieldNames.for_type`)."""
@@ -146,10 +147,18 @@ def _history(
         elif (name := names.current(revision.state_field, revision.history_seen)) in states:
             history[name].append(_change(revision, revision.state_from, revision.state_to))
             starts[name, revision.state_to] = len(edits)
-        if with_edits and (fields := [n for n in names.changed(revision) if n not in states]):
-            edits.append(
-                {"by": str(revision.user_id) if revision.user_id else "", "fields": fields}
-            )
+        if with_edits:
+            authors = (notebook_authors or {}).get((entity.pk, revision.number), [])
+            edits.extend(authors)
+            fields = [
+                n
+                for n in names.changed(revision)
+                if n not in states and (not authors or n != notebooks.BODY)
+            ]
+            if fields:
+                edits.append(
+                    {"by": str(revision.user_id) if revision.user_id else "", "fields": fields}
+                )
     if created is not None:
         # Where this record actually started, even after a change to the type's default.
         for name, f in states.items():
@@ -266,6 +275,7 @@ def refusals_of(
     ids = {ask.entity.pk for _, ask, _, _ in work}
     held = holds.open_of(ids) if held is None else held
     revisions = _revisions(ids, with_edits=any(r.edits for *_, r in work))
+    notebook_authors = notebooks.authors_at(a.entity for _, a, _, r in work if r.edits)
     names = {t: FieldNames.for_type(t) for t in {ask.entity.type for _, ask, _, _ in work}}
     drawn = _draws({ask.entity.pk for _, ask, _, r in work if r.draws})
     # The records referring to them (ADR 0320), from every project, and which of them each
@@ -302,6 +312,7 @@ def refusals_of(
             with_edits=reading.edits,
             revisions=revisions.get(entity.pk, []),
             names=names[type_name],
+            notebook_authors=notebook_authors,
         )
         last = {
             name: {

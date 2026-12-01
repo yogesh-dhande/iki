@@ -4,6 +4,8 @@
     "APP": "iki/core.App",
     "BAT": "Iki's batches of runs",
     "COL": "iki/core.Collection",
+    "NBF": "iki/core.NotebookFolder",
+    "NBK": "iki/core.NotebookEntry",
     "OPTION": "Iki's lab list options",
     "RUN": "Iki's action runs",
     "SETUP": "Iki's environment setup builds",

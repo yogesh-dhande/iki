@@ -816,15 +816,26 @@ class _Rules:
                     path = ("fields", name, "states", state_name, "evidence")
                     self.evidence(state, referrers, source, path)
         review = entity_type.review
+        effective_review = self.s.review_spec(entity_type) if review is not None else None
         if (
             review is not None
+            and effective_review is not None
             and (review.guards or review.independent_of)
-            and review.field in fields
+            and effective_review.field in fields
         ):
-            # A reviewed type's own guards read the review field as it names its states
-            # (ADR 0301); its procedure's flows are compiled and checked where it's paired.
-            f = fields[review.field]
+            # Check this type's guards using all the states its review names, including
+            # those its own refinement requires (ADR 0301).
+            f = fields[effective_review.field]
+            if review.inherited:
+                f = replace(
+                    f,
+                    states={
+                        name: f.states.get(name, State(name=name, label=name))
+                        for name in effective_review.needs.named
+                    },
+                )
             states = {n: x for n, x in fields.items() if x.type == "state"}
+            states[f.name] = f
             variables = guard_variables(
                 self.record(entity_type), states, self.roles(), f, referrers
             )

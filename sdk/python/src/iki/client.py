@@ -58,6 +58,13 @@ if TYPE_CHECKING:
         MakingOut,
         MeOut,
         MovementOut,
+        NotebookAutosaveIn,
+        NotebookCheckpointIn,
+        NotebookChildOut,
+        NotebookDraftOut,
+        NotebookEditOut,
+        NotebookSavedEditOut,
+        NotebookStartFromIn,
         NotificationOut,
         OriginOut,
         PreviewRowOut,
@@ -241,6 +248,7 @@ class Client:
             },
         )
         self.entities = Entities(self)
+        self.notebooks = Notebooks(self)
         self.entries = Entries(self)
         self.types = Types(self)
         self.projects = Projects(self)
@@ -1008,6 +1016,75 @@ class Entities(_Part):
             "GET", _path(f"/entities/{{ref}}/{direction}.csv", ref=ref), params=params
         )
         return builtins.list(csv.DictReader(io.StringIO(response.text)))
+
+
+class Notebooks(_Part):
+    """Resume, save and checkpoint notebook entries. Use entities for ordinary record edits."""
+
+    def draft(self, ref: str) -> NotebookDraftOut:
+        """Resume the entry's latest document and get its revision and draft version."""
+        return cast(
+            "NotebookDraftOut",
+            self._client.request("GET", _path("/notebook-entries/{ref}/draft", ref=ref)),
+        )
+
+    def save(self, ref: str, payload: NotebookAutosaveIn, *, revision: int) -> NotebookDraftOut:
+        """Autosave an entire ordered body using the revision and edit version you read."""
+        return cast(
+            "NotebookDraftOut",
+            self._client.request(
+                "PUT",
+                _path("/notebook-entries/{ref}/draft", ref=ref),
+                json=payload,
+                headers=if_match(revision),
+            ),
+        )
+
+    def checkpoint(
+        self, ref: str, payload: NotebookCheckpointIn, *, revision: int
+    ) -> NotebookDraftOut:
+        """Save pending edits in a numbered revision."""
+        return cast(
+            "NotebookDraftOut",
+            self._client.request(
+                "POST",
+                _path("/notebook-entries/{ref}/checkpoints", ref=ref),
+                json=payload,
+                headers=if_match(revision),
+            ),
+        )
+
+    def edits(self, ref: str, *, limit: int = DEFAULT_LIMIT) -> Results[NotebookEditOut]:
+        """The entry's autosaves and checkpoints, including their changed block IDs."""
+        return _pages(self._client, _path("/notebook-entries/{ref}/edits", ref=ref), limit=limit)
+
+    def edit(self, ref: str, sequence: int) -> NotebookSavedEditOut:
+        """Read the preserved document after a particular edit."""
+        return cast(
+            "NotebookSavedEditOut",
+            self._client.request(
+                "GET", _path("/notebook-entries/{ref}/edits/{sequence}", ref=ref, sequence=sequence)
+            ),
+        )
+
+    def children(self, ref: str, *, limit: int = DEFAULT_LIMIT) -> Results[NotebookChildOut]:
+        """The current child entries and their review status."""
+        return _pages(self._client, _path("/notebook-entries/{ref}/children", ref=ref), limit=limit)
+
+    def start_from(self, ref: str, revision: int, payload: NotebookStartFromIn) -> CreatedOut:
+        """Copy layout and explicitly marked method blocks from a chosen revision."""
+        return cast(
+            "CreatedOut",
+            self._client.request(
+                "POST",
+                _path(
+                    "/notebook-entries/{ref}/revisions/{number}/start-from",
+                    ref=ref,
+                    number=revision,
+                ),
+                json=payload,
+            ),
+        )
 
 
 class Walk(Results["WalkItemOut"]):

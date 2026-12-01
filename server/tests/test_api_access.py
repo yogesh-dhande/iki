@@ -539,6 +539,49 @@ def entity(suffix: str = "", body: Any = None, *, if_match: bool = False) -> Bui
     return build
 
 
+def notebook(suffix: str, body: Any = None, *, checkpoint: bool = False) -> Build:
+    def build(w: World) -> tuple[Any, ...]:
+        from iki_server.entities import notebooks, services
+        from iki_server.entities.models import Entity
+        from iki_server.reviews import choices
+
+        choices.choose(
+            w.users["admin"],
+            project=w.project,
+            type_name=notebooks.ENTRY,
+            procedure="iki/core.notebook_review@1",
+            flow="author_signed",
+            binding={
+                "author": "iki/core.notebook_author",
+                "reviewer": "iki/core.notebook_reviewer",
+                "qa": "iki/core.notebook_qa",
+            },
+        )
+        author = w.users["editor"]
+        made = Entity.objects.get(
+            pk=services.create(
+                author,
+                notebooks.ENTRY,
+                w.project,
+                {
+                    "title": "Notebook",
+                    "body": [
+                        {"kind": "section", "date": "2026-11-30", "heading": "Method"},
+                    ],
+                },
+            ).entity.pk
+        )
+        payload = body
+        if suffix.endswith("/start-from"):
+            payload = {"project": str(w.project.pk), "title": "Copy", "section_date": "2026-12-01"}
+        elif checkpoint:
+            notebooks.autosave(author, made, [], revision=made.revision, edit=1, reason="")
+            payload = {"edit": 2}
+        return f"/notebook-entries/{made.pk}{suffix}", payload, {"If-Match": '"1"'}
+
+    return build
+
+
 def dynamic_collection(w: World) -> tuple[Any, ...]:
     from iki_server.entities import services as entities
     from iki_server.entities.models import Entity
@@ -2528,6 +2571,29 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         "/projects/{project_id}/stock/items/{item_id}/lots",
         stock_lots,
         visible(200, org_admin=403),
+    ),
+    # Project notebook drafts and edit snapshots are private to the owning project.
+    ("GET", "/notebook-entries/{ref}/draft", notebook("/draft"), readers(200)),
+    (
+        "PUT",
+        "/notebook-entries/{ref}/draft",
+        notebook("/draft", {"edit": 1, "body": []}),
+        editors(200),
+    ),
+    (
+        "POST",
+        "/notebook-entries/{ref}/checkpoints",
+        notebook("/checkpoints", checkpoint=True),
+        editors(200),
+    ),
+    ("GET", "/notebook-entries/{ref}/edits", notebook("/edits"), readers(200)),
+    ("GET", "/notebook-entries/{ref}/edits/{sequence}", notebook("/edits/1"), readers(200)),
+    ("GET", "/notebook-entries/{ref}/children", notebook("/children"), readers(200)),
+    (
+        "POST",
+        "/notebook-entries/{ref}/revisions/{number}/start-from",
+        notebook("/revisions/1/start-from"),
+        editors(201),
     ),
 ]
 

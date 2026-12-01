@@ -2,7 +2,7 @@ apiVersion: iki/v1
 kind: Action
 name: capture_results
 label: Capture results for review
-description: Pin the selected result revisions on the experiment for its signers. Leave results empty when the evidence is a dated observation or attachment.
+description: Pin the selected result revisions on the experiment for its signers. Results can be empty when evidence is recorded in the notebook or as an observation or attachment.
 inputs:
   experiment: { type: Experiment, schema_version: ">=1" }
   results:

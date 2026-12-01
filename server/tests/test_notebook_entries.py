@@ -1,0 +1,414 @@
+"""Notebook entries use ordinary entity history and the shared electronic signing flow."""
+
+import json
+from typing import Any, cast
+from uuid import uuid4
+
+import pytest
+from api_client import Api, problem, seen
+from browser import Response
+from django.db import connection, transaction
+from django.db.utils import DatabaseError
+from org_world import World, build_world
+from scan_fixtures import clean_blob
+from test_signatures import begin, evidence, ready, second_factor_provider, signed
+from test_states import roles
+
+from iki_server.audit.models import AuditEvent
+from iki_server.entities import notebooks
+from iki_server.entities.models import Entity, NotebookEdit, Revision
+from iki_server.files.models import File, FileUse
+from iki_server.org.models import Project, ProjectMembership, ProjectRole
+from iki_server.org.services import Refused
+from iki_server.reviews import choices
+from iki_server.signatures import services as signing
+from iki_server.signatures.models import Status
+
+pytestmark = pytest.mark.django_db
+
+AUTHOR = "iki/core.notebook_author"
+REVIEWER = "iki/core.notebook_reviewer"
+QA = "iki/core.notebook_qa"
+
+
+@pytest.fixture
+def world() -> World:
+    world = build_world()
+    roles(world, editor=(AUTHOR,), admin=(REVIEWER,), viewer=(QA,))
+    ready(world)
+    choose(world, "author_signed")
+    return world
+
+
+def choose(world: World, flow: str, project: Project | None = None) -> None:
+    choices.choose(
+        world.users["admin"],
+        project=project or world.project,
+        type_name=notebooks.ENTRY,
+        procedure="iki/core.notebook_review@1",
+        flow=flow,
+        binding={"author": AUTHOR, "reviewer": REVIEWER, "qa": QA},
+    )
+
+
+def response(given: Response, status: int = 200) -> dict[str, Any]:
+    assert given.status_code == status, given.content
+    return cast("dict[str, Any]", given.json())
+
+
+def make(
+    world: World,
+    *,
+    api: Api | None = None,
+    type_name: str = notebooks.ENTRY,
+    project: Project | None = None,
+    **fields: Any,
+) -> dict[str, Any]:
+    return response(
+        (api or Api(world.browser("editor"))).post(
+            "/entities",
+            {
+                "project": str((project or world.project).pk),
+                "type": type_name,
+                "values": fields,
+            },
+        ),
+        201,
+    )
+
+
+def section(heading: str = "Materials and methods") -> dict[str, Any]:
+    return {"kind": "section", "date": "2026-11-30", "heading": heading}
+
+
+def prose(text: str, **fields: Any) -> dict[str, Any]:
+    return {"kind": "prose", "prose": [{"text": text, "marks": ["bold"]}], **fields}
+
+
+def draft_path(entry: dict[str, Any]) -> str:
+    return f"/notebook-entries/{entry['id']}"
+
+
+def save(
+    api: Api,
+    url: str,
+    draft: dict[str, Any],
+    blocks: list[dict[str, Any]],
+    **fields: Any,
+) -> Response:
+    return api.put(
+        url + "/draft",
+        {"edit": draft["edit"], "body": blocks, **fields},
+        headers=seen(draft["revision"]),
+    )
+
+
+def checkpoint(
+    api: Api, url: str, draft: dict[str, Any], kind: str = "checkpoint"
+) -> dict[str, Any]:
+    return response(
+        api.post(
+            url + "/checkpoints",
+            {"edit": draft["edit"], "kind": kind},
+            headers=seen(draft["revision"]),
+        )
+    )
+
+
+def fixture_file(world: World, kind: str, sha: str) -> File:
+    return File.objects.create(
+        blob=clean_blob(sha256=sha * 64, size=12, storage_uri=f"s3://iki/{sha}"),
+        name=f"Specimen {sha}",
+        media_type=kind,
+        project=world.project,
+    )
+
+
+def test_autosaves_resume_and_checkpoint_with_attributed_block_history(world: World) -> None:
+    image = fixture_file(world, "image/png", "a")
+    file = fixture_file(world, "text/plain", "b")
+    editor = Api(world.browser("editor"))
+    other = Api(world.browser("via_team"))
+    entry = make(world, title="Notebook for September", body=[section()])
+    assert entry["hrid"].startswith("NBK-") and entry["entry"] is None
+    url = draft_path(entry)
+    initial = response(editor.get(url + "/draft"))
+    block_id = initial["body"][0]["block_id"]
+    literal = "<script>read as literal text</script> Δ"
+    body = [
+        initial["body"][0],
+        prose(literal),
+        {"kind": "checklist", "steps": [{"text": "Inspect fits", "checked": False}]},
+        {"kind": "image", "image": str(image.pk), "caption": "Side view"},
+        {"kind": "file", "file": str(file.pk), "caption": "Instrument output"},
+    ]
+    saved = response(save(editor, url, initial, body))
+    assert saved["pending"] and saved["revision"] == 1
+    assert len({b["block_id"] for b in saved["body"]}) == 5
+    assert saved["body"][1]["prose"][0]["text"] == literal
+    assert response(other.get(url + "/draft")) == saved
+    assert Revision.objects.filter(entity_id=entry["id"]).count() == 1
+    assert AuditEvent.objects.filter(action="notebook.autosaved").exists()
+    historical = response(editor.get(f"/entities/{entry['id']}/revisions/1"))
+    assert [b["kind"] for b in historical["values"]["body"]] == ["section"]
+    conflict = problem(save(editor, url, initial, body), 409, "stale_notebook_draft")
+    assert conflict["edit"] == saved["edit"]
+    problem(
+        editor.patch(f"/entities/{entry['id']}", {"values": {"body": []}}, headers=seen(1)),
+        409,
+        "refused",
+    )
+
+    revised = saved["body"]
+    revised[0]["heading"] = "Calibrating"
+    revised[0], revised[1] = revised[1], revised[0]
+    updated = response(save(other, url, saved, revised))
+    stored = checkpoint(editor, url, updated, "idle")
+    assert stored["revision"] == 2 and not stored["pending"]
+    assert stored["body"][1]["block_id"] == block_id
+    assert [
+        str(i)
+        for i in FileUse.objects.filter(
+            entity_id=entry["id"],
+            revision=2,
+        )
+        .order_by("file_id")
+        .values_list("file_id", flat=True)
+    ] == sorted(map(str, [image.pk, file.pk]))
+    assert checkpoint(editor, url, stored) == stored
+    problem(save(other, url, updated, revised), 412, "stale")
+    edits = editor.every(url + "/edits")
+    assert [(e["kind"], e["revision"], e["user_id"]) for e in edits] == [
+        ("idle", 2, str(world.users["editor"].pk)),
+        ("autosave", None, str(world.users["via_team"].pk)),
+        ("autosave", None, str(world.users["editor"].pk)),
+        ("checkpoint", 1, str(world.users["editor"].pk)),
+    ]
+    assert {"block_id": block_id, "kind": "edited"} in edits[1]["changes"]
+    assert {"block_id": block_id, "kind": "moved"} in edits[1]["changes"]
+    saved_edit = response(editor.get(f"{url}/edits/{edits[2]['sequence']}"))
+    assert saved_edit["body"][0]["heading"] == "Materials and methods"
+    with pytest.raises(DatabaseError), transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute(
+            "UPDATE iki_notebook_edit SET kind = kind WHERE entity_id = %s", [entry["id"]]
+        )
+    assert NotebookEdit.objects.filter(entity_id=entry["id"]).count() == 4
+    matches = editor.every("/entities", type=notebooks.ENTRY, q="September")
+    assert [e["id"] for e in matches] == [entry["id"]]
+    assert editor.every("/entities", type=notebooks.ENTRY, q="Calibrating") == []
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        {"kind": "section", "date": "2026-11-30"},
+        {"kind": "file", "file": str(uuid4()), "caption": "Invisible"},
+        {"kind": "prose", "prose": [{"text": "Click", "marks": ["javascript:"]}]},
+        {"kind": "prose", "prose": [{"text": "Click", "href": "https://example.com"}]},
+        {"kind": "prose", "prose": [{"text": "Null\x00"}]},
+        {"kind": "prose", "prose": [{"text": "Click"}], "date": "2026-11-30"},
+        {"kind": "checklist", "steps": [{"text": "", "checked": True}]},
+        {"kind": "checklist", "steps": [{"text": "Inspect", "checked": 1}]},
+        {"kind": "prose", "prose": [], "block_id": str(uuid4())},
+    ],
+)
+def test_invalid_blocks_fail_on_the_generic_entity_path_and_the_draft_path(
+    world: World, block: dict[str, Any]
+) -> None:
+    editor = Api(world.browser("editor"))
+    entry = make(world, title="Document shape")
+    url = draft_path(entry)
+    initial = response(editor.get(url + "/draft"))
+    problem(save(editor, url, initial, [block]), 422, "validation_failed")
+    problem(
+        editor.patch(f"/entities/{entry['id']}", {"values": {"body": [block]}}, headers=seen(1)),
+        422,
+        "validation_failed",
+    )
+    assert response(editor.get(url + "/draft")) == initial
+
+
+def test_drafts_and_project_tree_enforce_permissions(world: World) -> None:
+    editor = Api(world.browser("editor"))
+    viewer = Api(world.browser("viewer"))
+    outsider = Api(world.browser("outsider"))
+    folder = make(world, type_name=notebooks.FOLDER, name="Run folder")
+    subfolder = make(world, type_name=notebooks.FOLDER, name="Subfolder", parent=folder["id"])
+    parent = make(world, title="Parent", folder=folder["id"])
+    child = make(world, title="Child", folder=subfolder["id"], part_of=parent["id"])
+    url = draft_path(child)
+    initial = response(viewer.get(url + "/draft"))
+    problem(save(viewer, url, initial, [section()]), 403, "forbidden")
+    problem(outsider.get(url + "/draft"), 404, "not_found")
+    problem(outsider.get(url + "/edits"), 404, "not_found")
+    problem(
+        editor.patch(
+            f"/entities/{folder['id']}", {"values": {"parent": subfolder["id"]}}, headers=seen(1)
+        ),
+        422,
+        "validation_failed",
+    )
+    problem(
+        editor.patch(
+            f"/entities/{parent['id']}", {"values": {"part_of": child["id"]}}, headers=seen(1)
+        ),
+        422,
+        "validation_failed",
+    )
+
+    other = Project.objects.create(team=world.team, name="Other notebook")
+    for who, role in (("editor", ProjectRole.EDITOR), ("admin", ProjectRole.ADMIN)):
+        ProjectMembership.objects.create(user=world.users[who], project=other, role=role)
+    choose(world, "author_signed", other)
+    for field, ref in (("part_of", parent["id"]), ("folder", folder["id"])):
+        problem(
+            editor.post(
+                "/entities",
+                {
+                    "project": str(other.pk),
+                    "type": notebooks.ENTRY,
+                    "values": {"title": "Cross-project", field: ref},
+                },
+            ),
+            422,
+            "validation_failed",
+        )
+
+    response(
+        editor.patch(
+            f"/entities/{parent['id']}", {"values": {"folder": subfolder["id"]}}, headers=seen(1)
+        )
+    )
+    response(editor.patch(f"/entities/{parent['id']}", {"archived": True}, headers=seen(2)))
+    children = viewer.every(draft_path(parent) + "/children")
+    assert [(row["id"], row["revision"], row["signed"]) for row in children] == [
+        (child["id"], 1, False)
+    ]
+    assert response(viewer.get(f"/entities/{child['id']}"))["values"]["folder"] == subfolder["id"]
+
+
+def test_start_from_respects_source_project_sharing_policy(world: World) -> None:
+    editor = Api(world.browser("editor"))
+    entry = make(world, title="Confidential entry", body=[section(), prose("Method", method=True)])
+    other = Project.objects.create(team=world.team, name="Shared notebook")
+    for who, role in (("editor", ProjectRole.EDITOR), ("admin", ProjectRole.ADMIN)):
+        ProjectMembership.objects.create(user=world.users[who], project=other, role=role)
+    choose(world, "author_signed", other)
+    world.project.allow_sharing = False
+    world.project.save(update_fields=["allow_sharing"])
+    copied = editor.post(
+        draft_path(entry) + "/revisions/1/start-from",
+        {"project": str(other.pk), "title": "Copy", "section_date": "2026-12-01"},
+    )
+    problem(copied, 409, "refused")
+
+
+def test_parent_signature_pins_children_and_file_hashes(world: World) -> None:
+    editor = Api(world.browser("editor"))
+    file = fixture_file(world, "text/plain", "c")
+    parent = make(
+        world,
+        title="Parent",
+        body=[{"kind": "file", "file": str(file.pk), "caption": "Signed data"}],
+    )
+    child = make(world, title="Child then", part_of=parent["id"])
+    started = begin(world, "editor", parent["id"], "signed", field="review")
+    response(
+        editor.patch(
+            f"/entities/{child['id']}", {"values": {"title": "Child at signing"}}, headers=seen(1)
+        )
+    )
+    changed = signing.finish(started, evidence(world, "editor"))
+    assert changed.status == Status.FAILED
+    assert "records it's signed on" in changed.message
+    done = signed(world, "editor", parent["id"], "signed", field="review").signature
+    assert done is not None
+    proofs = json.loads(done.document)["evidence"]["notebook_children"]["records"]
+    assert [(pin["id"], pin["revision"]) for pin in proofs] == [(child["id"], 2)]
+    assert json.loads(done.content)["files"] == {str(file.pk): file.sha256}
+    signed_child = signed(world, "editor", child["id"], "signed", field="review").signature
+    assert signed_child is not None
+    assert Entity.objects.get(pk=child["id"]).revision == 3
+    assert all(check.ok for check in signing.verify(done))
+    assert editor.every(draft_path(parent) + "/children")[0]["signed"]
+    current = response(editor.get(draft_path(parent) + "/draft"))
+    problem(save(editor, draft_path(parent), current, [section()]), 409, "refused")
+
+
+def test_signing_requires_checkpoint_and_keeps_autosave_author_independence(world: World) -> None:
+    choose(world, "research")
+    editor = Api(world.browser("editor"))
+    reviewer = Api(world.browser("admin"))
+    entry = make(world, title="Witness this")
+    url = draft_path(entry)
+    saved = response(save(reviewer, url, response(reviewer.get(url + "/draft")), [section()]))
+    with pytest.raises(Refused, match="Save a notebook checkpoint"):
+        begin(world, "admin", entry["id"], "witnessed", field="review")
+    stored = checkpoint(editor, url, saved, "sign")
+    assert stored["revision"] == 2
+    with pytest.raises(Refused, match="whoever changed it since it was Draft"):
+        begin(world, "admin", entry["id"], "witnessed", field="review")
+
+
+def test_submission_signs_the_checkpoint_and_credits_its_editor(world: World) -> None:
+    ready(world, second_factor_provider())
+    choose(world, "regulated_qc")
+    author, reviewer = Api(world.browser("editor")), Api(world.browser("admin"))
+    entry = make(world, title="Draft for submission")
+    url = draft_path(entry)
+    before = response(author.get(url + "/draft"))
+    saved = response(save(author, url, before, [prose("Submission content")]))
+    with pytest.raises(Refused, match="Save a notebook checkpoint"):
+        begin(world, "editor", entry["id"], "submitted", field="review")
+    stored = checkpoint(reviewer, url, saved, "submit")
+    (recorded, *_previous) = reviewer.every(url + "/edits")
+    assert recorded["kind"] == "submit" and recorded["revision"] == stored["revision"]
+    submitted = signed(world, "editor", entry["id"], "submitted", field="review").signature
+    assert submitted is not None and submitted.revision == stored["revision"]
+    assert json.loads(submitted.content)["values"]["body"][0]["prose"] == stored["body"][0]["prose"]
+    # A reviewer who merely checkpointed the author's autosave remains independent.
+    reviewed = signed(world, "admin", entry["id"], "reviewed", field="review").signature
+    assert reviewed is not None
+    released = signed(world, "viewer", entry["id"], "released", field="review").signature
+    assert released is not None and all(check.ok for check in signing.verify(released))
+
+
+def test_start_from_chosen_revision_only_copies_layout_and_method(world: World) -> None:
+    editor = Api(world.browser("editor"))
+    file = fixture_file(world, "text/plain", "d")
+    entry = make(
+        world,
+        title="Source",
+        body=[
+            section(),
+            prose("Method", method=True),
+            prose("Result"),
+            {"kind": "checklist", "method": True, "steps": [{"text": "Weigh", "checked": True}]},
+            {"kind": "file", "file": str(file.pk), "caption": "Analysis"},
+        ],
+    )
+    updated = response(
+        editor.patch(
+            f"/entities/{entry['id']}",
+            {"values": {"body": [section("A later section")]}},
+            headers=seen(1),
+        )
+    )
+    signed(world, "editor", entry["id"], "signed", field="review")
+    url = draft_path(entry) + "/revisions/1/start-from"
+    data = {"project": str(world.project.pk), "title": "New", "section_date": "2026-12-01"}
+    problem(Api(world.browser("viewer")).post(url, data), 403, "forbidden")
+    problem(Api(world.browser("outsider")).post(url, data), 404, "not_found")
+    duplicate = response(editor.post(url, data), 201)
+    body = duplicate["values"]["body"]
+    assert [b["kind"] for b in body] == ["section", "prose", "checklist"]
+    assert body[0]["date"] == "2026-12-01" and body[0]["heading"] == "Materials and methods"
+    assert body[1]["prose"][0]["text"] == "Method"
+    assert body[2]["steps"] == [{"text": "Weigh", "checked": False}]
+    ids = {b["block_id"] for b in entry["values"]["body"] + updated["values"]["body"]}
+    assert not ids.intersection(b["block_id"] for b in body)
+    assert duplicate["values"]["started_from"] == [{"record_id": entry["id"], "record_revision": 1}]
+    assert duplicate["values"]["review"] == "recorded"
+    assert duplicate["pinned"][0]["revision"] == 1
+    assert response(editor.get(f"/entities/{duplicate['id']}/signatures"))["signatures"] == []
+    assert not FileUse.objects.filter(entity_id=duplicate["id"]).exists()

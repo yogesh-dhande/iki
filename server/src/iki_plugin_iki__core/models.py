@@ -599,6 +599,241 @@ class Complex_Entry_bonds(models.Model):
         ]
 
 
+class NotebookEntry(Entity):
+    """Notebook entry (iki/core.NotebookEntry), schema version 1. A project's notebook entry, with its checkpointed document and review."""
+
+    IKI_TYPE = 'iki/core.NotebookEntry'
+
+    entity = models.OneToOneField(
+        Entity,
+        models.PROTECT,
+        parent_link=True,
+        primary_key=True,
+        db_column='entity_id',
+        related_name='+',
+    )
+    title = models.CharField(max_length=200)
+    folder = models.ForeignKey('NotebookFolder', models.PROTECT, related_name='+', null=True)
+    part_of = models.ForeignKey('NotebookEntry', models.PROTECT, related_name='+', null=True)
+    review = models.CharField(
+        max_length=50,
+        db_comment="A review state (ADR 0301): one of its pinned procedure flow's states.",
+    )
+    review_procedure = models.CharField(max_length=160, null=True, db_index=True)
+    review_flow = models.CharField(max_length=50, null=True, db_index=True)
+
+    class Meta:
+        db_table = 'iki__core_notebookentry'
+        constraints = [
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('title'), 1),
+                name='iki__core_notebookentry__title__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=~Q(title__regex='[\\r\\n]'),
+                name='iki__core_notebookentry__title__one_line',
+            ),
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('review_procedure'), 1),
+                name='iki__core_notebookentry__review_procedure__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=~Q(review_procedure__regex='[\\r\\n]'),
+                name='iki__core_notebookentry__review_procedure__one_line',
+            ),
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('review_flow'), 1),
+                name='iki__core_notebookentry__review_flow__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=~Q(review_flow__regex='[\\r\\n]'),
+                name='iki__core_notebookentry__review_flow__one_line',
+            ),
+        ]
+        indexes = [
+            GinIndex(
+                fields=['review_procedure'],
+                opclasses=['gin_trgm_ops'],
+                name='review_pro_trgm_df1b5fbf85c8a5',
+            ),
+            GinIndex(
+                fields=['review_flow'],
+                opclasses=['gin_trgm_ops'],
+                name='review_flo_trgm_0664a5408c8f35',
+            ),
+        ]
+
+
+class NotebookEntry_History(models.Model):
+    """The history of iki__core_notebookentry: its values at each revision of each entity."""
+
+    IKI_HISTORY_OF = 'NotebookEntry'
+    APPEND_ONLY = True
+
+    pk = models.CompositePrimaryKey('entity_id', 'revision')
+    entity_id = models.UUIDField()
+    revision = models.PositiveIntegerField()
+    title = models.TextField(null=True)
+    folder = models.UUIDField(db_column='folder_id', null=True)
+    part_of = models.UUIDField(db_column='part_of_id', null=True)
+    body = models.JSONField(null=True)
+    started_from = models.JSONField(null=True)
+    review = models.TextField(null=True)
+    review_procedure = models.TextField(null=True)
+    review_flow = models.TextField(null=True)
+
+    class Meta:
+        db_table = 'iki__core_notebookentry__history'
+
+
+class NotebookEntry_body(models.Model):
+    """The items of iki/core.NotebookEntry.body, in order."""
+
+    IKI_LIST_OF = ('NotebookEntry', 'body')
+
+    pk = models.CompositePrimaryKey('entity', 'position')
+    entity = models.ForeignKey(
+        'NotebookEntry',
+        models.CASCADE,
+        db_column='entity_id',
+        related_name='+',
+    )
+    position = models.PositiveIntegerField()
+    block_id = models.CharField(max_length=36, null=True)
+    kind = models.TextField()
+    date = models.DateField(null=True)
+    heading = models.CharField(max_length=200, null=True)
+    prose = models.JSONField(null=True)
+    steps = models.JSONField(null=True)
+    method = models.BooleanField(null=True)
+    caption = models.TextField(null=True)
+    image = models.ForeignKey(File, models.PROTECT, related_name='+', null=True)
+    file = models.ForeignKey(File, models.PROTECT, related_name='+', null=True)
+
+    class Meta:
+        db_table = 'iki__core_notebookentry__body'
+        constraints = [
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('block_id'), 1),
+                name='iki__core_notebookentry__body__block_id__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=~Q(block_id__regex='[\\r\\n]'),
+                name='iki__core_notebookentry__body__block_id__one_line',
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    block_id__regex='^(?:^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$)$',
+                ),
+                name='iki__core_notebookentry__body__block_id__pattern',
+            ),
+            models.CheckConstraint(
+                condition=Q(kind__in=['section', 'prose', 'checklist', 'image', 'file']),
+                name='iki__core_notebookentry__body__kind__values',
+            ),
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('heading'), 1),
+                name='iki__core_notebookentry__body__heading__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=~Q(heading__regex='[\\r\\n]'),
+                name='iki__core_notebookentry__body__heading__one_line',
+            ),
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('caption'), 1),
+                name='iki__core_notebookentry__body__caption__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=LessThanOrEqual(Length('caption'), 2000),
+                name='iki__core_notebookentry__body__caption__max_length',
+            ),
+            models.CheckConstraint(
+                condition=Q(position__lt=200),
+                name='iki__core_notebookentry__body__position__max_items',
+            ),
+        ]
+
+
+class NotebookEntry_started_from(models.Model):
+    """The items of iki/core.NotebookEntry.started_from, in order."""
+
+    IKI_LIST_OF = ('NotebookEntry', 'started_from')
+
+    pk = models.CompositePrimaryKey('entity', 'position')
+    entity = models.ForeignKey(
+        'NotebookEntry',
+        models.CASCADE,
+        db_column='entity_id',
+        related_name='+',
+    )
+    position = models.PositiveIntegerField()
+    record_id = models.ForeignKey('NotebookEntry', models.PROTECT, related_name='+')
+    record_revision = models.BigIntegerField()
+
+    class Meta:
+        db_table = 'iki__core_notebookentry__started_from'
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(record_revision__gte=1),
+                name='iki__core_notebookentry__started_from__record_revision__min',
+            ),
+            models.CheckConstraint(
+                condition=Q(record_revision__lte=2147483647),
+                name='iki__core_notebookentry__started_from__record_revision__max',
+            ),
+            models.CheckConstraint(
+                condition=Q(position__lt=1),
+                name='iki__core_notebookentry__started_from__position__max_items',
+            ),
+        ]
+
+
+class NotebookFolder(Entity):
+    """Notebook folder (iki/core.NotebookFolder), schema version 1. A folder in one project's notebook. An empty parent places it at the notebook root."""
+
+    IKI_TYPE = 'iki/core.NotebookFolder'
+
+    entity = models.OneToOneField(
+        Entity,
+        models.PROTECT,
+        parent_link=True,
+        primary_key=True,
+        db_column='entity_id',
+        related_name='+',
+    )
+    name = models.CharField(max_length=200)
+    parent = models.ForeignKey('NotebookFolder', models.PROTECT, related_name='+', null=True)
+
+    class Meta:
+        db_table = 'iki__core_notebookfolder'
+        constraints = [
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('name'), 1),
+                name='iki__core_notebookfolder__name__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=~Q(name__regex='[\\r\\n]'),
+                name='iki__core_notebookfolder__name__one_line',
+            ),
+        ]
+
+
+class NotebookFolder_History(models.Model):
+    """The history of iki__core_notebookfolder: its values at each revision of each entity."""
+
+    IKI_HISTORY_OF = 'NotebookFolder'
+    APPEND_ONLY = True
+
+    pk = models.CompositePrimaryKey('entity_id', 'revision')
+    entity_id = models.UUIDField()
+    revision = models.PositiveIntegerField()
+    name = models.TextField(null=True)
+    parent = models.UUIDField(db_column='parent_id', null=True)
+
+    class Meta:
+        db_table = 'iki__core_notebookfolder__history'
+
+
 class Organism(Entity):
     """Organism (iki/core.Organism), schema version 2. A taxon, such as a species or a strain, by its NCBI Taxonomy ID: what a sequence, a strain or a sample is from."""
 

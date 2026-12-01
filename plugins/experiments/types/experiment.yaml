@@ -1,16 +1,17 @@
 apiVersion: iki/v1
 kind: EntityType
 name: Experiment
-schema_version: 5
+schema_version: 6
+extends: iki/core.NotebookEntry
 label: Experiment
 hrid: { prefix: EXP }
 description: A project record for an experiment, its evidence, any external notebook entry and the signatures the project's review procedure asks for.
 # Signed under the procedure the project chose when it was created (ADR 0302).
 review:
+  inherited: true
   needs:
     final: [signed, witnessed, released]
     states: [submitted]
-    locks: signed
   guards:
     closed:
       on: [signed]
@@ -20,8 +21,10 @@ review:
       message: The experiment changed since its evidence was captured. Capture it again before signing.
     evidence:
       on: [signed]
-      check: size(record.result_pins) > 0 || size(record.observations) > 0 || size(record.attachments) > 0
-      message: Capture a result, record a dated observation or attach evidence before signing.
+      check: >-
+        size(record.result_pins) > 0 || size(record.observations) > 0 ||
+        size(record.attachments) > 0 || size(record.body) > 0 || size(record.native_notebook) > 0
+      message: Capture a result, record notebook content or a dated observation, or attach evidence before signing.
     cited_exactly:
       description: A notebook entry or protocol isn't always needed, but one that's cited names its revision.
       on: [signed]
@@ -32,8 +35,11 @@ review:
     notebook:
       description: Someone other than the author signs against the notebook entry's exact revision.
       on: [witnessed, submitted]
-      check: (record.eln_id != null || record.eln_url != null) && record.eln_revision != null
-      message: Record the ELN entry URL or ID and its exact revision.
+      check: >-
+        (size(record.body) > 0 || size(record.native_notebook) > 0 ||
+        ((record.eln_id != null || record.eln_url != null) && record.eln_revision != null)) &&
+        ((record.eln_id == null && record.eln_url == null) || record.eln_revision != null)
+      message: Write in this notebook entry, or name the notebook entry and its exact revision.
     protocol:
       on: [witnessed, submitted]
       check: record.protocol_id != null && record.protocol_revision != null
@@ -46,7 +52,16 @@ review:
 draws:
   received: true
 fields:
-  title: { type: string, required: true, max_length: 200 }
+  native_notebook:
+    type: list
+    max_items: 1
+    label: Native notebook revision
+    description: An Iki notebook entry cited at a specific revision.
+    items:
+      type: row
+      fields:
+        record_id: { type: ref, to: iki/core.NotebookEntry, required: true }
+        record_revision: { type: int, min: 1, max: 2147483647, required: true }
   eln_id:
     type: string
     label: ELN entry ID

@@ -60,7 +60,10 @@ OTHER = {
 }
 
 
-# Lists can hold each scalar. A row can hold each scalar in its own column.
+CELLS = {**SCALARS, "json": OTHER["json"]}
+
+
+# Lists can hold each scalar. A row can hold each scalar or a JSON value in its own column.
 def declarations() -> dict[str, Any]:
     scalars = {kind: {"type": kind, **case.options} for kind, case in SCALARS.items()}
     return {
@@ -75,7 +78,7 @@ def declarations() -> dict[str, Any]:
                 "type": "row",
                 "fields": {
                     "key": {"type": "string"},
-                    **{f"cell_{k}": v for k, v in scalars.items()},
+                    **{f"cell_{k}": {"type": k, **case.options} for k, case in CELLS.items()},
                 },
                 "row_id": "key",
             },

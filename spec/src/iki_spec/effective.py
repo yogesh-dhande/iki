@@ -43,6 +43,7 @@ from iki_spec.model import (
     ReferredBy,
     Refinement,
     RequestSpec,
+    ReviewSpec,
     Rule,
     Service,
     StockCatalogue,
@@ -83,6 +84,7 @@ __all__ = [
     "narrowed",
     "resolve",
     "resolve_one",
+    "review_of",
 ]
 
 
@@ -306,6 +308,21 @@ def ancestors(types: Mapping[str, EntityType], entity_type: EntityType) -> list[
         for n in lineage(types, entity_type.qualified_name)[1:]
         if n != naming.ENTITY and n in types
     ]
+
+
+def review_of(
+    types: Mapping[str, EntityType], entity_type: EntityType
+) -> tuple[str, ReviewSpec] | None:
+    """The owner of a lineage's review field and the review with its subtype refinements."""
+    found = None
+    for owner in [*reversed(ancestors(types, entity_type)), entity_type]:
+        if (review := owner.review) is None:
+            continue
+        if found is not None and review.inherited:
+            found = (found[0], found[1].refined_by(review))
+        else:
+            found = (owner.qualified_name, review)
+    return found
 
 
 def is_a(types: Mapping[str, EntityType], name: str, wanted: str) -> bool:

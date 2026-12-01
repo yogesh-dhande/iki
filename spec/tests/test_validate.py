@@ -1638,11 +1638,12 @@ def test_unknown_types_in_this_plugin(tmp_path: Path) -> None:
 def test_core_entity_needs_no_dependency(tmp_path: Path) -> None:
     assert make(tmp_path, fields("x: { type: ref, to: iki/core.Entity }\n")).problems == []
     assert make(tmp_path, fields("x: { type: ref, to: iki/core.Collection }\n")).problems == []
+    assert make(tmp_path, fields("x: { type: ref, to: iki/core.NotebookEntry }\n")).problems == []
     result = make(tmp_path, fields("x: { type: ref, to: iki/core.Sample }\n"))
     provides = (
         "In this version, core provides `iki/core.Alignment`, `iki/core.App`, "
-        "`iki/core.Collection`, `iki/core.Complex`, `iki/core.Entity`, `iki/core.Organism`, "
-        "`iki/core.Sequence`, `iki/core.View`."
+        "`iki/core.Collection`, `iki/core.Complex`, `iki/core.Entity`, `iki/core.NotebookEntry`, "
+        "`iki/core.NotebookFolder`, `iki/core.Organism`, `iki/core.Sequence`, `iki/core.View`."
     )
     assert provides in only(result, "unknown-type")
 

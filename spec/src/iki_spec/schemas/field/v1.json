@@ -1018,7 +1018,7 @@
       "properties": {
         "type": {
           "not": {
-            "enum": ["list", "json", "state"]
+            "enum": ["list", "state"]
           }
         },
         "label": {
@@ -1042,6 +1042,7 @@
           "description",
           "required",
           "default",
+          "schema",
           "format",
           "topology",
           "strands",
