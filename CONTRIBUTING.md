@@ -93,8 +93,8 @@ with the PR selection locally, use
 `make test-wasm`.
 
 The planner balances shards by how long each test file took. CI gives it the
-durations the newest main run recorded: the summary job keeps them, averaged
-with the ones that run was planned with. `scripts/ci/test-durations.json` is a
+durations the newest main run recorded for the same migration selection. The
+summary job keeps them, averaged with the ones that run was planned with. `scripts/ci/test-durations.json` is a
 copy, used when main has none; refresh it from a main run's `test-durations`
 artifact now and then. A file stays in one shard unless it would take more
 than half a shard's share. Then it is cut into as few pieces as needed, balanced

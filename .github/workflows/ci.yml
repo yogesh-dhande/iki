@@ -161,12 +161,13 @@ jobs:
       - name: Import and test the lab packages on Python 3.12
         run: make test-lab-py312
 
-  # The seconds each test file took in main's newest complete run, which every shard
-  # balances by (scripts/ci/pytest_shards.py): looked up once, so all of them plan with
-  # the same. "Python tests (summary)" keeps them, from each run on main. Without them,
-  # the copy in the repository.
+  # Use main's newest timings with the same migration selection, so a run that
+  # omits migrations cannot replace their timings. All shards use one copy.
+  # The versioned key starts these profiles with the refreshed repository data.
   shard-durations:
     name: Python test durations
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -186,8 +187,8 @@ jobs:
         with:
           path: ${{ runner.temp }}/test-durations.json
           # No run saves under this key: the newest of main's matches the prefix.
-          key: test-durations-none
-          restore-keys: test-durations-
+          key: test-durations-v2-${{ needs.changes.outputs.migrations }}-none
+          restore-keys: test-durations-v2-${{ needs.changes.outputs.migrations }}-
       - name: Main's newest, or the copy in the repository
         env:
           NEWEST: ${{ steps.newest.outputs.cache-matched-key }}
@@ -222,8 +223,8 @@ jobs:
     runs-on: ubuntu-24.04
     # A guard against hangs, with room for a slow runner: a plain shard spends about 7
     # minutes before its first test (installing, then collecting the suite), and one test,
-    # test_first_party_uninstall.py's, takes about 16–19 minutes on its own. Allow for
-    # contention with the other tests in its shard. And, for the browsers, room for a slow Ubuntu
+    # test_first_party_uninstall.py's, took about 14 minutes in the latest timed run
+    # on main. Leave room for contention with the other tests in its shard. And, for the browsers, room for a slow Ubuntu
     # mirror before their packages are cached: that install alone has taken 17 minutes.
     timeout-minutes: 60
     permissions:
@@ -355,7 +356,7 @@ jobs:
 
   python-summary:
     name: Python tests (summary)
-    needs: python-tests
+    needs: [changes, python-tests]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -389,7 +390,7 @@ jobs:
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/test-durations.json
-          key: test-durations-${{ github.run_id }}-${{ github.run_attempt }}
+          key: test-durations-v2-${{ needs.changes.outputs.migrations }}-${{ github.run_id }}-${{ github.run_attempt }}
       # Also a copy for scripts/ci/test-durations.json, for when main's have expired.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

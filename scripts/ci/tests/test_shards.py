@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 import pytest_shards
 import shard_summary
+import yaml
 from pytest_shards import assign, case_weights, file_weights, kind_of, plan
 
 CI = Path(__file__).parents[1]
@@ -599,3 +600,22 @@ def test_a_shard_without_its_reports_fails_the_check(tmp_path: Path) -> None:
     (tmp_path / "python-3.14-plain-1").mkdir()
     _, errors = shard_summary.load(tmp_path)
     assert errors == ["python-3.14-plain-1: no plan.json"]
+
+
+def test_timing_caches_only_restore_the_same_migration_selection() -> None:
+    workflow = yaml.safe_load((CI.parents[1] / ".github/workflows/ci.yml").read_text())
+    jobs = workflow["jobs"]
+    restore = next(
+        step["with"]
+        for step in jobs["shard-durations"]["steps"]
+        if step.get("uses", "").startswith("actions/cache/restore@")
+    )
+    save = next(
+        step["with"]
+        for step in jobs["python-summary"]["steps"]
+        if step.get("uses", "").startswith("actions/cache/save@")
+    )
+    prefix = restore["restore-keys"]
+    assert "${{ needs.changes.outputs.migrations }}" in prefix
+    assert restore["key"] == prefix + "none"
+    assert save["key"].startswith(prefix)
