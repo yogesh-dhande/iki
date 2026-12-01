@@ -29,6 +29,7 @@ import uuid
 import zoneinfo
 from collections.abc import Mapping
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from iki_server.spreadsheets.workbooks import Cell, text_of
@@ -365,22 +366,23 @@ def _truth(column: Column, value: Cell) -> bool:
     raise ValueError("isn't yes or no (true, false, yes, no, y, n, 1 or 0).")
 
 
-def _number(column: Column, value: Cell) -> float | int:
+def _number(column: Column, value: Cell, *, exact: bool = False) -> float | int | Decimal:
     if isinstance(value, bool):
         raise ValueError("is a truth value, not a number.")
     if isinstance(value, int | float):
         return value
     if not isinstance(value, str):
         raise ValueError("isn't a number.")
-    return _parse_number(column, value.strip())
+    return _parse_number(column, value.strip(), exact=exact)
 
 
-def _parse_number(column: Column, text: str) -> float | int:
+def _parse_number(column: Column, text: str, *, exact: bool = False) -> float | int | Decimal:
     cleaned = text.replace("\u2212", "-").replace(" ", "").replace("\u202f", "").replace("\xa0", "")
+    point = _plain_number(_as_point(cleaned), exact=exact)
+    comma = _plain_number(_as_comma(cleaned), exact=exact)
     if column.decimal is None:
-        readings = {r for r in (_as_point(cleaned), _as_comma(cleaned)) if r is not None}
+        readings = {r for r in (point, comma) if r is not None}
         if len(readings) > 1:
-            point, comma = _as_point(cleaned), _as_comma(cleaned)
             raise Ambiguous(
                 f"reads as {shown(point)} with a decimal point, and {shown(comma)} with a "
                 "decimal comma: say which the sheet's numbers have."
@@ -388,9 +390,8 @@ def _parse_number(column: Column, text: str) -> float | int:
         if readings:
             return readings.pop()
         raise ValueError("isn't a number.")
-    number = _as_comma(cleaned) if column.decimal == "comma" else _as_point(cleaned)
+    number, other = (comma, point) if column.decimal == "comma" else (point, comma)
     if number is None:
-        other = _as_point(cleaned) if column.decimal == "comma" else _as_comma(cleaned)
         hint = (
             f" With a decimal {'point' if column.decimal == 'comma' else 'comma'} it would be "
             f"{shown(other)}: check how the sheet's numbers are written."
@@ -401,25 +402,30 @@ def _parse_number(column: Column, text: str) -> float | int:
     return number
 
 
-def _as_point(text: str) -> float | int | None:
+def _as_point(text: str) -> str:
     """``text`` as a number with a decimal point (and commas between thousands)."""
     if _GROUPED.fullmatch(text):
         text = text.replace(",", "")
-    return _plain_number(text)
+    return text
 
 
-def _as_comma(text: str) -> float | int | None:
+def _as_comma(text: str) -> str | None:
     """``text`` as a number with a decimal comma (and points between thousands)."""
     if _COMMA_GROUPED.fullmatch(text):
         text = text.replace(".", "")
     elif "." in text and "," in text:
         return None
-    return _plain_number(text.replace(",", "."))
+    return text.replace(",", ".")
 
 
-def _plain_number(text: str) -> float | int | None:
-    if not _NUMBER.fullmatch(text):
+def _plain_number(text: str | None, *, exact: bool) -> float | int | Decimal | None:
+    if text is None or not _NUMBER.fullmatch(text):
         return None
+    if exact:
+        try:
+            return Decimal(text)
+        except InvalidOperation:
+            return None
     return int(text) if re.fullmatch(r"[-+]?\d+", text) else float(text)
 
 
@@ -429,10 +435,12 @@ def _plain_number(text: str) -> float | int | None:
 THOUSANDS = "\xa0"
 
 
-def shown(number: float | int | None) -> str:
+def shown(number: float | int | Decimal | None) -> str:
     """A number as the import says it: a decimal point, thousands apart by a space."""
     if number is None:
         return "nothing"
+    if isinstance(number, Decimal):
+        number = float(number)
     if isinstance(number, int) or number.is_integer():
         text = f"{int(number):,}"
     else:
@@ -440,21 +448,22 @@ def shown(number: float | int | None) -> str:
     return text.replace(",", THOUSANDS)
 
 
-def quantity(column: Column, value: Cell, unit: str) -> dict[str, Any]:
+def quantity(column: Column, value: Cell, unit: str, *, exact: bool = False) -> dict[str, Any]:
     """A cell's quantity, ``{"value": 2.1, "unit": "mg/mL"}``: in the unit it gives, as
     ``2.1 mg/mL`` does, or else in ``unit``; its number read as the column's locale says.
-    Whether the unit converts to what it's kept in is for its reader to say."""
+    Whether the unit converts to what it's kept in is for its reader to say. A ledger
+    amount asks for its number as a string, keeping every digit of a typed decimal."""
     unit = ucum(column.unit) if column.unit else unit
     if isinstance(value, str):
         found = _QUANTITY.fullmatch(value)
         if found is not None and found.group("unit"):
             unit = ucum(found.group("unit"))
-            number = _parse_number(column, found.group("number"))
+            number = _parse_number(column, found.group("number"), exact=exact)
         else:
-            number = _number(column, value)
+            number = _number(column, value, exact=exact)
     else:
-        number = _number(column, value)
-    return {"value": number, "unit": unit}
+        number = _number(column, value, exact=exact)
+    return {"value": str(number) if exact else number, "unit": unit}
 
 
 def _quantity(f: Field, column: Column, value: Cell) -> dict[str, Any]:
