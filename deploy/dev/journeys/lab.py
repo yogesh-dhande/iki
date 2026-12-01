@@ -14,12 +14,14 @@ import os
 import re
 import sys
 import time
-from collections.abc import Callable, Iterator
+from collections import Counter
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
+from urllib.parse import urlsplit
 
 import pytest
 import requests
@@ -27,10 +29,13 @@ from deploy.dev import sso
 from playwright.sync_api import (
     Browser,
     BrowserContext,
+    ConsoleMessage,
     FilePayload,
+    FrameLocator,
     Locator,
     Page,
     Playwright,
+    Request,
     expect,
     sync_playwright,
 )
@@ -46,6 +51,7 @@ IKI = sso.IKI
 PATIENCE_MS = 30_000
 #: How long a person waits for a run on a worker: it pulls an environment and starts a pod.
 RUN_PATIENCE_MS = 6 * 60_000
+expect.set_options(timeout=PATIENCE_MS)
 USERS = {"alice": "Alice Scientist", "bob": "Bob Admin", "carol": "Carol Quality"}
 
 
@@ -70,10 +76,21 @@ class Cluster:
         return self.iki_port, self.keycloak_port
 
 
+#: The API requests people's pages have made, which each step reports: Iki limits each
+#: person's (api.rateLimitPerMinute), and a page that asks for much more than it shows is
+#: slow on a lab's network.
+_API_REQUESTS = [0]
+#: The same requests by path, with IDs folded, to name what a busy step asked for most.
+_API_PATHS: Counter[str] = Counter()
+_ID = re.compile(r"/(?:[0-9a-f-]{32,36}|[A-Z]{2,5}-\d{6}|\d+)(?=/|$)")
+
+
 @contextmanager
 def step(what: str) -> Iterator[None]:
     """One thing the person does, named for it; a failure says which step it was in."""
     started = time.monotonic()
+    requests_before = _API_REQUESTS[0]
+    _API_PATHS.clear()
     sys.stdout.write(f"  - {what}\n")
     sys.stdout.flush()
     try:
@@ -82,7 +99,12 @@ def step(what: str) -> Iterator[None]:
         error.add_note(f"in the step: {what}")
         raise
     finally:
-        sys.stdout.write(f"    ({time.monotonic() - started:.1f} s)\n")
+        took = time.monotonic() - started
+        asked = _API_REQUESTS[0] - requests_before
+        sys.stdout.write(f"    ({took:.1f} s, {asked} API requests)\n")
+        if asked >= 60:  # about three pages: name what it asked for most
+            most = ", ".join(f"{n}× {path}" for path, n in _API_PATHS.most_common(6))
+            sys.stdout.write(f"    (most asked: {most})\n")
 
 
 @dataclass
@@ -92,14 +114,24 @@ class Person:
     username: str
     page: Page
     errors: list[str] = field(default_factory=list)
+    #: Where their browser went, for the story a failure tells.
+    visited: list[str] = field(default_factory=list)
+    #: The project they're working in. A registered sequence, protein or compound is an
+    #: entry other projects may hold too, so its HRID alone asks which project's record.
+    project: dict[str, Any] | None = None
 
     @property
     def name(self) -> str:
-        return USERS[self.username]
+        return USERS.get(self.username, self.username)
 
     def open(self, path: str) -> Page:
         self.page.goto(f"{IKI}{path}")
         return self.page
+
+    def record(self, hrid: str, project: dict[str, Any] | None = None) -> Page:
+        """A record's page: the record in ``project``, or the project they work in."""
+        working = project or self.project
+        return self.open(f"/entities/{hrid}/" + (f"?project={working['slug']}" if working else ""))
 
 
 @dataclass
@@ -201,9 +233,13 @@ def _describe(person: Person, folder: Path) -> None:
     """What the person had in front of them when the journey failed: for the log, the page's
     address and what a screen reader would read; for the evidence, a screenshot."""
     page = person.page
-    out = [f"\n--- {person.username} was on {page.url}"]
+    out = [f"\n--- {person.username} went to", *(f"    {url}" for url in person.visited[-12:])]
+    out.append(f"--- {person.username} was on {page.url}")
     try:
-        snapshot = page.locator("body").aria_snapshot(timeout=5_000).splitlines()
+        # The page's main content, past the navigation every page repeats.
+        main = page.get_by_role("main")
+        shown = main if main.count() == 1 else page.locator("body")
+        snapshot = shown.aria_snapshot(timeout=5_000).splitlines()
         out += snapshot[:250] + ([f"... {len(snapshot) - 250} more lines"] * (len(snapshot) > 250))
         page.screenshot(path=folder / f"{person.username}.png", full_page=True, timeout=10_000)
     except Exception as error:
@@ -213,10 +249,31 @@ def _describe(person: Person, folder: Path) -> None:
     sys.stdout.write("\n".join(out) + "\n")
 
 
+#: Chromium's own line for a response with an error status: a 4xx is an answer the page
+#: reads and shows (a 409 asking which project's record, say), a 5xx is a failure.
+_ANSWERED = re.compile(r"^Failed to load resource: the server responded with a status of 4\d\d ")
+
+
+def _count_api_request(request: Request) -> None:
+    path = urlsplit(request.url).path
+    if path.startswith("/api/v1/"):
+        _API_REQUESTS[0] += 1
+        _API_PATHS[f"{request.method} {_ID.sub('/:id', path)}"] += 1
+
+
+def _console(person: Person, message: ConsoleMessage) -> None:
+    if message.type == "error" and not _ANSWERED.match(message.text):
+        person.errors.append(message.text)
+
+
+class SignIn(Protocol):
+    def __call__(self, username: str, project: dict[str, Any] | None = None) -> Person: ...
+
+
 @pytest.fixture
 def sign_in(
     chromium: Browser, cluster: Cluster, request: pytest.FixtureRequest
-) -> Iterator[Callable[[str], Person]]:
+) -> Iterator[SignIn]:
     """Opens a fresh browser for someone and signs them in through Keycloak's page.
 
     Any error the page logs, and any Content Security Policy violation, fails the journey:
@@ -225,14 +282,19 @@ def sign_in(
     opened: list[tuple[Person, BrowserContext]] = []
     folder = EVIDENCE / re.sub(r"[^\w.-]+", "_", request.node.name)
 
-    def open_browser(username: str) -> Person:
+    def open_browser(username: str, project: dict[str, Any] | None = None) -> Person:
         context = chromium.new_context(viewport={"width": 1440, "height": 900})
         context.set_default_timeout(PATIENCE_MS)
         context.tracing.start(screenshots=True, snapshots=True)
         page = context.new_page()
-        person = Person(username, page)
+        person = Person(username, page, project=project)
         page.on("pageerror", lambda error: person.errors.append(str(error)))
-        page.on("console", lambda m: person.errors.append(m.text) if m.type == "error" else None)
+        page.on("console", lambda m: _console(person, m))
+        context.on("request", _count_api_request)
+        page.on(
+            "framenavigated",
+            lambda frame: person.visited.append(frame.url) if frame == page.main_frame else None,
+        )
         opened.append((person, context))
         page.goto(f"{IKI}/")
         page.get_by_role("button", name="Continue with Keycloak").click()
@@ -282,7 +344,7 @@ def password() -> str:
 
 def toast(page: Page, text: str | re.Pattern[str]) -> None:
     """Waits for the confirmation Iki shows after something is done."""
-    expect(page.get_by_role("status").filter(has_text=text).first).to_be_visible()
+    expect(page.get_by_role("status").get_by_text(text).first).to_be_visible()
 
 
 def hrid_of(page: Page) -> str:
@@ -300,11 +362,34 @@ def new_record(person: Person, project: dict[str, Any], kind: str) -> Page:
     return page
 
 
-def pick(field: Locator, query: str, option: str | re.Pattern[str] | None = None) -> None:
-    """Types into a record picker and chooses what it offers."""
+def pick(
+    field: Locator,
+    query: str,
+    option: str | re.Pattern[str] | None = None,
+    *,
+    here: bool = False,
+) -> None:
+    """Types into a record picker and chooses what it offers; ``here``, the project's own
+    record of it (a registered compound, say, has a record in each project that uses it),
+    which the picker lists under "In this project" when there are others."""
     field.fill(query)
+    page = field.page
     wanted = option if option is not None else re.compile(re.escape(query))
-    field.page.get_by_role("option", name=wanted).first.click()
+    offered = page.get_by_role("option", name=wanted)
+    expect(offered.first).to_be_visible()
+    mine = page.get_by_role("group", name="In this project")
+    scope = mine if here and mine.count() else page
+    scope.get_by_role("option", name=wanted).first.click()
+
+
+def tab(person: Person, hrid: str, label: str) -> FrameLocator:
+    """Opens a record's plugin tab, from its "Record" tabs, and returns what it draws (a
+    plugin's view, in a sandboxed frame named for the tab)."""
+    page = person.record(hrid)
+    page.get_by_role("navigation", name="Record").get_by_role(
+        "link", name=label, exact=True
+    ).click()
+    return page.frame_locator(f'iframe[title="{label}"]')
 
 
 def upload(scope: Page | Locator, field: str, *files: Path | FilePayload) -> None:
@@ -354,7 +439,7 @@ def created(page: Page, prefix: str) -> list[str]:
 
 def run_action(person: Person, hrid: str, action: str) -> Page:
     """From a record's page, "Run action", and chooses the action, the record already given."""
-    page = person.open(f"/entities/{hrid}/")
+    page = person.record(hrid)
     page.get_by_role("link", name="Run action").click()
     page.get_by_role("heading", name="Run an action").wait_for()
     page.get_by_role("combobox", name="Action").select_option(label=action)
@@ -365,7 +450,7 @@ def set_state(page: Page, hrid: str, field: str, state: str) -> None:
     """Sets a record's state (its Status, say) from its States card."""
     page.get_by_role("button", name=f"Set {field}", exact=True).click()
     dialog = page.get_by_role("alertdialog", name=f"Set {field} of {hrid}")
-    dialog.get_by_role("radiogroup", name="Set it to").get_by_role(
+    dialog.get_by_role("group", name="Set it to").get_by_role(
         "radio", name=re.compile(f"^{re.escape(state)}")
     ).check()
     dialog.get_by_role("button", name=f"Set {field}", exact=True).click()
@@ -375,7 +460,7 @@ def set_state(page: Page, hrid: str, field: str, state: str) -> None:
 def sign(person: Person, hrid: str, slot: str, field: str, state: str) -> None:
     """Signs a record (Part 11): the meaning's button, the statement, and signing in again
     at the identity provider with a password and an authenticator code."""
-    page = person.open(f"/entities/{hrid}/")
+    page = person.record(hrid)
     page.get_by_role("button", name=f"Sign: {slot}", exact=True).click()
     dialog = page.get_by_role("alertdialog", name=f"Sign {hrid}: {slot}")
     go = dialog.get_by_role("button", name="Sign in again to sign")

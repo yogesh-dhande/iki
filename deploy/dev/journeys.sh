@@ -55,6 +55,8 @@ export IKI_JOURNEYS_EVIDENCE=$evidence
 export IKI_JOURNEY_IKI_PORT=18100 IKI_JOURNEY_KEYCLOAK_PORT=18180 IKI_JOURNEY_MAILPIT_PORT=18125
 export IKI_JOURNEY_WEB="pod/$web_pod"
 cd "$root"
-# Not Django's pytest plugin: the journeys use the deployment, not a test database.
-uv run --quiet pytest deploy/dev/journeys -p no:django -p no:cacheprovider -v --capture=tee-sys \
-  --durations=0 --junitxml="$evidence/junit.xml" "$@"
+# Not the repository's pytest setup: the journeys use the deployment, not Django's test
+# database or the test plugins it builds.
+PYTHONPATH=$root uv run --quiet pytest -c /dev/null --rootdir "$root" -p no:django \
+  -p no:cacheprovider --import-mode=importlib -v --capture=tee-sys --durations=0 \
+  --junitxml="$evidence/junit.xml" deploy/dev/journeys "$@"
