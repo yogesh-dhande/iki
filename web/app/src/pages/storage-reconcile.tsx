@@ -42,7 +42,6 @@ import {
   resolveCountLine,
   scanCount,
   scanRefusal,
-  STORAGE,
   stepName,
   type ObservationEvent,
   type Occupant,
@@ -612,9 +611,8 @@ function ReconcileView({ r }: { r: Reconciliation }) {
     const own = lines.length ? changes.filter((e) => e.line_id && lines.includes(e.line_id)) : [];
     return { fresh, changes: own.length ? own : changes };
   };
-  const scan = useApiMutation(
-    async (sent: Parameters<typeof scanCount>[1]) => scanCount(r.id, sent),
-    [],
+  const scan = useApiMutation(async (sent: Parameters<typeof scanCount>[1]) =>
+    scanCount(r.id, sent),
   );
   const resolve = useApiMutation(
     async ({
@@ -626,7 +624,6 @@ function ReconcileView({ r }: { r: Reconciliation }) {
       revision: number;
       decision: Parameters<typeof resolveCountLine>[3];
     }) => resolveCountLine(r.id, line, revision, decision),
-    [],
   );
   const complete = useApiMutation(
     async ({ revision, ...approval }: Schemas["CompleteReconciliationIn"] & { revision: number }) =>
@@ -636,12 +633,10 @@ function ReconcileView({ r }: { r: Reconciliation }) {
           body: approval,
         }),
       ),
-    [STORAGE],
   );
   const cancel = useApiMutation(
     async ({ reason, revision }: { reason: string; revision: number }) =>
       cancelCount(r.id, revision, { reason }),
-    [STORAGE],
   );
   const writing = useRef(false);
   const [saving, setSaving] = useState(false);

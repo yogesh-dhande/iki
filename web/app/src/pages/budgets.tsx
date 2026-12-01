@@ -26,8 +26,6 @@ export function scopeOf(budget: Budget): BudgetScope {
   return { kind: "organization", name: "The organization" };
 }
 
-const INVALIDATE = [["costs"]] as const;
-
 /** Sets a new budget for `scope`, or changes `budget`. */
 export function BudgetDialog({
   scope,
@@ -60,7 +58,6 @@ export function BudgetDialog({
               },
             }),
           ),
-    INVALIDATE,
   );
   const form = useForm(save.error, save.isPending);
   const whose = scope.kind === "organization" ? "the organization" : scope.name;
@@ -149,7 +146,7 @@ function RemoveBudget({ budget, onClose }: { budget: Budget; onClose: () => void
         params: { path: { budget_id: budget.id } },
       }),
     );
-  }, INVALIDATE);
+  });
   return (
     <ConfirmDialog
       isOpen

@@ -25,7 +25,6 @@ import {
 } from "../entities";
 import {
   fieldLabels,
-  sentToQuery,
   servicesQuery,
   twoSidesQuery,
   type RequestSides,
@@ -348,16 +347,13 @@ function SendDialog({
   const [chosen, setChosen] = useState(ready.length === 1 ? (ready[0]?.project.id ?? "") : "");
   const [reason, setReason] = useState("");
   const [missing, setMissing] = useState(false);
-  const send = useApiMutation(
-    async ({ service, header }: { service: string; header: IfMatch }) =>
-      unwrap(
-        await iki.POST("/api/v1/entities/{ref}/submit", {
-          params: { path: { ref: entity.id }, header },
-          body: { service, reason: reason.trim() },
-        }),
-      ),
-    // Its project has sent to one more service, maybe.
-    [ENTITIES, sentToQuery(sides.asking_project?.id ?? "").queryKey],
+  const send = useApiMutation(async ({ service, header }: { service: string; header: IfMatch }) =>
+    unwrap(
+      await iki.POST("/api/v1/entities/{ref}/submit", {
+        params: { path: { ref: entity.id }, header },
+        body: { service, reason: reason.trim() },
+      }),
+    ),
   );
   const service = ready.find((s) => s.project.id === chosen);
   // What it sends is the revision the person opened this at, which they reviewed.

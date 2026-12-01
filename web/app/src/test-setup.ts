@@ -4,6 +4,8 @@ import { afterEach, beforeEach } from "vitest";
 
 import { resetActivity } from "./activity";
 import { queryClient, resetSignedOut } from "./api";
+// What each write refreshes, as the app declares it.
+import "./refreshes";
 import { answer, CORE_FORMATS, page, resetApi, serverFetch } from "./test-server";
 
 // The app's API client calls whatever `fetch` is at the time: here, a fake API.

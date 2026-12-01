@@ -151,15 +151,13 @@ export function Exports({ project }: { project: Project }) {
   const collections = useQuery(collectionsQuery(project.id, ""));
   const [collection, setCollection] = useState<Offered | null>(null);
   const [reason, setReason] = useState("");
-  const start = useApiMutation(
-    async (body: { collection: string; reason: string }) =>
-      unwrap(
-        await iki.POST("/api/v1/projects/{project_id}/bundles", {
-          params: { path: { project_id: project.id } },
-          body,
-        }),
-      ),
-    [["projects", project.id, "bundles"]],
+  const start = useApiMutation(async (body: { collection: string; reason: string }) =>
+    unwrap(
+      await iki.POST("/api/v1/projects/{project_id}/bundles", {
+        params: { path: { project_id: project.id } },
+        body,
+      }),
+    ),
   );
   const form = useForm(start.error, start.isPending);
 

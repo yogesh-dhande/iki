@@ -9,7 +9,7 @@ import { useId } from "react";
 
 import { problemOf, useApiMutation } from "../api";
 import { entityQuery, stateLabel, type Entity, type EntityType, type FieldDef } from "../entities";
-import { AFTER_ASSIGNING, personLabel, staleIn, take } from "../people";
+import { personLabel, staleIn, take } from "../people";
 import { Badge, Button, ProblemAlert, useMessages } from "../ui";
 
 function stateLabels(field: FieldDef | undefined, names: string[]): string {
@@ -42,7 +42,7 @@ export function EntityWork({ entity, type }: { entity: Entity; type: EntityType 
   const fields = type.fields.filter((f) => f.assignment);
   const client = useQueryClient();
   const { say } = useMessages();
-  const taking = useApiMutation((field: string) => take(entity, field), AFTER_ASSIGNING);
+  const taking = useApiMutation((field: string) => take(entity, field));
   if (!fields.length) return null;
   const takeable = new Set(entity.can.take ?? []);
   const stale = entity.needs_reassigning ?? [];

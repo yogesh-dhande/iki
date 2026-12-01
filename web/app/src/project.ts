@@ -17,15 +17,13 @@ export function useProject(): Project {
 export function useJoinAsAdmin(project: Project) {
   const me = useSuspenseQuery(meQuery).data;
   const { say } = useMessages();
-  const join = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.PUT("/api/v1/projects/{project_id}/members/users/{user_id}", {
-          params: { path: { project_id: project.id, user_id: me.id } },
-          body: { role: "admin" },
-        }),
-      ),
-    [["projects"], ["me"]],
+  const join = useApiMutation(async () =>
+    unwrap(
+      await iki.PUT("/api/v1/projects/{project_id}/members/users/{user_id}", {
+        params: { path: { project_id: project.id, user_id: me.id } },
+        body: { role: "admin" },
+      }),
+    ),
   );
   return {
     join: () => {

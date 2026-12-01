@@ -52,10 +52,8 @@ export function ProjectNotifications({ project }: { project: Project }) {
   const [draft, setDraft] = useState<Record<string, Choice>>({});
   const client = useQueryClient();
   const { say } = useMessages();
-  const save = useApiMutation(
-    (choices: { kind: string; delivery: NotifyBy | null }[]) =>
-      chooseInProject(project.id, choices),
-    [],
+  const save = useApiMutation((choices: { kind: string; delivery: NotifyBy | null }[]) =>
+    chooseInProject(project.id, choices),
   );
   const found = settings.data;
   const kinds = found?.kinds.filter((k) => k.per_project) ?? [];

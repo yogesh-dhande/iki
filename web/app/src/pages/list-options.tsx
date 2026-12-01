@@ -963,7 +963,6 @@ function OptionDialog({
           }),
         );
       }}
-      invalidate={[LAB_LISTS]}
       refresh={LAB_LISTS}
       reasonHelp="Why, for the record. Every project in the registry sees it in its history."
       reasonMissing="Say why: every project in the registry sees it."
@@ -1018,20 +1017,18 @@ function ArchiveDialog({
 }) {
   const { say } = useMessages();
   const [reason, setReason] = useState("");
-  const run = useApiMutation(
-    async (header: IfMatch) =>
-      unwrap(
-        archive
-          ? await iki.POST("/api/v1/lists/{name}/options/{code}/archive", {
-              params: { path: { name: list.type, code: option.code }, query: scope, header },
-              body: { reason: reason.trim() },
-            })
-          : await iki.POST("/api/v1/lists/{name}/options/{code}/restore", {
-              params: { path: { name: list.type, code: option.code }, query: scope, header },
-              body: { reason: reason.trim() },
-            }),
-      ),
-    [LAB_LISTS],
+  const run = useApiMutation(async (header: IfMatch) =>
+    unwrap(
+      archive
+        ? await iki.POST("/api/v1/lists/{name}/options/{code}/archive", {
+            params: { path: { name: list.type, code: option.code }, query: scope, header },
+            body: { reason: reason.trim() },
+          })
+        : await iki.POST("/api/v1/lists/{name}/options/{code}/restore", {
+            params: { path: { name: list.type, code: option.code }, query: scope, header },
+            body: { reason: reason.trim() },
+          }),
+    ),
   );
   // Made from the option as the dialog opened (ADR 0300).
   const rev = useRevisioned(option, { error: run.error, refresh: LAB_LISTS });
@@ -1150,15 +1147,13 @@ function SupersedeDialog({
   const [chosen, setChosen] = useState<ListOption | null>(null);
   const replacement = chosen?.code ?? "";
   const [reason, setReason] = useState("");
-  const run = useApiMutation(
-    async (header: IfMatch) =>
-      unwrap(
-        await iki.POST("/api/v1/lists/{name}/options/{code}/supersede", {
-          params: { path: { name: list.type, code: option.code }, query: scope, header },
-          body: { replacement, reason: reason.trim() },
-        }),
-      ),
-    [LAB_LISTS],
+  const run = useApiMutation(async (header: IfMatch) =>
+    unwrap(
+      await iki.POST("/api/v1/lists/{name}/options/{code}/supersede", {
+        params: { path: { name: list.type, code: option.code }, query: scope, header },
+        body: { replacement, reason: reason.trim() },
+      }),
+    ),
   );
   // Made from the option as the dialog opened (ADR 0300).
   const rev = useRevisioned(option, { error: run.error, refresh: LAB_LISTS });
@@ -1380,15 +1375,13 @@ function ReorderOptions({
   const focusing = useRef<{ code: string; direction: Direction } | null>(null);
   const listId = useId();
   const byCode = useMemo(() => new Map(options.map((o) => [o.code, o])), [options]);
-  const save = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.PUT("/api/v1/lists/{name}/order", {
-          params: { path: { name: list.type }, query: scope },
-          body: { codes: order, expected_revisions: read, reason: reason.trim() },
-        }),
-      ),
-    [LAB_LISTS],
+  const save = useApiMutation(async () =>
+    unwrap(
+      await iki.PUT("/api/v1/lists/{name}/order", {
+        params: { path: { name: list.type }, query: scope },
+        body: { codes: order, expected_revisions: read, reason: reason.trim() },
+      }),
+    ),
   );
   const form = useForm(save.error, save.isPending);
   const changed = order.some((code, i) => code !== options[i]?.code);

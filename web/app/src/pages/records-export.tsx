@@ -182,17 +182,14 @@ function ExportRecordsDialog({
   const [madeId, setMadeId] = useState<string | undefined>(undefined);
   // Written at once, it downloads straight away; in the background, from its link.
   const [downloaded, setDownloaded] = useState(false);
-  const start = useApiMutation(
-    async (format: ManyFormat): Promise<Made> => {
-      const searched = gridSearch(filter);
-      const body: Schemas["RecordExportIn"] = picked
-        ? { format, entities: [...picked] }
-        : { format, search: searched };
-      if (format === "sdf") body.fields = fields;
-      return unwrap(await iki.POST("/api/v1/entity-exports", { body }));
-    },
-    [EXPORTS],
-  );
+  const start = useApiMutation(async (format: ManyFormat): Promise<Made> => {
+    const searched = gridSearch(filter);
+    const body: Schemas["RecordExportIn"] = picked
+      ? { format, entities: [...picked] }
+      : { format, search: searched };
+    if (format === "sdf") body.fields = fields;
+    return unwrap(await iki.POST("/api/v1/entity-exports", { body }));
+  });
   const shown = useQuery({ ...exportQuery(madeId ?? ""), enabled: Boolean(madeId) });
   const made = shown.data ?? start.data;
   const one = typeNames.length === 1 ? types.find((t) => t.name === typeNames[0]) : undefined;

@@ -37,14 +37,12 @@ export function ProjectNew() {
       ? picked.registry
       : preferred(registries);
 
-  const create = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.POST("/api/v1/projects", {
-          body: { team, name: name.trim(), description, ...(registry ? { registry } : {}) },
-        }),
-      ),
-    [["projects"], ["me"]],
+  const create = useApiMutation(async () =>
+    unwrap(
+      await iki.POST("/api/v1/projects", {
+        body: { team, name: name.trim(), description, ...(registry ? { registry } : {}) },
+      }),
+    ),
   );
   const form = useForm(create.error, create.isPending);
   const { errors } = form;

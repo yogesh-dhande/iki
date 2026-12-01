@@ -24,7 +24,6 @@ import {
   eligible,
   planChanges,
   previewStarter,
-  STARTERS,
   startersQuery,
   type Member,
   type Starter,
@@ -240,11 +239,10 @@ function ProcedureStarterCard({ starter, project }: { starter: Starter; project:
   };
   const key = JSON.stringify(setup);
   const previewed = plan?.key === key ? plan.plan : null;
-  const preview = useApiMutation((s: StarterSetup) => previewStarter(starter.id, s), []);
+  const preview = useApiMutation((s: StarterSetup) => previewStarter(starter.id, s));
   const apply = useApiMutation(
     ({ setup: s, plan: reviewed }: { setup: StarterSetup; plan: string }) =>
       applyStarter(starter.id, s, reviewed),
-    [STARTERS, membersQuery(project.id).queryKey],
   );
   const problem =
     (apply.error ?? preview.error) ? problemOf(apply.error ?? preview.error) : undefined;

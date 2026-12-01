@@ -5,7 +5,7 @@
  */
 
 import { unwrap } from "@ikisci/sdk";
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import {
@@ -34,7 +34,6 @@ import {
   resolveScan,
   scanFor,
   scanRefusal,
-  STORAGE,
   stepName,
   type Container,
   type Occupant,
@@ -185,7 +184,7 @@ export function StoragePage() {
   const open = useOpenScanned();
   const [scanned, setScanned] = useState<{ code: string; matches: ScanMatch[] } | null>(null);
   const [checkingIn, setCheckingIn] = useState<Chosen[] | null>(null);
-  const find = useApiMutation(scanFor, []);
+  const find = useApiMutation(scanFor);
   return (
     <>
       <PageHeader
@@ -431,7 +430,6 @@ export function ContainerPage() {
 function ContainerView({ c, at }: { c: Container; at: string | undefined }) {
   const types = useQuery(typesQuery).data ?? [];
   const navigate = useNavigate();
-  const client = useQueryClient();
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [showFree, setShowFree] = useState(false);
@@ -461,14 +459,12 @@ function ContainerView({ c, at }: { c: Container; at: string | undefined }) {
     .filter((o): o is Occupant => !!o)
     .map(chosenOf)
     .filter((x): x is Chosen => !!x);
-  const reconcile = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.POST("/api/v1/storage/containers/{ref}/reconciliations", {
-          params: { path: { ref: c.id } },
-        }),
-      ),
-    [STORAGE],
+  const reconcile = useApiMutation(async () =>
+    unwrap(
+      await iki.POST("/api/v1/storage/containers/{ref}/reconciliations", {
+        params: { path: { ref: c.id } },
+      }),
+    ),
   );
   const toggle = (key: string) => {
     const next = new Set(selected);
@@ -786,7 +782,6 @@ function ContainerView({ c, at }: { c: Container; at: string | undefined }) {
           }}
           onMoved={() => {
             setSelected(new Set());
-            void client.invalidateQueries({ queryKey: STORAGE });
           }}
         />
       ) : null}

@@ -164,19 +164,17 @@ function IntakeForm({
   const [from, setFrom] = useState<From>(intake.from_registry ? "registry" : "projects");
   const [named, setNamed] = useState<string[]>(intake.projects.map((p) => p.id));
   const seen = useQuery(projectsQuery);
-  const save = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.PUT("/api/v1/projects/{project_id}/intake", {
-          params: { path: { project_id: project.id } },
-          body: {
-            types: chosen,
-            from_registry: from === "registry",
-            projects: from === "registry" ? [] : named,
-          },
-        }),
-      ),
-    [intakeQuery(project.id).queryKey],
+  const save = useApiMutation(async () =>
+    unwrap(
+      await iki.PUT("/api/v1/projects/{project_id}/intake", {
+        params: { path: { project_id: project.id } },
+        body: {
+          types: chosen,
+          from_registry: from === "registry",
+          projects: from === "registry" ? [] : named,
+        },
+      }),
+    ),
   );
   const problem = save.error ? problemOf(save.error) : undefined;
   const errors = Object.entries(fieldErrors(problem));

@@ -10,7 +10,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 
 import { formatSize } from "./entities";
-import { FILES } from "./files";
+import { refreshFor } from "./refreshes";
 import { useMedia } from "./media";
 import { Button, useMessages } from "./ui";
 import { upload, uploadError, type Progress } from "./uploads";
@@ -209,7 +209,7 @@ export function UploadFiles({
     await Promise.all(Array.from({ length: Math.min(AT_ONCE, files.length) }, worker));
     if (controller.signal.aborted) return;
     transfer.current = null;
-    void client.invalidateQueries({ queryKey: FILES });
+    refreshFor(client, "files uploaded");
     const added = states.filter((s) => s.state === "added").length;
     if (added === files.length) {
       say(added === 1 ? `Added ${files[0]?.name ?? "the file"}.` : `Added ${String(added)} files.`);

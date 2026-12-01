@@ -13,14 +13,7 @@ import { useEffect, useId, useRef, useState, type RefObject } from "react";
 
 import { iki, problemOf, useApiMutation } from "../api";
 import { FieldInput } from "../entity-inputs";
-import {
-  ENTITIES,
-  entityQuery,
-  typesQuery,
-  type Entity,
-  type EntityType,
-  type FieldDef,
-} from "../entities";
+import { entityQuery, typesQuery, type Entity, type EntityType, type FieldDef } from "../entities";
 import type { Picked } from "../entity-values";
 import { Button, ConfirmDialog, TextField, Time, useMessages } from "../ui";
 import {
@@ -206,7 +199,7 @@ function SaveView({
         },
       }),
     );
-  }, [ENTITIES, ["views"]]);
+  });
   const close = () => {
     setOpen(false);
     setName("");

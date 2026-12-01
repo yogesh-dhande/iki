@@ -26,7 +26,7 @@ import {
 } from "../api";
 import { capacityText, slurmRequestText, type AttemptSlurm } from "../compute";
 import { machineTime, money } from "../costs";
-import { ENTITIES, formatSize, typeLabel, typesQuery } from "../entities";
+import { formatSize, typeLabel, typesQuery } from "../entities";
 import { usePageTitle } from "../layout";
 import { useReadableProjects } from "../lists";
 import { useMedia } from "../media";
@@ -45,7 +45,6 @@ import {
   pluginOf,
   projectRunsQuery,
   readLog,
-  RUNS,
   runQuery,
   STATUS,
   useRunUpdates,
@@ -73,6 +72,7 @@ import { ToolbarSelect } from "./entity-filters";
 import { useProject } from "../project";
 import { ParkedNote, RunOutsideApis } from "./run-outside-apis";
 import { StatusBadge } from "./run-text";
+import { refreshFor, useRefreshWhenDone } from "../refreshes";
 
 const EFFECT: Record<Run["effects"][number]["kind"], string> = {
   created: "Created",
@@ -260,7 +260,7 @@ function useRefreshAsRunsEnd(items: readonly Run[]): void {
   useEffect(() => {
     const now = new Set(going.split(" "));
     if (was.current.split(" ").some((id) => id && !now.has(id))) {
-      void client.invalidateQueries({ queryKey: ENTITIES });
+      refreshFor(client, "run in a list ended");
     }
     was.current = going;
   }, [going, client]);
@@ -435,15 +435,13 @@ function CancelRun({ run }: { run: Run }) {
   const [reason, setReason] = useState("");
   const { say } = useMessages();
   const client = useQueryClient();
-  const cancel = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.POST("/api/v1/runs/{ref}/cancel", {
-          params: { path: { ref: run.id } },
-          body: { reason: reason.trim() },
-        }),
-      ),
-    [RUNS],
+  const cancel = useApiMutation(async () =>
+    unwrap(
+      await iki.POST("/api/v1/runs/{ref}/cancel", {
+        params: { path: { ref: run.id } },
+        body: { reason: reason.trim() },
+      }),
+    ),
   );
   if (!run.can.cancel) return null;
   const close = () => {
@@ -530,15 +528,13 @@ function ReproduceRun({ run }: { run: Run }) {
   const navigate = useNavigate();
   const original = reproducible(run);
   const statements = sends(run);
-  const reproduce = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.POST("/api/v1/runs/{ref}/reproduce", {
-          params: { path: { ref: original.id } },
-          body: { reason: reason.trim(), consent: agreed ? consentFor(statements) : [] },
-        }),
-      ),
-    [RUNS],
+  const reproduce = useApiMutation(async () =>
+    unwrap(
+      await iki.POST("/api/v1/runs/{ref}/reproduce", {
+        params: { path: { ref: original.id } },
+        body: { reason: reason.trim(), consent: agreed ? consentFor(statements) : [] },
+      }),
+    ),
   );
   if (!run.can.reproduce) return null;
   const close = () => {
@@ -671,7 +667,7 @@ function ReusedNote({ run }: { run: Run }) {
         },
       }),
     );
-  }, [RUNS]);
+  });
   return (
     <div className="alert alert-info" role="status">
       <p>
@@ -847,24 +843,20 @@ function ApprovalRequest({ run, approval }: { run: Run; approval: Approval }) {
   const reasonField = useRef<HTMLDivElement>(null);
   const { say } = useMessages();
   const others = approval.runs.length - 1;
-  const approve = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.POST("/api/v1/run-approvals/{approval_id}/approve", {
-          params: { path: { approval_id: approval.id } },
-        }),
-      ),
-    [RUNS],
+  const approve = useApiMutation(async () =>
+    unwrap(
+      await iki.POST("/api/v1/run-approvals/{approval_id}/approve", {
+        params: { path: { approval_id: approval.id } },
+      }),
+    ),
   );
-  const decline = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.POST("/api/v1/run-approvals/{approval_id}/decline", {
-          params: { path: { approval_id: approval.id } },
-          body: { note: note.trim() },
-        }),
-      ),
-    [RUNS],
+  const decline = useApiMutation(async () =>
+    unwrap(
+      await iki.POST("/api/v1/run-approvals/{approval_id}/decline", {
+        params: { path: { approval_id: approval.id } },
+        body: { note: note.trim() },
+      }),
+    ),
   );
   const closeDecline = () => {
     setDeclining(false);
@@ -1642,7 +1634,6 @@ export function RunPage() {
   const project = useQuery(projectByIdQuery(run.project)).data;
   const attempts = useQuery(attemptsQuery(run.hrid));
   const artifacts = useQuery(artifactsQuery(run.hrid)).data ?? [];
-  const client = useQueryClient();
   const [sizes, setSizes] = useState<Record<number, number>>({});
   const done = finished(run.status);
   useRunUpdates(run.hrid, !done, (attempt, size) => {
@@ -1650,16 +1641,7 @@ export function RunPage() {
   });
 
   // When it ends, what it changed is read again wherever it shows.
-  const wasDone = useRef(done);
-  useEffect(() => {
-    if (done && !wasDone.current) {
-      void client.invalidateQueries({ queryKey: ENTITIES });
-      void client.invalidateQueries({ queryKey: attemptsQuery(run.hrid).queryKey });
-      void client.invalidateQueries({ queryKey: artifactsQuery(run.hrid).queryKey });
-      void client.invalidateQueries({ queryKey: [...RUNS, "list"] });
-    }
-    wasDone.current = done;
-  }, [done, client, run.hrid]);
+  useRefreshWhenDone(done, "run ended", run.hrid);
 
   const tense = tenseOf(run);
   const paramLabels = new Map(action?.params.map((p) => [p.name, p.label]) ?? []);

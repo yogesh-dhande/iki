@@ -28,13 +28,13 @@ import {
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState, type ReactNode, type SubmitEvent } from "react";
 
-import { problemOf, useApiMutation, useRefreshWhenDone, type Project } from "../api";
-import { ENTITIES, formatSize, inSentence, typesQuery, type EntityType } from "../entities";
+import { problemOf, useApiMutation, type Project } from "../api";
+import { useRefreshWhenDone } from "../refreshes";
+import { formatSize, inSentence, typesQuery, type EntityType } from "../entities";
 import { FilePicker } from "../file-picker";
 import { UploadStatus } from "../file-upload";
 import { usePageTitle } from "../layout";
 import { useMedia } from "../media";
-import { RUNS } from "../runs";
 import {
   CHOICES,
   columnName,
@@ -56,7 +56,6 @@ import {
   saveMapping,
   savedMappings,
   shownWith,
-  SPREADSHEETS,
   startImport,
   STATES,
   useImportSaves,
@@ -1105,7 +1104,6 @@ function SaveMappingDialog({ initial, close }: { initial: SheetImport; close: ()
       vars.replacing
         ? replaceMapping(vars.replacing, { id: initial.id, revision: vars.revision }, vars.name)
         : saveMapping(initial.id, vars.revision, { name: vars.name }),
-    [[SPREADSHEETS, initial.id]],
   );
   const targets = review.data?.targets ?? [];
   const target = targets.find((mapping) => mapping.id === targetId);
@@ -1630,9 +1628,8 @@ function ApprovalForm({
   const [leaveOut, setLeaveOut] = useState(false);
   const [reason, setReason] = useState("");
   // What was checked is what's imported: the revision whose preview the person read.
-  const commit = useApiMutation(
-    () => commitImport(made.id, made.revision, { skip_problems: leaveOut, reason: reason.trim() }),
-    [[SPREADSHEETS, made.id]],
+  const commit = useApiMutation(() =>
+    commitImport(made.id, made.revision, { skip_problems: leaveOut, reason: reason.trim() }),
   );
   const blocked = commit.isPending || !rowsReady || (problems > 0 && !leaveOut) || rows === 0;
   return (
@@ -1694,7 +1691,7 @@ function ApprovalForm({
 /** Where the import went: its run's progress, then its records, or why it didn't. */
 export function ImportResult({ made, project }: { made: SheetImport; project: Project }) {
   const navigate = useNavigate();
-  const again = useApiMutation(() => startImport(project.id, made.file.id, made.type), []);
+  const again = useApiMutation(() => startImport(project.id, made.file.id, made.type));
   const run = made.run;
   if (made.state === "committing" || made.state === "importing") {
     return (
@@ -1932,15 +1929,16 @@ function listed(items: readonly string[]): string {
 }
 
 /** An import, at whichever step it's at. */
-/** What an import changes, read again when it's done: its records, and its run in lists. */
-const IMPORTED = [ENTITIES, [...RUNS, "list"]] as const;
 
 export function SpreadsheetImportPage() {
   const project = useProject();
   const { importId } = useParams({ from: "/projects/$slug/entities/import/$importId" });
   const found = useQuery(importQuery(importId));
   // Once its run has written the rows, the project's counts and lists show them.
-  useRefreshWhenDone(found.data ? found.data.state === "imported" : undefined, IMPORTED);
+  useRefreshWhenDone(
+    found.data ? found.data.state === "imported" : undefined,
+    "spreadsheet imported",
+  );
   const types = useSuspenseQuery(typesQuery).data;
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -1949,10 +1947,7 @@ export function SpreadsheetImportPage() {
   const [discarding, setDiscarding] = useState(false);
   const [mappingReview, setMappingReview] = useState<SheetImport | null>(null);
   const saves = useImportSaves(importId);
-  const discard = useApiMutation(
-    (revision: number) => discardImport(importId, revision),
-    [[SPREADSHEETS, importId]],
-  );
+  const discard = useApiMutation((revision: number) => discardImport(importId, revision));
   const saved = found.data;
   usePageTitle(saved ? `Import of ${saved.file.name} · ${project.name}` : project.name);
   if (found.isPending) return <Loading label="Loading the import…" />;

@@ -11,7 +11,6 @@ import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 
 import { iki, meQuery, problemOf, useApiMutation } from "../api";
 import {
-  COMPUTE,
   quotaScopesQuery,
   quotasQuery,
   TIER_NAME,
@@ -242,7 +241,7 @@ function QuotaDialog({ quota, onClose }: { quota: Quota | undefined; onClose: ()
         },
       }),
     );
-  }, [COMPUTE]);
+  });
   const form = useForm(save.error, save.isPending);
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
@@ -394,7 +393,7 @@ function RemoveQuota({ quota, onClose }: { quota: Quota; onClose: () => void }) 
         params: { path: { quota_id: quota.id } },
       }),
     );
-  }, [COMPUTE]);
+  });
   return (
     <ConfirmDialog
       isOpen

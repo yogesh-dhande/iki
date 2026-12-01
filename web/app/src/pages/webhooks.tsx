@@ -21,7 +21,6 @@ import {
   webhookPolicyQuery,
   webhookQuery,
   webhooksQuery,
-  WEBHOOKS,
   type DeliverySummary,
   type InventoryWebhook,
   type Project,
@@ -314,7 +313,6 @@ function AddWebhook({
             }),
           )
         : unwrap(await iki.POST("/api/v1/webhooks", { body })),
-    [WEBHOOKS],
   );
   const form = useForm(create.error, create.isPending);
 
@@ -551,7 +549,6 @@ function usePatchWebhook(webhook: Webhook) {
           body: patch,
         }),
       ),
-    [WEBHOOKS],
   );
 }
 
@@ -654,14 +651,12 @@ function OnOff({ webhook }: { webhook: Webhook }) {
   const me = useSuspenseQuery(meQuery).data;
   const { say } = useMessages();
   const toggle = usePatchWebhook(webhook);
-  const ping = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.POST("/api/v1/webhooks/{webhook_id}/ping", {
-          params: { path: { webhook_id: webhook.id } },
-        }),
-      ),
-    [[...WEBHOOKS, "deliveries", webhook.id]],
+  const ping = useApiMutation(async () =>
+    unwrap(
+      await iki.POST("/api/v1/webhooks/{webhook_id}/ping", {
+        params: { path: { webhook_id: webhook.id } },
+      }),
+    ),
   );
   const lockedByOrg = webhook.disabled_reason === "org_admin" && !me.can.manage_webhooks;
   const problem = toggle.error ?? ping.error;
@@ -736,14 +731,12 @@ function OnOff({ webhook }: { webhook: Webhook }) {
 
 function Secret({ webhook }: { webhook: Webhook }) {
   const [confirming, setConfirming] = useState(false);
-  const rotate = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.POST("/api/v1/webhooks/{webhook_id}/rotate-secret", {
-          params: { path: { webhook_id: webhook.id } },
-        }),
-      ),
-    [WEBHOOKS],
+  const rotate = useApiMutation(async () =>
+    unwrap(
+      await iki.POST("/api/v1/webhooks/{webhook_id}/rotate-secret", {
+        params: { path: { webhook_id: webhook.id } },
+      }),
+    ),
   );
   const fresh = rotate.data;
   return (
@@ -822,7 +815,7 @@ function Delete({
         params: { path: { webhook_id: webhook.id } },
       }),
     );
-  }, [WEBHOOKS]);
+  });
   const host = hostOf(webhook.url);
   return (
     <section className="card">
@@ -977,17 +970,12 @@ function DeliveryRow({ webhook, delivery }: { webhook: Webhook; delivery: Delive
 function DeliveryDetails({ webhook, deliveryId }: { webhook: Webhook; deliveryId: string }) {
   const { say } = useMessages();
   const delivery = useQuery(deliveryQuery(webhook.id, deliveryId));
-  const again = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.POST("/api/v1/webhooks/{webhook_id}/deliveries/{delivery_id}/redeliver", {
-          params: { path: { webhook_id: webhook.id, delivery_id: deliveryId } },
-        }),
-      ),
-    [
-      [...WEBHOOKS, "deliveries", webhook.id],
-      [...WEBHOOKS, "delivery", deliveryId],
-    ],
+  const again = useApiMutation(async () =>
+    unwrap(
+      await iki.POST("/api/v1/webhooks/{webhook_id}/deliveries/{delivery_id}/redeliver", {
+        params: { path: { webhook_id: webhook.id, delivery_id: deliveryId } },
+      }),
+    ),
   );
   if (delivery.isPending) return <Loading label="Loading the delivery…" />;
   if (delivery.isError) return <ProblemAlert problem={problemOf(delivery.error)} />;
@@ -1082,12 +1070,10 @@ type PolicyChoice = "allowed" | "org_only";
 function Policy({ allowed }: { allowed: boolean }) {
   const { say } = useMessages();
   const [choice, setChoice] = useState<PolicyChoice>(allowed ? "allowed" : "org_only");
-  const save = useApiMutation(
-    async (projectWebhooks: boolean) =>
-      unwrap(
-        await iki.PATCH("/api/v1/webhook-policy", { body: { project_webhooks: projectWebhooks } }),
-      ),
-    [WEBHOOKS],
+  const save = useApiMutation(async (projectWebhooks: boolean) =>
+    unwrap(
+      await iki.PATCH("/api/v1/webhook-policy", { body: { project_webhooks: projectWebhooks } }),
+    ),
   );
   const changed = (choice === "allowed") !== allowed;
   return (
@@ -1126,15 +1112,13 @@ function Policy({ allowed }: { allowed: boolean }) {
 
 function InventoryRow({ webhook }: { webhook: InventoryWebhook }) {
   const { say } = useMessages();
-  const toggle = useApiMutation(
-    async (active: boolean) =>
-      unwrap(
-        await iki.PATCH("/api/v1/webhooks/{webhook_id}", {
-          params: { path: { webhook_id: webhook.id } },
-          body: { active },
-        }),
-      ),
-    [[...WEBHOOKS, "inventory"]],
+  const toggle = useApiMutation(async (active: boolean) =>
+    unwrap(
+      await iki.PATCH("/api/v1/webhooks/{webhook_id}", {
+        params: { path: { webhook_id: webhook.id } },
+        body: { active },
+      }),
+    ),
   );
   const status = statusOf(webhook);
   const canTurnOn = !webhook.active && webhook.disabled_reason === "org_admin";

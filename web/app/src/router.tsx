@@ -61,6 +61,8 @@ import {
   workflowRunQuery,
   type RunStatus,
 } from "./runs";
+// What each write refreshes, declared to the API client before any page writes.
+import "./refreshes";
 
 // Pages fetched when they're first opened (or a link to one is pointed at), so the first page
 // loads quickly. Only the frame and Home load with the app: `make web` checks what that weighs.

@@ -11,11 +11,10 @@ import {
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import { AgentRows, Through } from "../agent";
 import { iki, problemOf, projectByIdQuery, useApiMutation } from "../api";
-import { ENTITIES } from "../entities";
 import { usePageTitle } from "../layout";
 import {
   actionLabel,
@@ -23,7 +22,6 @@ import {
   batchQuery,
   batchRunsQuery,
   finished,
-  RUNS,
   STATUS,
   useBatchUpdates,
   type Batch,
@@ -43,6 +41,7 @@ import {
   useMessages,
 } from "../ui";
 import { StatusBadge } from "./run-text";
+import { useRefreshWhenDone } from "../refreshes";
 
 /** The order a batch's counts read in: going first, then how they ended. */
 const ORDER: RunStatus[] = [
@@ -81,15 +80,13 @@ function CancelBatch({ batch }: { batch: Batch }) {
   const [reason, setReason] = useState("");
   const { say } = useMessages();
   const client = useQueryClient();
-  const cancel = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.POST("/api/v1/batches/{ref}/cancel", {
-          params: { path: { ref: batch.id } },
-          body: { reason: reason.trim() },
-        }),
-      ),
-    [RUNS],
+  const cancel = useApiMutation(async () =>
+    unwrap(
+      await iki.POST("/api/v1/batches/{ref}/cancel", {
+        params: { path: { ref: batch.id } },
+        body: { reason: reason.trim() },
+      }),
+    ),
   );
   if (!batch.can.cancel) return null;
   const left = batch.size - done(batch);
@@ -158,7 +155,6 @@ export function BatchPage() {
   const label = actionLabel(actions, batch.action);
   usePageTitle(`${label} (${batch.hrid})`);
   const project = useQuery(projectByIdQuery(batch.project)).data;
-  const client = useQueryClient();
   const runs = useInfiniteQuery(batchRunsQuery(batch.hrid, status));
   const items = runs.data?.pages.flatMap((p) => p.items) ?? [];
   const ended = done(batch);
@@ -166,14 +162,7 @@ export function BatchPage() {
   useBatchUpdates(batch.hrid, going);
 
   // When it ends, what its runs changed is read again wherever it shows.
-  const wasGoing = useRef(going);
-  useEffect(() => {
-    if (!going && wasGoing.current) {
-      void client.invalidateQueries({ queryKey: ENTITIES });
-      void client.invalidateQueries({ queryKey: [...RUNS, "list"] });
-    }
-    wasGoing.current = going;
-  }, [going, client]);
+  useRefreshWhenDone(!going, "batch ended");
 
   const each = action?.inputs.find((i) => i.name === batch.each)?.label ?? batch.each;
   const shown = counts(batch);

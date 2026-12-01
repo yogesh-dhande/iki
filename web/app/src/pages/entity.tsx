@@ -7,7 +7,7 @@
  */
 
 import { isStale, unwrap, type Schemas } from "@ikisci/sdk";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
   Link,
   Outlet,
@@ -288,22 +288,19 @@ function Superseded({ entity }: { entity: Entity }) {
   const entry = entity.entry;
   const by = entry?.superseded;
   const navigate = useNavigate();
-  const client = useQueryClient();
   const types = useQuery(typesQuery).data;
   const [asking, setAsking] = useState(false);
   const [reason, setReason] = useState("");
   const [missing, setMissing] = useState(false);
   // Entities are refreshed once the page is the moved record's: refreshing this one first
   // would ask for the old ID in the project, which no longer has it.
-  const move = useApiMutation(
-    async (header: IfMatch) =>
-      unwrap(
-        await iki.POST("/api/v1/entities/{ref}/move", {
-          params: { path: { ref: entity.id }, header },
-          body: { reason: reason.trim() },
-        }),
-      ),
-    [],
+  const move = useApiMutation(async (header: IfMatch) =>
+    unwrap(
+      await iki.POST("/api/v1/entities/{ref}/move", {
+        params: { path: { ref: entity.id }, header },
+        body: { reason: reason.trim() },
+      }),
+    ),
   );
   // The record as it was when the move was asked for, which it's moved from (ADR 0300).
   const rev = useRevisioned(entity, { open: asking, error: move.error, refresh: ENTITIES });
@@ -406,7 +403,7 @@ function Superseded({ entity }: { entity: Entity }) {
                       ...(carries ? { across: kind } : {}),
                     },
                   }),
-                }).then(() => client.invalidateQueries({ queryKey: ENTITIES }));
+                });
               },
             });
           });

@@ -98,24 +98,22 @@ export function SaveAsCollection({ project, search }: { project: Project; search
   const hereId = useId();
   const navigate = useNavigate();
   const { say } = useMessages();
-  const create = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.POST("/api/v1/collections", {
-          body: {
-            project: project.id,
-            name: name.trim(),
-            ...(description.trim() ? { description: description.trim() } : {}),
-            search: toStoredSearch(
-              search,
-              here ? project.id : undefined,
-            ) as Schemas["CollectionSearch"],
-            keep,
-            reason: "",
-          },
-        }),
-      ),
-    [ENTITIES],
+  const create = useApiMutation(async () =>
+    unwrap(
+      await iki.POST("/api/v1/collections", {
+        body: {
+          project: project.id,
+          name: name.trim(),
+          ...(description.trim() ? { description: description.trim() } : {}),
+          search: toStoredSearch(
+            search,
+            here ? project.id : undefined,
+          ) as Schemas["CollectionSearch"],
+          keep,
+          reason: "",
+        },
+      }),
+    ),
   );
   const close = () => {
     setOpen(false);
@@ -300,15 +298,13 @@ function Freeze({ entity }: { entity: Entity }) {
   const [reason, setReason] = useState("");
   const client = useQueryClient();
   const { say } = useMessages();
-  const freeze = useApiMutation(
-    async (header: IfMatch) =>
-      unwrap(
-        await iki.POST("/api/v1/collections/{ref}/freeze", {
-          params: { path: { ref: entity.id }, header },
-          body: { reason: reason.trim() },
-        }),
-      ),
-    [ENTITIES],
+  const freeze = useApiMutation(async (header: IfMatch) =>
+    unwrap(
+      await iki.POST("/api/v1/collections/{ref}/freeze", {
+        params: { path: { ref: entity.id }, header },
+        body: { reason: reason.trim() },
+      }),
+    ),
   );
   const close = () => {
     setAsking(false);

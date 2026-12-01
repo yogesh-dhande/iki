@@ -14,7 +14,6 @@ import { useId, useState } from "react";
 
 import { fieldErrors, iki, labRolesQuery, problemOf, useApiMutation, type LabRole } from "../api";
 import { ENTITIES, entityQuery, personName, type Entity } from "../entities";
-import { WORK } from "../people";
 import { changedProblem, useRevisioned, type IfMatch } from "../revisioned";
 import { Button, ConfirmDialog, RelativeTime, TextField, useMessages } from "../ui";
 
@@ -229,15 +228,13 @@ function ReviewDialog({
   const [missing, setMissing] = useState(false);
   const { say } = useMessages();
   const client = useQueryClient();
-  const review = useApiMutation(
-    async ({ header, version }: { header: IfMatch; version: string }) =>
-      unwrap(
-        await iki.POST("/api/v1/entities/{ref}/holds/{hold_id}/review", {
-          params: { path: { ref: entity.id, hold_id: opened.id }, header },
-          body: { reason: reason.trim(), review_version: version },
-        }),
-      ),
-    [ENTITIES, WORK],
+  const review = useApiMutation(async ({ header, version }: { header: IfMatch; version: string }) =>
+    unwrap(
+      await iki.POST("/api/v1/entities/{ref}/holds/{hold_id}/review", {
+        params: { path: { ref: entity.id, hold_id: opened.id }, header },
+        body: { reason: reason.trim(), review_version: version },
+      }),
+    ),
   );
   // The record and the hold as they were read, which the reviewer reviews: if either
   // changes, the reason they gave is for what they saw, so they give it again.

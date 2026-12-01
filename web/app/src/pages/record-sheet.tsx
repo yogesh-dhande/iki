@@ -12,7 +12,7 @@
 
 import type { Problem } from "@ikisci/sdk";
 import { ApiError } from "@ikisci/sdk";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   useEffect,
@@ -24,15 +24,8 @@ import {
   type ReactNode,
 } from "react";
 
-import { iki, problemOf, signInAgain, type Project } from "../api";
-import {
-  ENTITIES,
-  inSentence,
-  typesQuery,
-  valueText,
-  type Entity,
-  type EntityType,
-} from "../entities";
+import { afterRefreshes, iki, problemOf, signInAgain, type Project } from "../api";
+import { inSentence, typesQuery, valueText, type Entity, type EntityType } from "../entities";
 import { listOfItems } from "../lab-lists";
 import {
   AMOUNT,
@@ -186,7 +179,6 @@ export function RecordSheet({
   /** Done editing: with what was saved, if it was. */
   onClose: (saved?: Saved) => void;
 }) {
-  const client = useQueryClient();
   const { say } = useMessages();
   const captionId = useId();
   const statusId = useId();
@@ -636,14 +628,15 @@ export function RecordSheet({
     setSaving(true);
     setSaveProblem(undefined);
     try {
-      const saved = await saveRows(project.id, {
-        type: type.name,
-        reason: reason.trim(),
-        hold_reason: held.length ? holdReason.trim() : null,
-        locale,
-        rows: toSave.map((s) => s.row),
-      });
-      await client.invalidateQueries({ queryKey: ENTITIES });
+      const saved = await afterRefreshes(() =>
+        saveRows(project.id, {
+          type: type.name,
+          reason: reason.trim(),
+          hold_reason: held.length ? holdReason.trim() : null,
+          locale,
+          rows: toSave.map((s) => s.row),
+        }),
+      );
       say(
         [
           saved.edited ? plural(saved.edited, `${label} changed`, `${many} changed`) : "",

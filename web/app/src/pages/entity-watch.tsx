@@ -68,7 +68,7 @@ export function EntityWatch({ entity }: { entity: Entity }) {
   const [mode, setMode] = useState<WatchMode>("default");
   const client = useQueryClient();
   const { say } = useMessages();
-  const change = useApiMutation((chosen: WatchMode) => chooseWatch(ref, chosen), []);
+  const change = useApiMutation((chosen: WatchMode) => chooseWatch(ref, chosen));
   const watching = found.data;
   if (!watching || (!watching.can_watch && !watching.can_mute && watching.mode === "default")) {
     return null;

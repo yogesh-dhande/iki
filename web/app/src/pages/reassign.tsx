@@ -16,7 +16,7 @@ import { problemOf, useApiMutation } from "../api";
 import { inSentence, recordSearch, type Entity, type EntityType } from "../entities";
 import { PersonPicker } from "../entity-inputs";
 import type { Picked } from "../entity-values";
-import { AFTER_ASSIGNING, assignMany, type Assigned } from "../people";
+import { assignMany, type Assigned } from "../people";
 import { Button, ConfirmDialog, ProblemAlert, SelectField, TextField, useMessages } from "../ui";
 
 type Op = "set" | "add" | "remove";
@@ -55,17 +55,15 @@ export function ReassignDialog({
   const { say } = useMessages();
   const field = fields.find((f) => f.name === name);
   const many = field?.type === "list";
-  const assign = useApiMutation(
-    () =>
-      assignMany({
-        entities: reviewed.map((e) => e.id),
-        expected_revisions: Object.fromEntries(reviewed.map(({ id, revision }) => [id, revision])),
-        field: name,
-        person: person?.id ?? null,
-        op: many ? op : "set",
-        reason: reason.trim(),
-      }),
-    AFTER_ASSIGNING,
+  const assign = useApiMutation(() =>
+    assignMany({
+      entities: reviewed.map((e) => e.id),
+      expected_revisions: Object.fromEntries(reviewed.map(({ id, revision }) => [id, revision])),
+      field: name,
+      person: person?.id ?? null,
+      op: many ? op : "set",
+      reason: reason.trim(),
+    }),
   );
   const problem = assign.error ? problemOf(assign.error) : undefined;
   const stale =

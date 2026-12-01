@@ -27,7 +27,6 @@ import {
   actionsQuery,
   fromPlugin,
   projectWorkflowRunsQuery,
-  RUNS,
   workflowsQuery,
   type Action,
   type Workflow,
@@ -370,22 +369,20 @@ function WorkflowForm({
   const [reason, setReason] = useState("");
   const [agreed, setAgreed] = useState(false);
   const sending = useSending(project.id, workflow.apis);
-  const launch = useApiMutation(
-    async (body: Start) =>
-      unwrap(
-        await iki.POST("/api/v1/workflows/{name}/runs", {
-          params: { path: { name: workflow.name } },
-          body: {
-            project: project.id,
-            inputs: body.inputs,
-            params: body.params,
-            reason: reason.trim(),
-            add_to_project: body.addToProject,
-            consent: agreed ? consentFor(workflow.apis) : [],
-          },
-        }),
-      ),
-    [RUNS],
+  const launch = useApiMutation(async (body: Start) =>
+    unwrap(
+      await iki.POST("/api/v1/workflows/{name}/runs", {
+        params: { path: { name: workflow.name } },
+        body: {
+          project: project.id,
+          inputs: body.inputs,
+          params: body.params,
+          reason: reason.trim(),
+          add_to_project: body.addToProject,
+          consent: agreed ? consentFor(workflow.apis) : [],
+        },
+      }),
+    ),
   );
   const form = useForm(launch.error, launch.isPending);
   // A start refused for inputs from other projects, to send again adding them.

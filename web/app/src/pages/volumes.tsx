@@ -31,7 +31,6 @@ import {
   setupTone,
   timeoutText,
   useSetupUpdates,
-  VOLUMES,
   volumesQuery,
   type EnvironmentVolumes,
   type SetupBuild,
@@ -230,10 +229,8 @@ function AskDialog({
 }) {
   const { say } = useMessages();
   const [reason, setReason] = useState("");
-  const ask = useApiMutation(
-    async (body: { environment: string; reason: string }) =>
-      unwrap(await iki.POST("/api/v1/compute/setups", { body })),
-    [VOLUMES],
+  const ask = useApiMutation(async (body: { environment: string; reason: string }) =>
+    unwrap(await iki.POST("/api/v1/compute/setups", { body })),
   );
   const form = useForm(ask.error, ask.isPending);
   const approval = environment.setup?.requires_approval ?? false;
@@ -326,20 +323,17 @@ function BuildRow({
   const finished = FINISHED.has(build.state);
   // While its log is open: live, as its script writes.
   useSetupUpdates(build.id, open && !finished);
-  const decide = useApiMutation(
-    async (decision: Decision) => {
-      const params = { params: { path: { ref: build.id } } };
-      switch (decision) {
-        case "approve":
-          return unwrap(await iki.POST("/api/v1/compute/setups/{ref}/approve", params));
-        case "cancel":
-          return unwrap(await iki.POST("/api/v1/compute/setups/{ref}/cancel", params));
-        case "retire":
-          return unwrap(await iki.POST("/api/v1/compute/setups/{ref}/retire", params));
-      }
-    },
-    [VOLUMES],
-  );
+  const decide = useApiMutation(async (decision: Decision) => {
+    const params = { params: { path: { ref: build.id } } };
+    switch (decision) {
+      case "approve":
+        return unwrap(await iki.POST("/api/v1/compute/setups/{ref}/approve", params));
+      case "cancel":
+        return unwrap(await iki.POST("/api/v1/compute/setups/{ref}/cancel", params));
+      case "retire":
+        return unwrap(await iki.POST("/api/v1/compute/setups/{ref}/retire", params));
+    }
+  });
   const mine = build.requested_by.id === meId;
   const going = build.state === "running" || build.state === "snapshotting";
   const label = `${build.hrid}, version ${String(build.version)}`;

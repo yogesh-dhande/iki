@@ -6,15 +6,13 @@
 import { unwrap } from "@ikisci/sdk";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import { AgentRows, Through } from "../agent";
 import { iki, problemOf, projectByIdQuery, useApiMutation } from "../api";
-import { ENTITIES } from "../entities";
 import { usePageTitle } from "../layout";
 import {
   finished,
-  RUNS,
   STATUS,
   STEP_STATE,
   tone,
@@ -37,6 +35,7 @@ import {
 } from "../ui";
 import { StatusBadge, When } from "./run-text";
 import { StepGraph, type GraphStep } from "./step-graph";
+import { useRefreshWhenDone } from "../refreshes";
 
 export function stepTone(state: StepState): string {
   switch (state) {
@@ -67,20 +66,17 @@ function StepApproval({ run, step }: { run: WorkflowRun; step: Step }) {
   const [note, setNote] = useState("");
   const { say } = useMessages();
   const client = useQueryClient();
-  const decide = useApiMutation(
-    async (verb: "approve" | "decline") => {
-      const given = {
-        params: { path: { ref: run.id, step: step.id } },
-        body: { note: note.trim() },
-      };
-      return unwrap(
-        verb === "approve"
-          ? await iki.POST("/api/v1/workflow-runs/{ref}/steps/{step}/approve", given)
-          : await iki.POST("/api/v1/workflow-runs/{ref}/steps/{step}/decline", given),
-      );
-    },
-    [RUNS],
-  );
+  const decide = useApiMutation(async (verb: "approve" | "decline") => {
+    const given = {
+      params: { path: { ref: run.id, step: step.id } },
+      body: { note: note.trim() },
+    };
+    return unwrap(
+      verb === "approve"
+        ? await iki.POST("/api/v1/workflow-runs/{ref}/steps/{step}/approve", given)
+        : await iki.POST("/api/v1/workflow-runs/{ref}/steps/{step}/decline", given),
+    );
+  });
   const close = () => {
     setAsking(null);
     setNote("");
@@ -229,15 +225,13 @@ function CancelWorkflow({ run }: { run: WorkflowRun }) {
   const [reason, setReason] = useState("");
   const { say } = useMessages();
   const client = useQueryClient();
-  const cancel = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.POST("/api/v1/workflow-runs/{ref}/cancel", {
-          params: { path: { ref: run.id } },
-          body: { reason: reason.trim() },
-        }),
-      ),
-    [RUNS],
+  const cancel = useApiMutation(async () =>
+    unwrap(
+      await iki.POST("/api/v1/workflow-runs/{ref}/cancel", {
+        params: { path: { ref: run.id } },
+        body: { reason: reason.trim() },
+      }),
+    ),
   );
   if (!run.can.cancel) return null;
   const close = () => {
@@ -302,15 +296,13 @@ function RerunWorkflow({ run }: { run: WorkflowRun }) {
   const [reason, setReason] = useState("");
   const { say } = useMessages();
   const navigate = useNavigate();
-  const rerun = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.POST("/api/v1/workflow-runs/{ref}/rerun", {
-          params: { path: { ref: run.id } },
-          body: { reason: reason.trim() },
-        }),
-      ),
-    [RUNS],
+  const rerun = useApiMutation(async () =>
+    unwrap(
+      await iki.POST("/api/v1/workflow-runs/{ref}/rerun", {
+        params: { path: { ref: run.id } },
+        body: { reason: reason.trim() },
+      }),
+    ),
   );
   if (!run.can.rerun) return null;
   const kept = run.steps.filter((s) => s.state === "succeeded").map((s) => s.label);
@@ -375,19 +367,11 @@ export function WorkflowRunPage() {
   const run = useWorkflowRun();
   usePageTitle(`${run.label} (${run.hrid})`);
   const project = useQuery(projectByIdQuery(run.project)).data;
-  const client = useQueryClient();
   const going = run.status === "running";
   useWorkflowUpdates(run.hrid, going);
 
   // When it ends, what its steps changed is read again wherever it shows.
-  const wasGoing = useRef(going);
-  useEffect(() => {
-    if (!going && wasGoing.current) {
-      void client.invalidateQueries({ queryKey: ENTITIES });
-      void client.invalidateQueries({ queryKey: [...RUNS, "list"] });
-    }
-    wasGoing.current = going;
-  }, [going, client]);
+  useRefreshWhenDone(!going, "workflow run ended");
 
   const ended = run.steps.filter((s) => !["waiting", "running"].includes(s.state)).length;
   const params = Object.entries(run.params);

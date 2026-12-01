@@ -13,7 +13,6 @@ import { useId, useState } from "react";
 
 import { fieldErrors, iki, problemOf, useApiMutation } from "../api";
 import { ENTITIES, entityQuery, personName, type Entity } from "../entities";
-import { WORK } from "../people";
 import { changedProblem, useRevisioned, type IfMatch } from "../revisioned";
 import {
   Badge,
@@ -155,22 +154,20 @@ export function HoldDialog({
   const [missing, setMissing] = useState<{ reason?: boolean; role?: boolean }>({});
   const { say } = useMessages();
   const client = useQueryClient();
-  const change = useApiMutation(
-    async (header: IfMatch) =>
-      lift
-        ? unwrap(
-            await iki.POST("/api/v1/entities/{ref}/hold/lift", {
-              params: { path: { ref: entity.id }, header },
-              body: { reason: reason.trim() },
-            }),
-          )
-        : unwrap(
-            await iki.POST("/api/v1/entities/{ref}/hold", {
-              params: { path: { ref: entity.id }, header },
-              body: { reason: reason.trim(), ...(roles.length > 1 ? { role } : {}) },
-            }),
-          ),
-    [ENTITIES, WORK],
+  const change = useApiMutation(async (header: IfMatch) =>
+    lift
+      ? unwrap(
+          await iki.POST("/api/v1/entities/{ref}/hold/lift", {
+            params: { path: { ref: entity.id }, header },
+            body: { reason: reason.trim() },
+          }),
+        )
+      : unwrap(
+          await iki.POST("/api/v1/entities/{ref}/hold", {
+            params: { path: { ref: entity.id }, header },
+            body: { reason: reason.trim(), ...(roles.length > 1 ? { role } : {}) },
+          }),
+        ),
   );
   const rev = useRevisioned(entity, { error: change.error, refresh: ENTITIES });
   const problem = change.error && !isStale(change.error) ? problemOf(change.error) : undefined;

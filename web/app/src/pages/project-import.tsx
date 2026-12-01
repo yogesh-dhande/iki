@@ -8,9 +8,9 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { useState, type SubmitEvent } from "react";
 
-import { iki, problemOf, useApiMutation, useRefreshWhenDone, type Project } from "../api";
-import { ENTITIES, formatSize } from "../entities";
-import { FILES } from "../files";
+import { iki, problemOf, useApiMutation, type Project } from "../api";
+import { useRefreshWhenDone } from "../refreshes";
+import { formatSize } from "../entities";
 import { required, useForm } from "../forms";
 import { usePageTitle } from "../layout";
 import {
@@ -25,9 +25,7 @@ import {
   useMessages,
 } from "../ui";
 import { useProject } from "../project";
-import { RUNS } from "../runs";
 import {
-  IMPORTS,
   importQuery,
   peopleQuery,
   planResponse,
@@ -56,15 +54,12 @@ function plural(count: number, one: string, many: string): string {
   return `${count.toLocaleString()} ${count === 1 ? one : many}`;
 }
 
-/** What applying a bundle changes, read again once it has: its records, files and runs. */
-const APPLIED = [ENTITIES, FILES, [...RUNS, "list"]] as const;
-
 export function ImportPage() {
   const project = useProject();
   const { importId } = useParams({ from: "/projects/$slug/imports/$importId" });
   const found = useQuery(importQuery(importId));
   // Once it's applied, the project's counts and lists show what it brought.
-  useRefreshWhenDone(found.data ? found.data.state === "applied" : undefined, APPLIED);
+  useRefreshWhenDone(found.data ? found.data.state === "applied" : undefined, "import applied");
   usePageTitle(found.data ? `Import of ${found.data.name} · ${project.name}` : project.name);
   const back = (
     <p className="eyebrow">
@@ -509,16 +504,14 @@ function Apply({
   const { say } = useMessages();
   const [reason, setReason] = useState("");
   const [asking, setAsking] = useState(false);
-  const apply = useApiMutation(
-    async (why: string) =>
-      planResponse(
-        made.id,
-        await iki.POST("/api/v1/imports/{import_id}/apply", {
-          params: { path: { import_id: made.id } },
-          body: { reason: why, planned_at: plannedAt },
-        }),
-      ),
-    [[IMPORTS]],
+  const apply = useApiMutation(async (why: string) =>
+    planResponse(
+      made.id,
+      await iki.POST("/api/v1/imports/{import_id}/apply", {
+        params: { path: { import_id: made.id } },
+        body: { reason: why, planned_at: plannedAt },
+      }),
+    ),
   );
   // While asking, the dialog shows what went wrong.
   const form = useForm(asking ? null : apply.error, apply.isPending);
@@ -599,7 +592,7 @@ function Discard({ made, project }: { made: Import; project: Project }) {
         params: { path: { import_id: made.id } },
       }),
     );
-  }, [[IMPORTS]]);
+  });
   if (made.state === "applying" || made.state === "applied" || made.state === "discarded") {
     return null;
   }

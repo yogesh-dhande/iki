@@ -19,7 +19,6 @@ import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 
 import { iki, meQuery, problemOf, useApiMutation } from "../api";
 import { formatSize } from "../entities";
-import { FILES } from "../files";
 import { required, useForm } from "../forms";
 import { usePageTitle } from "../layout";
 import {
@@ -457,15 +456,13 @@ function ReleaseDialog({
   const client = useQueryClient();
   const [reason, setReason] = useState("");
   const name = nameOf(item);
-  const release = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.POST("/api/v1/quarantine-decisions/{decision_id}/release", {
-          params: { path: { decision_id: item.id } },
-          body: { reason: reason.trim() },
-        }),
-      ),
-    [QUARANTINE, FILES],
+  const release = useApiMutation(async () =>
+    unwrap(
+      await iki.POST("/api/v1/quarantine-decisions/{decision_id}/release", {
+        params: { path: { decision_id: item.id } },
+        body: { reason: reason.trim() },
+      }),
+    ),
   );
   const form = useForm(release.error, release.isPending);
   const others = item.file_count - 1;

@@ -12,7 +12,6 @@ import { problemOf, projectsQuery, useApiMutation } from "../api";
 import { recordSearch, typeLabel, typesQuery, type EntityType } from "../entities";
 import { usePageTitle } from "../layout";
 import {
-  AFTER_ASSIGNING,
   dueText,
   personLabel,
   take,
@@ -183,7 +182,7 @@ function WorkRow({
   const id = useId();
   const { say } = useMessages();
   // Open work is taken here, as on the record's page: it's a revision, as any edit.
-  const taking = useApiMutation((field: string) => take(entity, field), AFTER_ASSIGNING);
+  const taking = useApiMutation((field: string) => take(entity, field));
   const type = types?.find((t) => t.name === entity.type);
   const fields = item.fields.map(
     (name) => type?.fields.find((f) => f.name === name)?.label ?? name,

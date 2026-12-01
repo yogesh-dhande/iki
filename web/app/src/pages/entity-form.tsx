@@ -500,7 +500,6 @@ function NewEntityForm({ type, types }: { type: EntityType; types: EntityType[] 
           },
         }),
       ),
-    [ENTITIES],
   );
   const hold = needsHold(found);
   const form = useForm(formError(create.error), create.isPending);
@@ -751,7 +750,6 @@ function EditEntityForm({
           },
         }),
       ),
-    [ENTITIES],
   );
   // Saved from the revision it opened at. If someone saved since, their values come in
   // where this person hadn't typed, the form says what changed, and nothing is saved

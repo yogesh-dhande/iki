@@ -55,7 +55,7 @@ import {
 } from "./entity-values";
 import { FilePicker, takesText } from "./file-picker";
 import { UploadStatus } from "./file-upload";
-import { FILES } from "./files";
+import { refreshFor } from "./refreshes";
 import { optionLabel } from "./filters";
 import { describeHelm, isProblem, useHelmReading } from "./helm";
 import {
@@ -1220,7 +1220,7 @@ function FileInput({
         acquiredAt,
       );
       onChange({ id: made.id, hrid: "", title: made.name, size: made.size });
-      void client.invalidateQueries({ queryKey: FILES });
+      refreshFor(client, "files uploaded");
     } catch (failure) {
       onChange(emptyDraft(field));
       if (!controller.signal.aborted) setProblem(uploadError(failure));

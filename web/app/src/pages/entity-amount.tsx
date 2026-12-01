@@ -284,64 +284,61 @@ function AmountDialog({
       .split("\n")
       .map((l) => l.trim())
       .filter(Boolean);
-  const move = useApiMutation(
-    async (header?: Precondition): Promise<Done> => {
-      switch (doing) {
-        case "draw":
-          return {
-            moved: unwrap(
-              await iki.POST("/api/v1/entities/{ref}/amount/draw", {
-                params: { path: { ref } },
-                body: {
-                  amount: quantity,
-                  purpose,
-                  reason: reason.trim(),
-                  used_in: usedIn?.id ?? null,
-                  confirm: proofBy === "iki_id" ? ikiId(scanned) : scanned.trim(),
-                },
-              }),
-            ),
-            aliquots: [],
-          };
-        case "transfer":
-          return {
-            moved: unwrap(
-              await iki.POST("/api/v1/entities/{ref}/amount/transfer", {
-                params: { path: { ref } },
-                body: { to: to.trim(), amount: quantity, reason: reason.trim() },
-              }),
-            ),
-            aliquots: [],
-          };
-        case "adjust":
-          return {
-            moved: unwrap(
-              await iki.POST("/api/v1/entities/{ref}/amount/adjust", {
-                params: { path: { ref }, ...(header ? { header } : {}) },
-                body: { amount: quantity, reason: reason.trim() },
-              }),
-            ),
-            aliquots: [],
-          };
-        case "split": {
-          const n = Number(count);
-          const values = own.length
-            ? Array.from({ length: n }, (_, i) =>
-                Object.fromEntries(own.map((f) => [f.name, lines(f.name)[i] ?? ""])),
-              )
-            : null;
-          const split = unwrap(
-            await iki.POST("/api/v1/entities/{ref}/aliquots", {
+  const move = useApiMutation(async (header?: Precondition): Promise<Done> => {
+    switch (doing) {
+      case "draw":
+        return {
+          moved: unwrap(
+            await iki.POST("/api/v1/entities/{ref}/amount/draw", {
               params: { path: { ref } },
-              body: { count: n, each: quantity, values, reason: reason.trim() },
+              body: {
+                amount: quantity,
+                purpose,
+                reason: reason.trim(),
+                used_in: usedIn?.id ?? null,
+                confirm: proofBy === "iki_id" ? ikiId(scanned) : scanned.trim(),
+              },
             }),
-          );
-          return { moved: split, aliquots: split.aliquots };
-        }
+          ),
+          aliquots: [],
+        };
+      case "transfer":
+        return {
+          moved: unwrap(
+            await iki.POST("/api/v1/entities/{ref}/amount/transfer", {
+              params: { path: { ref } },
+              body: { to: to.trim(), amount: quantity, reason: reason.trim() },
+            }),
+          ),
+          aliquots: [],
+        };
+      case "adjust":
+        return {
+          moved: unwrap(
+            await iki.POST("/api/v1/entities/{ref}/amount/adjust", {
+              params: { path: { ref }, ...(header ? { header } : {}) },
+              body: { amount: quantity, reason: reason.trim() },
+            }),
+          ),
+          aliquots: [],
+        };
+      case "split": {
+        const n = Number(count);
+        const values = own.length
+          ? Array.from({ length: n }, (_, i) =>
+              Object.fromEntries(own.map((f) => [f.name, lines(f.name)[i] ?? ""])),
+            )
+          : null;
+        const split = unwrap(
+          await iki.POST("/api/v1/entities/{ref}/aliquots", {
+            params: { path: { ref } },
+            body: { count: n, each: quantity, values, reason: reason.trim() },
+          }),
+        );
+        return { moved: split, aliquots: split.aliquots };
       }
-    },
-    [ENTITIES],
-  );
+    }
+  });
   // A count is made against the balance as it was when it began: a refetch behind the
   // dialog doesn't change it (ADR 0300).
   const rev = useRevisioned(entity.amount ?? null, {
@@ -429,7 +426,6 @@ function AmountDialog({
                   ? `Split ${entity.hrid} into ${aliquots.map((a) => a.hrid).join(", ")}: ${left} left.`
                   : `${entity.hrid} has ${left} now.`,
               );
-              void client.invalidateQueries({ queryKey: ENTITIES });
             },
           });
         };

@@ -10,7 +10,7 @@ import { useNavigate, useParams } from "@tanstack/react-router";
 
 import { iki, problemOf, useApiMutation } from "../api";
 import { APP_TYPE, appDraftQuery } from "../apps";
-import { ENTITIES, entityQuery, typesQuery } from "../entities";
+import { entityQuery, typesQuery } from "../entities";
 import { usePageTitle } from "../layout";
 import { Button, Loading, ProblemAlert, RelativeTime, useMessages } from "../ui";
 import { AppPanel } from "./app";
@@ -25,19 +25,17 @@ export function AppDraft() {
   const types = useQuery(typesQuery);
   const navigate = useNavigate();
   const { say } = useMessages();
-  const save = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.POST("/api/v1/entities", {
-          body: {
-            type: APP_TYPE,
-            project: project.id,
-            values: { name: draft.data?.name, spec: draft.data?.spec },
-            reason: draft.data?.agent ? `Saved from a draft ${draft.data.agent} made.` : "",
-          },
-        }),
-      ),
-    [ENTITIES],
+  const save = useApiMutation(async () =>
+    unwrap(
+      await iki.POST("/api/v1/entities", {
+        body: {
+          type: APP_TYPE,
+          project: project.id,
+          values: { name: draft.data?.name, spec: draft.data?.spec },
+          reason: draft.data?.agent ? `Saved from a draft ${draft.data.agent} made.` : "",
+        },
+      }),
+    ),
   );
   usePageTitle(draft.data ? `Draft: ${draft.data.name} · ${project.name}` : "Draft");
 
