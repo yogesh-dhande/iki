@@ -58,8 +58,12 @@ function useSettled<T>(value: T, onSettle: (value: T) => void, key: string): voi
     latest.current = onSettle;
   });
   useEffect(() => {
+    // It applies to the page it was typed on. Once the person has gone on (a link followed,
+    // while the next page loads and this one is still drawn), it's dropped: applied then,
+    // it would be applied to the new page's address, which isn't a list.
+    const page = window.location.pathname;
     const timer = setTimeout(() => {
-      latest.current(value);
+      if (window.location.pathname === page) latest.current(value);
     }, SETTLE);
     return () => {
       clearTimeout(timer);

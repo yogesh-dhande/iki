@@ -265,6 +265,17 @@ dev-ci dev-product-ci:
 	  deploy/dev/restore-test.sh || { rc=$$?; \
 	  deploy/dev/collect-logs.sh "$(or $(DEV_CI_LOGS),build/dev/ci-logs/$@-$$(date -u +%Y%m%dT%H%M%SZ))"; exit $$rc; }
 
+.PHONY: dev-nightly
+dev-nightly: export IKI_DEV_SLURM := 0
+dev-nightly: ## Bring up the dev cluster, seed it with public data and run the lab journeys, as the nightly does
+	deploy/dev/up.sh && tilt ci --timeout $(DEV_CI_TIMEOUT) && deploy/dev/e2e.sh && \
+	  deploy/dev/journeys.sh || { rc=$$?; \
+	  deploy/dev/collect-logs.sh "$(or $(DEV_CI_LOGS),build/dev/ci-logs/$@-$$(date -u +%Y%m%dT%H%M%SZ))"; exit $$rc; }
+
+.PHONY: dev-journeys
+dev-journeys: ## Run the lab journeys in Chromium against a running dev cluster (deploy/dev/journeys.sh)
+	deploy/dev/journeys.sh
+
 .PHONY: dev-sso
 dev-sso: ## Set up sign-in on the dev cluster through the wizard (bob becomes admin)
 	uv run python -m deploy.dev.sso

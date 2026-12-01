@@ -20,6 +20,8 @@ make dev-sso         # set up sign-in through Keycloak (bob becomes the admin)
 make dev-e2e         # seed and check the running product cluster
 make dev-product-ci  # headless product cluster, science seed and restore check
 make dev-ci          # headless fixture cluster, science and integration checks, then restore
+make dev-journeys    # the nightly lab journeys in Chromium, against the running cluster
+make dev-nightly     # headless product cluster, science seed, then the lab journeys
 make dev-slurm       # connect a Slurm cluster in a container, as a lab admin would
 make dev-slurm-down  # disconnect and stop it
 make dev-down        # delete the cluster
@@ -52,6 +54,24 @@ For ordinary development, `make dev-up` builds the product plugins in
 and verify the four worked cases for a dose-response plate, a verified
 plasmid prep, a lot release certificate and a core facility request.
 Both the product and fixture clusters read the same source datasets.
+
+## Lab journeys
+
+[`journeys/`](journeys) holds whole pieces of lab work, each done the way a scientist,
+QA or an admin does it, in Chromium through Keycloak and Iki's pages: registering a
+plasmid from GenBank, releasing a dose-response result under Regulated QC, a request to
+a core facility, and so on. Each says what its people do as it goes, waits for what they
+would see, and works in a project of its own, so it can run again on the same cluster.
+The nightly workflow runs them on a fresh product cluster after the seed
+(`make dev-nightly`). Against yours, after `make dev-up`:
+
+```console
+make dev-journeys                   # every journey (sets sign-in up first if need be)
+deploy/dev/journeys.sh -k plasmid   # pytest's arguments pick some
+```
+
+A failed journey prints what each person had on screen, and leaves their screenshots and
+Playwright traces under `build/dev/journeys` (`uv run playwright show-trace <zip>`).
 
 CI runs `make dev-product-ci` and `make dev-ci` on separate, fresh clusters.
 When a step of either fails, [`collect-logs.sh`](collect-logs.sh) keeps every

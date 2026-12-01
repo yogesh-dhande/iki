@@ -13,6 +13,12 @@ allowedHosts: ["localhost", "127.0.0.1", "iki-web.iki.svc"]
 # Local access is plain HTTP through port-forwards.
 https: false
 forwardedAllowIps: "127.0.0.1"
+api:
+  # The dev cluster's three people (alice, bob and carol) do a lab's week of work in
+  # minutes when the lab journeys, e2e checks and browser QC drive them: a record's page
+  # asks /api/v1 for about 20 things, so alice reaches the default 600 a minute midway
+  # through the journeys. Server tests cover the limit itself.
+  rateLimitPerMinute: 6000
 log:
   level: INFO
   format: json
