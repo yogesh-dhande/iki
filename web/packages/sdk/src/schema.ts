@@ -18082,7 +18082,7 @@ export interface components {
         ProtocolVersionOut: {
             /**
              * Approval Revision
-             * @description The revision recording approval. Entries pin this revision.
+             * @description The revision of the final authorship or approval signature. Entries pin it.
              */
             approval_revision: number | null;
             /** Archived At */

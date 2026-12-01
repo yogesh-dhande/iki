@@ -89,7 +89,7 @@ class ProtocolVersionOut(ProtocolVersionSummary):
     review_procedure: str
     review_flow: str
     approval_revision: int | None = Field(
-        description="The revision recording approval. Entries pin this revision."
+        description="The revision of the final authorship or approval signature. Entries pin it."
     )
     body: list[NotebookBlock]
 
@@ -193,8 +193,7 @@ def _summary(entity: Entity, values: dict[str, Any], current: UUID | None) -> di
             current == entity.pk
             and entity.archived_at is None
             and values["publication"] == "published"
-            and values["review"] == "approved"
-            and protocols.approval_revision(entity) is not None
+            and protocols.approval_revision(entity, values) is not None
         ),
     }
 
@@ -265,7 +264,7 @@ def _version(entity: Entity, response: HttpResponse) -> dict[str, Any]:
     return {
         **_summary(entity, values, current),
         "body": _blocks(to_json(notebooks.body_field(), values[notebooks.BODY])),
-        "approval_revision": protocols.approval_revision(entity),
+        "approval_revision": protocols.approval_revision(entity, values),
         "review_procedure": values["review_procedure"],
         "review_flow": values["review_flow"],
     }

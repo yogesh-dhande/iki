@@ -4882,7 +4882,7 @@
         "schema_version": 1,
         "label": "Notebook protocol version",
         "label_plural": "Notebook protocol versions",
-        "description": "One version of a notebook method, approved by signature before publication.",
+        "description": "One version of a notebook method, signed before publication.",
         "extends": null,
         "abstract": false,
         "hrid_prefix": "NPV",
@@ -5955,6 +5955,20 @@
                 "guards": {},
                 "holds_amount": false,
                 "on_edit": null
+              },
+              "signed": {
+                "name": "signed",
+                "label": "Signed",
+                "description": null,
+                "set_by": [],
+                "locks": false,
+                "reason": null,
+                "removed": false,
+                "moved_to": null,
+                "signatures": [],
+                "guards": {},
+                "holds_amount": false,
+                "on_edit": null
               }
             },
             "initial": "recorded",
@@ -6121,7 +6135,8 @@
           "needs": {
             "open": "recorded",
             "final": [
-              "approved"
+              "approved",
+              "signed"
             ],
             "states": [],
             "locks": "signed",
@@ -8238,6 +8253,157 @@
           }
         },
         "file": "procedures/notebook_protocol_review.yaml"
+      },
+      "iki/core.notebook_protocol_review@2": {
+        "plugin": "iki/core",
+        "name": "notebook_protocol_review",
+        "version": 2,
+        "label": "Notebook protocol approval",
+        "description": "Publish a method with authorship in Research or independent approval in Regulated QC.",
+        "slots": {
+          "author": {
+            "name": "author",
+            "label": "Author",
+            "description": "Writes and submits the method."
+          },
+          "approver": {
+            "name": "approver",
+            "label": "Approver",
+            "description": "Independently approves the method."
+          }
+        },
+        "states": {
+          "recorded": {
+            "name": "recorded",
+            "label": "Draft",
+            "description": "The author can edit the method before submitting it.",
+            "set_by": [
+              "approver"
+            ],
+            "locks": false,
+            "reason": "required",
+            "on_edit": null,
+            "signature": null,
+            "maker": null,
+            "independent_of": []
+          },
+          "signed": {
+            "name": "signed",
+            "label": "Signed by author",
+            "description": "The author signed the method for publication.",
+            "set_by": [
+              "author"
+            ],
+            "locks": true,
+            "reason": null,
+            "on_edit": null,
+            "signature": {
+              "meaning": "authorship",
+              "role": null,
+              "label": "Authorship",
+              "statement": "I made this record, and what it says is accurate and complete."
+            },
+            "maker": {
+              "person": null
+            },
+            "independent_of": []
+          },
+          "submitted": {
+            "name": "submitted",
+            "label": "Submitted",
+            "description": "The author signed and submitted the method for independent approval.",
+            "set_by": [
+              "author"
+            ],
+            "locks": true,
+            "reason": null,
+            "on_edit": null,
+            "signature": {
+              "meaning": "authorship",
+              "role": null,
+              "label": "Authorship",
+              "statement": "I made this record, and what it says is accurate and complete."
+            },
+            "maker": {
+              "person": null
+            },
+            "independent_of": []
+          },
+          "approved": {
+            "name": "approved",
+            "label": "Approved for publication",
+            "description": "An independent approver signed the method for publication.",
+            "set_by": [
+              "approver"
+            ],
+            "locks": true,
+            "reason": null,
+            "on_edit": null,
+            "signature": {
+              "meaning": "approval",
+              "role": null,
+              "label": "Approval",
+              "statement": "I approve this version of the method from the stated effective date."
+            },
+            "maker": null,
+            "independent_of": [
+              {
+                "kind": "creator",
+                "states": [],
+                "fields": [],
+                "window": [],
+                "people": [],
+                "when": null
+              },
+              {
+                "kind": "editors",
+                "states": [],
+                "fields": [],
+                "window": [],
+                "people": [],
+                "when": null
+              },
+              {
+                "kind": "signers",
+                "states": [
+                  "submitted"
+                ],
+                "fields": [],
+                "window": [],
+                "people": [],
+                "when": null
+              }
+            ]
+          }
+        },
+        "flows": {
+          "research": {
+            "name": "research",
+            "label": "Research",
+            "summary": "The author signs their method for publication.",
+            "route": [
+              "recorded",
+              "signed"
+            ],
+            "moves": {}
+          },
+          "approval": {
+            "name": "approval",
+            "label": "Independent approval (Regulated QC)",
+            "summary": "An author submits the method and an independent approver signs its approval.",
+            "route": [
+              "recorded",
+              "submitted",
+              "approved"
+            ],
+            "moves": {
+              "recorded": [
+                "submitted"
+              ]
+            }
+          }
+        },
+        "file": "procedures/notebook_protocol_review_v2.yaml"
       },
       "iki/core.notebook_review@1": {
         "plugin": "iki/core",
@@ -15345,6 +15511,20 @@
             "approved": {
               "name": "approved",
               "label": "Approved",
+              "description": null,
+              "set_by": [],
+              "locks": false,
+              "reason": null,
+              "removed": false,
+              "moved_to": null,
+              "signatures": [],
+              "guards": {},
+              "holds_amount": false,
+              "on_edit": null
+            },
+            "signed": {
+              "name": "signed",
+              "label": "Signed",
               "description": null,
               "set_by": [],
               "locks": false,

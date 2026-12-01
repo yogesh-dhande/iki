@@ -976,7 +976,7 @@ class NotebookProtocol_History(models.Model):
 
 
 class NotebookProtocolVersion(Entity):
-    """Notebook protocol version (iki/core.NotebookProtocolVersion), schema version 1. One version of a notebook method, approved by signature before publication."""
+    """Notebook protocol version (iki/core.NotebookProtocolVersion), schema version 1. One version of a notebook method, signed before publication."""
 
     IKI_TYPE = 'iki/core.NotebookProtocolVersion'
 

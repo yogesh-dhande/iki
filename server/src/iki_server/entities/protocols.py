@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Any, Literal, cast
 from uuid import UUID
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from iki_server.accounts.models import User
     from iki_server.entities import pipeline, services
     from iki_server.org.models import Project
-    from iki_spec.model import State
+    from iki_spec.model import Field, State
 
 PROTOCOL = "iki/core.NotebookProtocol"
 VERSION = "iki/core.NotebookProtocolVersion"
@@ -36,6 +36,8 @@ STEPS = "protocol_steps"
 PUBLICATION = "publication"
 REVIEW = "review"
 APPROVED = "approved"
+SIGNED = "signed"
+RESEARCH = "iki/core.notebook_protocol_review@2"
 SET_BY_RUN = "is recorded by Iki when starting or recording a step of a protocol run."
 STEPS_NEEDED = "Record an outcome for each required protocol step before signing or locking."
 
@@ -106,13 +108,35 @@ def current_version(protocol: UUID, project: UUID | None) -> UUID | None:
     )
 
 
-def approval_revision(entity: Entity) -> int | None:
+def _research(values: Mapping[str, Any]) -> bool:
+    return values.get("review_procedure") == RESEARCH and values.get("review_flow") == "research"
+
+
+def publication_field(publication: Field, review: Field, procedure: str, flow: str) -> Field:
+    if procedure != RESEARCH or flow != "research":
+        return publication
+    return replace(
+        publication,
+        states={
+            **publication.states,
+            "published": replace(
+                publication.states["published"], set_by=review.states[SIGNED].set_by
+            ),
+        },
+    )
+
+
+def approval_revision(entity: Entity, values: Mapping[str, Any]) -> int | None:
+    """Find the revision carrying the method's final signature."""
+    final = values[REVIEW]
+    if final not in (APPROVED, SIGNED):
+        return None
     carried = (
         Revision.objects.filter(
             entity=entity,
             number__lte=entity.revision,
             state_field=REVIEW,
-            state_to=APPROVED,
+            state_to=final,
         )
         .only("number", "signatures")
         .order_by("-number")
@@ -125,7 +149,7 @@ def approval_revision(entity: Entity) -> int | None:
         entity=entity,
         revision=carried.number - 1,
         field=REVIEW,
-        state=APPROVED,
+        state=final,
     )
     return carried.number if signed.count() == len(carried.signatures) else None
 
@@ -141,15 +165,28 @@ def _family(protocol: UUID, project: UUID | None, *, lock: bool = False) -> Note
 
 
 def _publication_problem(
-    entity: Entity, state: str, values: Mapping[str, Any], *, lock: bool = False
+    entity: Entity,
+    state: str,
+    values: Mapping[str, Any],
+    user: User | None,
+    *,
+    lock: bool = False,
 ) -> str | None:
     current = values[PUBLICATION]
     if state == "withdrawn":
         return None if current == "published" else "Only a published protocol can be withdrawn."
     if current != "unpublished":
         return "A protocol version can be published only once."
-    if values[REVIEW] != APPROVED or approval_revision(entity) is None:
-        return "Approve the protocol version by signature before publishing it."
+    revision = approval_revision(entity, values)
+    if revision is None:
+        return "Sign the protocol version before publishing it."
+    if (
+        _research(values)
+        and not Signature.objects.filter(
+            entity=entity, revision=revision - 1, field=REVIEW, state=SIGNED, signer=user
+        ).exists()
+    ):
+        return "Only the author who signed this research protocol can publish it."
     protocol, project = values["protocol"], entity.owner_project_id
     family = _family(protocol, project, lock=lock)
     if family is None or family.archived_at is not None:
@@ -160,7 +197,7 @@ def _publication_problem(
 
 
 def state_problem(
-    entity: Entity, field: str, state: State, values: Mapping[str, Any]
+    user: User, entity: Entity, field: str, state: State, values: Mapping[str, Any]
 ) -> str | None:
     steps = values.get(STEPS)
     if (
@@ -173,7 +210,7 @@ def state_problem(
     if not is_version(entity.type):
         return None
     if field == PUBLICATION and state.name in ("published", "withdrawn"):
-        return _publication_problem(entity, state.name, values)
+        return _publication_problem(entity, state.name, values, user)
     if field == REVIEW:
         if values[PUBLICATION] != "unpublished":
             return "A published or withdrawn method keeps its approval. Draft a new version."
@@ -200,9 +237,17 @@ def validate_plan(plan: pipeline.Plan) -> None:
         if state == "withdrawn":
             _family(protocol, project, lock=True)
         values = {
-            key: plan.stored.get(key) for key in (PUBLICATION, REVIEW, "protocol", "effective_from")
+            key: plan.stored.get(key)
+            for key in (
+                PUBLICATION,
+                REVIEW,
+                "protocol",
+                "effective_from",
+                "review_procedure",
+                "review_flow",
+            )
         }
-        if why := _publication_problem(plan.entity, state, values, lock=True):
+        if why := _publication_problem(plan.entity, state, values, plan.user, lock=True):
             raise Refused(why)
 
 
@@ -239,8 +284,8 @@ def start_from(
         raise Refused("Choose an active notebook protocol.")
     if values[PUBLICATION] != "published":
         raise Refused("Choose a published protocol version that has not been withdrawn.")
-    revision = approval_revision(locked)
-    if revision is None or values[REVIEW] != APPROVED:
+    revision = approval_revision(locked, values)
+    if revision is None:
         raise Refused("Choose a protocol version approved by signature.")
     if values["effective_from"] > _today():
         raise Refused("This protocol version has not reached its effective date.")

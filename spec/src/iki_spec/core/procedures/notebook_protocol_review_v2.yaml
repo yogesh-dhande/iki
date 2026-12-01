@@ -1,0 +1,52 @@
+apiVersion: iki/v1
+kind: ReviewProcedure
+name: notebook_protocol_review
+version: 2
+label: Notebook protocol approval
+description: Publish a method with authorship in Research or independent approval in Regulated QC.
+slots:
+  author:
+    label: Author
+    description: Writes and submits the method.
+  approver:
+    label: Approver
+    description: Independently approves the method.
+states:
+  recorded:
+    label: Draft
+    description: The author can edit the method before submitting it.
+    set_by: approver
+    reason: required
+  signed:
+    label: Signed by author
+    description: The author signed the method for publication.
+    set_by: author
+    locks: true
+    maker: true
+    signature: { meaning: authorship }
+  submitted:
+    label: Submitted
+    description: The author signed and submitted the method for independent approval.
+    set_by: author
+    locks: true
+    maker: true
+    signature: { meaning: authorship }
+  approved:
+    label: Approved for publication
+    description: An independent approver signed the method for publication.
+    set_by: approver
+    locks: true
+    signature:
+      meaning: approval
+      statement: I approve this version of the method from the stated effective date.
+    independent_of: [creator, editors, signers: [submitted]]
+flows:
+  research:
+    label: Research
+    summary: The author signs their method for publication.
+    route: [recorded, signed]
+  approval:
+    label: Independent approval (Regulated QC)
+    summary: An author submits the method and an independent approver signs its approval.
+    route: [recorded, submitted, approved]
+    moves: { recorded: [submitted] }

@@ -15,6 +15,7 @@ from test_notebook_entries import AUTHOR, choose, fixture_file, make, prose, res
 from test_signatures import begin, ready, signed
 from test_states import roles
 
+from iki_server.accounts.models import User
 from iki_server.audit.models import AuditEvent
 from iki_server.entities import notebooks, protocols, services, states
 from iki_server.entities.models import Entity, Revision
@@ -418,9 +419,14 @@ def test_two_approved_versions_cannot_both_publish_on_the_same_date(
     condition = protocols._publication_problem
 
     def check(
-        entity: Entity, state: str, values: Mapping[str, Any], *, lock: bool = False
+        entity: Entity,
+        state: str,
+        values: Mapping[str, Any],
+        user: User | None,
+        *,
+        lock: bool = False,
     ) -> str | None:
-        result = condition(entity, state, values, lock=lock)
+        result = condition(entity, state, values, user, lock=lock)
         if not lock and state == "published":
             assert result is None
             ready_to_publish.wait(timeout=10)
@@ -450,3 +456,28 @@ def test_two_approved_versions_cannot_both_publish_on_the_same_date(
         Entity.objects.get(pk=first).pk,
         Entity.objects.get(pk=second).pk,
     }
+
+
+def test_research_author_signs_and_publishes_their_own_method(world: World) -> None:
+    assert choices.fitting(protocols.VERSION)[protocols.RESEARCH] == ["research", "approval"]
+    choices.choose(
+        world.users["admin"],
+        project=world.project,
+        type_name=protocols.VERSION,
+        procedure=protocols.RESEARCH,
+        flow="research",
+        binding={"author": AUTHOR, "approver": APPROVER},
+    )
+    roles(world, admin=(AUTHOR, APPROVER, PUBLISHER))
+    ref = draft(world, family(world), "Research 1")
+    assert current(world, ref)["review_flow"] == "research"
+    assert publish(world, ref, who="editor").status_code == 409
+    signed(world, "editor", ref, "signed", field="review")
+    assert publish(world, ref, who="admin").status_code == 409
+    published = response(publish(world, ref, who="editor"))
+    proof = Signature.objects.get(entity_id=ref)
+    assert proof.meaning == "authorship"
+    assert published["approval_revision"] == proof.revision + 1
+    assert published["startable"]
+    entry = response(start_with(world, ref), 201)
+    assert response(api(world).get(run_url(entry)))["protocol"]["revision"] == proof.revision + 1

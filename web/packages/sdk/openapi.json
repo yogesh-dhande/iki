@@ -25928,7 +25928,7 @@
                 "type": "null"
               }
             ],
-            "description": "The revision recording approval. Entries pin this revision.",
+            "description": "The revision of the final authorship or approval signature. Entries pin it.",
             "title": "Approval Revision"
           },
           "archived_at": {

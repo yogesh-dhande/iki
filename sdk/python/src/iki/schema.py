@@ -5686,7 +5686,7 @@ class ProtocolVersionIn(TypedDict):
 
 
 class ProtocolVersionOut(TypedDict):
-    #: The revision recording approval. Entries pin this revision.
+    #: The revision of the final authorship or approval signature. Entries pin it.
     approval_revision: int | None
     archived_at: str | None
     body: list[SectionBlock | ProseBlock | ChecklistBlock | ImageBlock | FileBlock | ProtocolStepBlock]
