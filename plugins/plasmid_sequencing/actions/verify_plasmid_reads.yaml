@@ -28,6 +28,7 @@ params:
   platform:
     type: enum
     values: [nanopore, pacbio_hifi]
+    value_labels: { nanopore: Oxford Nanopore, pacbio_hifi: PacBio HiFi }
     default: nanopore
     label: Reads from
     description: The kind of reads, which sets how minimap2 aligns them.

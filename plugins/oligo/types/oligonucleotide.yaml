@@ -65,6 +65,7 @@ fields:
   strand_chemistry:
     type: enum
     values: [dna, rna, modified]
+    value_labels: { dna: DNA, rna: RNA }
     registry: derived
     computed: true
     indexed: true
@@ -164,6 +165,7 @@ fields:
   purpose:
     type: enum
     values: [antisense, siRNA-strand, primer, probe, aptamer, other]
+    value_labels: { siRNA-strand: siRNA strand }
     indexed: true
     description: What it's for, as its project uses it.
 display:

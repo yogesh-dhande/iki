@@ -497,10 +497,11 @@ class FieldOut(Schema):
         "entered in, to show it in. The value itself is in `unit`. Null for a quantity "
         "that keeps only `unit`.",
     )
-    value_symbols: dict[str, str] = Field(
+    value_labels: dict[str, str] = Field(
         default_factory=dict,
-        description="Enums of UCUM units (`format: ucum`), and lists of them: how people "
-        "write each value, such as µL for uL. Empty otherwise.",
+        description="Enums, and lists of them: how people read each of `values`, in order, "
+        "such as Out of specification for `oos`, Does not conform for `does_not_conform`, or "
+        "µL for the unit `uL`. Show these, never the values themselves. Empty otherwise.",
     )
     to: list[str] = Field(
         description="References: the types they may refer to, any one of them or one of its "
@@ -1939,7 +1940,7 @@ def field_out(name: str, f: SpecField, plugin: str) -> dict[str, Any]:
         **_display(f.unit, f.display_unit),
         "input_units": _input_units(f.unit, f.display_unit, f.units),
         "entered_unit_field": entered_unit_field(f),
-        "value_symbols": _value_symbols(item),
+        "value_labels": titles.value_labels(f),
         "to": list(item.to),
         # A list of choices offers its items. A reviewed type can name required
         # states, while the versioned procedure supplies their wording in /flow.
@@ -2245,13 +2246,6 @@ def _input_units(
         offset = 0.0 if code == unit else shown["display_offset"]
         out.append({"code": code, "symbol": units.symbol(code), "scale": scale, "offset": offset})
     return out
-
-
-def _value_symbols(f: SpecField) -> dict[str, str]:
-    """An enum of UCUM units' values as people write them (ADR 0316)."""
-    if f.type != "enum" or f.format != "ucum":
-        return {}
-    return {v: units.symbol(v) for v in f.values}
 
 
 def _display(unit: str | None, display_unit: str | None) -> dict[str, float | None]:

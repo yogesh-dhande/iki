@@ -32,6 +32,14 @@ fields:
     type: enum
     label: DAR by
     values: [hic, lc_ms_intact, lc_ms_reduced, rp_hplc_reduced, uv_vis]
+    value_labels:
+      {
+        hic: HIC,
+        lc_ms_intact: "LC-MS, intact",
+        lc_ms_reduced: "LC-MS, reduced",
+        rp_hplc_reduced: "RP-HPLC, reduced",
+        uv_vis: UV-Vis,
+      }
     indexed: true
     description: >-
       How its reported DAR was measured: hic by hydrophobic interaction chromatography,
@@ -43,6 +51,13 @@ fields:
     type: enum
     label: Distribution by
     values: [hic, lc_ms_intact, lc_ms_reduced, rp_hplc_reduced]
+    value_labels:
+      {
+        hic: HIC,
+        lc_ms_intact: "LC-MS, intact",
+        lc_ms_reduced: "LC-MS, reduced",
+        rp_hplc_reduced: "RP-HPLC, reduced",
+      }
     description: >-
       How its drug load distribution was measured. HIC and intact LC-MS separate the
       intact conjugate's species; reduced LC-MS and RP-HPLC separate its light and heavy

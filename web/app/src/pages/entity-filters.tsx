@@ -219,8 +219,8 @@ function opsHint(field: FieldDef, ops: { label: string }[]): string {
     .join(", ");
 }
 
-/** A filter's value as a chip says it: a state by its label, a quantity with its unit, a
- * lab list's option by its label (`options`, by HRID). */
+/** A filter's value as a chip says it: a state or an enum's value by its label, a quantity
+ * with its unit, a lab list's option by its label (`options`, by HRID). */
 function valueWords(
   field: FieldDef,
   value: unknown,
@@ -229,8 +229,12 @@ function valueWords(
   if (value === null || value === undefined) return "";
   if (typeof value === "object" && !Array.isArray(value)) {
     const given = value as Record<string, unknown>;
-    if ("unit" in given && "value" in given)
-      return `${String(given["value"])} ${String(given["unit"])}`;
+    if ("unit" in given && "value" in given) {
+      // In a unit of its own, as people write it: µL for uL.
+      const unit = String(given["unit"]);
+      const symbol = field.input_units.find((u) => u.code === unit)?.symbol ?? unit;
+      return `${String(given["value"])} ${symbol}`;
+    }
     if (field.type === "making") {
       const kind = KINDS.find((k) => k.value === given["kind"])?.label;
       const says = SAYS.find((k) => k.value === given["by"])?.label;
@@ -240,7 +244,13 @@ function valueWords(
   }
   if (typeof value === "boolean") return value ? "yes" : "no";
   const text = typeof value === "string" ? value : JSON.stringify(value);
-  if (field.type === "enum" || field.type === "rule" || field.type === "state") {
+  // A list of an enum's values takes one of them: "has Ampicillin".
+  if (
+    field.type === "enum" ||
+    field.type === "rule" ||
+    field.type === "state" ||
+    (field.type === "list" && field.items === "enum")
+  ) {
     return optionLabel(field, text);
   }
   if (field.type === "quantity" && typeof value === "number") {

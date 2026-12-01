@@ -8635,12 +8635,12 @@
             "description": "The unit as people write it, such as Å for Ao.",
             "title": "Unit Symbol"
           },
-          "value_symbols": {
+          "value_labels": {
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Enums of UCUM units (`format: ucum`), and lists of them: how people write each value, such as µL for uL. Empty otherwise.",
-            "title": "Value Symbols",
+            "description": "Enums, and lists of them: how people read each of `values`, in order, such as Out of specification for `oos`, Does not conform for `does_not_conform`, or µL for the unit `uL`. Show these, never the values themselves. Empty otherwise.",
+            "title": "Value Labels",
             "type": "object"
           },
           "values": {
@@ -8688,6 +8688,14 @@
       "FieldTargetOut": {
         "description": "A field of the type a column may set, or why it can't.",
         "properties": {
+          "choice_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "How people read each of `choices`, such as Out of specification for `oos`: cells may say either.",
+            "title": "Choice Labels",
+            "type": "object"
+          },
           "choices": {
             "items": {
               "type": "string"
@@ -8780,6 +8788,7 @@
           "unit",
           "units",
           "choices",
+          "choice_labels",
           "to",
           "required",
           "identity",
@@ -20960,12 +20969,12 @@
             "description": "The unit as people write it, such as Å for Ao.",
             "title": "Unit Symbol"
           },
-          "value_symbols": {
+          "value_labels": {
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Enums of UCUM units (`format: ucum`), and lists of them: how people write each value, such as µL for uL. Empty otherwise.",
-            "title": "Value Symbols",
+            "description": "Enums, and lists of them: how people read each of `values`, in order, such as Out of specification for `oos`, Does not conform for `does_not_conform`, or µL for the unit `uL`. Show these, never the values themselves. Empty otherwise.",
+            "title": "Value Labels",
             "type": "object"
           },
           "values": {

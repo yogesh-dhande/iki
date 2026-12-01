@@ -51,7 +51,12 @@ fields:
     type: list
     label: Gives
     immutable: true
-    items: { type: enum, values: [mn, mw] }
+    items:
+      {
+        type: enum,
+        values: [mn, mw],
+        value_labels: { mn: Mn (number average), mw: Mw (weight average) },
+      }
     max_items: 2
     description: >-
       Which averages it gives: mn, the number average, by counting molecules; mw, the

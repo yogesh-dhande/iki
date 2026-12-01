@@ -910,9 +910,24 @@ function Spellings({
   field: SheetField;
   set: SetColumn;
 }) {
-  const choices = f.type === "bool" || f.item_type === "bool" ? ["true", "false"] : f.choices;
-  const plain = (s: string) => s.trim().toLowerCase();
-  const known = new Set([...choices.map(plain), "yes", "no", "y", "n", "1", "0", "x", "✓"]);
+  const truth = f.type === "bool" || f.item_type === "bool";
+  const choices = truth ? ["true", "false"] : f.choices;
+  // Each choice as people read it: Yes and No, an enum's values by their labels.
+  const said = (c: string) => (truth ? (c === "true" ? "Yes" : "No") : (f.choice_labels[c] ?? c));
+  // As the import compares them: in any case, without spaces, underscores or hyphens.
+  const plain = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, "");
+  const known = new Set([
+    ...choices.map(plain),
+    ...choices.map((c) => plain(said(c))),
+    "yes",
+    "no",
+    "y",
+    "n",
+    "1",
+    "0",
+    "x",
+    "✓",
+  ]);
   const cells = new Set<string>();
   for (const row of made.sample.slice(made.first_row - 1)) {
     const text = (row[column.index] ?? "").trim();
@@ -938,12 +953,12 @@ function Spellings({
               set(
                 column.index,
                 { values: Object.keys(next).length ? next : null },
-                `${columnName(column)}: “${cell}” is ${value || "not said"}`,
+                `${columnName(column)}: “${cell}” is ${value ? said(value) : "not said"}`,
               );
             }}
             options={[
               { value: "", label: `“${cell}” is…` },
-              ...choices.map((c) => ({ value: c, label: `“${cell}” is ${c}` })),
+              ...choices.map((c) => ({ value: c, label: `“${cell}” is ${said(c)}` })),
             ]}
           />
         </li>

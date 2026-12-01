@@ -9,7 +9,10 @@ fields:
     media_types: [chemical/x-mmcif, chemical/x-pdb, acme/protein.model_pdb]
     max_size: 2GiB
     required: true
-  method: { type: enum, values: [xray, nmr, cryo_em, predicted] }
+  method:
+    type: enum
+    values: [xray, nmr, cryo_em, predicted]
+    value_labels: { xray: X-ray, nmr: NMR, cryo_em: Cryo-EM }
   resolution: { type: quantity, unit: Ao, min: 0 }
   chains: { type: list, items: { type: ref, to: Protein }, min_items: 1 }
 display:

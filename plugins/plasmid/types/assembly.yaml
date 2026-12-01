@@ -31,6 +31,14 @@ fields:
     required: true
     indexed: true
     values: [digest, restriction_ligation, golden_gate, gibson, gateway_lr, gateway_bp, topo]
+    value_labels:
+      {
+        restriction_ligation: Restriction–ligation,
+        golden_gate: Golden Gate,
+        gateway_lr: Gateway LR,
+        gateway_bp: Gateway BP,
+        topo: TOPO,
+      }
     description: >-
       How the parts are joined, or how one is cut. A digest cuts the backbone with the
       plan's enzymes and keeps a band, which is a linear molecule: a vector linearised by

@@ -20,6 +20,7 @@ export type Attempt = Schemas["RunAttemptOut"];
 export type AttemptState = Attempt["state"];
 export type Action = Schemas["ActionOut"];
 export type ActionInput = Action["inputs"][number];
+export type ActionParam = Action["params"][number];
 export type Batch = Schemas["BatchOut"];
 export type Workflow = Schemas["WorkflowOut"];
 export type WorkflowRun = Schemas["WorkflowRunOut"];

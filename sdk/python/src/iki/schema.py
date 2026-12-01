@@ -1973,14 +1973,16 @@ class FieldOut(TypedDict):
     unit: str | None
     #: The unit as people write it, such as Å for Ao.
     unit_symbol: str | None
-    #: Enums of UCUM units (`format: ucum`), and lists of them: how people write each value, such as µL for uL. Empty otherwise.
-    value_symbols: NotRequired[dict[str, str]]
+    #: Enums, and lists of them: how people read each of `values`, in order, such as Out of specification for `oos`, Does not conform for `does_not_conform`, or µL for the unit `uL`. Show these, never the values themselves. Empty otherwise.
+    value_labels: NotRequired[dict[str, str]]
     #: Enums and lists of them: the allowed values (for a list, its items'). Procedure-driven states: the names this type requires of its procedure.
     values: list[str]
 
 
 class FieldTargetOut(TypedDict):
     """A field of the type a column may set, or why it can't."""
+    #: How people read each of `choices`, such as Out of specification for `oos`: cells may say either.
+    choice_labels: dict[str, str]
     choices: list[str]
     #: Part of what makes a record the same as another.
     identity: bool
@@ -4682,8 +4684,8 @@ class ParamOut(TypedDict):
     unit: str | None
     #: The unit as people write it, such as Å for Ao.
     unit_symbol: str | None
-    #: Enums of UCUM units (`format: ucum`), and lists of them: how people write each value, such as µL for uL. Empty otherwise.
-    value_symbols: NotRequired[dict[str, str]]
+    #: Enums, and lists of them: how people read each of `values`, in order, such as Out of specification for `oos`, Does not conform for `does_not_conform`, or µL for the unit `uL`. Show these, never the values themselves. Empty otherwise.
+    value_labels: NotRequired[dict[str, str]]
     #: Enums and lists of them: the allowed values (for a list, its items'). Procedure-driven states: the names this type requires of its procedure.
     values: list[str]
 

@@ -475,6 +475,38 @@ parts:
 """
 
 
+def test_an_enums_labels_name_its_values(tmp_path: Path) -> None:
+    # How people read an enum's values (`oos` is Out of specification): a label for a value
+    # it hasn't got would never show, and only an enum's values have labels.
+    labelled = fields(
+        """\
+        outcome: { type: enum, values: [pass, oos], value_labels: { oos: Out of specification } }
+        markers:
+          type: list
+          items: { type: enum, values: [ura3, leu2], value_labels: { ura3: URA3, leu2: LEU2 } }
+        """
+    )
+    result = make(tmp_path, labelled)
+    assert codes(result) == []
+    assert result.plugin is not None
+    outcome = result.plugin.types["acme/lab.Assay"].fields["outcome"]
+    assert outcome.value_labels == {"oos": "Out of specification"}
+    markers = result.plugin.types["acme/lab.Assay"].fields["markers"].items
+    assert markers is not None and markers.value_labels == {"ura3": "URA3", "leu2": "LEU2"}
+    assert only(
+        make(tmp_path, labelled.replace("{ oos: Out", "{ OOS: Out")), "value-label-unknown"
+    ) == (
+        "`OOS` isn't one of the values `outcome` takes (`pass`, `oos`), so its label would never "
+        "show."
+    )
+    assert codes(make(tmp_path, labelled.replace("{ ura3: URA3,", "{ ura4: URA3,"))) == [
+        "value-label-unknown"
+    ]
+    assert codes(make(tmp_path, fields("name: { type: string, value_labels: { a: A } }"))) == [
+        "schema"
+    ]
+
+
 def test_a_list_can_have_rows_of_typed_fields(tmp_path: Path) -> None:
     """ADR 0137: each row's fields, and per role its count and what it refers to."""
     batch = TYPE.replace("Assay", "Batch").replace("ASY", "BTC")

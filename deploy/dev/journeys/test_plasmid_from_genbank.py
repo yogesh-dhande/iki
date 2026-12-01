@@ -125,7 +125,7 @@ def test_register_a_plasmid_from_genbank_and_find_it_by_its_resistance(
         page.wait_for_url(re.compile(r"filters=.*bacterial_resistance.*ampicillin"))
         expect(
             page.get_by_role(
-                "button", name=re.compile(r"^Filter 1: Bacterial resistance has ampicillin")
+                "button", name=re.compile(r"^Filter 1: Bacterial resistance has Ampicillin")
             )
         ).to_be_visible()
         expect(

@@ -40,6 +40,7 @@ import {
   typeDisplayName,
   typeDisplayText,
   typeLabel,
+  valueLabel,
   valueText,
   type Entity,
   type EntityType,
@@ -500,7 +501,7 @@ function directionWords(field: FieldDef, descending: boolean): string {
     const values = field.values.length ? field.values : field.states.map((st) => st.name);
     const end = descending ? values[values.length - 1] : values[0];
     if (end !== undefined && values.length > 1) {
-      const said = field.states.find((st) => st.name === end)?.label ?? end.replaceAll("_", " ");
+      const said = field.states.find((st) => st.name === end)?.label ?? valueLabel(field, end);
       return `${inSentence(said)} first`;
     }
   }

@@ -668,8 +668,7 @@ export function valueText(
     case "quantity":
       return quantity(field, value as number, values).shown;
     case "enum":
-      // A unit (`format: ucum`), as people write it: µL for uL.
-      return field.value_symbols?.[value as string] ?? (value as string);
+      return valueLabel(field, value as string);
     case "date":
       return formatDate(value as string);
     case "datetime":
@@ -727,6 +726,13 @@ export function unsentLabel(
   entity: { request?: Pick<Schemas["RequestSidesOut"], "submission_info"> | null } | undefined,
 ): string {
   return entity?.request?.submission_info.label ?? "";
+}
+
+/** One of an enum's values as people read it, as its type words it: Out of specification
+ * for `oos`, Does not conform for `does_not_conform`, µL for the unit `uL`. Never the value
+ * itself, unless the type no longer has it. */
+export function valueLabel(field: Pick<FieldDef, "value_labels">, value: string): string {
+  return field.value_labels?.[value] ?? value;
 }
 
 /** A state field's state (ADR 0125), as people read it: its label, or its name. */
