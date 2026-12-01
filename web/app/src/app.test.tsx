@@ -1697,6 +1697,31 @@ describe("notifications", () => {
     expect(FakeEventSource.current()).toBeDefined();
     expect(FakeEventSource.opened).toHaveLength(2);
   });
+
+  it("closes the stream as a navigation away begins, before the browser cuts it off", async () => {
+    signedIn();
+    answer("GET /api/v1/projects", page([]));
+    await renderApp("/projects/");
+    const stream = FakeEventSource.current();
+    act(() => {
+      window.dispatchEvent(new Event("beforeunload"));
+    });
+    expect(stream?.readyState).toBe(EventSource.CLOSED);
+    expect(FakeEventSource.current()).toBeUndefined();
+    // Shown again while it leaves (another tab closed over it): still nothing opens.
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(FakeEventSource.current()).toBeUndefined();
+    // The navigation didn't happen (a download, say): the next thing done on the page
+    // opens it again.
+    act(() => {
+      // Shift: a key react-aria, which also listens, doesn't take as keyboard use.
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift" }));
+    });
+    expect(FakeEventSource.current()).toBeDefined();
+    expect(FakeEventSource.opened).toHaveLength(2);
+  });
 });
 
 describe("webhooks", () => {

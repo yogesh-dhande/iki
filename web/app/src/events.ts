@@ -13,9 +13,11 @@
  *   notifications and My work are read again, as on `ready`.
  * - A tab hidden for a while closes its stream and reopens it when shown, so
  *   background tabs don't hold a connection each.
- * - Leaving the page closes its stream then, not when the browser gets round to
- *   it, so a page kept for going back to holds no connection (a browser keeps a
- *   page that has one open less often). It opens again when the page is back.
+ * - Leaving the page closes its stream as the navigation begins (page-reads.ts),
+ *   not when the browser gets round to it: WebKit cuts a document's loads off
+ *   before pagehide and logs a stream it cuts off as an error, and a page kept
+ *   for going back to then holds no connection (a browser keeps a page that has
+ *   one open less often). It opens again if the page stays or is back.
  * - If the server refuses the stream (too many tabs, or signed out), the
  *   browser stops; this checks who's signed in and tries again later.
  * - When the session has ended, the page says so (see `markSignedOut`) but
@@ -25,6 +27,7 @@
 import { useEffect } from "react";
 
 import { iki, isSignedOut, markSignedOut, NOTIFICATIONS, queryClient, unreadQuery } from "./api";
+import { isLeaving, whileHere } from "./page-reads";
 import { WORK } from "./people";
 
 export const EVENTS_URL = "/api/v1/events";
@@ -76,7 +79,7 @@ export function useLiveUpdates(enabled: boolean): void {
     };
 
     const open = () => {
-      if (source || isSignedOut()) return;
+      if (source || isSignedOut() || isLeaving()) return;
       const stream = new EventSource(EVENTS_URL, { withCredentials: true });
       source = stream;
       stream.addEventListener("ready", (event: MessageEvent<string>) => {
@@ -134,25 +137,22 @@ export function useLiveUpdates(enabled: boolean): void {
       }
     };
 
-    const onPageHide = () => {
+    const leave = () => {
       clearTimeout(hiddenTimer);
       clearTimeout(retryTimer);
       close();
     };
-    const onPageShow = (event: PageTransitionEvent) => {
-      // Back from the back/forward cache: a page loaded anew opens its stream above.
-      if (event.persisted && document.visibilityState !== "hidden") open();
+    const back = () => {
+      if (document.visibilityState !== "hidden") open();
     };
 
     open();
     document.addEventListener("visibilitychange", onVisibility);
-    window.addEventListener("pagehide", onPageHide);
-    window.addEventListener("pageshow", onPageShow);
+    const stopWatching = whileHere(leave, back);
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("pagehide", onPageHide);
-      window.removeEventListener("pageshow", onPageShow);
-      onPageHide();
+      stopWatching();
+      leave();
     };
   }, [enabled]);
 }
