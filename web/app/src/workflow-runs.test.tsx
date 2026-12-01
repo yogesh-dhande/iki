@@ -7,7 +7,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { KINASE, renderApp, withTypes } from "./entity-fixtures";
-import { ACTION, run, WORKFLOW_ID, workflowRun } from "./run-fixtures";
+import { ACTION, run, stepInfo, WORKFLOW_ID, workflowRun } from "./run-fixtures";
 import { answer, calls, FakeEventSource, page } from "./test-server";
 
 const EVENTS = "/api/v1/workflow-runs/WF-000001/events";
@@ -122,6 +122,7 @@ describe("a workflow run's page", () => {
           {
             ...properties,
             state: "skipped",
+            state_info: stepInfo("skipped"),
             run: null,
             when: [
               {

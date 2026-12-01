@@ -11,11 +11,10 @@ import {
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import { AgentRows, Through } from "../agent";
 import { iki, problemOf, projectByIdQuery, useApiMutation } from "../api";
-import { ENTITIES } from "../entities";
 import { usePageTitle } from "../layout";
 import {
   actionLabel,
@@ -23,8 +22,6 @@ import {
   batchQuery,
   batchRunsQuery,
   finished,
-  RUNS,
-  STATUS,
   useBatchUpdates,
   type Batch,
   type RunStatus,
@@ -43,6 +40,8 @@ import {
   useMessages,
 } from "../ui";
 import { StatusBadge } from "./run-text";
+import { useRefreshWhenDone } from "../refreshed-when";
+import { RUN_STATUS } from "../status-words";
 
 /** The order a batch's counts read in: going first, then how they ended. */
 const ORDER: RunStatus[] = [
@@ -81,15 +80,13 @@ function CancelBatch({ batch }: { batch: Batch }) {
   const [reason, setReason] = useState("");
   const { say } = useMessages();
   const client = useQueryClient();
-  const cancel = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.POST("/api/v1/batches/{ref}/cancel", {
-          params: { path: { ref: batch.id } },
-          body: { reason: reason.trim() },
-        }),
-      ),
-    [RUNS],
+  const cancel = useApiMutation(async () =>
+    unwrap(
+      await iki.POST("/api/v1/batches/{ref}/cancel", {
+        params: { path: { ref: batch.id } },
+        body: { reason: reason.trim() },
+      }),
+    ),
   );
   if (!batch.can.cancel) return null;
   const left = batch.size - done(batch);
@@ -158,7 +155,6 @@ export function BatchPage() {
   const label = actionLabel(actions, batch.action);
   usePageTitle(`${label} (${batch.hrid})`);
   const project = useQuery(projectByIdQuery(batch.project)).data;
-  const client = useQueryClient();
   const runs = useInfiniteQuery(batchRunsQuery(batch.hrid, status));
   const items = runs.data?.pages.flatMap((p) => p.items) ?? [];
   const ended = done(batch);
@@ -166,20 +162,13 @@ export function BatchPage() {
   useBatchUpdates(batch.hrid, going);
 
   // When it ends, what its runs changed is read again wherever it shows.
-  const wasGoing = useRef(going);
-  useEffect(() => {
-    if (!going && wasGoing.current) {
-      void client.invalidateQueries({ queryKey: ENTITIES });
-      void client.invalidateQueries({ queryKey: [...RUNS, "list"] });
-    }
-    wasGoing.current = going;
-  }, [going, client]);
+  useRefreshWhenDone(!going, "batch ended");
 
   const each = action?.inputs.find((i) => i.name === batch.each)?.label ?? batch.each;
   const shown = counts(batch);
   const choices = [
     { value: "all", label: `Every status (${String(batch.size)})` },
-    ...shown.map(([s, n]) => ({ value: s, label: `${STATUS[s]} (${String(n)})` })),
+    ...shown.map(([s, n]) => ({ value: s, label: `${RUN_STATUS[s]} (${String(n)})` })),
   ];
   return (
     <>
@@ -269,7 +258,9 @@ export function BatchPage() {
         {runs.isPending ? <Loading label="Loading runs…" /> : null}
         {runs.error ? <ProblemAlert problem={problemOf(runs.error)} /> : null}
         {runs.isSuccess && items.length === 0 && status ? (
-          <p className="muted empty">No runs of this batch are {STATUS[status].toLowerCase()}.</p>
+          <p className="muted empty">
+            No runs of this batch are {RUN_STATUS[status].toLowerCase()}.
+          </p>
         ) : null}
         {items.length ? (
           <ul className="rows">
@@ -293,7 +284,7 @@ export function BatchPage() {
                     {run.error ? <p className="row-reason">{run.error.message}</p> : null}
                   </div>
                   <div className="row-tags">
-                    <StatusBadge status={run.status} />
+                    <StatusBadge run={run} />
                   </div>
                 </li>
               );

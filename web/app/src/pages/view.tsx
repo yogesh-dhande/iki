@@ -13,7 +13,6 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 
 import { iki, problemOf, useApiMutation } from "../api";
 import {
-  ENTITIES,
   recordQuery,
   recordSearch,
   revisionQuery,
@@ -169,7 +168,7 @@ export function SavedViewPanel({ view, types }: { view: Entity; types: EntityTyp
         body: { values: { state: saved, target_revisions: revisions }, reason: "" },
       }),
     );
-  }, [ENTITIES, ["views"]]);
+  });
 
   if (!targets.length || targets.some((t) => !view.refs[t.id])) {
     return (

@@ -23,7 +23,8 @@ import {
 } from "../signature-authentication";
 import { Badge, Button, buttonClass, Loading, PageTitle, ProblemAlert } from "../ui";
 import { useEntity } from "./entity-header";
-import { STATUS, unseenText } from "./entity-signatures";
+import { SIGNATURE_STATUS } from "../status-words";
+import { unseenText } from "./entity-signatures";
 import { NotFound } from "./errors";
 import { UtcTime } from "./revision-text";
 
@@ -188,7 +189,9 @@ function SignatureBody({ entity, signature }: { entity: Entity; signature: Signa
           ))}
           <dt>Where it stands</dt>
           <dd>
-            <Badge muted={signature.status !== "carried"}>{STATUS[signature.status]}</Badge>{" "}
+            <Badge muted={signature.status !== "carried"}>
+              {SIGNATURE_STATUS[signature.status]}
+            </Badge>{" "}
             {signature.status_detail}
           </dd>
         </dl>

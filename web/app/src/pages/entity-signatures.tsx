@@ -26,6 +26,8 @@ import {
   TextField,
   useMessages,
 } from "../ui";
+import { refreshFor } from "../refreshed-when";
+import { SIGNATURE_STATUS } from "../status-words";
 
 type SignCan = Schemas["SignCan"];
 type Slot = Schemas["SignatureCan"];
@@ -73,13 +75,6 @@ export const leave = {
   to(url: string): void {
     window.location.assign(url);
   },
-};
-
-export const STATUS: Record<Signature["status"], string> = {
-  carried: "Carried",
-  pending: "Waiting for others",
-  withdrawn: "Withdrawn",
-  lapsed: "Lapsed",
 };
 
 export function EntitySignatures({ entity, signing }: { entity: Entity; signing?: string }) {
@@ -336,7 +331,7 @@ function Given({
           </span>
         ))}
         <span className="row-meta">
-          <Badge muted={signature.status !== "carried"}>{STATUS[signature.status]}</Badge>{" "}
+          <Badge muted={signature.status !== "carried"}>{SIGNATURE_STATUS[signature.status]}</Badge>{" "}
           {signature.status_detail}
         </span>
         {checked ? (
@@ -412,7 +407,6 @@ function SignDialog({
           },
         }),
       ),
-    [],
   );
   // It signs the revision it was opened at, and its registry entry's: what the person
   // read. If either moves on, it says so and they review and sign again.
@@ -551,15 +545,13 @@ function WithdrawDialog({
 }) {
   const [reason, setReason] = useState("");
   const { say } = useMessages();
-  const withdraw = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.POST("/api/v1/signatures/{signature_id}/withdrawal", {
-          params: { path: { signature_id: signature.id } },
-          body: { reason: reason.trim() },
-        }),
-      ),
-    [ENTITIES],
+  const withdraw = useApiMutation(async () =>
+    unwrap(
+      await iki.POST("/api/v1/signatures/{signature_id}/withdrawal", {
+        params: { path: { signature_id: signature.id } },
+        body: { reason: reason.trim() },
+      }),
+    ),
   );
   return (
     <ConfirmDialog
@@ -602,8 +594,10 @@ function SigningResult({ entity, signing }: { entity: Entity; signing: string })
   const { project } = useSearch({ from: "/entities/$ref" });
   const client = useQueryClient();
   const done: Signing | undefined = found.data;
+  // Signed, however soon the page saw it: the identity provider sent the person back to a
+  // page that may have read the record before the signature was given.
   useEffect(() => {
-    if (done?.status === "signed") void client.invalidateQueries({ queryKey: ENTITIES });
+    if (done?.status === "signed") refreshFor(client, "signing signed");
   }, [done?.status, client]);
   if (found.error) return <ProblemAlert problem={problemOf(found.error)} />;
   if (done?.record !== entity.id) return null;

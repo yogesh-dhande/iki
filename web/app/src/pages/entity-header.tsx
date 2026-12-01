@@ -447,7 +447,6 @@ function ArchiveDialog({
           body: { archived, reason: reason.trim() },
         }),
       ),
-    [ENTITIES],
   );
   const close = () => {
     onClose();

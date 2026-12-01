@@ -15,7 +15,7 @@ import { iki, problemOf, projectsQuery, useApiMutation } from "../api";
 import { money } from "../costs";
 import { useForm } from "../forms";
 import { usePageTitle } from "../layout";
-import { OUTSIDE_APIS, outsideApisQuery, type OutsideApi } from "../outside-apis";
+import { outsideApisQuery, type OutsideApi } from "../outside-apis";
 import { actionsQuery, type Action } from "../runs";
 import {
   Badge,
@@ -51,15 +51,13 @@ function ApproveDialog({ api, onClose }: { api: OutsideApi; onClose: () => void 
   // The projects load after the dialog opens: until one's picked, the first is.
   const project = picked || (choices[0]?.id ?? "");
   const [note, setNote] = useState("");
-  const approve = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.POST("/api/v1/outside-apis/{name}/approvals", {
-          params: { path: { name: api.api } },
-          body: { project, note: note.trim() },
-        }),
-      ),
-    [OUTSIDE_APIS],
+  const approve = useApiMutation(async () =>
+    unwrap(
+      await iki.POST("/api/v1/outside-apis/{name}/approvals", {
+        params: { path: { name: api.api } },
+        body: { project, note: note.trim() },
+      }),
+    ),
   );
   const form = useForm(approve.error, approve.isPending);
 
@@ -155,7 +153,7 @@ function ApprovalRow({ api, approval }: { api: OutsideApi; approval: Approval })
     await iki.DELETE("/api/v1/outside-apis/{name}/approvals/{project_id}", {
       params: { path: { name: api.api, project_id: approval.project } },
     });
-  }, [OUTSIDE_APIS]);
+  });
   return (
     <tr>
       <th scope="row">

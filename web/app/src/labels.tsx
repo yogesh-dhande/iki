@@ -177,23 +177,21 @@ export function LabelDialog({
   const vendor = vendorAsked && !!size?.code128;
   const ids = records.map((r) => r.id);
   const options: Options = { size: sizeKey, symbology, dpi: Number(dpi), vendor };
-  const prepare = useApiMutation(
-    async (format: "print" | "zpl") =>
-      unwrap(
-        await iki.POST("/api/v1/storage/labels", {
-          body: {
-            records: ids,
-            size: sizeKey,
-            format,
-            symbology,
-            dpi: Number(dpi),
-            copies: Number(copies) || 1,
-            ...(vendor ? { include_vendor_code: true } : {}),
-            preview: false,
-          },
-        }),
-      ),
-    [],
+  const prepare = useApiMutation(async (format: "print" | "zpl") =>
+    unwrap(
+      await iki.POST("/api/v1/storage/labels", {
+        body: {
+          records: ids,
+          size: sizeKey,
+          format,
+          symbology,
+          dpi: Number(dpi),
+          copies: Number(copies) || 1,
+          ...(vendor ? { include_vendor_code: true } : {}),
+          preview: false,
+        },
+      }),
+    ),
   );
   const preview = usePreviewLabels(ids, options);
   const shown = preview.data ?? [];

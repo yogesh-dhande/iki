@@ -13,9 +13,9 @@ import {
   ENTITIES,
   editReturns,
   entityQuery,
-  NOT_SENT,
   stateFields,
   stateLabel,
+  unsentLabel,
   unsentState,
   type Entity,
   type EntityType,
@@ -33,7 +33,6 @@ import {
   TextField,
   useMessages,
 } from "../ui";
-import { WORK } from "../people";
 import { listed } from "../requests";
 import { changedProblem, useRevisioned, type IfMatch } from "../revisioned";
 
@@ -58,7 +57,7 @@ export function StateBadges({ entity, type }: { entity: Entity; type: EntityType
       {unsent.length ? (
         <>
           {" "}
-          <Badge muted>{NOT_SENT}</Badge>
+          <Badge muted>{unsentLabel(entity)}</Badge>
         </>
       ) : null}
       {entity.locked ? (
@@ -293,16 +292,13 @@ function SetStateDialog({
   const { say } = useMessages();
   const client = useQueryClient();
   const target = options.find((o) => o.name === state);
-  const set = useApiMutation(
-    async (header: IfMatch) =>
-      unwrap(
-        await iki.POST("/api/v1/entities/{ref}/states/{field}", {
-          params: { path: { ref: entity.id, field: field.name }, header },
-          body: { state, reason: reason.trim() },
-        }),
-      ),
-    // Its new state may make it someone's work, or no longer (ADR 0122).
-    [ENTITIES, WORK],
+  const set = useApiMutation(async (header: IfMatch) =>
+    unwrap(
+      await iki.POST("/api/v1/entities/{ref}/states/{field}", {
+        params: { path: { ref: entity.id, field: field.name }, header },
+        body: { state, reason: reason.trim() },
+      }),
+    ),
   );
   // From the revision the person opened it at, which they reviewed.
   const rev = useRevisioned(entity, { error: set.error, refresh: ENTITIES });

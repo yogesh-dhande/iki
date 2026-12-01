@@ -3,11 +3,17 @@
 import type { Schemas } from "@ikisci/sdk";
 
 import { field, KINASE } from "./entity-fixtures";
-import { STATUS } from "./runs";
+import { RUN_STATUS as STATUS, STEP_STATE } from "./status-words";
 import { ME } from "./test-server";
 
 function statusInfo(name: Schemas["RunStatus"]): Schemas["StatusWording"] {
   return { name, label: STATUS[name], description: `The run is ${STATUS[name].toLowerCase()}.` };
+}
+
+/** A workflow step's state as the server words it. */
+export function stepInfo(name: Schemas["StepState"]): Schemas["StatusWording"] {
+  const label = STEP_STATE[name];
+  return { name, label, description: `The step is ${label.toLowerCase()}.` };
 }
 
 export const RUN_ID = "00000000-0000-7000-8000-0000000000r1";

@@ -21,14 +21,7 @@ import { useState, type SubmitEvent } from "react";
 
 import { iki, problemOf, projectsQuery, useApiMutation } from "../api";
 import { changedProblem, useRevisioned, type IfMatch } from "../revisioned";
-import {
-  ENTITIES,
-  inSentence,
-  typeLabel,
-  typesQuery,
-  type EntityType,
-  type FieldDef,
-} from "../entities";
+import { inSentence, typeLabel, typesQuery, type EntityType, type FieldDef } from "../entities";
 import { FieldInput, inSentenceLabel, orList } from "../entity-inputs";
 import { encode, initialDraft, isBlank, toDraft } from "../entity-values";
 import { required, useForm } from "../forms";
@@ -352,15 +345,13 @@ function AddToProject({ entry }: { entry: Entry }) {
   const [picked, setPicked] = useState("");
   const [reason, setReason] = useState("");
   const target = choices.find((p) => p.id === picked) ?? choices[0];
-  const add = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.POST("/api/v1/entries/{ref}/records", {
-          params: { path: { ref: entry.id } },
-          body: { project: target?.id ?? "", values: {}, reason: reason.trim() },
-        }),
-      ),
-    [ENTITIES],
+  const add = useApiMutation(async () =>
+    unwrap(
+      await iki.POST("/api/v1/entries/{ref}/records", {
+        params: { path: { ref: entry.id } },
+        body: { project: target?.id ?? "", values: {}, reason: reason.trim() },
+      }),
+    ),
   );
   if (!target || entry.superseded) return null;
   return (
@@ -458,7 +449,6 @@ function Curate({ entry, type, types }: { entry: Entry; type: EntityType; types:
           }),
         )
       }
-      invalidate={[ENTITIES]}
       refresh={entryQuery(entry.hrid).queryKey}
       reasonHelp="Why, for the record. Every project with it sees it in the history."
       reasonMissing="Say why: every project with it sees it in the history."
@@ -539,7 +529,6 @@ function Supersede({ entry, types }: { entry: Entry; types: EntityType[] }) {
             : { replacement: replacement.trim().toUpperCase(), reason: reason.trim() },
         }),
       ),
-    [ENTITIES],
   );
   // The entry as the registrar asked to confirm it, which it's superseded from (ADR 0300).
   const rev = useRevisioned(entry, {
@@ -875,15 +864,13 @@ function MoveReferences({
   const [moved, setMoved] = useState<{ project: string; hrids: string[] } | null>(null);
   const target = mine.find((p) => p.id === picked) ?? mine.find((p) => p.slug === asked) ?? mine[0];
   const code = typeof entry.values["code"] === "string" ? entry.values["code"] : "";
-  const move = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.POST("/api/v1/lists/{name}/options/{code}/move", {
-          params: { path: { name: type.name, code } },
-          body: { project: target?.id ?? "", reason: reason.trim() },
-        }),
-      ),
-    [ENTITIES],
+  const move = useApiMutation(async () =>
+    unwrap(
+      await iki.POST("/api/v1/lists/{name}/options/{code}/move", {
+        params: { path: { name: type.name, code } },
+        body: { project: target?.id ?? "", reason: reason.trim() },
+      }),
+    ),
   );
   const form = useForm(move.error, move.isPending);
   if (!target) return null;

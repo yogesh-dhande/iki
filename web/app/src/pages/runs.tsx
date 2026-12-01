@@ -26,7 +26,7 @@ import {
 } from "../api";
 import { capacityText, slurmRequestText, type AttemptSlurm } from "../compute";
 import { machineTime, money } from "../costs";
-import { ENTITIES, formatSize, typeLabel, typesQuery } from "../entities";
+import { formatSize, typeLabel, typesQuery } from "../entities";
 import { usePageTitle } from "../layout";
 import { useReadableProjects } from "../lists";
 import { useMedia } from "../media";
@@ -45,9 +45,7 @@ import {
   pluginOf,
   projectRunsQuery,
   readLog,
-  RUNS,
   runQuery,
-  STATUS,
   useRunUpdates,
   type Artifact,
   type Attempt,
@@ -73,6 +71,8 @@ import { ToolbarSelect } from "./entity-filters";
 import { useProject } from "../project";
 import { ParkedNote, RunOutsideApis } from "./run-outside-apis";
 import { StatusBadge } from "./run-text";
+import { refreshFor, useRefreshWhenDone } from "../refreshed-when";
+import { APPROVAL_STATE, ARTIFACT_STATE, RUN_STATUS } from "../status-words";
 
 const EFFECT: Record<Run["effects"][number]["kind"], string> = {
   created: "Created",
@@ -156,7 +156,7 @@ const metricNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3
 
 const STATUS_CHOICES = [
   { value: "all", label: "Any" },
-  ...Object.entries(STATUS).map(([value, label]) => ({ value, label })),
+  ...Object.entries(RUN_STATUS).map(([value, label]) => ({ value, label })),
 ] as const;
 
 /** Why a self-hosted run has no machine to take it (ADR 0112), and who can fix that. */
@@ -260,7 +260,7 @@ function useRefreshAsRunsEnd(items: readonly Run[]): void {
   useEffect(() => {
     const now = new Set(going.split(" "));
     if (was.current.split(" ").some((id) => id && !now.has(id))) {
-      void client.invalidateQueries({ queryKey: ENTITIES });
+      refreshFor(client, "run in a list ended");
     }
     was.current = going;
   }, [going, client]);
@@ -327,7 +327,7 @@ function RunList({
       {runs.isSuccess && items.length === 0 ? (
         <p className="muted empty">
           {status
-            ? `No runs are ${STATUS[status].toLowerCase()}.`
+            ? `No runs are ${RUN_STATUS[status].toLowerCase()}.`
             : project
               ? `No runs yet. When someone runs an action in ${across ? project.name : "this project"}, it’s listed here.`
               : "No runs you can read yet. When someone runs an action in one of your projects, it’s listed here."}
@@ -396,7 +396,7 @@ function RunList({
                     <td className="muted">{names.get(run.project)?.name ?? ""}</td>
                   ) : null}
                   <td>
-                    <StatusBadge status={run.status} />
+                    <StatusBadge run={run} />
                   </td>
                   <td>{run.requested_by.name}</td>
                   <td className="list-table-end muted">
@@ -435,15 +435,13 @@ function CancelRun({ run }: { run: Run }) {
   const [reason, setReason] = useState("");
   const { say } = useMessages();
   const client = useQueryClient();
-  const cancel = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.POST("/api/v1/runs/{ref}/cancel", {
-          params: { path: { ref: run.id } },
-          body: { reason: reason.trim() },
-        }),
-      ),
-    [RUNS],
+  const cancel = useApiMutation(async () =>
+    unwrap(
+      await iki.POST("/api/v1/runs/{ref}/cancel", {
+        params: { path: { ref: run.id } },
+        body: { reason: reason.trim() },
+      }),
+    ),
   );
   if (!run.can.cancel) return null;
   const close = () => {
@@ -530,15 +528,13 @@ function ReproduceRun({ run }: { run: Run }) {
   const navigate = useNavigate();
   const original = reproducible(run);
   const statements = sends(run);
-  const reproduce = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.POST("/api/v1/runs/{ref}/reproduce", {
-          params: { path: { ref: original.id } },
-          body: { reason: reason.trim(), consent: agreed ? consentFor(statements) : [] },
-        }),
-      ),
-    [RUNS],
+  const reproduce = useApiMutation(async () =>
+    unwrap(
+      await iki.POST("/api/v1/runs/{ref}/reproduce", {
+        params: { path: { ref: original.id } },
+        body: { reason: reason.trim(), consent: agreed ? consentFor(statements) : [] },
+      }),
+    ),
   );
   if (!run.can.reproduce) return null;
   const close = () => {
@@ -671,7 +667,7 @@ function ReusedNote({ run }: { run: Run }) {
         },
       }),
     );
-  }, [RUNS]);
+  });
   return (
     <div className="alert alert-info" role="status">
       <p>
@@ -847,24 +843,20 @@ function ApprovalRequest({ run, approval }: { run: Run; approval: Approval }) {
   const reasonField = useRef<HTMLDivElement>(null);
   const { say } = useMessages();
   const others = approval.runs.length - 1;
-  const approve = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.POST("/api/v1/run-approvals/{approval_id}/approve", {
-          params: { path: { approval_id: approval.id } },
-        }),
-      ),
-    [RUNS],
+  const approve = useApiMutation(async () =>
+    unwrap(
+      await iki.POST("/api/v1/run-approvals/{approval_id}/approve", {
+        params: { path: { approval_id: approval.id } },
+      }),
+    ),
   );
-  const decline = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.POST("/api/v1/run-approvals/{approval_id}/decline", {
-          params: { path: { approval_id: approval.id } },
-          body: { note: note.trim() },
-        }),
-      ),
-    [RUNS],
+  const decline = useApiMutation(async () =>
+    unwrap(
+      await iki.POST("/api/v1/run-approvals/{approval_id}/decline", {
+        params: { path: { approval_id: approval.id } },
+        body: { note: note.trim() },
+      }),
+    ),
   );
   const closeDecline = () => {
     setDeclining(false);
@@ -1032,7 +1024,8 @@ function ImportedRows({ imported }: { imported: NonNullable<Run["imported"]> }) 
         <>
           <dt>Approval there</dt>
           <dd>
-            {approval.state === "approved" ? "Approved" : "Not approved"}
+            {(APPROVAL_STATE as Record<string, string | undefined>)[approval.state] ??
+              approval.state}
             {approval.decided_by ? ` by ${approval.decided_by}` : ""}
             {approval.decided_at ? (
               <>
@@ -1153,7 +1146,7 @@ function approvalText(approval: Approval) {
     case "declined":
       return (
         <>
-          {approval.state === "approved" ? "Approved" : "Declined"}
+          {APPROVAL_STATE[approval.state]}
           {approval.decided_by ? ` by ${approval.decided_by.name}` : ""}{" "}
           {approval.decided_at ? <RelativeTime value={approval.decided_at} /> : null}
           {approval.note ? <span className="preserve-lines">: {approval.note}</span> : null}
@@ -1162,7 +1155,7 @@ function approvalText(approval: Approval) {
     case "expired":
       return <>Expired: nobody approved it in time</>;
     default:
-      return <>Waiting</>;
+      return <>{APPROVAL_STATE.pending}</>;
   }
 }
 
@@ -1500,7 +1493,7 @@ function AttemptRow({
     <li className="row row-stacked">
       <div className="row-main">
         <span className="row-title">
-          Attempt {attempt.attempt} <StatusBadge status={attempt.state} />
+          Attempt {attempt.attempt} <StatusBadge attempt={attempt.state} />
         </span>
         <span className="row-meta">
           {attempt.worker
@@ -1642,7 +1635,6 @@ export function RunPage() {
   const project = useQuery(projectByIdQuery(run.project)).data;
   const attempts = useQuery(attemptsQuery(run.hrid));
   const artifacts = useQuery(artifactsQuery(run.hrid)).data ?? [];
-  const client = useQueryClient();
   const [sizes, setSizes] = useState<Record<number, number>>({});
   const done = finished(run.status);
   useRunUpdates(run.hrid, !done, (attempt, size) => {
@@ -1650,16 +1642,7 @@ export function RunPage() {
   });
 
   // When it ends, what it changed is read again wherever it shows.
-  const wasDone = useRef(done);
-  useEffect(() => {
-    if (done && !wasDone.current) {
-      void client.invalidateQueries({ queryKey: ENTITIES });
-      void client.invalidateQueries({ queryKey: attemptsQuery(run.hrid).queryKey });
-      void client.invalidateQueries({ queryKey: artifactsQuery(run.hrid).queryKey });
-      void client.invalidateQueries({ queryKey: [...RUNS, "list"] });
-    }
-    wasDone.current = done;
-  }, [done, client, run.hrid]);
+  useRefreshWhenDone(done, "run ended", run.hrid);
 
   const tense = tenseOf(run);
   const paramLabels = new Map(action?.params.map((p) => [p.name, p.label]) ?? []);
@@ -1688,7 +1671,7 @@ export function RunPage() {
         title={label}
         badge={
           <>
-            <Badge>{run.hrid}</Badge> <StatusBadge status={run.status} />
+            <Badge>{run.hrid}</Badge> <StatusBadge run={run} />
           </>
         }
         actions={
@@ -1722,7 +1705,7 @@ export function RunPage() {
       {run.reproduces || run.reproduction ? <ReproductionNote run={run} /> : null}
       {run.error ? (
         <div className="alert alert-error" role="alert">
-          <p className="alert-title">{STATUS[run.status]}</p>
+          <p className="alert-title">{run.status_info.label}</p>
           <p className="preserve-lines">{run.error.message}</p>
           {run.error.errors?.length ? (
             <ul>
@@ -2207,11 +2190,12 @@ function ArtifactKept({ artifact }: { artifact: Artifact }) {
       </span>
     );
   }
-  if (artifact.state === "scanning") return <span className="muted">Scanning…</span>;
-  if (artifact.state === "quarantined") return <>Quarantined</>;
-  if (artifact.state === "not_scanned") return <>Not scanned</>;
-  if (artifact.state === "uploading") return <span className="muted">Uploading…</span>;
-  if (artifact.state === "failed") return <span className="muted">Didn’t finish uploading</span>;
+  if (artifact.state === "quarantined" || artifact.state === "not_scanned") {
+    return <>{ARTIFACT_STATE[artifact.state]}</>;
+  }
+  if (artifact.state !== "kept" && artifact.state !== "deleted") {
+    return <span className="muted">{ARTIFACT_STATE[artifact.state]}</span>;
+  }
   // The organization may keep it longer, as a legal hold does (ADR 0092).
   if (Date.parse(artifact.expires_at) <= now) return <>Kept past its retention</>;
   return (

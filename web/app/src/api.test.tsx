@@ -35,7 +35,7 @@ function Starter({
   onSuccess: (result: string) => void;
   onError: (error: ApiError) => void;
 }) {
-  const mutation = useApiMutation(run, []);
+  const mutation = useApiMutation(run);
   return (
     <button
       type="button"

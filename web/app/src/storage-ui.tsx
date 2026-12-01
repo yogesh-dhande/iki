@@ -12,7 +12,7 @@ import { useEffect, useId, useRef, useState, type SyntheticEvent } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 
 import { fieldErrors, iki, meQuery, problemOf, useApiMutation } from "./api";
-import { ENTITIES, typesQuery } from "./entities";
+import { typesQuery } from "./entities";
 import { PersonPicker } from "./entity-inputs";
 import { StaleNote, type StaleItem } from "./observations";
 import { cameraUnavailable, makeDetector, useScanner, type ScanRejection } from "./scan";
@@ -26,7 +26,6 @@ import {
   SCAN_REFUSED,
   scanRefusal,
   slotsOf,
-  STORAGE,
   stepName,
   type Location,
   type Proof,
@@ -896,7 +895,6 @@ export function MoveDialog({
         preview: true,
       });
     },
-    [],
   );
   const check = (choice: ScanCandidate | null, proofs: Record<string, Proof> = confirmed) => {
     preview.mutate(
@@ -916,16 +914,14 @@ export function MoveDialog({
     );
   };
   // The moves the table shows, as Iki identified them: made only as shown (ADR 0207).
-  const move = useApiMutation(
-    (shown: Planned) =>
-      previewMoves({
-        moves: items(positions, toChoice),
-        reason: reason.trim(),
-        confirmations: confirmed,
-        preview: false,
-        ...(shown.plan ? { plan: shown.plan } : {}),
-      }),
-    [STORAGE, ENTITIES],
+  const move = useApiMutation((shown: Planned) =>
+    previewMoves({
+      moves: items(positions, toChoice),
+      reason: reason.trim(),
+      confirmations: confirmed,
+      preview: false,
+      ...(shown.plan ? { plan: shown.plan } : {}),
+    }),
   );
   const problem = move.error
     ? problemOf(move.error)
@@ -1221,7 +1217,7 @@ export function CustodyDialog({
           }),
         );
     }
-  }, [STORAGE, ENTITIES]);
+  });
   const problem = run.error ? problemOf(run.error) : undefined;
   const errors = fieldErrors(problem);
   const n = records.length;

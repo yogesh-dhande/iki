@@ -17,12 +17,11 @@ import {
   QueryClient,
   queryOptions,
   useMutation,
-  useQueryClient,
   type DefaultError,
   type QueryExecuteOptions,
   type QueryKey,
 } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback } from "react";
 
 import { BACKGROUND_HEADER, isIdle } from "./activity";
 import { fetchPageRead, runPageQuery } from "./page-reads";
@@ -61,6 +60,59 @@ export const iki: IkiClient = createIkiClient({
       : globalThis.fetch(input, init);
   },
 });
+
+/** What each write refreshes (refreshes.ts): loaded with the first write, not with the app,
+ * as its keys come from modules only pages load. */
+let declared: Promise<typeof import("./refreshes").refreshesOf> | undefined;
+function refreshesOf(): NonNullable<typeof declared> {
+  declared ??= import("./refreshes").then(
+    (loaded) => loaded.refreshesOf,
+    (error: unknown) => {
+      // Not loaded, as when the page is left while it loads: the next write tries again.
+      declared = undefined;
+      throw error;
+    },
+  );
+  return declared;
+}
+
+const WRITES = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+let nextRefresh = 0;
+/** Refreshes started and not yet done, in the order their writes were answered. */
+const refreshing = new Map<number, Promise<unknown>>();
+
+// A write that succeeded refreshes what it can make stale, wherever it shows, whoever made
+// it: a page, a dialog, a plugin's component.
+iki.use({
+  onResponse({ request, response, schemaPath, params }) {
+    if (!WRITES.has(request.method) || !response.ok) return;
+    const id = nextRefresh++;
+    const refreshed = refreshesOf().then(
+      (of) => {
+        const keys = of(request.method, schemaPath, params.path ?? {}) ?? [];
+        return Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+      },
+      // The write was made: only refreshing what it changed was lost, which the page's next
+      // read of it brings back.
+      () => undefined,
+    );
+    refreshing.set(
+      id,
+      refreshed.finally(() => refreshing.delete(id)),
+    );
+  },
+});
+
+/**
+ * Makes writes, then waits for what they refresh to be read again: a "Saved" message then
+ * shows beside what was saved, not before it.
+ */
+export async function afterRefreshes<T>(write: () => Promise<T>): Promise<T> {
+  const from = nextRefresh;
+  const result = await write();
+  await Promise.all([...refreshing].filter(([id]) => id >= from).map(([, done]) => done));
+  return result;
+}
 
 // What the page asks for by itself doesn't keep the session open (ADR 0153).
 iki.use({
@@ -633,43 +685,19 @@ export interface MutateCallbacks<TResult, TVariables> {
 }
 
 /**
- * A mutation that refreshes the given queries when it succeeds.
+ * A mutation, which refreshes what its writes can make stale (refreshes.ts) before its
+ * `onSuccess`.
  *
  * Its `mutate` calls back even if the component that called it has gone, as it
  * often has: the refreshed data can replace it (an approved run's banner, a
  * deleted row). TanStack Query's own `mutate` drops callbacks then, so a
  * "Saved" message would sometimes never show.
  */
-/**
- * When `done` turns true as the page watches, as when an import or a run it's showing ends,
- * what `keys` cover is read again wherever it shows: a project's counts, its lists. Undefined
- * while it isn't known yet, so a page that opens on something already done reads nothing
- * again.
- */
-export function useRefreshWhenDone(
-  done: boolean | undefined,
-  keys: readonly (readonly unknown[])[],
-): void {
-  const client = useQueryClient();
-  const was = useRef(done);
-  useEffect(() => {
-    if (done === true && was.current === false) {
-      for (const queryKey of keys) void client.invalidateQueries({ queryKey });
-    }
-    if (done !== undefined) was.current = done;
-  }, [done, keys, client]);
-}
-
 export function useApiMutation<TVariables, TResult>(
   mutationFn: (variables: TVariables) => Promise<TResult>,
-  invalidate: readonly (readonly unknown[])[],
 ) {
-  const client = useQueryClient();
   const mutation = useMutation<TResult, ApiError, TVariables>({
-    mutationFn,
-    onSuccess: async () => {
-      await Promise.all(invalidate.map((queryKey) => client.invalidateQueries({ queryKey })));
-    },
+    mutationFn: (variables) => afterRefreshes(() => mutationFn(variables)),
     onError: (error) => {
       if (error instanceof ApiError && error.status === 401) {
         signInAgain();

@@ -55,7 +55,7 @@ import {
 } from "./entity-values";
 import { FilePicker, takesText } from "./file-picker";
 import { UploadStatus } from "./file-upload";
-import { FILES } from "./files";
+import { refreshFor } from "./refreshed-when";
 import { optionLabel } from "./filters";
 import { describeHelm, isProblem, useHelmReading } from "./helm";
 import {
@@ -203,7 +203,11 @@ function RowInput(props: InputProps) {
           note={undefined}
           itemLabel={undefined}
           onChange={(next) => {
-            const changed = { cells: { ...latest.current.cells, [cell.name]: next } };
+            // The row keeps what it was read as, so its other fields are sent as stored.
+            const changed = {
+              ...latest.current,
+              cells: { ...latest.current.cells, [cell.name]: next },
+            };
             latest.current = changed;
             onChange(changed);
           }}
@@ -1216,7 +1220,7 @@ function FileInput({
         acquiredAt,
       );
       onChange({ id: made.id, hrid: "", title: made.name, size: made.size });
-      void client.invalidateQueries({ queryKey: FILES });
+      refreshFor(client, "files uploaded");
     } catch (failure) {
       onChange(emptyDraft(field));
       if (!controller.signal.aborted) setProblem(uploadError(failure));

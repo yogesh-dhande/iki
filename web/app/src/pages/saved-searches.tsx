@@ -14,12 +14,7 @@ import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
 import { iki, problemOf, useApiMutation, type Project } from "../api";
-import {
-  SAVED_SEARCHES,
-  savedSearchesQuery,
-  type EntitySearch,
-  type SavedSearch,
-} from "../entities";
+import { savedSearchesQuery, type EntitySearch, type SavedSearch } from "../entities";
 import { fromAddress, toAddress } from "../search-address";
 import { Button, ConfirmDialog, TextField, useMessages } from "../ui";
 
@@ -124,19 +119,17 @@ export function SaveSearchDialog({
   const [share, setShare] = useState(false);
   const shareId = useId();
   const { say } = useMessages();
-  const create = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.POST("/api/v1/saved-searches", {
-          body: {
-            ...(project ? { project: project.id } : {}),
-            name: name.trim(),
-            query: fromAddress(search),
-            shared: Boolean(project) && share,
-          },
-        }),
-      ),
-    [SAVED_SEARCHES],
+  const create = useApiMutation(async () =>
+    unwrap(
+      await iki.POST("/api/v1/saved-searches", {
+        body: {
+          ...(project ? { project: project.id } : {}),
+          name: name.trim(),
+          query: fromAddress(search),
+          shared: Boolean(project) && share,
+        },
+      }),
+    ),
   );
   const close = (made?: SavedSearch) => {
     setName("");
@@ -201,16 +194,13 @@ export function RemoveSearchDialog({
   onClose: (removed: boolean) => void;
 }) {
   const { say } = useMessages();
-  const remove = useApiMutation(
-    async (id: string) => {
-      unwrap(
-        await iki.DELETE("/api/v1/saved-searches/{saved_id}", {
-          params: { path: { saved_id: id } },
-        }),
-      );
-    },
-    [SAVED_SEARCHES],
-  );
+  const remove = useApiMutation(async (id: string) => {
+    unwrap(
+      await iki.DELETE("/api/v1/saved-searches/{saved_id}", {
+        params: { path: { saved_id: id } },
+      }),
+    );
+  });
   return (
     <ConfirmDialog
       isOpen={removing !== null}

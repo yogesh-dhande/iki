@@ -8,6 +8,7 @@ import { unwrap, type Schemas } from "@ikisci/sdk";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 import { iki } from "./api";
+import { FILE_SCAN_STATE } from "./status-words";
 
 export type Quarantined = Schemas["QuarantineOut"];
 export type HeldCopy = Schemas["HeldCopyOut"];
@@ -156,10 +157,9 @@ export function heldBecause(scan: { state: string; reason: string }): HeldBecaus
 /** A file's scan, in a word or two, where a list or a picker names the file: none for a
  * file that can be used as it is. */
 export function scanFlag(scan: Scan): { text: string; tone: string } | undefined {
-  if (scan.state === "pending") return { text: "Scanning", tone: "badge-busy" };
+  if (scan.state === "pending") return { text: FILE_SCAN_STATE.pending, tone: "badge-busy" };
   if (scan.usable) return undefined;
-  if (scan.state === "infected") return { text: "Quarantined", tone: "badge-bad" };
-  return { text: "Held: not scanned", tone: "badge-bad" };
+  return { text: FILE_SCAN_STATE[scan.state], tone: "badge-bad" };
 }
 
 export const COPY_KINDS: Record<HeldCopy["kind"], string> = {

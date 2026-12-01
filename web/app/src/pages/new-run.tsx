@@ -42,7 +42,6 @@ import {
   actionsQuery,
   actionsTakingQuery,
   MAX_BATCH,
-  RUNS,
   runEntitiesQuery,
   type Action,
   inputField,
@@ -406,52 +405,49 @@ function RunForm({
   const batch = each?.cardinality === "one" && entities.length > 1;
   const tooMany = each?.cardinality === "many" && each.max !== null && entities.length > each.max;
 
-  const launch = useApiMutation(
-    async (body: Launch) => {
-      const common = {
-        project: project.id,
-        params: body.params,
-        reason: reason.trim(),
-        reuse: true,
-        add_to_project: body.addToProject,
-        labels: selfHosted ? parseLabels(labels) : [],
-        consent: agreed ? consentFor(action.apis) : [],
-      };
-      if (batch) {
-        const made = unwrap(
-          await iki.POST("/api/v1/actions/{name}/runs/batch", {
+  const launch = useApiMutation(async (body: Launch) => {
+    const common = {
+      project: project.id,
+      params: body.params,
+      reason: reason.trim(),
+      reuse: true,
+      add_to_project: body.addToProject,
+      labels: selfHosted ? parseLabels(labels) : [],
+      consent: agreed ? consentFor(action.apis) : [],
+    };
+    if (batch) {
+      const made = unwrap(
+        await iki.POST("/api/v1/actions/{name}/runs/batch", {
+          params: { path: { name: action.name } },
+          body: {
+            ...common,
+            each: each.name,
+            entities: entities.map((e) => e.id),
+            inputs: body.inputs,
+          },
+        }),
+      );
+      return { runs: made.runs, batch: made.batch };
+    }
+    const inputs = each
+      ? {
+          ...body.inputs,
+          [each.name]:
+            each.cardinality === "many" ? entities.map((e) => e.id) : (entities[0]?.id ?? ""),
+        }
+      : body.inputs;
+    return {
+      runs: [
+        unwrap(
+          await iki.POST("/api/v1/actions/{name}/runs", {
             params: { path: { name: action.name } },
-            body: {
-              ...common,
-              each: each.name,
-              entities: entities.map((e) => e.id),
-              inputs: body.inputs,
-            },
+            body: { ...common, inputs },
           }),
-        );
-        return { runs: made.runs, batch: made.batch };
-      }
-      const inputs = each
-        ? {
-            ...body.inputs,
-            [each.name]:
-              each.cardinality === "many" ? entities.map((e) => e.id) : (entities[0]?.id ?? ""),
-          }
-        : body.inputs;
-      return {
-        runs: [
-          unwrap(
-            await iki.POST("/api/v1/actions/{name}/runs", {
-              params: { path: { name: action.name } },
-              body: { ...common, inputs },
-            }),
-          ),
-        ],
-        batch: undefined,
-      };
-    },
-    [RUNS],
-  );
+        ),
+      ],
+      batch: undefined,
+    };
+  });
   const form = useForm(launch.error, launch.isPending);
   const uploads = useUploadWait(
     Object.values(drafts),

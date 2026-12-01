@@ -46,18 +46,6 @@ export const WORKBOOK_FORMATS = [
 export const SPREADSHEETS = "spreadsheet-imports";
 
 /** Where an import is, said for people. */
-export const STATES: Record<SheetImport["state"], string> = {
-  reading: "Reading the workbook",
-  mapping: "Choosing what to import",
-  previewing: "Checking its rows",
-  previewed: "Checked",
-  committing: "Starting the import",
-  importing: "Importing",
-  imported: "Imported",
-  failed: "Failed",
-  cancelled: "Cancelled",
-  discarded: "Discarded",
-};
 
 /** What importing a row does, as the preview counts it. */
 export const OUTCOMES: Record<Outcome, { label: string; one: string; many: string }> = {

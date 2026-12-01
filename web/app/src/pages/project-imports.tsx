@@ -20,24 +20,11 @@ import { iki, problemOf, queryClient, type Project } from "../api";
 import { UploadStatus } from "../file-upload";
 import { Badge, Button, Loading, ProblemAlert, Time, useMessages } from "../ui";
 import { progressLabel, sendParts, sha256Of, uploadError, type Progress } from "../uploads";
+import { BUNDLE_IMPORT_STATE } from "../status-words";
 
 export type Import = Schemas["ImportOut"];
 export type Planned = Schemas["ImportEntityOut"];
 export type Action = Planned["action"];
-
-export const STATES: Record<Import["state"], string> = {
-  scanning: "Scanning",
-  quarantined: "Quarantined",
-  not_scanned: "Not scanned",
-  uploading: "Uploading",
-  planning: "Checking…",
-  planned: "Planned",
-  refused: "Refused",
-  applying: "Applying…",
-  applied: "Applied",
-  failed: "Failed",
-  discarded: "Discarded",
-};
 
 export const IMPORTS = "imports";
 
@@ -354,7 +341,7 @@ function ImportList({
                 )}
               </td>
               <td>
-                <Badge muted={made.state !== "planned"}>{STATES[made.state]}</Badge>
+                <Badge muted={made.state !== "planned"}>{BUNDLE_IMPORT_STATE[made.state]}</Badge>
               </td>
             </tr>
           ))}

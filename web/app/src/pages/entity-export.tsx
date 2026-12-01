@@ -166,7 +166,7 @@ export function ExportDialog({
     const name = fileName(result.response, `${entity.hrid}.${extension}`);
     saveFile(blob, name);
     return { name, leftOut: Number(result.response.headers.get("Iki-Left-Out") ?? 0) };
-  }, []);
+  });
   if (!formats.length || format === undefined) return null;
   const which = revision === undefined ? "" : `, revision ${String(revision)}`;
   const close = () => {

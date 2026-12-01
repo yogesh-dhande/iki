@@ -167,7 +167,7 @@ function StartReceipt({
     if (!by.trim()) return started;
     // Nothing was recorded yet, so there's nothing to say why it changed.
     return describeReceipt(started.id, started.revision, { handed_over_by: by.trim() });
-  }, [STORAGE]);
+  });
   const problem = start.error ? problemOf(start.error) : undefined;
   return (
     <section className="card" aria-labelledby="start-title">
@@ -603,7 +603,6 @@ function OpenReceipt({ receipt: initial, request }: { receipt: Receipt; request:
   const scan = useApiMutation(
     async ({ code, mode, choice }: { code: string; mode?: ScanMode; choice?: string }) =>
       scanReceipt(id, code, { ...(mode ? { mode } : {}), ...(choice ? { choice } : {}) }),
-    [],
   );
   // A scan that needs more: a choice among readable tubes, or another way to identify it.
   const [choosing, setChoosing] = useState<{ code: string; candidates: ScanCandidate[] } | null>(
@@ -669,12 +668,10 @@ function OpenReceipt({ receipt: initial, request }: { receipt: Receipt; request:
         outcome,
         ...edited(note, latest.current.lines.find((l) => l.id === line)?.note ?? ""),
       }),
-    [],
   );
   const fixing = useApiMutation(
     async ({ fix, reason, shown }: { fix: Fix; reason: string | undefined; shown: Receipt }) =>
       send(shown, fix, reason),
-    [],
   );
   // A change asked about is made from the line, or receipt, as it was when it was asked:
   // one changed meanwhile is caught up to and said, never sent from unseen (ADR 0300).
@@ -733,7 +730,6 @@ function OpenReceipt({ receipt: initial, request }: { receipt: Receipt; request:
             if (fix.do === "restore") setRestorable(null);
             if (fix.do === "cancel") {
               say(`Cancelled receiving ${request}.`);
-              void client.invalidateQueries({ queryKey: STORAGE });
             } else if (fix.do === "handoff") setHandoffSaid("Saved, with your reason.");
             // Where scans are heard, in space kept for it: the checklist doesn't move.
             else {
@@ -782,11 +778,11 @@ function OpenReceipt({ receipt: initial, request }: { receipt: Receipt; request:
     if (asked !== lookup.current) return;
     setLookedUp(code);
     setBoxShown(id);
-  }, []);
+  });
   // The box's slots read again, after the server refused a position in it.
   const reread = useApiMutation(async (ref: string) => {
     await client.query({ ...containerQuery(ref), staleTime: 0 });
-  }, []);
+  });
   const container = useQuery({ ...containerQuery(boxShown || "-"), enabled: !!boxShown });
   const putting = receipt.lines.filter(
     (l) => l.outcome && RECEIVED.includes(l.outcome) && l.entity,
@@ -896,7 +892,6 @@ function OpenReceipt({ receipt: initial, request }: { receipt: Receipt; request:
         }),
       };
     },
-    [STORAGE],
   );
   // A refusal of what was sent: each error on the line it's about, and listed by Complete.
   const problem =
@@ -1028,7 +1023,6 @@ function OpenReceipt({ receipt: initial, request }: { receipt: Receipt; request:
         say(
           `Received ${receipt.request.hrid}${putting.length ? `: ${planSummary(plan.put_away.length, plan.keep_in_custody.length, into)}` : ""}.`,
         );
-        void client.invalidateQueries({ queryKey: STORAGE });
       },
       onError: (error) => {
         if (isApiError(error, "moves_plan_changed")) {

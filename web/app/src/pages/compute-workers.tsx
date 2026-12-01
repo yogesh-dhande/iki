@@ -19,7 +19,6 @@ import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { iki, meQuery, problemOf, useApiMutation } from "../api";
 import {
   capacityText,
-  COMPUTE,
   parseLabels,
   quotaScopesQuery,
   registrationsQuery,
@@ -50,6 +49,7 @@ import {
 } from "../ui";
 import { ComputeHeader } from "./compute-header";
 import { NotFound } from "./errors";
+import { WORKER_STATUS } from "../status-words";
 
 export function ComputeWorkersPage() {
   usePageTitle("Workers");
@@ -77,9 +77,9 @@ const TIER_FILTER = [
 ] as const;
 
 const STATUS = {
-  online: { label: "Online", tone: "badge-good" },
-  offline: { label: "Offline", tone: "badge-bad" },
-  revoked: { label: "Revoked", tone: "badge-muted" },
+  online: { label: WORKER_STATUS.online, tone: "badge-good" },
+  offline: { label: WORKER_STATUS.offline, tone: "badge-bad" },
+  revoked: { label: WORKER_STATUS.revoked, tone: "badge-muted" },
 } as const;
 
 function Workers() {
@@ -459,19 +459,17 @@ function ChangeWorker({ worker, onDone }: { worker: Worker; onDone: () => void }
     worker.projects.map((p) => ({ id: p.id, name: p.name, team: p.team.name, team_id: p.team.id })),
   );
   const [labels, setLabels] = useState(worker.labels.join(", "));
-  const save = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.PATCH("/api/v1/compute/workers/{worker_id}", {
-          params: { path: { worker_id: worker.id } },
-          body: {
-            labels: parseLabels(labels),
-            teams: teams.map((t) => t.id),
-            projects: projects.map((p) => p.id),
-          },
-        }),
-      ),
-    [COMPUTE],
+  const save = useApiMutation(async () =>
+    unwrap(
+      await iki.PATCH("/api/v1/compute/workers/{worker_id}", {
+        params: { path: { worker_id: worker.id } },
+        body: {
+          labels: parseLabels(labels),
+          teams: teams.map((t) => t.id),
+          projects: projects.map((p) => p.id),
+        },
+      }),
+    ),
   );
   const form = useForm(save.error, save.isPending);
 
@@ -539,14 +537,12 @@ function ChangeWorker({ worker, onDone }: { worker: Worker; onDone: () => void }
 
 function RevokeWorker({ worker, onDone }: { worker: Worker; onDone: () => void }) {
   const { say } = useMessages();
-  const revoke = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.POST("/api/v1/compute/workers/{worker_id}/revoke", {
-          params: { path: { worker_id: worker.id } },
-        }),
-      ),
-    [COMPUTE],
+  const revoke = useApiMutation(async () =>
+    unwrap(
+      await iki.POST("/api/v1/compute/workers/{worker_id}/revoke", {
+        params: { path: { worker_id: worker.id } },
+      }),
+    ),
   );
   return (
     <ConfirmDialog
@@ -740,7 +736,6 @@ function NewToken({ onMade }: { onMade: (token: RegistrationCreated) => void }) 
       labels: string[];
       slurm_cluster: string;
     }) => unwrap(await iki.POST("/api/v1/compute/registration-tokens", { body })),
-    [COMPUTE],
   );
   const form = useForm(make.error, make.isPending);
 
@@ -876,15 +871,13 @@ function MadeToken({ token, onDone }: { token: RegistrationCreated; onDone: () =
 function RevokeToken({ token, onDone }: { token: Registration; onDone: () => void }) {
   const { say } = useMessages();
   const [alsoWorkers, setAlsoWorkers] = useState(false);
-  const revoke = useApiMutation(
-    async (workers: boolean) =>
-      unwrap(
-        await iki.POST("/api/v1/compute/registration-tokens/{token_id}/revoke", {
-          params: { path: { token_id: token.id } },
-          body: { workers },
-        }),
-      ),
-    [COMPUTE],
+  const revoke = useApiMutation(async (workers: boolean) =>
+    unwrap(
+      await iki.POST("/api/v1/compute/registration-tokens/{token_id}/revoke", {
+        params: { path: { token_id: token.id } },
+        body: { workers },
+      }),
+    ),
   );
   return (
     <ConfirmDialog

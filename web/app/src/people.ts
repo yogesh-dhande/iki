@@ -8,7 +8,6 @@ import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 import { iki } from "./api";
 import {
-  ENTITIES,
   formatDate,
   formatDateTime,
   stateLabel,
@@ -190,6 +189,3 @@ export async function take(entity: Pick<Entity, "id" | "revision">, field: strin
 export async function assignMany(body: Schemas["AssignIn"]): Promise<Assigned> {
   return unwrap(await iki.POST("/api/v1/entities/assign", { body }));
 }
-
-/** What changing someone's work makes stale: their work, and the records. */
-export const AFTER_ASSIGNING = [WORK, ENTITIES] as const;

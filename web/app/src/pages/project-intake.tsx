@@ -12,7 +12,7 @@ import { useState, type SubmitEvent } from "react";
 import { fieldErrors, iki, problemOf, projectsQuery, useApiMutation, type Project } from "../api";
 import {
   inSentence,
-  NOT_SENT,
+  unsentLabel,
   recordSearch,
   stateFields,
   stateLabel,
@@ -164,19 +164,17 @@ function IntakeForm({
   const [from, setFrom] = useState<From>(intake.from_registry ? "registry" : "projects");
   const [named, setNamed] = useState<string[]>(intake.projects.map((p) => p.id));
   const seen = useQuery(projectsQuery);
-  const save = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.PUT("/api/v1/projects/{project_id}/intake", {
-          params: { path: { project_id: project.id } },
-          body: {
-            types: chosen,
-            from_registry: from === "registry",
-            projects: from === "registry" ? [] : named,
-          },
-        }),
-      ),
-    [intakeQuery(project.id).queryKey],
+  const save = useApiMutation(async () =>
+    unwrap(
+      await iki.PUT("/api/v1/projects/{project_id}/intake", {
+        params: { path: { project_id: project.id } },
+        body: {
+          types: chosen,
+          from_registry: from === "registry",
+          projects: from === "registry" ? [] : named,
+        },
+      }),
+    ),
   );
   const problem = save.error ? problemOf(save.error) : undefined;
   const errors = Object.entries(fieldErrors(problem));
@@ -379,7 +377,7 @@ function RequestStatus({ request, type }: { request: Entity; type: EntityType | 
   if (!field) return null;
   const value = request.values[field.name];
   const label = unsentState(request, field)
-    ? NOT_SENT
+    ? unsentLabel(request)
     : typeof value === "string"
       ? stateLabel(field, value)
       : null;

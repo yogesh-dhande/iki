@@ -42,7 +42,6 @@ import {
   resolveCountLine,
   scanCount,
   scanRefusal,
-  STORAGE,
   stepName,
   type ObservationEvent,
   type Occupant,
@@ -70,6 +69,7 @@ import {
   useMessages,
 } from "../ui";
 import { UtcTime } from "./revision-text";
+import { COUNT_STATUS } from "../status-words";
 
 export function ReconcilePage() {
   const { id } = useParams({ from: "/storage/reconciliations/$id" });
@@ -612,9 +612,8 @@ function ReconcileView({ r }: { r: Reconciliation }) {
     const own = lines.length ? changes.filter((e) => e.line_id && lines.includes(e.line_id)) : [];
     return { fresh, changes: own.length ? own : changes };
   };
-  const scan = useApiMutation(
-    async (sent: Parameters<typeof scanCount>[1]) => scanCount(r.id, sent),
-    [],
+  const scan = useApiMutation(async (sent: Parameters<typeof scanCount>[1]) =>
+    scanCount(r.id, sent),
   );
   const resolve = useApiMutation(
     async ({
@@ -626,7 +625,6 @@ function ReconcileView({ r }: { r: Reconciliation }) {
       revision: number;
       decision: Parameters<typeof resolveCountLine>[3];
     }) => resolveCountLine(r.id, line, revision, decision),
-    [],
   );
   const complete = useApiMutation(
     async ({ revision, ...approval }: Schemas["CompleteReconciliationIn"] & { revision: number }) =>
@@ -636,12 +634,10 @@ function ReconcileView({ r }: { r: Reconciliation }) {
           body: approval,
         }),
       ),
-    [STORAGE],
   );
   const cancel = useApiMutation(
     async ({ reason, revision }: { reason: string; revision: number }) =>
       cancelCount(r.id, revision, { reason }),
-    [STORAGE],
   );
   const writing = useRef(false);
   const [saving, setSaving] = useState(false);
@@ -994,8 +990,8 @@ function ReconcileView({ r }: { r: Reconciliation }) {
           "Reconcile",
         ]}
         title={`Reconcile ${stepName(r.container)}`}
-        description={`Started by ${personName(r.started_by)}. ${
-          r.status === "open" ? "Open." : r.status === "completed" ? "Completed." : "Cancelled."
+        description={`Started by ${personName(r.started_by)}.${
+          r.status === "open" ? "" : ` ${COUNT_STATUS[r.status]}.`
         }`}
       />
       <ul className="finding-counts" aria-label="Found so far">
@@ -1292,7 +1288,7 @@ function ReconcileView({ r }: { r: Reconciliation }) {
       ) : (
         <section className="card" aria-labelledby="done-title">
           <h2 className="section-title" id="done-title">
-            {r.status === "completed" ? "Completed" : "Cancelled"}
+            {COUNT_STATUS[r.status]}
           </h2>
           {r.status === "cancelled" ? (
             <p>

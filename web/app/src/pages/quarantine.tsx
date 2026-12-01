@@ -19,7 +19,6 @@ import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 
 import { iki, meQuery, problemOf, useApiMutation } from "../api";
 import { formatSize } from "../entities";
-import { FILES } from "../files";
 import { required, useForm } from "../forms";
 import { usePageTitle } from "../layout";
 import {
@@ -48,6 +47,7 @@ import {
 } from "../ui";
 import { SearchBox, ToolbarSelect } from "./entity-filters";
 import { NotFound } from "./errors";
+import { QUARANTINE_STATE } from "../status-words";
 
 const STATUSES: { value: QuarantineStatus; label: string }[] = [
   { value: "held", label: "Held now" },
@@ -457,15 +457,13 @@ function ReleaseDialog({
   const client = useQueryClient();
   const [reason, setReason] = useState("");
   const name = nameOf(item);
-  const release = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.POST("/api/v1/quarantine-decisions/{decision_id}/release", {
-          params: { path: { decision_id: item.id } },
-          body: { reason: reason.trim() },
-        }),
-      ),
-    [QUARANTINE, FILES],
+  const release = useApiMutation(async () =>
+    unwrap(
+      await iki.POST("/api/v1/quarantine-decisions/{decision_id}/release", {
+        params: { path: { decision_id: item.id } },
+        body: { reason: reason.trim() },
+      }),
+    ),
   );
   const form = useForm(release.error, release.isPending);
   const others = item.file_count - 1;
@@ -553,7 +551,7 @@ function History({ item, readAudit }: { item: Quarantined; readAudit: boolean })
       <h3 className="section-title">History</h3>
       <ol className="quarantine-history">
         <li>
-          <strong>{item.state === "infected" ? "Quarantined" : "Held"}</strong>{" "}
+          <strong>{QUARANTINE_STATE[item.state]}</strong>{" "}
           <span className="muted">
             <Exact value={item.scanned_at} />
           </span>

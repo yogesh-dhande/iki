@@ -51,8 +51,7 @@ export interface FactsFormProps<T extends { revision: number }> {
     reason: string;
     header?: IfMatch;
   }) => Promise<T>;
-  /** What saving makes stale, and what's read again when it finds it changed. */
-  invalidate: readonly QueryKey[];
+  /** What's read again when saving finds it changed. */
   refresh: QueryKey;
   /** What the reason is for, and what it says when it's missing; it's optional to add. */
   reasonHelp: string;
@@ -76,7 +75,6 @@ export function FactsForm<T extends { revision: number }>({
   registryId,
   draftsOf,
   save: saveIt,
-  invalidate,
   refresh,
   reasonHelp,
   reasonMissing,
@@ -93,7 +91,7 @@ export function FactsForm<T extends { revision: number }>({
   const [reason, setReason] = useState("");
   const [unchanged, setUnchanged] = useState(false);
   const [changed, setChanged] = useState<Changed | null>(null);
-  const save = useApiMutation(saveIt, invalidate);
+  const save = useApiMutation(saveIt);
   // The item as the page has it, with a revision even before there's one to add.
   const live = useMemo(() => ({ revision: item?.revision ?? 0, item }), [item]);
   const rev = useRevisioned(live, {

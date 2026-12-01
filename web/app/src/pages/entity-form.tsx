@@ -50,6 +50,7 @@ import {
   same,
   toDraft,
   type Draft,
+  type Read,
 } from "../entity-values";
 import { useForm, useUploadWait } from "../forms";
 import { usePageTitle } from "../layout";
@@ -87,6 +88,7 @@ function encodeAll(
   type: EntityType,
   fields: FieldDef[],
   drafts: Drafts,
+  read?: { drafts: Drafts; values: Record<string, unknown> },
 ): { values: Record<string, unknown>; errors: Record<string, string> } {
   const values: Record<string, unknown> = {};
   const errors: Record<string, string> = {};
@@ -96,11 +98,16 @@ function encodeAll(
       errors[`values/${field.name}`] = blankMessage(field);
       continue;
     }
-    const encoded = encode(field, draft, type);
+    const encoded = encode(field, draft, type, read && readOf(field, read));
     if (encoded.ok) values[field.name] = encoded.value;
     else errors[`values/${field.name}`] = encoded.error;
   }
   return { values, errors };
+}
+
+/** What a field held as the form read it, so what's still as read is sent as stored. */
+function readOf(field: FieldDef, read: { drafts: Drafts; values: Record<string, unknown> }): Read {
+  return { draft: read.drafts[field.name] ?? null, value: read.values[field.name] };
 }
 
 /** For a request between projects (ADR 0132), the fields the form leaves to the other side,
@@ -493,7 +500,6 @@ function NewEntityForm({ type, types }: { type: EntityType; types: EntityType[] 
           },
         }),
       ),
-    [ENTITIES],
   );
   const hold = needsHold(found);
   const form = useForm(formError(create.error), create.isPending);
@@ -744,7 +750,6 @@ function EditEntityForm({
           },
         }),
       ),
-    [ENTITIES],
   );
   // Saved from the revision it opened at. If someone saved since, their values come in
   // where this person hadn't typed, the form says what changed, and nothing is saved
@@ -787,8 +792,9 @@ function EditEntityForm({
   const changed = fields.filter((f) => {
     if (locked.has(f.name) || same(drafts[f.name], base.drafts[f.name])) return false;
     // Reformatting a number or trimming a label can leave the submitted value unchanged.
-    const next = encode(f, drafts[f.name] ?? null, type);
-    const previous = encode(f, base.drafts[f.name] ?? null, type);
+    const read = readOf(f, { drafts: base.drafts, values: base.entity.values });
+    const next = encode(f, drafts[f.name] ?? null, type, read);
+    const previous = encode(f, base.drafts[f.name] ?? null, type, read);
     return !next.ok || !previous.ok || !same(next.value, previous.value);
   });
   // Locked, archived or no longer theirs to edit while it was open: it says so at once,
@@ -809,7 +815,10 @@ function EditEntityForm({
     proposed[r.field] = r.to;
     changedNames.add(r.field);
   }
-  const encoded = encodeAll(type, changed, drafts);
+  const encoded = encodeAll(type, changed, drafts, {
+    drafts: base.drafts,
+    values: base.entity.values,
+  });
   const held = useHeldBreaks(type, useRuleBreaks(type, proposed, changedNames), encoded.values);
   const found = held.found;
   // Leaving with changes unsaved asks first; the save's own navigation doesn't.

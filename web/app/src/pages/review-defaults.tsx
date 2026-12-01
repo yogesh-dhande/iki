@@ -17,7 +17,6 @@ import {
   clearStarterDefault,
   deploymentStartersQuery,
   setStarterDefault,
-  STARTERS,
   type Starter,
 } from "../starters";
 import {
@@ -85,24 +84,19 @@ function DefaultCard({ starter }: { starter: Starter }) {
   const slots = starter.slots.filter((s) => used.has(s.id));
   const roleOptions = (labRoles.data ?? []).map((r) => ({ value: r.name, label: r.label }));
 
-  const set = useApiMutation(
-    () =>
-      setStarterDefault(starter.id, {
-        version: starter.version,
-        flow: flow?.id ?? "",
-        slots: Object.fromEntries(
-          starter.slots
-            .filter((s) => (roles[s.id] ?? s.role) !== s.starter_role)
-            .map((s) => [s.id, roles[s.id] ?? s.role]),
-        ),
-        reason: reason.trim(),
-      }),
-    [STARTERS],
+  const set = useApiMutation(() =>
+    setStarterDefault(starter.id, {
+      version: starter.version,
+      flow: flow?.id ?? "",
+      slots: Object.fromEntries(
+        starter.slots
+          .filter((s) => (roles[s.id] ?? s.role) !== s.starter_role)
+          .map((s) => [s.id, roles[s.id] ?? s.role]),
+      ),
+      reason: reason.trim(),
+    }),
   );
-  const clear = useApiMutation(
-    () => clearStarterDefault(starter.id, clearReason.trim()),
-    [STARTERS],
-  );
+  const clear = useApiMutation(() => clearStarterDefault(starter.id, clearReason.trim()));
   const form = useForm(set.error, set.isPending);
 
   function submit(event: SubmitEvent<HTMLFormElement>) {

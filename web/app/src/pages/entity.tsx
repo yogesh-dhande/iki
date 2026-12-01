@@ -77,6 +77,7 @@ import {
 import { FeatureTable, MiniMap, useMiniMap, type MapOf } from "./record-map";
 import { UtcTime, Via } from "./revision-text";
 import { Button, ConfirmDialog, Loading, RelativeTime, TextField, Time } from "../ui";
+import { refreshFor } from "../refreshed-when";
 
 const EntityGel = lazy(() => import("./entity-gel"));
 
@@ -297,15 +298,13 @@ function Superseded({ entity }: { entity: Entity }) {
   const [missing, setMissing] = useState(false);
   // Entities are refreshed once the page is the moved record's: refreshing this one first
   // would ask for the old ID in the project, which no longer has it.
-  const move = useApiMutation(
-    async (header: IfMatch) =>
-      unwrap(
-        await iki.POST("/api/v1/entities/{ref}/move", {
-          params: { path: { ref: entity.id }, header },
-          body: { reason: reason.trim() },
-        }),
-      ),
-    [],
+  const move = useApiMutation(async (header: IfMatch) =>
+    unwrap(
+      await iki.POST("/api/v1/entities/{ref}/move", {
+        params: { path: { ref: entity.id }, header },
+        body: { reason: reason.trim() },
+      }),
+    ),
   );
   // The record as it was when the move was asked for, which it's moved from (ADR 0300).
   const rev = useRevisioned(entity, { open: asking, error: move.error, refresh: ENTITIES });
@@ -408,7 +407,9 @@ function Superseded({ entity }: { entity: Entity }) {
                       ...(carries ? { across: kind } : {}),
                     },
                   }),
-                }).then(() => client.invalidateQueries({ queryKey: ENTITIES }));
+                }).then(() => {
+                  refreshFor(client, "record moved");
+                });
               },
             });
           });
@@ -1029,7 +1030,10 @@ export function EntityOverview() {
             </div>
           ) : null}
           {entity.needs_recalculation?.length ? (
-            <Recalculating flags={entity.needs_recalculation} />
+            <Recalculating
+              flags={entity.needs_recalculation}
+              project={entity.owner_project?.name ?? "its project"}
+            />
           ) : null}
           {!entity.archived ? <EntityHold entity={entity} /> : null}
           {!entity.archived ? <EntityHolds entity={entity} /> : null}
@@ -1133,7 +1137,33 @@ export function EntityOverview() {
 
 /** Its calculations (ADR 0310) waiting to be worked out again: something they read
  * changed. Until they are, the values they write may be out of date. */
-function Recalculating({ flags }: { flags: NonNullable<Entity["needs_recalculation"]> }) {
+/** Why a calculation waits, as its project is now (ADR 0310): turned off there, with the
+ * Admin's reason and who turns it back on, or why no run could start when it was flagged. It
+ * never asks the reader to run it: whether they can is the new run page's to say. */
+export function waitingText(
+  flag: NonNullable<Entity["needs_recalculation"]>[number],
+  project: string,
+): string {
+  if (flag.turned_off != null) {
+    const why = flag.turned_off.trim().replace(/\.$/, "");
+    return (
+      `It’s turned off in ${project}${why ? `: ${why}` : ""}. Someone who can run it there can ` +
+      "work its values out again, and a project Admin can turn it back on in Automation → " +
+      "Triggers."
+    );
+  }
+  const why = flag.why.trim();
+  const said = why && !/[.!?]$/.test(why) ? `${why}.` : why;
+  return `${said ? `${said} ` : ""}Someone who can run it in ${project} can work its values out again.`;
+}
+
+function Recalculating({
+  flags,
+  project,
+}: {
+  flags: NonNullable<Entity["needs_recalculation"]>;
+  project: string;
+}) {
   const waiting = flags.filter((f) => !f.run);
   return (
     <div
@@ -1158,7 +1188,7 @@ function Recalculating({ flags }: { flags: NonNullable<Entity["needs_recalculati
                 is working it out.
               </>
             ) : (
-              <>{f.why} Run it to work its values out again.</>
+              waitingText(f, project)
             )}
           </li>
         ))}

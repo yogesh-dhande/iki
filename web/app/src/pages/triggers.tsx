@@ -46,16 +46,10 @@ import {
 } from "../ui";
 import { listed } from "../views";
 import { useProject } from "../project";
+import { FIRING_STATE } from "../status-words";
 
 /** How often the firings are read again while some wait to be fired. */
 const FIRINGS_REFRESH_MS = 5_000;
-
-const FIRING_STATE: Record<Firing["state"], string> = {
-  pending: "Firing",
-  launched: "Launched",
-  failed: "Failed",
-  skipped: "Skipped",
-};
 
 function firingTone(state: Firing["state"]): string {
   switch (state) {
@@ -275,22 +269,19 @@ function CalculationRow({
   const [reason, setReason] = useState("");
   const { say } = useMessages();
   const turningOff = calculation.enabled;
-  const change = useApiMutation(
-    async (header: Precondition) => {
-      const params = { path: { project_id: project.id, name: calculation.name }, header };
-      return unwrap(
-        turningOff
-          ? await iki.POST("/api/v1/projects/{project_id}/calculations/{name}/disable", {
-              params,
-              body: { reason: reason.trim() },
-            })
-          : await iki.POST("/api/v1/projects/{project_id}/calculations/{name}/enable", {
-              params,
-            }),
-      );
-    },
-    [RUNS],
-  );
+  const change = useApiMutation(async (header: Precondition) => {
+    const params = { path: { project_id: project.id, name: calculation.name }, header };
+    return unwrap(
+      turningOff
+        ? await iki.POST("/api/v1/projects/{project_id}/calculations/{name}/disable", {
+            params,
+            body: { reason: reason.trim() },
+          })
+        : await iki.POST("/api/v1/projects/{project_id}/calculations/{name}/enable", {
+            params,
+          }),
+    );
+  });
   // The setting as it was read when the dialog opened: never changed, it's sent with
   // If-None-Match: *.
   const setting = calculation.revision === null ? null : { revision: calculation.revision };
@@ -475,23 +466,20 @@ function TriggerRow({
   const byAccount = trigger.runs_as_account;
   const [runAs, setRunAs] = useState(trigger.run_as?.id ?? trigger.run_as_choices[0]?.id ?? "");
   const { say } = useMessages();
-  const change = useApiMutation(
-    async (verb: "enable" | "disable") => {
-      const params = { path: { project_id: project.id, name: trigger.name } };
-      return unwrap(
-        verb === "enable"
-          ? await iki.POST("/api/v1/projects/{project_id}/triggers/{name}/enable", {
-              params,
-              body: byAccount ? { run_as: runAs } : {},
-            })
-          : await iki.POST("/api/v1/projects/{project_id}/triggers/{name}/disable", {
-              params,
-              body: { reason: "" },
-            }),
-      );
-    },
-    [RUNS],
-  );
+  const change = useApiMutation(async (verb: "enable" | "disable") => {
+    const params = { path: { project_id: project.id, name: trigger.name } };
+    return unwrap(
+      verb === "enable"
+        ? await iki.POST("/api/v1/projects/{project_id}/triggers/{name}/enable", {
+            params,
+            body: byAccount ? { run_as: runAs } : {},
+          })
+        : await iki.POST("/api/v1/projects/{project_id}/triggers/{name}/disable", {
+            params,
+            body: { reason: "" },
+          }),
+    );
+  });
   const close = () => {
     setAsking(null);
     change.reset();

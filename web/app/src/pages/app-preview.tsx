@@ -51,7 +51,7 @@ export function AppPreview({
       return { problems: [`${entity.hrid} isn’t a ${about.type}, so it can’t show this app.`] };
     }
     return { problems: [], entity };
-  }, []);
+  });
 
   function preview() {
     if (!encoded?.ok) {

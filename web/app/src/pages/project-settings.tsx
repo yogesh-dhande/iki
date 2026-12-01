@@ -4,7 +4,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useState, type SubmitEvent } from "react";
 
 import { iki, meQuery, problemOf, useApiMutation, type Project } from "../api";
-import { APP_TYPE, dashboardChoicesQuery, dashboardKey, dashboardQuery } from "../apps";
+import { APP_TYPE, dashboardChoicesQuery, dashboardQuery } from "../apps";
 import { required, useForm } from "../forms";
 import { usePageTitle } from "../layout";
 import { registriesQuery, REGISTRY_SETTINGS } from "../registries";
@@ -40,7 +40,6 @@ function usePatchProject(project: Project) {
           body: patch,
         }),
       ),
-    [["projects"]],
   );
 }
 
@@ -181,25 +180,22 @@ function Dashboard({ project }: { project: Project }) {
   const current = useQuery(dashboardQuery(project.id));
   const choices = useQuery(dashboardChoicesQuery(project.id));
   const [picked, setPicked] = useState<string>();
-  const save = useApiMutation(
-    async (hrid: string) => {
-      if (hrid) {
-        unwrap(
-          await iki.PUT("/api/v1/projects/{project_id}/dashboard", {
-            params: { path: { project_id: project.id } },
-            body: { app: hrid },
-          }),
-        );
-      } else {
-        unwrap(
-          await iki.DELETE("/api/v1/projects/{project_id}/dashboard", {
-            params: { path: { project_id: project.id } },
-          }),
-        );
-      }
-    },
-    [dashboardKey(project.id)],
-  );
+  const save = useApiMutation(async (hrid: string) => {
+    if (hrid) {
+      unwrap(
+        await iki.PUT("/api/v1/projects/{project_id}/dashboard", {
+          params: { path: { project_id: project.id } },
+          body: { app: hrid },
+        }),
+      );
+    } else {
+      unwrap(
+        await iki.DELETE("/api/v1/projects/{project_id}/dashboard", {
+          params: { path: { project_id: project.id } },
+        }),
+      );
+    }
+  });
   const shown = current.data?.app?.hrid ?? "";
   const value = picked ?? shown;
   let body: React.ReactNode;

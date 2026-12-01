@@ -15,7 +15,6 @@ import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { iki, meQuery, problemOf, useApiMutation } from "../api";
 import {
   capacityText,
-  COMPUTE,
   quotaScopesQuery,
   SLURM_ACCOUNT,
   slurmAccountsQuery,
@@ -392,15 +391,13 @@ function AccountDialog({
     enabled: given === undefined,
   });
 
-  const save = useApiMutation(
-    async (projectId: string) =>
-      unwrap(
-        await iki.PUT("/api/v1/compute/slurm-clusters/{cluster}/accounts/{project_id}", {
-          params: { path: { cluster, project_id: projectId } },
-          body: { account: account.trim() },
-        }),
-      ),
-    [COMPUTE],
+  const save = useApiMutation(async (projectId: string) =>
+    unwrap(
+      await iki.PUT("/api/v1/compute/slurm-clusters/{cluster}/accounts/{project_id}", {
+        params: { path: { cluster, project_id: projectId } },
+        body: { account: account.trim() },
+      }),
+    ),
   );
   const form = useForm(save.error, save.isPending);
 
@@ -513,7 +510,7 @@ function ClearAccount({ given, onClose }: { given: SlurmAccount; onClose: () => 
         params: { path: { cluster: given.cluster, project_id: given.project.id } },
       }),
     );
-  }, [COMPUTE]);
+  });
   return (
     <ConfirmDialog
       isOpen

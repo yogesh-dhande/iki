@@ -64,6 +64,18 @@ export interface Picked {
 /** A list's row (ADR 0137): each of its fields' drafts, by name. */
 export interface RowDraft {
   cells: Record<string, Draft>;
+  /** The row it was read from, and its fields' drafts then: a field whose draft is still
+   * that is sent as it was stored, byte for byte, as the whole row is sent when another
+   * of its fields changes. None for a row added in the form. */
+  read?: { cells: Record<string, Draft>; values: Record<string, unknown> } | undefined;
+}
+
+/** What a field held as a form read it: its draft then, and its stored value. Where a
+ * list's items are still drafts it read, those items are sent as they were stored, byte for
+ * byte: an item added beside them never trims or reformats them. */
+export interface Read {
+  draft: Draft;
+  value: unknown;
 }
 
 /**
@@ -199,11 +211,10 @@ export function toDraft(
   }
   if (field.type === "row") {
     const row = value as Record<string, unknown>;
-    return {
-      cells: Object.fromEntries(
-        rowFields(field).map((c) => [c.name, toDraft(c, row[c.name] ?? null, entity, row)]),
-      ),
-    };
+    const cells = Object.fromEntries(
+      rowFields(field).map((c) => [c.name, toDraft(c, row[c.name] ?? null, entity, row)]),
+    );
+    return { cells, read: { cells, values: row } };
   }
   switch (field.type) {
     case "quantity": {
@@ -385,8 +396,13 @@ export function isBlank(field: FieldDef, draft: Draft): boolean {
  * The JSON the API takes for a draft, or what's wrong with it. Blank is null:
  * whether a field can be blank is the caller's check.
  */
-export function encode(field: FieldDef, draft: Draft, type: Schemaed): Encoded {
-  return encodeWith(field, draft, propertySchema(type, field.name));
+export function encode(field: FieldDef, draft: Draft, type: Schemaed, read?: Read): Encoded {
+  return encodeWith(field, draft, propertySchema(type, field.name), read);
+}
+
+/** What's sent for a draft that's checked: its stored value where it's still as read. */
+function keeping(one: Encoded, stored: Kept): Encoded {
+  return one.ok && stored.found ? ok(stored.value) : one;
 }
 
 /** A draft as a value to search for: as the API takes it, without the field's rules. */
@@ -394,26 +410,49 @@ export function encodeValue(field: FieldDef, draft: Draft): Encoded {
   return encodeWith(field, draft, {});
 }
 
-function encodeWith(field: FieldDef, draft: Draft, schema: PropertySchema): Encoded {
-  if (isBlank(field, draft)) return ok(field.type === "list" ? [] : null);
-  if (field.type === "list") {
-    const item = itemField(field);
-    const values: unknown[] = [];
-    const items = (draft as Draft[]).filter((d) => !isBlank(item, d));
-    for (const [index, d] of items.entries()) {
-      const one = encodeWith(item, d, schema.items ?? {});
-      const where = item.type === "row" ? "Row" : "Item";
-      if (!one.ok) return fail(`${where} ${String(index + 1)}: ${one.error}`);
-      values.push(one.value);
+function encodeWith(field: FieldDef, draft: Draft, schema: PropertySchema, read?: Read): Encoded {
+  if (field.type === "list") return encodeList(field, draft as Draft[], schema, read);
+  return keeping(encodeOne(field, draft, schema), stillRead(field, draft, read));
+}
+
+/** A list's items as the API takes them, each still as read sent as it was stored. Blank
+ * items are left out, unless one was stored so; with none left it's an empty list, which
+ * whether a field can be is the caller's check. */
+function encodeList(
+  field: FieldDef,
+  drafts: Draft[] | null,
+  schema: PropertySchema,
+  read: Read | undefined,
+): Encoded {
+  const item = itemField(field);
+  const values: unknown[] = [];
+  const kept = keptItems(item, read);
+  let index = 0;
+  for (const d of drafts ?? []) {
+    const stored = kept(d);
+    if (isBlank(item, d)) {
+      if (stored.found) values.push(stored.value);
+      continue;
     }
-    if (schema.minItems != null && values.length < schema.minItems) {
-      return fail(`Add at least ${String(schema.minItems)}.`);
-    }
-    if (schema.maxItems != null && values.length > schema.maxItems) {
-      return fail(`Add at most ${String(schema.maxItems)}: there are ${String(values.length)}.`);
-    }
-    return ok(values);
+    index += 1;
+    const one = keeping(encodeWith(item, d, schema.items ?? {}), stored);
+    const where = item.type === "row" ? "Row" : "Item";
+    if (!one.ok) return fail(`${where} ${String(index)}: ${one.error}`);
+    values.push(one.value);
   }
+  if (values.length === 0) return ok([]);
+  if (schema.minItems != null && values.length < schema.minItems) {
+    return fail(`Add at least ${String(schema.minItems)}.`);
+  }
+  if (schema.maxItems != null && values.length > schema.maxItems) {
+    return fail(`Add at most ${String(schema.maxItems)}: there are ${String(values.length)}.`);
+  }
+  return ok(values);
+}
+
+/** A value that isn't a list's: a row, or one of a single kind. */
+function encodeOne(field: FieldDef, draft: Draft, schema: PropertySchema): Encoded {
+  if (isBlank(field, draft)) return ok(null);
   if (field.type === "row") return encodeRow(field, draft as RowDraft, schema);
   switch (field.type) {
     case "string": {
@@ -600,20 +639,81 @@ export function filesIn(drafts: Iterable<Draft>): { uploading: string[]; uploade
   };
 }
 
-/** A row (ADR 0137) as the API takes it: each field's value, a blank one left out. */
+/** Whether a field's draft is still the one read, so it's sent as it was stored. Not a
+ * list's or a row's, whose items and fields are each kept as read (below), nor a quantity
+ * entered in its own units, which is given in that unit to keep it (ADR 0316). */
+function stillRead(field: FieldDef, draft: Draft, read: Read | undefined): Kept {
+  const value = read?.value;
+  return value !== null &&
+    value !== undefined &&
+    field.type !== "row" &&
+    !field.entered_unit_field &&
+    same(draft, read?.draft)
+    ? { found: true, value }
+    : { found: false };
+}
+
+/** A stored value an item or field is still as read, if it is. */
+type Kept = { found: true; value: unknown } | { found: false };
+
+/**
+ * For a list's items, each stored value whose draft an item still is: found once each, so
+ * two items alike are each their own. A row isn't matched whole: its fields are, by the row
+ * it was read from, which survives an edit to its other fields.
+ */
+function keptItems(item: FieldDef, read: Read | undefined): (draft: Draft) => Kept {
+  const drafts = Array.isArray(read?.draft) ? read.draft : [];
+  const values = Array.isArray(read?.value) ? (read.value as unknown[]) : [];
+  const unused = new Set(drafts.keys());
+  return (draft) => {
+    if (item.type !== "row" && drafts.length === values.length) {
+      for (const index of unused) {
+        if (same(draft, drafts[index])) {
+          unused.delete(index);
+          return { found: true, value: values[index] };
+        }
+      }
+    }
+    return { found: false };
+  };
+}
+
+/** A row's field still as it was read: its stored value, as the API takes it back. A
+ * quantity entered in its own units is given in that unit, which sets its unit field
+ * (ADR 0316), so it's encoded from its draft; so is a blank one, which is left out. */
+function readCell(cell: FieldDef, draft: RowDraft, d: Draft): Kept {
+  const read = draft.read;
+  if (!read || !(cell.name in read.cells) || !same(d, read.cells[cell.name])) {
+    return { found: false };
+  }
+  const value = read.values[cell.name];
+  if (value === null || value === undefined) return { found: false };
+  if (cell.type === "quantity" && enteredUnit(cell, read.values)) return { found: false };
+  return { found: true, value };
+}
+
+/** A row (ADR 0137) as the API takes it: each field's value, a blank one left out. A field
+ * still as it was read is sent as it was stored. */
 function encodeRow(field: FieldDef, draft: RowDraft, schema: PropertySchema): Encoded {
   const out: Record<string, unknown> = {};
   for (const cell of rowFields(field)) {
     const d = draft.cells[cell.name] ?? null;
+    const stored = readCell(cell, draft, d);
     if (isBlank(cell, d)) {
       const given = schema.properties?.[cell.name];
       const optional = given?.default !== undefined || !cell.required;
       if (!optional) return fail(`${cell.label}: ${blankMessage(cell)}`);
+      // Left out, unless it was stored so (an empty text).
+      if (stored.found) out[cell.name] = stored.value;
       continue;
     }
     const property = schema.properties?.[cell.name] ?? {};
     const value = property.anyOf?.find((s) => (s as { type?: string }).type !== "null");
-    const one = encodeWith(cell, d, value ? { ...value, default: property.default } : property);
+    // Checked even as read, as the server checks it again; sent as stored.
+    const one = keeping(
+      encodeWith(cell, d, value ? { ...value, default: property.default } : property),
+      stored,
+    );
     if (!one.ok) return fail(`${cell.label}: ${one.error}`);
     out[cell.name] = one.value;
   }

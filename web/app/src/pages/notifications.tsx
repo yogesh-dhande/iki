@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import type { MouseEvent } from "react";
 
@@ -6,11 +6,11 @@ import {
   inboxQuery,
   markAllNotifications,
   markNotification,
-  NOTIFICATIONS,
   problemOf,
   useApiMutation,
   type InboxFilter,
   type Notification,
+  afterRefreshes,
 } from "../api";
 import { usePageTitle } from "../layout";
 import { Button, Loading, PageHeader, ProblemAlert, RelativeTime, useMessages } from "../ui";
@@ -21,10 +21,7 @@ export function Notifications() {
   const inbox = useInfiniteQuery(inboxQuery(filter));
   const items = inbox.data?.pages.flatMap((p) => p.items) ?? [];
   const { say } = useMessages();
-  const markAll = useApiMutation(
-    (upTo: string | undefined) => markAllNotifications(upTo),
-    [NOTIFICATIONS],
-  );
+  const markAll = useApiMutation((upTo: string | undefined) => markAllNotifications(upTo));
   const anyUnread = items.some((n) => !n.read_at);
 
   return (
@@ -131,13 +128,9 @@ function useIsAppPath(): (path: string) => boolean {
 
 function NotificationRow({ notification }: { notification: Notification }) {
   const unread = !notification.read_at;
-  const client = useQueryClient();
   const navigate = useNavigate();
   const isAppPath = useIsAppPath();
-  const toggle = useApiMutation(
-    (read: boolean) => markNotification(notification.id, read),
-    [NOTIFICATIONS],
-  );
+  const toggle = useApiMutation((read: boolean) => markNotification(notification.id, read));
 
   const go = () => {
     if (isAppPath(notification.path)) {
@@ -157,8 +150,7 @@ function NotificationRow({ notification }: { notification: Notification }) {
     if (unread) {
       // Marked read before leaving, so it's read when the person comes back.
       try {
-        await markNotification(notification.id, true);
-        await client.invalidateQueries({ queryKey: NOTIFICATIONS });
+        await afterRefreshes(() => markNotification(notification.id, true));
       } catch {
         // Opening it matters more; it stays unread.
       }

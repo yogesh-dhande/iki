@@ -978,6 +978,14 @@ describe("an entity's page", () => {
             label: "Predict hydropathy",
             run: null,
             why: "It's turned off in Kinase Atlas: Hydropathy comes from the LIMS this month",
+            turned_off: "Hydropathy comes from the LIMS this month.",
+          },
+          {
+            calculation: "iki/protein.predict_charge",
+            label: "Predict charge",
+            run: null,
+            why: "Editor can't run backend-tier actions in Kinase Atlas",
+            turned_off: null,
           },
         ],
       }),
@@ -992,10 +1000,17 @@ describe("an entity's page", () => {
       "href",
       "/runs/RUN-000041/",
     );
+    // As the project is now, with who turns it back on: never "Run it" to someone who may not.
     expect(note).toHaveTextContent(
-      "Predict hydropathy: It's turned off in Kinase Atlas: Hydropathy comes from the LIMS " +
-        "this month Run it to work its values out again.",
+      "Predict hydropathy: It’s turned off in Kinase Atlas: Hydropathy comes from the LIMS " +
+        "this month. Someone who can run it there can work its values out again, and a " +
+        "project Admin can turn it back on in Automation → Triggers.",
     );
+    expect(note).toHaveTextContent(
+      "Predict charge: Editor can't run backend-tier actions in Kinase Atlas. Someone who can " +
+        "run it in Kinase Atlas can work its values out again.",
+    );
+    expect(note).not.toHaveTextContent("Run it to");
   });
 
   it("is its type's page in the sidebar, not All entities", async () => {

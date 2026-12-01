@@ -191,19 +191,15 @@ function MemberRow({
   const [choosingLabRoles, setChoosingLabRoles] = useState(false);
   const label = (name: RoleName) => roles.find((r) => r.name === name)?.label ?? name;
   const name = who(member);
-  const invalidate = [["projects"], ["me"]] as const;
 
-  const change = useApiMutation(
-    async () => unwrap(await grantPath(project, { ...member, role })),
-    invalidate,
-  );
+  const change = useApiMutation(async () => unwrap(await grantPath(project, { ...member, role })));
   const remove = useApiMutation(async () => {
     unwrap(
       await iki.DELETE("/api/v1/projects/{project_id}/members/{membership_id}", {
         params: { path: { project_id: project.id, membership_id: member.id } },
       }),
     );
-  }, invalidate);
+  });
   const problem = change.error ?? (confirming ? undefined : remove.error);
 
   return (
@@ -369,15 +365,13 @@ function LabRolesDialog({
 }) {
   const { say } = useMessages();
   const [chosen, setChosen] = useState<string[]>(member.lab_roles.map((grant) => grant.role));
-  const save = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.PUT("/api/v1/projects/{project_id}/members/{membership_id}/lab-roles", {
-          params: { path: { project_id: project.id, membership_id: member.id } },
-          body: { roles: chosen },
-        }),
-      ),
-    [["projects"], ["me"]],
+  const save = useApiMutation(async () =>
+    unwrap(
+      await iki.PUT("/api/v1/projects/{project_id}/members/{membership_id}/lab-roles", {
+        params: { path: { project_id: project.id, membership_id: member.id } },
+        body: { roles: chosen },
+      }),
+    ),
   );
   const undeclared = member.lab_roles.filter((grant) => !grant.declared);
   const options = [
@@ -500,7 +494,7 @@ function AddPerson({ project, roles }: { project: Project; roles: Role[] }) {
       }),
     );
     return person;
-  }, [["projects"], ["me"]]);
+  });
   const form = useForm(add.error, add.isPending);
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
@@ -554,15 +548,13 @@ function AddTeam({ project, roles }: { project: Project; roles: Role[] }) {
   const [chosen, setChosen] = useState("");
   const [role, setRole] = useState<RoleName>("viewer");
   const team = teams.find((t) => t.id === chosen) ?? teams[0];
-  const add = useApiMutation(
-    async () =>
-      unwrap(
-        await iki.PUT("/api/v1/projects/{project_id}/members/teams/{team_id}", {
-          params: { path: { project_id: project.id, team_id: team?.id ?? "" } },
-          body: { role },
-        }),
-      ),
-    [["projects"], ["me"]],
+  const add = useApiMutation(async () =>
+    unwrap(
+      await iki.PUT("/api/v1/projects/{project_id}/members/teams/{team_id}", {
+        params: { path: { project_id: project.id, team_id: team?.id ?? "" } },
+        body: { role },
+      }),
+    ),
   );
   const form = useForm(add.error, add.isPending);
 

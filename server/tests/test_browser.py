@@ -127,30 +127,31 @@ def _orm_beside_playwright() -> Iterator[None]:
         yield
 
 
-@pytest.fixture(scope="module")
-def server(
-    browser_app_assets: None,
-    django_db_setup: None,
-    django_db_blocker: Any,
+@contextlib.contextmanager
+def serving(
     tmp_path_factory: pytest.TempPathFactory,
-    _s3_endpoint: str,
-    _s3_bucket: str,
+    s3_endpoint: str,
+    s3_bucket: str,
+    plugins: Path | None = None,
+    **overrides: str,
 ) -> Iterator[Server]:
-    with django_db_blocker.unblock(), app_role() as role:
+    """The real server, as :func:`server` runs it: with the fixture plugins as ``plugins``
+    builds them (``iki_test_plugins.ensure_built``), and ``overrides`` in its environment,
+    such as another ``IKI_COMPUTE_FILE``. Call it with the test database unblocked."""
+    with app_role() as role:
         # The test process signs people in, so the server shares its secret key. It
         # serves the fixture plugins the test database has tables for.
-        plugins = os.pathsep.join(
-            p for p in (str(ensure_built()), os.environ.get("PYTHONPATH")) if p
-        )
+        built = plugins or ensure_built()
+        path = os.pathsep.join(p for p in (str(built), os.environ.get("PYTHONPATH")) if p)
         env = server_env(
             role,
             tmp_path_factory.mktemp("static"),
             IKI_SECRET_KEY=settings.SECRET_KEY,
-            PYTHONPATH=plugins,
+            PYTHONPATH=path,
             # Browsers upload straight to this store, as they would to S3.
-            IKI_FILES_BUCKET=_s3_bucket,
+            IKI_FILES_BUCKET=s3_bucket,
             IKI_FILES_PREFIX=f"browser-{uuid.uuid4().hex}",
-            IKI_FILES_ENDPOINT_URL=_s3_endpoint,
+            IKI_FILES_ENDPOINT_URL=s3_endpoint,
             # The tests' deployment, so backend actions can run.
             IKI_COMPUTE_FILE=os.environ["IKI_COMPUTE_FILE"],
             AWS_ACCESS_KEY_ID=S3_ACCESS_KEY,
@@ -164,12 +165,29 @@ def server(
             IKI_EXPORT_SANDBOX="local",
             IKI_ALLOW_LOCAL_PLUGINS="true",
         )
+        env.update(overrides)
         env["IKI_PUBLIC_URL"] = f"http://127.0.0.1:{env['IKI_PORT']}"
         for command in (["collectstatic", "--noinput"], ["setup_storage"]):
             done = manage(*command, env=env)
             assert done.returncode == 0, done.stdout + done.stderr
         with serve(env) as running:
             yield running
+
+
+@pytest.fixture(scope="module")
+def server(
+    browser_app_assets: None,
+    django_db_setup: None,
+    django_db_blocker: Any,
+    tmp_path_factory: pytest.TempPathFactory,
+    _s3_endpoint: str,
+    _s3_bucket: str,
+) -> Iterator[Server]:
+    with (
+        django_db_blocker.unblock(),
+        serving(tmp_path_factory, _s3_endpoint, _s3_bucket) as running,
+    ):
+        yield running
 
 
 @pytest.fixture(scope="module")
