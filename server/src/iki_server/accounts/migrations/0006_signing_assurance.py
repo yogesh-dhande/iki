@@ -12,7 +12,7 @@ class Migration(migrations.Migration):
             name="signing_assurance",
             field=models.CharField(
                 choices=[
-                    ("re_sign_in", "Re-sign-in only"),
+                    ("re_sign_in", "Signing in again only"),
                     ("oidc_acr", "Second factor required (OpenID Connect acr)"),
                     ("oidc_amr", "Second factor required (OpenID Connect amr)"),
                     (

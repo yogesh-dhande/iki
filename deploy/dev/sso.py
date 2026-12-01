@@ -223,7 +223,8 @@ def browser() -> requests.Session:
 
 
 class Forms(HTMLParser):
-    """Collects each form's action and inputs."""
+    """Collects each form's action and inputs, as a browser would submit them: a radio
+    button or checkbox only when it's checked."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -236,7 +237,11 @@ class Forms(HTMLParser):
                 {"id": values.get("id", ""), "action": values.get("action", ""), "inputs": {}}
             )
         elif tag == "input" and self.forms and values.get("name"):
-            self.forms[-1]["inputs"][values["name"]] = values.get("value", "")
+            checkable = values.get("type") in {"radio", "checkbox"}
+            if checkable and "checked" not in values:
+                return
+            default = "on" if checkable else ""
+            self.forms[-1]["inputs"][values["name"]] = values.get("value", default)
 
 
 def form(
@@ -2820,8 +2825,16 @@ def sign_in_browser(hrid: str, username: str, ports: tuple[int, int]) -> None:
         otp.locator("#kc-login").click()
         page.wait_for_url(re.compile(r"[?&]signing="))
         page.get_by_text(f"You signed {hrid}. Its Status is In review now.").wait_for()
+        # The signature says how it was authenticated: the acr Keycloak's step-up returned.
+        page.get_by_role("list", name="Signatures given").get_by_text(
+            "Signed with a second factor, verified by the identity provider (acr: mfa).",
+            exact=True,
+        ).wait_for()
         chromium.close()
-    ok(f"in Chromium, {username} signed {hrid} after entering a Keycloak authenticator code")
+    ok(
+        f"in Chromium, {username} signed {hrid} after entering a Keycloak authenticator code, "
+        "and its signature shows the acr Keycloak returned"
+    )
 
 
 def signatures(alice: requests.Session, project: dict[str, Any], ports: tuple[int, int]) -> None:

@@ -3181,6 +3181,17 @@ a.lineage-node:focus-visible {
   border-radius: 6px;
 }
 
+/* A signature opens its own page; the link keeps the pill's colour, underlined. */
+.trail-signatures a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+/* How its signer was authenticated, on a line of its own under what it says. */
+.trail-signature-auth {
+  display: block;
+}
+
 .trail-diff {
   margin-top: calc(8rem / 13);
 }

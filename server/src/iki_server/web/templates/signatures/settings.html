@@ -1,7 +1,7 @@
 {% extends "web/admin_base.html" %}
 {% block title %}Electronic signatures{% endblock %}
 {% block content %}
-<p class="muted">People sign records in Iki by signing in again at the identity provider{% if requires_second_factor %}. Iki requires a second factor for signing{% endif %}. Each signature shows its signer’s name, the date and time, and what it means, and is bound to the revision it signs: anything changed afterwards, even in the database, fails its check (21 CFR Part 11).</p>
+<p class="muted">People sign records in Iki by signing in again at the identity provider. {% if requires_second_factor %}Iki requires a second factor for signing, and refuses a signing when the provider’s answer doesn’t show one.{% else %}The provider decides what that sign-in asks for.{% endif %}{% if manage %} Change this in <a href="{% url 'identity:sign_in_settings' %}">Sign-in and provisioning</a>.{% endif %} Each signature shows its signer’s name, the date and time, what it means and how they signed in, and is bound to the revision it signs: anything changed afterwards, even in the database, fails its check (21 CFR Part 11).</p>
 <div class="columns">
   <section aria-labelledby="certification-title">
     <h2 class="section-title" id="certification-title">Certification to the FDA</h2>

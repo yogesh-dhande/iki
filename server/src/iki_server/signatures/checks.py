@@ -37,7 +37,7 @@ def signing_assurance(
     return [
         Warning(
             "Electronic signatures in this deployment do not require a second factor.",
-            hint="Require one in Admin → Sign-in and provisioning.",
+            hint="Require one in Admin → Sign-in and provisioning → Signing assurance.",
             id="iki_signatures.W001",
         )
     ]
