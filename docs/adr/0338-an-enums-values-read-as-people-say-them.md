@@ -1,4 +1,4 @@
-# 0337. An enum's values read as people say them
+# 0338. An enum's values read as people say them
 
 - Status: Accepted
 - Date: 2026-12-01

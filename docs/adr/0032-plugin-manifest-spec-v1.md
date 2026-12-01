@@ -4,7 +4,7 @@
 - Amended by [0294](0294-a-manifest-says-each-thing-one-way.md): one spelling per idea, and grouped `draws` and `service` blocks
 - Extended by [0313](0313-a-type-includes-field-groups.md): `kind: FieldGroup`, and `includes` on types and rows
 - Extended by [0316](0316-a-quantity-keeps-the-unit-it-was-entered-in.md): a quantity's `units`, and `format: ucum`
-- Extended by [0337](0337-an-enums-values-read-as-people-say-them.md): an enum's `value_labels`
+- Extended by [0338](0338-an-enums-values-read-as-people-say-them.md): an enum's `value_labels`
 - Date: 2026-11-10
 - Refines: [0006](0006-deploy-time-plugins-as-django-apps.md),
   [0007](0007-typed-table-per-type-entity-storage.md),
