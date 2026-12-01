@@ -17,6 +17,7 @@ import {
   savable,
   serialize,
   startedFrom,
+  stepOutcomes,
   textOf,
   timelineOf,
   toggleMark,
@@ -26,6 +27,7 @@ import {
   type NotebookEdit,
   type NotebookFolder,
   type ServerBlock,
+  type StepOutcome,
 } from "./notebook";
 
 const section = (id: string, heading: string, date = "2026-11-30"): ServerBlock => ({
@@ -132,6 +134,52 @@ describe("saving blocks", () => {
     ];
     expect(fromServer(body).map(serialize)).toEqual(body);
   });
+
+  it("keeps a protocol's steps as Iki gave them, ready to save, among what's sent", () => {
+    const body: ServerBlock[] = [
+      section("b1", "Transfection"),
+      { block_id: "s1", kind: "step", instruction: "Add 2 µg pIKI-12 per well", required: true },
+      prose("b2", "Seeded 2e5 cells"),
+      { block_id: "s2", kind: "step", instruction: "Image at 48 h", required: false },
+    ];
+    const blocks = fromServer(body);
+    expect(blocks.map(blockProblem)).toEqual([null, null, null, null]);
+    const saved = new Map(body.map((b) => [b.block_id ?? "", b]));
+    expect(savable(blocks, saved).body).toEqual(body);
+  });
+});
+
+describe("a protocol's steps", () => {
+  const outcome = (block_id: string, over: Partial<StepOutcome> = {}): StepOutcome => ({
+    block_id,
+    required: true,
+    status: "pending",
+    by: null,
+    at: null,
+    reason: null,
+    ...over,
+  });
+
+  it("pairs each of the entry's steps with the pinned version's by order and instruction", () => {
+    const pinned: ServerBlock[] = [
+      { block_id: "p1", kind: "step", instruction: "Thaw on ice", required: true },
+      { block_id: "p2", kind: "step", instruction: "Spin 5 min at 300 g", required: true },
+      { block_id: "p3", kind: "step", instruction: "Resuspend in PBS", required: false },
+    ];
+    const done = outcome("p3", { status: "done", by: "u1", at: "2026-12-01T09:00:00Z" });
+    const outcomes = [outcome("p1"), outcome("p2", { status: "skipped", reason: "No spin" }), done];
+    // The entry's copy has IDs of its own, and lost the second step.
+    const entry: ServerBlock[] = [
+      { block_id: "e1", kind: "step", instruction: "Thaw on ice", required: true },
+      prose("e2", "Thawed 3 vials"),
+      { block_id: "e3", kind: "step", instruction: "Resuspend in PBS", required: false },
+    ];
+    const paired = stepOutcomes(entry, pinned, outcomes);
+    expect([...paired]).toEqual([
+      ["e1", outcome("p1")],
+      ["e3", done],
+    ]);
+  });
 });
 
 describe("starting from a revision", () => {
@@ -146,13 +194,14 @@ describe("starting from a revision", () => {
         method: true,
       },
       { block_id: "b4", kind: "image", image: "f1", caption: "Blot" },
+      { block_id: "b5", kind: "step", instruction: "Block for 1 h", required: true },
     ];
     const { carried, left } = startedFrom(body, "2026-12-01");
     expect(carried).toEqual([
       { kind: "section", date: "2026-12-01", heading: "Day 1" },
       { kind: "checklist", steps: [{ text: "Thaw", checked: false }], method: true },
     ]);
-    expect(left.map((b) => b.block_id)).toEqual(["b2", "b4"]);
+    expect(left.map((b) => b.block_id)).toEqual(["b2", "b4", "b5"]);
   });
 });
 

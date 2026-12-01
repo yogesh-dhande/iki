@@ -95,6 +95,38 @@ describe("autosave", () => {
     expect(state.edit).toBe(2);
   });
 
+  it("keeps a protocol's steps through an autosave, exactly as they were read", async () => {
+    const step = (id: string, instruction: string, required: boolean): ServerBlock => ({
+      block_id: id,
+      kind: "step",
+      instruction,
+      required,
+    });
+    const body = [
+      step("s1", "Thaw one vial of HEK293 on ice", true),
+      prose("b1", "Thawed"),
+      step("s2", "Count with trypan blue", false),
+    ];
+    answer(`GET ${DRAFT}`, draft({ body }));
+    answer(`PUT ${DRAFT}`, saves());
+    const controller = new DraftController(ID, ME);
+    await started(controller);
+    typed(controller, "Thawed vial 3 at 09:10", 1);
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().dirty).toBe(false);
+    });
+    expect((nth(calls("PUT", DRAFT), 0).body as { body: ServerBlock[] }).body).toEqual([
+      step("s1", "Thaw one vial of HEK293 on ice", true),
+      prose("b1", "Thawed vial 3 at 09:10"),
+      step("s2", "Count with trypan blue", false),
+    ]);
+    expect(controller.getSnapshot().blocks.map((b) => [b.kind, b.block_id])).toEqual([
+      ["step", "s1"],
+      ["prose", "b1"],
+      ["step", "s2"],
+    ]);
+  });
+
   it("gives a new block the ID Iki made for it", async () => {
     answer(`GET ${DRAFT}`, draft());
     answer(`PUT ${DRAFT}`, saves());

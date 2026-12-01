@@ -9,7 +9,17 @@ import type { Schemas } from "@ikisci/sdk";
 import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { entity, field, nth, KINASE, PROTEIN, renderApp, withTypes } from "./entity-fixtures";
+import {
+  ALICE,
+  entity,
+  field,
+  nth,
+  KINASE,
+  PROTEIN,
+  renderApp,
+  revision,
+  withTypes,
+} from "./entity-fixtures";
 import { draftTiming } from "./notebook-draft";
 import type { ServerBlock } from "./notebook";
 import { answer, calls, ME, page, problem, type Sent } from "./test-server";
@@ -414,6 +424,78 @@ describe("a notebook entry's page", () => {
     expect(
       await screen.findByText("Checkpointed NBK-000001. Read the new revision, then sign."),
     ).toBeInTheDocument();
+  });
+
+  it("shows a protocol's steps as the approved version gives them, with each outcome", async () => {
+    const step = (id: string, instruction: string, required: boolean): ServerBlock => ({
+      block_id: id,
+      kind: "step",
+      instruction,
+      required,
+    });
+    const body = [
+      step("e1", "Thaw one vial of HEK293 on ice", true),
+      step("e2", "Count with trypan blue", true),
+      step("e3", "Image at 48 h", false),
+    ];
+    onEntry();
+    answer(`GET ${DRAFT}`, draft({ body }));
+    const ana = { ...ALICE, id: "00000000-0000-7000-8000-0000000000a2", name: "Ana Ruiz" };
+    answer(
+      `GET /api/v1/entities/${ENTRY_ID}/revisions`,
+      page([revision({ number: 3, user: ana })]),
+    );
+    answer(`GET /api/v1/projects/${KINASE.id}/members`, page([]));
+    answer(`GET /api/v1/notebook-entries/${ENTRY_ID}/protocol-run`, {
+      id: ENTRY_ID,
+      revision: 3,
+      protocol: {
+        id: "00000000-0000-7000-8000-0000000000c1",
+        hrid: "NBP-000001",
+        version: "2",
+        revision: 4,
+        effective_from: "2026-11-01",
+        newer_version_note: null,
+        body: [
+          step("p1", "Thaw one vial of HEK293 on ice", true),
+          step("p2", "Count with trypan blue", true),
+          step("p3", "Image at 48 h", false),
+        ],
+      },
+      steps: [
+        {
+          block_id: "p1",
+          required: true,
+          status: "done",
+          by: ME.id,
+          at: "2026-12-01T09:10:00Z",
+          reason: null,
+        },
+        {
+          block_id: "p2",
+          required: true,
+          status: "skipped",
+          by: ana.id,
+          at: "2026-12-01T09:30:00Z",
+          reason: "Counter out of service; seeded by volume",
+        },
+        { block_id: "p3", required: false, status: "pending", by: null, at: null, reason: null },
+      ],
+    });
+    await renderApp("/entities/NBK-000001/");
+    const doc = await editor();
+    const steps = await within(doc).findAllByRole("group", { name: "Protocol step" });
+    expect(steps).toHaveLength(3);
+    await waitFor(() => {
+      expect(nth(steps, 1)).toHaveTextContent(/Skipped by Ana Ruiz, .*: Counter out of service/);
+    });
+    expect(nth(steps, 0)).toHaveTextContent(
+      /^Protocol stepRequiredThaw one vial of HEK293 on iceDone by you, /,
+    );
+    expect(nth(steps, 2)).toHaveTextContent("Image at 48 hNot recorded yet.");
+    // Not written, moved or removed in the entry: no field, no block menu.
+    expect(within(nth(steps, 0)).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(nth(steps, 0)).queryByRole("button")).not.toBeInTheDocument();
   });
 
   it("lists its keyboard shortcuts", async () => {

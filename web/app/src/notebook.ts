@@ -2,7 +2,8 @@
  * A project's notebook (ADR 0335): its entries' documents as the editor holds them, and
  * what the pages read. An entry's body is an ordered list of blocks, each with an ID Iki
  * gives it that stays the same across revisions: dated sections, prose made of literal
- * text spans with a few marks, checklists, and captioned images and files.
+ * text spans with a few marks, checklists, and captioned images and files, and the steps
+ * of a protocol it started from, which it keeps as they were copied.
  *
  * The editor works on its own copy (`Block`), which can hold what Iki wouldn't take yet,
  * such as an image still uploading or a caption being written, and sends Iki the document
@@ -71,8 +72,13 @@ export type Block = Keyed &
     | { kind: "checklist"; steps: Step[]; method: boolean }
     | { kind: "image"; image: string | null; caption: string }
     | { kind: "file"; file: string | null; caption: string }
+    // A protocol’s step (ADR 0335), copied from the version the entry started from: kept
+    // as it is, never written in the entry. Its outcome is recorded apart from the body.
+    | { kind: "step"; instruction: string; required: boolean }
   );
 export type BlockKind = Block["kind"];
+/** What a person adds to an entry: everything but a protocol's steps. */
+export type WrittenKind = Exclude<BlockKind, "step">;
 
 let counter = 0;
 /** A key for a block or step the editor made: never a block ID's shape. */
@@ -87,7 +93,7 @@ export function today(now: Date = new Date()): string {
   return `${String(now.getFullYear())}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
-export function emptyBlock(kind: BlockKind, date: string = today()): Block {
+export function emptyBlock(kind: WrittenKind, date: string = today()): Block {
   const key = newKey();
   switch (kind) {
     case "section":
@@ -233,6 +239,8 @@ export function fromServer(body: readonly ServerBlock[]): Block[] {
         return { key, ...id, kind: "image", image: b.image, caption: b.caption };
       case "file":
         return { key, ...id, kind: "file", file: b.file, caption: b.caption };
+      case "step":
+        return { key, ...id, kind: "step", instruction: b.instruction, required: b.required };
     }
   });
 }
@@ -267,6 +275,8 @@ export function blockProblem(block: Block): string | null {
       if (block.caption.length > 2000) return "Shorten the caption to 2,000 characters.";
       return null;
     }
+    case "step":
+      return null;
   }
 }
 
@@ -296,6 +306,9 @@ export function serialize(block: Block): ServerBlock {
       return { ...id, kind: "image", image: block.image ?? "", caption: block.caption.trim() };
     case "file":
       return { ...id, kind: "file", file: block.file ?? "", caption: block.caption.trim() };
+    case "step":
+      // Sent back exactly as Iki gave it.
+      return { ...id, kind: "step", instruction: block.instruction, required: block.required };
   }
 }
 
@@ -367,6 +380,7 @@ const KIND_LABEL: Record<BlockKind, string> = {
   checklist: "Checklist",
   image: "Image",
   file: "File",
+  step: "Protocol step",
 };
 
 function clip(text: string, length = 48): string {
@@ -384,7 +398,9 @@ export function blockLabel(block: ServerBlock): string {
         ? textOf(block.prose)
         : block.kind === "checklist"
           ? (block.steps[0]?.text ?? "")
-          : block.caption;
+          : block.kind === "step"
+            ? block.instruction
+            : block.caption;
   const shown = clip(text);
   return shown ? `${kind} “${shown}”` : block.kind === "prose" ? "Empty text" : kind;
 }
@@ -889,6 +905,53 @@ export function folderPath(
 }
 
 /** An entry's latest revisions, newest first: the ones to start from or compare. */
+export type StepOutcome = Schemas["ProtocolStepOut"];
+export type ProtocolRun = Schemas["ProtocolRunOut"];
+
+/** The protocol version an entry started from and each step's outcome (ADR 0335): kept
+ * under ENTITIES, as recording an outcome makes a revision of the entry. */
+export function protocolRunQuery(id: string) {
+  return queryOptions({
+    queryKey: [...ENTITIES, "protocol-run", id],
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await iki.GET("/api/v1/notebook-entries/{ref}/protocol-run", {
+          params: { path: { ref: id } },
+          signal,
+        }),
+      ),
+  });
+}
+
+/** Each of an entry's protocol steps' outcomes, by the step's block ID in the entry.
+ *
+ * An outcome names its step by its ID in the protocol version pinned, and the entry's copy
+ * of each step has an ID of its own. So the entry's steps are paired with the version's in
+ * order, each with the next of the version's that gives the same instruction: a step the
+ * entry no longer has leaves its outcome unpaired rather than shifting the rest onto the
+ * wrong steps. */
+export function stepOutcomes(
+  body: readonly (Block | ServerBlock)[],
+  pinned: readonly ServerBlock[],
+  outcomes: readonly StepOutcome[],
+): Map<string, StepOutcome> {
+  const rows = new Map(outcomes.map((o) => [o.block_id, o]));
+  const steps = pinned.flatMap((b) =>
+    b.kind === "step" ? [{ instruction: b.instruction, row: rows.get(b.block_id ?? "") }] : [],
+  );
+  const paired = new Map<string, StepOutcome>();
+  let from = 0;
+  for (const block of body) {
+    if (block.kind !== "step" || !block.block_id) continue;
+    const at = steps.findIndex((s, i) => i >= from && s.instruction === block.instruction);
+    if (at < 0) continue;
+    from = at + 1;
+    const row = steps[at]?.row;
+    if (row) paired.set(block.block_id, row);
+  }
+  return paired;
+}
+
 export function recentRevisionsQuery(ref: string) {
   return queryOptions({
     queryKey: [...ENTITIES, "revisions", ref.toUpperCase(), "recent"],

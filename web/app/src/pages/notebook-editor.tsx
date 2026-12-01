@@ -45,8 +45,8 @@ import {
   textOf,
   today,
   type Block,
-  type BlockKind,
   type Conflict,
+  type WrittenKind,
   type Mark,
   type ServerBlock,
   type Span,
@@ -55,13 +55,19 @@ import type { DraftController, DraftSnapshot } from "../notebook-draft";
 import { Button, useLeaveGuard, useMessages, useNow } from "../ui";
 import { upload, uploadError, type Progress } from "../uploads";
 import { UploadStatus } from "../file-upload";
-import { BlockView, NotebookFigure, NotebookFileCard } from "./notebook-document";
+import {
+  BlockView,
+  NotebookFigure,
+  NotebookFileCard,
+  ProtocolStep,
+  type Outcome,
+} from "./notebook-document";
 import { ProseInput, type ProseHandle, type ProseKeys } from "./notebook-prose";
 
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/tiff", "image/webp", "image/gif"];
 
 /** The blocks people add, as the "/" menu and the Insert menu offer them. */
-const KINDS: readonly { kind: BlockKind; label: string; hint: string; words: string }[] = [
+const KINDS: readonly { kind: WrittenKind; label: string; hint: string; words: string }[] = [
   {
     kind: "section",
     label: "Dated section",
@@ -181,6 +187,7 @@ export function NotebookEditor({
   projectId,
   title,
   actions,
+  outcomes,
 }: {
   draft: DraftSnapshot;
   controller: DraftController;
@@ -188,6 +195,8 @@ export function NotebookEditor({
   title: string;
   /** More in the bar: history, starting a new entry from this one. */
   actions?: ReactNode;
+  /** Its protocol steps' outcomes, by block ID, where they're known. */
+  outcomes?: ReadonlyMap<string, Outcome>;
 }) {
   const id = useId();
   const { say } = useMessages();
@@ -250,6 +259,8 @@ export function NotebookEditor({
   };
   const remove = (key: string, focusPrevious = true) => {
     const at = blocks.findIndex((b) => b.key === key);
+    // A protocol's step stays: its outcome is recorded against it (ADR 0335).
+    if (blocks[at]?.kind === "step") return;
     const previous = blocks[at - 1];
     uploads.get(key)?.abort.abort();
     change(blocks.filter((b) => b.key !== key));
@@ -261,7 +272,7 @@ export function NotebookEditor({
     if (at < 0 || to < 0 || to >= blocks.length) return;
     const next = [...blocks];
     const [moved] = next.splice(at, 1);
-    if (!moved) return;
+    if (!moved || moved.kind === "step") return;
     next.splice(to, 0, moved);
     change(next);
     setFocusKey({ key, at: "end" });
@@ -283,7 +294,7 @@ export function NotebookEditor({
 
   /** Adds a block of a kind after `after` (the end, for null); images and files ask for
    * the file first. */
-  const add = (kind: BlockKind, after: string | null, replacing?: string) => {
+  const add = (kind: WrittenKind, after: string | null, replacing?: string) => {
     if (kind === "image" || kind === "file") {
       chosenKind.current = {
         kind,
@@ -496,10 +507,15 @@ export function NotebookEditor({
 
   const focusNeighbour = (key: string, by: -1 | 1): boolean => {
     const at = blocks.findIndex((b) => b.key === key);
-    const neighbour = blocks[at + by];
-    if (!neighbour) return false;
-    focusers.current.get(neighbour.key)?.(by < 0 ? "end" : "start");
-    return true;
+    // Past a protocol's steps, which aren't written in.
+    for (let i = at + by; i >= 0 && i < blocks.length; i += by) {
+      const focus = focusers.current.get(blocks[i]?.key ?? "");
+      if (focus) {
+        focus(by < 0 ? "end" : "start");
+        return true;
+      }
+    }
+    return false;
   };
 
   const checkpoint = async () => {
@@ -596,7 +612,7 @@ export function NotebookEditor({
                 className="menu"
                 aria-label="Insert a block"
                 onAction={(key) => {
-                  add(key as BlockKind, current);
+                  add(key as WrittenKind, current);
                 }}
               >
                 {KINDS.map((k) => (
@@ -699,6 +715,7 @@ export function NotebookEditor({
                 <Fragment key={block.key}>
                   <EditableBlock
                     block={block}
+                    outcome={block.block_id ? outcomes?.get(block.block_id) : undefined}
                     upload={uploads.get(block.key)}
                     held={draft.held.includes(block.key)}
                     first={blocks[0]?.key === block.key}
@@ -879,6 +896,8 @@ function FormatButtons({ onMark, enabled }: { onMark: (mark: Mark) => void; enab
 
 interface EditableProps {
   block: Block;
+  /** A protocol step's outcome, where it's known. */
+  outcome?: Outcome | undefined;
   upload: Upload | undefined;
   held: boolean;
   first: boolean;
@@ -891,7 +910,7 @@ interface EditableProps {
   onProseChange: (spans: Span[]) => void;
   onProseKeys: (keys: ProseKeys) => boolean;
   onBlockKeys: (event: KeyboardEvent) => boolean;
-  onSlashPick: (kind: BlockKind) => void;
+  onSlashPick: (kind: WrittenKind) => void;
   onInsertAfter: (block: Block) => void;
   onRemove: () => void;
   onMove: (by: -1 | 1) => void;
@@ -913,12 +932,17 @@ function EditableBlock(props: EditableProps) {
     <div
       className="nb-block"
       role="group"
-      aria-label={KINDS.find((k) => k.kind === block.kind)?.label ?? block.kind}
+      aria-label={
+        block.kind === "step"
+          ? "Protocol step"
+          : (KINDS.find((k) => k.kind === block.kind)?.label ?? block.kind)
+      }
       data-kind={block.kind}
       data-method={methodical ? "" : undefined}
       data-block={block.key}
     >
-      <BlockMenu {...props} />
+      {/* A protocol's step is the approved version's: not moved, removed or written. */}
+      {block.kind === "step" ? null : <BlockMenu {...props} />}
       {methodical ? (
         <span className="nb-method-tag" title="Copied when a new entry starts from this one">
           Method
@@ -1007,6 +1031,15 @@ function BlockInput(props: EditableProps & { describedBy: string | undefined }) 
     case "image":
     case "file":
       return <AttachmentInput {...props} block={block} />;
+    case "step":
+      // Where recording its outcome goes, as `actions`.
+      return (
+        <ProtocolStep
+          instruction={block.instruction}
+          required={block.required}
+          outcome={props.outcome}
+        />
+      );
   }
 }
 

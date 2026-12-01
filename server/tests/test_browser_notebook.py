@@ -2,11 +2,14 @@
 """Notebook entries (ADR 0335) in real browsers: an author writes an entry from the
 keyboard, it autosaves and they checkpoint it; a new entry starts from another's method; a
 child entry is started from its parent, and signing the parent waits for its writing to be
-checkpointed, then pins the child at the revision it was signed with. Each page passes axe
-and fits a phone's width."""
+checkpointed, then pins the child at the revision it was signed with; an entry started from
+an approved protocol shows its steps and their outcomes, and writing in it keeps them. Each
+page passes axe and fits a phone's width."""
 
+import datetime as dt
 import re
 from typing import Any
+from uuid import UUID
 
 import pytest
 from org_world import World
@@ -24,7 +27,7 @@ from test_browser import (  # noqa: F401 - fixtures
 from test_signatures import ready, signed
 
 from iki_plugin_iki__core.models import NotebookEntry
-from iki_server.entities import notebooks
+from iki_server.entities import notebooks, protocols, states
 from iki_server.entities import services as entities
 from iki_server.entities.models import Entity
 from iki_server.org import permissions
@@ -254,4 +257,107 @@ def test_signing_a_parent_waits_for_a_checkpoint_and_pins_its_children(
         f"/entities/{child.hrid}/history/?from=1&to=2"
     )
     assert_clean(page)
+    fits_a_phone(page)
+
+
+def protocol_entry(world: World) -> NotebookEntry:
+    """An entry started from a protocol's approved, published version, as an author would:
+    its steps copied, one done by them, one skipped by the admin with a reason, one not
+    recorded yet."""
+    for who, role in (
+        ("editor", "iki/core.protocol_approver"),
+        ("admin", "iki/core.protocol_approver"),
+        ("admin", "iki/core.protocol_publisher"),
+    ):
+        LabRoleGrant.objects.get_or_create(
+            membership=world.project.memberships.get(user=world.users[who]),
+            role=role,
+            defaults={"granted_by": world.users["org_admin"]},
+        )
+        permissions.forget(world.users[who])
+    choices.choose(
+        world.users["admin"],
+        project=world.project,
+        type_name=protocols.VERSION,
+        procedure="iki/core.notebook_protocol_review@1",
+        flow="approval",
+        binding={"author": AUTHOR, "approver": "iki/core.protocol_approver"},
+    )
+    editor, admin = world.users["editor"], world.users["admin"]
+    family = entities.create(editor, protocols.PROTOCOL, world.project, {"title": "Passage HEK293"})
+    today = dt.datetime.now(dt.UTC).date()
+    made = entities.create(
+        editor,
+        protocols.VERSION,
+        world.project,
+        {
+            "protocol": str(family.entity.pk),
+            "version": "1",
+            "effective_from": today.isoformat(),
+            "body": [
+                section("Passage"),
+                {"kind": "step", "instruction": "Thaw one vial on ice", "required": True},
+                {"kind": "step", "instruction": "Count with trypan blue", "required": True},
+                {"kind": "step", "instruction": "Image at 48 h", "required": False},
+            ],
+        },
+    )
+    version = Entity.objects.get(pk=made.entity.pk)
+    signed(world, "editor", str(version.pk), "submitted", field="review")
+    signed(world, "admin", str(version.pk), "approved", field="review")
+    version.refresh_from_db()
+    states.set_state(
+        admin, version, protocols.PUBLICATION, "published", expected_revision=version.revision
+    )
+    started = protocols.start_from(
+        editor,
+        version,
+        world.project,
+        title="Passage HEK293, P12",
+        section_date=today,
+        type_name=notebooks.ENTRY,
+        folder=None,
+        part_of=None,
+    )
+    entry = NotebookEntry.objects.get(pk=started.entity.pk)
+    run = protocols.run_at(editor, entry, entry.revision)
+    assert run is not None
+    thaw, count, _image = (UUID(row["block_id"]) for row in run.steps)
+    number = protocols.record_step(editor, entry, thaw, "done", "", revision=entry.revision)
+    protocols.record_step(admin, entry, count, "skipped", "Counter out of service", revision=number)
+    entry.refresh_from_db()
+    return entry
+
+
+@pytest.mark.parametrize("color_scheme", ["light", "dark"])
+def test_an_entry_started_from_a_protocol_shows_its_steps_and_keeps_them(
+    open_as: Any, world: World, color_scheme: str
+) -> None:
+    notebook(world)
+    entry = protocol_entry(world)
+    page = open_as("editor", f"/entities/{entry.hrid}/", color_scheme)
+    doc = document(page, entry.title)
+    steps = doc.get_by_role("group", name="Protocol step")
+    expect(steps).to_have_count(3)
+    expect(steps.nth(0)).to_contain_text("RequiredThaw one vial on ice")
+    expect(steps.nth(0)).to_contain_text(re.compile(r"Done by you, "))
+    expect(steps.nth(1)).to_contain_text(re.compile(r"Skipped by .+: Counter out of service"))
+    expect(steps.nth(2)).to_contain_text("Image at 48 hNot recorded yet.")
+    # They're the approved version's: nothing in them is written in, moved or removed.
+    expect(steps.get_by_role("textbox")).to_have_count(0)
+    expect(steps.get_by_role("button")).to_have_count(0)
+    assert_clean(page)
+
+    doc.get_by_role("textbox", name="Text").last.click()
+    page.keyboard.type("Thawed vial 3 at 09:10; 92% viable.")
+    expect(doc.get_by_role("status")).to_have_text(re.compile(r"^Saved at "))
+    _revision, body, pending = notebooks.draft(entry)
+    assert pending
+    assert [(b["kind"], b.get("instruction")) for b in body] == [
+        ("section", None),
+        ("step", "Thaw one vial on ice"),
+        ("step", "Count with trypan blue"),
+        ("step", "Image at 48 h"),
+        ("prose", None),
+    ]
     fits_a_phone(page)

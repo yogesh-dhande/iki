@@ -3,6 +3,7 @@
  * someone who can't edit it, in a diff, and in the preview of starting from it. The same
  * dated margin and blocks as the editor, nothing editable. Text is drawn as text, never
  * as markup, and an image is shown from bytes checked against the SHA-256 Iki recorded.
+ * A protocol's step reads as its instruction, whether it's required, and its outcome.
  */
 
 import { useQuery } from "@tanstack/react-query";
@@ -116,8 +117,84 @@ export function NotebookFileCard({ id }: { id: string }) {
   );
 }
 
+/** A protocol step's outcome as the page shows it: who recorded it named, not their ID. */
+export interface Outcome {
+  status: "pending" | "done" | "skipped";
+  who: string | null;
+  at: string | null;
+  reason: string | null;
+}
+
+function Recorded({ value }: { value: string }) {
+  return (
+    <time dateTime={value}>
+      {new Date(value).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}
+    </time>
+  );
+}
+
+/** A step of the protocol the entry started from (ADR 0335): its instruction as the
+ * protocol's approved version gives it, which isn't written in the entry, and its outcome,
+ * which is recorded apart from the document. `actions` is where recording one goes. */
+export function ProtocolStep({
+  instruction,
+  required,
+  outcome,
+  actions,
+}: {
+  instruction: string;
+  required: boolean;
+  outcome?: Outcome | undefined;
+  actions?: ReactNode;
+}) {
+  const by = outcome?.who ?? "someone";
+  return (
+    <div className={`nb-protocol-step${outcome ? ` nb-protocol-step-${outcome.status}` : ""}`}>
+      <p className="nb-protocol-step-head">
+        <span className="nb-protocol-step-tag">Protocol step</span>
+        {required ? <span className="nb-protocol-step-required">Required</span> : null}
+      </p>
+      <p className="nb-protocol-step-text">{instruction}</p>
+      {outcome?.status === "done" ? (
+        <p className="nb-protocol-step-outcome">
+          Done by {by}
+          {outcome.at ? (
+            <>
+              , <Recorded value={outcome.at} />
+            </>
+          ) : null}
+          .{outcome.reason ? ` ${outcome.reason}` : ""}
+        </p>
+      ) : outcome?.status === "skipped" ? (
+        <p className="nb-protocol-step-outcome">
+          Skipped by {by}
+          {outcome.at ? (
+            <>
+              , <Recorded value={outcome.at} />
+            </>
+          ) : null}
+          {outcome.reason ? `: ${outcome.reason}` : "."}
+        </p>
+      ) : outcome ? (
+        <p className="nb-protocol-step-outcome muted">
+          {required
+            ? "Not recorded yet. It needs an outcome before the entry can be signed."
+            : "Not recorded yet."}
+        </p>
+      ) : null}
+      {actions}
+    </div>
+  );
+}
+
 /** One block, as it reads. */
-export function BlockView({ block }: { block: ServerBlock }) {
+export function BlockView({
+  block,
+  outcome,
+}: {
+  block: ServerBlock;
+  outcome?: Outcome | undefined;
+}) {
   switch (block.kind) {
     case "section":
       return (
@@ -160,6 +237,10 @@ export function BlockView({ block }: { block: ServerBlock }) {
           <figcaption className="nb-caption-read">{block.caption}</figcaption>
         </figure>
       );
+    case "step":
+      return (
+        <ProtocolStep instruction={block.instruction} required={block.required} outcome={outcome} />
+      );
   }
 }
 
@@ -183,9 +264,12 @@ function methodOf(block: ServerBlock): boolean {
 export function NotebookDocument({
   body,
   empty,
+  outcomes,
 }: {
   body: readonly ServerBlock[];
   empty?: ReactNode;
+  /** Its protocol steps' outcomes, by block ID, where they're known. */
+  outcomes?: ReadonlyMap<string, Outcome>;
 }) {
   if (!body.length) return <p className="muted nb-empty">{empty ?? "Nothing written yet."}</p>;
   return (
@@ -203,7 +287,10 @@ export function NotebookDocument({
               >
                 {methodOf(block) ? <span className="nb-method-tag">Method</span> : null}
                 <div className="nb-block-body">
-                  <BlockView block={block} />
+                  <BlockView
+                    block={block}
+                    outcome={block.block_id ? outcomes?.get(block.block_id) : undefined}
+                  />
                 </div>
               </div>
             ))}
@@ -243,6 +330,8 @@ function blockText(block: ServerBlock): string {
     case "image":
     case "file":
       return block.caption;
+    case "step":
+      return `${block.instruction}${block.required ? " (required)" : ""}`;
   }
 }
 

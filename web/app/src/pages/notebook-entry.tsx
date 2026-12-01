@@ -11,7 +11,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import { Button as AriaButton, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
 
-import { iki, meQuery, problemOf, useApiMutation } from "../api";
+import { iki, meQuery, membersQuery, problemOf, useApiMutation } from "../api";
 import {
   apiRef,
   ENTITIES,
@@ -27,9 +27,14 @@ import {
   entryTypes,
   folderPath,
   foldersQuery,
+  protocolRunQuery,
+  recentRevisionsQuery,
+  stepOutcomes,
+  type Block,
   type NotebookChild,
   type NotebookRow,
   type PickedEntry,
+  type ServerBlock,
 } from "../notebook";
 import { useDraft } from "../notebook-draft";
 import { SearchPicker } from "../search-picker";
@@ -43,7 +48,7 @@ import {
   useMessages,
 } from "../ui";
 import { signaturesQuery } from "./entity-signatures";
-import { NotebookDocument } from "./notebook-document";
+import { NotebookDocument, type Outcome } from "./notebook-document";
 import { NotebookEditor } from "./notebook-editor";
 import { StartFromDialog } from "./notebook-start";
 
@@ -133,6 +138,38 @@ function EntryActions({ entity, onStart }: { entity: Entity; onStart: () => void
   );
 }
 
+/** Its protocol steps' outcomes, by the step's block ID in the entry, each naming who
+ * recorded it: read only once there are steps. Who is found among the project's members
+ * and those who made its recent revisions, as recording an outcome makes one. */
+function useOutcomes(
+  entity: Entity,
+  body: readonly (Block | ServerBlock)[],
+): ReadonlyMap<string, Outcome> | undefined {
+  const steps = body.some((b) => b.kind === "step");
+  const project = entity.owner_project?.id ?? "";
+  const run = useQuery({ ...protocolRunQuery(entity.id), enabled: steps }).data;
+  const revisions = useQuery({ ...recentRevisionsQuery(entity.id), enabled: steps }).data;
+  const members = useQuery({ ...membersQuery(project), enabled: steps && Boolean(project) }).data;
+  const me = useQuery(meQuery).data;
+  if (!steps || !run) return undefined;
+  const names = new Map<string, string>();
+  for (const member of members ?? []) {
+    if (member.user) names.set(member.user.id, personName(member.user));
+  }
+  for (const r of revisions?.items ?? []) if (r.user) names.set(r.user.id, personName(r.user));
+  if (me) names.set(me.id, "you");
+  const shown = new Map<string, Outcome>();
+  for (const [block, row] of stepOutcomes(body, run.protocol?.body ?? [], run.steps)) {
+    shown.set(block, {
+      status: row.status,
+      who: row.by ? (names.get(row.by) ?? null) : null,
+      at: row.at,
+      reason: row.reason,
+    });
+  }
+  return shown;
+}
+
 function WritableEntry({ entity, actions }: { entity: Entity; actions: React.ReactNode }) {
   const me = useQuery(meQuery).data;
   const client = useQueryClient();
@@ -143,6 +180,7 @@ function WritableEntry({ entity, actions }: { entity: Entity; actions: React.Rea
       queryKey: signaturesQuery(apiRef(entity), false).queryKey.slice(0, -1),
     });
   });
+  const outcomes = useOutcomes(entity, draft.blocks);
   if (draft.loadProblem) return <ProblemAlert problem={draft.loadProblem} />;
   if (!draft.loaded) return <Loading label="Loading the entry…" />;
   return (
@@ -152,6 +190,7 @@ function WritableEntry({ entity, actions }: { entity: Entity; actions: React.Rea
       projectId={entity.owner_project?.id ?? ""}
       title={entity.title}
       actions={actions}
+      {...(outcomes ? { outcomes } : {})}
     />
   );
 }
@@ -169,7 +208,8 @@ function ReadOnlyEntry({
   // Readers of its project read its latest draft; others see the revision they can open.
   const readsDraft = entity.owner_project !== null;
   const draft = useQuery({ ...draftQuery(entity.id), enabled: readsDraft, staleTime: 0 });
-  const body = readsDraft ? draft.data?.body : (entity.values["body"] as NotebookRow[] | undefined);
+  const body = readsDraft ? draft.data?.body : (entity.values["body"] as ServerBlock[] | undefined);
+  const outcomes = useOutcomes(entity, body ?? []);
   if (readsDraft && draft.error) return <ProblemAlert problem={problemOf(draft.error)} />;
   if (readsDraft && !draft.data) return <Loading label="Loading the entry…" />;
   const why = entity.archived
@@ -193,7 +233,8 @@ function ReadOnlyEntry({
       </div>
       {why ? <p className="nb-pending muted">{why}</p> : null}
       <NotebookDocument
-        body={(body ?? []) as never}
+        body={body ?? []}
+        {...(outcomes ? { outcomes } : {})}
         empty={
           type?.name === "iki/core.NotebookEntry"
             ? "Nothing written yet."
