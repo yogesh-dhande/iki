@@ -51,6 +51,7 @@ import { usePageTitle } from "../layout";
 import { isServiceField } from "../requests";
 import { APP_TYPE } from "../apps";
 import { VIEW_TYPE } from "../views";
+import { isNotebookType, NOTEBOOK_FIELDS } from "../notebook";
 import { AppPanel, AppSpec } from "./app";
 import { COLLECTION_FIELDS, CollectionMembers, isCollection } from "./collections";
 import { DetachedNote } from "./detached-note";
@@ -80,6 +81,7 @@ import { Button, ConfirmDialog, Loading, RelativeTime, TextField, Time } from ".
 import { refreshFor } from "../refreshed-when";
 
 const EntityGel = lazy(() => import("./entity-gel"));
+const NotebookEntryPanel = lazy(() => import("./notebook-entry"));
 
 /** What the page after a move shows: the records it changed to refer to the new entry. */
 interface MovedState {
@@ -989,8 +991,13 @@ export function EntityOverview() {
   const collection = isCollection(type);
   const app = type?.name === APP_TYPE;
   // A collection's members and search have a section of their own, as an app's spec does.
+  // A notebook entry's document and its place in the notebook have sections of their own.
+  const notebook = isNotebookType(type);
   const fields = (type?.fields ?? []).filter(
-    (f) => !(collection && COLLECTION_FIELDS.has(f.name)) && !(app && f.name === "spec"),
+    (f) =>
+      !(collection && COLLECTION_FIELDS.has(f.name)) &&
+      !(app && f.name === "spec") &&
+      !(notebook && NOTEBOOK_FIELDS.has(f.name)),
   );
   // A record of a registry entry (ADR 0115): the entry's values, then the project's own.
   const entry = entity.entry;
@@ -1044,6 +1051,11 @@ export function EntityOverview() {
           <EntityAmount entity={entity} type={type} types={types} />
           {!entity.archived && type ? <EntityWork entity={entity} type={type} /> : null}
           <EntitySignatures entity={entity} {...(signing ? { signing } : {})} />
+          {notebook ? (
+            <Suspense fallback={<Loading label="Loading the entry…" />}>
+              <NotebookEntryPanel entity={entity} type={type} types={types} />
+            </Suspense>
+          ) : null}
           {type?.name === VIEW_TYPE ? <SavedViewPanel view={entity} types={types} /> : null}
           {app ? <AppPanel app={entity} types={types} /> : null}
           {entry ? (
@@ -1075,29 +1087,31 @@ export function EntityOverview() {
               <EntityGel key={entity.id} entity={entity} kind={gel} />
             </Suspense>
           ) : null}
-          <section className="card record-section" aria-labelledby="values-title">
-            <div className="section-head">
-              <h2 className="section-title" id="values-title">
-                {entry ? "Project values" : sides ? `${asker}’s values` : "Values"}
-              </h2>
-              {entry ? (
-                <>
-                  <p className="muted">
-                    {project}’s own record of {entry.hrid}. Other projects with it keep their own.
-                  </p>
-                  <ProjectPicker entity={entity} />
-                </>
-              ) : null}
-            </div>
-            <FieldRows
-              fields={asked}
-              entity={entity}
-              type={type}
-              provenance={provenance}
-              marks={false}
-              map={map}
-            />
-          </section>
+          {notebook && !asked.length ? null : (
+            <section className="card record-section" aria-labelledby="values-title">
+              <div className="section-head">
+                <h2 className="section-title" id="values-title">
+                  {entry ? "Project values" : sides ? `${asker}’s values` : "Values"}
+                </h2>
+                {entry ? (
+                  <>
+                    <p className="muted">
+                      {project}’s own record of {entry.hrid}. Other projects with it keep their own.
+                    </p>
+                    <ProjectPicker entity={entity} />
+                  </>
+                ) : null}
+              </div>
+              <FieldRows
+                fields={asked}
+                entity={entity}
+                type={type}
+                provenance={provenance}
+                marks={false}
+                map={map}
+              />
+            </section>
+          )}
           {/* A request's service fills in its own fields (ADR 0132). */}
           {sides && served.length ? (
             <section className="card record-section" aria-labelledby="service-values-title">

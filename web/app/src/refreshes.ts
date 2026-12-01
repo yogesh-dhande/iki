@@ -16,7 +16,7 @@ import type { QueryKey } from "@tanstack/react-query";
 import { NOTIFICATIONS, WEBHOOKS } from "./api";
 import { dashboardKey } from "./apps";
 import { COMPUTE } from "./compute";
-import { ENTITIES, SAVED_SEARCHES } from "./entities";
+import { ENTITIES, NOTEBOOK, SAVED_SEARCHES } from "./entities";
 import { FILES } from "./files";
 import { LAB_LISTS } from "./lab-lists";
 import { OUTSIDE_APIS } from "./outside-apis";
@@ -75,6 +75,14 @@ export const REFRESHES = {
   "POST /api/v1/entities": () => [ENTITIES, VIEWS],
   "PATCH /api/v1/entities/{ref}": () => [ENTITIES, VIEWS],
   "POST /api/v1/entities/search": NOTHING,
+  // A notebook entry's draft (ADR 0335): an autosave is in its history and changes how
+  // its project's notebook lists it; a checkpoint makes a revision.
+  "PUT /api/v1/notebook-entries/{ref}/draft": ({ ref }) => [
+    [...NOTEBOOK, "edits", ref],
+    [...NOTEBOOK, "entries"],
+  ],
+  "POST /api/v1/notebook-entries/{ref}/checkpoints": () => [ENTITIES],
+  "POST /api/v1/notebook-entries/{ref}/revisions/{number}/start-from": () => [ENTITIES, VIEWS],
   "POST /api/v1/entities/assign": () => [WORK, ENTITIES],
   "POST /api/v1/entities/{ref}/take": () => [WORK, ENTITIES],
   "POST /api/v1/entities/{ref}/aliquots": () => [ENTITIES, STORAGE],
