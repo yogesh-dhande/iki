@@ -17,11 +17,6 @@ states:
     description: The author can edit the method before submitting it.
     set_by: approver
     reason: required
-  research_draft:
-    label: Draft
-    description: The research author can revise the method before publication.
-    set_by: author
-    reason: required
   signed:
     label: Signed by author
     description: The author signed the method for publication.
@@ -49,8 +44,8 @@ flows:
   research:
     label: Research
     summary: The author signs their method for publication.
-    route: [research_draft, signed]
-  approval:
+    route: [recorded, signed]
+  regulated_qc:
     label: Independent approval (Regulated QC)
     summary: An author submits the method and an independent approver signs its approval.
     route: [recorded, submitted, approved]

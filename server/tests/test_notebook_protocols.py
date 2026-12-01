@@ -6,13 +6,14 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from threading import Barrier
 from typing import Any
+from uuid import UUID
 
 import pytest
 from api_client import Api, problem, seen
 from django.db import connection
 from org_world import World, build_world
 from test_notebook_entries import AUTHOR, choose, fixture_file, make, prose, response, section
-from test_signatures import begin, ready, signed
+from test_signatures import begin, ready, second_factor_provider, signed
 from test_states import roles
 
 from iki_server.accounts.models import User
@@ -20,6 +21,7 @@ from iki_server.audit.models import AuditEvent
 from iki_server.entities import notebooks, protocols, services, states
 from iki_server.entities.models import Entity, Revision
 from iki_server.entities.values import Invalid
+from iki_server.org.models import ProjectMembership, ProjectRole
 from iki_server.org.services import Refused
 from iki_server.reviews import choices
 from iki_server.signatures import services as signing
@@ -491,16 +493,19 @@ def test_two_approved_versions_cannot_both_publish_on_the_same_date(
 
 
 def test_research_author_signs_and_publishes_their_own_method(world: World) -> None:
-    assert choices.fitting(protocols.VERSION)[protocols.RESEARCH] == ["research", "approval"]
+    assert choices.fitting(protocols.VERSION)[protocols.REVIEW_PROCEDURE] == [
+        "research",
+        "regulated_qc",
+    ]
     choices.choose(
         world.users["admin"],
         project=world.project,
         type_name=protocols.VERSION,
-        procedure=protocols.RESEARCH,
+        procedure=protocols.REVIEW_PROCEDURE,
         flow="research",
         binding={"author": AUTHOR, "approver": APPROVER},
     )
-    roles(world, admin=(AUTHOR, APPROVER, PUBLISHER))
+    roles(world, admin=(AUTHOR, PUBLISHER))
     ref = draft(world, family(world), "Research 1")
     assert current(world, ref)["review_flow"] == "research"
     assert publish(world, ref, who="editor").status_code == 409
@@ -513,6 +518,26 @@ def test_research_author_signs_and_publishes_their_own_method(world: World) -> N
     assert published["startable"]
     entry = response(start_with(world, ref), 201)
     assert response(api(world).get(run_url(entry)))["protocol"]["revision"] == proof.revision + 1
+
+
+def test_regulated_preset_retains_independent_approval(world: World) -> None:
+    ready(world, second_factor_provider())
+    choices.choose(
+        world.users["admin"],
+        project=world.project,
+        type_name=protocols.VERSION,
+        procedure=protocols.REVIEW_PROCEDURE,
+        flow="regulated_qc",
+        binding={"author": AUTHOR, "approver": APPROVER},
+    )
+    roles(world, editor=(AUTHOR, APPROVER))
+    ref = draft(world, family(world), "Regulated 1")
+    signed(world, "editor", ref, "submitted", field="review")
+    with pytest.raises(Refused):
+        begin(world, "editor", ref, "approved", field="review")
+    assert publish(world, ref).status_code == 409
+    signed(world, "admin", ref, "approved", field="review")
+    assert response(publish(world, ref))["startable"]
 
 
 def test_steps_keep_exact_ids_and_wording_through_draft_and_entity_writes(world: World) -> None:
@@ -611,7 +636,7 @@ def test_the_running_project_controls_use_of_shared_publications(world: World) -
     other = build_world("unshared-")
     choose(receiving, "author_signed")
     method = family(world)
-    file = fixture_file(world, "image/png", "shared")
+    file = fixture_file(world, "image/png", "d")
     ref = draft(
         world,
         method,
@@ -659,6 +684,10 @@ def test_the_running_project_controls_use_of_shared_publications(world: World) -
     entry = response(start_with(receiving, ref), 201)
     assert entry["owner_project"]["id"] == dest
     assert start_with(other, ref).status_code == 404
+    ProjectMembership.objects.create(
+        project=other.project, user=world.users["editor"], role=ProjectRole.EDITOR
+    )
+    assert start_with(world, ref, project=str(other.project.pk)).status_code == 409
     global_scope = response(
         owner.patch(route, {"sharing": {"scope": "deployment"}}, headers=seen(shared["revision"]))
     )
@@ -668,3 +697,39 @@ def test_the_running_project_controls_use_of_shared_publications(world: World) -
     assert start_with(receiving, ref).status_code == 404
     assert response(reader.get(run_url(entry)))["protocol"]["id"] == ref
     response(reader.get(f"/files/{file.pk}"))
+
+
+def test_earlier_runs_keep_exact_step_links_from_creation_history(world: World) -> None:
+    ref = draft(world, family(world), "1", body=[step("Check the display.")] * 2)
+    approve(world, ref)
+    response(publish(world, ref))
+    publication = current(world, ref)
+    source_ids = [block["block_id"] for block in publication["body"]]
+    historical_rows = [
+        {
+            "block_id": source_id,
+            "required": True,
+            "status": "pending",
+            "by": None,
+            "at": None,
+            "reason": None,
+        }
+        for source_id in source_ids
+    ]
+    saved = services.create(
+        world.users["editor"],
+        notebooks.ENTRY,
+        world.project,
+        {"title": "Earlier run", "body": [step("Check the display.")] * 2},
+        _protocol_run=protocols.RunStart(
+            UUID(ref), publication["approval_revision"], historical_rows, frozenset()
+        ),
+    )
+    identifier = str(saved.entity.pk)
+    client = api(world)
+    copied = response(client.get(f"/notebook-entries/{identifier}/draft"))["body"]
+    assert all(block.get("source_block_id") is None for block in copied)
+    run = response(client.get(run_url({"id": identifier})))
+    assert [(row["block_id"], row["entry_block_id"]) for row in run["steps"]] == list(
+        zip(source_ids, (block["block_id"] for block in copied), strict=True)
+    )

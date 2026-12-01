@@ -43,7 +43,7 @@ PUBLICATION = "publication"
 REVIEW = "review"
 APPROVED = "approved"
 SIGNED = "signed"
-RESEARCH = "iki/core.notebook_protocol_review@2"
+REVIEW_PROCEDURE = "iki/core.notebook_protocol_review@2"
 SET_BY_RUN = "is recorded by Iki when starting or recording a step of a protocol run."
 STEP_LINK = "source_block_id"
 NO_METHOD = "no_established_method_reason"
@@ -144,32 +144,29 @@ def available_version(family: NotebookProtocol) -> NotebookProtocolVersion:
 def shared_versions(projects: QuerySet[Project]) -> QuerySet[NotebookProtocolVersion]:
     """Current effective publications readable in the given destination projects."""
     project_ids = list(projects.values_list("pk", flat=True))
-    scope = Q(sharing__scope="deployment")
-    for pk in project_ids:
-        scope |= Q(sharing__scope="projects", sharing__projects__contains=[str(pk)])
+    if not project_ids:
+        return NotebookProtocolVersion.objects.none()
     families = NotebookProtocol.objects.filter(
-        scope, owner_project__allow_sharing=True, archived_at__isnull=True, purged_at__isnull=True
+        notebook_library.shared_to(project_ids), purged_at__isnull=True
     )
     current = (
         _schedule(
             NotebookProtocolVersion.objects.filter(
-                protocol_id=OuterRef("protocol_id"), purged_at__isnull=True
+                protocol_id=OuterRef("protocol_id"),
+                owner_project_id=OuterRef("owner_project_id"),
+                purged_at__isnull=True,
             )
         )
         .filter(effective_from__lte=_today())
         .order_by("-effective_from", "-pk")
         .values("pk")[:1]
     )
-    return (
-        NotebookProtocolVersion.objects.filter(
-            protocol_id__in=families.values("pk"),
-            pk=Subquery(current),
-            publication="published",
-            archived_at__isnull=True,
-            purged_at__isnull=True,
-        )
-        if project_ids
-        else NotebookProtocolVersion.objects.none()
+    return NotebookProtocolVersion.objects.filter(
+        protocol_id__in=families.values("pk"),
+        pk=Subquery(current),
+        publication="published",
+        archived_at__isnull=True,
+        purged_at__isnull=True,
     )
 
 
@@ -188,11 +185,14 @@ def visible_version(user: User, ref: str, project: Project) -> NotebookProtocolV
 
 
 def _research(values: Mapping[str, Any]) -> bool:
-    return values.get("review_procedure") == RESEARCH and values.get("review_flow") == "research"
+    return (
+        values.get("review_procedure") == REVIEW_PROCEDURE
+        and values.get("review_flow") == "research"
+    )
 
 
 def publication_field(publication: Field, review: Field, procedure: str, flow: str) -> Field:
-    if procedure != RESEARCH or flow != "research":
+    if procedure != REVIEW_PROCEDURE or flow != "research":
         return publication
     return replace(
         publication,
@@ -261,7 +261,7 @@ def _publication_problem(
         return "A protocol version can be published only once."
     revision = approval_revision(entity, values)
     if revision is None:
-        return "Sign the protocol version before publishing it."
+        return "The protocol version needs its final signature before publication."
     if (
         _research(values)
         and not Signature.objects.filter(
@@ -285,6 +285,8 @@ def _publication_problem(
 def state_problem(
     user: User, entity: Entity, field: str, state: State, values: Mapping[str, Any]
 ) -> str | None:
+    if (state.signatures or state.locks) and registry.is_a(entity.type, notebook_library.TEMPLATE):
+        return "A notebook template has plain revisions and cannot be signed or locked."
     steps = values.get(STEPS)
     if (
         (state.signatures or state.locks)
@@ -535,12 +537,14 @@ def _additions(
     return added
 
 
-def run_at(user: User, entry: Entity, revision: int) -> Run | None:
+def run_at(
+    user: User, entry: Entity, revision: int, *, values: Mapping[str, Any] | None = None
+) -> Run | None:
     from iki_server.entities import services
 
     if not access.can_read(user, entry):
         raise Http404
-    values = services.values_at(entry, revision)
+    values = services.values_at(entry, revision) if values is None else values
     if not (source := values.get(SOURCE)):
         return None
     pin = source[0]

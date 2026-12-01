@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
@@ -23,17 +24,15 @@ TEMPLATE = "iki/core.NotebookTemplate"
 TEMPLATE_MANAGER = "iki/core.template_manager"
 
 
-def allowed_in(project: Project) -> Q:
-    return Q(owner_project=project) | Q(
-        Q(sharing__scope="deployment")
-        | Q(sharing__scope="projects", sharing__projects__contains=[str(project.pk)]),
-        owner_project__allow_sharing=True,
-        archived_at__isnull=True,
-    )
+def shared_to(project_ids: Iterable[UUID]) -> Q:
+    scope = Q(sharing__scope="deployment")
+    for pk in project_ids:
+        scope |= Q(sharing__scope="projects", sharing__projects__contains=[str(pk)])
+    return Q(scope, owner_project__allow_sharing=True, archived_at__isnull=True)
 
 
 def available[E: Entity](items: QuerySet[E], project: Project) -> QuerySet[E]:
-    return items.filter(allowed_in(project), purged_at__isnull=True)
+    return items.filter(Q(owner_project=project) | shared_to([project.pk]), purged_at__isnull=True)
 
 
 def named[E: Entity](items: QuerySet[E], ref: str) -> E | None:

@@ -81,9 +81,12 @@ if TYPE_CHECKING:
         PreviewRowOut,
         ProjectOut,
         ProjectRef,
+        ProtocolPublicationIn,
         ProtocolRunOut,
         ProtocolStepIn,
+        ProtocolVersionIn,
         ProtocolVersionOut,
+        ProtocolVersionPatch,
         ProtocolVersionSummary,
         RegistrationOut,
         RequestOut,
@@ -1172,6 +1175,43 @@ class Notebooks(_Part):
                 "GET",
                 _path("/notebook-protocol-versions/{ref}", ref=ref),
                 params={"project_id": project} if project else None,
+            ),
+        )
+
+    def draft_protocol_version(self, ref: str, payload: ProtocolVersionIn) -> CreatedOut:
+        """Draft a version under the protocol owner's review procedure."""
+        return cast(
+            "CreatedOut",
+            self._client.request(
+                "POST", _path("/notebook-protocols/{ref}/versions", ref=ref), json=payload
+            ),
+        )
+
+    def edit_protocol_version(
+        self, ref: str, payload: ProtocolVersionPatch, *, revision: int
+    ) -> ProtocolVersionOut:
+        """Revise an unsigned version in its owning project."""
+        return cast(
+            "ProtocolVersionOut",
+            self._client.request(
+                "PATCH",
+                _path("/notebook-protocol-versions/{ref}", ref=ref),
+                json=payload,
+                headers=if_match(revision),
+            ),
+        )
+
+    def set_protocol_publication(
+        self, ref: str, payload: ProtocolPublicationIn, *, revision: int
+    ) -> ProtocolVersionOut:
+        """Publish a signed version, or withdraw a publication with a reason."""
+        return cast(
+            "ProtocolVersionOut",
+            self._client.request(
+                "POST",
+                _path("/notebook-protocol-versions/{ref}/publication", ref=ref),
+                json=payload,
+                headers=if_match(revision),
             ),
         )
 

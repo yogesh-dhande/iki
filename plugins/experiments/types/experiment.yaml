@@ -53,7 +53,8 @@ review:
         (record.protocol_id != null && record.protocol_revision != null) ||
         (record.no_established_method_reason != null &&
         record.body.exists(block, block.kind in ["checklist", "step"] ||
-        (block.kind == "prose" && size(block.prose) > 0)))
+        (block.kind == "prose" && size(block.prose) > 0) ||
+        (block.kind == "prompt" && block.prompt_answer != null)))
       message: Cite the protocol and revision, or say why there is no established method and write it in this entry.
   statements:
     signed: I recorded this experiment and checked the evidence it cites.

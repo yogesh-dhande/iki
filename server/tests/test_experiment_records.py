@@ -612,6 +612,7 @@ def exercise(flow: str) -> None:
         signature = sign(world, experiment, "admin", "witnessed")
         assert Signature.objects.filter(entity=experiment).count() == 1
     else:
+        method_development(world)
         with pytest.raises(Refused):
             begin(world, "admin", ref, "witnessed", field="review")
         sign(world, experiment, "editor", "submitted")
@@ -728,16 +729,9 @@ def exercise(flow: str) -> None:
     assert Amount.objects.get(entity=lot).value == Decimal("1.75")
 
 
-def test_regulated_method_development_is_signed_with_reason_and_native_method() -> None:
+def method_development(world: World) -> None:
     from test_notebook_entries import prose, section
 
-    world = build_world("method-development-")
-    ready(world, second_factor_provider())
-    choose(world, "regulated_qc")
-    for who, role in (("editor", "author"), ("admin", "reviewer"), ("viewer", "qa")):
-        LabRoleGrant.objects.create(
-            membership=world.project.memberships.get(user=world.users[who]), role=PREFIX + role
-        )
     author = world.users["editor"]
     method = "Compare the two display settings."
     reason = "We are developing the method for this instrument."
@@ -750,12 +744,21 @@ def test_regulated_method_development_is_signed_with_reason_and_native_method() 
         ).entity.pk
     )
     path = str(record.pk)
+    capture(world, record, None)
     with pytest.raises(Refused, match="no established method"):
         begin(world, "editor", path, "submitted", field="review")
     with pytest.raises(services.Invalid):
-        services.update(author, record, {"no_established_method_reason": "  "}, expected_revision=1)
-    services.update(author, record, {"no_established_method_reason": reason}, expected_revision=1)
+        services.update(
+            author,
+            record,
+            {"no_established_method_reason": "  "},
+            expected_revision=record.revision,
+        )
+    services.update(
+        author, record, {"no_established_method_reason": reason}, expected_revision=record.revision
+    )
     record.refresh_from_db()
+    capture(world, record, None)
     with pytest.raises(Refused, match="write it in this entry"):
         begin(world, "editor", path, "submitted", field="review")
     with pytest.raises(services.Invalid):
@@ -768,6 +771,11 @@ def test_regulated_method_development_is_signed_with_reason_and_native_method() 
         {"body": [prose(method)]},
         expected_revision=record.revision,
     )
+    record.refresh_from_db()
+    capture(world, record, None)
+    shown = Api(world.browser("viewer")).get(f"/notebook-entries/{path}/protocol-run")
+    assert shown.status_code == 200, shown.content
+    assert shown.json()["no_established_method_reason"] == reason
     for who, state in (("editor", "submitted"), ("admin", "reviewed"), ("viewer", "released")):
         proof = sign(world, record, who, state)
         values = json.loads(proof.content)["values"]

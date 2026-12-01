@@ -241,13 +241,19 @@ class NotebookStartFromIn(_Closed):
         return notebooks.Start(self.title, self.section_date, self.type, self.folder, self.part_of)
 
 
-class NotebookProtocolSelection(Schema):
+class NotebookOriginPin(Schema):
     record_id: UUID
     record_revision: int
+
+
+class NotebookProtocolSelection(NotebookOriginPin):
     selection: Literal["current_effective"]
 
 
 class NotebookStartOut(CreatedOut):
+    template_start: NotebookOriginPin | None = Field(
+        description="The exact edition of the entry template used to start this entry."
+    )
     protocol_start: NotebookProtocolSelection | None = Field(
         description="The current effective protocol version selected at creation, when applicable."
     )
@@ -255,9 +261,11 @@ class NotebookStartOut(CreatedOut):
 
 def _started(user: User, saved: services.Saved, response: HttpResponse) -> Any:  # noqa: ANN401
     values = services.current_values(saved.entity)
-    pin = values.get(protocols.SOURCE) or []
+    protocol = values.get(protocols.SOURCE) or []
+    template = values.get(notebooks.TEMPLATE_ORIGIN) or []
     created = _created(user, saved, response)
-    created.value["protocol_start"] = pin[0] if pin else None
+    created.value["protocol_start"] = protocol[0] if protocol else None
+    created.value["template_start"] = template[0] if template else None
     return created
 
 

@@ -10270,20 +10270,6 @@
             "maker": null,
             "independent_of": []
           },
-          "research_draft": {
-            "name": "research_draft",
-            "label": "Draft",
-            "description": "The research author can revise the method before publication.",
-            "set_by": [
-              "author"
-            ],
-            "locks": false,
-            "reason": "required",
-            "on_edit": null,
-            "signature": null,
-            "maker": null,
-            "independent_of": []
-          },
           "signed": {
             "name": "signed",
             "label": "Signed by author",
@@ -10379,13 +10365,13 @@
             "label": "Research",
             "summary": "The author signs their method for publication.",
             "route": [
-              "research_draft",
+              "recorded",
               "signed"
             ],
             "moves": {}
           },
-          "approval": {
-            "name": "approval",
+          "regulated_qc": {
+            "name": "regulated_qc",
             "label": "Independent approval (Regulated QC)",
             "summary": "An author submits the method and an independent approver signs its approval.",
             "route": [

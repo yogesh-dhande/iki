@@ -18,6 +18,7 @@ from iki_server.api.entities import CreatedOut, _created, _find, _invalid
 from iki_server.api.notebook_library import NotebookSharing
 from iki_server.api.notebooks import (
     NotebookBlock,
+    NotebookOriginPin,
     NotebookStartFromIn,
     NotebookStartOut,
     _blocks,
@@ -177,6 +178,12 @@ class ProtocolRunOut(Schema):
     revision: int
     protocol: ProtocolSourceOut | None = Field(
         description="The immutable protocol pin, or null for an entry started without a protocol."
+    )
+    template_start: NotebookOriginPin | None = Field(
+        description="The template edition used when starting this entry, if any."
+    )
+    no_established_method_reason: str | None = Field(
+        description="The saved reason for writing a newly developed method in the entry."
     )
     steps: list[ProtocolStepOut]
     differences: ProtocolRunDifference
@@ -402,11 +409,23 @@ def _version(entity: Entity, response: HttpResponse) -> dict[str, Any]:
     openapi_extra=preconditions.reads(),
 )
 def get_notebook_protocol_version(
-    request: HttpRequest, ref: str, response: HttpResponse
+    request: HttpRequest,
+    ref: str,
+    response: HttpResponse,
+    project_id: UUID | None = None,
 ) -> dict[str, Any]:
-    """Read the version's method blocks and publication status. Use the returned ETag to
-    edit or publish. The entity API also gives review transitions, history and signatures."""
-    return _version(_typed(request, ref, protocols.VERSION), response)
+    """Read the method and its publication status. Supply the receiving project to read
+    a shared effective version. The owner can read review transitions and history."""
+    if project_id is None:
+        entity = _typed(request, ref, protocols.VERSION)
+    else:
+        user = caller(request)
+        target = project(user, project_id, Action.PROJECT_READ)
+        shared = protocols.visible_version(user, ref, target)
+        if shared is None:
+            raise Problem(404, "No such notebook protocol version.")
+        entity = shared
+    return _version(entity, response)
 
 
 @router.patch(
@@ -495,7 +514,10 @@ def start_notebook_from_protocol(
 def _run(
     request: HttpRequest, entity: Entity, number: int, response: HttpResponse
 ) -> dict[str, Any]:
-    run = protocols.run_at(caller(request), entity, number)
+    values = services.values_at(entity, number)
+    run = protocols.run_at(caller(request), entity, number, values=values)
+    origin = values.get(notebooks.TEMPLATE_ORIGIN) or []
+    template_start = origin[0] if origin else None
     preconditions.tagged(response, number)
     response["Cache-Control"] = "private, no-store"
     if run is None:
@@ -503,6 +525,8 @@ def _run(
             "id": entity.pk,
             "revision": number,
             "protocol": None,
+            "template_start": template_start,
+            "no_established_method_reason": values.get(protocols.NO_METHOD),
             "steps": [],
             "differences": {"deviations": [], "skipped": [], "additions": []},
         }
@@ -520,6 +544,8 @@ def _run(
                 "A newer protocol version has been published." if run.newer_version_exists else None
             ),
         },
+        "template_start": template_start,
+        "no_established_method_reason": None,
         "steps": run.steps,
         "differences": {
             "deviations": [step for step in run.steps if step["status"] == "done_with_deviation"],
@@ -543,7 +569,10 @@ def get_notebook_protocol_run(
 ) -> dict[str, Any]:
     """Read the method this entry started from and its outcomes at the current or a given
     entry revision, with deviations, skips and additions around the published steps.
-    Each outcome names the pinned and copied block IDs. Use the current ETag to write."""
+    Each outcome names the pinned and copied block IDs. An experiment without an
+    established method sets no_established_method_reason in its entity values and
+    writes the method in its body. This endpoint reads that reason at the requested
+    revision. Use the current ETag to record outcomes."""
     entity = _entry(request, ref)
     if (
         revision is not None

@@ -50,7 +50,11 @@ class NotebookTemplateIn(_Closed):
         description="An optional protocol catalogue ID. Each start selects its effective version.",
     )
     sharing: NotebookSharing | None = None
-    body: list[TemplateBlock] = Field(default_factory=list, max_length=200)
+    body: list[TemplateBlock] = Field(
+        default_factory=list,
+        max_length=200,
+        description="Ordered reusable blocks. Leave prompt answers and result rows empty.",
+    )
 
 
 class NotebookTemplatePatch(_Closed):

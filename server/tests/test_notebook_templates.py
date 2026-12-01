@@ -123,9 +123,7 @@ def test_shared_template_starts_an_entry_and_can_be_revoked(world: World) -> Non
     }
     entry = response(open_target.post(f"{route}/start-from", payload), 201)
     assert entry["values"]["review"] == "recorded" and entry["protocol_start"] is None
-    assert entry["values"]["started_from_template"] == [
-        {"record_id": created["id"], "record_revision": 1}
-    ]
+    assert entry["template_start"] == {"record_id": created["id"], "record_revision": 1}
     assert entry["values"]["body"][0]["date"] == "2026-12-05"
     assert entry["values"]["body"][1]["block_id"] != created["body"][1]["block_id"]
     assert entry["values"]["body"][1].get("prompt_answer") is None
@@ -136,6 +134,8 @@ def test_shared_template_starts_an_entry_and_can_be_revoked(world: World) -> Non
     response(blocked_target.get(route, project_id=str(another.project.pk)))
     response(source.patch(route, {"archived": True}, headers=seen(global_share["revision"])))
     assert open_target.post(f"{route}/start-from", payload).status_code == 404
+    run = response(open_target.get(run_url(entry)))
+    assert run["template_start"] == entry["template_start"]
 
 
 def test_template_selects_the_protocol_that_is_effective_when_the_entry_starts(

@@ -3048,7 +3048,10 @@ export interface paths {
          * Read the pinned protocol and step outcomes
          * @description Read the method this entry started from and its outcomes at the current or a given
          *     entry revision, with deviations, skips and additions around the published steps.
-         *     Each outcome names the pinned and copied block IDs. Use the current ETag to write.
+         *     Each outcome names the pinned and copied block IDs. An experiment without an
+         *     established method sets no_established_method_reason in its entity values and
+         *     writes the method in its body. This endpoint reads that reason at the requested
+         *     revision. Use the current ETag to record outcomes.
          */
         get: operations["iki_server_api_protocols_get_notebook_protocol_run"];
         put?: never;
@@ -3153,8 +3156,8 @@ export interface paths {
         };
         /**
          * Read a protocol version
-         * @description Read the version's method blocks and publication status. Use the returned ETag to
-         *     edit or publish. The entity API also gives review transitions, history and signatures.
+         * @description Read the method and its publication status. Supply the receiving project to read
+         *     a shared effective version. The owner can read review transitions and history.
          */
         get: operations["iki_server_api_protocols_get_notebook_protocol_version"];
         put?: never;
@@ -14646,6 +14649,16 @@ export interface components {
             /** Revision */
             revision: number;
         };
+        /** NotebookOriginPin */
+        NotebookOriginPin: {
+            /**
+             * Record Id
+             * Format: uuid
+             */
+            record_id: string;
+            /** Record Revision */
+            record_revision: number;
+        };
         /** NotebookProtocolIn */
         NotebookProtocolIn: {
             /**
@@ -14896,6 +14909,8 @@ export interface components {
              * @description Its latest revision. Send it back as If-Match to change it.
              */
             revision: number;
+            /** @description The exact edition of the entry template used to start this entry. */
+            template_start: components["schemas"]["NotebookOriginPin"] | null;
             /**
              * Title
              * @description What it's called: its type's display title, or its HRID.
@@ -14935,7 +14950,10 @@ export interface components {
         };
         /** NotebookTemplateIn */
         NotebookTemplateIn: {
-            /** Body */
+            /**
+             * Body
+             * @description Ordered reusable blocks. Leave prompt answers and result rows empty.
+             */
             body?: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["PromptBlock"])[];
             /**
              * Project
@@ -18564,12 +18582,19 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * No Established Method Reason
+             * @description The saved reason for writing a newly developed method in the entry.
+             */
+            no_established_method_reason: string | null;
             /** @description The immutable protocol pin, or null for an entry started without a protocol. */
             protocol: components["schemas"]["ProtocolSourceOut"] | null;
             /** Revision */
             revision: number;
             /** Steps */
             steps: components["schemas"]["ProtocolStepOut"][];
+            /** @description The template edition used when starting this entry, if any. */
+            template_start: components["schemas"]["NotebookOriginPin"] | null;
         };
         /** ProtocolSourceOut */
         ProtocolSourceOut: {
@@ -40012,7 +40037,9 @@ export interface operations {
     };
     iki_server_api_protocols_get_notebook_protocol_version: {
         parameters: {
-            query?: never;
+            query?: {
+                project_id?: string | null;
+            };
             header?: never;
             path: {
                 ref: string;

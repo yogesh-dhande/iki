@@ -16681,6 +16681,25 @@
         "title": "NotebookFolderOut",
         "type": "object"
       },
+      "NotebookOriginPin": {
+        "properties": {
+          "record_id": {
+            "format": "uuid",
+            "title": "Record Id",
+            "type": "string"
+          },
+          "record_revision": {
+            "title": "Record Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "record_id",
+          "record_revision"
+        ],
+        "title": "NotebookOriginPin",
+        "type": "object"
+      },
       "NotebookProtocolIn": {
         "additionalProperties": false,
         "properties": {
@@ -17288,6 +17307,17 @@
             "title": "Revision",
             "type": "integer"
           },
+          "template_start": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookOriginPin"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The exact edition of the entry template used to start this entry."
+          },
           "title": {
             "description": "What it's called: its type's display title, or its HRID.",
             "title": "Title",
@@ -17329,6 +17359,7 @@
           "can",
           "reused",
           "registered",
+          "template_start",
           "protocol_start"
         ],
         "title": "NotebookStartOut",
@@ -17409,6 +17440,7 @@
         "additionalProperties": false,
         "properties": {
           "body": {
+            "description": "Ordered reusable blocks. Leave prompt answers and result rows empty.",
             "items": {
               "discriminator": {
                 "mapping": {
@@ -26830,6 +26862,18 @@
             "title": "Id",
             "type": "string"
           },
+          "no_established_method_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The saved reason for writing a newly developed method in the entry.",
+            "title": "No Established Method Reason"
+          },
           "protocol": {
             "anyOf": [
               {
@@ -26851,12 +26895,25 @@
             },
             "title": "Steps",
             "type": "array"
+          },
+          "template_start": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookOriginPin"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The template edition used when starting this entry, if any."
           }
         },
         "required": [
           "id",
           "revision",
           "protocol",
+          "template_start",
+          "no_established_method_reason",
           "steps",
           "differences"
         ],
@@ -68594,7 +68651,7 @@
     },
     "/api/v1/notebook-entries/{ref}/protocol-run": {
       "get": {
-        "description": "Read the method this entry started from and its outcomes at the current or a given\nentry revision, with deviations, skips and additions around the published steps.\nEach outcome names the pinned and copied block IDs. Use the current ETag to write.",
+        "description": "Read the method this entry started from and its outcomes at the current or a given\nentry revision, with deviations, skips and additions around the published steps.\nEach outcome names the pinned and copied block IDs. An experiment without an\nestablished method sets no_established_method_reason in its entity values and\nwrites the method in its body. This endpoint reads that reason at the requested\nrevision. Use the current ETag to record outcomes.",
         "operationId": "iki_server_api_protocols_get_notebook_protocol_run",
         "parameters": [
           {
@@ -69412,7 +69469,7 @@
     },
     "/api/v1/notebook-protocol-versions/{ref}": {
       "get": {
-        "description": "Read the version's method blocks and publication status. Use the returned ETag to\nedit or publish. The entity API also gives review transitions, history and signatures.",
+        "description": "Read the method and its publication status. Supply the receiving project to read\na shared effective version. The owner can read review transitions and history.",
         "operationId": "iki_server_api_protocols_get_notebook_protocol_version",
         "parameters": [
           {
@@ -69422,6 +69479,23 @@
             "schema": {
               "title": "Ref",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
             }
           }
         ],
