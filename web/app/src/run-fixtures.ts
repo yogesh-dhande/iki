@@ -3,7 +3,12 @@
 import type { Schemas } from "@ikisci/sdk";
 
 import { field, KINASE } from "./entity-fixtures";
+import { STATUS } from "./runs";
 import { ME } from "./test-server";
+
+function statusInfo(name: Schemas["RunStatus"]): Schemas["StatusWording"] {
+  return { name, label: STATUS[name], description: `The run is ${STATUS[name].toLowerCase()}.` };
+}
 
 export const RUN_ID = "00000000-0000-7000-8000-0000000000r1";
 
@@ -41,6 +46,7 @@ export function run(overrides: Partial<Schemas["RunOut"]> = {}): Schemas["RunOut
     ],
     included: [],
     status: "running",
+    status_info: statusInfo(overrides.status ?? "running"),
     attempts: 1,
     created_at: "2026-03-14T09:00:00Z",
     started_at: "2026-03-14T09:00:05Z",
@@ -290,6 +296,7 @@ export function workflowRun(
     ],
     params: { frame: 1 },
     status: "running",
+    status_info: statusInfo(overrides.status ?? "running"),
     steps: [
       {
         id: "translate",
@@ -305,10 +312,16 @@ export function workflowRun(
         carried_from: null,
         can: { decide: false },
         state: "succeeded",
+        state_info: statusInfo("succeeded"),
         started_at: "2026-03-14T09:00:00Z",
         finished_at: "2026-03-14T09:00:30Z",
         error: null,
-        run: { id: RUN_ID, hrid: "RUN-000001", status: "succeeded" },
+        run: {
+          id: RUN_ID,
+          hrid: "RUN-000001",
+          status: "succeeded",
+          status_info: statusInfo("succeeded"),
+        },
         batch: null,
       },
       {
@@ -325,10 +338,16 @@ export function workflowRun(
         carried_from: null,
         can: { decide: false },
         state: "running",
+        state_info: statusInfo("running"),
         started_at: "2026-03-14T09:00:31Z",
         finished_at: null,
         error: null,
-        run: { id: "00000000-0000-7000-8000-0000000000r2", hrid: "RUN-000002", status: "queued" },
+        run: {
+          id: "00000000-0000-7000-8000-0000000000r2",
+          hrid: "RUN-000002",
+          status: "queued",
+          status_info: statusInfo("queued"),
+        },
         batch: null,
       },
     ],

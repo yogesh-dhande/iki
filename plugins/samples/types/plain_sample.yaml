@@ -20,9 +20,14 @@ fields:
     type: state
     initial: pending
     states:
-      pending: { label: Awaiting draw }
+      pending:
+        {
+          label: Awaiting draw,
+          description: The sample was planned and has not arrived in the lab.,
+        }
       received:
         label: Received
+        description: The sample is in the lab and ready to be tested.
         set_by: [iki/lab_roles.coordinator, iki/lab_roles.analyst]
         guards:
           drawn:
@@ -30,6 +35,7 @@ fields:
             message: Record the draw from the assigned source before receiving this sample.
       in_testing:
         label: In testing
+        description: The lab is testing the sample.
         set_by: [iki/lab_roles.analyst]
         guards:
           received:
@@ -46,6 +52,7 @@ fields:
             message: Receive the sample before completing it.
       retesting:
         label: Returned to testing
+        description: The sample is being tested again.
         set_by: [iki/lab_roles.analyst]
         reason: required
         guards:

@@ -140,6 +140,11 @@ function sides(overrides: Partial<Schemas["RequestSidesOut"]> = {}): Schemas["Re
     asking_project: ref(KINASE),
     service: null,
     submitted: false,
+    submission_info: {
+      name: "unsent",
+      label: "Not sent yet",
+      description: "The asking project has not sent the request to a service.",
+    },
     submitted_at: null,
     submitted_by: null,
     service_fields: ["status", "priority", "technician", "core_notes"],
@@ -152,6 +157,11 @@ function sides(overrides: Partial<Schemas["RequestSidesOut"]> = {}): Schemas["Re
 const SENT = {
   service: ref(CORE),
   submitted: true,
+  submission_info: {
+    name: "sent",
+    label: "Sent",
+    description: "The request has been sent to the project serving it.",
+  },
   submitted_at: "2026-03-16T09:00:00Z",
   submitted_by: {
     id: "00000000-0000-7000-8000-000000000001",

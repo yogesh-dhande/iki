@@ -32,6 +32,7 @@ from iki_server.core.ids import uuid7
 from iki_server.entities.models import Entity
 from iki_server.files.models import Upload
 from iki_server.org.models import Project, Team
+from iki_server.status import DescribedStatus
 from iki_spec.model import TRIGGER_EVENTS
 
 #: Where workers run actions.
@@ -62,21 +63,25 @@ SETUP_HRID_PREFIX = "SETUP"
 SETUP_HRID_SEQUENCE = "iki_hrid_setup"
 
 
-class RunStatus(models.TextChoices):
-    #: An agent asked for it on a tier that needs the person's approval first (ADR 0013).
-    AWAITING_APPROVAL = "awaiting_approval", "Awaiting approval"
-    QUEUED = "queued", "Queued"
-    RUNNING = "running", "Running"
-    SUCCEEDED = "succeeded", "Succeeded"
-    FAILED = "failed", "Failed"
-    CANCELLED = "cancelled", "Cancelled"
-    TIMED_OUT = "timed_out", "Timed out"
-    #: Its results no longer fit the entities' schema, so they weren't written.
-    REJECTED = "rejected", "Rejected"
-    #: The person didn't approve it, or not in time.
-    DECLINED = "declined", "Declined"
-    #: Waiting on an outside API's job, holding no worker; resumed when it's done (ADR 0130).
-    PARKED = "parked", "Waiting on an outside API"
+class RunStatus(DescribedStatus):
+    AWAITING_APPROVAL = (
+        "awaiting_approval",
+        "A person must approve this run before it can start.",
+        "Awaiting approval",
+    )
+    QUEUED = "queued", "The run is waiting for compute.", "Queued"
+    RUNNING = "running", "The run has started and is still in progress.", "Running"
+    SUCCEEDED = "succeeded", "The run finished and its results were accepted.", "Succeeded"
+    FAILED = "failed", "The run ended with an error.", "Failed"
+    CANCELLED = "cancelled", "The run was stopped before it finished.", "Cancelled"
+    TIMED_OUT = "timed_out", "The run exceeded its time limit.", "Timed out"
+    REJECTED = "rejected", "The results could not be written to the records.", "Rejected"
+    DECLINED = "declined", "The approval was declined or expired.", "Declined"
+    PARKED = (
+        "parked",
+        "The run will resume when the outside API's job is ready.",
+        "Waiting on an outside API",
+    )
 
 
 #: Statuses a run ends in.
@@ -353,11 +358,11 @@ class RunBatch(models.Model):
         return self.hrid
 
 
-class WorkflowStatus(models.TextChoices):
-    RUNNING = "running", "Running"
-    SUCCEEDED = "succeeded", "Succeeded"
-    FAILED = "failed", "Failed"
-    CANCELLED = "cancelled", "Cancelled"
+class WorkflowStatus(DescribedStatus):
+    RUNNING = "running", "The workflow still has steps to finish.", "Running"
+    SUCCEEDED = "succeeded", "The workflow finished successfully.", "Succeeded"
+    FAILED = "failed", "The workflow could not complete one of its steps.", "Failed"
+    CANCELLED = "cancelled", "The workflow was stopped before it finished.", "Cancelled"
 
 
 WORKFLOW_FINISHED = frozenset(
@@ -473,20 +478,19 @@ class WorkflowInput(models.Model):
         return f"{self.workflow_id} {self.name}[{self.position}]"
 
 
-class StepState(models.TextChoices):
-    #: For the steps it takes from.
-    WAITING = "waiting", "Waiting"
-    #: Its turn has come, and it waits for a person to approve it.
-    AWAITING_APPROVAL = "awaiting_approval", "Awaiting approval"
-    RUNNING = "running", "Running"
-    SUCCEEDED = "succeeded", "Succeeded"
-    FAILED = "failed", "Failed"
-    #: The workflow was cancelled while it ran.
-    CANCELLED = "cancelled", "Cancelled"
-    #: The workflow failed or was cancelled before it could start.
-    SKIPPED = "skipped", "Skipped"
-    #: Its approver declined it, or nobody decided in time: the workflow failed.
-    DECLINED = "declined", "Declined"
+class StepState(DescribedStatus):
+    WAITING = "waiting", "The step is waiting for the steps it takes from.", "Waiting"
+    AWAITING_APPROVAL = (
+        "awaiting_approval",
+        "A person must approve this step before it can start.",
+        "Awaiting approval",
+    )
+    RUNNING = "running", "The step has started and is still in progress.", "Running"
+    SUCCEEDED = "succeeded", "The step finished successfully.", "Succeeded"
+    FAILED = "failed", "The step could not finish successfully.", "Failed"
+    CANCELLED = "cancelled", "The workflow was cancelled while the step ran.", "Cancelled"
+    SKIPPED = "skipped", "The step did not need to run or could not start.", "Skipped"
+    DECLINED = "declined", "The step's approval was declined or expired.", "Declined"
 
 
 STEP_ENDED = frozenset(

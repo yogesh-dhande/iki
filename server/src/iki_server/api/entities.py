@@ -57,6 +57,7 @@ from iki_server.api.schemas import (
     PersonRef,
     ProjectRef,
     RegistryRef,
+    StatusWording,
     UserOut,
     agent_out,
 )
@@ -507,7 +508,8 @@ class FieldOut(Schema):
         "otherwise."
     )
     values: list[str] = Field(
-        description="Enums, and lists of them: the allowed values (for a list, its items')."
+        description="Enums and lists of them: the allowed values (for a list, its items'). "
+        "Procedure-driven states: the names this type requires of its procedure."
     )
     items: str | None = Field(description="Lists: the type of each item.")
     role: str | None = Field(
@@ -534,7 +536,8 @@ class FieldOut(Schema):
     states: list[StateOut] = Field(
         description="State fields (ADR 0125): its states, in order. It's set on its own, with "
         "POST /entities/{ref}/states/{field}. A correction can also return it to the "
-        "current state's `on_edit` destination. Empty otherwise.",
+        "current state's `on_edit` destination. For a procedure-driven state field, read "
+        "the states and their wording at GET /entity-types/{name}/flow.",
     )
     registry: RegistryMark | None = Field(
         None,
@@ -1385,6 +1388,7 @@ class RequestSidesOut(Schema):
         description="The project serving it, once it's sent; null before."
     )
     submitted: bool
+    submission_info: StatusWording
     submitted_at: datetime | None
     submitted_by: UserOut | None
     service_fields: list[str] = Field(
@@ -1907,6 +1911,7 @@ def _types() -> dict[str, EntityType]:
 
 def field_out(name: str, f: SpecField, plugin: str) -> dict[str, Any]:
     """A field as `FieldOut` describes it: an entity type's, or an action's param."""
+    item = f.items if f.type == "list" and f.items is not None else f
     return {
         "name": name,
         "label": f.label,
@@ -1934,10 +1939,11 @@ def field_out(name: str, f: SpecField, plugin: str) -> dict[str, Any]:
         **_display(f.unit, f.display_unit),
         "input_units": _input_units(f.unit, f.display_unit, f.units),
         "entered_unit_field": entered_unit_field(f),
-        "value_symbols": _value_symbols(f.items if f.type == "list" and f.items else f),
-        "to": list(f.items.to if f.type == "list" and f.items is not None else f.to),
-        # A list of choices offers its items' (`items: {type: enum, values: [...]}`).
-        "values": list(f.items.values if f.type == "list" and f.items is not None else f.values),
+        "value_symbols": _value_symbols(item),
+        "to": list(item.to),
+        # A list of choices offers its items. A reviewed type can name required
+        # states, while the versioned procedure supplies their wording in /flow.
+        "values": list(f.live_states if f.procedure else item.values),
         "items": f.items.type if f.items is not None else None,
         "role": person_role(f),
         "role_label": lab_roles.label(role) if (role := person_role(f)) is not None else None,
@@ -1946,7 +1952,7 @@ def field_out(name: str, f: SpecField, plugin: str) -> dict[str, Any]:
         "assignment_states": list(f.assignment_states),
         "initial": f.initial if f.type == "state" else None,
         "states": [_state_out(st) for st in f.states.values() if not st.removed]
-        if f.type == "state"
+        if f.type == "state" and not f.procedure
         else [],
         "row": _row_out(f.items, plugin) if f.is_rows and f.items is not None else None,
     }

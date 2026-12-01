@@ -342,6 +342,11 @@ def test_a_request_isnt_the_services_until_its_sent(lab: Lab) -> None:
         },
         "service": None,
         "submitted": False,
+        "submission_info": {
+            "name": "unsent",
+            "label": "Not sent yet",
+            "description": "The asking project has not sent the request to a service.",
+        },
         "submitted_at": None,
         "submitted_by": None,
         "service_fields": ["status", "priority", "scheduled_on", "technician", "core_notes"],

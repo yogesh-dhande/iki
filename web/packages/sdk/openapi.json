@@ -8516,7 +8516,7 @@
             "title": "Searchable"
           },
           "states": {
-            "description": "State fields (ADR 0125): its states, in order. It's set on its own, with POST /entities/{ref}/states/{field}. A correction can also return it to the current state's `on_edit` destination. Empty otherwise.",
+            "description": "State fields (ADR 0125): its states, in order. It's set on its own, with POST /entities/{ref}/states/{field}. A correction can also return it to the current state's `on_edit` destination. For a procedure-driven state field, read the states and their wording at GET /entity-types/{name}/flow.",
             "items": {
               "$ref": "#/components/schemas/StateOut"
             },
@@ -8573,7 +8573,7 @@
             "type": "object"
           },
           "values": {
-            "description": "Enums, and lists of them: the allowed values (for a list, its items').",
+            "description": "Enums and lists of them: the allowed values (for a list, its items'). Procedure-driven states: the names this type requires of its procedure.",
             "items": {
               "type": "string"
             },
@@ -20222,7 +20222,7 @@
             "title": "Searchable"
           },
           "states": {
-            "description": "State fields (ADR 0125): its states, in order. It's set on its own, with POST /entities/{ref}/states/{field}. A correction can also return it to the current state's `on_edit` destination. Empty otherwise.",
+            "description": "State fields (ADR 0125): its states, in order. It's set on its own, with POST /entities/{ref}/states/{field}. A correction can also return it to the current state's `on_edit` destination. For a procedure-driven state field, read the states and their wording at GET /entity-types/{name}/flow.",
             "items": {
               "$ref": "#/components/schemas/StateOut"
             },
@@ -20279,7 +20279,7 @@
             "type": "object"
           },
           "values": {
-            "description": "Enums, and lists of them: the allowed values (for a list, its items').",
+            "description": "Enums and lists of them: the allowed values (for a list, its items'). Procedure-driven states: the names this type requires of its procedure.",
             "items": {
               "type": "string"
             },
@@ -27386,6 +27386,9 @@
             "title": "Service Fields",
             "type": "array"
           },
+          "submission_info": {
+            "$ref": "#/components/schemas/StatusWording"
+          },
           "submitted": {
             "title": "Submitted",
             "type": "boolean"
@@ -27429,6 +27432,7 @@
           "asking_project",
           "service",
           "submitted",
+          "submission_info",
           "submitted_at",
           "submitted_by",
           "service_fields",
@@ -30094,20 +30098,10 @@
             "title": "Started At"
           },
           "status": {
-            "enum": [
-              "awaiting_approval",
-              "queued",
-              "running",
-              "parked",
-              "succeeded",
-              "failed",
-              "cancelled",
-              "timed_out",
-              "rejected",
-              "declined"
-            ],
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/RunStatus"
+          },
+          "status_info": {
+            "$ref": "#/components/schemas/StatusWording"
           },
           "tier": {
             "enum": [
@@ -30196,6 +30190,7 @@
           "included",
           "files",
           "status",
+          "status_info",
           "attempts",
           "created_at",
           "started_at",
@@ -37102,6 +37097,29 @@
         "title": "StatedOut",
         "type": "object"
       },
+      "StatusWording": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "description"
+        ],
+        "title": "StatusWording",
+        "type": "object"
+      },
       "StepBatchOut": {
         "properties": {
           "hrid": {
@@ -37279,28 +37297,34 @@
             "type": "string"
           },
           "status": {
-            "enum": [
-              "awaiting_approval",
-              "queued",
-              "running",
-              "succeeded",
-              "failed",
-              "cancelled",
-              "timed_out",
-              "rejected",
-              "declined"
-            ],
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/RunStatus"
+          },
+          "status_info": {
+            "$ref": "#/components/schemas/StatusWording"
           }
         },
         "required": [
           "id",
           "hrid",
-          "status"
+          "status",
+          "status_info"
         ],
         "title": "StepRunOut",
         "type": "object"
+      },
+      "StepState": {
+        "enum": [
+          "waiting",
+          "awaiting_approval",
+          "running",
+          "succeeded",
+          "failed",
+          "cancelled",
+          "skipped",
+          "declined"
+        ],
+        "title": "StepState",
+        "type": "string"
       },
       "StockFilters": {
         "properties": {
@@ -39439,20 +39463,7 @@
             "type": "array"
           },
           "status": {
-            "enum": [
-              "awaiting_approval",
-              "queued",
-              "running",
-              "parked",
-              "succeeded",
-              "failed",
-              "cancelled",
-              "timed_out",
-              "rejected",
-              "declined"
-            ],
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/RunStatus"
           }
         },
         "required": [
@@ -41434,19 +41445,12 @@
           "status": {
             "anyOf": [
               {
-                "enum": [
-                  "running",
-                  "succeeded",
-                  "failed",
-                  "cancelled"
-                ],
-                "type": "string"
+                "$ref": "#/components/schemas/WorkflowStatus"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Status"
+            ]
           },
           "workflow": {
             "anyOf": [
@@ -41649,14 +41653,10 @@
             "type": "array"
           },
           "status": {
-            "enum": [
-              "running",
-              "succeeded",
-              "failed",
-              "cancelled"
-            ],
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/WorkflowStatus"
+          },
+          "status_info": {
+            "$ref": "#/components/schemas/StatusWording"
           },
           "steps": {
             "description": "In the order they start.",
@@ -41690,6 +41690,7 @@
           "inputs",
           "params",
           "status",
+          "status_info",
           "steps",
           "created_at",
           "finished_at",
@@ -41874,18 +41875,10 @@
             "title": "Started At"
           },
           "state": {
-            "enum": [
-              "waiting",
-              "awaiting_approval",
-              "running",
-              "succeeded",
-              "failed",
-              "cancelled",
-              "skipped",
-              "declined"
-            ],
-            "title": "State",
-            "type": "string"
+            "$ref": "#/components/schemas/StepState"
+          },
+          "state_info": {
+            "$ref": "#/components/schemas/StatusWording"
           },
           "when": {
             "description": "Conditions that must all hold for it to run.",
@@ -41905,6 +41898,7 @@
           "when",
           "approval",
           "state",
+          "state_info",
           "started_at",
           "finished_at",
           "error",
@@ -41918,6 +41912,16 @@
         ],
         "title": "WorkflowRunStepOut",
         "type": "object"
+      },
+      "WorkflowStatus": {
+        "enum": [
+          "running",
+          "succeeded",
+          "failed",
+          "cancelled"
+        ],
+        "title": "WorkflowStatus",
+        "type": "string"
       },
       "WorkflowStepOut": {
         "properties": {
@@ -90476,19 +90480,12 @@
             "schema": {
               "anyOf": [
                 {
-                  "enum": [
-                    "running",
-                    "succeeded",
-                    "failed",
-                    "cancelled"
-                  ],
-                  "type": "string"
+                  "$ref": "#/components/schemas/WorkflowStatus"
                 },
                 {
                   "type": "null"
                 }
-              ],
-              "title": "Status"
+              ]
             }
           }
         ],
