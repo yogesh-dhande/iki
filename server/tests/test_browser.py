@@ -5682,28 +5682,42 @@ def test_leaving_a_page_closes_its_live_updates_before_the_browser_cuts_them_off
             body="retry: 100\n\n",
         ),
     )
+    #: The stream's connections: before the navigation's request was sent, and after it,
+    #: once the page had begun to leave (beforeunload comes first). One sent just before may
+    #: still be in flight as the page begins to leave; the browser cancels that quietly, and
+    #: it isn't what's tested.
     asked: list[str] = []
-    page.on("request", lambda r: asked.append(r.url) if events.search(r.url) else None)
+    reconnected: list[str] = []
+    left: list[bool] = []
+
+    def sent(request: Any) -> None:
+        if elsewhere.search(request.url) and request.is_navigation_request():
+            left.append(True)
+        elif events.search(request.url):
+            (reconnected if left else asked).append(request.url)
+
+    page.on("request", sent)
     page.reload()
     shown(page)
     deadline = time.monotonic() + 10
     while len(asked) < 3 and time.monotonic() < deadline:  # Reconnecting.
         page.wait_for_timeout(100)
     assert len(asked) >= 3, (asked, what_happened(page))
-    asked.clear()
 
     held: list[Route] = []
     page.route(elsewhere, lambda route: held.append(route))
     with page.expect_request(elsewhere):
         page.evaluate("setTimeout(() => location.assign('/account/apps/'))")
     page.wait_for_timeout(1500)
-    reconnected = list(asked)
+    while_leaving = list(reconnected)
     page.unroute(events)
     # Let go first: the old page, held mid-navigation, can't be asked what happened.
     held[0].continue_()
     page.wait_for_url(elsewhere)
     shown(page)
-    assert reconnected == [], what_happened(page)
+    assert while_leaving == [], what_happened(page)
+    # In flight as the page began to leave, a load is cancelled, which isn't an error; one
+    # the page started then, WebKit refuses, which is (watch).
     assert_clean(page)
     page.context.close()
 
