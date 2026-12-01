@@ -52,6 +52,20 @@ def test_it_sets_browser_uploads_and_cleanup_rules_and_keeps_others(bucket: Any)
     assert run()[0].startswith(f"Bucket {S3_BUCKET} is ready")
 
 
+def test_managed_lifecycle_is_checked_and_cors_can_be_set(bucket: Any) -> None:
+    bucket.put_bucket_versioning(Bucket=S3_BUCKET, VersioningConfiguration={"Status": "Enabled"})
+    with pytest.raises(CommandError, match="Apply the bucket's infrastructure configuration"):
+        run("--managed-lifecycle")
+    with pytest.raises(CommandError, match="missing: lifecycle rules"):
+        run("--check")
+    rule = setup_storage.lifecycle_rule()
+    bucket.put_bucket_lifecycle_configuration(
+        Bucket=S3_BUCKET, LifecycleConfiguration={"Rules": [rule]}
+    )
+    assert run("--managed-lifecycle")[0].startswith(f"Bucket {S3_BUCKET} is ready")
+    assert bucket.get_bucket_lifecycle_configuration(Bucket=S3_BUCKET)["Rules"] == [rule]
+
+
 def test_versioning_is_reported_not_changed(bucket: Any) -> None:
     bucket.put_bucket_versioning(Bucket=S3_BUCKET, VersioningConfiguration={"Status": "Suspended"})
     _, err = run()

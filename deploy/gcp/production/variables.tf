@@ -130,6 +130,25 @@ variable "database_tier" {
   default     = "db-perf-optimized-N-4"
 }
 
+variable "database_backup_retention_days" {
+  description = "How far back Cloud SQL point-in-time recovery reaches, in days."
+  type        = number
+  default     = 35
+  nullable    = false
+}
+
+variable "files_soft_delete_days" {
+  description = "How long a deleted file generation can be recovered, in days."
+  type        = number
+  default     = 35
+  nullable    = false
+
+  validation {
+    condition     = var.files_soft_delete_days >= var.database_backup_retention_days
+    error_message = "The files soft-delete window must cover the database recovery window."
+  }
+}
+
 variable "database_replica" {
   description = "Keep a replica of the database in dr_region, to recover from losing region."
   type        = bool

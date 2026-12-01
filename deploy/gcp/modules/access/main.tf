@@ -19,7 +19,7 @@ locals {
     maintenance = "${var.release}-maintenance"
   }
   role_prefix = replace(var.name, "-", "_")
-  prefix      = var.files.prefix
+  prefix      = trim(var.files.prefix, "/") == "" ? "" : "${trim(var.files.prefix, "/")}/"
   # Cloud Storage names objects projects/_/buckets/<bucket>/objects/<name>.
   objects = "projects/_/buckets/${var.files.bucket}/objects/${local.prefix}"
 }
@@ -40,19 +40,24 @@ resource "google_service_account_iam_member" "server" {
   member             = "serviceAccount:${local.pool}[${var.namespace}/${each.value}]"
 }
 
-# The files bucket under Iki's prefix: read, write, and delete versions (artifacts and
-# bundles expire, ADR 0068 and 0096). Cloud Storage uses the bucket's key itself, so
+# Read and write under Iki's prefix, with deletion limited to temporary files.
+# Cloud Storage uses the bucket's key itself, so
 # pods need no key of their own. The bucket's settings are OpenTofu's: pods can't change
 # its versioning, policy, CORS or lifecycle.
 resource "google_project_iam_custom_role" "files_objects" {
   project     = var.project_id
   role_id     = "${local.role_prefix}_files_objects"
   title       = "${var.name}: Iki's files"
-  description = "Read, write and delete Iki's objects and their versions"
-  permissions = [
-    "storage.objects.create", "storage.objects.delete", "storage.objects.get",
-    "storage.objects.list", "storage.objects.restore",
-  ]
+  description = "Read and write Iki's objects and their versions"
+  permissions = ["storage.objects.create", "storage.objects.get", "storage.objects.restore"]
+}
+
+resource "google_project_iam_custom_role" "delete_temporary_files" {
+  project     = var.project_id
+  role_id     = "${local.role_prefix}_delete_temporary_files"
+  title       = "${var.name}: Iki's temporary files"
+  description = "Delete staged uploads and temporary file versions"
+  permissions = ["storage.objects.delete"]
 }
 
 resource "google_project_iam_custom_role" "files_bucket" {
@@ -78,8 +83,23 @@ resource "google_storage_bucket_iam_member" "objects" {
     content {
       title       = "under-iki-prefix"
       description = "Only objects under ${condition.value}"
-      expression  = "resource.name.startsWith(\"${local.objects}\")"
+      expression  = "resource.name.startsWith(${jsonencode(local.objects)})"
     }
+  }
+}
+
+resource "google_storage_bucket_iam_member" "delete_temporary_files" {
+  bucket     = var.files.bucket
+  role       = google_project_iam_custom_role.delete_temporary_files.id
+  depends_on = [time_sleep.roles]
+  member     = google_service_account.server.member
+  condition {
+    title       = "temporary-file-prefixes"
+    description = "Only staged uploads and temporary file versions"
+    expression = join(" || ", [
+      for kind in ["artifacts", "bundles", "checkpoints", "imports", "record-exports", "spreadsheets", "uploads"] :
+      "resource.name.startsWith(${jsonencode("${local.objects}${kind}/")})"
+    ])
   }
 }
 
@@ -281,6 +301,7 @@ resource "time_sleep" "roles" {
     roles = join(" ", concat(
       [
         google_project_iam_custom_role.files_objects.id,
+        google_project_iam_custom_role.delete_temporary_files.id,
         google_project_iam_custom_role.files_bucket.id,
         google_project_iam_custom_role.sign_urls.id,
       ],

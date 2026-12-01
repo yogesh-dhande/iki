@@ -91,7 +91,7 @@ from iki_live import REPO, Iki, until
 pytestmark = pytest.mark.gcp_live
 
 #: Bumped when what the suite checks changes: recorded with each passing run.
-SUITE_VERSION = "8"
+SUITE_VERSION = "9"
 #: Services whose Data Access audit logs are on in a project of Iki's own (the logs
 #: module's default), less Cloud Storage's: a shared project's other workloads read there.
 # Cloud SQL's audit logs are cloudsql.googleapis.com's (sqladmin has no audit config).
@@ -1683,6 +1683,19 @@ def test_a_backend_worker_computes_a_proteins_properties(
 
 def test_setup_storage_finds_the_bucket_as_iki_needs_it(deployment: Deployment) -> None:
     iki_live.check_setup_storage(deployment.gcp)
+
+
+def test_the_service_account_cannot_delete_durable_file_generations(deployment: Deployment) -> None:
+    iki_live.check_durable_file_version_is_protected(deployment.gcp)
+
+
+def test_file_soft_delete_covers_the_database_recovery_window(deployment: Deployment) -> None:
+    gcp = deployment.gcp
+    instance = gcp.output("database_instance").strip()
+    database = gcp.gcloud_json("sql", "instances", "describe", instance)
+    bucket = yaml.safe_load(gcp.output("helm_values"))["files"]["bucket"]
+    config = gcp.gcloud_json("storage", "buckets", "describe", f"gs://{bucket}", "--raw")
+    iki_live.check_gcp_file_recovery_window(database, config)
 
 
 def test_backend_workers_reach_the_server_only_at_its_load_balancers_address(

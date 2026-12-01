@@ -2643,3 +2643,25 @@ def test_the_dev_fixtures_run_the_sandbox_and_product_dev_doesnt() -> None:
     docs = manifests(_merged(DEV, DEV.parent / "fixtures" / "values.yaml"))
     named(docs, "Deployment", "iki-sandbox")
     assert env_names(docs, "Deployment", "iki-web")["IKI_EXPORT_SANDBOX"] == SANDBOX_URL
+
+
+def test_recovery_mode_keeps_writers_stopped_until_the_operator_resumes() -> None:
+    values = merged(CONTAINERS, WORKERS, {"web": {"autoscaling": {"enabled": True}}})
+    expected_writers = {"iki-web", "iki-tasks", "iki-worker", "iki-provisioner"}
+    running = manifests(values)
+    assert by_kind(running, "HorizontalPodAutoscaler")
+    assert named(running, "CronJob", "iki-maintenance")["spec"]["suspend"] is False
+    assert named(running, "Job", "iki-migrate")
+
+    recovering = manifests({**values, "recoveryMode": True})
+    writers = {
+        d["metadata"]["name"]: d["spec"]
+        for d in by_kind(recovering, "Deployment")
+        if d["metadata"]["name"] in expected_writers
+    }
+    assert set(writers) == expected_writers
+    assert all(spec["replicas"] == 0 for spec in writers.values())
+    assert writers["iki-web"]["template"]["spec"]["serviceAccountName"] == "iki-web"
+    assert named(recovering, "CronJob", "iki-maintenance")["spec"]["suspend"] is True
+    assert not by_kind(recovering, "HorizontalPodAutoscaler")
+    assert not by_kind(recovering, "Job")

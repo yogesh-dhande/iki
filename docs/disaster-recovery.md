@@ -13,17 +13,17 @@ cover the checks and the recovery. On Google Cloud
 database's replica is promoted and the dual-region files bucket adopted
 instead: its runbook's
 [Recovering from a lost region](../deploy/gcp/production/README.md#recovering-from-a-lost-region)
-has the steps; `check_restore` and the drills below apply as they are.
+has the provider-specific steps. Both clouds use the fencing and verification below.
 
 Commands run from the repository's root, with the production runbook's
 helper: `out() { tofu -chdir=deploy/aws/production output -raw "$1"; }`.
 
-| What                      | Kept                                                      | Copied to the DR region                                |
-| ------------------------- | --------------------------------------------------------- | ------------------------------------------------------ |
-| The database              | Multi-AZ; point-in-time recovery for 35 days              | Automated backups and transaction logs, minutes behind |
-| Files and runs' artifacts | Every version, in a versioned bucket                      | Every version, by S3 replication, seconds behind       |
-| Secrets                   | Secrets Manager, with a key of their own                  | Replicas, with a key there                             |
-| The infrastructure        | This repository's OpenTofu, and its state in the region's | Rebuilt from the same code (below)                     |
+| What               | Kept                                                      | Copied to the DR region                                       |
+| ------------------ | --------------------------------------------------------- | ------------------------------------------------------------- |
+| The database       | Multi-AZ with 35 days of point-in-time recovery           | Automated backups and transaction logs for 35 days by default |
+| Durable files      | S3 keeps earlier versions without a lifecycle expiry      | S3 replicates versions to the DR bucket                       |
+| Secrets            | Secrets Manager, with a key of their own                  | Replicas, with a key there                                    |
+| The infrastructure | This repository's OpenTofu, and its state in the region's | Rebuilt from the same code (below)                            |
 
 `iki-server check_restore` decides whether a restore is whole, whichever
 way it was made. It checks that every migration is applied, every encrypted
@@ -43,12 +43,117 @@ also says how far the data reaches. Run it before anyone signs in.
   backups' (`describe-db-instance-automated-backups`, `RestoreWindow`).
 - **A drill every quarter** (below), timed against the RTO.
 
+## Fence the deployment
+
+Use the affected cluster's context. Pause any automation or operators that
+can restart Iki or apply migrations. Fence direct database and bucket
+writers outside Iki, and stop self-hosted workers and any of this
+deployment's run machines still active on the VM tier. Keep the fence in
+place until the restore passes verification. In a regional outage, isolate
+the old deployment at the cloud level if its Kubernetes API is unreachable.
+Keep it isolated on return until the workloads below are stopped.
+
+Suspend the maintenance CronJob before stopping any running maintenance
+Jobs. Skip the patch only if the release has maintenance disabled. Scale
+the Deployments down and wait for their pods to exit, including the
+provisioner, before deleting run Jobs. Run these commands in Bash from
+the affected context.
+
+```console
+set -euo pipefail
+kubectl -n iki patch cronjob iki-maintenance --type=merge -p '{"spec":{"suspend":true}}'
+kubectl -n iki scale deploy --all --replicas=0
+kubectl -n iki wait --for=delete pod \
+  -l 'app.kubernetes.io/instance=iki,app.kubernetes.io/component notin (maintenance,migrate)' \
+  --timeout=10m
+kubectl -n iki delete job iki-migrate --ignore-not-found --cascade=foreground
+kubectl -n iki get jobs -o json |
+  jq -r '.items[] | select(any(.metadata.ownerReferences[]?; .kind == "CronJob" and .name == "iki-maintenance")) | .metadata.name' |
+  while IFS= read -r job; do
+    kubectl -n iki delete job "$job" --ignore-not-found --cascade=foreground
+  done
+```
+
+For each run namespace configured by `containerTier.namespace` and
+`containerTier.extraNamespaces`, delete Iki's Jobs and their pods. Repeat
+for any namespaces that still hold Jobs from this deployment's previous
+configuration.
+
+```console
+kubectl -n iki-runs delete jobs -l app.kubernetes.io/managed-by=iki-provisioner --cascade=foreground
+```
+
+Confirm the CronJob is suspended and no writer pods or run Jobs remain before
+restoring. Keep reconciliation paused during the checks.
+
+## Recover earlier file versions
+
+Use the recovered database's file records and the storage version list to
+identify each missing or damaged object. Recover the matching bytes, and
+verify their size and recorded checksum. For an unpinned key, make the
+matching version live at the same key. Keep pinned version IDs intact.
+
+- **AWS:** Find earlier versions with `aws s3api list-object-versions` in
+  the production bucket, or in the S3 replica for a regional restore.
+  If the right data is hidden behind a delete marker, a recovery operator
+  can remove that marker by version ID. Otherwise copy the selected version
+  to the same key if it needs to become current. Pinned versions already
+  resolve by ID in either bucket.
+- **Google Cloud:** List earlier generations with
+  `gcloud storage ls --all-versions` in the same versioned dual-region bucket.
+  List soft-deleted generations with `gcloud storage ls --soft-deleted`.
+  Use `gcloud storage restore 'gs://BUCKET/KEY#GENERATION'` to recover
+  a deleted generation. Restore or copy an older generation to the live
+  key if the record reads the current object. A restore creates a new
+  generation, so an object pinned to a generation must still resolve at
+  the recorded generation. Coordinate recovery of registered files with
+  the owners of their storage.
+
+## Verify before resuming writes
+
+For a new recovery cluster, add `--set recoveryMode=true` to the normal
+Helm install. It leaves the web, task, worker and provisioner Deployments
+at zero, suspends maintenance and skips the migration hook. For an
+existing deployment, keep the fence in place and use the web Deployment
+with the image and settings that match the restored database. Check that
+the database address, storage bucket and any bucket aliases point to the
+recovery environment.
+
+Run a one-off Job with the web Deployment's identity, environment and
+network policy. Its only command is the restore check. The Deployment
+stays at zero.
+
+```console
+set -euo pipefail
+kubectl -n iki get deploy iki-web -o json |
+  jq '{
+    apiVersion: "batch/v1", kind: "Job", metadata: {name: "iki-check-restore"},
+    spec: {backoffLimit: 0, template: (.spec.template
+      | .spec.restartPolicy = "Never"
+      | .spec.containers = [.spec.containers[] | select(.name == "web")
+          | del(.startupProbe, .livenessProbe, .readinessProbe, .lifecycle)
+          | .args = ["check_restore", "--external", "--hashes"]])}
+  }' |
+  kubectl -n iki create -f -
+kubectl -n iki wait --for=condition=complete job/iki-check-restore --timeout=4h
+kubectl -n iki logs job/iki-check-restore
+```
+
+Save the Job's report, including its exit status and "Data until". If
+the Job fails or its report is incomplete, inspect the logs and keep
+writers stopped while correcting the restore. Delete the check Job
+after saving the report and before retrying or resuming. Run the normal
+Helm upgrade with the production values and `--set recoveryMode=false`
+only when the full check has passed. Confirm the expected replicas,
+maintenance schedule and traffic before resuming external writers. Keep
+the old deployment fenced after a regional cutover.
+
 ## Restoring in the same region
 
 For data lost or damaged while the region still stands, such as a mistaken
 bulk change or a bad migration:
 
-1. Stop writes: `kubectl -n iki scale deploy --all --replicas=0`.
+1. [Fence the deployment](#fence-the-deployment).
 2. Restore the database to just before the damage, as a new instance
    beside it:
 
@@ -73,10 +178,7 @@ bulk change or a bad migration:
      --new-db-instance-identifier iki-production --apply-immediately
    ```
 
-4. Bring Iki back with the `helm upgrade` you install it with, and run
-   `kubectl -n iki exec deploy/iki-web -- iki-server check_restore`. Its
-   "Data until" is the last change kept.
-5. Hand the restored instance to OpenTofu, which puts back what a restore
+4. Hand the restored instance to OpenTofu, which puts back what a restore
    doesn't carry over (monitoring, logs' export, the master password in
    Secrets Manager):
 
@@ -86,11 +188,10 @@ bulk change or a bad migration:
    tofu apply
    ```
 
+5. [Recover earlier file versions](#recover-earlier-file-versions) where needed,
+   then [verify the restore before resuming writes](#verify-before-resuming-writes).
 6. Keep the damaged instance while you investigate, then lift its deletion
    protection and delete it.
-
-Files need no restoring: Iki never overwrites a stored object, and every
-version is kept.
 
 ## Recovering from a lost region
 
@@ -99,8 +200,8 @@ another name, `iki-production-r1` in the examples. Bucket and IAM role
 names are global, and the lost deployment's still exist. Its database is
 restored from the replicated backups. Its secrets are copied from their
 replicas, so the same keys decrypt the same values. Its files bucket is
-the lost deployment's replica, which already holds every file and
-artifact. The records still name the lost bucket, so the chart is told
+the lost deployment's replica. Check which files made it there at the
+database's recovery point. The records still name the lost bucket, so the chart is told
 the replica is now where its objects are (`files.bucketAliases`).
 
 Keep a record as you go: who decided, when each step started and ended,
@@ -108,10 +209,8 @@ and what `check_restore` said. It's your evidence of the recovery.
 
 ### 1. Fence the lost deployment
 
-If any of it still answers, stop it, so two deployments never write at
-once: `kubectl -n iki scale deploy --all --replicas=0` against its
-cluster. When the region is down, do it first thing when it's back, before
-it restarts on its own.
+[Fence the lost deployment](#fence-the-deployment) before restoring from
+its backups. Keep it fenced through cutover and afterwards.
 
 ### 2. State for the new deployment
 
@@ -176,23 +275,22 @@ already there, with their passwords, and stores this region's RDS CA.
 
 ### 5. The cluster's controllers and Iki
 
-As steps 3 and 5 of the [production runbook](../deploy/aws/production/README.md).
-`helm_values` names the replica as the files bucket, with the lost bucket
-aliased to it. Don't point DNS at it yet.
+Install the controllers and Iki as in steps 3 and 5 of the
+[production runbook](../deploy/aws/production/README.md), adding
+`--set recoveryMode=true` to the Helm install and deferring the commands
+that need running web pods. `helm_values` names the replica as the files
+bucket, with the lost bucket aliased to it. Keep DNS on its existing target.
 
 ### 6. Check it
 
-```console
-kubectl -n iki exec deploy/iki-web -- iki-server check_restore --external
-```
-
-It must pass. Its "Data until" against the time the region was lost is the
-data actually lost: record it. On a large deployment, add `--sample 1000`
-to decide quickly, then run it in full afterwards.
+[Recover earlier file versions](#recover-earlier-file-versions) where needed,
+then [verify the restore before resuming writes](#verify-before-resuming-writes).
+Record "Data until" and the time the region was lost to measure the data lost.
 
 ### 7. Switch over
 
-Point Iki's host name at the new ALB (`kubectl -n iki get ingress iki-web`).
+Check the bucket's CORS and lifecycle rules as in the production runbook,
+then point Iki's host name at the new ALB (`kubectl -n iki get ingress iki-web`).
 People sign in as before. Self-hosted workers and those on the VM tier
 reconnect by the host name. Tell people what time their work was kept to.
 

@@ -23,6 +23,31 @@ def command(tmp_path: Path, body: str) -> str:
     return f"{sys.executable} {script}"
 
 
+def test_the_live_aws_check_rejects_a_short_dr_window() -> None:
+    primary = {"BackupRetentionPeriod": 35}
+    iki_live.check_aws_dr_recovery_window(primary, {"BackupRetentionPeriod": 35})
+    with pytest.raises(AssertionError):
+        iki_live.check_aws_dr_recovery_window(primary, {"BackupRetentionPeriod": 34})
+
+
+def test_the_live_gcp_check_rejects_a_short_soft_delete_window() -> None:
+    database = {
+        "settings": {
+            "backupConfiguration": {
+                "pointInTimeRecoveryEnabled": True,
+                "transactionLogRetentionDays": 35,
+            }
+        }
+    }
+    iki_live.check_gcp_file_recovery_window(
+        database, {"softDeletePolicy": {"retentionDurationSeconds": str(35 * 86400)}}
+    )
+    with pytest.raises(AssertionError):
+        iki_live.check_gcp_file_recovery_window(
+            database, {"softDeletePolicy": {"retentionDurationSeconds": str(34 * 86400)}}
+        )
+
+
 def test_a_token_is_written_whole_and_private(tmp_path: Path) -> None:
     token = iki_live.Token(command(tmp_path, "print('chatter'); print('ya29.a0-token_value')"), "T")
     try:

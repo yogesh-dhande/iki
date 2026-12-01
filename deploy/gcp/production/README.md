@@ -139,10 +139,16 @@ the metrics and what each alert means.
 
 ## Recovering
 
-Within the region, [the disaster-recovery runbook](../../../docs/disaster-recovery.md)'s
-restore and `iki-server check_restore` apply as they are; on Google Cloud
-the database restores to any minute of the last 35 days with
-`gcloud sql instances clone --point-in-time`.
+For a restore within the region, first
+[fence the deployment](../../../docs/disaster-recovery.md#fence-the-deployment).
+Use `gcloud sql instances clone --point-in-time` to recover to the chosen
+moment in the Cloud SQL recovery window, 35 days by default. Point Iki's
+database secrets at the clone and refresh them in Kubernetes. Use the
+[earlier file versions](../../../docs/disaster-recovery.md#recover-earlier-file-versions)
+in the same bucket where needed and
+[verify the restore before resuming writes](../../../docs/disaster-recovery.md#verify-before-resuming-writes).
+Use `--set recoveryMode=true` if you need Helm to update the web Deployment's
+configuration for the check.
 
 ### Recovering from a lost region
 
@@ -150,16 +156,14 @@ The deployment is stood up again in its DR region from the same code,
 under another name (`iki-production-r1` here), with a third region as its
 DR region, since nothing can be made in the lost one. The lost
 deployment's service accounts, keys and secrets still exist, so names
-can't be reused. Nothing is restored: the database is its replica,
-promoted, minutes behind at most; the files bucket is the same bucket,
-which is in both regions; the secrets are copied from their replicas, so
+can't be reused. The database replica is promoted, the same dual-region
+bucket serves files, and the secrets are copied from their replicas, so
 the same keys decrypt the same values. Keep a record as you go: who
 decided, when each step started and ended, and what `check_restore` said.
 
-1. **Fence the lost deployment**, so two deployments never write at once:
-   if its cluster answers, `kubectl -n iki scale deploy --all --replicas=0`;
-   and disable its server's service account, which is how its pods reach
-   the bucket, wherever they run:
+1. [Fence the lost deployment](../../../docs/disaster-recovery.md#fence-the-deployment).
+   Also disable its server's service account, which its pods use to reach
+   the shared bucket:
    `gcloud iam service-accounts disable <lost deployment>-server@<project>.iam.gserviceaccount.com`.
 2. **Promote the replica** into a database of its own:
    `gcloud sql instances promote-replica iki-production-dr`.
@@ -175,11 +179,14 @@ decided, when each step started and ended, and what `check_restore` said.
 5. **Secrets**:
    `deploy/gcp/scripts/recover-secrets.sh <project> iki-production iki-production-r1 "$(out database_address)"`,
    then `eval "$(out put_secrets)"`, which sets a new `postgres` password. The database's roles came with it.
-6. **The cluster's controllers and Iki**: steps 3 and 5 above, with the
-   CA Secret from `create_database_roles`. The records still name the same
-   bucket, so the chart needs no `files.bucketAliases`.
-7. **Check it**: `kubectl -n iki exec deploy/iki-web -- iki-server check_restore`,
-   before anyone signs in. Then point your DNS name at the new address.
+6. **The cluster's controllers and Iki** follow steps 3 and 5 above, with
+   the CA Secret from `create_database_roles`. Add `--set recoveryMode=true`
+   to the Helm install and defer the commands that need running web pods.
+   The file records still name the same bucket.
+7. [Recover earlier file versions](../../../docs/disaster-recovery.md#recover-earlier-file-versions)
+   where needed and
+   [verify the restore before resuming writes](../../../docs/disaster-recovery.md#verify-before-resuming-writes).
+   Then point your DNS name at the new address.
 
 ## Tearing it down
 
