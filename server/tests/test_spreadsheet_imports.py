@@ -1080,12 +1080,23 @@ def test_a_preview_checks_the_revision_that_was_read(world: World) -> None:
 # --- Workbooks Iki won't read ------------------------------------------------------------------
 
 
-def test_a_workbook_that_cant_be_read_fails_with_why(world: World) -> None:
-    imported = started(
-        world, b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 600, name="locked.xlsx"
-    )
+@pytest.mark.parametrize(
+    ("name", "data", "reason"),
+    [
+        ("locked.xlsx", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 600, "remove the password"),
+        (
+            "binary.csv",
+            b"Label,Notes\nSample 7,binary\x00data\n",
+            "row 2 contains a null character",
+        ),
+    ],
+)
+def test_a_workbook_that_cant_be_read_fails_with_why(
+    world: World, name: str, data: bytes, reason: str
+) -> None:
+    imported = started(world, data, name=name)
     assert imported["state"] == "failed"
-    assert "remove the password" in imported["error"]
+    assert reason in imported["error"]
 
 
 # --- Housekeeping ------------------------------------------------------------------------------
