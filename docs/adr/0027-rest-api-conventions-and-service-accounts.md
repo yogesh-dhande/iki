@@ -54,7 +54,8 @@ so clients can't forge them to skip filters.
 share 1,200 requests per minute (`IKI_API_RATE_LIMIT_PER_MINUTE`). Bearer access
 tokens share a separate 600 per minute for their account
 (`IKI_API_TOKEN_RATE_LIMIT_PER_MINUTE`), including scripts, agents and service
-accounts. Token issue and refresh reuse the same allowance.
+accounts. Issuing or refreshing a token leaves that account's API allowance
+in place. The OAuth token endpoint has its own request limit.
 Unauthenticated requests share 60 per client address. Postgres counts each
 allowance across web pods. Responses carry `RateLimit` and `RateLimit-Policy`
 (draft-ietf-httpapi-ratelimit-headers). A `429` adds `Retry-After`.
@@ -62,11 +63,12 @@ Sign-in, SAML, SCIM and setup have their own counters.
 
 Fresh signed-in Chromium loads of a registry record, project Overview,
 project Entities and a queued run took 21, 25, 21 and 16 API requests before
-consolidating the record reads. Use the heaviest measured load as the bound
-for a fast reader: 30 cold project loads per minute at 25 requests each cost 750. Reserve 120 more per minute for writes, refreshes and live stream
-reconnections across tabs. A 1,200 limit leaves 330 for bursts. Idle streams
-count at connection time. Keep 600 for tokens independently: four
-concurrent jobs at one write and one read-back per second use 480 per minute,
+consolidation and 8, 8, 8 and 7 afterward. Size the browser allowance for
+richer pages using the heaviest baseline load. At 30 cold page loads per
+minute, 25 requests each cost 750. Reserve another 120 per minute for writes,
+refreshes and live stream reconnections across tabs. A 1,200 limit leaves 330
+for bursts. Idle streams count when they connect. The token allowance stays
+at 600. Four concurrent jobs at one write and one read-back per second use 480 per minute,
 leaving 120 for discovery, pagination and other requests. The chart exposes
 both settings so deployments can size automation separately. The dev
 cluster keeps its larger browser allowance for accelerated journeys.
