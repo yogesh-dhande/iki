@@ -228,26 +228,17 @@ def test_invalid_blocks_fail_on_the_generic_entity_path_and_the_draft_path(
     assert response(editor.get(url + "/draft")) == initial
 
 
-def test_drafts_and_project_tree_enforce_permissions(world: World) -> None:
+def test_drafts_and_entry_tree_enforce_permissions(world: World) -> None:
     editor = Api(world.browser("editor"))
     viewer = Api(world.browser("viewer"))
     outsider = Api(world.browser("outsider"))
-    folder = make(world, type_name=notebooks.FOLDER, name="Run folder")
-    subfolder = make(world, type_name=notebooks.FOLDER, name="Subfolder", parent=folder["id"])
-    parent = make(world, title="Parent", folder=folder["id"])
-    child = make(world, title="Child", folder=subfolder["id"], part_of=parent["id"])
+    parent = make(world, title="Parent")
+    child = make(world, title="Child", part_of=parent["id"])
     url = draft_path(child)
     initial = response(viewer.get(url + "/draft"))
     problem(save(viewer, url, initial, [section()]), 403, "forbidden")
     problem(outsider.get(url + "/draft"), 404, "not_found")
     problem(outsider.get(url + "/edits"), 404, "not_found")
-    problem(
-        editor.patch(
-            f"/entities/{folder['id']}", {"values": {"parent": subfolder["id"]}}, headers=seen(1)
-        ),
-        422,
-        "validation_failed",
-    )
     problem(
         editor.patch(
             f"/entities/{parent['id']}", {"values": {"part_of": child["id"]}}, headers=seen(1)
@@ -260,31 +251,24 @@ def test_drafts_and_project_tree_enforce_permissions(world: World) -> None:
     for who, role in (("editor", ProjectRole.EDITOR), ("admin", ProjectRole.ADMIN)):
         ProjectMembership.objects.create(user=world.users[who], project=other, role=role)
     choose(world, "author_signed", other)
-    for field, ref in (("part_of", parent["id"]), ("folder", folder["id"])):
-        problem(
-            editor.post(
-                "/entities",
-                {
-                    "project": str(other.pk),
-                    "type": notebooks.ENTRY,
-                    "values": {"title": "Cross-project", field: ref},
-                },
-            ),
-            422,
-            "validation_failed",
-        )
-
-    response(
-        editor.patch(
-            f"/entities/{parent['id']}", {"values": {"folder": subfolder["id"]}}, headers=seen(1)
-        )
+    problem(
+        editor.post(
+            "/entities",
+            {
+                "project": str(other.pk),
+                "type": notebooks.ENTRY,
+                "values": {"title": "Cross-project", "part_of": parent["id"]},
+            },
+        ),
+        422,
+        "validation_failed",
     )
-    response(editor.patch(f"/entities/{parent['id']}", {"archived": True}, headers=seen(2)))
+
+    response(editor.patch(f"/entities/{parent['id']}", {"archived": True}, headers=seen(1)))
     children = viewer.every(draft_path(parent) + "/children")
     assert [(row["id"], row["revision"], row["signed"]) for row in children] == [
         (child["id"], 1, False)
     ]
-    assert response(viewer.get(f"/entities/{child['id']}"))["values"]["folder"] == subfolder["id"]
 
 
 def test_start_from_respects_source_project_sharing_policy(world: World) -> None:
@@ -399,7 +383,14 @@ def test_start_from_chosen_revision_only_copies_layout_and_method(world: World) 
     data = {"project": str(world.project.pk), "title": "New", "section_date": "2026-12-01"}
     problem(Api(world.browser("viewer")).post(url, data), 403, "forbidden")
     problem(Api(world.browser("outsider")).post(url, data), 404, "not_found")
-    duplicate = response(editor.post(url, data), 201)
+    prefix = f"/projects/{world.project.pk}"
+    folder = response(editor.post(prefix + "/folders", {"name": "Copies"}), 201)
+    problem(editor.post(url, {**data, "folder": str(uuid4())}), 404, "not_found")
+    duplicate = response(editor.post(url, {**data, "folder": folder["id"]}), 201)
+    assert duplicate["revision"] == 1 and "folder" not in duplicate["values"]
+    assert [
+        item["id"] for item in editor.every(prefix + "/folder-contents", folder=folder["id"])
+    ] == [duplicate["id"]]
     body = duplicate["values"]["body"]
     assert [b["kind"] for b in body] == ["section", "prose", "checklist"]
     assert body[0]["date"] == "2026-12-01" and body[0]["heading"] == "Materials and methods"

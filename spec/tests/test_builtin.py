@@ -19,7 +19,6 @@ def test_its_types_are_the_builtin_ones() -> None:
         "iki/core.Complex",
         "iki/core.Entity",
         "iki/core.NotebookEntry",
-        "iki/core.NotebookFolder",
         "iki/core.Organism",
         "iki/core.Sequence",
         "iki/core.View",
@@ -36,9 +35,7 @@ def test_its_types_are_the_builtin_ones() -> None:
     assert entry.hrid_prefix == "NBK"
     assert entry.fields["body"].is_rows
     assert entry.fields["part_of"].to == ("iki/core.NotebookEntry",)
-    assert entry.fields["folder"].to == ("iki/core.NotebookFolder",)
-    folder = BUILTIN_TYPES["iki/core.NotebookFolder"]
-    assert folder.fields["parent"].to == ("iki/core.NotebookFolder",)
+    assert "folder" not in entry.fields
 
     sequence = BUILTIN_TYPES["iki/core.Sequence"]
     assert sequence.abstract

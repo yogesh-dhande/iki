@@ -84,6 +84,34 @@ def viewers_notification(w: World) -> tuple[str, Any]:
     return f"/notifications/{note.pk}", {"read": True}
 
 
+def folder_change(operation: str) -> Build:
+    def build(w: World) -> tuple[str, Any]:
+        from iki_server.entities.models import Folder
+
+        folder = Folder.objects.create(project=w.project, name="Results")
+        base = f"/projects/{w.project.pk}"
+        match operation:
+            case "rename":
+                return f"{base}/folders/{folder.pk}", {"name": "Methods"}
+            case "delete":
+                return f"{base}/folders/{folder.pk}", None
+            case "move":
+                return f"{base}/folder-moves", {
+                    "folders": [{"id": str(folder.pk), "position": 1}],
+                    "parent": None,
+                }
+            case "place":
+                return f"{base}/folder-placements", {
+                    "records": [str(_entity(w).pk)],
+                    "from_folder": None,
+                    "to_folder": str(folder.pk),
+                }
+            case _:
+                raise ValueError(operation)
+
+    return build
+
+
 def viewer_grant(w: World) -> tuple[str, Any]:
     membership = w.project.memberships.get(user=w.users["viewer"])
     return f"/projects/{w.project.pk}/members/{membership.pk}", None
@@ -2572,6 +2600,45 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         stock_lots,
         visible(200, org_admin=403),
     ),
+    # Folder organization uses project roles, while record paths need record read access.
+    (
+        "GET",
+        "/projects/{project_id}/folder-contents",
+        project("/folder-contents"),
+        visible(200, org_admin=403),
+    ),
+    (
+        "POST",
+        "/projects/{project_id}/folders",
+        project("/folders", {"name": "Results"}),
+        visible(201, viewer=403, org_admin=403),
+    ),
+    (
+        "PATCH",
+        "/projects/{project_id}/folders/{folder_id}",
+        folder_change("rename"),
+        visible(200, viewer=403, org_admin=403),
+    ),
+    (
+        "POST",
+        "/projects/{project_id}/folder-moves",
+        folder_change("move"),
+        visible(200, viewer=403, org_admin=403),
+    ),
+    (
+        "POST",
+        "/projects/{project_id}/folder-placements",
+        folder_change("place"),
+        visible(200, viewer=403, org_admin=403),
+    ),
+    (
+        "DELETE",
+        "/projects/{project_id}/folders/{folder_id}",
+        folder_change("delete"),
+        visible(204, viewer=403, org_admin=403),
+    ),
+    ("GET", "/entities/{ref}/folders", entity("/folders"), readers(200)),
+    ("GET", "/entities/{ref}/organization-events", entity("/organization-events"), readers(200)),
     # Project notebook drafts and edit snapshots are private to the owning project.
     ("GET", "/notebook-entries/{ref}/draft", notebook("/draft"), readers(200)),
     (

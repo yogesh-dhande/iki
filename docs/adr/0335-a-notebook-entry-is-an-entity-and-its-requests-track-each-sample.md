@@ -35,7 +35,7 @@ entry".
 
 **`core.NotebookEntry` is a core entity type.** It's project data, with no registry
 identity, like a view or a collection. It has its own HRID prefix (`NBK`). It's filed in
-the project's notebook folders, has revisions, states and locking, takes review procedures
+the project's folders, has revisions, states and locking, takes review procedures
 and signatures (62o, ADR 0126), and can be pinned, referred to, searched, exported and
 commented on like any entity.
 
@@ -143,8 +143,11 @@ remain after M1 (roadmap "Planning work per test").
 
 The document field uses Iki's ordered typed rows, with server-assigned block IDs.
 Its prose is literal text spans with allowlisted marks. Image and file blocks use
-Iki file IDs, so the ordinary signature content includes their checksums. A project's
-folders are `core.NotebookFolder` records with an optional same-project parent.
+Iki file IDs, so the ordinary signature content includes their checksums. Project
+folders reference entries independently of entry content
+([ADR 0337](0337-project-folders-reference-records.md)).
+The `part_of` field still expresses the parent entry within the same project and
+continues to be part of the signed content.
 
 Autosaves append document snapshots and changed block IDs to the entry's edit history.
 They carry a separate version from the entity revision. The editor requests a checkpoint

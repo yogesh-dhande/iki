@@ -17,7 +17,7 @@ from iki_server.api.pagination import PageParams, page
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page
-from iki_server.entities import access, notebooks, services
+from iki_server.entities import access, folders, notebooks, services
 from iki_server.entities.models import Entity, NotebookEdit
 from iki_server.entities.values import Invalid
 from iki_server.org.permissions import Action
@@ -163,7 +163,9 @@ class NotebookStartFromIn(_Closed):
     type: str = Field(
         notebooks.ENTRY, description="The new entry's type, including any notebook entry subtype."
     )
-    folder: UUID | None = None
+    folder: UUID | None = Field(
+        None, description="Optionally file the new record in this project folder."
+    )
     part_of: str | None = None
 
 
@@ -397,17 +399,23 @@ def start_notebook_from(
     source = _entry(request, ref)
     target = project(user, payload.project, Action.PROJECT_EDIT)
     try:
-        saved = notebooks.start_from(
-            user,
-            source,
-            number,
-            target,
-            title=payload.title,
-            section_date=payload.section_date,
-            type_name=payload.type,
-            folder=payload.folder,
-            part_of=payload.part_of,
-        )
+        with transaction.atomic():
+            if payload.folder is not None:
+                # Take the organization lock before creating the record and its project link.
+                target = folders.lock_for_edit(user, target)
+                folders.get(target, payload.folder)
+            saved = notebooks.start_from(
+                user,
+                source,
+                number,
+                target,
+                title=payload.title,
+                section_date=payload.section_date,
+                type_name=payload.type,
+                part_of=payload.part_of,
+            )
+            if payload.folder is not None:
+                folders.change_placements(user, target, [saved.entity.pk], None, payload.folder)
     except Invalid as error:
         raise _invalid(error) from None
     return _created(user, saved, response)

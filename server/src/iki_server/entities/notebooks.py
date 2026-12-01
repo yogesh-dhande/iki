@@ -38,7 +38,6 @@ if TYPE_CHECKING:
     from iki_spec.model import Field
 
 ENTRY = "iki/core.NotebookEntry"
-FOLDER = "iki/core.NotebookFolder"
 BODY = "body"
 ORIGIN = "started_from"
 CITATION = "native_notebook"
@@ -97,46 +96,40 @@ def validate_body(rows: list[dict[str, Any]]) -> None:
 
 def validate_plan(plan: pipeline.Plan) -> None:
     """Check the project boundaries and tree topology under a project transaction lock."""
-    notebook = is_entry(plan.type_name)
-    folder = registry.is_a(plan.type_name, FOLDER)
-    if not (notebook or folder):
+    if not is_entry(plan.type_name):
         return
-    fields: tuple[str, ...] = ("folder", "part_of") if notebook else ("parent",)
-    if registry.is_a(plan.type_name, "iki/experiments.Experiment"):
-        fields += (CITATION,)
-    if not any(plan.values.get(name) for name in fields):
+    parent = plan.values.get("part_of")
+    citation = (
+        plan.values.get(CITATION)
+        if registry.is_a(plan.type_name, "iki/experiments.Experiment")
+        else None
+    )
+    if not (parent or citation):
         return
     project = plan.project
     assert project is not None  # noqa: S101 - notebooks belong to projects
-    tree = "part_of" if notebook else "parent"
-    if plan.values.get(tree):
-        # Both legs of concurrent A → B and B → A must see the other, even though
-        # their entity row locks are different. No other entity row is locked here.
+    if parent:
+        # Concurrent A → B and B → A take the same lock before reading the tree.
         with connection.cursor() as cursor:
             cursor.execute(
                 "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
                 [f"iki-notebook-tree:{project.pk}"],
             )
-    for field in fields:
-        value = plan.values.get(field)
-        if not value:
-            continue
-        if field == CITATION:
-            chosen = value[0]
-            _citation(project, plan.entity, chosen["record_id"], chosen["record_revision"])
-            continue
-        target_type = FOLDER if field in ("folder", "parent") else ENTRY
-        model = shape(target_type).model
-        targets = model._default_manager.filter(owner_project=project, purged_at__isnull=True)
-        if not targets.filter(pk=value, archived_at__isnull=True).exists():
-            raise Invalid({field: ["Choose an active record in this project."]})
-        if field == tree:
-            seen = {plan.entity.pk}
-            while value is not None:
-                if value in seen:
-                    raise Invalid({field: ["That would create a cycle."]})
-                seen.add(value)
-                value = targets.filter(pk=value).values_list(f"{tree}_id", flat=True).first()
+        targets = shape(ENTRY).model._default_manager.filter(
+            owner_project=project, purged_at__isnull=True
+        )
+        if not targets.filter(pk=parent, archived_at__isnull=True).exists():
+            raise Invalid({"part_of": ["Choose an active record in this project."]})
+        seen = {plan.entity.pk}
+        while parent is not None:
+            if parent in seen:
+                raise Invalid({"part_of": ["That would create a cycle."]})
+            seen.add(parent)
+            # The runtime model is the generated NotebookEntry, with its part_of field.
+            parent = targets.filter(pk=parent).values_list("part_of_id", flat=True).first()  # type: ignore[misc]
+    if citation:
+        chosen = citation[0]
+        _citation(project, plan.entity, chosen["record_id"], chosen["record_revision"])
 
 
 def _citation(project: Project, entity: Entity, target: UUID, revision: int) -> None:
@@ -386,7 +379,6 @@ def start_from(
     title: str,
     section_date: date,
     type_name: str,
-    folder: UUID | None,
     part_of: str | None,
 ) -> services.Saved:
     from iki_server.entities import services
@@ -419,7 +411,6 @@ def start_from(
         target,
         {
             "title": title,
-            "folder": str(folder) if folder else None,
             "part_of": part_of,
             BODY: blocks,
         },

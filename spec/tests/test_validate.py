@@ -1643,7 +1643,7 @@ def test_core_entity_needs_no_dependency(tmp_path: Path) -> None:
     provides = (
         "In this version, core provides `iki/core.Alignment`, `iki/core.App`, "
         "`iki/core.Collection`, `iki/core.Complex`, `iki/core.Entity`, `iki/core.NotebookEntry`, "
-        "`iki/core.NotebookFolder`, `iki/core.Organism`, `iki/core.Sequence`, `iki/core.View`."
+        "`iki/core.Organism`, `iki/core.Sequence`, `iki/core.View`."
     )
     assert provides in only(result, "unknown-type")
 
