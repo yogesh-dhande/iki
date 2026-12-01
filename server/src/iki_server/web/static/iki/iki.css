@@ -2939,8 +2939,10 @@ a.lineage-node:focus-visible {
   font-size: var(--text-sm);
 }
 
-/* Its features' table sits flush in its card, scrolling across within it on a phone. */
+/* Its features' table sits flush in its card, scrolling across within it on a phone. It holds
+   its visually hidden headings too: positioned by the page, they'd widen it. */
 .feature-table {
+  position: relative;
   overflow-x: auto;
 }
 

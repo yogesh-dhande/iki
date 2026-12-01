@@ -14,7 +14,15 @@
 
 import { isStale, unwrap } from "@ikisci/sdk";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useId, useState, type ReactNode, type SubmitEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+  type SubmitEvent,
+} from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 
 import { iki, problemOf, useApiMutation } from "./api";
@@ -336,7 +344,7 @@ export interface FeatureEditor {
 /**
  * Editing `entity`'s features in `field`, saved at once: whether the reader may, and the
  * dialog a request opens. `onRemoved` is told where a removed feature was, once its dialog
- * has closed, to put focus where its row was.
+ * has closed and `entity` is the revision saved without it, to put focus where its row was.
  */
 export function useFeatureEditor(
   entity: Entity,
@@ -349,6 +357,25 @@ export function useFeatureEditor(
     type && viewer && field && viewer.features === field && canEditFeatures(entity, type, field),
   );
   const [doing, setDoing] = useState<Doing | null>(null);
+  // A feature removed, by where it was and the revision saved without it: focus goes where
+  // its row was once the page shows that revision, not before, when its row is still there.
+  const [removed, setRemoved] = useState<{ index: number; revision: number } | null>(null);
+  const told = useRef(onRemoved);
+  useEffect(() => {
+    told.current = onRemoved;
+  });
+  const shows = removed !== null && entity.revision >= removed.revision;
+  useEffect(() => {
+    if (!shows) return;
+    // Once the dialog has gone and given focus back.
+    const frame = requestAnimationFrame(() => {
+      setRemoved(null);
+      told.current?.(removed.index);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [shows, removed]);
   const values = entity.values;
   const request = useCallback(
     (r: FeatureEditRequest) => {
@@ -379,12 +406,9 @@ export function useFeatureEditor(
         <RemoveFeature
           {...shared}
           doing={doing}
-          onRemoved={() => {
+          onRemoved={(revision) => {
             setDoing(null);
-            // Once the dialog has gone and given focus back, where its row was.
-            requestAnimationFrame(() => {
-              onRemoved?.(doing.index);
-            });
+            setRemoved({ index: doing.index, revision });
           }}
         />
       ) : (
@@ -517,7 +541,10 @@ function RemoveFeature({
   doing,
   onClose,
   onRemoved,
-}: Saving & { doing: Extract<Doing, { kind: "remove" }>; onRemoved: () => void }) {
+}: Saving & {
+  doing: Extract<Doing, { kind: "remove" }>;
+  onRemoved: (revision: number) => void;
+}) {
   const { say } = useMessages();
   const client = useQueryClient();
   const [reason, setReason] = useState("");
@@ -564,7 +591,7 @@ function RemoveFeature({
                   entityQuery(saved.hrid, recordSearch(saved).project).queryKey,
                   saved,
                 );
-                onRemoved();
+                onRemoved(saved.revision);
                 say(`Removed ${name}. Saved revision ${String(saved.revision)} of ${saved.hrid}.`);
               },
             },

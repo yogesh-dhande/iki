@@ -1716,8 +1716,17 @@ export class SequenceViewerElement extends ReactElement {
   }
 
   /** Puts focus where a removed feature's row was: on the row in its place, or the one
-   * before it, or else on adding one. */
+   * before it, or else on adding one. It waits for the rows as they're drawn now: its host
+   * may have given it the features without that one just before. */
   focusFeature(index: number) {
+    this.focusAt = index;
+    this.invalidate();
+  }
+  private focusAt: number | null = null;
+  private readonly drawn = () => {
+    const index = this.focusAt;
+    if (index === null) return;
+    this.focusAt = null;
     const edit = (at: number) =>
       this.querySelector<HTMLElement>(`[data-feature-row="${String(at)}"] [data-edit]`);
     (
@@ -1725,7 +1734,7 @@ export class SequenceViewerElement extends ReactElement {
       edit(index - 1) ??
       this.querySelector<HTMLElement>("[data-add-feature]")
     )?.focus();
-  }
+  };
 
   get shownFeature(): FeatureRef | null {
     return this.feature;
@@ -1764,10 +1773,17 @@ export class SequenceViewerElement extends ReactElement {
             reportSelection={this.reportSelection}
             reportEdit={this.reportEdit}
           />
+          <Drawn then={this.drawn} />
         </>
       )
     );
   }
+}
+
+/** Calls `then` once what it's drawn beside is in the page, after each drawing. */
+function Drawn({ then }: { then: () => void }) {
+  useEffect(then);
+  return null;
 }
 
 if (!customElements.get("iki-sequence-viewer"))
