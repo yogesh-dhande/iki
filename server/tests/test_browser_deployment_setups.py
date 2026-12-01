@@ -36,8 +36,9 @@ from test_browser import (  # noqa: F401 - fixtures
     serving,
     world,
 )
-from test_signatures import LOT, provider, ready
+from test_signatures import LOT, provider, ready, second_factor_provider, signed
 
+from iki_server.accounts.signing import SECOND_FACTOR_REQUIRED
 from iki_server.entities import services as entities
 from iki_server.entities.models import Entity
 from iki_server.org import permissions
@@ -53,8 +54,8 @@ TRIGGER = "acme/protein.flag_samples_of_changed_proteins"
 GROUP = "Structural Biology (Entra ID)"
 #: The sentences that end the Sign dialog, after what the provider asks for.
 SIGNATURE_IS = (
-    "That sign-in is your signature. It’s kept with your name, the date and time, and what it "
-    "means, and can’t be changed or taken off the record."
+    "That sign-in is your signature. It’s kept with your name, the date and time, what it means "
+    "and how you signed in, and can’t be changed or taken off the record."
 )
 
 
@@ -202,7 +203,7 @@ def test_a_procedure_that_needs_a_second_factor_isnt_offered_until_the_provider_
     from iki_server.reviews import choices
 
     # The lab chose Regulated QC for its purity checks while its provider asked for a second
-    # factor; since, an Org Admin set signing back to re-sign-in only.
+    # factor; since, an Org Admin set signing back to signing in again only.
     signs_with_a_second_factor(world)
     choices.choose(
         world.users["admin"],
@@ -225,23 +226,51 @@ def test_a_procedure_that_needs_a_second_factor_isnt_offered_until_the_provider_
     heading.wait_for()
     sign = page.locator("section", has=heading).get_by_role("button", name=re.compile("^Sign: "))
     expect(sign.first).to_be_disabled()
-    expect(sign.first).to_have_accessible_description(
-        "This review procedure needs signatures with a second factor. An Org Admin can require "
-        "one in Admin → Sign-in and provisioning."
-    )
+    expect(sign.first).to_have_accessible_description(SECOND_FACTOR_REQUIRED)
     # The Org Admin's page says which it is now, and offers the second factor.
     settings: Page = open_as("org_admin", "/admin/sign-in/")
-    assurance = settings.get_by_role("combobox", name=re.compile("^Signing assurance"))
-    expect(assurance.locator("option:checked")).to_have_text("Re-sign-in only")
-    expect(assurance.locator("option", has_text="Second factor required")).not_to_have_count(0)
+    assurance = settings.get_by_role("group", name="Signing assurance")
+    expect(assurance.get_by_role("radio", name="Signing in again only", exact=True)).to_be_checked()
+    amr = assurance.get_by_role("radio", name="Second factor required (OpenID Connect amr)")
+    expect(amr).not_to_be_checked()
+    expect(amr).to_be_enabled()
     found.signing_assurance = "oidc_amr"
     found.save(update_fields=["signing_assurance"])
     page.reload()
     expect(sign.first).to_be_enabled()
     settings.reload()
-    expect(assurance.locator("option:checked")).to_have_text(
-        "Second factor required (OpenID Connect amr)"
-    )
+    expect(amr).to_be_checked()
+
+
+def test_a_signatures_page_says_how_it_was_signed_not_how_signing_works_now(
+    open_as: Any, world: World
+) -> None:
+    """A signature keeps how its signer signed in (ADR 0124): a lab that since requires a
+    second factor and provisions over SCIM doesn't make one given by signing in again read as
+    stronger than it was."""
+    ready(world)
+    analyst(world)
+    lot = made(world, LOT, {"label": "LOT 2611-C"})
+    signed(world, "editor", str(lot.pk), "in_review")
+    second_factor_provider()
+    enable_scim(world)
+    summary = "Signed by signing in again (no second factor required)."
+
+    page: Page = open_as("editor", f"/entities/{lot.hrid}/")
+    given = page.get_by_role("list", name="Signatures given")
+    given.get_by_text(summary, exact=True).wait_for()
+    given.get_by_role("link", name=re.compile(r"^Authored by Editor on ")).click()
+    page.wait_for_url(re.compile(rf"/entities/{lot.hrid}/signatures/[0-9a-f-]+/$"))
+    page.get_by_role("heading", level=1, name=f"Authorship signature on {lot.hrid}").wait_for()
+    how = page.get_by_role("region", name="How it was authenticated")
+    how.get_by_text(summary, exact=True).wait_for()
+    expect(how.locator("dt:has-text('Check Iki made') + dd")).to_have_text("Signing in again only")
+    assert how.get_by_text(re.compile("verified by the identity provider")).count() == 0
+    # It can still be checked: what it signed hasn't changed.
+    check = page.get_by_role("region", name="Check it")
+    check.get_by_role("button", name="Check this signature").click()
+    check.get_by_text("Its key, what it signed and the record’s history all check out.").wait_for()
+    assert_clean(page)
 
 
 # --- A calculation or a trigger turned off -----------------------------------------------------
