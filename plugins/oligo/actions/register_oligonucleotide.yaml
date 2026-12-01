@@ -38,6 +38,7 @@ params:
   purpose:
     type: enum
     values: [antisense, siRNA-strand, primer, probe, aptamer, other]
+    value_labels: { siRNA-strand: siRNA strand }
     label: Purpose
 effects:
   creates:

@@ -52,6 +52,7 @@ fields:
     type: enum
     registry: derived
     values: [igg, fab, fv, scfv, vhh, other]
+    value_labels: { igg: IgG, scfv: scFv, vhh: VHH }
     default: igg
     required: true
     indexed: true
@@ -65,6 +66,23 @@ fields:
     type: enum
     registry: fact
     values: [igg1, igg2, igg2a, igg2b, igg2c, igg3, igg4, igg, iga1, iga2, iga, igm, ige, igd]
+    value_labels:
+      {
+        igg1: IgG1,
+        igg2: IgG2,
+        igg2a: IgG2a,
+        igg2b: IgG2b,
+        igg2c: IgG2c,
+        igg3: IgG3,
+        igg4: IgG4,
+        igg: IgG,
+        iga1: IgA1,
+        iga2: IgA2,
+        iga: IgA,
+        igm: IgM,
+        ige: IgE,
+        igd: IgD,
+      }
     indexed: true
     description: >-
       Its heavy chain constant region's class and subclass, which its heavy

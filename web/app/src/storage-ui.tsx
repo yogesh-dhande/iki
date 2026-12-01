@@ -12,7 +12,7 @@ import { useEffect, useId, useRef, useState, type SyntheticEvent } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 
 import { fieldErrors, iki, meQuery, problemOf, useApiMutation } from "./api";
-import { typesQuery } from "./entities";
+import { amountText, typesQuery, type EntityType } from "./entities";
 import { PersonPicker } from "./entity-inputs";
 import { StaleNote, type StaleItem } from "./observations";
 import { cameraUnavailable, makeDetector, useScanner, type ScanRejection } from "./scan";
@@ -33,6 +33,7 @@ import {
   type ScanMode,
   type ScanResolved,
   type Step,
+  type Stock,
 } from "./storage";
 import { Button, ProblemAlert, RadioField, TextField, useMessages } from "./ui";
 
@@ -492,6 +493,86 @@ export function WherePath({ location, label }: { location: Location; label: stri
         ))}
       </ol>
     </nav>
+  );
+}
+
+// --- What's in each thing -----------------------------------------------------------------------
+
+type Amount = NonNullable<Stock["amount"]>;
+
+/** Whether its type keeps an amount: then one not recorded says so. */
+function keepsAmount(types: readonly EntityType[], type: string | undefined): boolean {
+  return !!type && !!types.find((t) => t.name === type)?.amount;
+}
+
+/** Whether a table of `rows` needs Contents and Amount columns: one of them keeps an amount. */
+export function showsStock(
+  types: readonly EntityType[],
+  rows: readonly (Stock & { type: string | undefined })[],
+): boolean {
+  return rows.some((r) => r.amount != null || r.material != null || keepsAmount(types, r.type));
+}
+
+/** How an amount's hold reads: on hold, or held by the state field that holds it. */
+function heldText(amount: Amount, types: readonly EntityType[], type: string | undefined) {
+  if (!amount.held_by) return null;
+  if (amount.held_by === "on_hold") return "On hold";
+  const field = types.find((t) => t.name === type)?.fields.find((f) => f.name === amount.held_by);
+  return field ? `Held by its ${field.label.toLowerCase()}` : "Held";
+}
+
+/** The headings of the columns StockCells fills. */
+export function StockHeads() {
+  return (
+    <>
+      <th scope="col">Contents</th>
+      <th scope="col">Amount</th>
+    </>
+  );
+}
+
+/** The Contents and Amount cells of a stored record's row: what it holds, linked, and how
+ * much is left, in its unit and its type's display unit. */
+export function StockCells({
+  stock,
+  type,
+  types,
+}: {
+  stock: Stock;
+  /** Its type: none for a record the reader can't read. */
+  type: string | undefined;
+  types: readonly EntityType[];
+}) {
+  const { material, amount } = stock;
+  const held = amount ? heldText(amount, types, type) : null;
+  return (
+    <>
+      <td>
+        {material === "unreadable" ? (
+          <span className="muted">A record you can’t read</span>
+        ) : material ? (
+          <>
+            <Link to="/entities/$ref/" params={{ ref: material.hrid }}>
+              {material.hrid}
+            </Link>
+            {material.title !== material.hrid ? (
+              <span className="cell-meta">{material.title}</span>
+            ) : null}
+          </>
+        ) : null}
+      </td>
+      <td>
+        {amount ? (
+          <>
+            {amountText(amount.value, amount)}
+            {amount.display ? <span className="cell-meta">{amount.display}</span> : null}
+            {held ? <span className="cell-meta">{held}</span> : null}
+          </>
+        ) : keepsAmount(types, type) ? (
+          <span className="muted">None recorded</span>
+        ) : null}
+      </td>
+    </>
   );
 }
 

@@ -53,6 +53,7 @@ import {
   type Schemaed,
   type QuantityDraft,
 } from "./entity-values";
+import { FeaturesInput, type FeaturesContext } from "./feature-editor";
 import { FilePicker, takesText } from "./file-picker";
 import { UploadStatus } from "./file-upload";
 import { refreshFor } from "./refreshed-when";
@@ -103,6 +104,9 @@ export interface InputProps {
   /** A filter's: a lab list's archived and superseded options are offered too, marked,
    * as records may still name them. */
   everyOption?: boolean | undefined;
+  /** A form's: the field is the features its type's sequence viewer draws, and this is the
+   * sequence they lie along. They're listed and edited a feature at a time. */
+  features?: FeaturesContext | undefined;
 }
 
 function describedBy(...ids: (string | false | undefined)[]): string | undefined {
@@ -155,6 +159,9 @@ function Shell({
 export function FieldInput(props: InputProps) {
   const { field } = props;
   if (field.type === "list") return <ListInput {...props} />;
+  if (field.type === "json" && props.features) {
+    return <FeaturesField {...props} features={props.features} />;
+  }
   switch (field.type) {
     case "quantity":
       return <QuantityInput {...props} />;
@@ -175,6 +182,25 @@ export function FieldInput(props: InputProps) {
     default:
       return <TextInput {...props} />;
   }
+}
+
+/** A sequence's features, listed and edited a feature at a time, and as JSON. */
+function FeaturesField(props: InputProps & { features: FeaturesContext }) {
+  const { field, draft, onChange, error, note, disabled, itemLabel, features } = props;
+  const id = useId();
+  return (
+    <FeaturesInput
+      id={id}
+      label={itemLabel ?? field.label}
+      help={helpText(field, note)}
+      error={error}
+      required={field.required}
+      disabled={!!disabled}
+      text={(draft as string | null) ?? ""}
+      onChange={onChange}
+      context={features}
+    />
+  );
 }
 
 /**

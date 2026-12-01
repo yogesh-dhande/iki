@@ -320,7 +320,18 @@ def test_a_number_that_reads_two_ways_is_flagged_until_the_sheets_locale_is_said
 def test_choices_read_as_the_sheet_spells_them() -> None:
     assert read(TOPOLOGY, "Circular") == "circular"
     assert read(TOPOLOGY, "circ.", values={"circ.": "circular"}) == "circular"
-    assert "isn't one of its choices (linear, circular)" in wrong(TOPOLOGY, "supercoiled")
+    assert "isn't one of its choices (Linear, Circular)" in wrong(TOPOLOGY, "supercoiled")
+
+
+def test_choices_read_as_iki_shows_them() -> None:
+    # A sheet typed from what people see: an outcome as its type labels it, in any case.
+    outcome = Field(
+        "outcome", "enum", values=("pass", "oos"), value_labels={"oos": "Out of specification"}
+    )
+    assert read(outcome, "Out of specification") == "oos"
+    assert read(outcome, "out-of-specification") == "oos"
+    assert read(outcome, "OOS") == "oos"
+    assert "isn't one of its choices (Pass, Out of specification)" in wrong(outcome, "fail")
 
 
 def test_truth_values_read_as_people_write_them() -> None:

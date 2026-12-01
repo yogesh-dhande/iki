@@ -16,6 +16,13 @@ params:
     type: enum
     label: Report format
     values: [mztab_1_0, maxquant_txt, diann_tsv, fragpipe_tsv]
+    value_labels:
+      {
+        mztab_1_0: mzTab 1.0,
+        maxquant_txt: MaxQuant (txt),
+        diann_tsv: DIA-NN (TSV),
+        fragpipe_tsv: FragPipe (TSV),
+      }
     required: true
     description: >-
       mztab_1_0 is proteomics mzTab 1.0.0 or the PRIDE 1.0 rc5 export. maxquant_txt is

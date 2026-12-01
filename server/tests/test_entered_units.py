@@ -137,7 +137,7 @@ def test_its_type_says_which_field_keeps_the_unit_and_which_units_it_takes(
         True,
         "ucum",
     )
-    assert made["value_symbols"] == {"ug/mL": "μg/mL", "mg/mL": "mg/mL", "g/L": "g/L"}
+    assert made["value_labels"] == {"ug/mL": "μg/mL", "mg/mL": "mg/mL", "g/L": "g/L"}
 
 
 def test_narrowing_its_units_reports_each_record_holding_one_it_no_longer_lists(

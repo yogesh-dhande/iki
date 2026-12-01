@@ -583,6 +583,49 @@ def test_a_display_unit_thats_no_scale_is_shown_in_the_fields_own(world: World) 
     assert (loudness["display_scale"], loudness["display_offset"]) == (None, None)
 
 
+def test_an_enum_says_how_people_read_each_of_its_values(world: World) -> None:
+    # Pages show these, never the values as they're stored: X-ray as its type labels it,
+    # Predicted as its name reads.
+    fields = {
+        f["name"]: f
+        for f in api_as(world, "viewer")
+        .get("/entity-types/acme/protein.ProteinStructure")
+        .json()["fields"]
+    }
+    method = fields["method"]
+    assert method["values"] == ["xray", "nmr", "cryo_em", "predicted"]
+    assert list(method["value_labels"].items()) == [
+        ("xray", "X-ray"),
+        ("nmr", "NMR"),
+        ("cryo_em", "Cryo-EM"),
+        ("predicted", "Predicted"),
+    ]
+    assert fields["resolution"]["value_labels"] == {}
+
+
+def test_a_list_of_an_enum_and_an_actions_enum_param_say_it_too(world: World) -> None:
+    from iki_server.api.entities import field_out
+    from iki_spec.model import Field as SpecField
+
+    marker = SpecField(
+        name="marker",
+        type="enum",
+        values=("neomycin_g418", "ura3", "puromycin"),
+        value_labels={"neomycin_g418": "Neomycin (G418)", "ura3": "URA3"},
+    )
+    markers = field_out(
+        "markers", SpecField(name="markers", type="list", items=marker), "acme/protein"
+    )
+    assert markers["value_labels"] == {
+        "neomycin_g418": "Neomycin (G418)",
+        "ura3": "URA3",
+        "puromycin": "Puromycin",
+    }
+    actions = {a["name"]: a for a in api_as(world, "viewer").every("/actions")}
+    mode = {p["name"]: p for p in actions["acme/protein.align_pair"]["params"]}["mode"]
+    assert mode["value_labels"] == {"global": "Global", "local": "Local"}
+
+
 def test_entities_name_what_their_values_refer_to(world: World, other: Project) -> None:
     from scan_fixtures import clean_blob
 

@@ -49,6 +49,7 @@ params:
   format:
     type: enum
     values: [igg, fab, fv, scfv, vhh, other]
+    value_labels: { igg: IgG, scfv: scFv, vhh: VHH }
     default: igg
     description: >-
       igg a whole IgG, fab one arm of one, fv the heavy and light variable
@@ -57,6 +58,23 @@ params:
   isotype:
     type: enum
     values: [igg1, igg2, igg2a, igg2b, igg2c, igg3, igg4, igg, iga1, iga2, iga, igm, ige, igd]
+    value_labels:
+      {
+        igg1: IgG1,
+        igg2: IgG2,
+        igg2a: IgG2a,
+        igg2b: IgG2b,
+        igg2c: IgG2c,
+        igg3: IgG3,
+        igg4: IgG4,
+        igg: IgG,
+        iga1: IgA1,
+        iga2: IgA2,
+        iga: IgA,
+        igm: IgM,
+        ige: IgE,
+        igd: IgD,
+      }
     description: >-
       Its heavy chain constant region's class, as its species names it: IgG or
       one of its subclasses for an IgG; none for an Fv, scFv or VHH. Left out,

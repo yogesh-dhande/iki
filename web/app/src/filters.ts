@@ -10,7 +10,7 @@
 
 import type { Schemas } from "@ikisci/sdk";
 
-import type { EntityType, FieldDef } from "./entities";
+import { valueLabel, type EntityType, type FieldDef } from "./entities";
 import {
   dateTimeDraft,
   defaultUnit,
@@ -109,9 +109,9 @@ export const SOFTWARE = builtIn("software", "Software", "string");
 /** The parts of a making's draft, in order. */
 export type MakingDraft = [software: string, kind: string, by: string];
 
-/** An enum value's label: a state's (ADR 0125), a rule's (ADR 0127), or the value itself. */
+/** An enum value's label: a state's (ADR 0125), a rule's (ADR 0127), or the enum's own. */
 export function optionLabel(field: FieldDef, value: string): string {
-  return field.states.find((s) => s.name === value)?.label ?? value;
+  return field.states.find((s) => s.name === value)?.label ?? valueLabel(field, value);
 }
 
 /** A state field (ADR 0125) as a filter takes it: an enum of its states, by name. */

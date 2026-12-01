@@ -52,6 +52,7 @@ from iki_server.spreadsheets.models import (
     SavedMapping,
     SpreadsheetImport,
 )
+from iki_spec import titles
 from iki_spec.model import Field as SpecField
 
 router = Router(tags=["spreadsheets"])
@@ -226,6 +227,10 @@ class FieldTargetOut(Schema):
     unit: str | None
     units: list[str] = Field(description="Units its quantity's cells may be in, for a form.")
     choices: list[str]
+    choice_labels: dict[str, str] = Field(
+        description="How people read each of `choices`, such as Out of specification for "
+        "`oos`: cells may say either."
+    )
     to: list[str] = Field(description="A reference's types: cells name one by HRID or name.")
     required: bool
     identity: bool = Field(description="Part of what makes a record the same as another.")
@@ -437,6 +442,7 @@ def _target(target: mapping.Target, identity: set[str]) -> dict[str, Any]:
         "unit": item.unit,
         "units": list(mapping.unit_choices(item)) if item.type == "quantity" else [],
         "choices": list(item.values),
+        "choice_labels": titles.value_labels(item),
         "to": sorted(item.to) if item.type == "ref" else [],
         "required": f.required,
         "identity": f.name in identity,

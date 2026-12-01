@@ -55,6 +55,7 @@ fields:
   platform:
     type: enum
     values: [nanopore, pacbio_hifi]
+    value_labels: { nanopore: Oxford Nanopore, pacbio_hifi: PacBio HiFi }
     label: Reads from
     immutable: true
     description: The platform the caller's minimap2 preset was chosen for.
@@ -76,6 +77,7 @@ fields:
   consensus_caller:
     type: enum
     values: [iki_majority_1, supplied]
+    value_labels: { iki_majority_1: "Iki majority, version 1" }
     label: Consensus called by
     computed: true
     immutable: true

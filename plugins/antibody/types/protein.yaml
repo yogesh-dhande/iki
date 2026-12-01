@@ -50,6 +50,7 @@ fields:
   numbering_scheme:
     type: enum
     values: [imgt, kabat, chothia, martin, aho]
+    value_labels: { imgt: IMGT, aho: AHo }
     computed: true
     description: >-
       The scheme its domains were numbered in: IMGT's, Kabat's, Chothia's,
@@ -58,6 +59,7 @@ fields:
     type: enum
     label: CDR definition
     values: [imgt, kabat, chothia, abm, contact]
+    value_labels: { imgt: IMGT, abm: AbM }
     computed: true
     description: >-
       Which definition says where its CDRs are: IMGT's, Kabat's, Chothia's,
