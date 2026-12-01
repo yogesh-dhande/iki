@@ -452,7 +452,7 @@
             {
               "name": "open",
               "label": "Open",
-              "description": null,
+              "description": "The project still wants the requested work.",
               "set_by": ["iki/lab_roles.coordinator"],
               "locks": false,
               "on_edit": null,
@@ -716,7 +716,7 @@
             {
               "name": "pending",
               "label": "Awaiting draw",
-              "description": null,
+              "description": "The sample was planned and has not arrived in the lab.",
               "set_by": [],
               "locks": false,
               "on_edit": null,
@@ -728,7 +728,7 @@
             {
               "name": "received",
               "label": "Received",
-              "description": null,
+              "description": "The sample is in the lab and ready to be tested.",
               "set_by": ["iki/lab_roles.coordinator", "iki/lab_roles.analyst"],
               "locks": false,
               "on_edit": null,
@@ -750,7 +750,7 @@
             {
               "name": "in_testing",
               "label": "In testing",
-              "description": null,
+              "description": "The lab is testing the sample.",
               "set_by": ["iki/lab_roles.analyst"],
               "locks": false,
               "on_edit": null,
@@ -772,7 +772,7 @@
             {
               "name": "in_review",
               "label": "In review",
-              "description": null,
+              "description": "The recorded results are waiting for review.",
               "set_by": ["iki/lab_roles.analyst"],
               "locks": true,
               "on_edit": null,
@@ -803,7 +803,7 @@
             {
               "name": "reviewed",
               "label": "Reviewed",
-              "description": null,
+              "description": "A reviewer has checked the results.",
               "set_by": ["iki/lab_roles.reviewer"],
               "locks": true,
               "on_edit": null,
@@ -843,7 +843,7 @@
             {
               "name": "retesting",
               "label": "Returned to testing",
-              "description": null,
+              "description": "The sample is being tested again.",
               "set_by": ["iki/lab_roles.reviewer"],
               "locks": false,
               "on_edit": null,
@@ -925,7 +925,7 @@
             {
               "name": "pending",
               "label": "Awaiting draw",
-              "description": null,
+              "description": "The sample was planned and has not arrived in the lab.",
               "set_by": [],
               "locks": false,
               "on_edit": null,
@@ -937,7 +937,7 @@
             {
               "name": "received",
               "label": "Received",
-              "description": null,
+              "description": "The sample is in the lab and ready to be tested.",
               "set_by": ["iki/lab_roles.coordinator", "iki/lab_roles.analyst"],
               "locks": false,
               "on_edit": null,
@@ -959,7 +959,7 @@
             {
               "name": "in_testing",
               "label": "In testing",
-              "description": null,
+              "description": "The lab is testing the sample.",
               "set_by": ["iki/lab_roles.analyst"],
               "locks": false,
               "on_edit": null,
@@ -1003,7 +1003,7 @@
             {
               "name": "retesting",
               "label": "Returned to testing",
-              "description": null,
+              "description": "The sample is being tested again.",
               "set_by": ["iki/lab_roles.analyst"],
               "locks": false,
               "on_edit": null,

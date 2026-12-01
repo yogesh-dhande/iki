@@ -69,6 +69,7 @@ def test_lists_the_lab_roles_plugins_declare(world: World) -> None:
     assert [(u["kind"], u["name"], u["description"]) for u in qa["uses"][1:]] == [
         ("state", "status", "set Status to Submitted, Delivered or Declined on assay requests"),
         ("state", "review", "set Review to Released on assay results"),
+        ("state", "value_state", "set Value state to Checked on field value records"),
         ("state", "status", "set Status to Open or Released on lots"),
         ("signature", "status", "sign “QA approval” to set Status to Approved on lots"),
         ("signature", "status", "sign “Responsibility” to set Status to Released on lots"),
@@ -79,6 +80,7 @@ def test_lists_the_lab_roles_plugins_declare(world: World) -> None:
     assert {u["owner"] for u in qa["uses"][1:]} == {
         "acme/protein.AssayRequest",
         "acme/protein.AssayResult",
+        "acme/protein.FieldValues",
         "acme/protein.Lot",
         "acme/protein.Sample",
     }
