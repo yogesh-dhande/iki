@@ -33,7 +33,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from iki_server.spreadsheets.workbooks import Cell, text_of
-from iki_spec import units
+from iki_spec import titles, units
 from iki_spec.model import Field
 
 __all__ = [
@@ -342,10 +342,15 @@ def _choice(f: Field, column: Column, text: str) -> str:
     mapped = _lookup(column.values, text)
     if mapped is not None:
         return mapped
+    # As stored, or as Iki shows it (Out of specification for `oos`), in any case.
     for choice in f.values:
-        if choice.casefold() == text.casefold() or _plain(choice) == _plain(text):
+        if any(
+            said.casefold() == text.casefold() or _plain(said) == _plain(text)
+            for said in (choice, titles.value_label(f, choice))
+        ):
             return choice
-    shown = ", ".join(f.values[:12]) + (", …" if len(f.values) > 12 else "")
+    labels = [titles.value_label(f, v) for v in f.values]
+    shown = ", ".join(labels[:12]) + (", …" if len(labels) > 12 else "")
     raise ValueError(
         f"isn't one of its choices ({shown}): say which it means in the column's choices."
     )

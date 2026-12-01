@@ -31,11 +31,12 @@ fields:
     type: enum
     label: Compared as
     values: [limit_places, unrounded]
+    value_labels: { limit_places: Rounded to the limits’ last place, unrounded: As measured }
     description: >-
-      limit_places: the result is rounded to the limits' last place before it's compared,
+      Rounded to the limits' last place: the result is rounded to it before it's compared,
       looking only at the next digit, 5 or more rounding up (USP General Notices 7.20).
-      97.96 meets "NLT 98.0" as 98.0; 97.94 is 97.9 and doesn't. unrounded: the result is
-      compared as measured, when the specification says so.
+      97.96 meets "NLT 98.0" as 98.0; 97.94 is 97.9 and doesn't. As measured: the result is
+      compared unrounded, when the specification says so.
   acceptance:
     type: string
     label: Requirement

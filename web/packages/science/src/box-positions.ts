@@ -18,6 +18,8 @@ export interface BoxOccupant extends Position {
   checkedOutBy?: string;
   /** How many items a nested container holds, including zero. */
   count?: number;
+  /** What it holds and how much is left, as a phrase: “holds PLOT-000003, 400 μL left”. */
+  holds?: string;
 }
 
 /** A row's letters, as a spreadsheet's columns are: 1 is A, 27 is AA. */

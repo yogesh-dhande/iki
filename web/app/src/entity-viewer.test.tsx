@@ -66,9 +66,9 @@ describe("the sequence viewer", () => {
         .getAllByRole("row")
         .map((r) => r.textContent),
     ).toEqual([
-      "NameTypeLocationStrandLengthShow",
-      "tetCDS5..130forward126Show",
-      "P1promoter150..20 (across the origin)reverse31Show",
+      "NameTypeLocationStrandLengthShowChange",
+      "tetCDS5..130forward126ShowEditRemove",
+      "P1promoter150..20 (across the origin)reverse31ShowEditRemove",
     ]);
     await user.click(screen.getByRole("button", { name: "Show tet" }));
     expect(screen.getByRole("button", { name: "Hide tet" })).toHaveAttribute(
@@ -446,6 +446,11 @@ describe("the sequence viewer's strands and selection", () => {
       "Bases 2,681–4, across the origin, selected: 10 bp · GC 60% · Tm 29.1 °C (50 mM Na⁺)",
     );
     expect(screen.getByRole("application", { name: "Bases of pUC19c" })).toHaveFocus();
+    // Said in words once it's released, above the rows: not on the press, which would move
+    // the rows under the pointer before it's let go.
+    expect(screen.getByRole("group", { name: "Shown feature: P" })).toHaveTextContent(
+      "P: promoter, 2681..4 (across the origin), forward strand, 10 bp",
+    );
   });
 
   it("selects a protein's residues, with nothing to say of bases", async () => {

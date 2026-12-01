@@ -21,6 +21,7 @@ fields:
     label: Test
     values:
       [str_authentication, mycoplasma, sterility, species_identity, karyotype, viral_testing, other]
+    value_labels: { str_authentication: STR authentication }
     required: true
     immutable: true
     indexed: true

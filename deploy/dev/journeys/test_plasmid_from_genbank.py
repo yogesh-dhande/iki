@@ -1,10 +1,12 @@
 """Register a plasmid from its GenBank record, let Iki annotate it, and find it again.
 
 Alice has pUC19's GenBank record from NCBI (L09137.2, server/tests/data/plasmids). She
-imports it as a DNA sequence with "Import DNA sequences from a file", which a worker runs,
-and registers the sequence as a plasmid. Iki annotates the plasmid from its parts library
-on its own: its map then shows the β-lactamase gene (AmpR) and the origin. Later she finds
-it among her plasmids by its resistance, and by its name from Search everything.
+registers it as a plasmid from the New plasmid form: its sequence's "Import from a file"
+runs "Import DNA sequences from a file" on it, which a worker runs, and the form picks the
+DNA sequence it made and fills in what it can from it. Iki annotates the plasmid from its
+parts library on its own: its map then shows the β-lactamase gene (AmpR) and the origin.
+Later she finds it among her plasmids by its resistance, and by its name from Search
+everything.
 
 On a dev cluster of your own (make dev-up), run it with
 
@@ -12,7 +14,6 @@ On a dev cluster of your own (make dev-up), run it with
 """
 
 import re
-import time
 from pathlib import Path
 
 from deploy.dev.journeys.lab import (
@@ -23,59 +24,30 @@ from deploy.dev.journeys.lab import (
     SignIn,
     hrid_of,
     new_record,
-    pick,
     stamp,
-    start_run,
     step,
     toast,
     upload,
 )
-from playwright.sync_api import FrameLocator, Page, expect
+from playwright.sync_api import FrameLocator, expect
 
 PUC19_GENBANK = ROOT / "server" / "tests" / "data" / "plasmids" / "L09137.2.gb"
 AMPR = "AmpR (bla, beta-lactamase)"
 
 
-def changed(page: Page, prefix: str) -> str:
-    """The record with that HRID prefix the run on this page made, or found already
-    registered (a lab's earlier import of the same file)."""
-    effects = page.get_by_role("list", name="Entities it changed")
-    expect(effects).to_be_visible()
-    for line in effects.get_by_role("listitem").all_inner_texts():
-        found = re.match(rf"(?:Created|Already existed) ({re.escape(prefix)}-\S+)", line.strip())
-        if found:
-            return found.group(1)
-    raise AssertionError(f"the run lists no {prefix}-: {effects.inner_text()}")
-
-
 def annotated_map(person: Person, hrid: str) -> FrameLocator:
-    """The plasmid's Map tab once it is drawn. The page doesn't redraw by itself when the
-    annotation lands, so, as a person does, she follows the run that's annotating it, or
-    looks again."""
-    page = person.page
-    deadline = time.monotonic() + RUN_PATIENCE_MS / 1000
-    while True:
-        person.record(hrid)
-        page.get_by_role("navigation", name="Record").get_by_role(
-            "link", name="Map", exact=True
-        ).click()
-        frame = page.frame_locator('iframe[title="Map"]')
-        parts = frame.get_by_role("table", name="Parts found along it")
-        waiting = frame.get_by_text("Its map isn't drawn yet")
-        expect(parts.or_(waiting).first).to_be_visible()
-        if parts.is_visible():
-            return frame
-        assert time.monotonic() < deadline, waiting.inner_text()
-        running = re.search(r"which (RUN-\S+) is doing now", waiting.inner_text())
-        if running:
-            person.open(f"/runs/{running.group(1)}/")
-            expect(page.get_by_role("heading", level=1)).to_contain_text(
-                re.compile(r"Succeeded|Failed|Timed out|Cancelled"), timeout=RUN_PATIENCE_MS
-            )
-        else:
-            # Not queued yet (the calculation starts once the record is saved), and the
-            # tab doesn't follow it: she looks again in a moment, as a person would.
-            page.wait_for_timeout(2_000)
+    """The plasmid's Map tab once it is drawn. She opens it as soon as she has registered
+    the plasmid, and stays: the page follows the run annotating it, and draws the map once
+    that run ends."""
+    page = person.record(hrid)
+    page.get_by_role("navigation", name="Record").get_by_role(
+        "link", name="Map", exact=True
+    ).click()
+    frame = page.frame_locator('iframe[title="Map"]')
+    expect(frame.get_by_role("table", name="Parts found along it")).to_be_visible(
+        timeout=RUN_PATIENCE_MS
+    )
+    return frame
 
 
 def test_register_a_plasmid_from_genbank_and_find_it_by_its_resistance(
@@ -85,20 +57,21 @@ def test_register_a_plasmid_from_genbank_and_find_it_by_its_resistance(
     alice = sign_in("alice", project)
     name = f"pUC19 stock {stamp()}"
 
-    with step("Alice imports pUC19's GenBank record, which a worker reads"):
-        page = alice.open(f"/projects/{project['slug']}/runs/new/")
-        page.get_by_role("heading", name="Run an action").wait_for()
-        page.get_by_role("combobox", name="Action").select_option(
-            label="Import DNA sequences from a file"
-        )
-        upload(page, "FASTA, GenBank or SnapGene file", Path(PUC19_GENBANK))
-        start_run(page)
-        sequence = changed(page, "DNA")
-
-    with step("She registers the sequence as a plasmid, named for her stock"):
+    with step("Alice registers pUC19 from its GenBank record, which a worker reads"):
         page = new_record(alice, project, "iki/plasmid.Plasmid")
         expect(page.get_by_role("heading", name="New plasmid")).to_be_visible()
-        pick(page.get_by_role("combobox", name="Sequence"), sequence)
+        page.get_by_role("button", name="Import from a file").click()
+        dialog = page.get_by_role("dialog", name="Import a DNA sequence from a file")
+        upload(dialog, "FASTA, GenBank or SnapGene file", Path(PUC19_GENBANK))
+        dialog.get_by_role("button", name="Import file").click()
+        # The form follows the run; once it ends, it picks the sequence the run made (or
+        # found registered already, a lab's earlier import of the same file).
+        expect(dialog).to_be_hidden(timeout=RUN_PATIENCE_MS)
+        expect(page.get_by_role("combobox", name="Sequence")).to_have_value(
+            re.compile(r"\(DNA-\S+\)$")
+        )
+        expect(page.get_by_text(re.compile(r"^Picked DNA-\S+ \(RUN-"))).to_be_visible()
+        # The sequence's name fills the plasmid's; she names it for her stock instead.
         page.get_by_role("textbox", name="Name (optional)", exact=True).fill(name)
         page.get_by_role("button", name="Create plasmid").click()
         toast(page, re.compile(r"Registered PLS-|PLS-\S+ was registered already"))
@@ -125,7 +98,7 @@ def test_register_a_plasmid_from_genbank_and_find_it_by_its_resistance(
         page.wait_for_url(re.compile(r"filters=.*bacterial_resistance.*ampicillin"))
         expect(
             page.get_by_role(
-                "button", name=re.compile(r"^Filter 1: Bacterial resistance has ampicillin")
+                "button", name=re.compile(r"^Filter 1: Bacterial resistance has Ampicillin")
             )
         ).to_be_visible()
         expect(

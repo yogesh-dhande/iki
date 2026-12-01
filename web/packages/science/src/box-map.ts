@@ -33,8 +33,9 @@ export function slotName(slot: Slot): string {
   if (!occupant.identifier) return `${slot.label}, taken by a record you can’t read`;
   const name = occupant.name && occupant.name !== occupant.identifier ? ` ${occupant.name}` : "";
   const count = occupant.count === undefined ? "" : `, holding ${String(occupant.count)}`;
+  const holds = occupant.holds ? `, ${occupant.holds}` : "";
   const out = occupant.checkedOutBy ? `, checked out by ${occupant.checkedOutBy}` : "";
-  return `${slot.label}, ${occupant.identifier}${name}${count}${out}`;
+  return `${slot.label}, ${occupant.identifier}${name}${count}${holds}${out}`;
 }
 
 /** What a taken position shows beside its label, and what that is: how many a container in

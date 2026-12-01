@@ -13,6 +13,7 @@ fields:
     registry: derived
     label: ImmuneBuilder model
     values: [abodybuilder2, nanobodybuilder2]
+    value_labels: { abodybuilder2: ABodyBuilder2, nanobodybuilder2: NanoBodyBuilder2 }
     computed: true
     indexed: true
     description: >-

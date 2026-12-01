@@ -8,7 +8,8 @@ import type { Schemas } from "@ikisci/sdk";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { entity, PROTEIN, renderApp, withTypes } from "./entity-fixtures";
+import { iki } from "./api";
+import { entity, field, PROTEIN, renderApp, withTypes } from "./entity-fixtures";
 import { IKI_ID_REFUSED, SCAN_REFUSED } from "./storage";
 import { answer, calls, ME, page, problem, project, type Sent } from "./test-server";
 
@@ -46,6 +47,8 @@ function occupant(n: number, row: number, column: number): Schemas["OccupantOut"
     custody_since: null,
     container: false,
     count: 0,
+    material: null,
+    amount: null,
   };
 }
 
@@ -850,6 +853,187 @@ describe("moving tubes whose type asks for each to be confirmed", () => {
         { record: second.id, to: "RACK-SHELF", to_choice: OTHER.id },
       ],
       preview: true,
+    });
+  });
+});
+
+describe("what's in each thing", () => {
+  const STATUS = field({ name: "status", label: "Disposition", type: "state" });
+  /** A tube that keeps its volume, of a lot: its `contents`. */
+  const STOCK_TUBE: Schemas["EntityTypeOut"] = {
+    ...TUBE_TYPE,
+    fields: [STATUS],
+    amount: {
+      unit: "uL",
+      unit_field: null,
+      label: "Volume",
+      description: null,
+      display_unit: "mL",
+      concentration: null,
+      aliquots: null,
+      aliquots_of: null,
+      material: "contents",
+      follows: ["contents"],
+    },
+  };
+  const LOT: Schemas["MaterialOut"] = {
+    id: "00000000-0000-7000-8000-00000000107a",
+    hrid: "PLOT-000003",
+    title: "ADH1-P3",
+    type: "acme/lims.ProteinLot",
+    archived: false,
+    purged: false,
+  };
+  const left = (value: string, more: Partial<Schemas["AmountOut"]> = {}): Schemas["AmountOut"] => ({
+    value,
+    unit: "uL",
+    unit_symbol: "μL",
+    label: "Volume",
+    display: `${String(Number(value) / 1000)} mL`,
+    held_by: null,
+    revision: 2,
+    updated_at: "2026-11-30T10:00:00Z",
+    ...more,
+  });
+  const hidden: Schemas["OccupantOut"] = {
+    ...occupant(31, 3, 1),
+    id: null,
+    ref: null,
+    code: null,
+  };
+  function stocked(): Schemas["ContainerOut"] {
+    return {
+      ...container(),
+      contents: [
+        { ...occupant(11, 1, 1), material: LOT, amount: left("400") },
+        {
+          ...occupant(12, 1, 2),
+          material: "unreadable",
+          amount: left("250", { held_by: "status" }),
+        },
+        { ...occupant(23, 2, 3), material: LOT, amount: left("0", { held_by: "on_hold" }) },
+        // Its type keeps a volume, but none is recorded yet.
+        occupant(24, 2, 4),
+        hidden,
+      ],
+    };
+  }
+
+  it("lists what each tube holds and how much is left, in its unit as people write it", async () => {
+    onBox(stocked());
+    answer("GET /api/v1/entity-types", page([PROTEIN, STOCK_TUBE]));
+    await renderApp("/storage/BOX-000014/");
+    const table = await screen.findByRole("table", { name: "What’s in BOX-000014" });
+    const heads = within(table)
+      .getAllByRole("columnheader")
+      .map((h) => h.textContent);
+    expect(heads).toEqual(["Position", "Record", "Type", "Contents", "Amount", "Checked out"]);
+    const row = (name: string) => within(table).getByRole("row", { name: new RegExp(name) });
+    const first = row("TUBE-000011");
+    expect(within(first).getByRole("link", { name: "PLOT-000003" })).toHaveAttribute(
+      "href",
+      "/entities/PLOT-000003/",
+    );
+    expect(first).toHaveTextContent("PLOT-000003ADH1-P3400 μL0.4 mL");
+    // A lot the reader can't read is named as such, and nothing of it is shown.
+    expect(row("TUBE-000012")).toHaveTextContent(
+      "A record you can’t read250 μL0.25 mLHeld by its disposition",
+    );
+    expect(row("TUBE-000023")).toHaveTextContent("0 μL0 mLOn hold");
+    expect(row("TUBE-000024")).toHaveTextContent("None recorded");
+    // A position taken by a record you can't read shows nothing of it.
+    const rows = within(table).getAllByRole("row");
+    expect(rows.at(-1)).toHaveTextContent(/^C1A record you can’t readNo$/);
+    // Its map's positions say it too, for a pointer's tooltip and a screen reader.
+    const grid = screen.getByRole("grid", { name: "Kinase retains’s positions" });
+    const a1 = within(grid).getByRole("gridcell", {
+      name: "A1, TUBE-000011 Lysate 11, holds PLOT-000003 ADH1-P3, 400 μL left",
+    });
+    expect(a1).toHaveAttribute(
+      "title",
+      "A1, TUBE-000011 Lysate 11, holds PLOT-000003 ADH1-P3, 400 μL left",
+    );
+    expect(
+      within(grid).getByRole("gridcell", {
+        name: "A2, TUBE-000012 Lysate 12, holds a record you can’t read, 250 μL left, held",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(grid).getByRole("gridcell", { name: "B4, TUBE-000024 Lysate 24" }),
+    ).toBeInTheDocument();
+    expect(
+      within(grid).getByRole("gridcell", { name: "C1, taken by a record you can’t read" }),
+    ).toBeInTheDocument();
+  });
+
+  it("says what each tube checked out to you holds, and how much is left", async () => {
+    withTypes();
+    answer("GET /api/v1/entity-types", page([PROTEIN, STOCK_TUBE]));
+    answer("GET /api/v1/projects", page([project()]));
+    answer("GET /api/v1/storage/places", page([]));
+    answer("GET /api/v1/storage/awaiting-put-away", page([]));
+    answer(
+      "GET /api/v1/storage/checked-out",
+      page([
+        {
+          id: occupant(11, 1, 1).id ?? "",
+          hrid: "TUBE-000011",
+          title: "Lysate 11",
+          type: "acme/lims.Tube",
+          archived: false,
+          purged: false,
+          position: null,
+          custodian: ME,
+          custody_since: "2026-11-30T09:00:00Z",
+          location: container().location,
+          material: LOT,
+          amount: left("400"),
+        },
+      ]),
+    );
+    await renderApp("/storage/");
+    const table = await screen.findByRole("table", { name: "What’s checked out to you" });
+    const row = within(table).getByRole("row", { name: /TUBE-000011/ });
+    expect(within(row).getByRole("link", { name: "PLOT-000003" })).toBeInTheDocument();
+    expect(row).toHaveTextContent("400 μL0.4 mL");
+  });
+
+  it("adds no Contents or Amount columns for things that keep no amount", async () => {
+    onBox();
+    await renderApp("/storage/BOX-000014/");
+    const table = await screen.findByRole("table", { name: "What’s in BOX-000014" });
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((h) => h.textContent),
+    ).toEqual(["Position", "Record", "Type", "Checked out"]);
+  });
+
+  it("reads the box again after a draw from one of its tubes, and shows what's left", async () => {
+    onBox(stocked());
+    answer("GET /api/v1/entity-types", page([PROTEIN, STOCK_TUBE]));
+    await renderApp("/storage/BOX-000014/");
+    const table = await screen.findByRole("table", { name: "What’s in BOX-000014" });
+    const first = within(table).getByRole("row", { name: /TUBE-000011/ });
+    expect(first).toHaveTextContent("400 μL");
+    const drawn = stocked();
+    drawn.contents[0] = { ...occupant(11, 1, 1), material: LOT, amount: left("300") };
+    answer("GET /api/v1/storage/containers/BOX-000014", drawn);
+    const id = occupant(11, 1, 1).id ?? "";
+    answer(`POST /api/v1/entities/${id}/amount/draw`, {});
+    await act(async () => {
+      await iki.POST("/api/v1/entities/{ref}/amount/draw", {
+        params: { path: { ref: id } },
+        body: {
+          amount: { value: "100", unit: "uL" },
+          confirm: "LB-0011",
+          purpose: "routine",
+          reason: "",
+        },
+      });
+    });
+    await waitFor(() => {
+      expect(within(table).getByRole("row", { name: /TUBE-000011/ })).toHaveTextContent("300 μL");
     });
   });
 });

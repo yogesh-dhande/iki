@@ -12,6 +12,9 @@ export interface ThumbnailData {
   features: SequenceFeature[];
   /** When supplied, make the thumbnail a keyboard-accessible button. */
   openLabel?: string;
+  /** Pressing a feature says which (`feature-pick`, with its index in `features`), for a
+   * host that lists them, where the keyboard reaches them. */
+  pickable?: boolean;
 }
 
 const SIZE = 180;
@@ -58,6 +61,17 @@ function svg<K extends keyof SVGElementTagNameMap>(
 
 export class PlasmidThumbnail extends HTMLElement {
   #value: ThumbnailData | null = null;
+  constructor() {
+    super();
+    this.addEventListener("click", (event) => {
+      if (!this.#value?.pickable || !(event.target instanceof Element)) return;
+      const index = event.target.closest("[data-feature]")?.getAttribute("data-feature");
+      if (index == null) return;
+      this.dispatchEvent(
+        new CustomEvent("feature-pick", { detail: Number(index), bubbles: true, composed: true }),
+      );
+    });
+  }
   get data() {
     return this.#value;
   }
@@ -110,6 +124,10 @@ export class PlasmidThumbnail extends HTMLElement {
               rx: 1,
               fill: color,
             });
+        if (map.pickable) {
+          shape.setAttribute("data-feature", String(f.index));
+          shape.style.cursor = "pointer";
+        }
         const title = svg("title");
         title.textContent = featureName(f);
         shape.append(title);

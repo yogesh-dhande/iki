@@ -691,6 +691,23 @@ def test_params(tmp_path: Path) -> None:
     ]
 
 
+def test_an_enum_params_labels_name_its_values(tmp_path: Path) -> None:
+    params = (
+        "\n  code: { type: enum, values: [standard, vertebrate_mitochondrial],"
+        " value_labels: { standard: Standard (1) }, default: standard }"
+        "\n  hosts: { type: list, items: { type: enum, values: [e_coli_k12],"
+        " value_labels: { e_coli_k12: E. coli K-12 } } }"
+    )
+    assert make(tmp_path, action(params=params)).problems == []
+    assert "isn't one of the values `code` takes" in only(
+        make(tmp_path, action(params=params.replace("{ standard: Standard", "{ std: Standard"))),
+        "value-label-unknown",
+    )
+    assert codes(
+        make(tmp_path, action(params=params.replace("{ e_coli_k12: E.", "{ k12: E.")))
+    ) == ["value-label-unknown"]
+
+
 def test_params_take_dates_and_quantities(tmp_path: Path) -> None:
     params = (
         "\n  since: { type: date, default: '2026-01-01' }"

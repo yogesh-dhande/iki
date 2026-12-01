@@ -23,7 +23,14 @@ fields:
     computed: true
     immutable: true
     description: Pipeline version, reference build, sample selector and pinned record revisions.
-  format: { type: enum, values: [vcf, counts, airr], computed: true, immutable: true }
+  format:
+    {
+      type: enum,
+      values: [vcf, counts, airr],
+      value_labels: { vcf: VCF, airr: AIRR },
+      computed: true,
+      immutable: true,
+    }
   summary:
     type: json
     computed: true

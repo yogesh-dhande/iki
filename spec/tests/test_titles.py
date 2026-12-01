@@ -7,7 +7,7 @@ import pytest
 import yaml
 
 from iki_spec.model import Field, with_entered_units
-from iki_spec.titles import render
+from iki_spec.titles import render, value_label, value_labels
 
 FIELDS = {
     "name": Field(name="name", type="string"),
@@ -51,6 +51,71 @@ def test_a_quantity_is_called_by_the_unit_it_was_entered_in() -> None:
         "25 nmol/L"
     )
     assert render("{{ dose }}", {"dose": 0.5, "dose_unit": "mol/L"}, "X", fields) == "0.5 mol/L"
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "reads"),
+    [
+        # As its type labels it.
+        (
+            Field(
+                name="outcome",
+                type="enum",
+                values=("pass", "oos"),
+                value_labels={"oos": "Out of specification"},
+            ),
+            "oos",
+            "Out of specification",
+        ),
+        # A name, with underscores as spaces and a capital first.
+        (Field(name="outcome", type="enum", values=("pass", "oos")), "pass", "Pass"),
+        (
+            Field(name="result", type="enum", values=("conforms", "does_not_conform")),
+            "does_not_conform",
+            "Does not conform",
+        ),
+        # A unit, as people write it.
+        (Field(name="unit", type="enum", format="ucum", values=("uL", "ug/mL")), "ug/mL", "μg/mL"),
+        # Anything else as it's written: an abbreviation, a symbol or a mixed-case name.
+        (Field(name="endpoint", type="enum", values=("IC50", "EC50")), "IC50", "IC50"),
+        (
+            Field(name="purpose", type="enum", values=("siRNA-strand", "primer")),
+            "siRNA-strand",
+            "siRNA-strand",
+        ),
+        (Field(name="strategy", type="enum", values=("auto", "L-INS-i")), "L-INS-i", "L-INS-i"),
+    ],
+)
+def test_an_enums_values_read_as_people_say_them(field: Field, value: str, reads: str) -> None:
+    assert value_label(field, value) == reads
+
+
+def test_every_value_of_an_enum_or_a_list_of_them_has_its_reading() -> None:
+    item = Field(
+        name="marker", type="enum", values=("neomycin_g418", "ura3"), value_labels={"ura3": "URA3"}
+    )
+    markers = Field(name="markers", type="list", items=item)
+    assert value_labels(markers) == {"neomycin_g418": "Neomycin g418", "ura3": "URA3"}
+    assert value_labels(Field(name="name", type="string")) == {}
+
+
+def test_a_title_says_an_enums_value_as_people_read_it() -> None:
+    fields = {
+        "kind": Field(
+            name="kind",
+            type="enum",
+            values=("str_authentication", "mycoplasma"),
+            value_labels={"str_authentication": "STR authentication"},
+        ),
+        "result": Field(name="result", type="enum", values=("conforms", "does_not_conform")),
+    }
+    title = render(
+        "{{ kind }} · {{ result }}",
+        {"kind": "str_authentication", "result": "does_not_conform"},
+        "CCK-1",
+        fields,
+    )
+    assert title == "STR authentication · Does not conform"
 
 
 # --- Iki's own types -----------------------------------------------------------------

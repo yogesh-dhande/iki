@@ -20,6 +20,7 @@ params:
   rule_set:
     type: enum
     values: [developability_v1]
+    value_labels: { developability_v1: "Developability, version 1" }
     default: developability_v1
     description: >-
       The rules and severities the screen applies. developability_v1 is the

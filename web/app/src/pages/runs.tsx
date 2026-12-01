@@ -26,7 +26,7 @@ import {
 } from "../api";
 import { capacityText, slurmRequestText, type AttemptSlurm } from "../compute";
 import { machineTime, money } from "../costs";
-import { formatSize, typeLabel, typesQuery } from "../entities";
+import { formatSize, typeLabel, typesQuery, valueText } from "../entities";
 import { usePageTitle } from "../layout";
 import { useReadableProjects } from "../lists";
 import { useMedia } from "../media";
@@ -47,6 +47,7 @@ import {
   readLog,
   runQuery,
   useRunUpdates,
+  type ActionParam,
   type Artifact,
   type Attempt,
   type Run,
@@ -1193,27 +1194,27 @@ function paramText(value: unknown): string {
 
 /**
  * A param's value: a file param's file by name, downloadable, when the reader can read it,
- * and a list of files as a list of them.
+ * and a list of files as a list of them; any other as its action's param reads it (an
+ * enum's value by its label, yes or no), or as it was sent where the action is gone.
  */
 function ParamValue({
   run,
-  type,
-  items,
+  param,
   value,
 }: {
   run: Run;
-  type: string | undefined;
-  items?: string | null | undefined;
+  param: ActionParam | undefined;
   value: unknown;
 }) {
+  const type = param?.type;
   const media = useMedia(type === "file");
-  if (type === "list" && items === "file" && Array.isArray(value)) {
+  if (type === "list" && param?.items === "file" && Array.isArray(value)) {
     return (
       <ul className="param-files">
         {(value as unknown[]).map((each, index) => (
           // Files are listed in the order chosen, which never changes.
           <li key={index}>
-            <ParamValue run={run} type="file" value={each} />
+            <ParamValue run={run} param={{ ...param, type: "file", items: null }} value={each} />
           </li>
         ))}
       </ul>
@@ -1234,7 +1235,7 @@ function ParamValue({
     );
   }
   if (type === "file") return <span className="muted">A file you can’t read</span>;
-  return <>{paramText(value)}</>;
+  return <>{param ? valueText(param, value) : paramText(value)}</>;
 }
 
 /**
@@ -1647,8 +1648,7 @@ export function RunPage() {
   const tense = tenseOf(run);
   const paramLabels = new Map(action?.params.map((p) => [p.name, p.label]) ?? []);
   const paramNotes = new Map(action?.params.map((p) => [p.name, p.description]) ?? []);
-  const paramTypes = new Map(action?.params.map((p) => [p.name, p.type]) ?? []);
-  const paramItems = new Map(action?.params.map((p) => [p.name, p.items]) ?? []);
+  const paramDefs = new Map(action?.params.map((p) => [p.name, p]) ?? []);
   const inputLabels = new Map(action?.inputs.map((i) => [i.name, i.label]) ?? []);
   const metricLabels = new Map(action?.metrics.map((m) => [m.name, m.label]) ?? []);
   const params = Object.entries(run.params);
@@ -1890,12 +1890,7 @@ export function RunPage() {
               <div key={name} className="value-row">
                 <dt>{paramLabels.get(name) ?? name}</dt>
                 <dd>
-                  <ParamValue
-                    run={run}
-                    type={paramTypes.get(name)}
-                    items={paramItems.get(name)}
-                    value={value}
-                  />
+                  <ParamValue run={run} param={paramDefs.get(name)} value={value} />
                   {note ? <p className="field-help">{note}</p> : null}
                 </dd>
               </div>

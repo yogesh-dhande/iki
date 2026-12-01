@@ -77,4 +77,4 @@ draws:
       check: operation == "draw"
       message: Draw the volume used from this banked carrier and link it to the receiving record.
 display:
-  title: "{{ kind }} {{ carrier }} · {{ barcode or hrid }}"
+  title: "{{ kind }} · {{ carrier }} · {{ barcode or hrid }}"
