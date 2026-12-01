@@ -15,6 +15,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, TextIO
 
+from iki_cli import server_tools
 from iki_cli.workers import prepared_source
 from iki_spec import action_tests, outputs, schemas
 from iki_spec.action_tests import ActionTest
@@ -151,6 +152,8 @@ def run_test(args: argparse.Namespace, out: TextIO | None = None) -> int:
 
     out = out or sys.stdout
     err = sys.stderr
+    if args.upgrade_from and not server_tools.available(err):
+        return 1
     directory: Path = args.directory
     try:
         dependencies = _test_dependencies(directory, args.dependencies)

@@ -7,12 +7,18 @@ requires-python = ">=3.12"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "The Iki Authors" }]
-dependencies = ["iki-spec", "iki-codegen", "iki-server", "ikisci"]
+dependencies = [
+  "iki-spec",
+  "iki-codegen",
+  "ikisci",
+  # Commands that build or check a deployment use its Python 3.14 engine.
+  "iki-server; python_version >= '3.14'",
+]
 
 [tool.uv.sources]
 iki-spec = { workspace = true }
 iki-codegen = { workspace = true }
-iki-server = { workspace = true }
+iki-server = { path = "../server", editable = true }
 ikisci = { workspace = true }
 
 [project.scripts]

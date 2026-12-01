@@ -1,5 +1,10 @@
 # iki-cli
 
+The CLI supports Python 3.12 and later. Run `iki deploy build`,
+`iki plugin makemigrations`, `iki plugin test --upgrade-from`, and
+`iki bundle verify` in a Python 3.14 or newer environment. Those commands use
+the server's migration or verification code.
+
 The `iki` command-line tool for plugin authors and deployments: the
 `iki plugin` commands `validate`, `build`, `makemigrations`, `preflight` and `test`,
 `iki bundle verify`, `iki deploy build`, and `iki starter` for a project's review setup.

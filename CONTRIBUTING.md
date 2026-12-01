@@ -53,18 +53,20 @@ contribution model.
 | Rust       | cargo workspace, rustfmt, Clippy (warnings are errors), cargo test           |
 | CI         | GitHub Actions, actionlint, zizmor                                           |
 
-Python code supports 3.12 and later. Servers run 3.14, and CI tests both.
+The server requires Python 3.14 or later, and its image runs 3.14. The CLI,
+Python SDK, spec and codegen support 3.12 and later. CLI commands that use the
+server tools require 3.14. The plugin runtime supports 3.8 and later.
 
 The hook checks a snapshot of the Git index, including partially staged
 files. A staged Python change runs Ruff lint and format on the changed
 files, incremental mypy on the same targets as CI, and Python 3.12 imports
-for changed workspace modules. The tools use the worktree's installed
+for changed lab package modules. The tools use the worktree's installed
 dependencies, so keep dependency manifests and lockfiles staged together
 when changing them. The first import check uses uv to provision
 `.venv-py312/` from the lockfile. Later commits reuse it. To reproduce an
 import failure, run
 `scripts/check-imports-py312 -- cli/src/iki_cli/preflight.py` with the
-reported file. `make check-python` imports every workspace module on 3.12
+reported file. `make check-python` imports every lab package module on 3.12
 before running the other Python checks, including on machines that usually
 run a newer interpreter.
 
@@ -79,15 +81,20 @@ or through another fixture, run in browser shards. Tests can also request
 the browser shard with the `built_web_app` or `browser` marker. Worker shards run tests marked
 `worker_e2e` with iki-worker. Plain shards run the remaining tests.
 Every shard builds the shared WASM for rules and the standalone modules included in its checkout.
-3.12 runs the plain tests; 3.14 runs every kind. The **Python tests (summary)**
-job fails if any test ran in no shard or in two, and combines the shards'
-coverage. To run Python 3.12's second plain shard locally, use
-`uv run pytest -p pytest_shards --shard plain:2/7`. The job's matrix in
-`.github/workflows/ci.yml` says how many shards each kind has.
+The server shards run on 3.14. In PRs Chromium runs in both themes, while
+Firefox and WebKit run in light mode. Changes to migration inputs run the
+migration suites. `make test-pr` applies the same server selection locally
+against `origin/main`. Nightly runs the migration suites and the Firefox and
+WebKit dark cases. The **Python tests (summary)** job checks that each selected
+test ran in exactly one shard and combines their coverage. To run a plain shard
+with the PR selection locally, use
+`uv run pytest -p pytest_ci_scope --ci-suite=pr -p pytest_shards --shard plain:2/5`.
+`make test-lab-py312` tests the lab packages in a locked 3.12 environment after
+`make test-wasm`.
 
 The planner balances shards by how long each test file took. CI gives it the
-durations the newest main run recorded: the summary job keeps them, averaged
-with the ones that run was planned with. `scripts/ci/test-durations.json` is a
+durations the newest main run recorded for the same migration selection. The
+summary job keeps them, averaged with the ones that run was planned with. `scripts/ci/test-durations.json` is a
 copy, used when main has none; refresh it from a main run's `test-durations`
 artifact now and then. A file stays in one shard unless it would take more
 than half a shard's share. Then it is cut into as few pieces as needed, balanced
@@ -194,3 +201,10 @@ feature's tests.
   Dependabot proposes updates after a 7-day cooldown.
 - Before adding a dependency, check its license is compatible with Apache-2.0
   and that it is actively maintained.
+
+## Before tagging a release
+
+Run Nightly on `main` at the release commit. From that commit, run
+`scripts/ci/require-nightly.sh yogesh-dhande/iki` to verify its result before
+creating the tag. The release and image publishing workflows verify the
+same result and the recorded live cloud tests before building tagged artifacts.

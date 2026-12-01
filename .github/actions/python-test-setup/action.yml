@@ -1,0 +1,56 @@
+name: Prepare Python test shard
+description: Install locked Python dependencies, build WASM and prepare browser assets.
+inputs:
+  kind:
+    description: Plain, worker or browser test shard.
+    required: true
+  uv-version:
+    description: Pinned uv version.
+    required: true
+  helm-version:
+    description: Pinned Helm version.
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      with:
+        version: ${{ inputs.uv-version }}
+        python-version: "3.14"
+        enable-cache: true
+    # The Helm chart's policy tests render it.
+    - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+      with:
+        version: ${{ inputs.helm-version }}
+    - name: Install (locked)
+      shell: bash
+      run: uv sync --locked
+    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      if: inputs.kind == 'browser'
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      if: inputs.kind == 'browser'
+      with:
+        node-version-file: .node-version
+        cache: pnpm
+    # Rust builds iki-wasm (the web app's parsers, and CEL for apps and rules) and
+    # iki-worker.
+    - name: Install the pinned Rust toolchain
+      shell: bash
+      working-directory: worker
+      run: rustup show active-toolchain || rustup toolchain install
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        workspaces: worker
+        # Each kind builds different crates.
+        key: ${{ inputs.kind }}
+    - name: Build the WASM modules declared by this checkout
+      shell: bash
+      run: make test-wasm
+    - name: Build and check the web app, package stories and accessibility assets
+      shell: bash
+      if: inputs.kind == 'browser'
+      run: |
+        pnpm install --frozen-lockfile
+        pnpm --filter @ikisci/app build:web
+        pnpm --filter @ikisci/component --filter @ikisci/science --filter @ikisci/ui build
+        uv run --locked python scripts/ci/check_test_prerequisites.py web

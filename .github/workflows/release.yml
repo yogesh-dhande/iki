@@ -22,7 +22,8 @@ name: Release
 # Run it manually (workflow_dispatch) for a dry run: everything is built,
 # signed and verified, but nothing is published.
 #
-# Before anything builds, a tag must have passed the live cloud tests: a passing
+# Before anything builds, a tag needs a passing Nightly at the exact commit and
+# passing live cloud tests: a passing
 # run on each cloud, recorded in deploy/live-runs.json, of a commit the tag
 # descends from with nothing they test changed since (deploy/live/live_runs.py).
 # A dry run reports what's missing but goes on.
@@ -40,11 +41,12 @@ concurrency:
 
 jobs:
   live-tests:
-    name: Live cloud tests passed
+    name: Release validation
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
+      actions: read # verify Nightly at the tag's exact commit
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,6 +66,12 @@ jobs:
           else
             python3 deploy/live/live_runs.py gate HEAD --dry-run
           fi
+      - name: Nightly passed at the exact release commit
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: scripts/ci/require-nightly.sh "$REPO"
 
   version:
     name: Resolve version

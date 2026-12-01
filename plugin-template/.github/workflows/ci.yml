@@ -55,7 +55,7 @@ jobs:
           version: ${{ env.UV_VERSION }}
           enable-cache: false
       - name: Install the iki CLI
-        run: uv tool install "iki-cli==${IKI_VERSION}"
+        run: uv tool install --python 3.14 "iki-cli==${IKI_VERSION}"
       - name: Validate
         run: iki plugin validate .
       - name: Migrations match the manifests

@@ -1,7 +1,6 @@
-"""Import workspace modules on Python 3.12 to catch errors static checks cannot see."""
+"""Import lab package modules on Python 3.12 to catch errors static checks cannot see."""
 
 import argparse
-import os
 import shlex
 import sys
 import tomllib
@@ -53,18 +52,8 @@ def main() -> int:
             paths = [p for p in args.paths if p.is_relative_to(source) and p.suffix == ".py"]
         modules.update((p, module_name(p, source)) for p in paths)
 
-    current = "Django setup"
+    current = ""
     try:
-        if any(p.is_relative_to("server/src") for p in modules):
-            import django
-
-            # Server imports need the app registry, but never deployment credentials or a DB.
-            for key in list(os.environ):
-                if key.startswith(("IKI_", "OTEL_")):
-                    del os.environ[key]
-            os.environ["DJANGO_SETTINGS_MODULE"] = "iki_server.plugins.build_settings"
-            os.environ["IKI_HARNESS_DATABASE_URL"] = "postgres://build@build.invalid/build"
-            django.setup()
         for path, name in modules.items():
             current = str(path)
             import_module(name)
@@ -75,7 +64,7 @@ def main() -> int:
                 "For a type-only annotation, quote the annotation or add "
                 "`from __future__ import annotations` to the module.\n"
             )
-        selection = "--all" if current == "Django setup" else "-- " + shlex.quote(current)
+        selection = "-- " + shlex.quote(current)
         sys.stderr.write(
             f"Fix the Python 3.12 import error in {current} shown above, "
             f"then run scripts/check-imports-py312 {selection}.\n"

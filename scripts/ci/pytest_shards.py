@@ -119,6 +119,10 @@ def file_weights(
             weights[f] = _seconds(recording)
             # A legacy scalar has no record of the old count: keep its measured seconds.
             measured_counts[f] = recording["tests"] if isinstance(recording, dict) else counts[f]
+            if counts[f] < measured_counts[f]:
+                # A PR can keep only part of a file's timed browser matrix.
+                weights[f] *= counts[f] / measured_counts[f]
+                measured_counts[f] = counts[f]
     growing = {
         f: count - measured_counts.get(f, 0)
         for f, count in counts.items()

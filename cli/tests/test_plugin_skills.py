@@ -116,6 +116,7 @@ def run_skill(
     )
 
 
+@pytest.mark.server_tools
 def test_write_skill_generates_the_initial_migration(template: Path) -> None:
     shutil.rmtree(template / "migrations")
     checked = run_skill(template, "iki-write-plugin/scripts/validate-and-migrate.sh", ".")

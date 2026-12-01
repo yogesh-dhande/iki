@@ -22,7 +22,6 @@ members = [
     "iki-cli",
     "iki-codegen",
     "iki-plugin-runtime",
-    "iki-server",
     "iki-spec",
     "iki-workspace",
     "ikisci",
@@ -1262,7 +1261,7 @@ version = "0.1.0.dev0"
 source = { editable = "cli" }
 dependencies = [
     { name = "iki-codegen" },
-    { name = "iki-server" },
+    { name = "iki-server", marker = "python_full_version >= '3.14'" },
     { name = "iki-spec" },
     { name = "ikisci" },
 ]
@@ -1270,7 +1269,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "iki-codegen", editable = "codegen" },
-    { name = "iki-server", editable = "server" },
+    { name = "iki-server", marker = "python_full_version >= '3.14'", editable = "server" },
     { name = "iki-spec", editable = "spec" },
     { name = "ikisci", editable = "sdk/python" },
 ]
@@ -1399,7 +1398,7 @@ dev = [
     { name = "iki-cli" },
     { name = "iki-codegen" },
     { name = "iki-plugin-runtime" },
-    { name = "iki-server" },
+    { name = "iki-server", marker = "python_full_version >= '3.14'" },
     { name = "iki-spec" },
     { name = "ikisci", extra = ["pandas"] },
     { name = "mypy" },
@@ -1420,6 +1419,18 @@ dev = [
     { name = "types-jsonschema" },
     { name = "types-pyyaml" },
 ]
+lab-tests = [
+    { name = "biopython" },
+    { name = "iki-cli" },
+    { name = "iki-codegen" },
+    { name = "iki-plugin-runtime" },
+    { name = "iki-spec" },
+    { name = "ikisci", extra = ["pandas"] },
+    { name = "pytest" },
+]
+server-image = [
+    { name = "iki-server", extra = ["c"], marker = "python_full_version >= '3.14'" },
+]
 
 [package.metadata]
 
@@ -1432,7 +1443,7 @@ dev = [
     { name = "iki-cli", editable = "cli" },
     { name = "iki-codegen", editable = "codegen" },
     { name = "iki-plugin-runtime", editable = "runtime" },
-    { name = "iki-server", editable = "server" },
+    { name = "iki-server", marker = "python_full_version >= '3.14'", editable = "server" },
     { name = "iki-spec", editable = "spec" },
     { name = "ikisci", extras = ["pandas"], editable = "sdk/python" },
     { name = "mypy", specifier = ">=2.4.1" },
@@ -1453,6 +1464,16 @@ dev = [
     { name = "types-jsonschema", specifier = ">=4.25.1" },
     { name = "types-pyyaml", specifier = ">=6.0.12.20261122" },
 ]
+lab-tests = [
+    { name = "biopython", specifier = "==1.88" },
+    { name = "iki-cli", editable = "cli" },
+    { name = "iki-codegen", editable = "codegen" },
+    { name = "iki-plugin-runtime", editable = "runtime" },
+    { name = "iki-spec", editable = "spec" },
+    { name = "ikisci", extras = ["pandas"], editable = "sdk/python" },
+    { name = "pytest", specifier = ">=9.2.0" },
+]
+server-image = [{ name = "iki-server", extras = ["c"], marker = "python_full_version >= '3.14'", editable = "server" }]
 
 [[package]]
 name = "ikisci"
@@ -3338,7 +3359,6 @@ version = "1.10.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio" },
-    { name = "typing-extensions", marker = "python_full_version < '3.13'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/48/bb/3d8757f21e9a53d9035c9eb039a777047139a16bfdbedfc7a58241c3d914/starlette-1.10.0.tar.gz", hash = "sha256:b8399098d4c1e3522734f7235dc79b1fc967f96cf139c81e0fa30479e0685f9b", size = 2734356, upload-time = "2026-10-24T15:04:12.342Z" }
 wheels = [

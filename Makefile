@@ -1,4 +1,4 @@
-# Common tasks across the monorepo. `make check` runs exactly what CI runs.
+# Common tasks across the monorepo. `make check` runs the local gate.
 .DEFAULT_GOAL := help
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
@@ -103,8 +103,19 @@ test-wasm: ## Build the shared WASM and the plugin modules declared in this chec
 	scripts/build-wasm.sh
 	uv run --locked python scripts/ci/check_test_prerequisites.py wasm
 
+.PHONY: test-pr
+test-pr: ## Run the server tests selected for a PR against origin/main
+	scripts/ci/test-pr.sh $(PYTEST_PARALLEL)
+
+.PHONY: test-lab-py312
+test-lab-py312: ## Import and test the lab packages on Python 3.12 (run make test-wasm first)
+	scripts/check-imports-py312 --all
+	PYTHONPATH=scripts/ci .venv-py312/bin/python -m pytest -c scripts/ci/pytest-lab.ini --rootdir . \
+	  -m 'not server_tools' cli/tests codegen/tests sdk/python/tests spec/tests \
+	  scripts/ci/tests/test_check_imports.py
+
 .PHONY: check-python
-check-python: test-browsers test-wasm ## Ruff, mypy (strict), workspace imports on Python 3.12 and pytest
+check-python: test-browsers test-wasm ## Ruff, mypy (strict), lab package imports on Python 3.12 and pytest
 	uv run --locked python scripts/ci/check_test_prerequisites.py web
 	scripts/check-imports-py312 --all
 	uv run ruff check
@@ -118,7 +129,7 @@ check-python: test-browsers test-wasm ## Ruff, mypy (strict), workspace imports 
 .PHONY: core
 core: ## Regenerate the core plugin's app and migrations and the file format reference
 	uv run python scripts/build_core.py
-	cd server && uv run python -m iki_server.plugins.makemigrations iki__core
+	cd server && uv run --project .. python -m iki_server.plugins.makemigrations iki__core
 	uv run python scripts/build_format_reference.py
 
 .PHONY: client

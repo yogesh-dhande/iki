@@ -176,7 +176,9 @@ def test_server_inputs_trigger_image_jobs(
 ) -> None:
     base = _git(repo, "rev-parse", "HEAD")
     head = _commit(repo, path)
-    assert _classify(repo, base, head) == {"code": code, "server_image": server_image}
+    result = _classify(repo, base, head)
+    assert result["code"] == code
+    assert result["server_image"] == server_image
 
 
 def test_moving_an_input_out_of_the_build_context_triggers_the_arm_gate(repo: Path) -> None:
@@ -184,9 +186,39 @@ def test_moving_an_input_out_of_the_build_context_triggers_the_arm_gate(repo: Pa
     _git(repo, "mv", "server/README.md", "README.md")
     _git(repo, "commit", "--quiet", "-m", "Move the server README")
     head = _git(repo, "rev-parse", "HEAD")
-    assert _classify(repo, base, head, "merge_group") == {"code": "false", "server_image": "true"}
+    assert _classify(repo, base, head, "merge_group") == {
+        "code": "false",
+        "server_image": "true",
+        "migrations": "false",
+    }
 
 
 def test_an_unknown_base_runs_both_job_groups(repo: Path) -> None:
     head = _git(repo, "rev-parse", "HEAD")
-    assert _classify(repo, "0000000", head) == {"code": "true", "server_image": "true"}
+    assert _classify(repo, "0000000", head) == {
+        "code": "true",
+        "server_image": "true",
+        "migrations": "true",
+    }
+
+
+@pytest.mark.parametrize(
+    ("path", "migrations"),
+    [
+        ("web/app/src/App.tsx", "false"),
+        ("docs/guide.md", "false"),
+        ("plugins/dna/migrations/0012_test.py", "true"),
+        ("plugins/dna/plugin.yaml", "true"),
+        ("deploy/dev/fixtures/plugins/worker_execution/plugin.yaml", "true"),
+        ("server/src/iki_plugin_iki__core/migrations/0001_initial.py", "true"),
+        ("server/src/iki_server/plugins/build.py", "true"),
+        ("spec/src/iki_spec/core/party.yaml", "true"),
+        ("codegen/src/iki_codegen/models.py", "true"),
+        ("uv.lock", "true"),
+        (".github/workflows/ci.yml", "true"),
+    ],
+)
+def test_migration_inputs(repo: Path, path: str, migrations: str) -> None:
+    base = _git(repo, "rev-parse", "HEAD")
+    head = _commit(repo, path)
+    assert _classify(repo, base, head)["migrations"] == migrations

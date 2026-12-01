@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from iki_cli import fetch as fetching
-from iki_cli import workers
+from iki_cli import server_tools, workers
 from iki_cli.fetch import FetchError, fetch
 from iki_cli.plugin import _missing_dependencies, write_problems
 from iki_codegen import REGISTRY
@@ -146,6 +146,8 @@ class _Fetched:
 def run_build(args: argparse.Namespace, out: TextIO | None = None) -> int:
     out = out or sys.stdout
     err = sys.stderr
+    if not server_tools.available(err):
+        return 1
     file: Path = args.deployment
     if file.is_dir():
         file = file / FILENAME

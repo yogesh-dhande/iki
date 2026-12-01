@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 import pytest_shards
 import shard_summary
+import yaml
 from pytest_shards import assign, case_weights, file_weights, kind_of, plan
 
 CI = Path(__file__).parents[1]
@@ -233,11 +234,17 @@ def test_additional_cases_use_the_measured_count_and_rate_or_a_faster_files_peer
     assert file_weights(counts, recordings) == {
         "slow.py": 50.0,
         "fast.py": 6.0,
-        "medium.py": 20.0,
+        "medium.py": 16.0,
         "another.py": 20.0,
         "legacy.py": 8.0,
     }
     assert file_weights({"fast.py": 5}, recordings) == {"fast.py": 1.0}
+
+
+def test_a_smaller_browser_matrix_uses_only_its_share_of_a_files_time() -> None:
+    assert file_weights({"browser.py": 4}, {"browser.py": {"tests": 6, "seconds": 90.0}}) == {
+        "browser.py": 60.0
+    }
 
 
 def test_recorded_tests_are_read_with_their_file(tmp_path: Path) -> None:
@@ -517,8 +524,7 @@ def _workflow(
 def test_the_shards_expected_are_the_workflows_matrix() -> None:
     """Read from ci.yml itself: each version and kind it declares, and only its own job's."""
     found = shard_summary.matrix(CI.parents[1] / ".github" / "workflows" / "ci.yml")
-    assert {(p, k) for p, k, _, _ in found} >= {
-        ("3.12", "plain"),
+    assert {(p, k) for p, k, _, _ in found} == {
         ("3.14", "plain"),
         ("3.14", "worker"),
         ("3.14", "browser"),
@@ -594,3 +600,22 @@ def test_a_shard_without_its_reports_fails_the_check(tmp_path: Path) -> None:
     (tmp_path / "python-3.14-plain-1").mkdir()
     _, errors = shard_summary.load(tmp_path)
     assert errors == ["python-3.14-plain-1: no plan.json"]
+
+
+def test_timing_caches_only_restore_the_same_migration_selection() -> None:
+    workflow = yaml.safe_load((CI.parents[1] / ".github/workflows/ci.yml").read_text())
+    jobs = workflow["jobs"]
+    restore = next(
+        step["with"]
+        for step in jobs["shard-durations"]["steps"]
+        if step.get("uses", "").startswith("actions/cache/restore@")
+    )
+    save = next(
+        step["with"]
+        for step in jobs["python-summary"]["steps"]
+        if step.get("uses", "").startswith("actions/cache/save@")
+    )
+    prefix = restore["restore-keys"]
+    assert "${{ needs.changes.outputs.migrations }}" in prefix
+    assert restore["key"] == prefix + "none"
+    assert save["key"].startswith(prefix)

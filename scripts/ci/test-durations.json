@@ -706,9 +706,9 @@
       },
       "server/tests/test_first_party_uninstall.py": {
         "cases": {
-          "test_all_first_party_migrations_reverse_after_sync": 1836.5
+          "test_all_first_party_migrations_reverse_after_sync": 1055.1
         },
-        "seconds": 1836.5,
+        "seconds": 1055.1,
         "tests": 1
       },
       "server/tests/test_flow_fixtures.py": {
@@ -2148,6 +2148,10 @@
         "seconds": 116.7,
         "tests": 13
       },
+      "cli/tests/test_server_tools.py": {
+        "seconds": 0.0,
+        "tests": 4
+      },
       "cli/tests/test_starter_cli.py": {
         "seconds": 0.2,
         "tests": 18
@@ -2296,6 +2300,10 @@
         "seconds": 0.0,
         "tests": 2
       },
+      "scripts/ci/tests/test_ci_scope.py": {
+        "seconds": 1.5,
+        "tests": 3
+      },
       "scripts/ci/tests/test_docker_apt_retries.py": {
         "seconds": 0.0,
         "tests": 22
@@ -2315,6 +2323,10 @@
       "scripts/ci/tests/test_immunebuilder_weights_pin.py": {
         "seconds": 0.1,
         "tests": 5
+      },
+      "scripts/ci/tests/test_nightly.py": {
+        "seconds": 0.0,
+        "tests": 3
       },
       "scripts/ci/tests/test_plugin_examples.py": {
         "seconds": 72.7,
@@ -2385,7 +2397,7 @@
         "tests": 51
       },
       "server/tests/test_api_access.py": {
-        "seconds": 1208.8,
+        "seconds": 1050.9,
         "tests": 4946
       },
       "server/tests/test_api_entities.py": {
@@ -2393,7 +2405,7 @@
         "tests": 27
       },
       "server/tests/test_api_idor.py": {
-        "seconds": 465.5,
+        "seconds": 606.6,
         "tests": 226
       },
       "server/tests/test_api_preflight.py": {
@@ -2628,11 +2640,11 @@
       },
       "server/tests/test_dose_response_starter.py": {
         "cases": {
-          "test_configure_the_assay_with_only_its_declared_dependencies": 163.8,
-          "test_explicit_tutorial_delivers_both_signed_fits_in_each_flow": 359.3,
+          "test_configure_the_assay_with_only_its_declared_dependencies": 128.4,
+          "test_explicit_tutorial_delivers_both_signed_fits_in_each_flow": 250.6,
           "test_tutorial_plate_preserves_the_deposited_activity_values": 0.0
         },
-        "seconds": 523.1,
+        "seconds": 379.0,
         "tests": 3
       },
       "server/tests/test_draw_scan_identity.py": {
@@ -2752,48 +2764,48 @@
       },
       "server/tests/test_first_party_plugins.py": {
         "cases": {
-          "test_a_linear_plasmid_is_one_molecule_from_either_strand_and_not_from_another_origin": 220.5,
-          "test_a_plasmid_is_found_from_any_origin_and_on_either_strand": 119.3,
-          "test_a_primer_is_an_oligonucleotide": 174.8,
-          "test_an_oligonucleotide_is_its_canonical_helm": 159.3,
-          "test_first_party_fixtures_include_declared_dependencies_in_build_order": 0.3,
-          "test_it_is_valid_and_its_migrations_are_current[antibody]": 29.5,
-          "test_it_is_valid_and_its_migrations_are_current[antibody_3d]": 27.8,
-          "test_it_is_valid_and_its_migrations_are_current[antibody_rearrangements]": 39.5,
-          "test_it_is_valid_and_its_migrations_are_current[biologics_ms]": 46.9,
-          "test_it_is_valid_and_its_migrations_are_current[cell_lines]": 15.3,
-          "test_it_is_valid_and_its_migrations_are_current[complex]": 29.4,
-          "test_it_is_valid_and_its_migrations_are_current[conjugate]": 44.4,
-          "test_it_is_valid_and_its_migrations_are_current[dna]": 15.2,
-          "test_it_is_valid_and_its_migrations_are_current[equipment]": 13.4,
-          "test_it_is_valid_and_its_migrations_are_current[experiments]": 14.2,
-          "test_it_is_valid_and_its_migrations_are_current[inventory]": 13.7,
-          "test_it_is_valid_and_its_migrations_are_current[lab_roles]": 3.9,
-          "test_it_is_valid_and_its_migrations_are_current[lots]": 14.1,
-          "test_it_is_valid_and_its_migrations_are_current[mouse_strains]": 14.5,
-          "test_it_is_valid_and_its_migrations_are_current[oligo]": 16.2,
-          "test_it_is_valid_and_its_migrations_are_current[plasmid]": 26.6,
-          "test_it_is_valid_and_its_migrations_are_current[plasmid_sequencing]": 35.2,
-          "test_it_is_valid_and_its_migrations_are_current[plate_assays]": 16.0,
-          "test_it_is_valid_and_its_migrations_are_current[plugin-template]": 4.5,
-          "test_it_is_valid_and_its_migrations_are_current[polymer]": 18.3,
-          "test_it_is_valid_and_its_migrations_are_current[protein]": 25.0,
-          "test_it_is_valid_and_its_migrations_are_current[proteomics]": 35.2,
-          "test_it_is_valid_and_its_migrations_are_current[qc]": 13.0,
-          "test_it_is_valid_and_its_migrations_are_current[qc_release]": 22.6,
-          "test_it_is_valid_and_its_migrations_are_current[reagents]": 16.1,
-          "test_it_is_valid_and_its_migrations_are_current[requests]": 15.0,
-          "test_it_is_valid_and_its_migrations_are_current[samples]": 15.6,
-          "test_it_is_valid_and_its_migrations_are_current[sequencing]": 14.1,
-          "test_it_is_valid_and_its_migrations_are_current[sequencing_analysis]": 15.1,
-          "test_it_is_valid_and_its_migrations_are_current[small_molecule]": 11.0,
-          "test_it_is_valid_and_its_migrations_are_current[stability]": 18.0,
-          "test_it_is_valid_and_its_migrations_are_current[strains]": 31.0,
-          "test_lab_stock_lot_inherits_its_material_declaration": 1.6,
-          "test_one_molecule_in_several_databases_records_keeps_each_projects_accession": 173.2,
-          "test_they_migrate_forwards_and_back_and_store_entities": 583.8
+          "test_a_linear_plasmid_is_one_molecule_from_either_strand_and_not_from_another_origin": 139.8,
+          "test_a_plasmid_is_found_from_any_origin_and_on_either_strand": 100.5,
+          "test_a_primer_is_an_oligonucleotide": 131.6,
+          "test_an_oligonucleotide_is_its_canonical_helm": 122.8,
+          "test_first_party_fixtures_include_declared_dependencies_in_build_order": 0.2,
+          "test_it_is_valid_and_its_migrations_are_current[antibody]": 24.0,
+          "test_it_is_valid_and_its_migrations_are_current[antibody_3d]": 21.4,
+          "test_it_is_valid_and_its_migrations_are_current[antibody_rearrangements]": 30.9,
+          "test_it_is_valid_and_its_migrations_are_current[biologics_ms]": 33.4,
+          "test_it_is_valid_and_its_migrations_are_current[cell_lines]": 13.2,
+          "test_it_is_valid_and_its_migrations_are_current[complex]": 23.4,
+          "test_it_is_valid_and_its_migrations_are_current[conjugate]": 31.4,
+          "test_it_is_valid_and_its_migrations_are_current[dna]": 11.4,
+          "test_it_is_valid_and_its_migrations_are_current[equipment]": 11.8,
+          "test_it_is_valid_and_its_migrations_are_current[experiments]": 11.5,
+          "test_it_is_valid_and_its_migrations_are_current[inventory]": 11.8,
+          "test_it_is_valid_and_its_migrations_are_current[lab_roles]": 3.3,
+          "test_it_is_valid_and_its_migrations_are_current[lots]": 12.4,
+          "test_it_is_valid_and_its_migrations_are_current[mouse_strains]": 12.5,
+          "test_it_is_valid_and_its_migrations_are_current[oligo]": 13.7,
+          "test_it_is_valid_and_its_migrations_are_current[plasmid]": 21.1,
+          "test_it_is_valid_and_its_migrations_are_current[plasmid_sequencing]": 28.0,
+          "test_it_is_valid_and_its_migrations_are_current[plate_assays]": 12.6,
+          "test_it_is_valid_and_its_migrations_are_current[plugin-template]": 3.1,
+          "test_it_is_valid_and_its_migrations_are_current[polymer]": 15.5,
+          "test_it_is_valid_and_its_migrations_are_current[protein]": 21.6,
+          "test_it_is_valid_and_its_migrations_are_current[proteomics]": 23.8,
+          "test_it_is_valid_and_its_migrations_are_current[qc]": 11.9,
+          "test_it_is_valid_and_its_migrations_are_current[qc_release]": 19.3,
+          "test_it_is_valid_and_its_migrations_are_current[reagents]": 13.4,
+          "test_it_is_valid_and_its_migrations_are_current[requests]": 11.5,
+          "test_it_is_valid_and_its_migrations_are_current[samples]": 13.0,
+          "test_it_is_valid_and_its_migrations_are_current[sequencing]": 11.1,
+          "test_it_is_valid_and_its_migrations_are_current[sequencing_analysis]": 12.4,
+          "test_it_is_valid_and_its_migrations_are_current[small_molecule]": 9.3,
+          "test_it_is_valid_and_its_migrations_are_current[stability]": 14.3,
+          "test_it_is_valid_and_its_migrations_are_current[strains]": 24.3,
+          "test_lab_stock_lot_inherits_its_material_declaration": 0.6,
+          "test_one_molecule_in_several_databases_records_keeps_each_projects_accession": 118.9,
+          "test_they_migrate_forwards_and_back_and_store_entities": 330.3
         },
-        "seconds": 2102.9,
+        "seconds": 1476.9,
         "tests": 40
       },
       "server/tests/test_first_party_reviews.py": {
@@ -2802,9 +2814,9 @@
       },
       "server/tests/test_first_party_uninstall.py": {
         "cases": {
-          "test_all_first_party_migrations_reverse_after_sync": 1773.6
+          "test_all_first_party_migrations_reverse_after_sync": 826.5
         },
-        "seconds": 1773.6,
+        "seconds": 826.5,
         "tests": 1
       },
       "server/tests/test_flow_fixtures.py": {
@@ -2848,7 +2860,7 @@
         "tests": 72
       },
       "server/tests/test_instrument_intake.py": {
-        "seconds": 287.1,
+        "seconds": 221.9,
         "tests": 2
       },
       "server/tests/test_inventory_layouts.py": {
@@ -3102,96 +3114,97 @@
       },
       "server/tests/test_plugin_migrations.py": {
         "cases": {
-          "test_a_deployment_built_from_its_lockfile": 169.3,
+          "test_a_deployment_built_from_its_lockfile": 149.1,
           "test_a_field_cant_become_or_stop_being_a_state_field[before0-after0-is a state field]": 4.1,
-          "test_a_field_cant_become_or_stop_being_a_state_field[before1-after1-would become a state field]": 3.9,
-          "test_a_manifest_default_is_enough_for_a_new_field": 80.9,
-          "test_a_purged_plugin_is_dropped_once_its_purge_is_due": 152.4,
-          "test_a_removed_fields_values_and_changes_are_read_back_at_earlier_revisions": 94.3,
-          "test_a_removed_state_field_moves_its_records_states": 113.5,
-          "test_a_renamed_state_field_keeps_its_locks": 92.7,
-          "test_a_reverse_backfill_records_the_value_it_restores": 89.5,
-          "test_a_rollback_that_loses_a_value_fails": 82.4,
-          "test_a_state_that_locks_locks_the_records_in_it": 91.0,
-          "test_a_type_that_changes_needs_a_higher_schema_version": 5.8,
-          "test_a_type_whose_only_people_are_in_rows_loads": 63.7,
-          "test_after_cannot_explain_an_unrecorded_fill": 76.6,
-          "test_an_analyst_role_reads_only_the_views": 95.8,
-          "test_an_empty_history_table_keeps_its_guard_throughout_a_migration": 98.0,
-          "test_an_upgrade_adds_a_field_to_a_list_of_rows": 103.2,
-          "test_an_upgrade_adds_a_list_of_rows": 119.1,
-          "test_an_upgrade_keeps_each_revisions_values_as_its_migrations_say": 82.8,
-          "test_an_upgrade_keeps_the_samples_and_rolls_back": 76.5,
-          "test_an_upgrade_needs_a_commit_and_a_database": 4.4,
-          "test_an_upgrade_removes_lists_of_rows_and_references": 110.6,
-          "test_an_upgrade_renames_a_list_of_rows": 102.5,
-          "test_an_upgrade_that_cant_be_rolled_back_fails_unless_its_one_way": 162.2,
-          "test_an_upgrade_that_loses_a_revisions_values_fails": 79.9,
-          "test_changes_keep_history": 80.5,
-          "test_changes_that_would_lose_history_are_refused[change0-message0]": 3.9,
-          "test_changes_that_would_lose_history_are_refused[change1-message1]": 4.0,
-          "test_changes_that_would_lose_history_are_refused[change2-error: `mass` of acme/lab.Sample can't change from g to m: they measure different things.]": 3.9,
-          "test_check_fails_when_manifests_change": 4.1,
-          "test_deploy_preserves_and_attributes_migrated_values[append]": 95.3,
-          "test_deploy_preserves_and_attributes_migrated_values[both]": 89.7,
-          "test_deploy_preserves_and_attributes_migrated_values[existing]": 98.5,
-          "test_deploy_preserves_and_attributes_migrated_values[history]": 93.7,
-          "test_deploy_preserves_and_attributes_migrated_values[new]": 86.9,
-          "test_deploy_preserves_and_attributes_migrated_values[recorded]": 110.5,
-          "test_deploy_preserves_and_attributes_migrated_values[reverse]": 110.3,
-          "test_deploy_preserves_the_history_table_of_an_inherited_field": 89.1,
-          "test_deploy_requires_matching_live_and_history_renames_in_both_directions": 110.3,
-          "test_fixture_plugins_migrate_forwards_and_back": 328.9,
-          "test_generated_models_store_entities": 159.1,
-          "test_history_is_append_only_for_every_role": 88.9,
-          "test_how_a_field_is_shown_isnt_a_new_schema": 82.7,
-          "test_indexing_a_field_adds_search_indexes_after_pg_trgm": 79.3,
-          "test_lab_defined_material_and_aliquot_fields": 168.6,
-          "test_makemigrations_needs_dependencies": 8.1,
+          "test_a_field_cant_become_or_stop_being_a_state_field[before1-after1-would become a state field]": 3.6,
+          "test_a_manifest_default_is_enough_for_a_new_field": 102.4,
+          "test_a_new_models_indexes_and_constraints_are_made_with_it": 0.0,
+          "test_a_purged_plugin_is_dropped_once_its_purge_is_due": 160.5,
+          "test_a_removed_fields_values_and_changes_are_read_back_at_earlier_revisions": 111.2,
+          "test_a_removed_state_field_moves_its_records_states": 93.7,
+          "test_a_renamed_state_field_keeps_its_locks": 102.9,
+          "test_a_reverse_backfill_records_the_value_it_restores": 94.1,
+          "test_a_rollback_that_loses_a_value_fails": 98.4,
+          "test_a_state_that_locks_locks_the_records_in_it": 100.8,
+          "test_a_type_that_changes_needs_a_higher_schema_version": 5.7,
+          "test_a_type_whose_only_people_are_in_rows_loads": 90.8,
+          "test_after_cannot_explain_an_unrecorded_fill": 79.8,
+          "test_an_analyst_role_reads_only_the_views": 100.4,
+          "test_an_empty_history_table_keeps_its_guard_throughout_a_migration": 96.2,
+          "test_an_upgrade_adds_a_field_to_a_list_of_rows": 131.7,
+          "test_an_upgrade_adds_a_list_of_rows": 129.5,
+          "test_an_upgrade_keeps_each_revisions_values_as_its_migrations_say": 88.4,
+          "test_an_upgrade_keeps_the_samples_and_rolls_back": 105.6,
+          "test_an_upgrade_needs_a_commit_and_a_database": 4.5,
+          "test_an_upgrade_removes_lists_of_rows_and_references": 127.0,
+          "test_an_upgrade_renames_a_list_of_rows": 141.9,
+          "test_an_upgrade_that_cant_be_rolled_back_fails_unless_its_one_way": 171.8,
+          "test_an_upgrade_that_loses_a_revisions_values_fails": 94.1,
+          "test_changes_keep_history": 98.6,
+          "test_changes_that_would_lose_history_are_refused[change0-message0]": 5.2,
+          "test_changes_that_would_lose_history_are_refused[change1-message1]": 5.3,
+          "test_changes_that_would_lose_history_are_refused[change2-error: `mass` of acme/lab.Sample can't change from g to m: they measure different things.]": 4.4,
+          "test_check_fails_when_manifests_change": 4.8,
+          "test_deploy_preserves_and_attributes_migrated_values[append]": 106.9,
+          "test_deploy_preserves_and_attributes_migrated_values[both]": 99.0,
+          "test_deploy_preserves_and_attributes_migrated_values[existing]": 107.0,
+          "test_deploy_preserves_and_attributes_migrated_values[history]": 100.0,
+          "test_deploy_preserves_and_attributes_migrated_values[new]": 101.4,
+          "test_deploy_preserves_and_attributes_migrated_values[recorded]": 115.5,
+          "test_deploy_preserves_and_attributes_migrated_values[reverse]": 78.0,
+          "test_deploy_preserves_the_history_table_of_an_inherited_field": 100.2,
+          "test_deploy_requires_matching_live_and_history_renames_in_both_directions": 127.2,
+          "test_fixture_plugins_migrate_forwards_and_back": 257.8,
+          "test_generated_models_store_entities": 160.6,
+          "test_history_is_append_only_for_every_role": 86.8,
+          "test_how_a_field_is_shown_isnt_a_new_schema": 60.0,
+          "test_indexing_a_field_adds_search_indexes_after_pg_trgm": 94.7,
+          "test_lab_defined_material_and_aliquot_fields": 150.2,
+          "test_makemigrations_needs_dependencies": 9.4,
           "test_makemigrations_writes_to_the_plugin": 4.0,
-          "test_migrations_are_named_after_what_changed": 4.1,
-          "test_migrations_change_columns_under_the_views_and_sync_makes_them_again": 123.1,
-          "test_renaming_a_type_renames_its_entities": 98.8,
-          "test_reversing_an_added_field_only_drops_its_column_guards": 103.3,
-          "test_revisions_follow_field_names_through_upgrade_and_rollback": 123.0,
-          "test_state_fields_migrate_and_a_removed_state_moves_its_records": 101.5,
-          "test_sync_makes_hrids_identities_views_and_comments": 193.7,
-          "test_the_database_enforces_field_rules": 150.9,
-          "test_two_namespaces_plugins_of_one_name_install_side_by_side": 81.0,
-          "test_types_cant_be_deleted": 3.8,
-          "test_upgrade_checks_the_value_of_a_recorded_fill": 179.8,
-          "test_upgrade_uses_complete_fixtures_with_included_references[False]": 79.8,
-          "test_upgrade_uses_complete_fixtures_with_included_references[True]": 86.9
+          "test_migrations_are_named_after_what_changed": 4.2,
+          "test_migrations_change_columns_under_the_views_and_sync_makes_them_again": 114.4,
+          "test_renaming_a_type_renames_its_entities": 102.9,
+          "test_reversing_an_added_field_only_drops_its_column_guards": 145.6,
+          "test_revisions_follow_field_names_through_upgrade_and_rollback": 121.4,
+          "test_state_fields_migrate_and_a_removed_state_moves_its_records": 118.6,
+          "test_sync_makes_hrids_identities_views_and_comments": 161.4,
+          "test_the_database_enforces_field_rules": 129.4,
+          "test_two_namespaces_plugins_of_one_name_install_side_by_side": 92.3,
+          "test_types_cant_be_deleted": 4.1,
+          "test_upgrade_checks_the_value_of_a_recorded_fill": 161.2,
+          "test_upgrade_uses_complete_fixtures_with_included_references[False]": 84.2,
+          "test_upgrade_uses_complete_fixtures_with_included_references[True]": 91.6
         },
-        "seconds": 5384.7,
-        "tests": 60
+        "seconds": 5596.7,
+        "tests": 61
       },
       "server/tests/test_plugin_migrations_deploy.py": {
         "cases": {
-          "test_a_database_a_newer_iki_migrated_is_refused": 130.0,
-          "test_a_deploy_that_fails_halfway_leaves_the_guards_as_they_were": 152.4,
-          "test_a_migration_can_change_a_guarded_column[drop]": 154.4,
-          "test_a_migration_can_change_a_guarded_column[rename]": 138.5,
-          "test_a_migration_can_change_a_guarded_column[type]": 117.1,
-          "test_a_migration_can_drop_a_reference_to_several_types": 136.2,
-          "test_a_plugin_made_for_another_iki_is_refused": 13.5,
-          "test_a_plugin_migration_that_needs_a_newer_iki_is_refused_naming_both": 13.8,
-          "test_a_rollback_can_change_a_guarded_column_back": 109.3,
-          "test_a_rollback_that_would_lose_data_changes_nothing": 140.3,
-          "test_an_identity_change_is_refused_on_a_type_with_entries_until_its_migrated": 143.7,
-          "test_applied_migrations_cant_change": 128.0,
-          "test_deploy_needs_the_current_manifest_when_plugin_migrations_are_applied": 143.5,
-          "test_deploy_requires_review_before_adding_a_rule_existing_records_break": 159.8,
-          "test_deploying_an_older_build_reverses_what_it_lacks": 169.0,
-          "test_irreversible_migrations_block_a_rollback": 139.0,
+          "test_a_database_a_newer_iki_migrated_is_refused": 105.5,
+          "test_a_deploy_that_fails_halfway_leaves_the_guards_as_they_were": 125.9,
+          "test_a_migration_can_change_a_guarded_column[drop]": 117.5,
+          "test_a_migration_can_change_a_guarded_column[rename]": 128.5,
+          "test_a_migration_can_change_a_guarded_column[type]": 127.0,
+          "test_a_migration_can_drop_a_reference_to_several_types": 102.9,
+          "test_a_plugin_made_for_another_iki_is_refused": 11.1,
+          "test_a_plugin_migration_that_needs_a_newer_iki_is_refused_naming_both": 11.6,
+          "test_a_rollback_can_change_a_guarded_column_back": 125.8,
+          "test_a_rollback_that_would_lose_data_changes_nothing": 116.5,
+          "test_an_identity_change_is_refused_on_a_type_with_entries_until_its_migrated": 107.9,
+          "test_applied_migrations_cant_change": 102.6,
+          "test_deploy_needs_the_current_manifest_when_plugin_migrations_are_applied": 117.0,
+          "test_deploy_requires_review_before_adding_a_rule_existing_records_break": 129.8,
+          "test_deploying_an_older_build_reverses_what_it_lacks": 110.1,
+          "test_irreversible_migrations_block_a_rollback": 104.6,
           "test_mixed_preflight_refusal_identifies_partial_checks_and_exact_counts": 0.0,
-          "test_no_write_skips_a_guard_while_a_deploy_migrates[rebuild]": 145.4,
-          "test_no_write_skips_a_guard_while_a_deploy_migrates[rename]": 132.8,
-          "test_plugins_cant_simply_disappear": 132.8,
-          "test_rollback_reads_a_replacement_state_without_reversing_its_retained_tables": 160.0,
+          "test_no_write_skips_a_guard_while_a_deploy_migrates[rebuild]": 116.0,
+          "test_no_write_skips_a_guard_while_a_deploy_migrates[rename]": 127.2,
+          "test_plugins_cant_simply_disappear": 108.2,
+          "test_rollback_reads_a_replacement_state_without_reversing_its_retained_tables": 131.6,
           "test_the_app_can_only_read_the_kept_copies": 0.0
         },
-        "seconds": 2559.6,
+        "seconds": 2127.4,
         "tests": 22
       },
       "server/tests/test_plugin_purge.py": {
@@ -3388,10 +3401,7 @@
         "tests": 15
       },
       "server/tests/test_review_procedures.py": {
-        "cases": {
-          "test_the_installed_procedures_follow_each_projects_choice": 388.6
-        },
-        "seconds": 388.6,
+        "seconds": 236.1,
         "tests": 1
       },
       "server/tests/test_row_ids.py": {
@@ -3619,7 +3629,7 @@
         "tests": 10
       },
       "server/tests/test_stability.py": {
-        "seconds": 297.1,
+        "seconds": 165.6,
         "tests": 14
       },
       "server/tests/test_starter_api.py": {
@@ -3671,7 +3681,7 @@
         "tests": 9
       },
       "server/tests/test_strains.py": {
-        "seconds": 248.4,
+        "seconds": 146.3,
         "tests": 1
       },
       "server/tests/test_tasks.py": {

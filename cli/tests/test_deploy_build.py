@@ -27,6 +27,9 @@ AUTHOR_INPUTS = (
 )
 
 
+pytestmark = pytest.mark.server_tools
+
+
 def errors(err: str) -> str:
     """What a build wrote besides the warning that acme/protein's samples draw by purpose, a
     provisional key (ADR 0293): every build of the fixtures says it."""

@@ -117,6 +117,7 @@ def build(tmp_path: Path, sha: str, *mirrors: str) -> int:
 
 
 @builds_release_modules
+@pytest.mark.server_tools
 def test_ikis_plugin_comes_from_the_mirror_and_says_so(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -138,6 +139,7 @@ def test_ikis_plugin_comes_from_the_mirror_and_says_so(
 
 
 @builds_release_modules
+@pytest.mark.server_tools
 def test_mirrors_are_tried_in_order(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     empty, other = (f"file://{tmp_path / name}" for name in ("empty", "other"))
     for name in ("empty", "other"):
@@ -153,6 +155,7 @@ def test_mirrors_are_tried_in_order(tmp_path: Path, capsys: pytest.CaptureFixtur
     assert CANONICAL not in err
 
 
+@pytest.mark.server_tools
 def test_a_mirror_cant_serve_a_commit_of_its_own(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -164,6 +167,7 @@ def test_a_mirror_cant_serve_a_commit_of_its_own(
     assert not (tmp_path / "plugins").exists()
 
 
+@pytest.mark.server_tools
 def test_selecting_a_mirror_checks_its_tree_even_when_the_lock_names_that_url(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -182,6 +186,7 @@ def test_the_list_holds_this_checkouts_tree(tmp_path: Path) -> None:
     assert tree in first_party.trees("iki/dna")
 
 
+@pytest.mark.server_tools
 def test_gits_own_config_cant_quietly_send_ikis_repository_elsewhere(
     tmp_path: Path, _environment: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -239,6 +244,7 @@ def test_fetch_accepts_credential_and_spelling_changes_to_the_same_repository(
         ("https://git.acme.example/iki.git?ref=main", "has a query or fragment"),
     ],
 )
+@pytest.mark.server_tools
 def test_a_mirror_is_an_https_or_ssh_url_without_credentials(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

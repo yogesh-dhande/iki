@@ -62,6 +62,7 @@ def test_the_builder_stages_a_context_as_a_deployments_build_does(tmp_path: Path
     assert (tmp_path / "Dockerfile").read_text() == writer_build.dockerfile()
 
 
+@pytest.mark.server_tools
 def test_both_worker_distributions_leave_the_writers_to_the_server(tmp_path: Path) -> None:
     """A writer's crate is built into the plugin image and run by the server (ADR 0230), so
     the archive self-hosted workers fetch and the backend worker image both leave it out,

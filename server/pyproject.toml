@@ -3,7 +3,7 @@ name = "iki-server"
 version = "0.1.0.dev0"
 description = "Iki server: the Django project behind the Iki API, MCP server and web UI."
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.14"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "The Iki Authors" }]
@@ -45,7 +45,7 @@ dependencies = [
 c = ["psycopg[c]>=3.3.9"]
 
 [tool.uv.sources]
-iki-spec = { workspace = true }
+iki-spec = { path = "../spec", editable = true }
 
 [project.scripts]
 iki-server = "iki_server.manage:main"

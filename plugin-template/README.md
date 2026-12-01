@@ -48,7 +48,7 @@ and activate it with `. ../iki-test-env/bin/activate` before testing. [Worker re
 
 ```sh
 export IKI_VERSION=0.1.0  # use your deployment's release
-uv tool install "iki-cli==$IKI_VERSION"
+uv tool install --python 3.14 "iki-cli==$IKI_VERSION"
 iki plugin validate .
 rm migrations/0001_initial.py
 iki plugin makemigrations .

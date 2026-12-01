@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TextIO
 
+from iki_cli import server_tools
+
 #: The most a bundle may come to, uncompressed, when it's checked here.
 LIMIT = 1024**4
 
@@ -90,7 +92,13 @@ def _pairs(values: list[str], *, key_first: bool) -> dict[str, str] | None:
     return out
 
 
-def run_verify(args: argparse.Namespace, out: TextIO = sys.stdout, err: TextIO = sys.stderr) -> int:
+def run_verify(
+    args: argparse.Namespace, out: TextIO | None = None, err: TextIO | None = None
+) -> int:
+    out = out if out is not None else sys.stdout
+    err = err if err is not None else sys.stderr
+    if not server_tools.available(err):
+        return 1
     from iki_server.bundles import reading
     from iki_server.signatures import offline
 
