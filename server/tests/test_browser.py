@@ -6062,11 +6062,10 @@ def test_an_ended_session_signs_in_again_and_comes_back(open_as: Any, world: Wor
     # Once the overview has what it asked for: had a request of it still been going, its
     # answer would send the page to sign in, coming back to the overview.
     page.get_by_text("Your role").wait_for()
-    # Its costs, and its plugins' sections (the test plugin's board has one, ADR 0117).
     page.wait_for_function(
-        "() => [/\\/costs$/, /^\\/api\\/v1\\/components\\/.+\\/entities$/].every((path) =>"
-        " performance.getEntriesByType('resource')"
-        ".some((e) => path.test(new URL(e.name).pathname) && e.responseEnd > 0))"
+        "() => performance.getEntriesByType('resource').some((e) =>"
+        " /^\\/api\\/v1\\/projects\\/[^/]+\\/overview$/.test(new URL(e.name).pathname)"
+        " && e.responseEnd > 0)"
     )
     quiet()
     # The session ends (signed out elsewhere, or deactivated) while the page is open.
