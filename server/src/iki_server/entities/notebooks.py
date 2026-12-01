@@ -11,7 +11,7 @@ from uuid import UUID
 
 from django.core.exceptions import PermissionDenied
 from django.db import connection, transaction
-from django.db.models import F, QuerySet
+from django.db.models import F, Q, QuerySet
 from django.http import Http404
 
 from iki_plugin_iki__core.models import NotebookEntry
@@ -216,8 +216,8 @@ def draft(entity: Entity) -> tuple[int, list[dict[str, Any]], bool]:
 def correction(entity: Entity, user: User) -> dict[str, Any] | None:
     """For an entry whose lock was lifted, whose saves each need a reason (ADR 0120): the
     state change that lifted it, and the reason this person gave for their own saves since,
-    which their editor sends again with each until the entry locks again. Their agents'
-    saves don't count: each actor gives its own."""
+    which their editor sends again with each until the entry locks again. Each actor gives
+    its own: a person's agent doesn't take theirs, nor they their agent's."""
     if not entity.has_been_locked or entity.locked:
         return None
     lifted = (
@@ -229,10 +229,10 @@ def correction(entity: Entity, user: User) -> dict[str, Any] | None:
     if lifted is None:
         # No revision says what lifted it, so no round to have given a reason in.
         return {"lifted": None, "reason": ""}
+    agent = log.current_agent_info()
     given = (
-        NotebookEdit.objects.filter(
-            entity=entity, user=user, agent__isnull=True, base_revision__gte=lifted.number
-        )
+        NotebookEdit.objects.filter(entity=entity, user=user, base_revision__gte=lifted.number)
+        .filter(Q(agent__key=agent.key()) if agent else Q(agent__isnull=True))
         .exclude(reason="")
         .order_by("-sequence")
         .values_list("reason", flat=True)

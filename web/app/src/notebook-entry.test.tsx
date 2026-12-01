@@ -565,9 +565,22 @@ describe("a notebook entry's page", () => {
     expect(given).toHaveTextContent(
       "Your changes are saved with your reason: “Added the positive control review asked for”.",
     );
-    expect(
-      within(given).getByRole("button", { name: "Change your reason for these changes" }),
-    ).toBeInTheDocument();
+
+    // Changing it: the next save carries the new reason.
+    await user.click(
+      within(given).getByRole("button", { name: "Change reason for these changes" }),
+    );
+    const field = within(doc).getByRole("textbox", { name: "Your reason for these changes" });
+    expect(field).toHaveValue("Added the positive control review asked for");
+    await user.clear(field);
+    await user.type(field, "Added the positive control and its blank");
+    await user.click(within(doc).getByRole("button", { name: "Use this reason" }));
+    await user.type(last(within(doc).getAllByRole("textbox", { name: "Text" })), "Blank: 0.05");
+    await waitFor(() => {
+      expect((calls("PUT", DRAFT).at(-1)?.body as { reason: string }).reason).toBe(
+        "Added the positive control and its blank",
+      );
+    });
   });
 
   it("lists its keyboard shortcuts", async () => {

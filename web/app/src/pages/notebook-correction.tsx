@@ -59,7 +59,7 @@ export function CorrectionPanel({
         </p>
         <Button
           variant="quiet"
-          label="Change your reason for these changes"
+          label="Change reason for these changes"
           onClick={() => {
             setTyped(draft.reason);
             setMissing(false);
@@ -89,7 +89,9 @@ export function CorrectionPanel({
       aria-describedby={`${id}-why`}
     >
       <h3 className="alert-title" id={`${id}-title`}>
-        {correction.lifted ? `Returned to ${correction.lifted.state_to.label}` : "Lock lifted"}
+        {correction.lifted
+          ? `Returned to ${correction.lifted.state_to.label}`
+          : "Changes need a reason"}
       </h3>
       <div id={`${id}-why`}>
         <p>{lifted}</p>

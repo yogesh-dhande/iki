@@ -388,11 +388,12 @@ def test_a_returned_entry_says_why_and_keeps_each_corrections_reason(world: Worl
     checkpoint(author, url, saved, "submit")
     signed(world, "editor", entry["id"], "submitted", field="review")
     assert response(author.get(url + "/draft"))["correction"] is None  # locked: no editing
-    # The reviewer returns it to Draft: a signed reversal, with their reason.
-    signed(world, "admin", entry["id"], "recorded", field="review", reason="No positive control")
+    # Returned to Draft: a signed reversal of the author's submission, so the author signs it
+    # (ADR 0126), with the reason review gave.
+    signed(world, "editor", entry["id"], "recorded", field="review", reason="No positive control")
     returned = response(author.get(url + "/draft"))
     lifted = returned["correction"]["lifted"]
-    assert lifted["user"]["id"] == str(world.users["admin"].pk)
+    assert lifted["user"]["id"] == str(world.users["editor"].pk)
     assert lifted["reason"] == "No positive control"
     assert lifted["state_from"] == {"name": "submitted", "label": "Submitted"}
     assert lifted["state_to"] == {"name": "recorded", "label": "Draft"}
@@ -437,7 +438,7 @@ def test_a_returned_entry_says_why_and_keeps_each_corrections_reason(world: Worl
 
     # Submitted and returned again: a new round, with a reason of its own.
     signed(world, "editor", entry["id"], "submitted", field="review")
-    signed(world, "admin", entry["id"], "recorded", field="review", reason="Wrong plate map")
+    signed(world, "editor", entry["id"], "recorded", field="review", reason="Wrong plate map")
     assert response(author.get(url + "/draft"))["correction"]["reason"] == ""
 
 
