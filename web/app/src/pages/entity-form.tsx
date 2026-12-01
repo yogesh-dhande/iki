@@ -18,12 +18,15 @@
  *   specification, asks why to save it anyway: it's saved, and held.
  * - Leaving an edit with changes unsaved (a link, Back, closing the tab) asks
  *   first; the save goes to the record without asking.
+ * - A new record of a type with an importer (ADR 0052) can be imported from a file
+ *   instead, and a reference its identity is (a plasmid's sequence) can import the record
+ *   it names, each by a run of the importer in place (entity-import.tsx).
  */
 
 import { isApiError, unwrap, isStale } from "@ikisci/sdk";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { useEffect, useRef, useState, type ReactNode, type SubmitEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode, type SubmitEvent } from "react";
 
 import { iki, useApiMutation } from "../api";
 import {
@@ -53,6 +56,7 @@ import {
   type Read,
 } from "../entity-values";
 import { useForm, useUploadWait } from "../forms";
+import { filledFrom, importersOf } from "../importers";
 import { usePageTitle } from "../layout";
 import {
   Button,
@@ -69,10 +73,12 @@ import { APP_TYPE } from "../apps";
 import { createdMessage } from "../registries";
 import { fieldLabels, isServiceField, listed, writableFields } from "../requests";
 import { useRevisioned, type IfMatch } from "../revisioned";
+import { actionsQuery } from "../runs";
 
 import { breakErrors, useHeldBreaks, useRuleBreaks, type RuleBreak } from "../rules";
 
 import { AppPreview } from "./app-preview";
+import { FillWith, ImportForField, ImportNew, type FillChoice } from "./entity-import";
 import { useProject } from "../project";
 
 type Drafts = Record<string, Draft>;
@@ -144,6 +150,7 @@ function Fields({
   projectId,
   creating = false,
   others,
+  after,
 }: {
   type: EntityType;
   /** The fields to offer: for a request, only its reader's side's. */
@@ -161,6 +168,8 @@ function Fields({
   projectId: string | ((field: FieldDef) => string);
   /** A new record's: its state fields start in their initial states. */
   creating?: boolean;
+  /** What goes under a field, by its name: a new plasmid's sequence's import, say. */
+  after?: Record<string, ReactNode>;
 }) {
   const computed = type.fields.filter((f) => f.computed && !f.detached);
   // Worked out by an expression as it's saved (ADR 0297), or set by its plugin's actions.
@@ -180,21 +189,23 @@ function Fields({
   return (
     <>
       {fields.map((field) => (
-        <FieldInput
-          key={field.name}
-          field={field}
-          type={type}
-          types={types}
-          draft={drafts[field.name] ?? null}
-          onChange={(draft) => {
-            setDraft(field.name, draft);
-          }}
-          error={errors[`values/${field.name}`]}
-          errors={errors}
-          note={notes[field.name]}
-          disabled={locked.has(field.name)}
-          projectId={typeof projectId === "string" ? projectId : projectId(field)}
-        />
+        <Fragment key={field.name}>
+          <FieldInput
+            field={field}
+            type={type}
+            types={types}
+            draft={drafts[field.name] ?? null}
+            onChange={(draft) => {
+              setDraft(field.name, draft);
+            }}
+            error={errors[`values/${field.name}`]}
+            errors={errors}
+            note={notes[field.name]}
+            disabled={locked.has(field.name)}
+            projectId={typeof projectId === "string" ? projectId : projectId(field)}
+          />
+          {after?.[field.name]}
+        </Fragment>
       ))}
       {worked.length ? (
         <p className="muted">
@@ -510,6 +521,49 @@ function NewEntityForm({ type, types }: { type: EntityType; types: EntityType[] 
   const label = inSentence(type.label);
   const registers = type.identity.length > 0;
   const uploads = useUploadWait(Object.values(drafts), `create the ${label}`);
+  // Its importers (ADR 0052), to fill it in from a file; and, for a reference its identity
+  // is, the importers of the record it names, to import that from a file in place.
+  const actions = useQuery(actionsQuery).data;
+  const own = actions ? importersOf(actions, types, [type.name]) : [];
+  const [fill, setFill] = useState<FillChoice>("type");
+  const importing = fill === "import" && own.length > 0;
+  const after: Record<string, ReactNode> = {};
+  for (const field of fields) {
+    if (field.type !== "ref" || !type.identity.includes(field.name) || !actions) continue;
+    const theirs = importersOf(actions, types, field.to);
+    if (!theirs.length) continue;
+    after[field.name] = (
+      <ImportForField
+        project={project}
+        type={type}
+        field={field}
+        types={types}
+        importers={theirs}
+        onPicked={(record) => {
+          const made = filledFrom(
+            type,
+            fields,
+            drafts,
+            field,
+            record,
+            types.find((t) => t.name === record.type),
+          );
+          setDrafts(made.drafts);
+          return made.filled;
+        }}
+      />
+    );
+  }
+  const cancel = (
+    <Link
+      to="/projects/$slug/entities/"
+      params={{ slug: project.slug }}
+      search={{ type: type.name }}
+      className={buttonClass("quiet")}
+    >
+      Cancel
+    </Link>
+  );
 
   function send() {
     if (uploads.waiting) return;
@@ -549,67 +603,70 @@ function NewEntityForm({ type, types }: { type: EntityType; types: EntityType[] 
             About {inSentence(type.label_plural)}
           </Link>
         </p>
-        {form.alert}
-        <form
-          {...form.props}
-          onSubmit={(event: SubmitEvent<HTMLFormElement>) => {
-            event.preventDefault();
-            send();
-          }}
-        >
-          <Fields
-            type={type}
-            fields={fields}
-            others={
-              type.request
-                ? [otherSide(type), "Once it’s made, send it to a service from its page."]
-                    .filter(Boolean)
-                    .join(" ")
-                : null
-            }
-            types={types}
-            drafts={drafts}
-            setDraft={(name, draft) => {
-              setDrafts((current) => ({ ...current, [name]: draft }));
-            }}
-            errors={{ ...said.errors, ...form.errors }}
-            creating
-            notes={said.notes}
-            locked={new Set()}
-            projectId={project.id}
-          />
-          {hold ? (
-            <HoldReason
-              found={found}
-              value={holdReason}
-              onChange={setHoldReason}
-              error={form.errors["hold_reason"]}
-              asked={held.fromIki}
-            />
-          ) : null}
-          <Reason value={reason} onChange={setReason} error={form.errors["reason"]} />
-          <div className="actions">
-            <Button
-              type="submit"
-              variant="primary"
-              busy={create.isPending}
-              busyText="Creating…"
-              disabled={uploads.waiting}
-              describedBy={uploads.describedBy}
+        {own.length ? (
+          <FillWith value={fill} onChange={setFill} importers={own} project={project} />
+        ) : null}
+        {importing ? (
+          <ImportNew project={project} type={type} types={types} importers={own} cancel={cancel} />
+        ) : (
+          <>
+            {form.alert}
+            <form
+              {...form.props}
+              onSubmit={(event: SubmitEvent<HTMLFormElement>) => {
+                event.preventDefault();
+                send();
+              }}
             >
-              Create {label}
-            </Button>
-            <Link
-              to="/projects/$slug/entities/"
-              params={{ slug: project.slug }}
-              search={{ type: type.name }}
-              className={buttonClass("quiet")}
-            >
-              Cancel
-            </Link>
-          </div>
-          {uploads.note}
-        </form>
+              <Fields
+                type={type}
+                fields={fields}
+                after={after}
+                others={
+                  type.request
+                    ? [otherSide(type), "Once it’s made, send it to a service from its page."]
+                        .filter(Boolean)
+                        .join(" ")
+                    : null
+                }
+                types={types}
+                drafts={drafts}
+                setDraft={(name, draft) => {
+                  setDrafts((current) => ({ ...current, [name]: draft }));
+                }}
+                errors={{ ...said.errors, ...form.errors }}
+                creating
+                notes={said.notes}
+                locked={new Set()}
+                projectId={project.id}
+              />
+              {hold ? (
+                <HoldReason
+                  found={found}
+                  value={holdReason}
+                  onChange={setHoldReason}
+                  error={form.errors["hold_reason"]}
+                  asked={held.fromIki}
+                />
+              ) : null}
+              <Reason value={reason} onChange={setReason} error={form.errors["reason"]} />
+              <div className="actions">
+                <Button
+                  type="submit"
+                  variant="primary"
+                  busy={create.isPending}
+                  busyText="Creating…"
+                  disabled={uploads.waiting}
+                  describedBy={uploads.describedBy}
+                >
+                  Create {label}
+                </Button>
+                {cancel}
+              </div>
+              {uploads.note}
+            </form>
+          </>
+        )}
       </section>
       {type.name === APP_TYPE ? (
         <AppPreview type={type} types={types} drafts={drafts} project={project} />

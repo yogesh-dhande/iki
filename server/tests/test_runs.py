@@ -94,6 +94,7 @@ def test_lists_installed_actions_and_where_they_run(world: World) -> None:
         COMPUTE,
         "acme/protein.fetch_proteins",
         "acme/protein.flag_samples",
+        "acme/protein.import_plasmids",
         "acme/protein.import_proteins",
         "acme/protein.import_samples",
         "acme/protein.measure_purity",

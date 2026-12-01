@@ -6454,6 +6454,18 @@ button.scan-choice:disabled {
   max-width: 48rem;
 }
 
+/* --- A new record from a file (ADR 0052) ----------------------------------- */
+
+/* Room for the importer's file and params, as the new-run page gives them. */
+.dialog.import-dialog {
+  max-width: 36rem;
+}
+
+/* Under the reference it imports a record for, as part of that field. */
+.import-for-field {
+  margin: -0.6rem 0 1.25rem;
+}
+
 .label-options {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));

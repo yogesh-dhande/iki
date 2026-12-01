@@ -1,0 +1,21 @@
+apiVersion: iki/v1
+kind: Action
+name: import_plasmids
+label: Import plasmids from a GenBank file
+description: >-
+  Registers each record of a GenBank file as a plasmid, with its name, definition,
+  topology and bases, each saying which file and record it came from.
+params:
+  file:
+    type: file
+    label: GenBank file
+    required: true
+    media_types: [chemical/seq-na-genbank, text/plain]
+    max_size: 1MiB
+effects:
+  creates:
+    - { type: acme/dna.Plasmid, cardinality: many }
+runs_on: { tier: backend, environment: protein-tools }
+command: [python, ./scripts/plasmids.py]
+deterministic: true
+timeout: 5m
