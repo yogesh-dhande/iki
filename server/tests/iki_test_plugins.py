@@ -19,6 +19,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from record_field_cases import write_type
+
 ROOT = Path(__file__).resolve().parents[2]
 PLUGINS = ROOT / "spec" / "tests" / "plugins"
 #: Examples installed with them: (directory, name), each depending on none of them.
@@ -26,6 +28,7 @@ EXAMPLES = ((ROOT / "examples" / "plugins" / "liquid_handling", "liquid_handling
 #: What the build depends on: change any of it and the plugins are rebuilt.
 INPUTS = (
     PLUGINS,
+    ROOT / "server" / "tests" / "record_field_cases.py",
     *(directory for directory, _ in EXAMPLES),
     ROOT / "cli" / "src" / "iki_cli" / "plugin.py",
     ROOT / "codegen" / "src",
@@ -83,6 +86,7 @@ def ensure_built(variant: str = "", change: Callable[[Path], None] | None = None
     with tempfile.TemporaryDirectory(dir=final.parent) as tmp:
         work = Path(tmp)
         shutil.copytree(PLUGINS, work / "plugins")
+        write_type(work / "plugins")
         for directory, name in EXAMPLES:
             shutil.copytree(
                 directory, work / "plugins" / name, ignore=shutil.ignore_patterns("target")

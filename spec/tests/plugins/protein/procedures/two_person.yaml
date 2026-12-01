@@ -9,15 +9,23 @@ slots:
   analyst: { label: Analyst }
   checker: { label: Second person }
 states:
-  recorded: { label: In progress, set_by: [analyst, checker], reason: required }
+  recorded:
+    {
+      label: In progress,
+      set_by: [analyst, checker],
+      reason: required,
+      description: The result has been recorded.,
+    }
   submitted:
     label: Submitted
+    description: The recorded results are waiting for review.
     set_by: analyst
     locks: true
     signature: { meaning: authorship }
     maker: true
   released:
     label: Released
+    description: The results have been released for use.
     set_by: checker
     locks: true
     signature: { meaning: approval }

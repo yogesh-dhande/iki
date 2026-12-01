@@ -52,10 +52,21 @@ fields:
     type: state
     initial: in_testing
     states:
-      in_testing: { label: In testing, set_by: [analyst, reviewer, qa] }
-      in_review: { label: In review, set_by: [analyst] }
+      in_testing:
+        {
+          label: In testing,
+          set_by: [analyst, reviewer, qa],
+          description: The batch is being tested.,
+        }
+      in_review:
+        {
+          label: In review,
+          set_by: [analyst],
+          description: The recorded results are waiting for review.,
+        }
       approved:
         label: Approved
+        description: The batch has been approved.
         set_by: [reviewer]
         locks: true
         on_edit: in_testing
@@ -71,6 +82,7 @@ fields:
             message: A person approves it, not an agent.
       released:
         label: Released
+        description: The batch has been released for use.
         set_by: [qa]
         guards:
           not_on_hold:
@@ -90,6 +102,7 @@ fields:
       # A state set by signing for it (ADR 0126), whose guards are checked at each signature.
       certified:
         label: Certified
+        description: The batch's disposition has been certified.
         set_by: [reviewer]
         signatures:
           - { meaning: review }
@@ -106,8 +119,18 @@ fields:
     type: state
     initial: in_lab
     states:
-      in_lab: { label: In the lab, set_by: [analyst, qa] }
-      quarantined: { label: Quarantined, set_by: [qa] }
+      in_lab:
+        {
+          label: In the lab,
+          set_by: [analyst, qa],
+          description: The record remains in the lab's custody.,
+        }
+      quarantined:
+        {
+          label: Quarantined,
+          set_by: [qa],
+          description: The material is being held apart from stock available for use.,
+        }
 rules:
   purity_in_specification:
     label: Purity in specification

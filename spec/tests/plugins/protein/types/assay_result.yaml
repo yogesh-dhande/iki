@@ -18,6 +18,14 @@ fields:
     type: state
     initial: draft
     states:
-      draft: { label: Draft, set_by: [analyst] }
-      reviewed: { label: Reviewed, set_by: [reviewer] }
-      released: { label: Released, set_by: [qa], locks: true }
+      draft:
+        { label: Draft, set_by: [analyst], description: The service is preparing the assay result. }
+      reviewed:
+        { label: Reviewed, set_by: [reviewer], description: A reviewer has checked the results. }
+      released:
+        {
+          label: Released,
+          set_by: [qa],
+          locks: true,
+          description: The results have been released for use.,
+        }

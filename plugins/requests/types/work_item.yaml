@@ -33,8 +33,10 @@ fields:
     states:
       queued:
         label: Queued
+        description: The service has work to do and has not scheduled it.
       scheduled:
         label: Scheduled
+        description: The service has scheduled the work.
         set_by: [iki/lab_roles.analyst]
         guards:
           queued:
@@ -44,6 +46,7 @@ fields:
       # service finishes what it never scheduled.
       running:
         label: Running
+        description: The service is doing the work.
         set_by: [iki/lab_roles.analyst]
         guards:
           waiting:
@@ -51,6 +54,7 @@ fields:
             message: Start a work item that's queued or scheduled.
       done:
         label: Done
+        description: The service has completed the work.
         set_by: [iki/lab_roles.analyst]
         guards:
           open:
@@ -58,6 +62,7 @@ fields:
             message: Finish a work item that's queued, scheduled or running.
       cancelled:
         label: Cancelled
+        description: The service has stopped the work.
         set_by: [iki/lab_roles.analyst]
         reason: required
         guards:

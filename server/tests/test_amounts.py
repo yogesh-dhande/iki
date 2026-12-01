@@ -56,6 +56,27 @@ def errors(response: Any) -> dict[str, str]:
     return {e["pointer"]: e["detail"] for e in response.json()["errors"]}
 
 
+@pytest.mark.parametrize(
+    ("value", "wording"),
+    [
+        ("1e1000000", "digits before its point"),
+        ("1e-1000000", "decimal places"),
+        ("1.2" + "0" * 80 + "1", "decimal places"),
+    ],
+)
+def test_an_amount_outside_the_ledgers_precision_is_refused(
+    world: World, value: str, wording: str
+) -> None:
+    response = create(
+        api_as(world),
+        world.project,
+        {"label": "Exact"},
+        SAMPLE,
+        amount={"value": value, "unit": "uL"},
+    )
+    assert wording in errors(response)["#/amount"]
+
+
 def test_a_records_amount_is_recorded_and_drawn(world: World) -> None:
     api = api_as(world)
     hook = make(world, "https://hooks.example.com/ledger", ["entity.amount_moved"])

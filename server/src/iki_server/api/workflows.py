@@ -31,12 +31,19 @@ from iki_server.api.runs import (
     pin_access,
     pin_out,
 )
-from iki_server.api.schemas import AgentOut, Page, PersonRef, agent_out
+from iki_server.api.schemas import AgentOut, Page, PersonRef, StatusWording, agent_out
 from iki_server.entities import schema
 from iki_server.entities.values import Invalid
 from iki_server.org import permissions
 from iki_server.runs import catalog, outside, services, workflows
-from iki_server.runs.models import ActionRun, StepState, WorkflowRun, WorkflowStep
+from iki_server.runs.models import (
+    ActionRun,
+    RunStatus,
+    StepState,
+    WorkflowRun,
+    WorkflowStatus,
+    WorkflowStep,
+)
 from iki_spec.model import Workflow
 
 router = Router(tags=["workflows"])
@@ -276,17 +283,8 @@ class WorkflowErrorOut(Schema):
 class StepRunOut(Schema):
     id: UUID
     hrid: str
-    status: Literal[
-        "awaiting_approval",
-        "queued",
-        "running",
-        "succeeded",
-        "failed",
-        "cancelled",
-        "timed_out",
-        "rejected",
-        "declined",
-    ]
+    status: RunStatus
+    status_info: StatusWording
 
 
 class StepBatchOut(Schema):
@@ -322,16 +320,8 @@ class WorkflowRunStepOut(Schema):
     each: str | None = Field(description="The input it runs once for each entity of, if any.")
     when: list[ConditionOut] = Field(description="Conditions that must all hold for it to run.")
     approval: ApprovalOut | None = Field(description="Who approves it before it starts, if any.")
-    state: Literal[
-        "waiting",
-        "awaiting_approval",
-        "running",
-        "succeeded",
-        "failed",
-        "cancelled",
-        "skipped",
-        "declined",
-    ]
+    state: StepState
+    state_info: StatusWording
     started_at: datetime | None
     finished_at: datetime | None
     error: StepErrorOut | None = Field(description="Why it failed or was skipped.")
@@ -373,7 +363,8 @@ class WorkflowRunOut(Schema):
     reason: str
     inputs: list[WorkflowInputOut]
     params: dict[str, Any]
-    status: Literal["running", "succeeded", "failed", "cancelled"]
+    status: WorkflowStatus
+    status_info: StatusWording
     steps: list[WorkflowRunStepOut] = Field(description="In the order they start.")
     created_at: datetime
     finished_at: datetime | None
@@ -456,6 +447,7 @@ def _runs_out(me: User, found: list[WorkflowRun]) -> list[dict[str, Any]]:
         out.append(
             {
                 **{f: getattr(run, f) for f in _FIELDS},
+                "status_info": WorkflowStatus(run.status).wording(),
                 "label": spec.label,
                 "project_id": run.project_id,
                 "requested_by": run.requested_by,
@@ -466,6 +458,7 @@ def _runs_out(me: User, found: list[WorkflowRun]) -> list[dict[str, Any]]:
                     {
                         **_step_out(spec, s.step),
                         "state": s.state,
+                        "state_info": StepState(s.state).wording(),
                         "started_at": s.started_at,
                         "finished_at": s.finished_at,
                         "error": {
@@ -509,7 +502,14 @@ def _decision(step: WorkflowStep) -> dict[str, Any] | None:
 
 
 def _ref(run: ActionRun | None) -> dict[str, Any] | None:
-    return None if run is None else {"id": run.pk, "hrid": run.hrid, "status": run.status}
+    if run is None:
+        return None
+    return {
+        "id": run.pk,
+        "hrid": run.hrid,
+        "status": run.status,
+        "status_info": RunStatus(run.status).wording(),
+    }
 
 
 _FIELDS = (
@@ -575,7 +575,7 @@ def start_workflow(
 class WorkflowRunFilters(PageParams):
     project: UUID | None = Field(None, description="Only workflow runs in this project.")
     workflow: str | None = Field(None, description="Only runs of this workflow.")
-    status: Literal["running", "succeeded", "failed", "cancelled"] | None = None
+    status: WorkflowStatus | None = None
 
 
 @router.get("/workflow-runs", response=Page[WorkflowRunOut], summary="Workflow runs you can read")

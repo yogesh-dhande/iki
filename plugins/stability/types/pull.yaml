@@ -90,9 +90,10 @@ fields:
     type: state
     initial: scheduled
     states:
-      scheduled: { label: Scheduled }
+      scheduled: { label: Scheduled, description: The stability sample is scheduled to be pulled. }
       pulled:
         label: Pulled
+        description: The sample was pulled from the stability study.
         set_by: [iki/lab_roles.coordinator]
         locks: true
         guards:
@@ -107,6 +108,7 @@ fields:
             message: Explain the deviation before closing an early or late pull.
       missed:
         label: Missed
+        description: The scheduled pull did not take place.
         set_by: [iki/lab_roles.coordinator]
         locks: true
         reason: required

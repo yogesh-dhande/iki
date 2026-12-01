@@ -164,6 +164,15 @@ def test_lists_installed_workflows(world: World) -> None:
 # --- Starting ----------------------------------------------------------------------------------
 
 
+def test_a_workflow_can_be_read_while_a_step_waits_on_an_outside_api(world: World) -> None:
+    body = started(world)
+    step = body["steps"][0]["run"]
+    ActionRun.objects.filter(pk=step["id"]).update(status=RunStatus.PARKED)
+    shown = api_as(world, "viewer").get(f"/workflow-runs/{body['id']}")
+    assert shown.status_code == 200, shown.content
+    assert shown.json()["steps"][0]["run"]["status"] == "parked"
+
+
 def test_starting_a_workflow_launches_its_first_steps(world: World) -> None:
     body = started(world, reason="Kinase panel")
     assert body["hrid"].startswith("WF-")

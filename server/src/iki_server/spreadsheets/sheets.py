@@ -324,7 +324,7 @@ def read(
                 column = Column(0).under(locale)
                 text = g.amount.strip()
                 try:
-                    read_amount = cells.quantity(column, text, unit)
+                    read_amount = cells.quantity(column, text, unit, exact=True)
                     if not read_amount["unit"]:
                         # Each record is kept in its own unit, which this row doesn't give.
                         raise amounts.Wrong({"amount": ["needs its unit, or the row's."]})

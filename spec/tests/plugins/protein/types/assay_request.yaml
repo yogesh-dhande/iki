@@ -46,17 +46,46 @@ fields:
     type: state
     initial: open
     states:
-      open: { label: Open, set_by: [analyst] }
-      withdrawn: { label: Withdrawn, set_by: [analyst], reason: required }
+      open:
+        { label: Open, set_by: [analyst], description: The project still wants the requested work. }
+      withdrawn:
+        {
+          label: Withdrawn,
+          set_by: [analyst],
+          reason: required,
+          description: The project has withdrawn the request.,
+        }
   # The core's: where the work is.
   status:
     type: state
     initial: submitted
     states:
-      submitted: { label: Submitted, set_by: [qa] }
-      accepted: { label: Accepted, set_by: [analyst] }
-      delivered: { label: Delivered, set_by: [qa], locks: true }
-      declined: { label: Declined, set_by: [qa], reason: required }
+      submitted:
+        {
+          label: Submitted,
+          set_by: [qa],
+          description: The request has been sent and is waiting for the service.,
+        }
+      accepted:
+        {
+          label: Accepted,
+          set_by: [analyst],
+          description: The service has agreed to do the requested work.,
+        }
+      delivered:
+        {
+          label: Delivered,
+          set_by: [qa],
+          locks: true,
+          description: The service has returned the requested work.,
+        }
+      declined:
+        {
+          label: Declined,
+          set_by: [qa],
+          reason: required,
+          description: The service has declined to do the requested work.,
+        }
 display:
   title: "{{ title }}"
 # Whom a request tells (ADR 0129): the core's QA, as it arrives; and whoever asked for it,

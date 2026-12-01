@@ -53,7 +53,12 @@ fields:
     initial: open
     description: Whether the project asking still wants it. Its own coordinators set it.
     states:
-      open: { label: Open, set_by: [iki/lab_roles.coordinator] }
+      open:
+        {
+          label: Open,
+          set_by: [iki/lab_roles.coordinator],
+          description: The project still wants the requested work.,
+        }
       withdrawn:
         label: Withdrawn
         description: The project no longer needs it; the service stops work on it.

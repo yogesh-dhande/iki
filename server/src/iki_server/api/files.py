@@ -33,7 +33,6 @@ from iki_server.accounts.models import User
 from iki_server.api.common import caller, project, require
 from iki_server.api.pagination import PageParams, page, page_by, page_sorted
 from iki_server.api.problems import Problem, downloads
-from iki_server.api.runs import RunStatusName
 from iki_server.api.schemas import AgentOut, FileScanOut, Page, ProjectRef, UserOut, agent_out
 from iki_server.audit import log as audit
 from iki_server.entities import access, registry
@@ -56,6 +55,7 @@ from iki_server.org import permissions
 from iki_server.org.models import Project
 from iki_server.org.permissions import Action
 from iki_server.org.services import Refused
+from iki_server.runs.models import RunStatus
 
 router = Router(tags=["files"])
 
@@ -288,7 +288,7 @@ class UsingRunOut(Schema):
     hrid: str
     action: str
     label: str
-    status: RunStatusName
+    status: RunStatus
     project: ProjectRef
     roles: list[Literal["param", "input", "made"]] = Field(
         description="How it used the file: a file param, an input's file, or made by it."
