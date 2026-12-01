@@ -33,6 +33,7 @@ from iki_server.entities import protocols, services, states
 from iki_server.entities.models import Entity, Revision
 from iki_server.files.models import File
 from iki_server.graph.models import Edge
+from iki_server.org import permissions
 from iki_server.org.models import LabRoleGrant, Project, ProjectMembership, ProjectRole
 from iki_server.org.services import Refused
 from iki_server.reviews import choices
@@ -419,6 +420,7 @@ def native_notebook(world: World, source_experiment: Entity) -> None:
         LabRoleGrant.objects.create(
             membership=world.project.memberships.get(user=world.users[who]), role=role
         )
+        permissions.forget(world.users[who])
     choices.choose(
         world.users["admin"],
         project=world.project,
