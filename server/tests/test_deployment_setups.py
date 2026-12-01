@@ -14,6 +14,7 @@ from test_provisioning import provision, scim
 from test_runs import protein
 from test_signatures import at_idp, lot, start
 from test_slurm import COLABFOLD, login_node
+from test_workers import keep_connection as keep_connection
 
 pytestmark = pytest.mark.django_db
 
@@ -103,7 +104,7 @@ def test_a_slurm_binding_the_api_offers_places_the_run_on_that_cluster(
     runner, viewer = Api(world.browser("runner")), Api(world.browser("viewer"))
     action = runner.get(f"/actions/{COLABFOLD}").json()
     assert action["available"] is True and action["unavailable_reason"] is None
-    assert action["environment"] == "acme/prediction.colabfold"
+    assert f"{action['plugin']}.{action['environment']}" == "acme/prediction.colabfold"
     clusters = Api(world.browser("compute_admin")).every("/compute/slurm-clusters")
     (cluster,) = clusters
     assert cluster["name"] == "hpc1"
