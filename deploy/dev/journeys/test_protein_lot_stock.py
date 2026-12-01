@@ -8,7 +8,7 @@ labels a tube for the lot, transfers 1 mg of the lot into it (500 µL at its con
 and puts the tube away in the box. Later she draws 100 µL for an activity assay, scanning
 the tube's barcode to confirm it's the one in her hand, and sees what's left: 400 µL in
 the tube, its ledger with the transfer and the draw, 9 mg on the lot, and the tube at its
-position in the box.
+position in the box, with its lot and the 400 µL left in it.
 
 On a dev cluster of your own (make dev-up), run it with
 
@@ -132,7 +132,7 @@ def test_record_a_protein_lot_put_it_away_in_a_tube_and_draw_from_it(
         toast(page, f"{lot} has 9 mg now.")
         page = alice.record(tube)
         expect(
-            page.get_by_role("region", name="Volume", exact=True).get_by_text("500 uL")
+            page.get_by_role("region", name="Volume", exact=True).get_by_text("500 μL")
         ).to_be_visible()
 
     with step("Alice puts the tube away in the box"):
@@ -159,11 +159,11 @@ def test_record_a_protein_lot_put_it_away_in_a_tube_and_draw_from_it(
             "ADH activity assay, ethanol to acetaldehyde at 340 nm"
         )
         dialog.get_by_role("button", name="Draw", exact=True).click()
-        toast(page, f"{tube} has 400 uL now.")
+        toast(page, f"{tube} has 400 μL now.")
 
     with step("Alice sees what's left in the tube, and its ledger"):
         card = page.get_by_role("region", name="Volume", exact=True)
-        expect(card.locator(".amount-value")).to_have_text("400 uL")
+        expect(card.locator(".amount-value")).to_have_text("400 μL")
         card.get_by_text("Its ledger").click()
         ledger = card.get_by_role("table", name=f"Changes to {tube}’s volume, newest first")
         drawn = ledger.get_by_role("row").filter(has_text="Routine use")
@@ -177,9 +177,11 @@ def test_record_a_protein_lot_put_it_away_in_a_tube_and_draw_from_it(
             page.get_by_role("region", name="Amount", exact=True).locator(".amount-value")
         ).to_have_text("9 mg")
 
-    with step("Alice finds the tube at its position in the box, in Storage"):
+    with step("Alice finds the tube in the box, in Storage, with its lot and what's left"):
         page = alice.open(f"/storage/{box}/")
         contents = page.get_by_role("table", name=f"What’s in {box}")
         row = contents.get_by_role("row").filter(has_text=tube)
         expect(row.get_by_role("cell", name="A1", exact=True)).to_be_visible()
         expect(row.get_by_role("link", name=tube)).to_be_visible()
+        expect(row.get_by_role("link", name=lot)).to_be_visible()
+        expect(row).to_contain_text("400 μL")

@@ -12,17 +12,19 @@ import {
 } from "@ikisci/science/box-map";
 import { createElement, useCallback, useMemo } from "react";
 
-import { FINDINGS, type Finding, type Shape, type Occupant } from "./storage";
+import { FINDINGS, stockText, type Finding, type Shape, type Occupant } from "./storage";
 
 export { slotKey, slotName, type MapMode } from "@ikisci/science/box-map";
 
 function cellOf(o: Occupant): BoxOccupant {
+  const holds = o.ref ? stockText(o) : undefined;
   return {
     row: o.row,
     column: o.column,
     ...(o.ref ? { identifier: o.ref.hrid, ...(o.ref.title ? { name: o.ref.title } : {}) } : {}),
     ...(o.custodian ? { checkedOutBy: o.custodian.name || o.custodian.email } : {}),
     ...(o.container ? { count: o.count } : {}),
+    ...(holds ? { holds } : {}),
   };
 }
 

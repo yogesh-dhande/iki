@@ -92,6 +92,7 @@ fields:
     registry: fact
     indexed: true
     values: [bsl1, bsl2, bsl3, bsl4]
+    value_labels: { bsl1: BSL-1, bsl2: BSL-2, bsl3: BSL-3, bsl4: BSL-4 }
     description: >-
       The containment level the plasmid itself calls for, as its depositor or vendor
       states it: BSL-1 for an E. coli cloning vector, BSL-2 for a lentiviral or
@@ -143,6 +144,18 @@ fields:
           dhfr,
           gs,
         ]
+      value_labels:
+        {
+          neomycin_g418: Neomycin (G418),
+          ura3: URA3,
+          leu2: LEU2,
+          his3: HIS3,
+          trp1: TRP1,
+          lys2: LYS2,
+          ade2: ADE2,
+          dhfr: DHFR,
+          gs: GS,
+        }
     description: >-
       What selects cells carrying it, beyond bacteria: a mammalian resistance marker, or
       a yeast auxotrophic one, as the annotation finds them.
@@ -325,6 +338,7 @@ fields:
   source:
     type: enum
     values: [in_house, addgene, vendor, collaborator, other]
+    value_labels: { in_house: In-house }
     indexed: true
     description: Where this project's plasmid came from.
   source_assembly:

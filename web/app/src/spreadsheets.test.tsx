@@ -90,6 +90,7 @@ function field(
     unit: null,
     units: [],
     choices: [],
+    choice_labels: {},
     to: [],
     required: false,
     identity: false,

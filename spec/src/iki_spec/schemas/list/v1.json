@@ -122,6 +122,7 @@
           "min",
           "max",
           "values",
+          "value_labels",
           "unit",
           "display_unit",
           "units",

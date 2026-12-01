@@ -2,6 +2,11 @@
  * Status wording comes from one table: a status or state the API sends reads as the server
  * words it, or as status-words.ts does. A page that spells one out itself (a map of a
  * status's values to words, or a branch on a status that yields a word) fails here.
+ *
+ * Nor is a value the API sends shown as it's stored: a status or state put on the page as
+ * it is (`{run.status}`), or an enum's value (`field.values.map((v) => <li>{v}</li>)`) where
+ * its type's `value_labels` say how people read it. A word another system said, shown as it
+ * said it in `<code>`, such as a Slurm job's state, is that system's, not Iki's.
  */
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -166,6 +171,122 @@ function spelledOutIn(file: string, text: string, statuses: Status[]): string[] 
   visit(source);
   return found;
 }
+
+/** The callback's parameter, for `(v) => …` or `function (v) {…}` with one plain one. */
+function onlyParameter(node: ts.Expression | undefined): string | undefined {
+  if (!node || !(ts.isArrowFunction(node) || ts.isFunctionExpression(node))) return undefined;
+  const [first] = node.parameters;
+  return first && ts.isIdentifier(first.name) ? first.name.text : undefined;
+}
+
+/** Whether `node` sits in a `<code>` element: a word quoted as another system said it. */
+function inCode(node: ts.Node): boolean {
+  // The tree's root has no parent, whatever the declared type says.
+  let at = node.parent as ts.Node | undefined;
+  while (at) {
+    if (ts.isJsxElement(at)) return at.openingElement.tagName.getText() === "code";
+    at = at.parent;
+  }
+  return false;
+}
+
+/** Each place `text` shows a value the API sends as it's stored, as "file:line: what". */
+function shownRawIn(file: string, text: string): string[] {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const at = (node: ts.Node) =>
+    `${file}:${String(source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1)}`;
+  const found: string[] = [];
+  /** Where an enum's value, the callback's `name`, is put on the page or in a sentence. */
+  const shows = (body: ts.Node, name: string, list: string): void => {
+    const visit = (node: ts.Node): void => {
+      // A child of an element, not an attribute (`key={v}`), or part of a sentence.
+      const shown = ts.isJsxExpression(node)
+        ? ts.isJsxAttribute(node.parent)
+          ? undefined
+          : node.expression
+        : ts.isTemplateSpan(node)
+          ? node.expression
+          : undefined;
+      if (shown && ts.isIdentifier(shown) && shown.text === name && !inCode(node)) {
+        found.push(`${at(node)}: shows ${list}'s values as they're stored`);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(body);
+  };
+  const visit = (node: ts.Node): void => {
+    // field.values.map((v) => <option>{v}</option>), or `${v}` in what it says.
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      ["map", "flatMap"].includes(node.expression.name.text)
+    ) {
+      const list = node.expression.expression;
+      const name = onlyParameter(node.arguments[0]);
+      if (ts.isPropertyAccessExpression(list) && list.name.text === "values" && name) {
+        shows(node.arguments[0] as ts.Node, name, list.getText(source));
+      }
+    }
+    // field.values.join(", "): the values as they're stored, run together.
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      node.expression.name.text === "join" &&
+      ts.isPropertyAccessExpression(node.expression.expression) &&
+      node.expression.expression.name.text === "values"
+    ) {
+      found.push(`${at(node)}: shows ${node.expression.expression.getText(source)} as stored`);
+    }
+    // <td>{run.status}</td>: a status or state on the page as the API sends it.
+    if (
+      ts.isJsxExpression(node) &&
+      node.expression &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      ["status", "state"].includes(node.expression.name.text) &&
+      (ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent)) &&
+      !inCode(node)
+    ) {
+      found.push(`${at(node)}: shows ${node.expression.getText(source)} as the API sends it`);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
+
+describe("values the API sends", () => {
+  it("are never shown as they're stored", () => {
+    const found = sources().flatMap((path) => {
+      const file = relative(process.cwd(), path);
+      if (file in OWN_STATES) return [];
+      return shownRawIn(file, readFileSync(path, "utf8"));
+    });
+    expect(
+      found,
+      "use valueLabel or valueText for an enum, status_info, state_info or status-words.ts for a status",
+    ).toEqual([]);
+  });
+
+  it("are found however a page shows them as stored", () => {
+    const page = [
+      `const a = field.values.map((v) => <option key={v} value={v}>{v}</option>);`,
+      `const b = \`One of: \${field.values.join(", ")}\`;`,
+      `const c = <td>{run.status}</td>;`,
+      `const d = item.values.map(function (value) { return \`is \${value}\`; });`,
+      // As its type words it, a word quoted from another system, or a value as a key or an
+      // attribute: none is shown as stored.
+      `const e = field.values.map((v) => <option key={v} value={v}>{valueLabel(field, v)}</option>);`,
+      `const f = <dd><code>{slurm.state}</code></dd>;`,
+      `const g = <Badge tone={tone(run.status)}>{run.status_info.label}</Badge>;`,
+    ].join("\n");
+    expect(shownRawIn("page.tsx", page)).toEqual([
+      "page.tsx:1: shows field.values's values as they're stored",
+      "page.tsx:2: shows field.values as stored",
+      "page.tsx:3: shows run.status as the API sends it",
+      "page.tsx:4: shows item.values's values as they're stored",
+    ]);
+  });
+});
 
 describe("status wording", () => {
   it("is never spelled out outside the one table", () => {

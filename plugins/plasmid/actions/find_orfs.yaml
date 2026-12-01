@@ -37,6 +37,16 @@ params:
         invertebrate_mitochondrial,
         alternative_yeast_nuclear,
       ]
+    value_labels:
+      {
+        standard: Standard (1),
+        bacterial_archaeal_plant_plastid: "Bacterial, archaeal and plant plastid (11)",
+        vertebrate_mitochondrial: Vertebrate mitochondrial (2),
+        yeast_mitochondrial: Yeast mitochondrial (3),
+        mold_protozoan_coelenterate_mitochondrial: "Mold, protozoan and coelenterate mitochondrial (4)",
+        invertebrate_mitochondrial: Invertebrate mitochondrial (5),
+        alternative_yeast_nuclear: Alternative yeast nuclear (12),
+      }
     description: >-
       Which of NCBI's translation tables reads the codons: standard is table 1, and
       bacterial_archaeal_plant_plastid table 11, which is what an E. coli vector's genes

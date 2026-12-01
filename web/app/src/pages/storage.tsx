@@ -35,6 +35,7 @@ import {
   scanFor,
   scanRefusal,
   stepName,
+  stockText,
   type Container,
   type Occupant,
   type ScanCandidate,
@@ -49,7 +50,10 @@ import {
   ScanBar,
   ScanChooser,
   ScanRefusedNote,
+  showsStock,
   StepLink,
+  StockCells,
+  StockHeads,
   type Chosen,
   type Custody,
 } from "../storage-ui";
@@ -91,17 +95,21 @@ function ScanResults({ code, matches }: { code: string; matches: ScanMatch[] }) 
         {matches.length} records have the code “{code}”
       </h2>
       <ul className="scan-results">
-        {matches.map((m) => (
-          <li key={m.id}>
-            <Link to="/entities/$ref/" params={{ ref: m.hrid }}>
-              {m.hrid}
-            </Link>{" "}
-            {m.title !== m.hrid ? m.title : null}
-            <span className="cell-meta">
-              {m.location ? pathText(m.location) : "Not in storage"}
-            </span>
-          </li>
-        ))}
+        {matches.map((m) => {
+          const holds = stockText(m);
+          return (
+            <li key={m.id}>
+              <Link to="/entities/$ref/" params={{ ref: m.hrid }}>
+                {m.hrid}
+              </Link>{" "}
+              {m.title !== m.hrid ? m.title : null}
+              {holds ? <span className="cell-meta">{holds}</span> : null}
+              <span className="cell-meta">
+                {m.location ? pathText(m.location) : "Not in storage"}
+              </span>
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
@@ -180,6 +188,8 @@ export function StoragePage() {
   const waiting = awaiting.data?.pages.flatMap((p) => p.items);
   const types = useQuery(typesQuery).data ?? [];
   const kinds = placeTypes(types);
+  const outStock = showsStock(types, out.data ?? []);
+  const waitingStock = showsStock(types, waiting ?? []);
   const editable = useReadableProjects().projects.filter((p) => p.can.edit && !p.archived);
   const open = useOpenScanned();
   const [scanned, setScanned] = useState<{ code: string; matches: ScanMatch[] } | null>(null);
@@ -283,6 +293,7 @@ export function StoragePage() {
                 <thead>
                   <tr>
                     <th scope="col">Record</th>
+                    {outStock ? <StockHeads /> : null}
                     <th scope="col">Its position</th>
                     <th scope="col">Since</th>
                   </tr>
@@ -296,6 +307,7 @@ export function StoragePage() {
                         </Link>
                         {x.title !== x.hrid ? <span className="cell-meta">{x.title}</span> : null}
                       </th>
+                      {outStock ? <StockCells stock={x} type={x.type} types={types} /> : null}
                       <td>{pathText(x.location)}</td>
                       <td>
                         <Time value={x.custody_since} />
@@ -346,6 +358,7 @@ export function StoragePage() {
                 <thead>
                   <tr>
                     <th scope="col">Record</th>
+                    {waitingStock ? <StockHeads /> : null}
                     <th scope="col">Held by</th>
                     <th scope="col">Since</th>
                   </tr>
@@ -359,6 +372,7 @@ export function StoragePage() {
                         </Link>
                         {x.title !== x.hrid ? <span className="cell-meta">{x.title}</span> : null}
                       </th>
+                      {waitingStock ? <StockCells stock={x} type={x.type} types={types} /> : null}
                       <td>{x.custodian.id === me?.id ? "You" : personName(x.custodian)}</td>
                       <td>
                         <Time value={x.custody_since} />
@@ -816,6 +830,10 @@ function byKeyOut(byKey: Map<string, Occupant>, x: Chosen): boolean {
 /** What's in it, as a list: a container with no grid's only view, and a map's text twin. */
 function Contents({ c }: { c: Container }) {
   const types = useQuery(typesQuery).data ?? [];
+  const stock = showsStock(
+    types,
+    c.contents.map((o) => ({ ...o, type: o.ref?.type })),
+  );
   return (
     <section className="card" aria-labelledby="contents-title">
       <h2 className="section-title" id="contents-title">
@@ -831,6 +849,7 @@ function Contents({ c }: { c: Container }) {
                 {c.shape ? <th scope="col">Position</th> : null}
                 <th scope="col">Record</th>
                 <th scope="col">Type</th>
+                {stock ? <StockHeads /> : null}
                 <th scope="col">Checked out</th>
               </tr>
             </thead>
@@ -857,6 +876,7 @@ function Contents({ c }: { c: Container }) {
                     )}
                   </th>
                   <td>{o.ref ? typeLabel(types, o.ref.type) : ""}</td>
+                  {stock ? <StockCells stock={o} type={o.ref?.type} types={types} /> : null}
                   <td>
                     {o.custodian ? (
                       <>

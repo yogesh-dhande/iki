@@ -20,6 +20,7 @@ export type Attempt = Schemas["RunAttemptOut"];
 export type AttemptState = Attempt["state"];
 export type Action = Schemas["ActionOut"];
 export type ActionInput = Action["inputs"][number];
+export type ActionParam = Action["params"][number];
 export type Batch = Schemas["BatchOut"];
 export type Workflow = Schemas["WorkflowOut"];
 export type WorkflowRun = Schemas["WorkflowRunOut"];
@@ -515,10 +516,18 @@ export function useRunUpdates(
   ref: string,
   enabled: boolean,
   onLog: (attempt: number, size: number) => void,
-  onReady: (refresh: () => void) => void,
+  /** The run page subscribes before loading its composed read. */
+  onPageReady?: (refresh: () => void) => void,
 ): void {
   const client = useQueryClient();
   const refresh = async () => {
+    if (!onPageReady) {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: runQuery(ref).queryKey }),
+        client.invalidateQueries({ queryKey: attemptsQuery(ref).queryKey }),
+      ]);
+      return;
+    }
     const queryKey = runPageQuery(ref).queryKey;
     // Data sent before an event might still be in flight.
     await client.cancelQueries({ queryKey });
@@ -536,7 +545,7 @@ export function useRunUpdates(
       }
     },
     ["run"],
-    onReady,
+    onPageReady,
   );
 }
 

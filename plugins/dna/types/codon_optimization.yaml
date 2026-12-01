@@ -76,6 +76,18 @@ fields:
         d_melanogaster,
         a_thaliana,
       ]
+    value_labels:
+      {
+        e_coli_k12: E. coli K-12,
+        b_subtilis_168: B. subtilis 168,
+        s_cerevisiae_s288c: S. cerevisiae S288C,
+        k_phaffii_gs115: K. phaffii GS115,
+        h_sapiens: H. sapiens,
+        c_griseus: C. griseus,
+        s_frugiperda: S. frugiperda,
+        d_melanogaster: D. melanogaster,
+        a_thaliana: A. thaliana,
+      }
     description: >-
       The host the gene is to be expressed in, whose codon usage the design uses:
       E. coli K-12 MG1655, Bacillus subtilis 168, Saccharomyces cerevisiae S288C,
@@ -111,6 +123,18 @@ fields:
         d_melanogaster,
         a_thaliana,
       ]
+    value_labels:
+      {
+        e_coli_k12: E. coli K-12,
+        b_subtilis_168: B. subtilis 168,
+        s_cerevisiae_s288c: S. cerevisiae S288C,
+        k_phaffii_gs115: K. phaffii GS115,
+        h_sapiens: H. sapiens,
+        c_griseus: C. griseus,
+        s_frugiperda: S. frugiperda,
+        d_melanogaster: D. melanogaster,
+        a_thaliana: A. thaliana,
+      }
     description: >-
       The organism the template's gene is from, for a harmonized design: the codon usage
       the template's own codon shares are read against. Ignored by the other strategies.
@@ -127,6 +151,16 @@ fields:
         invertebrate_mitochondrial,
         alternative_yeast_nuclear,
       ]
+    value_labels:
+      {
+        standard: Standard (1),
+        bacterial_archaeal_plant_plastid: "Bacterial, archaeal and plant plastid (11)",
+        vertebrate_mitochondrial: Vertebrate mitochondrial (2),
+        yeast_mitochondrial: Yeast mitochondrial (3),
+        mold_protozoan_coelenterate_mitochondrial: "Mold, protozoan and coelenterate mitochondrial (4)",
+        invertebrate_mitochondrial: Invertebrate mitochondrial (5),
+        alternative_yeast_nuclear: Alternative yeast nuclear (12),
+      }
     label: Genetic code
     description: >-
       Which of NCBI's translation tables reads the coding region, and so which codons are

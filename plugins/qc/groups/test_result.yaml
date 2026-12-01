@@ -32,6 +32,7 @@ fields:
   outcome:
     type: enum
     values: [pass, oos]
+    value_labels: { oos: Out of specification }
     description: Whether the result meets its criterion, or is out of specification.
 rules:
   typed_result:

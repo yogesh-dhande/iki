@@ -283,7 +283,7 @@ def test_evaluate_a_stability_time_point_against_its_shelf_life_specification(
             "3-month pull at 25 °C / 60% RH."
         )
         dialog.get_by_role("button", name="Draw").click()
-        toast(page, f"{tube} has 4000 uL now.")
+        toast(page, f"{tube} has 4000 μL now.")
 
     with step("Alice records the pull's date and closes it as pulled"):
         page = alice.record(pull)
@@ -299,7 +299,7 @@ def test_evaluate_a_stability_time_point_against_its_shelf_life_specification(
         [purity] = created(page, "STM")
         page = alice.record(purity)
         expect(value_of(page, "Reportable value")).to_have_text("95.0", use_inner_text=True)
-        expect(value_of(page, "Outcome")).to_have_text("pass", use_inner_text=True)
+        expect(value_of(page, "Outcome")).to_have_text("Pass", use_inner_text=True)
 
     with step("Alice records its appearance, with particles: out of specification"):
         page = record_measurement(
@@ -312,7 +312,7 @@ def test_evaluate_a_stability_time_point_against_its_shelf_life_specification(
         [appearance] = created(page, "STM")
         [investigation] = created(page, "STO")
         page = alice.record(appearance)
-        expect(value_of(page, "Outcome")).to_have_text("oos", use_inner_text=True)
+        expect(value_of(page, "Outcome")).to_have_text("Out of specification", use_inner_text=True)
 
     with step("Alice sees the appearance's investigation open on the study"):
         frame = tab(alice, study, "Investigations")

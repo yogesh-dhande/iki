@@ -195,6 +195,9 @@ class Field:
     min: float | None = None
     max: float | None = None
     values: tuple[str, ...] = ()
+    #: An enum's: how people read the values it names, by value (``oos: Out of
+    #: specification``). The others read as :func:`value_label` says.
+    value_labels: dict[str, str] = field(default_factory=dict)
     unit: str | None = None
     display_unit: str | None = None
     #: A quantity's: the units a value may be entered in, each of the same kind as ``unit``
@@ -316,6 +319,9 @@ class Field:
             min=data.get("min"),
             max=data.get("max"),
             values=tuple(data.get("values", ())),
+            value_labels={
+                str(v): str(label) for v, label in (data.get("value_labels") or {}).items()
+            },
             unit=data.get("unit"),
             display_unit=data.get("display_unit"),
             units=tuple(data.get("units", ())),
@@ -2990,7 +2996,7 @@ def _to_json(value: Any) -> Any:  # noqa: ANN401 - walks dataclasses of JSON-sha
             )
             and not (isinstance(value, Plugin) and f.name == "writers" and not value.writers)
             and not (
-                f.name in {"reason_on_clear", "cel", "cel_reads", "units"}
+                f.name in {"reason_on_clear", "cel", "cel_reads", "units", "value_labels"}
                 and isinstance(value, Field)
                 and not getattr(value, f.name)
             )

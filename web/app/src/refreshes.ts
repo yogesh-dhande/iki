@@ -86,15 +86,16 @@ export const REFRESHES = {
   "POST /api/v1/notebook-entries/{ref}/revisions/{number}/start-from": () => [ENTITIES, VIEWS],
   "POST /api/v1/entities/assign": () => [WORK, ENTITIES],
   "POST /api/v1/entities/{ref}/take": () => [WORK, ENTITIES],
+  // Storage shows how much is left in each thing it keeps, and whether it's held.
   "POST /api/v1/entities/{ref}/aliquots": () => [ENTITIES, STORAGE],
-  "POST /api/v1/entities/{ref}/amount/adjust": () => [ENTITIES],
-  "POST /api/v1/entities/{ref}/amount/draw": () => [ENTITIES],
-  "POST /api/v1/entities/{ref}/amount/transfer": () => [ENTITIES],
+  "POST /api/v1/entities/{ref}/amount/adjust": () => [ENTITIES, STORAGE],
+  "POST /api/v1/entities/{ref}/amount/draw": () => [ENTITIES, STORAGE],
+  "POST /api/v1/entities/{ref}/amount/transfer": () => [ENTITIES, STORAGE],
   // A hold, set or lifted, shows on every record derived from it too (ADR 0321).
-  "POST /api/v1/entities/{ref}/hold": () => [ENTITIES, WORK],
-  "POST /api/v1/entities/{ref}/hold/lift": () => [ENTITIES, WORK],
-  "POST /api/v1/entities/{ref}/holds/{hold_id}/review": () => [ENTITIES, WORK],
-  "POST /api/v1/entities/{ref}/states/{field}": () => [ENTITIES, WORK],
+  "POST /api/v1/entities/{ref}/hold": () => [ENTITIES, WORK, STORAGE],
+  "POST /api/v1/entities/{ref}/hold/lift": () => [ENTITIES, WORK, STORAGE],
+  "POST /api/v1/entities/{ref}/holds/{hold_id}/review": () => [ENTITIES, WORK, STORAGE],
+  "POST /api/v1/entities/{ref}/states/{field}": () => [ENTITIES, WORK, STORAGE],
   // Read again once the page is the moved record's ("record moved"): reading this one
   // first would ask the project for an ID it no longer has.
   "POST /api/v1/entities/{ref}/move": NOTHING,

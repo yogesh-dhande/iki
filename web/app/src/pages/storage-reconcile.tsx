@@ -139,6 +139,9 @@ function contentsOf(r: Reconciliation): Occupant[] {
       custody_since: null,
       container: false,
       count: 0,
+      // A count is of what's where: how much each holds isn't part of it.
+      material: null,
+      amount: null,
     });
   }
   return out;

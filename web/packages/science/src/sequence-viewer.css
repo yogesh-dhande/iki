@@ -310,6 +310,36 @@
     font-size: var(--text-sm, 0.875rem);
   }
 
+  /* The feature shown, in words, with its editing: over the rows as they scroll. */
+  .sequence-shown {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--border, color-mix(in srgb, CanvasText 25%, Canvas));
+  }
+
+  .sequence-shown-text {
+    flex: 1 1 20rem;
+    min-width: 0;
+    margin: 0;
+    font-size: var(--text-sm, 0.875rem);
+    overflow-wrap: anywhere;
+  }
+
+  .sequence-features-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+  }
+
+  .sequence-feature-change {
+    white-space: nowrap;
+  }
+
   .sequence-track {
     position: relative;
     display: block;

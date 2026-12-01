@@ -4542,7 +4542,7 @@ def test_a_count_made_while_someone_draws_is_recounted_not_recorded(
     volume = page.get_by_role("region", name="Volume")
     volume.get_by_role("button", name="Adjust").click()
     dialog = page.get_by_role("alertdialog", name=f"Adjust {sample.hrid}’s volume")
-    expect(dialog).to_contain_text("It had 100 uL when this count began.")
+    expect(dialog).to_contain_text("It had 100 μL when this count began.")
     count = dialog.get_by_role("textbox", name="It has")
     count.fill("95")
     dialog.get_by_role("textbox", name="Reason").fill("Monthly count")
@@ -4562,14 +4562,14 @@ def test_a_count_made_while_someone_draws_is_recounted_not_recorded(
     expect(stale).to_contain_text(
         "Your count wasn’t recorded: the volume changed after you started counting."
     )
-    expect(stale).to_contain_text("It has 80 uL now, not the 100 uL you started from.")
+    expect(stale).to_contain_text("It has 80 μL now, not the 100 μL you started from.")
     since = stale.get_by_role("list", name="Changed since you started")
     expect(since.get_by_role("listitem")).to_have_count(1)
     expect(since.get_by_role("listitem")).to_contain_text(
-        re.compile(r"^Drawn: \u221220 uL, by Editor, .+ \(“Western blot”\)\.$")
+        re.compile(r"^Drawn: \u221220 μL, by Editor, .+ \(“Western blot”\)\.$")
     )
     # The count is now against the balance shown, kept and selected, to keep or recount.
-    expect(dialog).to_contain_text("It had 80 uL when this count began.")
+    expect(dialog).to_contain_text("It had 80 μL when this count began.")
     expect(count).to_be_focused()
     expect(count).to_have_value("95")
     # Chromium and WebKit log the refusal's 412 as a failed load: that, and nothing else.
@@ -4588,7 +4588,7 @@ def test_a_count_made_while_someone_draws_is_recounted_not_recorded(
     # From the balance it was refused at: the draw's revision.
     recounted_from = Amount.objects.get(entity=sample).revision - 1
     assert recorded.value.request.headers["if-match"] == f'"{recounted_from}"'
-    page.get_by_text(f"{sample.hrid} has 78 uL now.").wait_for()
+    page.get_by_text(f"{sample.hrid} has 78 μL now.").wait_for()
     assert_clean(page)
     assert Amount.objects.get(entity=sample).value == Decimal(78)
     assert list(

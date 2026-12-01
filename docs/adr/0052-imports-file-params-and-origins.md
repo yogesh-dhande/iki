@@ -74,6 +74,15 @@ network access.
 
 - Imports run from the project's **New run** page, where a file param
   offers the project's files that fit, or an upload.
+- They also run from a new record's form. A type's importers are found from
+  what actions declare: no records as inputs, exactly one required file param
+  (any other param optional or with a default), and the type, or a subtype,
+  among what it creates; one whose first creation is the type comes before
+  one that makes it beside others. The form can import its record from a
+  file instead of having it typed in, and a reference that is its identity
+  (a plasmid's DNA sequence) can import the record it names, which is then
+  picked. Either way it's a run like any other, so each record keeps its
+  origin; the browser never reads the file itself.
 - An imported entity's provenance reaches back past Iki: to the database
   record and version, or to the file and record, with a checksum to check
   it against.
