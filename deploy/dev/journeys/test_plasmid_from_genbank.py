@@ -12,7 +12,6 @@ On a dev cluster of your own (make dev-up), run it with
 """
 
 import re
-import time
 from pathlib import Path
 
 from deploy.dev.journeys.lab import (
@@ -49,33 +48,18 @@ def changed(page: Page, prefix: str) -> str:
 
 
 def annotated_map(person: Person, hrid: str) -> FrameLocator:
-    """The plasmid's Map tab once it is drawn. The page doesn't redraw by itself when the
-    annotation lands, so, as a person does, she follows the run that's annotating it, or
-    looks again."""
-    page = person.page
-    deadline = time.monotonic() + RUN_PATIENCE_MS / 1000
-    while True:
-        person.record(hrid)
-        page.get_by_role("navigation", name="Record").get_by_role(
-            "link", name="Map", exact=True
-        ).click()
-        frame = page.frame_locator('iframe[title="Map"]')
-        parts = frame.get_by_role("table", name="Parts found along it")
-        waiting = frame.get_by_text("Its map isn't drawn yet")
-        expect(parts.or_(waiting).first).to_be_visible()
-        if parts.is_visible():
-            return frame
-        assert time.monotonic() < deadline, waiting.inner_text()
-        running = re.search(r"which (RUN-\S+) is doing now", waiting.inner_text())
-        if running:
-            person.open(f"/runs/{running.group(1)}/")
-            expect(page.get_by_role("heading", level=1)).to_contain_text(
-                re.compile(r"Succeeded|Failed|Timed out|Cancelled"), timeout=RUN_PATIENCE_MS
-            )
-        else:
-            # Not queued yet (the calculation starts once the record is saved), and the
-            # tab doesn't follow it: she looks again in a moment, as a person would.
-            page.wait_for_timeout(2_000)
+    """The plasmid's Map tab once it is drawn. She opens it as soon as she has registered
+    the plasmid, and stays: the page follows the run annotating it, and draws the map once
+    that run ends."""
+    page = person.record(hrid)
+    page.get_by_role("navigation", name="Record").get_by_role(
+        "link", name="Map", exact=True
+    ).click()
+    frame = page.frame_locator('iframe[title="Map"]')
+    expect(frame.get_by_role("table", name="Parts found along it")).to_be_visible(
+        timeout=RUN_PATIENCE_MS
+    )
+    return frame
 
 
 def test_register_a_plasmid_from_genbank_and_find_it_by_its_resistance(

@@ -74,6 +74,7 @@ import {
   shownIn,
   Value,
 } from "./entity-value";
+import { CalculationsWatch } from "./calculations-watch";
 import { FeatureTable, MiniMap, useMiniMap, type MapOf } from "./record-map";
 import { UtcTime, Via } from "./revision-text";
 import { Button, ConfirmDialog, Loading, RelativeTime, TextField, Time } from "../ui";
@@ -127,7 +128,13 @@ export function RecordPages() {
 
 function RecordTabs() {
   const { entity, type } = useEntity();
-  return <EntityTabs entity={entity} type={type} />;
+  return (
+    <>
+      <EntityTabs entity={entity} type={type} />
+      {/* Its calculations' runs, followed on every tab: a map draws itself as one lands. */}
+      <CalculationsWatch entity={entity} />
+    </>
+  );
 }
 
 /** One record an import read it from: which, where, when, by which run, and its checksum. */
