@@ -16610,6 +16610,32 @@
         "title": "NotebookChildOut",
         "type": "object"
       },
+      "NotebookCorrectionOut": {
+        "properties": {
+          "lifted": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookLiftOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The state change that lifted its lock."
+          },
+          "reason": {
+            "description": "The reason you gave for your own saves since then, or empty if you haven't given one. Send a reason with each autosave and checkpoint: this one, or another.",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lifted",
+          "reason"
+        ],
+        "title": "NotebookCorrectionOut",
+        "type": "object"
+      },
       "NotebookDraftOut": {
         "properties": {
           "body": {
@@ -16653,6 +16679,17 @@
             "title": "Body",
             "type": "array"
           },
+          "correction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookCorrectionOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the entry has been locked and its lock was lifted, as when review returns it: each autosave and checkpoint then needs a reason (ADR 0120)."
+          },
           "edit": {
             "description": "The draft version. Send it as edit on autosave and checkpoint.",
             "title": "Edit",
@@ -16679,7 +16716,8 @@
           "revision",
           "edit",
           "pending",
-          "body"
+          "body",
+          "correction"
         ],
         "title": "NotebookDraftOut",
         "type": "object"
@@ -16722,6 +16760,11 @@
               "sign"
             ],
             "title": "Kind",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why, for a save after the entry's lock was lifted. A checkpoint's is its revision's.",
+            "title": "Reason",
             "type": "string"
           },
           "revision": {
@@ -16778,7 +16821,8 @@
           "via",
           "agent",
           "created_at",
-          "changes"
+          "changes",
+          "reason"
         ],
         "title": "NotebookEditOut",
         "type": "object"
@@ -17032,6 +17076,69 @@
           "entries"
         ],
         "title": "NotebookFolderOut",
+        "type": "object"
+      },
+      "NotebookLiftOut": {
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When.",
+            "title": "At"
+          },
+          "reason": {
+            "description": "The reason they gave.",
+            "title": "Reason",
+            "type": "string"
+          },
+          "revision": {
+            "description": "The revision whose state change lifted the lock.",
+            "title": "Revision",
+            "type": "integer"
+          },
+          "state_from": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NamedOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The locking state it left."
+          },
+          "state_to": {
+            "$ref": "#/components/schemas/NamedOut",
+            "description": "The state it was set to."
+          },
+          "user": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who changed its state."
+          }
+        },
+        "required": [
+          "revision",
+          "user",
+          "at",
+          "reason",
+          "state_from",
+          "state_to"
+        ],
+        "title": "NotebookLiftOut",
         "type": "object"
       },
       "NotebookProtocolIn": {
@@ -17346,6 +17453,11 @@
             "title": "Kind",
             "type": "string"
           },
+          "reason": {
+            "description": "Why, for a save after the entry's lock was lifted. A checkpoint's is its revision's.",
+            "title": "Reason",
+            "type": "string"
+          },
           "revision": {
             "anyOf": [
               {
@@ -17401,6 +17513,7 @@
           "agent",
           "created_at",
           "changes",
+          "reason",
           "body"
         ],
         "title": "NotebookSavedEditOut",

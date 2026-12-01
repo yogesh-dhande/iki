@@ -152,6 +152,13 @@ after idle, on demand, or before submission or signing. A pending autosave preve
 signing until the author checkpoints it and the signer reviews the resulting revision.
 The procedure's independence checks count each contributing editor.
 
+After an entry's lock is lifted, as when review returns it, each autosave and checkpoint
+carries a reason (ADR 0120), kept with the save in the edit history. The draft names the
+state change that lifted the lock, with who made it and why. It also returns the reason the
+reader gave for their own saves since then. The editor asks the author once per round of
+corrections and sends that reason until the entry locks again. A refused reason waits for
+a new one, never a resend.
+
 An experiment keeps its own record prefix and the guards specific to its evidence.
 It inherits the notebook review field and pin, refining the procedures that fit it.
 Research and Regulated QC accept the experiment's native body, another Iki entry pinned

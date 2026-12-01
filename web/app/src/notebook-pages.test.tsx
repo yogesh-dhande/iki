@@ -194,7 +194,7 @@ const REVISION_3: ServerBlock[] = [
 ];
 
 describe("an entry's history", () => {
-  function onHistory(): void {
+  function onHistory(reason = ""): void {
     withTypes();
     answer("GET /api/v1/entity-types", page([PROTEIN, NOTEBOOK_TYPE]));
     const current = entity({
@@ -241,6 +241,7 @@ describe("an entry's history", () => {
           agent: null,
           created_at: "2026-11-30T09:00:00Z",
           changes: [],
+          reason,
         },
         {
           sequence: 2,
@@ -256,6 +257,7 @@ describe("an entry's history", () => {
             { block_id: B2, kind: "edited" },
             { block_id: B3, kind: "inserted" },
           ],
+          reason,
         },
       ]),
     );
@@ -286,5 +288,24 @@ describe("an entry's history", () => {
     const saves = within(timeline).getByRole("list", { name: "Autosaves" });
     expect(saves).toHaveTextContent("Text “Coated at 4 µg/mL overnight.” edited");
     expect(saves).toHaveTextContent("Text “Read at 450 nm.” added");
+    expect(timeline).not.toHaveTextContent("Reason");
+  });
+
+  it("shows the reason each save gave after the entry's lock was lifted", async () => {
+    onHistory("Recoated at 4 µg/mL, as review asked");
+    const { user } = await renderApp("/entities/NBK-000001/history/");
+    const timeline = await screen.findByRole("region", { name: "Saves and checkpoints" });
+    expect(
+      await within(timeline).findByText(
+        /changing 2 blocks, .*\. Reason: “Recoated at 4 µg\/mL, as review asked”$/,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(timeline).getByText("Reason: “Recoated at 4 µg/mL, as review asked”"),
+    ).toBeInTheDocument();
+    await user.click(within(timeline).getByRole("button", { name: "Show each autosave" }));
+    expect(within(timeline).getByRole("list", { name: "Autosaves" })).toHaveTextContent(
+      "Rosalind Franklin · Reason: “Recoated at 4 µg/mL, as review asked”",
+    );
   });
 });

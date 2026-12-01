@@ -7887,6 +7887,34 @@ button.scan-choice:disabled {
   font-size: var(--text-sm);
 }
 
+/* An entry whose lock was lifted (ADR 0120): why, and the author's reason for the changes. */
+.nb-correction p {
+  margin: 0 0 0.5rem;
+}
+
+.nb-correction-form {
+  max-width: 40rem;
+}
+
+.nb-correction-form .actions {
+  margin-top: 0.5rem;
+}
+
+.nb-correction-given {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  margin: 0 0 0.75rem;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.nb-correction-given p {
+  flex: 1 1 20rem;
+  margin: 0;
+}
+
 .nb-kbd {
   font-family: var(--mono);
   font-size: var(--text-xs);
@@ -8722,6 +8750,10 @@ button.scan-choice:disabled {
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0.25rem 0.75rem;
+}
+
+.nb-timeline-reason {
+  flex-basis: 100%;
 }
 
 .nb-timeline-title {

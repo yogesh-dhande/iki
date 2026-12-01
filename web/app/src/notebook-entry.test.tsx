@@ -80,7 +80,15 @@ function notebookEntry(overrides: Partial<Schemas["EntityOut"]> = {}): Schemas["
 }
 
 function draft(overrides: Partial<Schemas["NotebookDraftOut"]> = {}): Schemas["NotebookDraftOut"] {
-  return { id: ENTRY_ID, revision: 3, edit: 4, pending: false, body: BODY, ...overrides };
+  return {
+    id: ENTRY_ID,
+    revision: 3,
+    edit: 4,
+    pending: false,
+    body: BODY,
+    correction: null,
+    ...overrides,
+  };
 }
 
 /** Iki's answer to a draft saved: new blocks given IDs, the edit one on. */
@@ -496,6 +504,70 @@ describe("a notebook entry's page", () => {
     // Not written, moved or removed in the entry: no field, no block menu.
     expect(within(nth(steps, 0)).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(nth(steps, 0)).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("asks once why an entry returned by review is being corrected, and saves each change with it", async () => {
+    const correction: Schemas["NotebookCorrectionOut"] = {
+      lifted: {
+        revision: 4,
+        user: { ...ALICE, id: "00000000-0000-7000-8000-0000000000d1", name: "Dana Okafor" },
+        at: "2026-12-01T12:05:00Z",
+        reason: "No positive control in lane 3",
+        state_from: { name: "submitted", label: "Submitted" },
+        state_to: { name: "recorded", label: "Draft" },
+      },
+      reason: "",
+    };
+    onEntry({ revision: 4 });
+    answer(`GET ${DRAFT}`, draft({ revision: 4, correction }));
+    const save = saving();
+    answer(`PUT ${DRAFT}`, (call: Sent) => ({
+      ...(save(call) as object),
+      revision: 4,
+      correction,
+    }));
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const doc = await editor();
+    // Up front, before any change: who returned it, and why.
+    const panel = within(doc).getByRole("region", { name: "Returned to Draft" });
+    expect(panel).toHaveAccessibleDescription(
+      /^Dana Okafor returned it from Submitted to Draft on 1 Dec 2026, \d\d:\d\d: “No positive control in lane 3”\./,
+    );
+
+    await user.type(last(within(doc).getAllByRole("textbox", { name: "Text" })), "Lane 3: 1.92");
+    await waitFor(() => {
+      expect(within(doc).getByRole("status")).toHaveTextContent(
+        "Not saved: give a reason for your changes",
+      );
+    });
+    expect(calls("PUT", DRAFT)).toHaveLength(0);
+    expect(panel).toHaveTextContent(/kept in this browser, and saved once you give a reason/);
+
+    await user.click(within(panel).getByRole("button", { name: "Save with this reason" }));
+    expect(
+      within(panel).getByRole("textbox", { name: "Your reason for these changes" }),
+    ).toHaveAccessibleDescription(/^Give a reason for these changes\./);
+    await user.type(
+      within(panel).getByRole("textbox", { name: "Your reason for these changes" }),
+      "Added the positive control review asked for",
+    );
+    await user.click(within(panel).getByRole("button", { name: "Save with this reason" }));
+    await waitFor(() => {
+      expect(within(doc).getByRole("status")).toHaveTextContent(/^Saved at/);
+    });
+    expect((calls("PUT", DRAFT)[0]?.body as { reason: string }).reason).toBe(
+      "Added the positive control review asked for",
+    );
+    expect(
+      within(doc).queryByRole("region", { name: "Returned to Draft" }),
+    ).not.toBeInTheDocument();
+    const given = within(doc).getByRole("group", { name: "Correction" });
+    expect(given).toHaveTextContent(
+      "Your changes are saved with your reason: “Added the positive control review asked for”.",
+    );
+    expect(
+      within(given).getByRole("button", { name: "Change your reason for these changes" }),
+    ).toBeInTheDocument();
   });
 
   it("lists its keyboard shortcuts", async () => {

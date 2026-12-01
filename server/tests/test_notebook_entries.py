@@ -373,6 +373,74 @@ def test_submission_signs_the_checkpoint_and_credits_its_editor(world: World) ->
     assert released is not None and all(check.ok for check in signing.verify(released))
 
 
+def test_a_returned_entry_says_why_and_keeps_each_corrections_reason(world: World) -> None:
+    """After review returns an entry (ADR 0120), its draft says who returned it and why, and
+    each save and checkpoint needs a reason. The author gives one for the round, which the
+    draft gives back to their editor and the entry's history keeps with each save."""
+    ready(world, second_factor_provider())
+    choose(world, "regulated_qc")
+    author = Api(world.browser("editor"))
+    entry = make(world, title="IL-6 ELISA, plate 3")
+    url = draft_path(entry)
+    first = response(author.get(url + "/draft"))
+    assert first["correction"] is None
+    saved = response(save(author, url, first, [prose("Plate 3 read 1.92 at 450 nm.")]))
+    checkpoint(author, url, saved, "submit")
+    signed(world, "editor", entry["id"], "submitted", field="review")
+    assert response(author.get(url + "/draft"))["correction"] is None  # locked: no editing
+    # The reviewer returns it to Draft: a signed reversal, with their reason.
+    signed(world, "admin", entry["id"], "recorded", field="review", reason="No positive control")
+    returned = response(author.get(url + "/draft"))
+    lifted = returned["correction"]["lifted"]
+    assert lifted["user"]["id"] == str(world.users["admin"].pk)
+    assert lifted["reason"] == "No positive control"
+    assert lifted["state_from"] == {"name": "submitted", "label": "Submitted"}
+    assert lifted["state_to"] == {"name": "recorded", "label": "Draft"}
+    assert lifted["revision"] == returned["revision"]
+    assert returned["correction"]["reason"] == ""
+
+    body = [prose("Plate 3 read 1.92 at 450 nm."), prose("Lane 3: positive control 1.88.")]
+    refused = save(author, url, returned, body, reason="  ")
+    assert problem(refused, 422, "validation_failed")["errors"] == [
+        {
+            "pointer": "#/reason",
+            "detail": "Give a reason for editing this entry after lifting its lock.",
+        }
+    ]
+    why = "Added the positive control review asked for"
+    again = response(save(author, url, returned, body, reason=why))
+    # The author's editor reads the reason back, for their next save in this round.
+    assert again["correction"]["reason"] == why
+    assert response(Api(world.browser("admin")).get(url + "/draft"))["correction"]["reason"] == ""
+    blank = author.post(
+        url + "/checkpoints",
+        {"edit": again["edit"], "kind": "submit", "reason": ""},
+        headers=seen(again["revision"]),
+    )
+    assert problem(blank, 422, "validation_failed")["errors"] == [
+        {
+            "pointer": "#/reason",
+            "detail": "Give a reason for editing this record after its lock was lifted.",
+        }
+    ]
+    stored = response(
+        author.post(
+            url + "/checkpoints",
+            {"edit": again["edit"], "kind": "submit", "reason": why},
+            headers=seen(again["revision"]),
+        )
+    )
+    assert Revision.objects.get(entity_id=entry["id"], number=stored["revision"]).reason == why
+    (made, autosaved, *_earlier) = author.every(url + "/edits")
+    assert (made["kind"], made["reason"]) == ("submit", why)
+    assert (autosaved["kind"], autosaved["reason"]) == ("autosave", why)
+
+    # Submitted and returned again: a new round, with a reason of its own.
+    signed(world, "editor", entry["id"], "submitted", field="review")
+    signed(world, "admin", entry["id"], "recorded", field="review", reason="Wrong plate map")
+    assert response(author.get(url + "/draft"))["correction"]["reason"] == ""
+
+
 def test_start_from_chosen_revision_only_copies_layout_and_method(world: World) -> None:
     editor = Api(world.browser("editor"))
     file = fixture_file(world, "text/plain", "d")

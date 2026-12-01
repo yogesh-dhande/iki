@@ -14569,10 +14569,22 @@ export interface components {
             /** Type */
             type: string;
         };
+        /** NotebookCorrectionOut */
+        NotebookCorrectionOut: {
+            /** @description The state change that lifted its lock. */
+            lifted: components["schemas"]["NotebookLiftOut"] | null;
+            /**
+             * Reason
+             * @description The reason you gave for your own saves since then, or empty if you haven't given one. Send a reason with each autosave and checkpoint: this one, or another.
+             */
+            reason: string;
+        };
         /** NotebookDraftOut */
         NotebookDraftOut: {
             /** Body */
             body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["ResultTableBlock"])[];
+            /** @description Set when the entry has been locked and its lock was lifted, as when review returns it: each autosave and checkpoint then needs a reason (ADR 0120). */
+            correction: components["schemas"]["NotebookCorrectionOut"] | null;
             /**
              * Edit
              * @description The draft version. Send it as edit on autosave and checkpoint.
@@ -14612,6 +14624,11 @@ export interface components {
              * @enum {string}
              */
             kind: "autosave" | "checkpoint" | "idle" | "submit" | "sign";
+            /**
+             * Reason
+             * @description Why, for a save after the entry's lock was lifted. A checkpoint's is its revision's.
+             */
+            reason: string;
             /**
              * Revision
              * @description The new entity revision for a checkpoint.
@@ -14749,6 +14766,30 @@ export interface components {
             /** Revision */
             revision: number;
         };
+        /** NotebookLiftOut */
+        NotebookLiftOut: {
+            /**
+             * At
+             * @description When.
+             */
+            at: string | null;
+            /**
+             * Reason
+             * @description The reason they gave.
+             */
+            reason: string;
+            /**
+             * Revision
+             * @description The revision whose state change lifted the lock.
+             */
+            revision: number;
+            /** @description The locking state it left. */
+            state_from: components["schemas"]["NamedOut"] | null;
+            /** @description The state it was set to. */
+            state_to: components["schemas"]["NamedOut"];
+            /** @description Who changed its state. */
+            user: components["schemas"]["UserOut"] | null;
+        };
         /** NotebookProtocolIn */
         NotebookProtocolIn: {
             /**
@@ -14846,6 +14887,11 @@ export interface components {
              * @enum {string}
              */
             kind: "autosave" | "checkpoint" | "idle" | "submit" | "sign";
+            /**
+             * Reason
+             * @description Why, for a save after the entry's lock was lifted. A checkpoint's is its revision's.
+             */
+            reason: string;
             /**
              * Revision
              * @description The new entity revision for a checkpoint.
