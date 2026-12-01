@@ -2981,8 +2981,8 @@ export interface paths {
         };
         /**
          * Resume a notebook entry
-         * @description Read the latest saved draft, even when its body has unpublished autosaves.
-         *     Use the entity API for the title, folder, project and pinned review procedure.
+         * @description Read the latest saved draft as a reader of the owning project. Use the entity API
+         *     for the title, folder, project and pinned review procedure.
          */
         get: operations["iki_server_api_notebooks_get_notebook_draft"];
         /**

@@ -1948,7 +1948,8 @@ writes it.
 holds a name and an optional parent folder. Both trees stay in one project.
 `iki/experiments.Experiment` inherits the notebook fields and review pin.
 Projects choose a procedure for notebook entries through the review choices
-API, with optional choices for individual subtypes.
+API, with optional choices for individual subtypes. Iki's core notebook
+roles can play the steps in `iki/core.notebook_review@1`.
 
 Use the ordinary entity API to create, move and find entries by title. Resume
 with `GET /notebook-entries/{ref}/draft`. Send its ETag and edit number to

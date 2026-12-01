@@ -34,8 +34,9 @@ review:
       description: Someone other than the author signs against the notebook entry's exact revision.
       on: [witnessed, submitted]
       check: >-
-        size(record.body) > 0 || size(record.native_notebook) > 0 ||
-        ((record.eln_id != null || record.eln_url != null) && record.eln_revision != null)
+        (size(record.body) > 0 || size(record.native_notebook) > 0 ||
+        ((record.eln_id != null || record.eln_url != null) && record.eln_revision != null)) &&
+        ((record.eln_id == null && record.eln_url == null) || record.eln_revision != null)
       message: Write in this notebook entry, or name the notebook entry and its exact revision.
     protocol:
       on: [witnessed, submitted]

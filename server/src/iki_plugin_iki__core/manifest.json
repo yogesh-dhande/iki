@@ -5421,7 +5421,29 @@
     "workflows": {},
     "triggers": {},
     "components": {},
-    "roles": {},
+    "roles": {
+      "iki/core.notebook_author": {
+        "plugin": "iki/core",
+        "name": "notebook_author",
+        "label": "Notebook author",
+        "description": "Records notebook entries and signs them or submits them for review.",
+        "distinct": null
+      },
+      "iki/core.notebook_reviewer": {
+        "plugin": "iki/core",
+        "name": "notebook_reviewer",
+        "label": "Notebook reviewer",
+        "description": "Witnesses notebook entries or independently reviews their submissions.",
+        "distinct": null
+      },
+      "iki/core.notebook_qa": {
+        "plugin": "iki/core",
+        "name": "notebook_qa",
+        "label": "Notebook QA",
+        "description": "Releases independently reviewed notebook entries.",
+        "distinct": null
+      }
+    },
     "starters": {},
     "formats": {
       "iki/core.pdb": {

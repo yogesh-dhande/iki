@@ -11,6 +11,17 @@ description: The types every Iki deployment has.
 license: Apache-2.0
 homepage: https://ikisci.org
 
+roles:
+  notebook_author:
+    label: Notebook author
+    description: Records notebook entries and signs them or submits them for review.
+  notebook_reviewer:
+    label: Notebook reviewer
+    description: Witnesses notebook entries or independently reviews their submissions.
+  notebook_qa:
+    label: Notebook QA
+    description: Releases independently reviewed notebook entries.
+
 # The first media type is canonical. A suffix shared by variants in this plugin
 # lists its default variant first. See ADRs 0213 and 0214.
 formats:

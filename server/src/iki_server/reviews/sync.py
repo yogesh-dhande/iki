@@ -146,7 +146,11 @@ class Table:
 def _owners() -> Iterator[EntityType]:
     """The types that declare ``review``: their own tables hold their lineage's pins."""
     for t in registry.types().values():
-        if t.review is not None and t.qualified_name != "iki/core.Entity":
+        if (
+            t.review is not None
+            and not t.review.inherited
+            and t.qualified_name != "iki/core.Entity"
+        ):
             yield t
 
 

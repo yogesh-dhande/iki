@@ -264,7 +264,7 @@ def create(
     amount_reason: str | None = None,
     fills: frozenset[str] = frozenset(),
     keeping: frozenset[Any] = frozenset(),
-    _notebook_origin: tuple[Any, int] | None = None,
+    _notebook_origin: tuple[uuid.UUID, int] | None = None,
 ) -> Saved:
     """A new entity of ``type_name`` in ``project``. For a type with an identity, the
     project's record of its registry entry: a new one, or the one the project has, as it is.

@@ -167,10 +167,14 @@ class NotebookStartFromIn(_Closed):
     part_of: str | None = None
 
 
-def _entry(request: HttpRequest, ref: str) -> Entity:
-    entity = _find(caller(request), ref)
+def _entry(request: HttpRequest, ref: str, *, draft: bool = False) -> Entity:
+    user = caller(request)
+    entity = _find(user, ref)
     if not notebooks.is_entry(entity.type):
         raise Problem(404, "No such notebook entry.")
+    owner = entity.owner_project_id
+    if draft and (owner is None or not access.readable_projects(user).filter(pk=owner).exists()):
+        raise Problem(404, "No such notebook draft.")
     return entity
 
 
@@ -217,9 +221,9 @@ def _change(
 )
 @transaction.atomic
 def get_notebook_draft(request: HttpRequest, ref: str, response: HttpResponse) -> dict[str, Any]:
-    """Read the latest saved draft, even when its body has unpublished autosaves.
-    Use the entity API for the title, folder, project and pinned review procedure."""
-    return _draft(_entry(request, ref), response)
+    """Read the latest saved draft as a reader of the owning project. Use the entity API
+    for the title, folder, project and pinned review procedure."""
+    return _draft(_entry(request, ref, draft=True), response)
 
 
 @router.put(
@@ -301,7 +305,7 @@ def list_notebook_edits(
 ) -> dict[str, Any]:
     """Newest first. Checkpoints include the resulting entity revision.
     Read a single edit to see its document snapshot."""
-    entry = _entry(request, ref)
+    entry = _entry(request, ref, draft=True)
     edits = NotebookEdit.objects.filter(entity=entry).defer("body")
     return page(edits, params, key="sequence", newest_first=True)
 
@@ -312,7 +316,7 @@ def list_notebook_edits(
     summary="Read the notebook document saved by an edit",
 )
 def get_notebook_edit(request: HttpRequest, ref: str, sequence: int) -> dict[str, Any]:
-    edit = NotebookEdit.objects.get(entity=_entry(request, ref), sequence=sequence)
+    edit = NotebookEdit.objects.get(entity=_entry(request, ref, draft=True), sequence=sequence)
     info = NotebookEditOut.from_orm(edit).model_dump()
     return {**info, "body": _blocks(edit.body)}
 

@@ -874,13 +874,16 @@ def _release_on_review(every: Sequence[_Loaded]) -> None:
     dependencies, whose types its results extend: core's have no review."""
     types = {n: t for loaded in every if loaded.plugin for n, t in loaded.plugin.types.items()}
 
-    def review_of(t: EntityType | None, seen: frozenset[str] = frozenset()) -> ReviewSpec | None:
-        while t is not None and t.qualified_name not in seen:
-            if t.review is not None:
-                return None if t.review.opens else t.review
-            seen = seen | {t.qualified_name}
-            t = types.get(t.extends) if t.extends else None
-        return None
+    def review_of(t: EntityType) -> ReviewSpec | None:
+        review = None
+        for owner in [*reversed(effective.ancestors(types, t)), t]:
+            if owner.review is not None:
+                review = (
+                    review.refined_by(owner.review)
+                    if review is not None and owner.review.inherited
+                    else owner.review
+                )
+        return review if review is not None and not review.opens else None
 
     for loaded in every:
         plugin = loaded.plugin

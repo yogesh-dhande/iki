@@ -318,6 +318,73 @@ def uncited(world: World, result: Entity) -> None:
     assert evidence["review_flow"] == "author_signed"
 
 
+def native_notebook(world: World, source_experiment: Entity) -> None:
+    """A witness can sign a native citation, and a new experiment keeps no evidence."""
+    user = world.users["editor"]
+    api = Api(world.browser("editor"))
+    choose(world, "research")
+    choices.choose(
+        world.users["admin"],
+        project=world.project,
+        type_name="iki/core.NotebookEntry",
+        procedure="iki/core.notebook_review@1",
+        flow="research",
+        binding=BINDING,
+    )
+    source = Entity.objects.get(
+        pk=services.create(
+            user,
+            "iki/core.NotebookEntry",
+            world.project,
+            {
+                "title": "Native evidence",
+                "body": [
+                    {"kind": "prose", "prose": [{"text": "A dated record of the work"}]},
+                ],
+            },
+        ).entity.pk
+    )
+    values: dict[str, Any] = {
+        "title": "Experiment citing native evidence",
+        "protocol_id": "SOP-8",
+        "protocol_revision": "1",
+        "native_notebook": [{"record_id": str(source.pk), "record_revision": 2}],
+    }
+    create = {"type": PREFIX + "Experiment", "project": str(world.project.pk)}
+    problem(api.post("/entities", {**create, "values": values}), 422, "validation_failed")
+    values["native_notebook"][0]["record_revision"] = 1
+    made = api.post("/entities", {**create, "values": values})
+    assert made.status_code == 201, made.content
+    experiment = Entity.objects.get(pk=made.json()["id"])
+    services.update(user, source, {"title": "Later title"}, expected_revision=1)
+    signature = sign(world, experiment, "admin", "witnessed")
+    signed_values = json.loads(signature.content)["values"]
+    assert signed_values["native_notebook"] == values["native_notebook"]
+    api_record = api.get(f"/entities/{experiment.pk}").json()
+    assert api_record["pinned"][0]["title"] == "Native evidence"
+    assert api_record["pinned"][0]["revision"] == 1
+    assert signed_values["eln_id"] is None
+
+    original = services.current_values(services.specific(source_experiment))
+    assert original["result_pins"] and original["material_draws"]
+    duplicate = api.post(
+        f"/notebook-entries/{source_experiment.pk}/revisions/{source_experiment.revision}/start-from",
+        {**create, "title": "A fresh run", "section_date": "2026-12-01"},
+    )
+    assert duplicate.status_code == 201, duplicate.content
+    new = duplicate.json()
+    assert new["type"] == PREFIX + "Experiment"
+    assert new["values"]["result_pins"] == []
+    assert not new["values"]["material_draws"]
+    assert new["values"]["observations"] == []
+    assert new["values"]["eln_id"] is None
+    assert new["values"]["review"] == "recorded"
+    assert new["values"]["started_from"] == [
+        {"record_id": str(source_experiment.pk), "record_revision": source_experiment.revision}
+    ]
+    assert not Signature.objects.filter(entity_id=new["id"]).exists()
+
+
 def exercise(flow: str) -> None:
     world = build_world(flow + "-")
     ready(world, second_factor_provider())
@@ -519,6 +586,9 @@ def exercise(flow: str) -> None:
         with pytest.raises(Refused):
             begin(world, "admin", ref, "released", field="review")
         signature = sign(world, experiment, "viewer", "released")
+
+    if flow == "research":
+        native_notebook(world, experiment)
 
     signed_content = json.loads(signature.content)
     evidence: dict[str, Any] = signed_content["values"]

@@ -12,7 +12,7 @@ from django.db.utils import DatabaseError
 from org_world import World, build_world
 from scan_fixtures import clean_blob
 from test_signatures import begin, evidence, ready, signed
-from test_states import ANALYST, QA, REVIEWER, roles
+from test_states import roles
 
 from iki_server.audit.models import AuditEvent
 from iki_server.entities import notebooks
@@ -26,11 +26,15 @@ from iki_server.signatures.models import Status
 
 pytestmark = pytest.mark.django_db
 
+AUTHOR = "iki/core.notebook_author"
+REVIEWER = "iki/core.notebook_reviewer"
+QA = "iki/core.notebook_qa"
+
 
 @pytest.fixture
 def world() -> World:
     world = build_world()
-    roles(world, editor=(ANALYST,), admin=(REVIEWER,), viewer=(QA,))
+    roles(world, editor=(AUTHOR,), admin=(REVIEWER,), viewer=(QA,))
     ready(world)
     choose(world, "author_signed")
     return world
@@ -43,7 +47,7 @@ def choose(world: World, flow: str, project: Project | None = None) -> None:
         type_name=notebooks.ENTRY,
         procedure="iki/core.notebook_review@1",
         flow=flow,
-        binding={"author": ANALYST, "reviewer": REVIEWER, "qa": QA},
+        binding={"author": AUTHOR, "reviewer": REVIEWER, "qa": QA},
     )
 
 
@@ -149,6 +153,11 @@ def test_autosaves_resume_and_checkpoint_with_attributed_block_history(world: Wo
     assert [b["kind"] for b in historical["values"]["body"]] == ["section"]
     conflict = problem(save(editor, url, initial, body), 409, "stale_notebook_draft")
     assert conflict["edit"] == saved["edit"]
+    problem(
+        editor.patch(f"/entities/{entry['id']}", {"values": {"body": []}}, headers=seen(1)),
+        409,
+        "refused",
+    )
 
     revised = saved["body"]
     revised[0]["heading"] = "Calibrating"
@@ -278,6 +287,22 @@ def test_drafts_and_project_tree_enforce_permissions(world: World) -> None:
     assert response(viewer.get(f"/entities/{child['id']}"))["values"]["folder"] == subfolder["id"]
 
 
+def test_start_from_respects_source_project_sharing_policy(world: World) -> None:
+    editor = Api(world.browser("editor"))
+    entry = make(world, title="Confidential entry", body=[section(), prose("Method", method=True)])
+    other = Project.objects.create(team=world.team, name="Shared notebook")
+    for who, role in (("editor", ProjectRole.EDITOR), ("admin", ProjectRole.ADMIN)):
+        ProjectMembership.objects.create(user=world.users[who], project=other, role=role)
+    choose(world, "author_signed", other)
+    world.project.allow_sharing = False
+    world.project.save(update_fields=["allow_sharing"])
+    copied = editor.post(
+        draft_path(entry) + "/revisions/1/start-from",
+        {"project": str(other.pk), "title": "Copy", "section_date": "2026-12-01"},
+    )
+    problem(copied, 409, "refused")
+
+
 def test_parent_signature_pins_children_and_file_hashes(world: World) -> None:
     editor = Api(world.browser("editor"))
     file = fixture_file(world, "text/plain", "c")
@@ -321,7 +346,7 @@ def test_signing_requires_checkpoint_and_keeps_autosave_author_independence(worl
         begin(world, "admin", entry["id"], "witnessed", field="review")
     stored = checkpoint(editor, url, saved, "sign")
     assert stored["revision"] == 2
-    with pytest.raises(Refused, match=r"did not|didn’t|edited|independent"):
+    with pytest.raises(Refused, match="whoever changed it since it was Draft"):
         begin(world, "admin", entry["id"], "witnessed", field="review")
 
 

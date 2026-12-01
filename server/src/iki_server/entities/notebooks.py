@@ -101,7 +101,9 @@ def validate_plan(plan: pipeline.Plan) -> None:
     folder = registry.is_a(plan.type_name, FOLDER)
     if not (notebook or folder):
         return
-    fields = ("folder", "part_of", CITATION) if notebook else ("parent",)
+    fields: tuple[str, ...] = ("folder", "part_of") if notebook else ("parent",)
+    if registry.is_a(plan.type_name, "iki/experiments.Experiment"):
+        fields += (CITATION,)
     if not any(plan.values.get(name) for name in fields):
         return
     project = plan.project
@@ -204,9 +206,9 @@ def _current(entity: Entity) -> list[dict[str, Any]]:
 
 def draft(entity: Entity) -> tuple[int, list[dict[str, Any]], bool]:
     edit = latest(entity)
-    if edit is None:
-        return 0, _current(entity), False
-    return edit.sequence, edit.body, edit.revision is None
+    if edit is not None and edit.revision is None:
+        return edit.sequence, edit.body, True
+    return _sequence(edit), _current(entity), False
 
 
 def _match(edit: NotebookEdit | None, expected: int) -> None:
@@ -225,7 +227,9 @@ def autosave(
         raise Invalid({"reason": ["Give a reason for editing this entry after lifting its lock."]})
     previous = latest(locked)
     _match(previous, edit)
-    before = previous.body if previous is not None else _current(locked)
+    before = (
+        previous.body if previous is not None and previous.revision is None else _current(locked)
+    )
     project = services.owner_of(locked)
     field = body_field()
     try:
@@ -390,6 +394,8 @@ def start_from(
     if not (is_entry(source.type) and access.can_read(user, source)):
         raise Http404
     permissions.require(user, Action.PROJECT_EDIT, target)
+    if not access.shareable_into(user, target).filter(pk=source.pk).exists():
+        raise Refused(services.unshareable(user, source, target))
     if not is_entry(type_name):
         raise Invalid({"type": ["Choose a notebook entry type."]})
     if not Revision.objects.filter(entity=source, number=number).exists():
