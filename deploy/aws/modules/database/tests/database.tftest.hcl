@@ -125,8 +125,8 @@ run "its_backups_are_copied_to_the_dr_region" {
     error_message = "The instance's automated backups should be replicated."
   }
   assert {
-    condition     = aws_db_instance_automated_backups_replication.dr.kms_key_id == aws_kms_key.dr.arn && aws_db_instance_automated_backups_replication.dr.retention_period == 7
-    error_message = "The copy should be encrypted with a key in the DR region, and kept 7 days."
+    condition     = aws_db_instance_automated_backups_replication.dr.kms_key_id == aws_kms_key.dr.arn && aws_db_instance_automated_backups_replication.dr.retention_period == 35
+    error_message = "The copy should be encrypted with a key in the DR region and cover all 35 days of point-in-time recovery."
   }
 }
 
@@ -225,4 +225,13 @@ run "it_plans_before_the_cluster_exists" {
   module {
     source = "./tests/cluster_made_alongside"
   }
+}
+
+run "refuses_dr_backups_shorter_than_the_recovery_window" {
+  command = plan
+  variables {
+    backup_retention_days    = 28
+    dr_backup_retention_days = 27
+  }
+  expect_failures = [var.dr_backup_retention_days]
 }

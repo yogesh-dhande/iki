@@ -6,13 +6,13 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from django.db import transaction
-from django.db.models import Count, F, OuterRef, Q, QuerySet, Subquery
-from django.db.models.functions import Coalesce, Greatest
+from django.db.models import F, OuterRef, Q, QuerySet, Subquery
+from django.db.models.functions import Greatest
 from django.http import HttpRequest, HttpResponse
 from ninja import Field, Query, Router, Schema
-from pydantic import ConfigDict, StrictBool, StringConstraints
+from pydantic import ConfigDict, StrictBool, StrictFloat, StrictInt, StringConstraints
 
-from iki_plugin_iki__core.models import NotebookEntry, NotebookFolder
+from iki_plugin_iki__core.models import NotebookEntry
 from iki_server.api import preconditions
 from iki_server.api.common import caller, project, require
 from iki_server.api.entities import CreatedOut, _created, _find, _invalid
@@ -20,11 +20,13 @@ from iki_server.api.pagination import PageParams, page, page_by
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import AgentOut, Page, UserOut, agent_out
-from iki_server.entities import access, notebooks, services
+from iki_server.api.spreadsheets import FieldTargetOut, field_targets
+from iki_server.entities import access, folders, notebook_capture, notebooks, services
 from iki_server.entities.models import Entity, NotebookEdit, Revision
-from iki_server.entities.values import Invalid
+from iki_server.entities.values import Invalid, shape
 from iki_server.org.permissions import Action
 from iki_server.reviews import pins
+from iki_server.spreadsheets import mapping
 
 router = Router(tags=["notebooks"])
 
@@ -95,10 +97,51 @@ class ProtocolStepBlock(_Block):
     required: StrictBool = Field(description="A run must record an outcome for this required step.")
 
 
-NotebookBlock = Annotated[
-    SectionBlock | ProseBlock | ChecklistBlock | ImageBlock | FileBlock | ProtocolStepBlock,
-    Field(discriminator="kind"),
-]
+CellText = Annotated[str, StringConstraints(max_length=10000)]
+CellScalar = CellText | StrictInt | StrictFloat | StrictBool | None
+CellValue = CellScalar | Annotated[list[CellScalar], Field(max_length=100)]
+
+
+class NotebookResultColumn(_Closed):
+    field: str = Field(min_length=1, max_length=112, description="The target type's field name.")
+    unit: str | None = Field(
+        None,
+        max_length=80,
+        description="Input UCUM unit of a quantity column. Defaults to the type's unit.",
+    )
+
+
+class NotebookResultRow(_Closed):
+    id: UUID = Field(
+        description="Client-generated stable row ID. Keep it when editing or retrying."
+    )
+    cells: list[CellValue] = Field(
+        max_length=50,
+        description="One value per ordered column, with null for a blank. Quantities accept "
+        "a number in the column unit or text with an explicit unit. List fields accept arrays.",
+    )
+
+
+class NotebookResultTable(_Closed):
+    type: str = Field(min_length=1, max_length=112, description="The qualified record type name.")
+    step_id: UUID | None = Field(
+        None,
+        description="The stable block ID of an earlier step in this entry's body, if linked.",
+    )
+    columns: list[NotebookResultColumn] = Field(min_length=1, max_length=50)
+    rows: list[NotebookResultRow] = Field(max_length=100)
+
+
+class ResultTableBlock(_Block):
+    kind: Literal["table"]
+    table: NotebookResultTable
+
+
+MethodBlock = (
+    SectionBlock | ProseBlock | ChecklistBlock | ImageBlock | FileBlock | ProtocolStepBlock
+)
+ProtocolBlock = Annotated[MethodBlock, Field(discriminator="kind")]
+NotebookBlock = Annotated[MethodBlock | ResultTableBlock, Field(discriminator="kind")]
 
 
 class NotebookDraftOut(Schema):
@@ -132,6 +175,71 @@ class NotebookCheckpointIn(_Closed):
     reason: str = Field(
         "", max_length=2000, description="Required after an entry's lock is lifted."
     )
+
+
+class NotebookResultColumnsOut(Schema):
+    type: str
+    fields: list[FieldTargetOut]
+
+
+class NotebookCaptureCheckIn(_Closed):
+    block_id: UUID | None = Field(
+        None,
+        description="Existing table block ID. Omit to check a new table before autosave.",
+    )
+    table: NotebookResultTable
+
+
+class NotebookCaptureSubmitIn(_Closed):
+    edit: int = Field(ge=1, description="The saved draft edit containing the table to submit.")
+    idempotency_key: UUID = Field(
+        description="Generate once for this table submission. Reuse it after a timeout "
+        "or when resuming after fixing failed rows.",
+    )
+    reason: str = Field("", max_length=2000, pattern=r"^[^\x00]*$")
+
+
+class NotebookCaptureProblem(Schema):
+    column: int | None = Field(description="Zero-based column position, or null for a row issue.")
+    field: str | None = Field(description="The corresponding field of the type, when known.")
+    detail: str
+    kind: Literal["ambiguous"] | None = None
+
+
+class NotebookCapturedRecord(Schema):
+    id: UUID
+    hrid: str
+    revision: int = Field(description="The result revision originally created by this row.")
+    entry_revision: int | None = Field(description="The corresponding registry entry revision.")
+    source_edit: int = Field(description="The exact notebook edit from which the row was captured.")
+
+
+class NotebookCaptureRowOut(Schema):
+    id: UUID
+    status: Literal["pending", "ready", "invalid", "submitted"]
+    record: NotebookCapturedRecord | None = Field(
+        description="The submitted result and its pin, if readable.",
+    )
+    problems: list[NotebookCaptureProblem]
+
+
+class NotebookCaptureOut(Schema):
+    submission_id: UUID | None
+    idempotency_key: UUID | None
+    complete: bool
+    edit: int
+    rows: list[NotebookCaptureRowOut]
+
+
+class NotebookCaptureSource(Schema):
+    entry_id: UUID
+    entry_hrid: str
+    block_id: UUID
+    row_id: UUID
+    submission_id: UUID
+    source_edit: int = Field(description="Read this edit to see the exact source cells.")
+    revision: int
+    entry_revision: int | None
 
 
 class NotebookBlockChangeOut(Schema):
@@ -180,17 +288,7 @@ class NotebookChildOut(Schema):
     archived: bool
 
 
-class NotebookFolderOut(Schema):
-    id: UUID
-    hrid: str
-    name: str
-    parent: UUID | None = Field(description="Empty at the root of the project's notebook.")
-    revision: int
-    entries: int = Field(description="The active entries filed directly in it.")
-
-
 class NotebookEntrySummaryOut(NotebookChildOut):
-    folder: UUID | None
     part_of: UUID | None
     locked: bool
     created_by: UserOut | None = Field(description="Who started the entry.")
@@ -202,10 +300,6 @@ class NotebookEntrySummaryOut(NotebookChildOut):
 
 
 class NotebookEntryFilters(PageParams):
-    folder: UUID | None = Field(
-        None, description="Only entries filed directly in this folder. See root."
-    )
-    root: bool = Field(False, description="Only entries at the root, in no folder.")
     q: str = Field("", max_length=200, description="Entries whose HRID or title contains it.")
     archived: bool = Field(False, description="Archived entries instead of active ones.")
 
@@ -217,7 +311,9 @@ class NotebookStartFromIn(_Closed):
     type: str = Field(
         notebooks.ENTRY, description="The new entry's type, including any notebook entry subtype."
     )
-    folder: UUID | None = None
+    folder: UUID | None = Field(
+        None, description="Optionally file the new record in this project folder."
+    )
     part_of: str | None = None
 
 
@@ -287,7 +383,7 @@ def _change(
 @transaction.atomic
 def get_notebook_draft(request: HttpRequest, ref: str, response: HttpResponse) -> dict[str, Any]:
     """Read the latest saved draft as a reader of the owning project. Use the entity API
-    for the title, folder, project and pinned review procedure."""
+    for the title, project and pinned review procedure. Project folders file the entry."""
     return _draft(_entry(request, ref, draft=True), response)
 
 
@@ -323,6 +419,105 @@ def save_notebook_draft(
             reason=payload.reason,
         ),
     )
+
+
+@router.post(
+    "/notebook-entries/{ref}/result-tables/check",
+    response=NotebookCaptureOut,
+    summary="Check result table cells without saving",
+)
+def check_notebook_result_table(
+    request: HttpRequest, ref: str, payload: NotebookCaptureCheckIn
+) -> dict[str, Any]:
+    """Check unsaved cells using the same conversion, field and record rules as submission.
+    Send all rows to check for duplicates across the table. Problems name the row ID and
+    column position. A null column identifies a problem that belongs to the whole row."""
+    entity = _entry(request, ref, draft=True)
+    try:
+        return notebook_capture.check(
+            caller(request),
+            entity,
+            payload.table.model_dump(mode="json"),
+            payload.block_id,
+        )
+    except Invalid as error:
+        raise _invalid(error) from None
+
+
+@router.get(
+    "/notebook-entries/{ref}/result-tables/columns",
+    response=NotebookResultColumnsOut,
+    summary="List fields and input units for a result table",
+)
+def get_notebook_result_columns(request: HttpRequest, ref: str, type: str) -> dict[str, Any]:
+    """Fields the selected type can take from table cells, including reference targets,
+    choices and suggested input units. A field with why_not cannot be selected."""
+    user = caller(request)
+    entity = _entry(request, ref, draft=True)
+    project = services.owner_of(entity)
+    require(user, Action.PROJECT_EDIT, project)
+    if not mapping.is_type(type) or shape(type).entity_type.is_lab_list:
+        raise _invalid(Invalid({"type": ["Choose a concrete record type."]}))
+    require(user, access.edit_action(type), project)
+    return {"type": type, "fields": field_targets(type)}
+
+
+@router.get(
+    "/notebook-entries/{ref}/result-tables/{block_id}",
+    response=NotebookCaptureOut,
+    summary="Read a saved result table's submission status",
+)
+def get_notebook_result_table(request: HttpRequest, ref: str, block_id: UUID) -> dict[str, Any]:
+    """Find the submission key and result revisions after reopening the draft. Pending
+    rows have not been captured. Use the check operation to see current problems."""
+    return notebook_capture.status(caller(request), _entry(request, ref, draft=True), block_id)
+
+
+@router.post(
+    "/notebook-entries/{ref}/result-tables/{block_id}/submit",
+    response=NotebookCaptureOut,
+    summary="Submit or resume a notebook result table",
+    openapi_extra=preconditions.changes(tagged=False),
+)
+def submit_notebook_result_table(
+    request: HttpRequest,
+    ref: str,
+    block_id: UUID,
+    payload: NotebookCaptureSubmitIn,
+    if_match: IfMatch = None,
+) -> dict[str, Any]:
+    """Submit the saved table. Each successful row makes a record and keeps its exact
+    result revision for review. If some rows fail, correct the pending rows in the draft
+    and retry with the same idempotency key and the new edit number. Already submitted
+    rows keep their records. A completed submission can be replayed with its original
+    key and preconditions. Correct a submitted value through the record's API."""
+    entity = _entry(request, ref, draft=True)
+    try:
+        return notebook_capture.submit(
+            caller(request),
+            entity,
+            block_id,
+            key=payload.idempotency_key,
+            revision=preconditions.expected(if_match),
+            edit=payload.edit,
+            reason=payload.reason.strip(),
+        )
+    except services.Stale as error:
+        raise preconditions.stale_revision(error.current) from None
+    except Invalid as error:
+        raise _invalid(error) from None
+
+
+@router.get(
+    "/entities/{ref}/notebook-source",
+    response=NotebookCaptureSource,
+    summary="Read a captured record's source notebook row",
+)
+def get_notebook_result_source(request: HttpRequest, ref: str) -> dict[str, Any]:
+    """Locate the entry, edit, block and row that produced this record, when the caller
+    can read the source notebook's owning project."""
+    user = caller(request)
+    return notebook_capture.source(user, _find(user, ref))
 
 
 @router.post(
@@ -447,53 +642,12 @@ def _notebook_project(request: HttpRequest, project_id: UUID) -> Any:  # noqa: A
     return project(caller(request), project_id, Action.PROJECT_READ)
 
 
-@router.get(
-    "/projects/{project_id}/notebook/folders",
-    response=Page[NotebookFolderOut],
-    summary="List a project's notebook folders",
-)
-def list_notebook_folders(
-    request: HttpRequest, project_id: UUID, params: Query[PageParams]
-) -> dict[str, Any]:
-    """Active folders, oldest first, each with its parent and the number of active entries
-    filed directly in it. Create, rename and move folders through the entity API."""
-    target = _notebook_project(request, project_id)
-    filed = NotebookEntry.objects.filter(
-        folder=OuterRef("pk"), archived_at__isnull=True, purged_at__isnull=True
-    )
-    folders = NotebookFolder.objects.filter(
-        owner_project=target, archived_at__isnull=True, purged_at__isnull=True
-    ).annotate(
-        entries=Coalesce(
-            Subquery(filed.order_by().values("folder").annotate(n=Count("pk")).values("n")[:1]),
-            0,
-        )
-    )
-    result = page(folders, params)
-    result["items"] = [
-        {
-            "id": f.pk,
-            "hrid": f.hrid,
-            "name": f.name,
-            "parent": f.parent_id,
-            "revision": f.revision,
-            "entries": f.entries,
-        }
-        for f in result["items"]
-    ]
-    return result
-
-
 def _entries_in(target: Any, filters: NotebookEntryFilters) -> QuerySet[NotebookEntry]:  # noqa: ANN401 - Project
     entries = NotebookEntry.objects.filter(
         owner_project=target,
         purged_at__isnull=True,
         archived_at__isnull=not filters.archived,
     )
-    if filters.root:
-        entries = entries.filter(folder__isnull=True)
-    elif filters.folder is not None:
-        entries = entries.filter(folder_id=filters.folder)
     if q := filters.q.strip():
         entries = entries.filter(Q(hrid__icontains=q) | Q(title__icontains=q))
     latest = NotebookEdit.objects.filter(entity=OuterRef("pk")).order_by("-sequence")
@@ -549,7 +703,6 @@ def list_notebook_entries(
                 "revision": entry.revision,
                 **reviews[entry.pk],
                 "archived": entry.archived_at is not None,
-                "folder": entry.folder_id,
                 "part_of": entry.part_of_id,
                 "locked": entry.locked,
                 "created_by": entry.created_by,
@@ -583,17 +736,23 @@ def start_notebook_from(
     source = _entry(request, ref)
     target = project(user, payload.project, Action.PROJECT_EDIT)
     try:
-        saved = notebooks.start_from(
-            user,
-            source,
-            number,
-            target,
-            title=payload.title,
-            section_date=payload.section_date,
-            type_name=payload.type,
-            folder=payload.folder,
-            part_of=payload.part_of,
-        )
+        with transaction.atomic():
+            if payload.folder is not None:
+                # Take the organization lock before creating the record and its project link.
+                target = folders.lock_for_edit(user, target)
+                folders.get(target, payload.folder)
+            saved = notebooks.start_from(
+                user,
+                source,
+                number,
+                target,
+                title=payload.title,
+                section_date=payload.section_date,
+                type_name=payload.type,
+                part_of=payload.part_of,
+            )
+            if payload.folder is not None:
+                folders.change_placements(user, target, [saved.entity.pk], None, payload.folder)
     except Invalid as error:
         raise _invalid(error) from None
     return _created(user, saved, response)

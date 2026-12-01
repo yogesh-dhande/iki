@@ -25,7 +25,7 @@ variables {
   project_id = "iki-test-project"
   files = {
     bucket = "iki-test-files-iki-test-project"
-    prefix = "prod/"
+    prefix = "/prod/"
   }
   external_secrets = {
     secret_ids = { "database" = "projects/iki-test-project/secrets/iki-test-database" }
@@ -137,5 +137,33 @@ run "bindings_to_its_roles_wait_until_iam_knows_them" {
   assert {
     condition     = time_sleep.roles.create_duration == "60s" && strcontains(time_sleep.roles.triggers.roles, google_project_iam_custom_role.files_objects.id)
     error_message = "Cloud Storage refuses a binding to a custom role made seconds before: bindings wait for time_sleep.roles."
+  }
+}
+
+run "only_temporary_objects_can_be_deleted" {
+  assert {
+    condition     = !contains(setunion(google_project_iam_custom_role.files_objects.permissions, google_project_iam_custom_role.files_bucket.permissions), "storage.objects.delete")
+    error_message = "The general files and bucket roles must not grant deletion."
+  }
+  assert {
+    condition     = google_project_iam_custom_role.delete_temporary_files.permissions == toset(["storage.objects.delete"]) && google_storage_bucket_iam_member.delete_temporary_files.role == google_project_iam_custom_role.delete_temporary_files.id && google_storage_bucket_iam_member.delete_temporary_files.member == google_service_account.server.member && google_storage_bucket_iam_member.delete_temporary_files.bucket == var.files.bucket
+    error_message = "Give the server a separate delete-only binding on the files bucket."
+  }
+  assert {
+    condition = toset(split(" || ", one(google_storage_bucket_iam_member.delete_temporary_files.condition).expression)) == toset([
+      for kind in ["artifacts", "bundles", "checkpoints", "imports", "record-exports", "spreadsheets", "uploads"] :
+      "resource.name.startsWith(\"projects/_/buckets/iki-test-files-iki-test-project/objects/prod/${kind}/\")"
+    ])
+    error_message = "Delete permission must be limited to the temporary file prefixes."
+  }
+}
+
+run "deletion_is_still_conditional_without_a_deployment_prefix" {
+  variables {
+    files = { bucket = "iki-test-files-iki-test-project" }
+  }
+  assert {
+    condition     = startswith(one(google_storage_bucket_iam_member.delete_temporary_files.condition).expression, "resource.name.startsWith(\"projects/_/buckets/iki-test-files-iki-test-project/objects/artifacts/\")")
+    error_message = "The prefix restriction is also required for a bucket without a deployment prefix."
   }
 }

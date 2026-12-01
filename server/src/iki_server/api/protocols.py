@@ -7,6 +7,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
 from django.http import HttpRequest, HttpResponse
 from ninja import Field, Query, Router, Schema
 from pydantic import field_serializer
@@ -15,12 +16,12 @@ from iki_plugin_iki__core.models import NotebookProtocol
 from iki_server.api import preconditions
 from iki_server.api.common import caller, project, require
 from iki_server.api.entities import CreatedOut, _created, _find, _invalid
-from iki_server.api.notebooks import NotebookBlock, NotebookStartFromIn, _blocks, _Closed, _entry
+from iki_server.api.notebooks import NotebookStartFromIn, ProtocolBlock, _blocks, _Closed, _entry
 from iki_server.api.pagination import PageParams, page
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page
-from iki_server.entities import access, notebooks, protocols, registry, services, states
+from iki_server.entities import access, folders, notebooks, protocols, registry, services, states
 from iki_server.entities.models import Entity, Revision
 from iki_server.entities.values import Invalid, to_json
 from iki_server.org.permissions import Action
@@ -49,7 +50,7 @@ class ProtocolVersionIn(_Closed):
     effective_from: date = Field(
         description="The UTC date when the approved and published method can start being used."
     )
-    body: list[NotebookBlock] = Field(
+    body: list[ProtocolBlock] = Field(
         max_length=200, description="Ordered method blocks. Omit block IDs for new blocks."
     )
 
@@ -57,7 +58,7 @@ class ProtocolVersionIn(_Closed):
 class ProtocolVersionPatch(_Closed):
     version: VersionLabel | None = None
     effective_from: date | None = None
-    body: list[NotebookBlock] | None = Field(
+    body: list[ProtocolBlock] | None = Field(
         None, max_length=200, description="Replace the entire ordered body. Keep known block IDs."
     )
     reason: Reason = Field("", description="Required when editing a reopened version.")
@@ -91,7 +92,7 @@ class ProtocolVersionOut(ProtocolVersionSummary):
     approval_revision: int | None = Field(
         description="The revision recording approval. Entries pin this revision."
     )
-    body: list[NotebookBlock]
+    body: list[ProtocolBlock]
 
 
 class ProtocolStepIn(_Closed):
@@ -121,7 +122,7 @@ class ProtocolSourceOut(Schema):
     version: str
     revision: int
     effective_from: date
-    body: list[NotebookBlock]
+    body: list[ProtocolBlock]
     newer_version_note: str | None = Field(
         description="A plain note if a later version has been published, including a scheduled one."
     )
@@ -357,7 +358,11 @@ def start_notebook_from_protocol(
     user = caller(request)
     entity = _typed(request, ref, protocols.VERSION)
     target = project(user, payload.project, Action.PROJECT_EDIT)
-    with _change_errors():
+    with _change_errors(), transaction.atomic():
+        if payload.folder is not None:
+            # Take the organization lock before creating the record and its project link.
+            target = folders.lock_for_edit(user, target)
+            folders.get(target, payload.folder)
         saved = protocols.start_from(
             user,
             entity,
@@ -365,9 +370,10 @@ def start_notebook_from_protocol(
             title=payload.title,
             section_date=payload.section_date,
             type_name=payload.type,
-            folder=payload.folder,
             part_of=payload.part_of,
         )
+        if payload.folder is not None:
+            folders.change_placements(user, target, [saved.entity.pk], None, payload.folder)
     return _created(user, saved, response)
 
 

@@ -13,7 +13,7 @@ your platform team can read and qualify every resource they make.
 | [`logs`](modules/logs)                                 | A log bucket of the deployment's own, encrypted, kept a year: audit, control-plane, flow, firewall and database logs                      |
 | [`cluster`](modules/cluster)                           | Regional GKE with private nodes, Dataplane V2, Workload Identity, shielded COS nodes: a system pool, and tainted pools for runs and GPUs  |
 | [`database`](modules/database)                         | Cloud SQL for PostgreSQL, regional, private IP only, TLS only, pgaudit, 35 days of point-in-time recovery, a replica in the DR region     |
-| [`storage`](modules/storage)                           | The files bucket: in two regions at once, versioned, customer-managed keys only, private, deletions recoverable for 30 days               |
+| [`storage`](modules/storage)                           | The files bucket: in two regions at once, versioned, customer-managed keys only, private, deletions recoverable for 35 days               |
 | [`secrets`](modules/secrets)                           | Secret Manager entries for Iki's secrets, each replica encrypted with its region's key, with no values in OpenTofu's state                |
 | [`access`](modules/access)                             | Google service accounts for the pods that call Google, bound by Workload Identity, each allowed only what it uses                         |
 | [`artifact-registry`](modules/artifact-registry)       | Docker repositories for the server, worker and plugins' images: tags immutable, scanned for vulnerabilities, encrypted                    |
@@ -73,7 +73,7 @@ runbook runs them all.
   lives in Secret Manager, never in OpenTofu's state; people sign in with
   IAM.
 - Every file is in two regions, every version is kept, and a deleted one
-  can be restored for 30 days.
+  can be restored for 35 days by default, matching the database recovery window.
 - Each pod that calls Google has its own service account: web, task
   runners and the maintenance job reach only the files bucket under Iki's
   prefix (and read registered locations); the provisioner may change only

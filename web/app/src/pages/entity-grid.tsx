@@ -69,6 +69,7 @@ import {
   useReadableProjects,
   type ListSearch,
 } from "../lists";
+import { MAX_FILED } from "../folders";
 import { MAX_BATCH } from "../runs";
 import { TypeDot, TypeWithDot } from "../type-color";
 import { buttonClass, Loading, ProblemAlert, RelativeTime, TypeName } from "../ui";
@@ -83,6 +84,7 @@ import {
 } from "./entity-filters";
 import { PluginPlace } from "./plugin-place";
 import { ReassignDialog } from "./reassign";
+import { RecordsFilingDialog } from "./record-folders";
 import { RecordSheet } from "./record-sheet";
 import { ExportRecords, manyFormats } from "./records-export";
 import { SavedSearches } from "./saved-searches";
@@ -714,8 +716,11 @@ export function EntityGrid({
   const acts = across ? readable.some(actsIn) : Boolean(project && actsIn(project));
   // Records of a type that exports a file (ADR 0229) are picked to export, by any reader.
   const shownTypes = type ? [type.name] : [...new Set(rows.map((e) => e.type))];
-  const selectable = acts || manyFormats(shownTypes, types).length > 0;
+  // Filed in the project's folders by its Editors (ADR 0337).
+  const files = Boolean(project?.can.edit && !project.archived);
+  const selectable = acts || files || manyFormats(shownTypes, types).length > 0;
   const [reassigning, setReassigning] = useState(false);
+  const [filing, setFiling] = useState<"add" | "move" | null>(null);
   // The list being edited as a sheet, if one is.
   const [sheet, setSheet] = useState<string | null>(null);
   const allPicked = rows.length > 0 && rows.every((e) => picked.has(e.hrid));
@@ -1143,6 +1148,28 @@ export function EntityGrid({
                   Run action{across && !project ? ` in ${runIn.name}` : ""}
                 </Link>
               ) : null}
+              {picked.size && picked.size <= MAX_FILED && files ? (
+                <>
+                  <button
+                    type="button"
+                    className={buttonClass()}
+                    onClick={() => {
+                      setFiling("add");
+                    }}
+                  >
+                    Add to folder…
+                  </button>
+                  <button
+                    type="button"
+                    className={buttonClass()}
+                    onClick={() => {
+                      setFiling("move");
+                    }}
+                  >
+                    Move to folder…
+                  </button>
+                </>
+              ) : null}
               {picked.size ? (
                 <ExportRecords
                   filter={filter}
@@ -1164,6 +1191,17 @@ export function EntityGrid({
                 </button>
               ) : null}
             </div>
+          ) : null}
+          {filing && project ? (
+            <RecordsFilingDialog
+              project={project}
+              records={pickedRows}
+              mode={filing}
+              onClose={(done) => {
+                setFiling(null);
+                if (done) setSelection({ list: listKey, hrids: new Set() });
+              }}
+            />
           ) : null}
           {reassigning && type && editIn ? (
             <ReassignDialog

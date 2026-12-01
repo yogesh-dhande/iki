@@ -1,7 +1,7 @@
 /**
  * A notebook entry's own part of its page (ADR 0335): its document, written here by those
- * who can edit it and read by everyone else, then where it is in the notebook: its folder,
- * the entry it's part of, its child entries, and the revision it was started from. An
+ * who can edit it and read by everyone else, then where it is in the notebook: its
+ * project's notebook, the entry it's part of, its child entries, and the revision it was started from. An
  * experiment is a notebook entry, so its page has the same.
  */
 
@@ -25,8 +25,6 @@ import {
   draftQuery,
   entryPickerQuery,
   entryTypes,
-  folderPath,
-  foldersQuery,
   protocolRunQuery,
   recentRevisionsQuery,
   stepOutcomes,
@@ -250,14 +248,10 @@ function ReadOnlyEntry({
 function InTheNotebook({ entity, types }: { entity: Entity; types: EntityType[] }) {
   const id = useId();
   const project = entity.owner_project;
-  const folders =
-    useQuery({ ...foldersQuery(project?.id ?? ""), enabled: Boolean(project) }).data ?? [];
-  const folder = typeof entity.values["folder"] === "string" ? entity.values["folder"] : null;
   const parent = typeof entity.values["part_of"] === "string" ? entity.values["part_of"] : null;
   const origin = (
     entity.values["started_from"] as { record_id: string; record_revision: number }[] | undefined
   )?.[0];
-  const path = folderPath(folders, folder);
   const refs = entity.refs as Record<string, { hrid: string; title: string } | undefined>;
   const parentRef = parent ? refs[parent] : undefined;
   const originRef = origin ? refs[origin.record_id] : undefined;
@@ -267,15 +261,12 @@ function InTheNotebook({ entity, types }: { entity: Entity; types: EntityType[] 
         In the notebook
       </h2>
       <dl className="rail-facts">
-        <dt>Folder</dt>
+        {/* Its folders are under its title, as any record's are (ADR 0337). */}
+        <dt>Notebook</dt>
         <dd>
           {project ? (
-            <Link
-              to="/projects/$slug/notebook/"
-              params={{ slug: project.slug }}
-              search={folder ? { folder } : {}}
-            >
-              {path.length ? path.map((f) => f.name).join(" › ") : `${project.name}’s notebook`}
+            <Link to="/projects/$slug/notebook/" params={{ slug: project.slug }}>
+              {project.name}’s notebook
             </Link>
           ) : (
             <span className="muted">In a project you can’t see</span>
@@ -496,9 +487,6 @@ function NewChildDialog({
           values: {
             title: title.trim(),
             part_of: parent.id,
-            ...(typeof parent.values["folder"] === "string"
-              ? { folder: parent.values["folder"] }
-              : {}),
           },
           reason: "",
         },
@@ -527,7 +515,7 @@ function NewChildDialog({
       }}
     >
       <p>
-        It has its own owner, review and signatures, and is filed with {parent.hrid}. Signing{" "}
+        It has its own owner, review and signatures, and is listed under {parent.hrid}. Signing{" "}
         {parent.hrid} covers the revision each child is at then.
       </p>
       <TextField label="Title" value={title} onChange={setTitle} maxLength={200} />

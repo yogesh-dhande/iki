@@ -35,7 +35,7 @@ entry".
 
 **`core.NotebookEntry` is a core entity type.** It's project data, with no registry
 identity, like a view or a collection. It has its own HRID prefix (`NBK`). It's filed in
-the project's notebook folders, has revisions, states and locking, takes review procedures
+the project's folders, has revisions, states and locking, takes review procedures
 and signatures (62o, ADR 0126), and can be pinned, referred to, searched, exported and
 commented on like any entity.
 
@@ -143,8 +143,11 @@ remain after M1 (roadmap "Planning work per test").
 
 The document field uses Iki's ordered typed rows, with server-assigned block IDs.
 Its prose is literal text spans with allowlisted marks. Image and file blocks use
-Iki file IDs, so the ordinary signature content includes their checksums. A project's
-folders are `core.NotebookFolder` records with an optional same-project parent.
+Iki file IDs, so the ordinary signature content includes their checksums. Project
+folders reference entries independently of entry content
+([ADR 0337](0337-project-folders-reference-records.md)).
+The `part_of` field still expresses the parent entry within the same project and
+continues to be part of the signed content.
 
 Autosaves append document snapshots and changed block IDs to the entry's edit history.
 They carry a separate version from the entity revision. The editor requests a checkpoint
@@ -199,3 +202,30 @@ entry with its own review.
 
 An Experiment's native protocol pin satisfies its procedure's method citation.
 Experiments with outside methods still give their controlled method ID and revision.
+
+## Implementation of 62v
+
+A notebook entry can hold a result table as a document block. The author chooses a
+concrete record type, puts its fields in column order and can choose an input UCUM
+unit for a quantity column. A table can name an earlier step block in the run's
+editable document. Each row has a client-generated UUID that stays with it across
+autosaves. The check operation accepts unsaved input and returns row IDs, column
+positions and reasons. It shares the spreadsheet import's mapping, cell conversion,
+reference lookup, batched type and rule checks, and unique-value checks (ADR 0178).
+
+Submitting uses the saved edit and the entry's ETag. A table has one submission key,
+and a row's UUID is its key within that submission. The entry's row lock serializes
+autosaves, submission and signing. The first attempt records one submission event.
+Each successful record and its append-only source link commit together. The link
+names the originating entry, edit, block and row, and remembers the record revision
+and its registry entry revision where applicable. The spreadsheet's file importer
+commits a whole file at once. The notebook uses the same checking pipeline and saves
+through the ordinary entity writer with a savepoint per row so it can report failures
+while keeping successful rows. Where a registry identity already has a project record,
+capture refuses the row so each submitted result has one source.
+
+Authors can correct failed cells in the draft and retry with the same submission key.
+A completed table keeps its column order and source rows. Subsequent corrections
+follow the result record's own correction procedure. A notebook's signed or locking
+review requires completed result tables. The review shows the originally captured
+revisions, and its electronic signatures cover their content hashes (ADR 0333).

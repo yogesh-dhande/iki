@@ -36,8 +36,8 @@ run "every_version_is_kept_and_deletions_are_recoverable" {
     error_message = "The bucket should keep versions: a registered file pins one (ADR 0036)."
   }
   assert {
-    condition     = one(google_storage_bucket.files.soft_delete_policy).retention_duration_seconds == 2592000
-    error_message = "A deleted object should be restorable for 30 days."
+    condition     = one(google_storage_bucket.files.soft_delete_policy).retention_duration_seconds == 35 * 86400
+    error_message = "A deleted object should be restorable for the 35-day database recovery window."
   }
 }
 

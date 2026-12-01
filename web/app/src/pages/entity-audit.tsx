@@ -41,6 +41,7 @@ import { entryRevisionQuery } from "../registries";
 import { DownloadIcon, ExportButton } from "./entity-export";
 import { trailCsvUrl, useEntity, useRecordAddress } from "./entity-header";
 import { shownIn, Value } from "./entity-value";
+import { FolderChanges } from "./record-folder-trail";
 import { UtcTime, Via } from "./revision-text";
 import { Button, buttonClass, Loading, ProblemAlert } from "../ui";
 import { ChangesTable } from "./revision-changes";
@@ -213,6 +214,8 @@ function Timeline({
         label="the audit trail"
         row={(r) => <TrailRow key={r.number} entity={entity} revision={r} type={type} />}
       />
+      {/* Filing changes no field: narrowed to one, there's none to show (ADR 0337). */}
+      {filter.field ? null : <FolderChanges entity={entity} person={filter.person} />}
       {entry ? <EntryTimeline entity={entity} type={type} filter={filter} /> : null}
     </>
   );

@@ -143,6 +143,7 @@ describe("a project's page", () => {
       "Overview",
       "Entities",
       "Notebook",
+      "Folders",
       "Runs",
       "Files",
       "Automation",

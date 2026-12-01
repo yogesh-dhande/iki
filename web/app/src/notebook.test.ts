@@ -4,9 +4,6 @@ import {
   blockProblem,
   diffBodies,
   emptyBlock,
-  folderPath,
-  folderTree,
-  flatTree,
   fromServer,
   grouped,
   hasMark,
@@ -21,11 +18,9 @@ import {
   textOf,
   timelineOf,
   toggleMark,
-  withinFolder,
   wordDiff,
   type Block,
   type NotebookEdit,
-  type NotebookFolder,
   type ServerBlock,
   type StepOutcome,
 } from "./notebook";
@@ -85,6 +80,19 @@ describe("prose spans", () => {
 });
 
 describe("saving blocks", () => {
+  it("keeps result tables and typed cells through a draft save", () => {
+    const table: ServerBlock = {
+      block_id: "table",
+      kind: "table",
+      table: {
+        type: "acme/protein.Sample",
+        columns: [{ field: "concentration", unit: "ug/mL" }, { field: "reviewed" }],
+        rows: [{ id: "row", cells: [0, false] }],
+      },
+    };
+    expect(fromServer([table]).map(serialize)).toEqual([table]);
+  });
+
   it("says what a block needs before it can be saved", () => {
     expect(blockProblem({ ...emptyBlock("section"), heading: " " } as Block)).toBe(
       "Give the section a heading.",
@@ -291,33 +299,7 @@ describe("merging another person's save", () => {
   });
 });
 
-describe("folders and sections", () => {
-  const folder = (id: string, name: string, parent: string | null = null): NotebookFolder => ({
-    id,
-    hrid: id.toUpperCase(),
-    name,
-    parent,
-    revision: 1,
-    entries: 0,
-  });
-  const folders = [
-    folder("e", "ELISA", "a"),
-    folder("a", "Assays"),
-    folder("c", "Cloning"),
-    folder("w", "Western blots", "a"),
-  ];
-
-  it("builds the tree by name, with paths and what's inside a folder", () => {
-    expect(flatTree(folderTree(folders)).map((n) => [n.folder.name, n.depth])).toEqual([
-      ["Assays", 0],
-      ["ELISA", 1],
-      ["Western blots", 1],
-      ["Cloning", 0],
-    ]);
-    expect(folderPath(folders, "e").map((f) => f.name)).toEqual(["Assays", "ELISA"]);
-    expect([...withinFolder(folders, "a")].sort()).toEqual(["a", "e", "w"]);
-  });
-
+describe("sections", () => {
   it("groups blocks under the section before them", () => {
     const groups = grouped([prose("p", "x"), section("s", "Day 2"), prose("q", "y")]);
     expect(groups.map((g) => [g.section?.block_id ?? null, g.blocks.length])).toEqual([

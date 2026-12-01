@@ -21,9 +21,8 @@ import { ENTITIES, isA, NOTEBOOK, type EntityType } from "./entities";
 export { NOTEBOOK };
 
 export const NOTEBOOK_ENTRY = "iki/core.NotebookEntry";
-export const NOTEBOOK_FOLDER = "iki/core.NotebookFolder";
 /** The fields the editor and the notebook's own panels show, not the record's Values. */
-export const NOTEBOOK_FIELDS = new Set(["body", "folder", "part_of", "started_from"]);
+export const NOTEBOOK_FIELDS = new Set(["body", "part_of", "started_from"]);
 /** As many blocks as an entry can have (its type's `max_items`). */
 export const MAX_BLOCKS = 200;
 
@@ -32,7 +31,6 @@ export type Draft = Schemas["NotebookDraftOut"];
 export type NotebookEdit = Schemas["NotebookEditOut"];
 export type SavedEdit = Schemas["NotebookSavedEditOut"];
 export type NotebookChild = Schemas["NotebookChildOut"];
-export type NotebookFolder = Schemas["NotebookFolderOut"];
 export type NotebookRow = Schemas["NotebookEntrySummaryOut"];
 export type CheckpointKind = Schemas["NotebookCheckpointIn"]["kind"];
 
@@ -75,10 +73,11 @@ export type Block = Keyed &
     // A protocol’s step (ADR 0335), copied from the version the entry started from: kept
     // as it is, never written in the entry. Its outcome is recorded apart from the body.
     | { kind: "step"; instruction: string; required: boolean }
+    | { kind: "table"; table: Schemas["NotebookResultTable"] }
   );
 export type BlockKind = Block["kind"];
-/** What a person adds to an entry: everything but a protocol's steps. */
-export type WrittenKind = Exclude<BlockKind, "step">;
+/** The kinds this editor inserts into a document. */
+export type WrittenKind = Exclude<BlockKind, "step" | "table">;
 
 let counter = 0;
 /** A key for a block or step the editor made: never a block ID's shape. */
@@ -241,6 +240,8 @@ export function fromServer(body: readonly ServerBlock[]): Block[] {
         return { key, ...id, kind: "file", file: b.file, caption: b.caption };
       case "step":
         return { key, ...id, kind: "step", instruction: b.instruction, required: b.required };
+      case "table":
+        return { key, ...id, kind: "table", table: b.table };
     }
   });
 }
@@ -276,6 +277,7 @@ export function blockProblem(block: Block): string | null {
       return null;
     }
     case "step":
+    case "table":
       return null;
   }
 }
@@ -309,6 +311,8 @@ export function serialize(block: Block): ServerBlock {
     case "step":
       // Sent back exactly as Iki gave it.
       return { ...id, kind: "step", instruction: block.instruction, required: block.required };
+    case "table":
+      return { ...id, kind: "table", table: block.table };
   }
 }
 
@@ -381,6 +385,7 @@ const KIND_LABEL: Record<BlockKind, string> = {
   image: "Image",
   file: "File",
   step: "Protocol step",
+  table: "Result table",
 };
 
 function clip(text: string, length = 48): string {
@@ -400,7 +405,9 @@ export function blockLabel(block: ServerBlock): string {
           ? (block.steps[0]?.text ?? "")
           : block.kind === "step"
             ? block.instruction
-            : block.caption;
+            : block.kind === "table"
+              ? block.table.type
+              : block.caption;
   const shown = clip(text);
   return shown ? `${kind} “${shown}”` : block.kind === "prose" ? "Empty text" : kind;
 }
@@ -788,24 +795,7 @@ export function childrenQuery(id: string) {
   });
 }
 
-export function foldersQuery(projectId: string) {
-  return queryOptions({
-    queryKey: [...NOTEBOOK, "folders", projectId],
-    queryFn: ({ signal }) =>
-      everyPage(async (page) =>
-        unwrap(
-          await iki.GET("/api/v1/projects/{project_id}/notebook/folders", {
-            params: { path: { project_id: projectId }, query: page },
-            signal,
-          }),
-        ),
-      ),
-  });
-}
-
 export interface EntryFilter {
-  /** A folder's ID, "root" for the entries in none, or "" for any. */
-  folder: string;
   q: string;
   archived: boolean;
 }
@@ -820,11 +810,6 @@ export function entriesQuery(projectId: string, filter: EntryFilter, limit = 50)
             path: { project_id: projectId },
             query: {
               limit,
-              ...(filter.folder === "root"
-                ? { root: true }
-                : filter.folder
-                  ? { folder: filter.folder }
-                  : {}),
               ...(filter.q.trim() ? { q: filter.q.trim() } : {}),
               ...(filter.archived ? { archived: true } : {}),
             },
@@ -833,75 +818,6 @@ export function entriesQuery(projectId: string, filter: EntryFilter, limit = 50)
         }),
       ),
   });
-}
-
-// --- Folders ----------------------------------------------------------------------------
-
-export interface FolderNode {
-  folder: NotebookFolder;
-  depth: number;
-  children: FolderNode[];
-}
-
-/** The folders as a tree, each level by name. A folder whose parent isn't listed (it was
- * archived) is at the root. */
-export function folderTree(folders: readonly NotebookFolder[]): FolderNode[] {
-  const ids = new Set(folders.map((f) => f.id));
-  const byParent = new Map<string, NotebookFolder[]>();
-  for (const folder of folders) {
-    const parent = folder.parent && ids.has(folder.parent) ? folder.parent : "";
-    byParent.set(parent, [...(byParent.get(parent) ?? []), folder]);
-  }
-  const build = (parent: string, depth: number, seen: Set<string>): FolderNode[] =>
-    (byParent.get(parent) ?? [])
-      .filter((f) => !seen.has(f.id))
-      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
-      .map((folder) => ({
-        folder,
-        depth,
-        children: build(folder.id, depth + 1, new Set([...seen, folder.id])),
-      }));
-  return build("", 0, new Set());
-}
-
-/** The tree in the order it's shown, each folder with its depth. */
-export function flatTree(nodes: readonly FolderNode[]): FolderNode[] {
-  return nodes.flatMap((n) => [n, ...flatTree(n.children)]);
-}
-
-/** A folder and every folder in it: where it can't be moved into. */
-export function withinFolder(folders: readonly NotebookFolder[], id: string): Set<string> {
-  const out = new Set([id]);
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const f of folders) {
-      if (f.parent && out.has(f.parent) && !out.has(f.id)) {
-        out.add(f.id);
-        grew = true;
-      }
-    }
-  }
-  return out;
-}
-
-/** A folder's path from the notebook's root: ["Assays", "ELISA"]. */
-export function folderPath(
-  folders: readonly NotebookFolder[],
-  id: string | null,
-): NotebookFolder[] {
-  const byId = new Map(folders.map((f) => [f.id, f]));
-  const path: NotebookFolder[] = [];
-  const seen = new Set<string>();
-  for (
-    let at = id ? byId.get(id) : undefined;
-    at && !seen.has(at.id);
-    at = at.parent ? byId.get(at.parent) : undefined
-  ) {
-    seen.add(at.id);
-    path.unshift(at);
-  }
-  return path;
 }
 
 /** An entry's latest revisions, newest first: the ones to start from or compare. */
@@ -977,11 +893,6 @@ export function entryPagesQuery(projectId: string, filter: EntryFilter) {
             path: { project_id: projectId },
             query: {
               limit: 50,
-              ...(filter.folder === "root"
-                ? { root: true }
-                : filter.folder
-                  ? { folder: filter.folder }
-                  : {}),
               ...(filter.q.trim() ? { q: filter.q.trim() } : {}),
               ...(filter.archived ? { archived: true } : {}),
               ...(pageParam ? { cursor: pageParam } : {}),

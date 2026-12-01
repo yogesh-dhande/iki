@@ -8,14 +8,15 @@ from django.http import HttpRequest, HttpResponse
 from ninja import Field, Query, Router, Schema
 
 from iki_server.accounts.models import User
-from iki_server.api import apps, entities, graph, notifications, registries, signatures
+from iki_server.api import apps, entities, folders, graph, notifications, registries, signatures
 from iki_server.api.common import caller
 from iki_server.api.pagination import PageParams
 from iki_server.api.problems import Problem
-from iki_server.api.schemas import Page
+from iki_server.api.schemas import Page, ProjectRef
 from iki_server.components import places
 from iki_server.components.installed import components
 from iki_server.entities import app_specs, search
+from iki_server.entities import folders as filing
 from iki_server.entities.models import Entity
 from iki_server.notifications import watches
 from iki_server.org import permissions
@@ -51,6 +52,13 @@ class RecordLineageOut(Schema):
     edges: list[LineageReferenceOut]
 
 
+class RecordFilingOut(Schema):
+    placements: list[folders.FolderMembership]
+    projects: list[ProjectRef] = Field(
+        description="Readable projects where the caller can file this record, owner first."
+    )
+
+
 class RecordPageOut(Schema):
     record: entities.EntityOut
     type: entities.EntityTypeOut | None
@@ -65,6 +73,7 @@ class RecordPageOut(Schema):
         description="The Overview's one-step rail preview. Null if the graph timed out."
     )
     signatures: signatures.SignaturesOut
+    filing: RecordFilingOut
 
 
 def _record(me: User, ref: str, params: RecordPageParams) -> Entity:
@@ -160,6 +169,8 @@ def record_page(
     found_type = entities._types().get(entity.type)
     linked_count, preview = _lineage(me, entity)
     entry = record["entry"]
+    projects = [p for p in record["projects"] if p.archived_at is None]
+    permissions.remember_roles(me, projects)
     return {
         "record": record,
         "type": entities._type_out(found_type) if found_type is not None else None,
@@ -175,6 +186,14 @@ def record_page(
         "audit_count": entity.revision + (entry["revision"] if entry else 0),
         "lineage_preview": preview,
         "signatures": signatures.record_signatures(me, entity),
+        "filing": {
+            "placements": folders.placement_paths(
+                list(filing.placements(me, entity).order_by("pk"))
+            ),
+            "projects": [
+                p for p in projects if permissions.can(me, permissions.Action.PROJECT_EDIT, p)
+            ],
+        },
     }
 
 

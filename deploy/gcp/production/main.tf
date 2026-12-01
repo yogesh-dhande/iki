@@ -93,21 +93,22 @@ module "cluster" {
 }
 
 module "database" {
-  source              = "../modules/database"
-  name                = var.name
-  project_id          = var.project_id
-  region              = var.region
-  network_id          = module.network.network_id
-  allocated_ip_range  = module.network.managed_services_range_name
-  kms_key             = module.kms.keys["database"]
-  tier                = var.database_tier
-  backup_location     = var.dr_region
-  dr_region           = var.database_replica ? var.dr_region : null
-  dr_kms_key          = module.kms.keys["database-dr"]
-  iam_principals      = var.database_iam_principals
-  deletion_protection = var.deletion_protection
-  adopt               = local.lost == null ? null : { instance = local.lost.instance, kms_key = local.lost.key }
-  labels              = var.labels
+  source                = "../modules/database"
+  name                  = var.name
+  project_id            = var.project_id
+  region                = var.region
+  network_id            = module.network.network_id
+  allocated_ip_range    = module.network.managed_services_range_name
+  kms_key               = module.kms.keys["database"]
+  tier                  = var.database_tier
+  backup_retention_days = var.database_backup_retention_days
+  backup_location       = var.dr_region
+  dr_region             = var.database_replica ? var.dr_region : null
+  dr_kms_key            = module.kms.keys["database-dr"]
+  iam_principals        = var.database_iam_principals
+  deletion_protection   = var.deletion_protection
+  adopt                 = local.lost == null ? null : { instance = local.lost.instance, kms_key = local.lost.key }
+  labels                = var.labels
   # Cloud SQL's addresses come from the peering with Google's managed services.
   depends_on = [module.network]
 }
@@ -122,6 +123,7 @@ module "storage" {
   turbo_replication = var.turbo_replication
   kms_key           = module.kms.keys["files"]
   prefix            = var.files_prefix
+  soft_delete_days  = var.files_soft_delete_days
   cors_origins      = ["https://${var.public_host}"]
   adopt             = local.lost == null ? null : { bucket = local.lost.bucket }
   labels            = var.labels

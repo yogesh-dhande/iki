@@ -9,7 +9,7 @@ import contextlib
 import typing
 from collections.abc import Callable
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from api_client import Api
@@ -83,6 +83,34 @@ def viewers_notification(w: World) -> tuple[str, Any]:
         recipient=w.users["viewer"], kind="project.added", title="Added", project=w.project
     )
     return f"/notifications/{note.pk}", {"read": True}
+
+
+def folder_change(operation: str) -> Build:
+    def build(w: World) -> tuple[str, Any]:
+        from iki_server.entities.models import Folder
+
+        folder = Folder.objects.create(project=w.project, name="Results")
+        base = f"/projects/{w.project.pk}"
+        match operation:
+            case "rename":
+                return f"{base}/folders/{folder.pk}", {"name": "Methods"}
+            case "delete":
+                return f"{base}/folders/{folder.pk}", None
+            case "move":
+                return f"{base}/folder-moves", {
+                    "folders": [{"id": str(folder.pk), "position": 1}],
+                    "parent": None,
+                }
+            case "place":
+                return f"{base}/folder-placements", {
+                    "records": [str(_entity(w).pk)],
+                    "from_folder": None,
+                    "to_folder": str(folder.pk),
+                }
+            case _:
+                raise ValueError(operation)
+
+    return build
 
 
 def viewer_grant(w: World) -> tuple[str, Any]:
@@ -540,7 +568,13 @@ def entity(suffix: str = "", body: Any = None, *, if_match: bool = False) -> Bui
     return build
 
 
-def notebook(suffix: str, body: Any = None, *, checkpoint: bool = False) -> Build:
+def notebook(
+    suffix: str,
+    body: Any = None,
+    *,
+    checkpoint: bool = False,
+    initial: list[dict[str, Any]] | None = None,
+) -> Build:
     def build(w: World) -> tuple[Any, ...]:
         from iki_server.entities import notebooks, services
         from iki_server.entities.models import Entity
@@ -566,7 +600,9 @@ def notebook(suffix: str, body: Any = None, *, checkpoint: bool = False) -> Buil
                 w.project,
                 {
                     "title": "Notebook",
-                    "body": [
+                    "body": initial
+                    if initial is not None
+                    else [
                         {"kind": "section", "date": "2026-11-30", "heading": "Method"},
                     ],
                 },
@@ -579,6 +615,47 @@ def notebook(suffix: str, body: Any = None, *, checkpoint: bool = False) -> Buil
             notebooks.autosave(author, made, [], revision=made.revision, edit=1, reason="")
             payload = {"edit": 2}
         return f"/notebook-entries/{made.pk}{suffix}", payload, {"If-Match": '"1"'}
+
+    return build
+
+
+def capture_request(operation: str) -> Build:
+    def build(w: World) -> tuple[Any, ...]:
+        from iki_server.entities import notebook_capture, notebooks
+        from iki_server.entities.models import Entity
+
+        type_name = "acme/protein.Sample"
+        table = {
+            "type": type_name,
+            "columns": [{"field": "label"}],
+            "rows": [{"id": str(uuid4()), "cells": ["Captured sample"]}],
+        }
+        root, _, headers = notebook("", initial=[{"kind": "table", "table": table}])(w)
+        prefix = root + "/result-tables"
+        if operation == "columns":
+            return f"{prefix}/columns?type={type_name}", None
+        if operation == "check":
+            return f"{prefix}/check", {"table": table}
+        entity = Entity.objects.get(pk=root.rsplit("/", 1)[-1])
+        edit, doc, _ = notebooks.draft(entity)
+        block_id = doc[0]["block_id"]
+        key = uuid4()
+        path = f"{prefix}/{block_id}"
+        if operation == "status":
+            return path, None
+        if operation == "submit":
+            return path + "/submit", {"edit": edit, "idempotency_key": str(key)}, headers
+        saved = notebook_capture.submit(
+            w.users["editor"],
+            entity,
+            UUID(block_id),
+            key=key,
+            revision=entity.revision,
+            edit=edit,
+            reason="",
+        )
+        record_id = saved["rows"][0]["record"]["id"]
+        return f"/entities/{record_id}/notebook-source", None
 
     return build
 
@@ -2639,13 +2716,52 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         stock_lots,
         visible(200, org_admin=403),
     ),
-    # A project's notebook: its folders and entries, for whoever reads the project.
+    # Folder organization uses project roles, while record paths need record read access.
     (
         "GET",
-        "/projects/{project_id}/notebook/folders",
-        project("/notebook/folders"),
+        "/projects/{project_id}/folder-contents",
+        project("/folder-contents"),
         visible(200, org_admin=403),
     ),
+    (
+        "GET",
+        "/projects/{project_id}/folders",
+        project("/folders"),
+        visible(200, org_admin=403),
+    ),
+    (
+        "POST",
+        "/projects/{project_id}/folders",
+        project("/folders", {"name": "Results"}),
+        visible(201, viewer=403, org_admin=403),
+    ),
+    (
+        "PATCH",
+        "/projects/{project_id}/folders/{folder_id}",
+        folder_change("rename"),
+        visible(200, viewer=403, org_admin=403),
+    ),
+    (
+        "POST",
+        "/projects/{project_id}/folder-moves",
+        folder_change("move"),
+        visible(200, viewer=403, org_admin=403),
+    ),
+    (
+        "POST",
+        "/projects/{project_id}/folder-placements",
+        folder_change("place"),
+        visible(200, viewer=403, org_admin=403),
+    ),
+    (
+        "DELETE",
+        "/projects/{project_id}/folders/{folder_id}",
+        folder_change("delete"),
+        visible(204, viewer=403, org_admin=403),
+    ),
+    ("GET", "/entities/{ref}/folders", entity("/folders"), readers(200)),
+    ("GET", "/entities/{ref}/organization-events", entity("/organization-events"), readers(200)),
+    # A project's notebook: its entries, for whoever reads the project.
     (
         "GET",
         "/projects/{project_id}/notebook/entries",
@@ -2666,6 +2782,31 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         notebook("/checkpoints", checkpoint=True),
         editors(200),
     ),
+    (
+        "GET",
+        "/notebook-entries/{ref}/result-tables/columns",
+        capture_request("columns"),
+        editors(200),
+    ),
+    (
+        "POST",
+        "/notebook-entries/{ref}/result-tables/check",
+        capture_request("check"),
+        editors(200),
+    ),
+    (
+        "GET",
+        "/notebook-entries/{ref}/result-tables/{block_id}",
+        capture_request("status"),
+        readers(200),
+    ),
+    (
+        "POST",
+        "/notebook-entries/{ref}/result-tables/{block_id}/submit",
+        capture_request("submit"),
+        editors(200),
+    ),
+    ("GET", "/entities/{ref}/notebook-source", capture_request("source"), readers(200)),
     ("GET", "/notebook-entries/{ref}/edits", notebook("/edits"), readers(200)),
     ("GET", "/notebook-entries/{ref}/edits/{sequence}", notebook("/edits/1"), readers(200)),
     ("GET", "/notebook-entries/{ref}/children", notebook("/children"), readers(200)),

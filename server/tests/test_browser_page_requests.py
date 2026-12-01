@@ -20,6 +20,7 @@ from test_browser import (  # noqa: F401 - fixtures
     world,
 )
 
+from iki_server.entities import folders
 from iki_server.entities import services as entities
 from iki_server.entities.models import Entity
 from iki_server.runs import catalog
@@ -70,6 +71,8 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
     assert action is not None
     (run,) = runs.launch_each(user, action, world.project, "protein", [protein.pk], {}, {})
     record = Entity.objects.get(pk=protein.pk)
+    folder = folders.create(user, world.project, "Assays", None, 0)
+    folders.change_placements(user, world.project, [record.pk], None, folder.pk)
     cookie = session_cookie(user)
     project = f"/projects/{world.project.slug}/"
     for name, path, heading, budget in (
@@ -88,5 +91,7 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
             assert asked.total() <= budget, (name, asked)
             assert all(count == 1 for count in asked.values()), (name, asked)
             if name == "record":
+                assert page.get_by_role("link", name="Assays", exact=True).is_visible()
+                assert not any("/folders" in request for request in asked), asked
                 assert not any("/revisions" in request for request in asked), asked
                 assert not any("/graph?" in request for request in asked), asked

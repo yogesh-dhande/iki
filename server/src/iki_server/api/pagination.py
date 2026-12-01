@@ -79,13 +79,7 @@ def page_by[M: Model](
     ended, however many items there are."""
     queryset = queryset.order_by(*by)
     if params.cursor:
-        values = _values_of(params.cursor, by)
-        after = Q()
-        for i, field in enumerate(by):
-            before = {_name(f): v for f, v in zip(by[:i], values[:i], strict=True)}
-            beyond = "lt" if field.startswith("-") else "gt"
-            after |= Q(**before, **{f"{_name(field)}__{beyond}": values[i]})
-        queryset = queryset.filter(after)
+        queryset = queryset.filter(_after(params.cursor, by))
     rows = list(queryset[: params.limit + 1])
     more = len(rows) > params.limit
     rows = rows[: params.limit]
@@ -93,6 +87,32 @@ def page_by[M: Model](
     if more and rows:
         next_cursor = _sign_values(by, [_plain(_value(rows[-1], _name(f))) for f in by])
     return {"items": rows, "next_cursor": next_cursor}
+
+
+def page_union(
+    querysets: Iterable[QuerySet[Any]], params: PageParams, *, by: tuple[str, ...]
+) -> dict[str, Any]:
+    """Page across tables with like-named sort columns. The projection returns only the
+    sort keys and the caller's unique row key, so the database limits the combined list.
+    """
+    after = _after(params.cursor, by) if params.cursor else Q()
+    names = tuple(_name(field) for field in by)
+    parts = [queryset.filter(after).order_by().values(*names) for queryset in querysets]
+    combined = parts[0].union(*parts[1:], all=True) if len(parts) > 1 else parts[0]
+    rows = list(combined.order_by(*by)[: params.limit + 1])
+    rows, more = rows[: params.limit], len(rows) > params.limit
+    next_cursor = _sign_values(by, [_plain(rows[-1][name]) for name in names]) if more else None
+    return {"items": rows, "next_cursor": next_cursor}
+
+
+def _after(cursor: str, by: tuple[str, ...]) -> Q:
+    values = _values_of(cursor, by)
+    after = Q()
+    for i, field in enumerate(by):
+        before = {_name(f): v for f, v in zip(by[:i], values[:i], strict=True)}
+        beyond = "lt" if field.startswith("-") else "gt"
+        after |= Q(**before, **{f"{_name(field)}__{beyond}": values[i]})
+    return after
 
 
 def page_sorted[T](

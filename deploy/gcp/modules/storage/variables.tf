@@ -60,7 +60,8 @@ variable "cors_origins" {
 variable "soft_delete_days" {
   description = "How long a deleted object or version can be restored. Iki's own expiry (ADR 0068) deletes artifacts' versions; they stay restorable, and stored, this long."
   type        = number
-  default     = 30
+  default     = 35
+  nullable    = false
 
   validation {
     condition     = var.soft_delete_days >= 7 && var.soft_delete_days <= 90

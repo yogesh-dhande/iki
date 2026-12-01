@@ -40,7 +40,9 @@ or a run ending and the project's counts and lists.
 ## Composed record reads
 
 The record route reads `GET /entities/{ref}/page` for the record, its type,
-permissions, watch state, tab labels and counts. Overview loads its details
+permissions, watch state, tab labels and counts, and folder paths and filing projects.
+Folder renames, moves, deletions and placement changes refresh the record header.
+Opening the folder picker loads its available destinations. Overview loads its details
 from `GET /entities/{ref}/overview`. The other tabs request their contents
 when opened, with the shell still in place, as on a
 [GitHub pull request](https://docs.github.com/en/pull-requests/get-started/about-pull-requests).

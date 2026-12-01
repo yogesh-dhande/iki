@@ -150,6 +150,17 @@ def test_copies_and_deletes_and_local_files(store: str, tmp_path: Path) -> None:
     storage.delete(target)  # Nothing there: nothing to do.
 
 
+@pytest.mark.usefixtures("gcs")
+def test_cloud_storage_copy_reuses_the_generation_when_upload_checks_race(tmp_path: Path) -> None:
+    source = stored(tmp_path, "source", b"same lab file")
+    target = storage.blob_key(hashlib.sha256(b"same lab file").hexdigest())
+    storage.copy(source, target)
+    first = storage.head(storage.bucket(), target)
+    assert first is not None
+    storage.copy(source, target)
+    assert storage.head(storage.bucket(), target) == first
+
+
 def test_uris_name_the_bucket_and_key(store: str) -> None:
     where = key("named")
     uri = storage.uri(where)

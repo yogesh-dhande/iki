@@ -125,20 +125,25 @@ async function recordPageFixture(call: Sent, path: string): Promise<unknown> {
   const ref = record.entry ? record.id : record.hrid;
   const related = `/api/v1/entities/${ref}`;
   const defaultLimit = new URLSearchParams({ limit: "100" });
-  const [types, components, apps, watch, lineage, signatures] = await Promise.all([
-    get<{ items: Schemas["EntityTypeOut"][] }>("/api/v1/entity-types", defaultLimit),
-    get<{ items: Schemas["ComponentOut"][] }>("/api/v1/components", defaultLimit),
-    get<{ items: Schemas["EntityAppOut"][] }>(
-      `${related}/apps`,
-      new URLSearchParams({ limit: "20" }),
-    ),
-    get<Schemas["WatchOut"]>(`/api/v1/entities/${record.id}/watch`),
-    get<Schemas["GraphOut"]>(`${related}/graph`, new URLSearchParams({ up: "1", down: "1" })),
-    get<Schemas["SignaturesOut"]>(
-      `${related}/signatures`,
-      new URLSearchParams({ verify: "false" }),
-    ),
-  ]);
+  const [types, components, apps, watch, lineage, signatures, placements, projects] =
+    await Promise.all([
+      get<{ items: Schemas["EntityTypeOut"][] }>("/api/v1/entity-types", defaultLimit),
+      get<{ items: Schemas["ComponentOut"][] }>("/api/v1/components", defaultLimit),
+      get<{ items: Schemas["EntityAppOut"][] }>(
+        `${related}/apps`,
+        new URLSearchParams({ limit: "20" }),
+      ),
+      get<Schemas["WatchOut"]>(`/api/v1/entities/${record.id}/watch`),
+      get<Schemas["GraphOut"]>(`${related}/graph`, new URLSearchParams({ up: "1", down: "1" })),
+      get<Schemas["SignaturesOut"]>(
+        `${related}/signatures`,
+        new URLSearchParams({ verify: "false" }),
+      ),
+      get<{ items: Schemas["FolderMembership"][] }>(`${related}/folders`, defaultLimit),
+      record.projects?.length
+        ? get<{ items: Schemas["ProjectOut"][] }>("/api/v1/projects", defaultLimit)
+        : undefined,
+    ]);
   const tabs = await Promise.all(
     entityTabs(record.type, types?.items ?? [], components?.items ?? []).map(async (tab) => {
       if (tab.slot.type === "iki/core.Entity") {
@@ -177,6 +182,14 @@ async function recordPageFixture(call: Sent, path: string): Promise<unknown> {
       signatures && !(signatures instanceof Response)
         ? signatures
         : { signatures: [], missing: [] },
+    filing: {
+      placements: placements?.items ?? [],
+      projects: (record.projects ?? []).filter((ref) =>
+        projects?.items.some(
+          (project) => project.id === ref.id && project.can?.edit && !project.archived,
+        ),
+      ),
+    },
   } satisfies Schemas["RecordPageOut"];
 }
 

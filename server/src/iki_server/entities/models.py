@@ -279,6 +279,7 @@ class ProjectLink(models.Model):
         db_table_comment = "The projects each entity belongs to, its owner project included."
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.UniqueConstraint(fields=["entity", "project"], name="iki_entity_project_once"),
+            models.UniqueConstraint(fields=["project", "id"], name="iki_entity_project_by_id"),
         ]
         indexes: ClassVar[list[models.Index]] = [
             models.Index(fields=["project", "entity"], name="iki_entity_project_by_project"),
@@ -286,6 +287,50 @@ class ProjectLink(models.Model):
 
     def __str__(self) -> str:
         return f"{self.entity_id} in {self.project_id}"
+
+
+class Folder(models.Model):
+    """A project folder, outside the entity and revision tables."""
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name="+")
+    parent = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.RESTRICT, related_name="children"
+    )
+    name = models.CharField(max_length=200)
+    position = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = "iki_folder"
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["project", "id"], name="iki_folder_by_project_id"),
+            models.CheckConstraint(condition=~Q(parent=models.F("id")), name="iki_folder_not_self"),
+        ]
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(
+                fields=["project", "parent", "position", "id"], name="iki_folder_siblings"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class FolderPlacement(models.Model):
+    """A folder's reference to a record through its membership in that project."""
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name="+")
+    folder = models.ForeignKey(Folder, on_delete=models.CASCADE, related_name="placements")
+    membership = models.ForeignKey(
+        ProjectLink, on_delete=models.CASCADE, related_name="folder_placements"
+    )
+
+    class Meta:
+        db_table = "iki_folder_placement"
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["folder", "membership"], name="iki_folder_record_once"),
+        ]
 
 
 class Request(models.Model):
@@ -1038,5 +1083,46 @@ class NotebookEdit(models.Model):
                 condition=Q(kind="autosave", revision__isnull=True)
                 | Q(kind__in=["checkpoint", "idle", "submit", "sign"], revision__isnull=False),
                 name="iki_notebook_edit_checkpoint",
+            ),
+        ]
+
+
+class NotebookCapture(models.Model):
+    """One logical submission of a result table in a notebook entry."""
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    entity = models.ForeignKey(Entity, on_delete=models.PROTECT, related_name="+")
+    block_id = models.UUIDField()
+    key = models.UUIDField()
+    completed_at = models.DateTimeField(null=True)
+
+    class Meta:
+        db_table = "iki_notebook_capture"
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["entity", "block_id"], name="iki_capture_block"),
+            models.UniqueConstraint(fields=["entity", "key"], name="iki_capture_key"),
+        ]
+
+
+class NotebookCaptureRow(models.Model):
+    """A submitted row, its document edit and the exact result revisions it produced."""
+
+    APPEND_ONLY = True
+
+    pk = models.CompositePrimaryKey("capture", "row_id")
+    capture = models.ForeignKey(NotebookCapture, on_delete=models.PROTECT, related_name="rows")
+    row_id = models.UUIDField()
+    edit = models.PositiveIntegerField()
+    record = models.OneToOneField(Entity, on_delete=models.PROTECT, related_name="+")
+    revision = models.PositiveIntegerField()
+    entry_revision = models.PositiveIntegerField(null=True)
+
+    class Meta:
+        db_table = "iki_notebook_capture_row"
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(
+                condition=Q(edit__gt=0, revision__gt=0)
+                & (Q(entry_revision__isnull=True) | Q(entry_revision__gt=0)),
+                name="iki_capture_row_numbers",
             ),
         ]

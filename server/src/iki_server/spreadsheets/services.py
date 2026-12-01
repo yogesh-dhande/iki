@@ -52,7 +52,7 @@ from iki_server.audit import log as audit
 from iki_server.entities import access, lists, registry, unique
 from iki_server.entities import services as entities
 from iki_server.entities.identity import hash_of
-from iki_server.entities.values import Invalid, referable, shape
+from iki_server.entities.values import Invalid, Shape, referable, shape
 from iki_server.files import listing, scan_state, storage
 from iki_server.files import services as files
 from iki_server.files.models import File
@@ -907,7 +907,6 @@ def _read_rows(imported: SpreadsheetImport) -> None:
     columns = [
         c.under(locale) for c in mapping.columns_from_json(imported.columns) if c.field in fields
     ]
-    headers = headers_of(imported)
     skip = [(int(a), int(b)) for a, b in imported.skip]
     counts = {"blank": 0, "left_out": 0}
     origin = {
@@ -922,7 +921,7 @@ def _read_rows(imported: SpreadsheetImport) -> None:
             _workbook(imported.file) as book,
             tempfile.NamedTemporaryFile("wb", prefix="iki-rows-", suffix=".ndjson") as out,
         ):
-            block: list[_Row] = []
+            block: list[ParsedRow] = []
             lines = 0
             for number, row in enumerate(book.rows(imported.sheet), start=1):
                 if number < imported.first_row:
@@ -932,7 +931,7 @@ def _read_rows(imported: SpreadsheetImport) -> None:
                 if any(a <= number <= b for a, b in skip):
                     counts["left_out"] += 1
                     continue
-                read = _read_row(number, row, columns, fields, headers)
+                read = read_row(number, row, columns, fields)
                 if read is None:
                     counts["blank"] += 1
                     continue
@@ -966,19 +965,18 @@ def _read_rows(imported: SpreadsheetImport) -> None:
 
 
 @dataclass
-class _Row:
+class ParsedRow:
     number: int
     values: dict[str, Any]
     problems: list[dict[str, Any]]
 
 
-def _read_row(
+def read_row(
     number: int,
     row: Sequence[Any],
     columns: Sequence[Column],
     fields: Mapping[str, Field],
-    headers: Sequence[str],
-) -> _Row | None:
+) -> ParsedRow | None:
     values: dict[str, Any] = {}
     problems: list[dict[str, Any]] = []
     blank = True
@@ -1007,13 +1005,13 @@ def _read_row(
             values[column.field] = value
     if blank:
         return None
-    return _Row(number, values, problems)
+    return ParsedRow(number, values, problems)
 
 
 def _write_block(
     out: Any,  # noqa: ANN401 - a binary file
     digest: Any,  # noqa: ANN401 - a hash
-    block: list[_Row],
+    block: list[ParsedRow],
     resolver: Resolver,
     imported: SpreadsheetImport,
     origin: dict[str, str],
@@ -1025,6 +1023,30 @@ def _write_block(
         return lines
     fields = shape(imported.type).fields()
     columns = {c.field: c.index for c in mapping.columns_from_json(imported.columns) if c.field}
+    resolve_cells(block, resolver, fields, columns)
+    for read in block:
+        lines += 1
+        where = f"{sheet_name}, row {read.number}" if sheet_name else f"row {read.number}"
+        line = {
+            "row": read.number,
+            "type": imported.type,
+            "values": read.values,
+            "origin": {**origin, "id": where[:255]},
+            "problems": read.problems,
+        }
+        data = json.dumps(line, separators=(",", ":"), ensure_ascii=False).encode() + b"\n"
+        out.write(data)
+        digest.update(data)
+    return lines
+
+
+def resolve_cells(
+    block: Sequence[ParsedRow],
+    resolver: Resolver,
+    fields: Mapping[str, Field],
+    columns: Mapping[str, int],
+) -> None:
+    """Resolve references in a group of parsed rows using the project’s visibility."""
     wanted: dict[str, set[str]] = {}
     for read in block:
         for name, value in read.values.items():
@@ -1043,19 +1065,6 @@ def _write_block(
                 read.problems.append(
                     {"column": columns.get(name), "field": name, "detail": str(error)}
                 )
-        lines += 1
-        where = f"{sheet_name}, row {read.number}" if sheet_name else f"row {read.number}"
-        line = {
-            "row": read.number,
-            "type": imported.type,
-            "values": read.values,
-            "origin": {**origin, "id": where[:255]},
-            "problems": read.problems,
-        }
-        data = json.dumps(line, separators=(",", ":"), ensure_ascii=False).encode() + b"\n"
-        out.write(data)
-        digest.update(data)
-    return lines
 
 
 def resolved(value: Any, found: Mapping[str, str | uuid.UUID]) -> Any:  # noqa: ANN401 - JSON
@@ -1269,37 +1278,9 @@ def _checked(
 ) -> list[PreviewRow]:
     form = shape(imported.type)
     columns = {c.field: c.index for c in mapping.columns_from_json(imported.columns) if c.field}
-    refs = imports.refs_for(user, project)
-    imports.look_up_refs(refs, parsed)
-    prepared: list[tuple[int, dict[str, Any]]] = []
-    problems: dict[int, list[dict[str, Any]]] = {}
-    for index, line in enumerate(parsed):
-        found = list(line.get("problems") or [])
-        failed = {p["field"] for p in found if p.get("field")}
-        try:
-            _, given, _ = entities.prepare(
-                user, imported.type, project, line["values"], refs, by_run=True, check_rules=False
-            )
-        except Invalid as error:
-            for name, messages in error.errors.items():
-                field_name = name.split("/", 1)[0]
-                if field_name in failed:
-                    continue  # its cell says what's wrong with it
-                found.append(_problem(form, columns, field_name, " ".join(messages)))
-        else:
-            prepared.append((index, given))
-        problems[index] = found
-    held: dict[int, list[dict[str, str]]] = {}
-    for at, broken in imports.breaking([(imported.type, g) for _, g in prepared]).items():
-        index = prepared[at][0]
-        for b in broken:
-            if b.held:
-                held.setdefault(index, []).append({"rule": b.rule.label, "message": b.message})
-            else:
-                name = b.fields[0] if b.fields else ""
-                problems[index].append(_problem(form, columns, name, b.message))
-    given_of = dict(prepared)
-    _taken(project, form, columns, given_of, problems)
+    given_of, problems, held = check_rows(
+        user, project, imported.type, columns, parsed, by_run=True
+    )
     out = []
     for index, line in enumerate(parsed):
         maybe = given_of.get(index)
@@ -1311,7 +1292,7 @@ def _checked(
                 digest = hash_of(maybe, form.entity_type)
             except ValueError:
                 digest = None
-            uniques = _uniques(form, maybe) or None
+            uniques = unique_values(form, maybe) or None
         out.append(
             PreviewRow(
                 spreadsheet_import_id=imported.pk,
@@ -1328,7 +1309,58 @@ def _checked(
     return out
 
 
-def _problem(form: Any, columns: Mapping[str, int], name: str, detail: str) -> dict[str, Any]:  # noqa: ANN401 - a Shape
+def check_rows(
+    user: User,
+    project: Project,
+    type_name: str,
+    columns: Mapping[str, int],
+    parsed: list[dict[str, Any]],
+    *,
+    by_run: bool = False,
+) -> tuple[
+    dict[int, dict[str, Any]], dict[int, list[dict[str, Any]]], dict[int, list[dict[str, str]]]
+]:
+    """Check parsed rows with the same bulk-import preparation, rules and unique claims."""
+    form = shape(type_name)
+    refs = imports.refs_for(user, project)
+    imports.look_up_refs(refs, parsed)
+    prepared: list[tuple[int, dict[str, Any]]] = []
+    problems: dict[int, list[dict[str, Any]]] = {}
+    for index, line in enumerate(parsed):
+        found = list(line.get("problems") or [])
+        failed = {p["field"] for p in found if p.get("field")}
+        try:
+            _, given, _ = entities.prepare(
+                user, type_name, project, line["values"], refs, by_run=by_run, check_rules=False
+            )
+        except Refused as error:
+            if by_run:
+                raise
+            found.append(row_problem(form, columns, "", str(error)))
+        except Invalid as error:
+            for name, messages in error.errors.items():
+                field_name = name.split("/", 1)[0]
+                if field_name in failed:
+                    continue  # its cell says what's wrong with it
+                found.append(row_problem(form, columns, field_name, " ".join(messages)))
+        else:
+            prepared.append((index, given))
+        problems[index] = found
+    held: dict[int, list[dict[str, str]]] = {}
+    for at, broken in imports.breaking([(type_name, g) for _, g in prepared]).items():
+        index = prepared[at][0]
+        for b in broken:
+            if b.held:
+                held.setdefault(index, []).append({"rule": b.rule.label, "message": b.message})
+            else:
+                name = b.fields[0] if b.fields else ""
+                problems[index].append(row_problem(form, columns, name, b.message))
+    given_of = dict(prepared)
+    _taken(project, form, columns, given_of, problems)
+    return given_of, problems, held
+
+
+def row_problem(form: Any, columns: Mapping[str, int], name: str, detail: str) -> dict[str, Any]:  # noqa: ANN401 - a Shape
     f = form.fields().get(name)
     label = (f.label or name.replace("_", " ").capitalize()) if f is not None else ""
     column = columns.get(name)
@@ -1339,13 +1371,21 @@ def _problem(form: Any, columns: Mapping[str, int], name: str, detail: str) -> d
     return {"column": column, "field": name or None, "detail": detail}
 
 
-def _uniques(form: Any, given: Mapping[str, Any]) -> dict[str, str]:  # noqa: ANN401 - a Shape
+def unique_values(form: Any, given: Mapping[str, Any]) -> dict[str, str]:  # noqa: ANN401 - a Shape
     out = {}
     for part in form.parts:
         for name, f in part.fields.items():
             if f.unique and not f.removed and given.get(name) is not None:
                 out[unique.key(part.model, name)] = str(given[name])
     return out
+
+
+def duplicate_cell(
+    form: Shape, columns: Mapping[str, int], name: str, value: str, earlier_row: int
+) -> dict[str, Any]:
+    return row_problem(
+        form, columns, name, f"“{value}” is row {earlier_row}’s too: no two share it."
+    )
 
 
 def _taken(
@@ -1378,7 +1418,7 @@ def _taken(
                 if value in holders:
                     whose = holders[value] if not part.entry else "another entry"
                     problems[index].append(
-                        _problem(
+                        row_problem(
                             form, columns, name, f"“{value}” is {whose}’s already: no two share it."
                         )
                     )
@@ -1419,12 +1459,7 @@ def _resolve(imported: SpreadsheetImport) -> None:
             name = fields_by_key.get(field_key, "")
             for later in numbers[1:]:
                 clashes.setdefault(later, []).append(
-                    _problem(
-                        form,
-                        columns,
-                        name,
-                        f"“{value}” is row {numbers[0]}’s too: no two share it.",
-                    )
+                    duplicate_cell(form, columns, name, value, numbers[0])
                 )
         _add_problems(cursor, imported, clashes)
         if form.has_entries:
@@ -1846,7 +1881,7 @@ def run_problems(imported: SpreadsheetImport) -> list[dict[str, Any]]:
     for line, found in sorted(lines.items()):
         for name, detail in found:
             problem = (
-                _problem(form, columns, name, detail)
+                row_problem(form, columns, name, detail)
                 if form is not None
                 else {"column": None, "field": name or None, "detail": detail}
             )
@@ -1891,7 +1926,7 @@ def _clashes(imported: SpreadsheetImport) -> list[dict[str, Any]]:
                 out.append(
                     {
                         "row": wanted[value],
-                        **_problem(
+                        **row_problem(
                             form,
                             columns,
                             name,

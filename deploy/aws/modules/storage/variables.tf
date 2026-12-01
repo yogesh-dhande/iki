@@ -8,6 +8,12 @@ variable "name" {
   }
 }
 
+variable "prefix" {
+  description = "Where in the bucket Iki writes: the chart's files.prefix."
+  type        = string
+  default     = ""
+}
+
 variable "access_log_retention_days" {
   description = "How long S3's access logs of the files bucket are kept."
   type        = number

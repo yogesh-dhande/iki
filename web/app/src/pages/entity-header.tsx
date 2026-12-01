@@ -37,6 +37,7 @@ import { ExportDialog, exportFormats } from "./entity-export";
 import { HoldBadge, HoldDialog } from "./entity-hold";
 import { StateBadges } from "./entity-state";
 import { EntityWatch } from "./entity-watch";
+import { RecordFilingDialog, RecordFolders } from "./record-folders";
 import {
   Badge,
   buttonClass,
@@ -128,7 +129,7 @@ export function EntityTabs({ page }: { page: Schemas["RecordPageOut"] }) {
   const tab = { "aria-current": "page" } as const;
   const { params, search } = useRecordAddress();
   const phone = usePhone();
-  const actions = <RecordActions entity={entity} type={type} watching={page.watch} />;
+  const actions = <RecordActions page={page} />;
   return (
     <>
       {/* Where it is, in the lists of everything the reader can read, across projects, and
@@ -169,6 +170,7 @@ export function EntityTabs({ page }: { page: Schemas["RecordPageOut"] }) {
           {" · changed "}
           <RelativeTime value={entity.updated_at} />
         </p>
+        <RecordFolders entity={entity} filing={page.filing} />
       </div>
       {phone ? <PhoneActions>{actions}</PhoneActions> : null}
       <TabStrip
@@ -312,18 +314,16 @@ function StatusPills({
 
 /** Watch, Run action and Edit, then the ⋯ menu: export, its audit trail, and archive or
  * restore for Editors in its owner project. */
-function RecordActions({
-  entity,
-  type,
-  watching,
-}: {
-  entity: Entity;
-  type: EntityType | undefined;
-  watching: Schemas["WatchOut"] | null;
-}) {
+function RecordActions({ page }: { page: Schemas["RecordPageOut"] }) {
+  const { record: entity, filing: folders, watch: watching } = page;
+  const type = page.type ?? undefined;
   const [archiving, setArchiving] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [holding, setHolding] = useState(false);
+  const [filing, setFiling] = useState<"add" | "move" | null>(null);
+  // Filed in a project's folders by its Editors (ADR 0337), signed and locked ones too.
+  const files = folders.projects.length > 0;
+  const filed = folders.placements.some((p) => folders.projects.some((q) => q.id === p.project.id));
   const editable = entity.can.edit && type !== undefined;
   // Put on hold (ADR 0321) by those its type lets; its banner lifts it.
   const holdable = !entity.archived && !entity.hold && entity.can.hold?.set === true;
@@ -368,6 +368,8 @@ function RecordActions({
               if (key === "export") setExporting(true);
               if (key === "archive") setArchiving(true);
               if (key === "hold") setHolding(true);
+              if (key === "file-add") setFiling("add");
+              if (key === "file-move") setFiling("move");
             }}
           >
             {exports ? (
@@ -378,6 +380,19 @@ function RecordActions({
             <MenuItem id="trail" className="menu-item" href={trailCsvUrl(entity)} download>
               Download audit trail (CSV)
             </MenuItem>
+            {files ? (
+              <>
+                <Separator className="menu-separator" />
+                <MenuItem id="file-add" className="menu-item">
+                  Add to folder…
+                </MenuItem>
+                {filed ? (
+                  <MenuItem id="file-move" className="menu-item">
+                    Move to folder…
+                  </MenuItem>
+                ) : null}
+              </>
+            ) : null}
             {holdable ? (
               <>
                 <Separator className="menu-separator" />
@@ -407,6 +422,16 @@ function RecordActions({
           isOpen={exporting}
           onClose={() => {
             setExporting(false);
+          }}
+        />
+      ) : null}
+      {filing ? (
+        <RecordFilingDialog
+          entity={entity}
+          filing={folders}
+          mode={filing}
+          onClose={() => {
+            setFiling(null);
           }}
         />
       ) : null}

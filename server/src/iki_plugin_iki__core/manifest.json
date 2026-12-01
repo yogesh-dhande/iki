@@ -2928,7 +2928,8 @@
                     "checklist",
                     "image",
                     "file",
-                    "step"
+                    "step",
+                    "table"
                   ],
                   "unit": null,
                   "display_unit": null,
@@ -3502,6 +3503,152 @@
                   "by": null,
                   "roles": {},
                   "closed": false
+                },
+                "table": {
+                  "name": "table",
+                  "type": "json",
+                  "label": "Table",
+                  "description": "An entry's result table, with its ordered type fields, input units and stable row IDs.",
+                  "required": false,
+                  "immutable": false,
+                  "computed": false,
+                  "registry": null,
+                  "indexed": false,
+                  "searchable": true,
+                  "unique": false,
+                  "link": null,
+                  "removed": false,
+                  "has_default": false,
+                  "default": null,
+                  "format": null,
+                  "topology": null,
+                  "strands": null,
+                  "pattern": null,
+                  "pattern_help": null,
+                  "min_length": null,
+                  "max_length": null,
+                  "min": null,
+                  "max": null,
+                  "values": [],
+                  "unit": null,
+                  "display_unit": null,
+                  "media_types": [],
+                  "max_size": null,
+                  "to": [],
+                  "role": null,
+                  "assignment": false,
+                  "assignment_field": null,
+                  "assignment_states": [],
+                  "items": null,
+                  "min_items": null,
+                  "max_items": null,
+                  "schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "type",
+                      "columns",
+                      "rows"
+                    ],
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 112
+                      },
+                      "step_id": {
+                        "description": "The ID of an earlier step block in this entry.",
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                      },
+                      "columns": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 50,
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "field"
+                          ],
+                          "properties": {
+                            "field": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 112
+                            },
+                            "unit": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "maxLength": 80
+                            }
+                          }
+                        }
+                      },
+                      "rows": {
+                        "type": "array",
+                        "maxItems": 100,
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "id",
+                            "cells"
+                          ],
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                            },
+                            "cells": {
+                              "type": "array",
+                              "maxItems": 50,
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "type": [
+                                      "string",
+                                      "number",
+                                      "boolean",
+                                      "null"
+                                    ],
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "array",
+                                    "maxItems": 100,
+                                    "items": {
+                                      "type": [
+                                        "string",
+                                        "number",
+                                        "boolean",
+                                        "null"
+                                      ],
+                                      "maxLength": 10000
+                                    }
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "states": {},
+                  "initial": null,
+                  "moved_to": null,
+                  "fields": {},
+                  "identity": [],
+                  "row_id": null,
+                  "by": null,
+                  "roles": {},
+                  "closed": false
                 }
               },
               "identity": [],
@@ -3555,57 +3702,6 @@
             "media_types": [],
             "max_size": null,
             "to": [],
-            "role": null,
-            "assignment": false,
-            "assignment_field": null,
-            "assignment_states": [],
-            "items": null,
-            "min_items": null,
-            "max_items": null,
-            "schema": null,
-            "states": {},
-            "initial": null,
-            "moved_to": null,
-            "fields": {},
-            "identity": [],
-            "row_id": null,
-            "by": null,
-            "roles": {},
-            "closed": false
-          },
-          "folder": {
-            "name": "folder",
-            "type": "ref",
-            "label": "Folder",
-            "description": "The folder in this project. Empty means the root of the project's notebook.",
-            "required": false,
-            "immutable": false,
-            "computed": false,
-            "registry": null,
-            "indexed": true,
-            "searchable": true,
-            "unique": false,
-            "link": null,
-            "removed": false,
-            "has_default": false,
-            "default": null,
-            "format": null,
-            "topology": null,
-            "strands": null,
-            "pattern": null,
-            "pattern_help": null,
-            "min_length": null,
-            "max_length": null,
-            "min": null,
-            "max": null,
-            "values": [],
-            "unit": null,
-            "display_unit": null,
-            "media_types": [],
-            "max_size": null,
-            "to": [
-              "iki/core.NotebookFolder"
-            ],
             "role": null,
             "assignment": false,
             "assignment_field": null,
@@ -4671,134 +4767,6 @@
           "iki/core.NotebookDocument": 1
         }
       },
-      "iki/core.NotebookFolder": {
-        "plugin": "iki/core",
-        "name": "NotebookFolder",
-        "schema_version": 1,
-        "label": "Notebook folder",
-        "label_plural": "Notebook folders",
-        "description": "A folder in one project's notebook. An empty parent places it at the notebook root.",
-        "extends": null,
-        "abstract": false,
-        "hrid_prefix": "NBF",
-        "hrid_digits": 6,
-        "identity": [],
-        "fields": {
-          "name": {
-            "name": "name",
-            "type": "string",
-            "label": "Name",
-            "description": null,
-            "required": true,
-            "immutable": false,
-            "computed": false,
-            "registry": null,
-            "indexed": false,
-            "searchable": true,
-            "unique": false,
-            "link": null,
-            "removed": false,
-            "has_default": false,
-            "default": null,
-            "format": null,
-            "topology": null,
-            "strands": null,
-            "pattern": null,
-            "pattern_help": null,
-            "min_length": null,
-            "max_length": 200,
-            "min": null,
-            "max": null,
-            "values": [],
-            "unit": null,
-            "display_unit": null,
-            "media_types": [],
-            "max_size": null,
-            "to": [],
-            "role": null,
-            "assignment": false,
-            "assignment_field": null,
-            "assignment_states": [],
-            "items": null,
-            "min_items": null,
-            "max_items": null,
-            "schema": null,
-            "states": {},
-            "initial": null,
-            "moved_to": null,
-            "fields": {},
-            "identity": [],
-            "row_id": null,
-            "by": null,
-            "roles": {},
-            "closed": false
-          },
-          "parent": {
-            "name": "parent",
-            "type": "ref",
-            "label": "Parent",
-            "description": null,
-            "required": false,
-            "immutable": false,
-            "computed": false,
-            "registry": null,
-            "indexed": true,
-            "searchable": true,
-            "unique": false,
-            "link": null,
-            "removed": false,
-            "has_default": false,
-            "default": null,
-            "format": null,
-            "topology": null,
-            "strands": null,
-            "pattern": null,
-            "pattern_help": null,
-            "min_length": null,
-            "max_length": null,
-            "min": null,
-            "max": null,
-            "values": [],
-            "unit": null,
-            "display_unit": null,
-            "media_types": [],
-            "max_size": null,
-            "to": [
-              "iki/core.NotebookFolder"
-            ],
-            "role": null,
-            "assignment": false,
-            "assignment_field": null,
-            "assignment_states": [],
-            "items": null,
-            "min_items": null,
-            "max_items": null,
-            "schema": null,
-            "states": {},
-            "initial": null,
-            "moved_to": null,
-            "fields": {},
-            "identity": [],
-            "row_id": null,
-            "by": null,
-            "roles": {},
-            "closed": false
-          }
-        },
-        "display_title": "{{ name }}",
-        "viewers": [],
-        "exports": [],
-        "file": "types/notebook_folder.yaml",
-        "due": null,
-        "rules": {},
-        "notifications": {},
-        "amount": null,
-        "stock_catalogue": null,
-        "storage": null,
-        "sample": false,
-        "refines": {},
-        "roles": {}
-      },
       "iki/core.NotebookProtocol": {
         "plugin": "iki/core",
         "name": "NotebookProtocol",
@@ -5047,7 +5015,8 @@
                     "checklist",
                     "image",
                     "file",
-                    "step"
+                    "step",
+                    "table"
                   ],
                   "unit": null,
                   "display_unit": null,
@@ -5612,6 +5581,152 @@
                   "min_items": null,
                   "max_items": null,
                   "schema": null,
+                  "states": {},
+                  "initial": null,
+                  "moved_to": null,
+                  "fields": {},
+                  "identity": [],
+                  "row_id": null,
+                  "by": null,
+                  "roles": {},
+                  "closed": false
+                },
+                "table": {
+                  "name": "table",
+                  "type": "json",
+                  "label": "Table",
+                  "description": "An entry's result table, with its ordered type fields, input units and stable row IDs.",
+                  "required": false,
+                  "immutable": false,
+                  "computed": false,
+                  "registry": null,
+                  "indexed": false,
+                  "searchable": true,
+                  "unique": false,
+                  "link": null,
+                  "removed": false,
+                  "has_default": false,
+                  "default": null,
+                  "format": null,
+                  "topology": null,
+                  "strands": null,
+                  "pattern": null,
+                  "pattern_help": null,
+                  "min_length": null,
+                  "max_length": null,
+                  "min": null,
+                  "max": null,
+                  "values": [],
+                  "unit": null,
+                  "display_unit": null,
+                  "media_types": [],
+                  "max_size": null,
+                  "to": [],
+                  "role": null,
+                  "assignment": false,
+                  "assignment_field": null,
+                  "assignment_states": [],
+                  "items": null,
+                  "min_items": null,
+                  "max_items": null,
+                  "schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "type",
+                      "columns",
+                      "rows"
+                    ],
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 112
+                      },
+                      "step_id": {
+                        "description": "The ID of an earlier step block in this entry.",
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                      },
+                      "columns": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 50,
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "field"
+                          ],
+                          "properties": {
+                            "field": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 112
+                            },
+                            "unit": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "maxLength": 80
+                            }
+                          }
+                        }
+                      },
+                      "rows": {
+                        "type": "array",
+                        "maxItems": 100,
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "id",
+                            "cells"
+                          ],
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                            },
+                            "cells": {
+                              "type": "array",
+                              "maxItems": 50,
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "type": [
+                                      "string",
+                                      "number",
+                                      "boolean",
+                                      "null"
+                                    ],
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "array",
+                                    "maxItems": 100,
+                                    "items": {
+                                      "type": [
+                                        "string",
+                                        "number",
+                                        "boolean",
+                                        "null"
+                                      ],
+                                      "maxLength": 10000
+                                    }
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
                   "states": {},
                   "initial": null,
                   "moved_to": null,
@@ -8915,7 +9030,8 @@
                     "checklist",
                     "image",
                     "file",
-                    "step"
+                    "step",
+                    "table"
                   ],
                   "unit": null,
                   "display_unit": null,
@@ -9480,6 +9596,152 @@
                   "min_items": null,
                   "max_items": null,
                   "schema": null,
+                  "states": {},
+                  "initial": null,
+                  "moved_to": null,
+                  "fields": {},
+                  "identity": [],
+                  "row_id": null,
+                  "by": null,
+                  "roles": {},
+                  "closed": false
+                },
+                "table": {
+                  "name": "table",
+                  "type": "json",
+                  "label": "Table",
+                  "description": "An entry's result table, with its ordered type fields, input units and stable row IDs.",
+                  "required": false,
+                  "immutable": false,
+                  "computed": false,
+                  "registry": null,
+                  "indexed": false,
+                  "searchable": true,
+                  "unique": false,
+                  "link": null,
+                  "removed": false,
+                  "has_default": false,
+                  "default": null,
+                  "format": null,
+                  "topology": null,
+                  "strands": null,
+                  "pattern": null,
+                  "pattern_help": null,
+                  "min_length": null,
+                  "max_length": null,
+                  "min": null,
+                  "max": null,
+                  "values": [],
+                  "unit": null,
+                  "display_unit": null,
+                  "media_types": [],
+                  "max_size": null,
+                  "to": [],
+                  "role": null,
+                  "assignment": false,
+                  "assignment_field": null,
+                  "assignment_states": [],
+                  "items": null,
+                  "min_items": null,
+                  "max_items": null,
+                  "schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "type",
+                      "columns",
+                      "rows"
+                    ],
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 112
+                      },
+                      "step_id": {
+                        "description": "The ID of an earlier step block in this entry.",
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                      },
+                      "columns": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 50,
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "field"
+                          ],
+                          "properties": {
+                            "field": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 112
+                            },
+                            "unit": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "maxLength": 80
+                            }
+                          }
+                        }
+                      },
+                      "rows": {
+                        "type": "array",
+                        "maxItems": 100,
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "id",
+                            "cells"
+                          ],
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                            },
+                            "cells": {
+                              "type": "array",
+                              "maxItems": 50,
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "type": [
+                                      "string",
+                                      "number",
+                                      "boolean",
+                                      "null"
+                                    ],
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "array",
+                                    "maxItems": 100,
+                                    "items": {
+                                      "type": [
+                                        "string",
+                                        "number",
+                                        "boolean",
+                                        "null"
+                                      ],
+                                      "maxLength": 10000
+                                    }
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
                   "states": {},
                   "initial": null,
                   "moved_to": null,
@@ -12382,7 +12644,8 @@
                   "checklist",
                   "image",
                   "file",
-                  "step"
+                  "step",
+                  "table"
                 ],
                 "unit": null,
                 "display_unit": null,
@@ -12956,6 +13219,152 @@
                 "by": null,
                 "roles": {},
                 "closed": false
+              },
+              "table": {
+                "name": "table",
+                "type": "json",
+                "label": "Table",
+                "description": "An entry's result table, with its ordered type fields, input units and stable row IDs.",
+                "required": false,
+                "immutable": false,
+                "computed": false,
+                "registry": null,
+                "indexed": false,
+                "searchable": true,
+                "unique": false,
+                "link": null,
+                "removed": false,
+                "has_default": false,
+                "default": null,
+                "format": null,
+                "topology": null,
+                "strands": null,
+                "pattern": null,
+                "pattern_help": null,
+                "min_length": null,
+                "max_length": null,
+                "min": null,
+                "max": null,
+                "values": [],
+                "unit": null,
+                "display_unit": null,
+                "media_types": [],
+                "max_size": null,
+                "to": [],
+                "role": null,
+                "assignment": false,
+                "assignment_field": null,
+                "assignment_states": [],
+                "items": null,
+                "min_items": null,
+                "max_items": null,
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "type",
+                    "columns",
+                    "rows"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 112
+                    },
+                    "step_id": {
+                      "description": "The ID of an earlier step block in this entry.",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "columns": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 50,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "field"
+                        ],
+                        "properties": {
+                          "field": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 112
+                          },
+                          "unit": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "maxLength": 80
+                          }
+                        }
+                      }
+                    },
+                    "rows": {
+                      "type": "array",
+                      "maxItems": 100,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "id",
+                          "cells"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "cells": {
+                            "type": "array",
+                            "maxItems": 50,
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "type": [
+                                    "string",
+                                    "number",
+                                    "boolean",
+                                    "null"
+                                  ],
+                                  "maxLength": 10000
+                                },
+                                {
+                                  "type": "array",
+                                  "maxItems": 100,
+                                  "items": {
+                                    "type": [
+                                      "string",
+                                      "number",
+                                      "boolean",
+                                      "null"
+                                    ],
+                                    "maxLength": 10000
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "states": {},
+                "initial": null,
+                "moved_to": null,
+                "fields": {},
+                "identity": [],
+                "row_id": null,
+                "by": null,
+                "roles": {},
+                "closed": false
               }
             },
             "identity": [],
@@ -13009,57 +13418,6 @@
           "media_types": [],
           "max_size": null,
           "to": [],
-          "role": null,
-          "assignment": false,
-          "assignment_field": null,
-          "assignment_states": [],
-          "items": null,
-          "min_items": null,
-          "max_items": null,
-          "schema": null,
-          "states": {},
-          "initial": null,
-          "moved_to": null,
-          "fields": {},
-          "identity": [],
-          "row_id": null,
-          "by": null,
-          "roles": {},
-          "closed": false
-        },
-        "folder": {
-          "name": "folder",
-          "type": "ref",
-          "label": "Folder",
-          "description": "The folder in this project. Empty means the root of the project's notebook.",
-          "required": false,
-          "immutable": false,
-          "computed": false,
-          "registry": null,
-          "indexed": true,
-          "searchable": true,
-          "unique": false,
-          "link": null,
-          "removed": false,
-          "has_default": false,
-          "default": null,
-          "format": null,
-          "topology": null,
-          "strands": null,
-          "pattern": null,
-          "pattern_help": null,
-          "min_length": null,
-          "max_length": null,
-          "min": null,
-          "max": null,
-          "values": [],
-          "unit": null,
-          "display_unit": null,
-          "media_types": [],
-          "max_size": null,
-          "to": [
-            "iki/core.NotebookFolder"
-          ],
           "role": null,
           "assignment": false,
           "assignment_field": null,
@@ -14095,7 +14453,6 @@
       "sources": {
         "fields.body": "iki/core.NotebookEntry",
         "fields.title": "iki/core.NotebookEntry",
-        "fields.folder": "iki/core.NotebookEntry",
         "fields.part_of": "iki/core.NotebookEntry",
         "fields.started_from": "iki/core.NotebookEntry",
         "fields.protocol_version": "iki/core.NotebookEntry",
@@ -14105,120 +14462,6 @@
         "fields.review_flow": "iki/core.NotebookEntry",
         "display.title": "iki/core.NotebookEntry",
         "includes.iki/core.NotebookDocument": "iki/core.NotebookEntry"
-      }
-    },
-    "iki/core.NotebookFolder": {
-      "lineage": [
-        "iki/core.NotebookFolder",
-        "iki/core.Entity"
-      ],
-      "fields": {
-        "name": {
-          "name": "name",
-          "type": "string",
-          "label": "Name",
-          "description": null,
-          "required": true,
-          "immutable": false,
-          "computed": false,
-          "registry": null,
-          "indexed": false,
-          "searchable": true,
-          "unique": false,
-          "link": null,
-          "removed": false,
-          "has_default": false,
-          "default": null,
-          "format": null,
-          "topology": null,
-          "strands": null,
-          "pattern": null,
-          "pattern_help": null,
-          "min_length": null,
-          "max_length": 200,
-          "min": null,
-          "max": null,
-          "values": [],
-          "unit": null,
-          "display_unit": null,
-          "media_types": [],
-          "max_size": null,
-          "to": [],
-          "role": null,
-          "assignment": false,
-          "assignment_field": null,
-          "assignment_states": [],
-          "items": null,
-          "min_items": null,
-          "max_items": null,
-          "schema": null,
-          "states": {},
-          "initial": null,
-          "moved_to": null,
-          "fields": {},
-          "identity": [],
-          "row_id": null,
-          "by": null,
-          "roles": {},
-          "closed": false
-        },
-        "parent": {
-          "name": "parent",
-          "type": "ref",
-          "label": "Parent",
-          "description": null,
-          "required": false,
-          "immutable": false,
-          "computed": false,
-          "registry": null,
-          "indexed": true,
-          "searchable": true,
-          "unique": false,
-          "link": null,
-          "removed": false,
-          "has_default": false,
-          "default": null,
-          "format": null,
-          "topology": null,
-          "strands": null,
-          "pattern": null,
-          "pattern_help": null,
-          "min_length": null,
-          "max_length": null,
-          "min": null,
-          "max": null,
-          "values": [],
-          "unit": null,
-          "display_unit": null,
-          "media_types": [],
-          "max_size": null,
-          "to": [
-            "iki/core.NotebookFolder"
-          ],
-          "role": null,
-          "assignment": false,
-          "assignment_field": null,
-          "assignment_states": [],
-          "items": null,
-          "min_items": null,
-          "max_items": null,
-          "schema": null,
-          "states": {},
-          "initial": null,
-          "moved_to": null,
-          "fields": {},
-          "identity": [],
-          "row_id": null,
-          "by": null,
-          "roles": {},
-          "closed": false
-        }
-      },
-      "display_title": "{{ name }}",
-      "sources": {
-        "fields.name": "iki/core.NotebookFolder",
-        "fields.parent": "iki/core.NotebookFolder",
-        "display.title": "iki/core.NotebookFolder"
       }
     },
     "iki/core.NotebookProtocol": {
@@ -14447,7 +14690,8 @@
                   "checklist",
                   "image",
                   "file",
-                  "step"
+                  "step",
+                  "table"
                 ],
                 "unit": null,
                 "display_unit": null,
@@ -15012,6 +15256,152 @@
                 "min_items": null,
                 "max_items": null,
                 "schema": null,
+                "states": {},
+                "initial": null,
+                "moved_to": null,
+                "fields": {},
+                "identity": [],
+                "row_id": null,
+                "by": null,
+                "roles": {},
+                "closed": false
+              },
+              "table": {
+                "name": "table",
+                "type": "json",
+                "label": "Table",
+                "description": "An entry's result table, with its ordered type fields, input units and stable row IDs.",
+                "required": false,
+                "immutable": false,
+                "computed": false,
+                "registry": null,
+                "indexed": false,
+                "searchable": true,
+                "unique": false,
+                "link": null,
+                "removed": false,
+                "has_default": false,
+                "default": null,
+                "format": null,
+                "topology": null,
+                "strands": null,
+                "pattern": null,
+                "pattern_help": null,
+                "min_length": null,
+                "max_length": null,
+                "min": null,
+                "max": null,
+                "values": [],
+                "unit": null,
+                "display_unit": null,
+                "media_types": [],
+                "max_size": null,
+                "to": [],
+                "role": null,
+                "assignment": false,
+                "assignment_field": null,
+                "assignment_states": [],
+                "items": null,
+                "min_items": null,
+                "max_items": null,
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "type",
+                    "columns",
+                    "rows"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 112
+                    },
+                    "step_id": {
+                      "description": "The ID of an earlier step block in this entry.",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    },
+                    "columns": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 50,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "field"
+                        ],
+                        "properties": {
+                          "field": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 112
+                          },
+                          "unit": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "maxLength": 80
+                          }
+                        }
+                      }
+                    },
+                    "rows": {
+                      "type": "array",
+                      "maxItems": 100,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "id",
+                          "cells"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "cells": {
+                            "type": "array",
+                            "maxItems": 50,
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "type": [
+                                    "string",
+                                    "number",
+                                    "boolean",
+                                    "null"
+                                  ],
+                                  "maxLength": 10000
+                                },
+                                {
+                                  "type": "array",
+                                  "maxItems": 100,
+                                  "items": {
+                                    "type": [
+                                      "string",
+                                      "number",
+                                      "boolean",
+                                      "null"
+                                    ],
+                                    "maxLength": 10000
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
                 "states": {},
                 "initial": null,
                 "moved_to": null,

@@ -367,3 +367,27 @@ run "any_other_pair_is_a_custom_dual_region_with_its_key_in_the_multi_region" {
     error_message = "europe-west1 and europe-west4 have no predefined dual-region: a custom one in EU."
   }
 }
+
+run "files_cover_the_configured_database_recovery_window" {
+  variables {
+    database_backup_retention_days = 28
+    files_soft_delete_days         = 28
+  }
+
+  assert {
+    condition     = module.storage.soft_delete_days == 28
+    error_message = "The production bucket must use the configured soft-delete window."
+  }
+  assert {
+    condition     = module.database.recovery_days == 28
+    error_message = "The production database must use the configured point-in-time recovery window."
+  }
+}
+
+run "refuses_a_file_recovery_window_shorter_than_the_database_window" {
+  command = plan
+  variables {
+    files_soft_delete_days = 34
+  }
+  expect_failures = [var.files_soft_delete_days]
+}

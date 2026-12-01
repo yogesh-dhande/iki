@@ -548,6 +548,10 @@
         }
       }
     },
+    "recoveryMode": {
+      "type": "boolean",
+      "description": "Suspend maintenance and stop Iki's writers while verifying a restore."
+    },
     "web": {
       "type": "object",
       "properties": {

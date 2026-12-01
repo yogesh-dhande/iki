@@ -614,7 +614,6 @@ class NotebookEntry(Entity):
         related_name='+',
     )
     title = models.CharField(max_length=200)
-    folder = models.ForeignKey('NotebookFolder', models.PROTECT, related_name='+', null=True)
     part_of = models.ForeignKey('NotebookEntry', models.PROTECT, related_name='+', null=True)
     review = models.CharField(
         max_length=50,
@@ -676,7 +675,6 @@ class NotebookEntry_History(models.Model):
     revision = models.PositiveIntegerField()
     body = models.JSONField(null=True)
     title = models.TextField(null=True)
-    folder = models.UUIDField(db_column='folder_id', null=True)
     part_of = models.UUIDField(db_column='part_of_id', null=True)
     started_from = models.JSONField(null=True)
     protocol_version = models.JSONField(null=True)
@@ -714,6 +712,7 @@ class NotebookEntry_body(models.Model):
     file = models.ForeignKey(File, models.PROTECT, related_name='+', null=True)
     instruction = models.TextField(null=True)
     required = models.BooleanField(null=True)
+    table = models.JSONField(null=True)
 
     class Meta:
         db_table = 'iki__core_notebookentry__body'
@@ -733,7 +732,9 @@ class NotebookEntry_body(models.Model):
                 name='iki__core_notebookentry__body__block_id__pattern',
             ),
             models.CheckConstraint(
-                condition=Q(kind__in=['section', 'prose', 'checklist', 'image', 'file', 'step']),
+                condition=Q(
+                    kind__in=['section', 'prose', 'checklist', 'image', 'file', 'step', 'table'],
+                ),
                 name='iki__core_notebookentry__body__kind__values',
             ),
             models.CheckConstraint(
@@ -883,52 +884,6 @@ class NotebookEntry_protocol_steps(models.Model):
                 name='iki__core_notebookentry__protocol_steps__position__max_items',
             ),
         ]
-
-
-class NotebookFolder(Entity):
-    """Notebook folder (iki/core.NotebookFolder), schema version 1. A folder in one project's notebook. An empty parent places it at the notebook root."""
-
-    IKI_TYPE = 'iki/core.NotebookFolder'
-
-    entity = models.OneToOneField(
-        Entity,
-        models.PROTECT,
-        parent_link=True,
-        primary_key=True,
-        db_column='entity_id',
-        related_name='+',
-    )
-    name = models.CharField(max_length=200)
-    parent = models.ForeignKey('NotebookFolder', models.PROTECT, related_name='+', null=True)
-
-    class Meta:
-        db_table = 'iki__core_notebookfolder'
-        constraints = [
-            models.CheckConstraint(
-                condition=GreaterThanOrEqual(Length('name'), 1),
-                name='iki__core_notebookfolder__name__not_empty',
-            ),
-            models.CheckConstraint(
-                condition=~Q(name__regex='[\\r\\n]'),
-                name='iki__core_notebookfolder__name__one_line',
-            ),
-        ]
-
-
-class NotebookFolder_History(models.Model):
-    """The history of iki__core_notebookfolder: its values at each revision of each entity."""
-
-    IKI_HISTORY_OF = 'NotebookFolder'
-    APPEND_ONLY = True
-
-    pk = models.CompositePrimaryKey('entity_id', 'revision')
-    entity_id = models.UUIDField()
-    revision = models.PositiveIntegerField()
-    name = models.TextField(null=True)
-    parent = models.UUIDField(db_column='parent_id', null=True)
-
-    class Meta:
-        db_table = 'iki__core_notebookfolder__history'
 
 
 class NotebookProtocol(Entity):
@@ -1096,6 +1051,7 @@ class NotebookProtocolVersion_body(models.Model):
     file = models.ForeignKey(File, models.PROTECT, related_name='+', null=True)
     instruction = models.TextField(null=True)
     required = models.BooleanField(null=True)
+    table = models.JSONField(null=True)
 
     class Meta:
         db_table = 'iki__core_notebookprotocolversion__body'
@@ -1115,7 +1071,9 @@ class NotebookProtocolVersion_body(models.Model):
                 name='iki__core_notebookprotocolversion__body__block_id__pattern',
             ),
             models.CheckConstraint(
-                condition=Q(kind__in=['section', 'prose', 'checklist', 'image', 'file', 'step']),
+                condition=Q(
+                    kind__in=['section', 'prose', 'checklist', 'image', 'file', 'step', 'table'],
+                ),
                 name='iki__core_notebookprotocolversion__body__kind__values',
             ),
             models.CheckConstraint(
