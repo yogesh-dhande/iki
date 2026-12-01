@@ -847,6 +847,7 @@ export function EntityGrid({
     ) : (
       <RecordSheet
         type={sheetType}
+        types={types}
         project={fixedProject}
         records={rows}
         more={list}
