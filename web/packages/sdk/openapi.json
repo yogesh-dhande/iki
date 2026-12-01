@@ -16671,6 +16671,27 @@
         "title": "NotebookResultColumn",
         "type": "object"
       },
+      "NotebookResultColumnsOut": {
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/FieldTargetOut"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "fields"
+        ],
+        "title": "NotebookResultColumnsOut",
+        "type": "object"
+      },
       "NotebookResultRow": {
         "additionalProperties": false,
         "properties": {
@@ -68053,11 +68074,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/FieldTargetOut"
-                  },
-                  "title": "Response",
-                  "type": "array"
+                  "$ref": "#/components/schemas/NotebookResultColumnsOut"
                 }
               }
             },

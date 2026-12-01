@@ -14536,6 +14536,13 @@ export interface components {
              */
             unit?: string | null;
         };
+        /** NotebookResultColumnsOut */
+        NotebookResultColumnsOut: {
+            /** Fields */
+            fields: components["schemas"]["FieldTargetOut"][];
+            /** Type */
+            type: string;
+        };
         /** NotebookResultRow */
         NotebookResultRow: {
             /**
@@ -39401,7 +39408,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["FieldTargetOut"][];
+                    "application/json": components["schemas"]["NotebookResultColumnsOut"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */

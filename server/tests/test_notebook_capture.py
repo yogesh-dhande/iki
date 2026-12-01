@@ -325,3 +325,20 @@ def test_out_of_range_measurement_is_a_cell_problem(world: World, value: int | s
     issue = checked["rows"][0]["problems"][0]
     assert issue["column"] == 0
     assert "finite number" in issue["detail"]
+
+
+def test_an_empty_result_table_keeps_its_column_binding(world: World) -> None:
+    api = Api(world.browser("editor"))
+    binding = table()
+    entry = make(world, title="Result layout", body=[{"kind": "table", "table": binding}])
+    url = draft_path(entry)
+    draft = response(api.get(url + "/draft"))
+    stored = draft["body"][0]
+    assert stored["table"] == {
+        **binding,
+        "columns": [
+            {"field": column["field"], "unit": column.get("unit")} for column in binding["columns"]
+        ],
+    }
+    status = response(api.get(f"{url}/result-tables/{stored['block_id']}"))
+    assert status["rows"] == [] and status["submission_id"] is None

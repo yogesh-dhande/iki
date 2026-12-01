@@ -174,6 +174,11 @@ class NotebookCheckpointIn(_Closed):
     )
 
 
+class NotebookResultColumnsOut(Schema):
+    type: str
+    fields: list[FieldTargetOut]
+
+
 class NotebookCaptureCheckIn(_Closed):
     block_id: UUID | None = Field(
         None,
@@ -405,10 +410,10 @@ def check_notebook_result_table(
 
 @router.get(
     "/notebook-entries/{ref}/result-tables/columns",
-    response=list[FieldTargetOut],
+    response=NotebookResultColumnsOut,
     summary="List fields and input units for a result table",
 )
-def get_notebook_result_columns(request: HttpRequest, ref: str, type: str) -> list[dict[str, Any]]:
+def get_notebook_result_columns(request: HttpRequest, ref: str, type: str) -> dict[str, Any]:
     """Fields the selected type can take from table cells, including reference targets,
     choices and suggested input units. A field with why_not cannot be selected."""
     user = caller(request)
@@ -418,7 +423,7 @@ def get_notebook_result_columns(request: HttpRequest, ref: str, type: str) -> li
     if not mapping.is_type(type) or shape(type).entity_type.is_lab_list:
         raise _invalid(Invalid({"type": ["Choose a concrete record type."]}))
     require(user, access.edit_action(type), project)
-    return field_targets(type)
+    return {"type": type, "fields": field_targets(type)}
 
 
 @router.get(

@@ -49,7 +49,6 @@ if TYPE_CHECKING:
         EntityOut,
         EntityTypeOut,
         EntryOut,
-        FieldTargetOut,
         FileCountOut,
         FileOut,
         FileRowOut,
@@ -68,6 +67,7 @@ if TYPE_CHECKING:
         NotebookChildOut,
         NotebookDraftOut,
         NotebookEditOut,
+        NotebookResultColumnsOut,
         NotebookSavedEditOut,
         NotebookStartFromIn,
         NotificationOut,
@@ -1045,10 +1045,10 @@ class Notebooks(_Part):
             ),
         )
 
-    def result_columns(self, ref: str, type: str) -> builtins.list[FieldTargetOut]:
+    def result_columns(self, ref: str, type: str) -> NotebookResultColumnsOut:
         """Find the fields and input units available to a result table."""
         return cast(
-            "builtins.list[FieldTargetOut]",
+            "NotebookResultColumnsOut",
             self._client.request(
                 "GET",
                 _path("/notebook-entries/{ref}/result-tables/columns", ref=ref),

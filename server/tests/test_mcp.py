@@ -563,7 +563,7 @@ async def test_notebook_capture_tools_check_submit_and_trace_a_saved_row(world: 
         "rows": [{"id": str(uuid4()), "cells": ["S-1", 1250]}],
     }
     columns = data(await tool(token, "get_notebook_result_columns", ref=ref, type=table["type"]))
-    assert "ug/mL" in next(c for c in columns if c["name"] == "concentration")["units"]
+    assert "ug/mL" in next(c for c in columns["fields"] if c["name"] == "concentration")["units"]
     checked = data(
         await tool(token, "check_notebook_result_table", ref=ref, candidate={"table": table})
     )
