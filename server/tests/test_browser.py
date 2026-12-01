@@ -224,17 +224,22 @@ IN_FLIGHT: dict[Page, dict[Any, tuple[float, str]]] = {}
 #: Where each page has been: each address it loaded or the app moved it to.
 VISITED: dict[Page, list[str]] = {}
 
-#: What WebKit says of a fetch it refuses. It refuses one that fails a CORS check, and any a
-#: document starts once it's being left: that one it never sends, so no request is made or
-#: fails. It reports either as an uncaught error, which Playwright splits at the first colon,
-#: the scheme's, leaving "/127.0.0.1:…/api/v1/… due to access control checks." as its message.
-_REFUSED = re.compile(r"Fetch API cannot load (\S+) due to access control checks\.")
+#: What WebKit says of a fetch or a live-update stream's connection it refuses. It refuses one
+#: that fails a CORS check, and any a document starts once it's being left: that one it never
+#: sends, so no request is made or fails. It reports either as an uncaught error, which
+#: Playwright splits at the first colon, the scheme's, leaving "/127.0.0.1:…/api/v1/… due to
+#: access control checks." as its message.
+_REFUSED = re.compile(r"(?:Fetch API|EventSource) cannot load (\S+) due to access control checks\.")
+
+
+def _said(error: Any) -> str:
+    """A WebKit page error's first line, as WebKit said it."""
+    return (error.stack or "").split("\n", 1)[0] or f"{error.name}:/{error.message}"
 
 
 def refused(error: Any) -> str | None:
-    """The address of the fetch a WebKit page error says it refused, if that's what it says."""
-    said = (error.stack or "").split("\n", 1)[0] or f"{error.name}:/{error.message}"
-    found = _REFUSED.fullmatch(said)
+    """The address of the load a WebKit page error says it refused, if that's what it says."""
+    found = _REFUSED.fullmatch(_said(error))
     return found[1] if found else None
 
 
@@ -280,7 +285,7 @@ def watch(page: Page) -> Page:
         url = refused(error)
         if url:
             when = " as the page was being left" if leaving else ""
-            errors.append(f"WebKit refused a fetch of {url}{when}: {error.stack or error}")
+            errors.append(f"WebKit refused a load of {url}{when}: {error.stack or _said(error)}")
             return
         errors.append(str(error))
 
@@ -5649,7 +5654,7 @@ def test_a_fetch_webkit_refuses_a_leaving_page_is_an_error_that_says_so(
     if browser_name == "webkit":
         url = f"{server.url}/api/v1/me"
         said = (
-            f"WebKit refused a fetch of {url} as the page was being left: Fetch API cannot load"
+            f"WebKit refused a load of {url} as the page was being left: Fetch API cannot load"
             f" {url} due to access control checks.\n"
         )
         errors = PAGE_ERRORS[page]
@@ -5658,9 +5663,69 @@ def test_a_fetch_webkit_refuses_a_leaving_page_is_an_error_that_says_so(
     assert_clean(page)
 
 
+def test_leaving_a_page_closes_its_live_updates_before_the_browser_cuts_them_off(
+    open_as: Any,
+) -> None:
+    """A page's live-update stream closes once a navigation away begins, as its reads stop,
+    not only at pagehide. WebKit refuses a load the departing document starts in between and
+    logged one as "EventSource cannot load …/api/v1/events due to access control checks.":
+    the browser's own reconnection of a stream that had ended (issue #456). Here the stream
+    ends every tenth of a second and the next page is held, so the old one stays."""
+    page: Page = open_as("admin", "/projects/")
+    events = re.compile(r"/api/v1/events$")
+    elsewhere = re.compile(r"/account/apps/$")
+    # A stream that ends at once and asks to be reconnected a tenth of a second later.
+    page.route(
+        events,
+        lambda route: route.fulfill(
+            headers={"Content-Type": "text/event-stream", "Cache-Control": "no-store"},
+            body="retry: 100\n\n",
+        ),
+    )
+    #: The stream's connections: before the navigation's request was sent, and after it,
+    #: once the page had begun to leave (beforeunload comes first). One sent just before may
+    #: still be in flight as the page begins to leave; the browser cancels that quietly, and
+    #: it isn't what's tested.
+    asked: list[str] = []
+    reconnected: list[str] = []
+    left: list[bool] = []
+
+    def sent(request: Any) -> None:
+        if elsewhere.search(request.url) and request.is_navigation_request():
+            left.append(True)
+        elif events.search(request.url):
+            (reconnected if left else asked).append(request.url)
+
+    page.on("request", sent)
+    page.reload()
+    shown(page)
+    deadline = time.monotonic() + 10
+    while len(asked) < 3 and time.monotonic() < deadline:  # Reconnecting.
+        page.wait_for_timeout(100)
+    assert len(asked) >= 3, (asked, what_happened(page))
+
+    held: list[Route] = []
+    page.route(elsewhere, lambda route: held.append(route))
+    with page.expect_request(elsewhere):
+        page.evaluate("setTimeout(() => location.assign('/account/apps/'))")
+    page.wait_for_timeout(1500)
+    while_leaving = list(reconnected)
+    page.unroute(events)
+    # Let go first: the old page, held mid-navigation, can't be asked what happened.
+    held[0].continue_()
+    page.wait_for_url(elsewhere)
+    shown(page)
+    assert while_leaving == [], what_happened(page)
+    # In flight as the page began to leave, a load is cancelled, which isn't an error; one
+    # the page started then, WebKit refuses, which is (watch).
+    assert_clean(page)
+    page.context.close()
+
+
 def test_webkits_refusals_are_read_from_how_playwright_splits_them() -> None:
     """Playwright splits WebKit's uncaught error at its first colon, the scheme's: a refusal
-    with a stack is read from that, one without (a failed CORS check) from the split."""
+    with a stack is read from that, one without (a failed CORS check, a live-update stream's
+    connection) from the split."""
 
     class Split:
         def __init__(self, text: str, stack: str) -> None:
@@ -5675,6 +5740,10 @@ def test_webkits_refusals_are_read_from_how_playwright_splits_them() -> None:
     assert refused(Split(left, left + "\n    at unknown (http://127.0.0.1:8/x:1:2)")) == (
         "http://127.0.0.1:8/a?b=1"
     )
+    stream = (
+        "EventSource cannot load http://127.0.0.1:8/api/v1/events due to access control checks."
+    )
+    assert refused(Split(stream, "")) == "http://127.0.0.1:8/api/v1/events"
     assert refused(Split("TypeError: Load failed", "")) is None
 
 
