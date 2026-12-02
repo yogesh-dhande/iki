@@ -47,6 +47,7 @@ if TYPE_CHECKING:
         BudgetOut,
         CollectedOut,
         CollectionLinkOut,
+        CollectionRuleOut,
         ContentUrlOut,
         CostSummaryOut,
         CreatedOut,
@@ -117,7 +118,6 @@ if TYPE_CHECKING:
         RevisionOut,
         RuleConfig,
         RuleControl,
-        RuleOut,
         RuleVersionOut,
         RunArtifactOut,
         RunAttemptOut,
@@ -2373,21 +2373,21 @@ class Files(_Part):
         project: str | Mapping[str, Any],
         *,
         limit: int = DEFAULT_LIMIT,
-    ) -> Results[RuleOut]:
+    ) -> Results[CollectionRuleOut]:
         """List the instrument rules and their heartbeat, collection time, backlog and error."""
         return _pages(self._client, self._collection_rules_path(project), limit=limit)
 
-    def collection_rule(self, project: str | Mapping[str, Any], rule_id: str) -> RuleOut:
+    def collection_rule(self, project: str | Mapping[str, Any], rule_id: str) -> CollectionRuleOut:
         """Read a rule's current edition and health."""
         path = self._collection_rules_path(project) + _path("/{r}", r=rule_id)
-        return cast("RuleOut", self._client.request("GET", path))
+        return cast("CollectionRuleOut", self._client.request("GET", path))
 
     def create_collection_rule(
         self, project: str | Mapping[str, Any], config: RuleConfig
-    ) -> RuleOut:
+    ) -> CollectionRuleOut:
         """Create an instrument rule as a project Admin."""
         return cast(
-            "RuleOut",
+            "CollectionRuleOut",
             self._client.request("POST", self._collection_rules_path(project), json=config),
         )
 
@@ -2397,11 +2397,11 @@ class Files(_Part):
         rule_id: str,
         version: int,
         config: RuleConfig,
-    ) -> RuleOut:
+    ) -> CollectionRuleOut:
         """Publish a new edition if ``version`` is current. Set enabled=False to stop the rule."""
         path = self._collection_rules_path(project) + _path("/{r}", r=rule_id)
         return cast(
-            "RuleOut",
+            "CollectionRuleOut",
             self._client.request("PUT", path, json={"version": version, "config": config}),
         )
 
@@ -2468,10 +2468,10 @@ class Files(_Part):
         project: str | Mapping[str, Any],
         rule_id: str,
         control: RuleControl,
-    ) -> RuleOut:
+    ) -> CollectionRuleOut:
         """Approve, preview, start or stop a collection rule edition."""
         path = self._collection_rules_path(project) + _path("/{r}/control", r=rule_id)
-        return cast("RuleOut", self._client.request("POST", path, json=control))
+        return cast("CollectionRuleOut", self._client.request("POST", path, json=control))
 
     def collection_preview(
         self,

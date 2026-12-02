@@ -43,7 +43,7 @@ class RuleVersionOut(Schema):
     config: RuleConfig
 
 
-class RuleOut(Schema):
+class CollectionRuleOut(Schema):
     id: UUID
     project_id: UUID
     version: int
@@ -136,7 +136,7 @@ def _rule(project_id: UUID, rule_id: UUID) -> CollectionRule:
     return found
 
 
-@router.get("/projects/{project_id}/collection-rules", response=Page[RuleOut])
+@router.get("/projects/{project_id}/collection-rules", response=Page[CollectionRuleOut])
 def list_collection_rules(
     request: HttpRequest, project_id: UUID, params: Query[PageParams]
 ) -> dict[str, Any]:
@@ -144,7 +144,7 @@ def list_collection_rules(
     return page(CollectionRule.objects.filter(project=target), params)
 
 
-@router.post("/projects/{project_id}/collection-rules", response=RuleOut)
+@router.post("/projects/{project_id}/collection-rules", response=CollectionRuleOut)
 def create_collection_rule(
     request: HttpRequest, project_id: UUID, payload: RuleConfig
 ) -> CollectionRule:
@@ -152,13 +152,13 @@ def create_collection_rule(
     return collection.configure(project(actor, project_id, MANAGE), actor, payload)
 
 
-@router.get("/projects/{project_id}/collection-rules/{rule_id}", response=RuleOut)
+@router.get("/projects/{project_id}/collection-rules/{rule_id}", response=CollectionRuleOut)
 def get_collection_rule(request: HttpRequest, project_id: UUID, rule_id: UUID) -> CollectionRule:
     project(caller(request), project_id, MANAGE)
     return _rule(project_id, rule_id)
 
 
-@router.put("/projects/{project_id}/collection-rules/{rule_id}", response=RuleOut)
+@router.put("/projects/{project_id}/collection-rules/{rule_id}", response=CollectionRuleOut)
 def update_collection_rule(
     request: HttpRequest,
     project_id: UUID,
@@ -290,7 +290,9 @@ class AcquisitionOut(Schema):
     created_at: datetime
 
 
-@router.post("/projects/{project_id}/collection-rules/{rule_id}/control", response=RuleOut)
+@router.post(
+    "/projects/{project_id}/collection-rules/{rule_id}/control", response=CollectionRuleOut
+)
 def control_collection_rule(
     request: HttpRequest,
     project_id: UUID,

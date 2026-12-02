@@ -4144,6 +4144,153 @@
         "title": "CollectionLinkOut",
         "type": "object"
       },
+      "CollectionRuleOut": {
+        "properties": {
+          "approved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "backlog": {
+            "title": "Backlog",
+            "type": "integer"
+          },
+          "config": {
+            "$ref": "#/components/schemas/RuleConfig"
+          },
+          "effective_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective From"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "heartbeat_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heartbeat At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_collection_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Collection At"
+          },
+          "preview_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview At"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "quiet_notified": {
+            "title": "Quiet Notified",
+            "type": "boolean"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "enum": [
+              "starting",
+              "online",
+              "unresponsive",
+              "folder_not_found",
+              "stopped"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "worker_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worker Id"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "version",
+          "config",
+          "worker_id",
+          "heartbeat_at",
+          "last_collection_at",
+          "backlog",
+          "error",
+          "quiet_notified",
+          "approved_at",
+          "started_at",
+          "preview_at",
+          "effective_from",
+          "status"
+        ],
+        "title": "CollectionRuleOut",
+        "type": "object"
+      },
       "CollectionSearch": {
         "description": "A search, as ``POST /entities/search`` takes it, without paging.",
         "properties": {
@@ -22931,6 +23078,35 @@
         "title": "Page[CollectedOut]",
         "type": "object"
       },
+      "Page_CollectionRuleOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CollectionRuleOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as cursor for the next page; null at the end.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[CollectionRuleOut]",
+        "type": "object"
+      },
       "Page_ComponentOut_": {
         "properties": {
           "items": {
@@ -24792,35 +24968,6 @@
           "next_cursor"
         ],
         "title": "Page[RevisionOut]",
-        "type": "object"
-      },
-      "Page_RuleOut_": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/RuleOut"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Pass as cursor for the next page; null at the end.",
-            "title": "Next Cursor"
-          }
-        },
-        "required": [
-          "items",
-          "next_cursor"
-        ],
-        "title": "Page[RuleOut]",
         "type": "object"
       },
       "Page_RuleVersionOut_": {
@@ -36579,148 +36726,163 @@
         "type": "object"
       },
       "RuleOut": {
+        "description": "A rule its records keep at every save (ADR 0127): a CEL `check`, or one the\ndatabase holds (`unique` together, ranges that don't overlap). A unique field is a\none-field `unique` rule named for it (ADR 0082).",
         "properties": {
-          "approved_at": {
+          "check": {
             "anyOf": [
               {
-                "format": "date-time",
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Approved At"
+            "description": "CEL over `record`, `now` and `today`.",
+            "title": "Check"
           },
-          "backlog": {
-            "title": "Backlog",
-            "type": "integer"
-          },
-          "config": {
-            "$ref": "#/components/schemas/RuleConfig"
-          },
-          "effective_from": {
+          "description": {
             "anyOf": [
               {
-                "format": "date-time",
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Effective From"
+            "title": "Description"
           },
-          "error": {
-            "title": "Error",
-            "type": "string"
+          "fields": {
+            "description": "The fields its message points at.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
           },
-          "heartbeat_at": {
+          "hold": {
             "anyOf": [
               {
-                "format": "date-time",
+                "$ref": "#/components/schemas/HoldRuleOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "It holds a record that breaks it for review, rather than refuse it: a save that breaks it needs `hold_reason`."
+          },
+          "key_field": {
+            "anyOf": [
+              {
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Heartbeat At"
+            "description": "The field whose `unique: true` this rule is: a key, which lookups and a run's `match_on` use (ADR 0082).",
+            "title": "Key Field"
           },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "last_collection_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Collection At"
-          },
-          "preview_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Preview At"
-          },
-          "project_id": {
-            "format": "uuid",
-            "title": "Project Id",
-            "type": "string"
-          },
-          "quiet_notified": {
-            "title": "Quiet Notified",
-            "type": "boolean"
-          },
-          "started_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Started At"
-          },
-          "status": {
+          "kind": {
             "enum": [
-              "starting",
-              "online",
-              "unresponsive",
-              "folder_not_found",
-              "stopped"
+              "check",
+              "unique",
+              "no_overlap"
             ],
-            "title": "Status",
+            "title": "Kind",
             "type": "string"
           },
-          "version": {
-            "title": "Version",
-            "type": "integer"
+          "label": {
+            "title": "Label",
+            "type": "string"
           },
-          "worker_id": {
+          "message": {
+            "description": "What a save that breaks it is told; `{{ }}` holds CEL.",
+            "title": "Message",
+            "type": "string"
+          },
+          "name": {
+            "description": "Its name; an extension's is `plugin:name`.",
+            "title": "Name",
+            "type": "string"
+          },
+          "no_overlap": {
             "anyOf": [
               {
-                "format": "uuid",
+                "$ref": "#/components/schemas/OverlapOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plugin": {
+            "title": "Plugin",
+            "type": "string"
+          },
+          "reads": {
+            "description": "The fields it reads: an edit is checked against it only if it changes one of them.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Reads",
+            "type": "array"
+          },
+          "unique": {
+            "description": "No two of a project's records share these together, or with `within` `registry`, no two entries in a registry.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Unique",
+            "type": "array"
+          },
+          "when": {
+            "anyOf": [
+              {
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Worker Id"
+            "description": "It applies only while this is true.",
+            "title": "When"
+          },
+          "while": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WhileOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For `unique` and `no_overlap`: only records whose `field` is in one of these `states` count."
+          },
+          "within": {
+            "anyOf": [
+              {
+                "enum": [
+                  "project",
+                  "registry"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For `unique`: where no two share the values, a project's records or a registry's entries.",
+            "title": "Within"
           }
         },
         "required": [
-          "id",
-          "project_id",
-          "version",
-          "config",
-          "worker_id",
-          "heartbeat_at",
-          "last_collection_at",
-          "backlog",
-          "error",
-          "quiet_notified",
-          "approved_at",
-          "started_at",
-          "preview_at",
-          "effective_from",
-          "status"
+          "name",
+          "plugin",
+          "label",
+          "kind",
+          "message",
+          "fields",
+          "reads"
         ],
         "title": "RuleOut",
         "type": "object"
@@ -83441,7 +83603,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_RuleOut_"
+                  "$ref": "#/components/schemas/Page_CollectionRuleOut_"
                 }
               }
             },
@@ -83559,7 +83721,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RuleOut"
+                  "$ref": "#/components/schemas/CollectionRuleOut"
                 }
               }
             },
@@ -83698,7 +83860,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RuleOut"
+                  "$ref": "#/components/schemas/CollectionRuleOut"
                 }
               }
             },
@@ -83826,7 +83988,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RuleOut"
+                  "$ref": "#/components/schemas/CollectionRuleOut"
                 }
               }
             },
@@ -84127,7 +84289,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RuleOut"
+                  "$ref": "#/components/schemas/CollectionRuleOut"
                 }
               }
             },

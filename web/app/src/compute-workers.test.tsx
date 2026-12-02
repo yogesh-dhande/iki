@@ -22,6 +22,7 @@ function worker(overrides: Partial<Schemas["WorkerOut"]> = {}): Schemas["WorkerO
     id: "00000000-0000-7000-8000-0000000000w1",
     name: "gpu-pool-7f9c",
     tier: "backend",
+    collection_only: false,
     hint: "x9Qa",
     version: "0.4.0",
     capacity: { cpu: 8, memory: 32 * GI, gpu_count: 1, gpu_memory: 80 * GI },
@@ -48,6 +49,7 @@ function token(
     id: "00000000-0000-7000-8000-0000000000t1",
     label: "GPU pool (us-east-1)",
     tier: "backend",
+    collection_only: false,
     hint: "k3Pz",
     created_by: { id: ME.id, name: ME.name },
     created_at: NOW,
@@ -340,6 +342,37 @@ describe("Compute → Workers", () => {
       teams: [CHEM.id],
       projects: [ASSAYS.id],
       labels: ["chromeleon", "lab-3"],
+    });
+  });
+
+  it("makes a collection-only token and shows the collector registration command", async () => {
+    onWorkers([], []);
+    onScopes();
+    answer("POST /api/v1/compute/registration-tokens", () => ({
+      ...token({
+        tier: "self_hosted",
+        collection_only: true,
+        label: "Plate reader",
+        teams: [CHEM],
+      }),
+      workers: 0,
+      token: "iki_wreg_collector-secret",
+    }));
+    const { user } = await renderApp("/admin/compute/workers/");
+    const card = section("Registration tokens");
+    await user.type(await card.findByRole("textbox", { name: /What it’s for/ }), "Plate reader");
+    await user.selectOptions(card.getByRole("combobox", { name: /Tier/ }), "self_hosted");
+    await user.click(await card.findByRole("checkbox", { name: "Instrument collection only" }));
+    await user.click(await card.findByRole("checkbox", { name: "Chemistry" }));
+    await user.click(card.getByRole("button", { name: "Make token" }));
+    expect(
+      await card.findByText(`iki-collector register ${window.location.origin} "<worker name>"`),
+    ).toBeVisible();
+    expect(calls("POST", "/api/v1/compute/registration-tokens")[0]?.body).toMatchObject({
+      label: "Plate reader",
+      tier: "self_hosted",
+      collection_only: true,
+      teams: [CHEM.id],
     });
   });
 

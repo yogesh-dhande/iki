@@ -9637,6 +9637,47 @@ export interface components {
             /** Run Id */
             run_id: string | null;
         };
+        /** CollectionRuleOut */
+        CollectionRuleOut: {
+            /** Approved At */
+            approved_at: string | null;
+            /** Backlog */
+            backlog: number;
+            config: components["schemas"]["RuleConfig"];
+            /** Effective From */
+            effective_from: string | null;
+            /** Error */
+            error: string;
+            /** Heartbeat At */
+            heartbeat_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Last Collection At */
+            last_collection_at: string | null;
+            /** Preview At */
+            preview_at: string | null;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Quiet Notified */
+            quiet_notified: boolean;
+            /** Started At */
+            started_at: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "starting" | "online" | "unresponsive" | "folder_not_found" | "stopped";
+            /** Version */
+            version: number;
+            /** Worker Id */
+            worker_id: string | null;
+        };
         /**
          * CollectionSearch
          * @description A search, as ``POST /entities/search`` takes it, without paging.
@@ -18013,6 +18054,16 @@ export interface components {
              */
             next_cursor: string | null;
         };
+        /** Page[CollectionRuleOut] */
+        Page_CollectionRuleOut_: {
+            /** Items */
+            items: components["schemas"]["CollectionRuleOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
         /** Page[ComponentOut] */
         Page_ComponentOut_: {
             /** Items */
@@ -18647,16 +18698,6 @@ export interface components {
         Page_RevisionOut_: {
             /** Items */
             items: components["schemas"]["RevisionOut"][];
-            /**
-             * Next Cursor
-             * @description Pass as cursor for the next page; null at the end.
-             */
-            next_cursor: string | null;
-        };
-        /** Page[RuleOut] */
-        Page_RuleOut_: {
-            /** Items */
-            items: components["schemas"]["RuleOut"][];
             /**
              * Next Cursor
              * @description Pass as cursor for the next page; null at the end.
@@ -23413,46 +23454,74 @@ export interface components {
             /** Version */
             version: number;
         };
-        /** RuleOut */
+        /**
+         * RuleOut
+         * @description A rule its records keep at every save (ADR 0127): a CEL `check`, or one the
+         *     database holds (`unique` together, ranges that don't overlap). A unique field is a
+         *     one-field `unique` rule named for it (ADR 0082).
+         */
         RuleOut: {
-            /** Approved At */
-            approved_at: string | null;
-            /** Backlog */
-            backlog: number;
-            config: components["schemas"]["RuleConfig"];
-            /** Effective From */
-            effective_from: string | null;
-            /** Error */
-            error: string;
-            /** Heartbeat At */
-            heartbeat_at: string | null;
             /**
-             * Id
-             * Format: uuid
+             * Check
+             * @description CEL over `record`, `now` and `today`.
              */
-            id: string;
-            /** Last Collection At */
-            last_collection_at: string | null;
-            /** Preview At */
-            preview_at: string | null;
+            check?: string | null;
+            /** Description */
+            description?: string | null;
             /**
-             * Project Id
-             * Format: uuid
+             * Fields
+             * @description The fields its message points at.
              */
-            project_id: string;
-            /** Quiet Notified */
-            quiet_notified: boolean;
-            /** Started At */
-            started_at: string | null;
+            fields: string[];
+            /** @description It holds a record that breaks it for review, rather than refuse it: a save that breaks it needs `hold_reason`. */
+            hold?: components["schemas"]["HoldRuleOut"] | null;
             /**
-             * Status
+             * Key Field
+             * @description The field whose `unique: true` this rule is: a key, which lookups and a run's `match_on` use (ADR 0082).
+             */
+            key_field?: string | null;
+            /**
+             * Kind
              * @enum {string}
              */
-            status: "starting" | "online" | "unresponsive" | "folder_not_found" | "stopped";
-            /** Version */
-            version: number;
-            /** Worker Id */
-            worker_id: string | null;
+            kind: "check" | "unique" | "no_overlap";
+            /** Label */
+            label: string;
+            /**
+             * Message
+             * @description What a save that breaks it is told; `{{ }}` holds CEL.
+             */
+            message: string;
+            /**
+             * Name
+             * @description Its name; an extension's is `plugin:name`.
+             */
+            name: string;
+            no_overlap?: components["schemas"]["OverlapOut"] | null;
+            /** Plugin */
+            plugin: string;
+            /**
+             * Reads
+             * @description The fields it reads: an edit is checked against it only if it changes one of them.
+             */
+            reads: string[];
+            /**
+             * Unique
+             * @description No two of a project's records share these together, or with `within` `registry`, no two entries in a registry.
+             */
+            unique?: string[];
+            /**
+             * When
+             * @description It applies only while this is true.
+             */
+            when?: string | null;
+            /** @description For `unique` and `no_overlap`: only records whose `field` is in one of these `states` count. */
+            while?: components["schemas"]["WhileOut"] | null;
+            /**
+             * Within
+             * @description For `unique`: where no two share the values, a project's records or a registry's entries.
+             */
+            within?: ("project" | "registry") | null;
         };
         /** RuleUpdate */
         RuleUpdate: {
@@ -47807,7 +47876,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_RuleOut_"];
+                    "application/json": components["schemas"]["Page_CollectionRuleOut_"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -47883,7 +47952,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RuleOut"];
+                    "application/json": components["schemas"]["CollectionRuleOut"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -47967,7 +48036,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RuleOut"];
+                    "application/json": components["schemas"]["CollectionRuleOut"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -48044,7 +48113,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RuleOut"];
+                    "application/json": components["schemas"]["CollectionRuleOut"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -48210,7 +48279,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RuleOut"];
+                    "application/json": components["schemas"]["CollectionRuleOut"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */

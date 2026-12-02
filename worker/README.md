@@ -41,7 +41,7 @@ its teams or projects stops what it was running outside them, which queues
 again for a machine that covers it. `iki-worker deregister` takes it off
 and deletes its token.
 
-The worker builds for Linux and macOS; Windows isn't supported yet.
+The compute worker builds for Linux and macOS. Instrument collection also runs on Windows.
 
 `iki-worker login` and `logout` are gone: they signed a worker in as its
 person, which self-hosted registration replaced.
@@ -270,8 +270,9 @@ dedicated service account that can read the instrument output or UNC share and
 owns the collector's state directory. Native filesystem events prompt a scan.
 Periodic scans also detect changes on shares that miss or delay those events.
 
-A Compute Admin makes a self-hosted registration token with
-`collection_only: true` in `POST /api/v1/compute/registration-tokens`. Scope it
+Under **Compute → Workers**, a Compute Admin makes a self-hosted registration
+token with **Instrument collection only** selected. The corresponding API
+field is `collection_only` in `POST /api/v1/compute/registration-tokens`. Scope it
 to the instrument's projects and give it the labels its rules select. The
 collector accepts the registration token on standard input.
 
