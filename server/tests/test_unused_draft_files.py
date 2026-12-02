@@ -9,14 +9,16 @@ from django.core.management import call_command
 from django.utils import timezone
 from org_world import World
 from test_files import PDB, add, api_as, world
+from test_notebook_entries import world as notebook_world
 
 from iki_server.audit.models import AuditEvent
 from iki_server.files import storage
 from iki_server.files.models import File, Upload
+from iki_server.org import holds
 
 pytestmark = pytest.mark.django_db
 
-__all__ = ["world"]
+__all__ = ["notebook_world", "world"]
 
 
 def test_discarded_draft_ages_out_of_the_files_api(world: World, s3: Any, settings: Any) -> None:
@@ -47,6 +49,12 @@ def test_discarded_draft_ages_out_of_the_files_api(world: World, s3: Any, settin
     assert not AuditEvent.objects.filter(action="file.draft_pruned").exists()
 
     Upload.objects.filter(pk=draft["id"]).update(discarded_at=timezone.now() - timedelta(hours=2))
+    hold = holds.place(world.users["admin"], world.project, "Inspection")
+    call_command("maintain", stdout=StringIO())
+    assert api.get(path).status_code == 200
+    assert not AuditEvent.objects.filter(action="file.draft_pruned").exists()
+    holds.release(world.users["admin"], hold, reason="Inspection completed")
+
     out = StringIO()
     call_command("maintain", stdout=out)
     assert "removed 1 unused draft file(s)" in out.getvalue()
@@ -121,9 +129,12 @@ def test_revision_and_run_uses_and_registered_files_are_kept(world: World, s3: A
         assert result.json()["unused"] is False
 
 
-def test_notebook_autosave_discards_only_the_last_draft_reference(world: World, s3: Any) -> None:
+def test_notebook_autosave_discards_only_the_last_draft_reference(
+    notebook_world: World, s3: Any
+) -> None:
     from test_notebook_entries import draft_path, make, response, save, section
 
+    world = notebook_world
     api = api_as(world)
     draft = add(api, world, PDB, draft=True)
     file_id = draft["file"]["id"]
