@@ -28,6 +28,8 @@ export const MAX_BLOCKS = 200;
 
 export type ServerBlock = Schemas["NotebookDraftOut"]["body"][number];
 export type Draft = Schemas["NotebookDraftOut"];
+/** Why each save needs a reason: the entry's lock was lifted (ADR 0120). */
+export type Correction = Schemas["NotebookCorrectionOut"];
 export type NotebookEdit = Schemas["NotebookEditOut"];
 export type SavedEdit = Schemas["NotebookSavedEditOut"];
 export type NotebookChild = Schemas["NotebookChildOut"];

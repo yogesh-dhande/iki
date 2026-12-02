@@ -51,6 +51,7 @@ from iki_server.entities import (
     requests,
     rules,
     selectors,
+    sequence_features,
     standing,
 )
 from iki_server.entities.models import Entity, ProjectLink, Revision, RevisionKind
@@ -249,6 +250,10 @@ def evaluate(plan: Plan, *, core: bool = True, checks: Checks | None = None) -> 
         except Invalid as error:
             unworked = dict(error.errors)
     changing = frozenset(plan.values) | frozenset(plan.also)
+    if errors := sequence_features.problems(
+        type_name, plan.current, changed=changing | plan.edited
+    ):
+        raise Invalid(errors)
     if not changing:
         return Checked(rechecks=rechecks)
     if core and plan.project is not None and plan.user is not None:
@@ -281,6 +286,8 @@ def _evaluate_new(plan: Plan, *, core: bool, checks: Checks | None) -> Checked:
         computing.fill(plan.type_name, [plan.values])
     except Invalid as error:
         unworked = dict(error.errors)
+    if feature_errors := sequence_features.problems(plan.type_name, plan.current):
+        raise Invalid(feature_errors)
     if checks is not None and (errors := checks(plan.values)):
         raise Invalid(dict(errors))
     if core and plan.project is not None and plan.user is not None:

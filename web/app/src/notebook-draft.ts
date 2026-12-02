@@ -15,6 +15,11 @@
  *   closing the tab loses nothing: opening the entry again brings it back.
  * - **Checkpoint**: on demand, after five minutes without typing, and before submitting or
  *   signing, the saved draft becomes a numbered revision of the entry.
+ * - **A lifted lock** (ADR 0120): once an entry has been locked, as by submitting it, every
+ *   save after its lock is lifted, as when review returns it, needs a reason. The person
+ *   gives one once for this round of corrections, before anything is saved; it's sent with
+ *   each autosave and checkpoint until the entry locks again. A save Iki refuses for its
+ *   reason waits for a new one: it's never sent again as it was.
  */
 
 import { ifMatch, isStale, unwrap, type Problem } from "@ikisci/sdk";
@@ -25,6 +30,7 @@ import { registerDraft } from "./notebook-live";
 import {
   fromServer,
   merge,
+  type Correction,
   savable,
   sameBody,
   serialize,
@@ -54,7 +60,10 @@ export const draftTiming = {
 export type SaveError =
   | { kind: "offline"; message: string; retryAt: number }
   /** Iki refused it: the entry was locked, archived or the person can't edit it now. */
-  | { kind: "refused"; message: string };
+  | { kind: "refused"; message: string }
+  /** Iki refused the reason given for editing after the entry's lock was lifted, or asked
+   * for one: nothing is saved until the person gives another. */
+  | { kind: "reason"; message: string };
 
 export interface ConflictState {
   /** The other people's save the person is settling against. */
@@ -88,6 +97,13 @@ export interface DraftSnapshot {
   /** Something the person should know that happened to their document: changes merged in,
    * or text brought back from this browser. */
   notice: string | null;
+  /** Set once the entry's lock was lifted: each save needs a reason. */
+  correction: Correction | null;
+  /** The person's reason for this round of corrections, sent with each save; empty until
+   * they give one. */
+  reason: string;
+  /** Changes are typed, kept in this browser until the person gives that reason. */
+  awaitingReason: boolean;
 }
 
 interface Backup {
@@ -147,6 +163,9 @@ const INITIAL: DraftSnapshot = {
   error: null,
   conflict: null,
   notice: null,
+  correction: null,
+  reason: "",
+  awaitingReason: false,
 };
 
 /**
@@ -280,8 +299,35 @@ export class DraftController {
       this.state.loaded &&
       (draft.revision !== this.state.revision || draft.pending !== this.state.pending);
     this.base = draft.body;
-    this.set({ revision: draft.revision, edit: draft.edit, pending: draft.pending });
+    const correction = draft.correction;
+    this.set({
+      revision: draft.revision,
+      edit: draft.edit,
+      pending: draft.pending,
+      correction,
+      // A reason given in an earlier visit, for this round, carries on; none is needed once
+      // the entry no longer asks for one.
+      reason: correction ? this.state.reason || correction.reason : "",
+    });
     if (changed) this.onChanged();
+  }
+
+  /** Whether a save waits for the person's reason. */
+  private waitsForReason(): boolean {
+    return this.state.correction !== null && !this.state.reason.trim();
+  }
+
+  /** The person's reason for editing the entry after its lock was lifted: saves what's
+   * typed with it, and each save and checkpoint after. */
+  giveReason(reason: string): void {
+    const trimmed = reason.trim();
+    if (!trimmed) return;
+    this.set({
+      reason: trimmed,
+      awaitingReason: false,
+      error: this.state.error?.kind === "reason" ? null : this.state.error,
+    });
+    if (this.state.dirty) this.schedule(0);
   }
 
   /** The person changed the document. */
@@ -290,7 +336,7 @@ export class DraftController {
     this.set({ blocks, dirty: true, notice: this.state.notice });
     clearTimeout(this.idleTimer);
     this.queueBackup();
-    if (this.state.conflict || this.state.error?.kind === "refused") return;
+    if (this.state.conflict || this.stopped()) return;
     this.schedule(draftTiming.quiet);
   }
 
@@ -345,7 +391,7 @@ export class DraftController {
       this.again = true;
       return this.inFlight;
     }
-    if (this.disposed || this.state.conflict || this.state.error?.kind === "refused") {
+    if (this.disposed || this.state.conflict || this.stopped()) {
       return Promise.resolve(false);
     }
     this.inFlight = this.send().finally(() => {
@@ -358,12 +404,25 @@ export class DraftController {
     return this.inFlight;
   }
 
+  /** Iki refused a save, so none is sent until something changes: the entry, or the
+   * person's reason. */
+  private stopped(): boolean {
+    const kind = this.state.error?.kind;
+    return kind === "refused" || kind === "reason";
+  }
+
   private async send(): Promise<boolean> {
     const { body, keys, held } = savable(this.state.blocks, this.lastSaved);
     if (sameBody(body, this.base)) {
-      this.set({ dirty: false, held, error: null });
+      this.set({ dirty: false, held, error: null, awaitingReason: false });
       this.keepCopy();
       return true;
+    }
+    if (this.waitsForReason()) {
+      // Kept in this browser until the person says why; the page asks.
+      this.set({ held, awaitingReason: true });
+      this.keepCopy();
+      return false;
     }
     this.set({ saving: true, held });
     const sentBlocks = this.state.blocks;
@@ -374,7 +433,7 @@ export class DraftController {
             path: { ref: this.entityId },
             header: ifMatch(this.state.revision),
           },
-          body: { edit: this.state.edit, body, reason: "" },
+          body: { edit: this.state.edit, body, reason: this.state.reason },
         }),
       );
       this.retries = 0;
@@ -441,14 +500,25 @@ export class DraftController {
       this.retryTimer = setTimeout(() => void this.save(), wait);
       return false;
     }
-    // Locked, archived, no longer theirs to edit, or a block Iki won't take.
-    this.set({
-      error: {
-        kind: "refused",
-        message: problem.errors?.[0]?.detail ?? problem.detail,
-      },
-    });
+    // Locked, archived, no longer theirs to edit, a block Iki won't take, or the reason.
+    this.refused(problem);
     return false;
+  }
+
+  private refused(problem: Problem): void {
+    const why = problem.errors?.find((e) => e.pointer === "#/reason");
+    if (why) {
+      // The lock was lifted since this page read the entry, or the reason won't do. The
+      // reason typed stays, for the person to fix.
+      this.set({
+        correction: this.state.correction ?? { lifted: null, reason: "" },
+        error: { kind: "reason", message: why.detail },
+      });
+      return;
+    }
+    this.set({
+      error: { kind: "refused", message: problem.errors?.[0]?.detail ?? problem.detail },
+    });
   }
 
   /** Someone else saved: merge their save with what's typed here. */
@@ -506,8 +576,10 @@ export class DraftController {
     this.schedule(0);
   }
 
-  /** Tries again after Iki refused a save, once whatever stopped it has changed. */
+  /** Tries again after Iki refused a save, once whatever stopped it has changed. A refused
+   * reason isn't tried again: `giveReason` sends the next. */
   retry(): void {
+    if (this.state.error?.kind === "reason") return;
     this.retries = 0;
     this.set({ error: null });
     void this.save();
@@ -537,7 +609,7 @@ export class DraftController {
                 path: { ref: this.entityId },
                 header: ifMatch(this.state.revision),
               },
-              body: { edit: this.state.edit, kind, reason: "" },
+              body: { edit: this.state.edit, kind, reason: this.state.reason },
             }),
           );
           this.adopt(saved);
@@ -546,9 +618,7 @@ export class DraftController {
         } catch (error) {
           const problem = problemOf(error);
           if (!isStale(error) && problem.code !== "stale_notebook_draft") {
-            this.set({
-              error: { kind: "refused", message: problem.detail },
-            });
+            this.refused(problem);
             return false;
           }
           const current = await this.read();

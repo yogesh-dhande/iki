@@ -13,7 +13,7 @@ class Migration(migrations.Migration):
     dependencies = [
         ('iki__core', '0011_notebookentry_body_table_and_more'),
         ('iki_entities', '0002_history_append_only'),
-        ('iki_entities', '0038_project_folders'),
+        ('iki_entities', '0039_notebook_edit_reason'),
         ('iki_files', '0011_file_scan_results'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]

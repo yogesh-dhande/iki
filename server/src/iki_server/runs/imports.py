@@ -61,6 +61,7 @@ from iki_server.entities import (
     pipeline,
     registry,
     requests,
+    sequence_features,
     standing,
     unique,
 )
@@ -742,9 +743,11 @@ def breaking(lines: list[tuple[str, dict[str, Any]]]) -> dict[int, list[checking
         unworked = _worked_out(type_name, [lines[i][1] for i in indexes])
         found = checking.broken(type_name, [checking.Saving(lines[i][1].get) for i in indexes])
         for at, (i, broken) in enumerate(zip(indexes, found, strict=True)):
+            errors = unworked.get(at, {})
+            ranges = sequence_features.problems(type_name, lines[i][1].get)
             refused = [
                 checking.computed_broken(type_name, name, messages)
-                for name, messages in unworked.get(at, {}).items()
+                for name, messages in {**ranges, **errors}.items()
             ]
             if refused or broken:
                 out[i] = [*refused, *broken]

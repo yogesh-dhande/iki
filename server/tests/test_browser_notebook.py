@@ -3,8 +3,9 @@
 keyboard, it autosaves and they checkpoint it; a new entry starts from another's method; a
 child entry is started from its parent, and signing the parent waits for its writing to be
 checkpointed, then pins the child at the revision it was signed with; an entry started from
-an approved protocol shows its steps and their outcomes, and writing in it keeps them. Each
-page passes axe and fits a phone's width."""
+an approved protocol shows its steps and their outcomes, and writing in it keeps them; an
+entry review returned says why, and the author's corrections are saved with their reason.
+Each page passes axe and fits a phone's width."""
 
 import datetime as dt
 import re
@@ -24,12 +25,12 @@ from test_browser import (  # noqa: F401 - fixtures
     server,
     world,
 )
-from test_signatures import ready, signed
+from test_signatures import ready, second_factor_provider, signed
 
 from iki_plugin_iki__core.models import NotebookEntry
 from iki_server.entities import notebooks, protocols, states
 from iki_server.entities import services as entities
-from iki_server.entities.models import Entity
+from iki_server.entities.models import Entity, NotebookEdit, Revision
 from iki_server.org import permissions
 from iki_server.org.models import LabRoleGrant
 from iki_server.reviews import choices
@@ -42,11 +43,11 @@ QA = "iki/core.notebook_qa"
 NO_SIDEWAYS_SCROLL = "document.documentElement.scrollWidth - window.innerWidth <= 1"
 
 
-def notebook(world: World) -> None:
+def notebook(world: World, flow: str = "author_signed") -> None:
     """The project's notebook entries are signed by their authors (ADR 0335's research flow
-    with an author's signature). Granted here, not through the API: its test client can't run
-    beside Playwright's loop."""
-    ready(world)
+    with an author's signature), or reviewed in the flow given. Granted here, not through the
+    API: its test client can't run beside Playwright's loop."""
+    ready(world, second_factor_provider() if flow == "regulated_qc" else None)
     for who, role in (("editor", AUTHOR), ("admin", REVIEWER), ("viewer", QA)):
         LabRoleGrant.objects.create(
             membership=world.project.memberships.get(user=world.users[who]),
@@ -59,7 +60,7 @@ def notebook(world: World) -> None:
         project=world.project,
         type_name=notebooks.ENTRY,
         procedure="iki/core.notebook_review@1",
-        flow="author_signed",
+        flow=flow,
         binding={"author": AUTHOR, "reviewer": REVIEWER, "qa": QA},
     )
 
@@ -357,3 +358,79 @@ def test_an_entry_started_from_a_protocol_shows_its_steps_and_keeps_them(
         ("prose", None),
     ]
     fits_a_phone(page)
+
+
+def test_an_author_corrects_an_entry_review_returned_giving_a_reason_once(
+    open_as: Any, world: World
+) -> None:
+    notebook(world, "regulated_qc")
+    # The lab's lead reviews and also writes: as an author, they can sign the reversal that
+    # returns a submitted entry (ADR 0126).
+    LabRoleGrant.objects.create(
+        membership=world.project.memberships.get(user=world.users["admin"]),
+        role=AUTHOR,
+        granted_by=world.users["org_admin"],
+    )
+    permissions.forget(world.users["admin"])
+    made = entry(world, "IL-6 ELISA, plate 3", [section("Plate 3"), text("Read 1.92 at 450 nm.")])
+    signed(world, "editor", str(made.pk), "submitted", field="review")
+    # The lead returns it to Draft: a signed reversal, with their reason.
+    signed(world, "admin", str(made.pk), "recorded", field="review", reason="No positive control")
+    made.refresh_from_db()
+    returned_at = made.revision
+    reviewer = world.users["admin"].name or world.users["admin"].email
+
+    page = open_as("editor", f"/entities/{made.hrid}/")
+    doc = document(page, made.title)
+    # Up front, before any change: who returned it, and why.
+    panel = doc.get_by_role("region", name="Returned to Draft")
+    expect(panel).to_contain_text(f"{reviewer} returned it from Submitted to Draft on ")
+    expect(panel).to_contain_text("“No positive control”.")
+    expect(doc.get_by_role("status")).to_have_text("All saved.")
+    assert_clean(page)
+    fits_a_phone(page)
+    page.set_viewport_size({"width": 1280, "height": 900})
+
+    # A change waits for the reason, kept in the browser meanwhile.
+    doc.get_by_role("textbox", name="Text").last.click()
+    page.keyboard.type("Lane 3 positive control read 1.88.")
+    status = doc.get_by_role("status")
+    expect(status).to_have_text("Not saved: give a reason for your changes")
+    why = "Added the positive control review asked for"
+    panel.get_by_role("textbox", name="Your reason for these changes").fill(why)
+    panel.get_by_role("button", name="Save with this reason").click()
+    expect(status).to_have_text(re.compile(r"^Saved at "))
+    given = doc.get_by_role("group", name="Correction")
+    expect(given).to_contain_text(f"Your changes are saved with your reason: “{why}”.")
+    expect(panel).to_have_count(0)
+    assert_clean(page)
+
+    # Each later save and the checkpoint carry it, without asking again.
+    doc.get_by_role("textbox", name="Text").filter(has_text="positive control read").click()
+    page.keyboard.press("End")
+    page.keyboard.type(" Blank-corrected.")
+    page.keyboard.press("ControlOrMeta+s")
+    page.get_by_text(re.compile(r"^Saved revision \d+\.$")).wait_for()
+    made.refresh_from_db()
+    checkpointed = made.revision
+    assert Revision.objects.get(entity=made, number=checkpointed).reason == why
+    since = NotebookEdit.objects.filter(entity=made, base_revision__gte=returned_at)
+    assert since.filter(kind="autosave").count() >= 2
+    assert set(since.values_list("reason", flat=True)) == {why}
+    assert values(made)["body"][-1]["prose"] == [
+        {"text": "Lane 3 positive control read 1.88. Blank-corrected."}
+    ]
+
+    # Submitted again: the entry locks, and the round of corrections ends.
+    signed(world, "editor", str(made.pk), "submitted", field="review")
+    page.reload()
+    doc = document(page, made.title)
+    doc.get_by_text("It’s locked by its review state, so it can’t change.").wait_for()
+    expect(doc.get_by_role("group", name="Correction")).to_have_count(0)
+
+    # The history keeps the reason with the saves and the checkpoint.
+    page.get_by_role("link", name="History", exact=True).click()
+    timeline = page.get_by_role("region", name="Saves and checkpoints")
+    expect(timeline.get_by_text(f"Reason: “{why}”", exact=True)).to_be_visible()
+    expect(timeline).to_contain_text(re.compile(rf"autosaves by .*\. Reason: “{why}”"))
+    assert_clean(page)

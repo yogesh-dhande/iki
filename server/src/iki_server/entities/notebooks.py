@@ -12,13 +12,13 @@ from uuid import UUID
 
 from django.core.exceptions import PermissionDenied
 from django.db import connection, transaction
-from django.db.models import F, QuerySet
+from django.db.models import F, Q, QuerySet
 from django.http import Http404
 
 from iki_plugin_iki__core.models import NotebookEntry
 from iki_server.audit import log
 from iki_server.entities import access, registry
-from iki_server.entities.models import Entity, NotebookEdit, Revision
+from iki_server.entities.models import Entity, NotebookEdit, Revision, RevisionKind
 from iki_server.entities.values import (
     Invalid,
     RowProblems,
@@ -219,6 +219,34 @@ def draft(entity: Entity) -> tuple[int, list[dict[str, Any]], bool]:
     return _sequence(edit), _current(entity), False
 
 
+def correction(entity: Entity, user: User) -> dict[str, Any] | None:
+    """For an entry whose lock was lifted, whose saves each need a reason (ADR 0120): the
+    state change that lifted it, and the reason this person gave for their own saves since,
+    which their editor sends again with each until the entry locks again. Each actor gives
+    its own: a person's agent doesn't take theirs, nor they their agent's."""
+    if not entity.has_been_locked or entity.locked:
+        return None
+    lifted = (
+        Revision.objects.filter(entity=entity, kind=RevisionKind.STATE_CHANGED)
+        .select_related("user")
+        .order_by("-number")
+        .first()
+    )
+    if lifted is None:
+        # No revision says what lifted it, so no round to have given a reason in.
+        return {"lifted": None, "reason": ""}
+    agent = log.current_agent_info()
+    given = (
+        NotebookEdit.objects.filter(entity=entity, user=user, base_revision__gte=lifted.number)
+        .filter(Q(agent__key=agent.key()) if agent else Q(agent__isnull=True))
+        .exclude(reason="")
+        .order_by("-sequence")
+        .values_list("reason", flat=True)
+        .first()
+    )
+    return {"lifted": lifted, "reason": given or ""}
+
+
 def _match(edit: NotebookEdit | None, expected: int) -> None:
     if (sequence := _sequence(edit)) != expected:
         raise StaleDraft(sequence)
@@ -262,7 +290,9 @@ def autosave(
     if File.objects.filter(pk__in=new_files).exclude(project=project).exists():
         raise Invalid({BODY: ["Upload draft attachments to this entry's project."]})
     if not same_document(before, after):
-        saved = _record(locked, user, previous, after, before, "autosave", revision)
+        saved = _record(
+            locked, user, previous, after, before, "autosave", revision, reason=reason.strip()
+        )
         log.record(
             "notebook.autosaved",
             actor=user,
@@ -308,6 +338,7 @@ def capture(plan: pipeline.Plan, revision: Revision, was: Mapping[str, Any]) -> 
         plan.notebook_checkpoint or "checkpoint",
         max(1, revision.number - 1),
         revision=revision,
+        reason=revision.reason,
     )
 
 
@@ -321,6 +352,7 @@ def _record(
     base_revision: int,
     *,
     revision: Revision | None = None,
+    reason: str = "",
 ) -> NotebookEdit:
     return NotebookEdit.objects.create(
         entity=entity,
@@ -334,6 +366,7 @@ def _record(
         agent=revision.agent if revision is not None else log.current_agent(),
         body=body,
         changes=block_changes(before, body),
+        reason=reason,
     )
 
 
