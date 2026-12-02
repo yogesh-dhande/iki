@@ -16,6 +16,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from iki_server.accounts.models import IdentityProvider
+from iki_server.setup import bootstrap
 from iki_server.setup.models import Installation
 from iki_server.signatures import reauth
 from iki_server.web.ratelimit import RateLimiter, client_key
@@ -41,8 +42,12 @@ def login(request: HttpRequest) -> HttpResponse:
     if request.user.is_authenticated:
         return redirect(next_url)
     provider = IdentityProvider.objects.filter(is_enabled=True).first()
-    if not installation.is_set_up or provider is None:
+    if not installation.is_set_up:
+        invitation = bootstrap.pending(request)
+        provider = invitation.provider if invitation else None
+    if provider is None:
         return render(request, "accounts/not_set_up.html", status=503)
+    request.iki_form_action_extra = [provider.authorization_origin]  # type: ignore[attr-defined]
     return render(
         request,
         "accounts/login.html",

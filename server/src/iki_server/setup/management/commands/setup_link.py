@@ -19,7 +19,7 @@ from django.db import transaction
 from django.urls import reverse
 
 from iki_server.audit import log as audit
-from iki_server.setup.models import LINK_LIFETIME, Installation, SetupToken
+from iki_server.setup.models import LINK_LIFETIME, BootstrapInvitation, Installation, SetupToken
 
 
 def _base_url(explicit: str | None) -> str:
@@ -44,15 +44,16 @@ class Command(BaseCommand):
         parser.add_argument("--url", help="Base URL of Iki (defaults to IKI_PUBLIC_URL).")
 
     def handle(self, *args: Any, **options: Any) -> None:  # noqa: ANN401 - Django's signature
-        installation = Installation.get()
         recover: bool = options["recover"]
-        if installation.is_set_up and not recover:
-            raise CommandError(
-                "Iki is already set up. To reconfigure sign-in (break-glass), "
-                "run `iki-server setup_link --recover`."
-            )
-        base = _base_url(options.get("url"))
         with audit.cli(), transaction.atomic():
+            installation = Installation.locked()
+            if installation.is_set_up and not recover:
+                raise CommandError(
+                    "Iki is already set up. To reconfigure sign-in (break-glass), "
+                    "run `iki-server setup_link --recover`."
+                )
+            base = _base_url(options.get("url"))
+            BootstrapInvitation.objects.filter(installation=installation).delete()
             record, token = SetupToken.issue(recovery=recover and installation.is_set_up)
             audit.record(
                 "setup.link_created",

@@ -1,0 +1,173 @@
+"""First-admin invitations through the real OIDC and SAML callback paths."""
+
+import json
+import re
+from collections.abc import Callable
+from contextlib import AbstractContextManager
+from datetime import timedelta
+from io import StringIO
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import pytest
+import structlog
+from browser import Browser, path_of, saml_sign_in, setup_link_token, sign_in
+from django.core.management import CommandError, call_command
+from django.utils import timezone
+from fake_idp import FakeIdP
+from fake_saml_idp import FakeSamlIdP
+
+from iki_server.accounts.models import IdentityProvider, User
+from iki_server.audit.models import AuditEvent
+from iki_server.org.models import OrgRole, OrgRoleAssignment
+from iki_server.setup.models import BootstrapInvitation, Installation
+
+pytestmark = pytest.mark.django_db
+
+ADMIN = {"sub": "the-invited-admin", "email": "admin@example.test", "name": "First Admin"}
+OTHER = {**ADMIN, "sub": "another-subject"}
+
+
+@pytest.fixture
+def oidc_config(tmp_path: Path, fake_idp: FakeIdP) -> Path:
+    path = tmp_path / "bootstrap.json"
+    path.write_text(
+        json.dumps(
+            {
+                "protocol": "oidc",
+                "organization_name": "Example Bio",
+                "admin_subject": ADMIN["sub"],
+                "display_name": "Test SSO",
+                "issuer": fake_idp.issuer,
+                "provider_id": "example-sso",
+                "client_id": fake_idp.client_id,
+                "client_secret": fake_idp.client_secret,
+            }
+        )
+    )
+    return path
+
+
+def stage(config: Path) -> str:
+    output = StringIO()
+    call_command("operator_bootstrap", "--config", str(config), stdout=output)
+    return output.getvalue()
+
+
+def test_oidc_invites_only_the_declared_subject_and_completes_setup(
+    client: Browser,
+    fake_idp: FakeIdP,
+    oidc_config: Path,
+    django_capture_on_commit_callbacks: Callable[..., AbstractContextManager[object]],
+) -> None:
+    with structlog.testing.capture_logs() as logs, django_capture_on_commit_callbacks(execute=True):
+        output = stage(oidc_config)
+        invitation = BootstrapInvitation.objects.get()
+        assert invitation.subject_hash != ADMIN["sub"]
+        assert invitation.expires_at <= timezone.now() + timedelta(minutes=30)
+        assert not invitation.provider.is_enabled
+        assert not Installation.get().is_set_up
+        assert not User.objects.exists()
+        assert path_of(client.get("/")) == "/login/"
+        login = client.get("/login/")
+        assert invitation.provider.authorization_origin in login["Content-Security-Policy"]
+        assert fake_idp.client_secret.encode() not in login.content
+
+        # Even an identity with the same address cannot redeem the invitation.
+        assert sign_in(Browser(), fake_idp, OTHER).status_code == 403
+        assert not User.objects.exists()
+        assert path_of(sign_in(client, fake_idp, ADMIN)) == "/"
+    assert fake_idp.client_secret not in output + repr(logs)
+    assert ADMIN["sub"] not in output + repr(logs)
+    assert Installation.get().is_set_up
+    assert not BootstrapInvitation.objects.exists()
+    provider = IdentityProvider.objects.get(is_enabled=True)
+    assert provider.client_secret == fake_idp.client_secret
+    assert fake_idp.client_secret not in provider.client_secret_encrypted
+    admin = User.objects.get()
+    assert admin.email == ADMIN["email"]
+    assert not admin.has_usable_password()
+    assert OrgRoleAssignment.objects.filter(user=admin, role=OrgRole.ORG_ADMIN).exists()
+    issued = AuditEvent.objects.get(action="setup.bootstrap_invited")
+    completed = AuditEvent.objects.get(action="setup.completed")
+    assert issued.data["invitation_id"] == completed.data["invitation_id"] == str(invitation.pk)
+    assert issued.via == "cli"
+    assert completed.actor == admin and completed.data["method"] == "operator"
+
+
+def test_expiry_and_replayed_callback_never_grant_the_admin_role_twice(
+    client: Browser, fake_idp: FakeIdP, oidc_config: Path
+) -> None:
+    stage(oidc_config)
+    provider = IdentityProvider.objects.get()
+    start = client.submit("/login/", action=provider.sign_in_url())
+    callback = urlsplit(fake_idp.authorize(start["Location"], ADMIN))
+    url = f"{callback.path}?{callback.query}"
+    BootstrapInvitation.objects.update(expires_at=timezone.now() - timedelta(seconds=1))
+    assert client.get(url).status_code == 404
+    assert client.get("/login/").status_code == 503
+    assert not Installation.get().is_set_up
+
+    stage(oidc_config)
+    start = client.submit("/login/", action=provider.sign_in_url())
+    callback = urlsplit(fake_idp.authorize(start["Location"], ADMIN))
+    url = f"{callback.path}?{callback.query}"
+    assert path_of(client.get(url)) == "/"
+    # The callback's state and invitation have both been spent.
+    client.get(url)
+    assert AuditEvent.objects.filter(action="setup.completed").count() == 1
+    assert OrgRoleAssignment.objects.filter(role=OrgRole.ORG_ADMIN).count() == 1
+    with pytest.raises(CommandError, match="already set up"):
+        stage(oidc_config)
+
+
+def test_saml_verifies_the_assertion_before_enabling_the_provider(
+    client: Browser, tmp_path: Path, saml_idp: FakeSamlIdP
+) -> None:
+    config = tmp_path / "bootstrap.json"
+    config.write_text(
+        json.dumps(
+            {
+                "protocol": "saml",
+                "organization_name": "Example Bio",
+                "display_name": "Test SSO",
+                "admin_subject": "immutable-saml-admin",
+                "metadata_xml": saml_idp.metadata(),
+            }
+        )
+    )
+    stage(config)
+    assert not IdentityProvider.objects.get().is_enabled
+    attrs = {"mail": "admin@example.test"}
+    assert saml_sign_in(Browser(), saml_idp, "different-subject", attrs).status_code == 403
+    assert path_of(saml_sign_in(client, saml_idp, "immutable-saml-admin", attrs)) == "/"
+    assert IdentityProvider.objects.get(is_enabled=True).saml_certificate
+    assert OrgRoleAssignment.objects.filter(
+        user__email=attrs["mail"], role=OrgRole.ORG_ADMIN
+    ).exists()
+
+
+def test_discovery_errors_do_not_echo_configuration(
+    fake_idp: FakeIdP, oidc_config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from iki_server.accounts.oidc import DiscoveryError
+
+    def fail(*_args: object, **_kwargs: object) -> None:
+        raise DiscoveryError(fake_idp.client_secret)
+
+    monkeypatch.setattr("iki_server.setup.management.commands.operator_bootstrap.discover", fail)
+    with structlog.testing.capture_logs() as logs, pytest.raises(CommandError) as error:
+        stage(oidc_config)
+    assert re.search("verify the identity provider", str(error.value))
+    assert fake_idp.client_secret not in str(error.value) + repr(logs)
+    assert not BootstrapInvitation.objects.exists()
+
+
+def test_manual_setup_can_take_over_and_holds_exclusive_initial_authority(
+    oidc_config: Path,
+) -> None:
+    stage(oidc_config)
+    setup_link_token()
+    assert not BootstrapInvitation.objects.exists()
+    with pytest.raises(CommandError, match="manual setup"):
+        stage(oidc_config)

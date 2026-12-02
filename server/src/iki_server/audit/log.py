@@ -37,6 +37,7 @@ ACTIONS: dict[str, str] = {
     "deployment.read_only_enabled": "Turned on read-only mode",
     "deployment.read_only_disabled": "Turned off read-only mode",
     "setup.link_created": "Created a setup link",
+    "setup.bootstrap_invited": "Invited the first administrator through operator bootstrap",
     "setup.completed": "Finished setup",
     "identity_provider.enabled": "Turned on an identity provider",
     "identity_provider.signing_assurance_changed": "Changed signing assurance",

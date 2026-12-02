@@ -437,6 +437,13 @@ migrate:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 512Mi }
 
+operatorBootstrap:
+  # Optional, first install only. The pre-created Secret contains bootstrap.json.
+  existingSecret: ""
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }
+
 backupHealth:
   # aws, gcp, disabled (known to have no PITR), or unknown (protection isn't reported).
   provider: unknown

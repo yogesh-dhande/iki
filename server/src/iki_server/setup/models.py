@@ -9,6 +9,7 @@ from django.db import models
 from django.db.models import Q
 from django.utils import timezone
 
+from iki_server.accounts.models import IdentityProvider
 from iki_server.core.ids import uuid7
 
 #: How long a setup link can be opened after it is created.
@@ -48,9 +49,27 @@ class Installation(models.Model):
         installation, _ = cls.objects.get_or_create(pk=1)
         return installation
 
+    @classmethod
+    def locked(cls) -> "Installation":
+        cls.get()
+        return cls.objects.select_for_update().get(pk=1)
+
     @property
     def is_set_up(self) -> bool:
         return self.setup_completed_at is not None
+
+
+class BootstrapInvitation(models.Model):
+    """The single outstanding invitation, redeemable by one SSO identity."""
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    installation = models.OneToOneField(Installation, on_delete=models.CASCADE)
+    provider = models.ForeignKey(IdentityProvider, on_delete=models.CASCADE)
+    subject_hash = models.CharField(max_length=64)
+    expires_at = models.DateTimeField()
+
+    class Meta:
+        db_table = "iki_bootstrap_invitation"
 
 
 def hash_token(token: str) -> str:
