@@ -91,7 +91,7 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
     project = f"/projects/{world.project.slug}/"
     for name, path, heading, budget in (
         ("record", f"/entities/{record.hrid}/?project={world.project.slug}", "ABL1", 8),
-        ("entry", f"/entities/{written.hrid}/", written.title, 99),
+        ("entry", f"/entities/{written.hrid}/", written.title, 13),
         ("project", project, world.project.name, 8),
         ("records list", project + "entities/", world.project.name, 8),
         ("run", f"/runs/{run.hrid}/", run.hrid, 7),
@@ -108,6 +108,11 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
                 sys.stdout.write(f"  {count} × {request}\n")
             assert asked.total() <= budget, (name, asked)
             assert all(count == 1 for count in asked.values()), (name, asked)
+            if name == "entry":
+                # Its mentions and record block are read once, for the saved draft; nothing
+                # is searched until someone types @.
+                assert sum("/references" in request for request in asked) == 1, asked
+                assert not any("/search" in request for request in asked), asked
             if name == "record":
                 assert page.get_by_role("link", name="Assays", exact=True).is_visible()
                 assert not any("/folders" in request for request in asked), asked

@@ -515,13 +515,13 @@ def test_results_typed_in_a_table_are_checked_and_submitted_as_records(
     dialog.get_by_role("button", name="Add Purity").click()
     # Each unit as people write it, chosen by its UCUM code.
     unit = dialog.get_by_role("combobox", name="Unit")
-    unit.select_option(label="µg/mL")
+    unit.select_option(label="μg/mL")
     expect(unit).to_have_value("ug/mL")
     assert_clean(page)
     dialog.get_by_role("button", name="Add table").click()
 
     table = doc.get_by_role("group", name="Result table · Sample")
-    expect(table.get_by_role("columnheader", name="Concentration (µg/mL)")).to_be_visible()
+    expect(table.get_by_role("columnheader", name="Concentration (μg/mL)")).to_be_visible()
     table.get_by_role("textbox", name="Label, row 1").fill("ABL1-A")
     table.get_by_role("textbox", name="Concentration, row 1").fill("1250")
     purity = table.get_by_role("textbox", name="Purity, row 1")

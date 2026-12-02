@@ -1148,7 +1148,6 @@ function EditableBlock(props: EditableProps) {
       data-method={methodical ? "" : undefined}
       data-block={block.key}
     >
-      {block.kind === "step" || block.kind === "table" ? null : <BlockMenu {...props} />}
       {methodical ? (
         <span className="nb-method-tag" title="Copied when a new entry starts from this one">
           Method
@@ -1157,6 +1156,8 @@ function EditableBlock(props: EditableProps) {
       <div className="nb-block-body">
         <BlockInput {...props} describedBy={showProblem ? noteId : undefined} />
       </div>
+      {/* After what it acts on, in the grid's narrow column: the block's body has the rest. */}
+      {block.kind === "step" || block.kind === "table" ? null : <BlockMenu {...props} />}
       {showProblem ? (
         <p className="nb-block-note" id={noteId}>
           {problem} Until then it’s not saved

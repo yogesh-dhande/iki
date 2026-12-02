@@ -50,12 +50,13 @@ def test_an_author_mentions_a_sample_shows_it_as_a_block_and_signing_pins_it(
     )
     page = open_as("editor", f"/entities/{made.hrid}/")
     doc: Locator = document(page, made.title)
-    line = doc.get_by_role("textbox", name="Text").last
-    line.click()
-    page.keyboard.type("Lysate from @ABL")
+    doc.get_by_role("textbox", name="Text").last.click()
+    page.keyboard.type("Lysate from @SMP-")
+    # Written in, it's no longer the empty line at the end: found by what it says.
+    line = doc.get_by_role("textbox", name="Text").filter(has_text="Lysate from")
     # The list follows the combobox pattern: the text box points to the chosen option.
     choices = doc.get_by_role("listbox", name="Mention a record, run or file")
-    option = choices.get_by_role("option", name=re.compile(r"^ABL1-A lysate"))
+    option = choices.get_by_role("option", name=re.compile(rf"^{lysate.hrid}"))
     expect(option).to_have_attribute("aria-selected", "true")
     expect(line).to_have_attribute("aria-activedescendant", option.get_attribute("id") or "")
     expect(doc.get_by_role("status").filter(has_text="Up and down to choose")).to_have_count(1)
@@ -63,7 +64,7 @@ def test_an_author_mentions_a_sample_shows_it_as_a_block_and_signing_pins_it(
     page.keyboard.press("Enter")
     expect(choices).to_have_count(0)
     page.keyboard.type("was loaded in lane 2.")
-    expect(line).to_contain_text(f"Lysate from ABL1-A lysate {lysate.hrid} was loaded in lane 2.")
+    expect(line).to_contain_text(f"Lysate from {lysate.hrid} was loaded in lane 2.")
     expect(doc.get_by_role("status").first).to_have_text(re.compile(r"^Saved at "))
 
     # Pressed, the mention offers to show the sample as a block after the text.
@@ -71,7 +72,8 @@ def test_an_author_mentions_a_sample_shows_it_as_a_block_and_signing_pins_it(
     page.get_by_role("button", name="Show as a block").click()
     block = doc.get_by_role("group", name="Record, run or file")
     expect(block).to_contain_text("Shown as it is now. Signing or submitting the entry pins")
-    expect(block.get_by_role("link", name=f"ABL1-A lysate {lysate.hrid}")).to_be_visible()
+    expect(block.get_by_role("link", name=lysate.hrid)).to_be_visible()
+    expect(block).to_contain_text("ABL1-A lysate")
     expect(block).to_contain_text("Concentration")
     expect(block).to_contain_text("1.25 mg/mL")
     expect(doc.get_by_role("status").first).to_have_text(re.compile(r"^Saved at "))
@@ -84,7 +86,7 @@ def test_an_author_mentions_a_sample_shows_it_as_a_block_and_signing_pins_it(
     signed(world, "editor", str(made.pk), "signed", field="review")
     page.reload()
     doc = document(page, made.title)
-    block = doc.get_by_role("group", name=re.compile(r"ABL1-A lysate"))
+    block = doc.get_by_role("group", name=re.compile(lysate.hrid))
     expect(block).to_contain_text("Pinned at revision 1, when the entry was signed or submitted.")
     expect(block).not_to_contain_text("A newer version exists.")
 
@@ -98,17 +100,15 @@ def test_an_author_mentions_a_sample_shows_it_as_a_block_and_signing_pins_it(
     expect(newer.get_by_role("link", name="See revision 1, as pinned")).to_have_attribute(
         "href", f"/entities/{lysate.hrid}/revisions/1/"
     )
-    expect(newer.get_by_role("link", name="see ABL1-A lysate now")).to_have_attribute(
+    expect(newer.get_by_role("link", name=f"see {lysate.hrid} now")).to_have_attribute(
         "href", f"/entities/{lysate.hrid}/"
     )
-    expect(doc.get_by_role("group", name=re.compile(r"ABL1-A lysate"))).to_contain_text(
-        "1.25 mg/mL"
-    )
+    expect(doc.get_by_role("group", name=re.compile(lysate.hrid))).to_contain_text("1.25 mg/mL")
     # A reader's mention: its name and ID, a card on focus that Escape puts away.
-    mention = doc.get_by_role("link", name=f"ABL1-A lysate {lysate.hrid}").first
+    mention = doc.get_by_role("link", name=lysate.hrid).first
     mention.focus()
     card = page.get_by_role("tooltip")
-    expect(card).to_contain_text("ABL1-A lysate")
+    expect(card).to_contain_text(lysate.hrid)
     page.keyboard.press("Escape")
     expect(card).to_be_hidden()
     assert_clean(page)
@@ -116,8 +116,8 @@ def test_an_author_mentions_a_sample_shows_it_as_a_block_and_signing_pins_it(
 
     # The sample's page lists the entry, where its related records are.
     page.set_viewport_size({"width": 1440, "height": 900})
-    newer.get_by_role("link", name="see ABL1-A lysate now").click()
-    page.get_by_role("heading", level=1, name=re.compile("ABL1-A lysate")).wait_for()
+    newer.get_by_role("link", name=f"see {lysate.hrid} now").click()
+    page.get_by_role("heading", level=1, name=re.compile(lysate.hrid)).wait_for()
     rail = page.get_by_role("complementary", name="About this record")
     mentioned = rail.get_by_role("region", name="Mentioned in")
     expect(mentioned.get_by_role("link", name=f"{made.hrid} · {made.title}")).to_have_attribute(
@@ -143,10 +143,10 @@ def test_an_author_adds_a_record_block_from_the_slash_menu(open_as: Any, world: 
     page.keyboard.press("Enter")
     dialog = page.get_by_role("alertdialog", name="Show a record, run or file")
     dialog.get_by_role("combobox", name=re.compile("^Record, run or file")).fill(lysate.hrid)
-    page.get_by_role("option", name=re.compile(r"^ABL1-B lysate")).click()
+    page.get_by_role("option", name=re.compile(rf"^{lysate.hrid}")).click()
     assert_clean(page)
     dialog.get_by_role("button", name="Add it").click()
     block = doc.get_by_role("group", name="Record, run or file")
-    expect(block.get_by_role("link", name=f"ABL1-B lysate {lysate.hrid}")).to_be_visible()
+    expect(block.get_by_role("link", name=lysate.hrid)).to_be_visible()
     expect(doc.get_by_role("status").first).to_have_text(re.compile(r"^Saved at "))
     assert_clean(page)
