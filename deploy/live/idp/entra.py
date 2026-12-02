@@ -6,12 +6,13 @@ import hmac
 import json
 import os
 import re
+import secrets
 import shutil
 import struct
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -60,6 +61,7 @@ class Entra:
         if not re.fullmatch(r"[a-z0-9.-]+\.[a-z]+", self.domain, re.I):
             raise LiveIdpError("IKI_LIVE_ENTRA_PRIMARY_DOMAIN must be a DNS name.")
         self.keychain = Keychain("entra")
+        self.scim_login = "scim"
         self.premium = os.environ.get("IKI_LIVE_ENTRA_P1", "") == "1"
         self.conditional_access = False
         az = shutil.which("az")
@@ -157,7 +159,7 @@ class Entra:
         }
 
     def address(self, account: str) -> str:
-        return f"{PREFIX}{account}@{self.domain}"
+        return f"{PREFIX}{self.scim_login if account == 'scim' else account}@{self.domain}"
 
     def _user(self, account: str, users: dict[str, dict[str, Any]]) -> str:
         name = PREFIX + account
@@ -440,44 +442,49 @@ class Entra:
             raise LiveIdpError("The Entra overage fixture needs more than 200 groups. Run setup.")
 
     @contextmanager
-    def scim(self, base: str, token: str) -> Iterator["EntraScim"]:
-        _, principal = self._app("saml", base)
-        source = f"/servicePrincipals/{principal['id']}"
-        sync = source + "/synchronization"
-        user = self.fixtures("/users")[PREFIX + "scim"]["id"]
+    def scim(
+        self, base: str, token: str, *, connection_seen: Callable[[], bool]
+    ) -> Iterator["EntraScim"]:
+        _, login = self._app("saml")
+        self.scim_login = f"scim-{secrets.token_hex(4)}"
+        user = self._user(self.scim_login, self.fixtures("/users"))
         group = self.fixtures("/groups")[PUSH_GROUP]["id"] if self.premium else ""
-        self._assign(principal["id"], user)
-        if group:
-            try:
-                self._assign(principal["id"], group)
-            except LiveIdpUnavailableError:
-                sys.stdout.write(f"Skipped group changes. {GROUP_LICENCE}\n")
-                group = ""
-        self.api("patch", f"/users/{user}", {"surname": "Test", "accountEnabled": True})
-        old = next((row for row in self.rows(sync + "/jobs") if row["templateId"] == "scim"), None)
-        job_id = (
-            old["id"] if old else self.api("post", sync + "/jobs", {"templateId": "scim"})["id"]
-        )
-        job = f"{sync}/jobs/{job_id}"
-        credentials = {
-            "value": [
+        app = None
+        try:
+            self._assign(login["id"], user)
+            app = self.api(
+                "post",
+                f"/applicationTemplates/{APPLICATION_TEMPLATE}/instantiate",
+                {"displayName": PREFIX + self.scim_login},
+            )
+            principal = app["servicePrincipal"]["id"]
+            sync = f"/servicePrincipals/{principal}/synchronization"
+            self._assign(principal, user)
+            if group:
+                try:
+                    self._assign(principal, group)
+                except LiveIdpUnavailableError:
+                    sys.stdout.write(f"Skipped group changes. {GROUP_LICENCE}\n")
+                    group = ""
+            job_id = self.api("post", sync + "/jobs", {"templateId": "scim"})["id"]
+            job = f"{sync}/jobs/{job_id}"
+            credentials = [
                 {"key": "BaseAddress", "value": base + "/scim/v2"},
                 {"key": "SecretToken", "value": token},
             ]
-        }
-        try:
-            self.api("post", job + "/validateCredentials", {"credentials": credentials["value"]})
-            self.api("put", sync + "/secrets", credentials)
-            fixture = EntraScim(self, job, user, group)
-            yield fixture
+            self.api("post", job + "/validateCredentials", {"credentials": credentials})
+            self.api("put", sync + "/secrets", {"value": credentials})
+            yield EntraScim(self, job, user, group)
         finally:
             try:
-                self.api("delete", job)
-                self.api("patch", f"/users/{user}", {"accountEnabled": True, "surname": "Test"})
-                if group and user in self._members(group):
-                    self.api("delete", f"/groups/{group}/members/{user}/$ref")
+                if app:
+                    # Deleting the disposable app removes the job and its secret.
+                    self.api("delete", f"/servicePrincipals/{app['servicePrincipal']['id']}")
+                    self.api("delete", f"/applications/{app['application']['id']}")
             finally:
-                self._app("saml")
+                self.api("delete", f"/users/{user}")
+                self.keychain.remove(self.address("scim"))
+                self.scim_login = "scim"
 
     def remove(self) -> None:
         if self.premium:

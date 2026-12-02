@@ -1,1 +1,1 @@
-"""Opt-in real identity-provider checks, invoked by make and the GCP live suite."""
+"""Opt-in real identity-provider checks against the Iki dev cluster."""

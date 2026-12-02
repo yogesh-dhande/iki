@@ -201,8 +201,8 @@ live-idp-setup: ## Set up real sign-in fixtures with PROVIDER=okta|entra. Use RE
 	PYTHONPATH=deploy/live uv run --locked python -u -m idp setup --provider "$(PROVIDER)" $(if $(filter 1,$(REMOVE)),--remove)
 
 .PHONY: live-idp
-live-idp: ## Check real browser sign-in against the dev cluster with PROVIDER=okta|entra.
-	PYTHONPATH=deploy/live uv run --locked python -u -m idp check --provider "$(PROVIDER)"
+live-idp: ## Check real browser sign-in with PROVIDER=okta|entra. SCIM=1 uses a temporary dev tunnel.
+	PYTHONPATH=deploy/live uv run --locked python -u -m idp check --provider "$(PROVIDER)" $(if $(filter 1,$(SCIM)),--scim)
 
 .PHONY: live-due
 live-due: ## Which clouds' live tests are due: each one's last passing run, and what it tests that changed since (STRICT=1: exit 1 if any is due)

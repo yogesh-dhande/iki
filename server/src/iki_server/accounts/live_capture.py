@@ -11,7 +11,6 @@ from typing import Any
 from urllib.parse import parse_qsl, urlencode
 
 from django.conf import settings
-from django.http import HttpRequest
 from lxml import etree  # type: ignore[import-untyped]
 
 ARM = Path("/tmp/iki-live-idp-capture-enabled")  # noqa: S108 - private live test pod
@@ -318,7 +317,7 @@ XML_ENUMS = frozenset(
 
 
 def armed() -> bool:
-    return settings.IKI_ENVIRONMENT in {"dev", "gcp-live"} and ARM.exists()
+    return settings.IKI_ENVIRONMENT == "dev" and ARM.exists()
 
 
 def record(kind: str, data: Any) -> None:  # noqa: ANN401 - sanitized JSON
@@ -461,51 +460,52 @@ def scim_body(value: Any, key: str = "", *, group: bool = False) -> Any:  # noqa
     return "Fixture Value"
 
 
-def scim_request(request: HttpRequest, status: int) -> None:
-    if not armed() or request.headers.get("X-Iki-Live-Observation") == "1":
-        return
+def scim_shape(
+    method: str,
+    path: str,
+    query: str,
+    request_headers: dict[str, str],
+    body: bytes,
+    status: int,
+) -> dict[str, Any]:
     root = "/scim/v2/"
-    if not request.path.startswith(root):
-        return
-    resource, _, ident = request.path[len(root) :].partition("/")
+    if not path.startswith(root):
+        return {}
+    resource, _, ident = path[len(root) :].partition("/")
     if resource not in {"Groups", "Users", "Schemas", "ResourceTypes", "ServiceProviderConfig"}:
-        return
+        return {}
     group = resource == "Groups"
     path = root + resource + (f"/{GROUP_ID if group else USER_ID}" if ident else "")
-    query = [
+    query_items = [
         (key, filter_shape(value, group=group) if key == "filter" else value)
-        for key, value in parse_qsl(request.META.get("QUERY_STRING", ""))
+        for key, value in parse_qsl(query)
         if key == "filter"
         or (key in {"count", "startIndex"} and value.isascii() and value.isdigit())
     ]
-    if query:
-        path += "?" + urlencode(query)
-    if len(request.body) > MAX_BYTES:
-        return
+    if query_items:
+        path += "?" + urlencode(query_items)
+    if len(body) > MAX_BYTES:
+        return {}
     try:
-        body = json.loads(request.body) if request.body else None
+        document = json.loads(body) if body else None
     except ValueError:
-        return
+        return {}
     media = re.compile(r"(?:application/(?:scim\+json|json)(?:; *charset=utf-8)?|\*/\*)", re.I)
     headers = {"authorization": "Bearer [redacted]"}
     for header in ("accept", "content-type", "user-agent", "if-match", "prefer"):
-        value = request.headers.get(header, "")
-        if value:
+        if value := request_headers.get(header, ""):
             headers[header] = (
                 value
                 if media.fullmatch(value) or value in {"return=minimal", "return=representation"}
                 else "[redacted]"
             )
-    record(
-        "scim",
-        {
-            "method": request.method,
-            "path": path,
-            "headers": headers,
-            "body": scim_body(body, group=group),
-            "status": status,
-        },
-    )
+    return {
+        "method": method,
+        "path": path,
+        "headers": headers,
+        "body": scim_body(document, group=group),
+        "status": status,
+    }
 
 
 def saml_shape(encoded: str) -> dict[str, Any]:

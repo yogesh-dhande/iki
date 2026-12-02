@@ -13,9 +13,12 @@ def main() -> int:
     parser.add_argument("action", choices=("setup", "check"))
     parser.add_argument("--provider", required=True, choices=PROVIDERS)
     parser.add_argument("--remove", action="store_true")
+    parser.add_argument("--scim", action="store_true", help="use a temporary dev-only SCIM tunnel")
     args = parser.parse_args()
     if args.remove and args.action != "setup":
         parser.error("--remove is for setup")
+    if args.scim and args.action != "check":
+        parser.error("--scim is for check")
     try:
         configure(args.provider)
         provider = Okta() if args.provider == "okta" else Entra()
@@ -24,6 +27,10 @@ def main() -> int:
                 provider.remove()
             else:
                 provider.setup()
+        elif args.scim:
+            from .scim import check_dev_scim
+
+            check_dev_scim(args.provider, provider)
         else:
             from .browser import check_dev
 
@@ -31,6 +38,9 @@ def main() -> int:
     except LiveIdpError as error:
         sys.stderr.write(f"{error}\n")
         return 1
+    except KeyboardInterrupt:
+        sys.stderr.write("Interrupted the live IdP check.\n")
+        return 130
     sys.stdout.write(f"Live {args.provider} {args.action} completed.\n")
     return 0
 

@@ -1,20 +1,32 @@
-"""Real outbound SCIM through the optional stage of the GCP live suite."""
+"""Real outbound SCIM against a disposable dev cluster."""
 
+import hashlib
+import json
+import secrets
 import sys
 import time
-from collections.abc import Callable
-from contextlib import AbstractContextManager
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
 from typing import Any, Protocol
 
 import requests
 from playwright.sync_api import Browser, sync_playwright
 
-from .browser import DevCommand, Provider, browser_step, log_in, setup_link, wizard
-from .capture import server_capture, store
-from .config import Keychain, LiveIdpError, configure, https_origin
+from .browser import (
+    Provider,
+    api,
+    browser_step,
+    dev_command,
+    dev_egress,
+    log_in,
+    restore_dev_provider,
+    setup_link,
+    wizard,
+)
+from .capture import store
+from .config import DEV_URL, LiveIdpError
 from .okta import PUSH_GROUP
-
-TOKEN_ACCOUNT = "iki-live-gcp-scim"
+from .tunnel import quick_tunnel
 
 
 class ScimFixture(Protocol):
@@ -26,7 +38,9 @@ class ScimFixture(Protocol):
 
 
 class ScimProvider(Provider, Protocol):
-    def scim(self, base: str, token: str) -> AbstractContextManager[ScimFixture]: ...
+    def scim(
+        self, base: str, token: str, *, connection_seen: Callable[[], bool]
+    ) -> AbstractContextManager[ScimFixture]: ...
 
 
 class Observation:
@@ -96,13 +110,30 @@ def check_group_membership(observed: Observation, fixture: ScimFixture, user_id:
         waited("push the changed group membership", has_membership)
 
 
-def check_lifecycle(base: str, token: str, browser: Browser, provider: ScimProvider) -> None:
-    observed = Observation(base, token, provider)
-    with provider.scim(base, token) as fixture:
+def check_lifecycle(
+    public: str,
+    token: str,
+    browser: Browser,
+    provider: ScimProvider,
+    *,
+    connection_seen: Callable[[], bool],
+) -> None:
+    base = DEV_URL
+    with provider.scim(public, token, connection_seen=connection_seen) as fixture:
+        observed = Observation(base, token, provider)
         if observed.person():
-            raise LiveIdpError("The live SCIM fixture must begin on a fresh Iki deployment.")
+            raise LiveIdpError("The new SCIM fixture already exists in Iki.")
         fixture.assign(True)
-        account = waited("provision a user", lambda: provisioned(observed, active=True))
+        try:
+            account = waited(
+                "provision a user", lambda: provisioned(observed, active=True), within=20
+            )
+        except LiveIdpError:
+            # The console can test the connection before To App starts sending
+            # assignments. Reassign the fixture once those settings are saved.
+            fixture.assign(False)
+            fixture.assign(True)
+            account = waited("provision a user", lambda: provisioned(observed, active=True))
         page = browser.new_page()
         linked = log_in(page, provider, base, "scim")
         if account["id"] != linked["id"]:
@@ -134,57 +165,93 @@ def check_lifecycle(base: str, token: str, browser: Browser, provider: ScimProvi
             raise LiveIdpError("The reactivated user did not sign into the same Iki account.")
 
 
-def check_gcp(
-    provider_name: str,
-    public_origin: str,
-    command: DevCommand,
-    kubectl: Callable[..., str],
-) -> None:
-    captured: list[dict[str, Any]] = []
+@contextmanager
+def dev_scim_token(admin: str) -> Iterator[str]:
+    # The test token is independently expiring, so the test does not shorten
+    # another local connector's lifetime through ordinary token rotation.
+    token = "iki_scim_" + secrets.token_urlsafe(32)
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    result = dev_command(
+        "shell",
+        "-c",
+        f"""
+import json
+from datetime import timedelta
+from django.db import transaction
+from django.utils import timezone
+from iki_server.accounts.models import User
+from iki_server.audit import log as audit
+from iki_server.scim.models import ScimToken
+
+admin = User.objects.get(pk={admin!r})
+expiry = {{}}
+if any(field.name == "expires_at" for field in ScimToken._meta.concrete_fields):
+    expiry["expires_at"] = timezone.now() + timedelta(minutes=45)
+with audit.cli(), transaction.atomic():
+    suspended = []
+    if not expiry:
+        # Older disposable dev images allow a single live token. Restore the
+        # existing fixture token when the quick-tunnel token is revoked.
+        current = list(ScimToken.objects.select_for_update().filter(revoked_at__isnull=True))
+        for previous in current:
+            suspended.append(str(previous.pk))
+            previous.revoked_at = timezone.now()
+            previous.save(update_fields=["revoked_at"])
+    fixture = ScimToken.objects.create(
+        token_hash={digest!r}, hint="test", created_by=admin, **expiry,
+    )
+    audit.record("scim.token_created", actor=admin, target=fixture,
+                 data={{"reason": "Temporary dev live identity-provider check"}})
+print(json.dumps([str(fixture.pk), suspended]))
+""",
+    )
+    ident, suspended = json.loads(result.splitlines()[-1])
     try:
-        with server_capture(kubectl) as captured:
-            _check_gcp(provider_name, public_origin, command)
+        yield token
     finally:
-        store(provider_name, "scim", captured)
+        dev_command(
+            "shell",
+            "-c",
+            f"""
+from django.db import transaction
+from django.utils import timezone
+from iki_server.accounts.models import User
+from iki_server.audit import log as audit
+from iki_server.scim.models import ScimToken
+with audit.cli(), transaction.atomic():
+    fixture = ScimToken.objects.select_for_update().get(pk={ident!r})
+    fixture.revoked_at = timezone.now()
+    fixture.save(update_fields=["revoked_at"])
+    audit.record("scim.token_revoked", actor=User.objects.get(pk={admin!r}), target=fixture)
+    ScimToken.objects.filter(pk__in={suspended!r}).update(revoked_at=None)
+""",
+        )
 
 
-def _check_gcp(provider_name: str, public_origin: str, command: DevCommand) -> None:
-    configure(provider_name)
-    base = https_origin(public_origin, "IKI_LIVE_IDP_PUBLIC_ORIGIN")
-    provider: ScimProvider
-    keychain: Keychain | None = None
-    if provider_name == "okta":
-        from .okta import Okta
-
-        provider = Okta()
-    else:
-        from .entra import Entra
-
-        provider = Entra()
-
-    with sync_playwright() as playwright, browser_step("running the GCP SCIM checks"):
-        browser = playwright.chromium.launch()
-        admin = browser.new_page()
-        wizard(admin, provider, "saml", base, setup_link(command, base))
-        admin.goto(base + "/admin/sign-in/")
-        admin.get_by_role("button", name="Turn on provisioning").click()
-        token = admin.locator("#scim-token").inner_text()
-        if provider_name == "okta":
-            keychain = Keychain(provider_name)
-            keychain.store(TOKEN_ACCOUNT, token)
-            sys.stdout.write("Okta needs its SCIM connection configured in the Admin Console.\n")
-            sys.stdout.flush()
-        try:
-            if provider_name == "okta":
-                token_times = admin.get_by_role("list", name="SCIM tokens").locator("time")
-
-                def connector_used_token() -> bool:
-                    admin.reload()
-                    return token_times.count() > 1
-
-                waited("test the new Okta connector credentials", connector_used_token, within=600)
-            check_lifecycle(base, token, browser, provider)
-        finally:
-            if keychain is not None:
-                keychain.remove(TOKEN_ACCOUNT)
+def check_dev_scim(provider_name: str, provider: ScimProvider) -> None:
+    events: list[dict[str, Any]] = []
+    try:
+        with (
+            dev_egress(),
+            restore_dev_provider(),
+            sync_playwright() as playwright,
+            browser_step("running the dev SCIM session and provisioning checks"),
+        ):
+            browser = playwright.chromium.launch()
+            admin = browser.new_page()
+            wizard(admin, provider, "saml", DEV_URL, setup_link(dev_command, DEV_URL))
+            identity, _ = api(admin, DEV_URL, "GET", "/me")
+            with dev_scim_token(identity["id"]) as token, quick_tunnel(token, events) as public:
+                check_lifecycle(
+                    public,
+                    token,
+                    browser,
+                    provider,
+                    connection_seen=lambda: any(
+                        200 <= item["data"]["status"] < 300 for item in events
+                    ),
+                )
             browser.close()
+            sys.stdout.write("Temporary SCIM connection, provisioning and session checks passed.\n")
+    finally:
+        store(provider_name, "scim", events)

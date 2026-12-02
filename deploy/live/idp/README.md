@@ -48,8 +48,8 @@ Install Azure CLI and sign in as an administrator in the dedicated test
 tenant. Setup checks Azure CLI’s active tenant. It uses Microsoft Graph
 through `az rest`. Entra Free needs the delegated scopes
 `Application.ReadWrite.All`, `AppRoleAssignment.ReadWrite.All`,
-`Group.ReadWrite.All` and `User.ReadWrite.All`. The GCP provisioning
-stage also needs `Synchronization.ReadWrite.All`.
+`Group.ReadWrite.All` and `User.ReadWrite.All`. The SCIM provisioning
+check also needs `Synchronization.ReadWrite.All`.
 
 ```sh
 make live-idp-setup PROVIDER=entra
@@ -77,53 +77,68 @@ iki-live-saml → Single sign-on → SAML Certificates → Edit** is set to sign
 the assertion with SHA-256. The configured signing certificate is managed
 through Graph. [Microsoft SAML signing options](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/certificate-signing-options)
 
-## SCIM in the GCP live run
+## SCIM through a temporary dev tunnel
 
-Use the billable `make check-gcp-live` suite with
-`IKI_LIVE_IDP_PROVIDER=okta` or `entra` and an
-`IKI_LIVE_IDP_PUBLIC_ORIGIN` of a public HTTPS route you control. Point
-the relay upstream at `http://127.0.0.1:18081`, or choose the port with
-`IKI_LIVE_IDP_RELAY_PORT`. Preserve the public Host header and set
-`X-Forwarded-Proto: https` at the relay. Use a publicly trusted TLS
-certificate. The suite forwards this port to its existing web pod during the
-optional stage and closes it when the deployment tears down. Forward the
-SCIM and identity-provider setup, login, and API routes for this stage.
-The private GCP Gateway still serves the rest of the live run. Obtain
-approval for the cloud run before starting it.
+Use a `cloudflared` release published at least three days ago. Install the
+qualified release through Homebrew. Quick tunnels use a temporary
+`trycloudflare.com` hostname without a Cloudflare account. Run this against
+a disposable `kind-iki` cluster containing test data. [Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)
 
-### Configure the Okta connection
+```sh
+make live-idp-setup PROVIDER=okta
+make live-idp PROVIDER=okta SCIM=1
+```
 
-Okta’s public provisioning connection API supports only selected catalog
-integrations for header-token provisioning. The custom SAML app uses the
-Admin Console to enable SCIM. The live check creates a bearer token for
-this run and keeps it temporarily in the `iki-live-okta` Keychain service
-under account `iki-live-gcp-scim`. When the check says it is waiting for
-Okta, use these steps.
+The command opens the tunnel for this run, allows only the SCIM routes with
+this run’s bearer token, and keeps Playwright sign-in on localhost.
+It checks the tunnel relay rejects anonymous SCIM reads and excludes the
+login page. The run creates a fresh fixture user so the check proves the first
+SAML sign-in links the already provisioned user. It observes profile and
+group changes, deactivation of an open session, and reactivation of the
+same account. On exit it stops its own tunnel process, revokes the Iki
+token, and removes the provider’s temporary provisioning connection.
+On older dev images that allow a single live SCIM token, it suspends
+the previous fixture token during the test and restores it on exit.
 
-1. Open **Applications and Resources → Applications → iki-live-saml**.
-   Under **General → App Settings**, select **Edit**, set **Provisioning**
-   to **SCIM**, and save.
-2. Open **Provisioning → Integration → Edit**. Enter the live HTTPS origin
-   followed by `/scim/v2` as the connector base URL and `userName` as the
-   unique identifier field. Enable **Push New Users**, **Push Profile
-   Updates**, and **Push Groups**.
-3. Choose **HTTP Header** authentication. In Keychain Access, copy the
-   password of the run’s `iki-live-gcp-scim` item and paste it into
-   **Authorization**. Run **Test Connector Configuration**, then save.
-4. Under **Provisioning → To App → Edit**, enable **Create Users**,
-   **Update User Attributes**, and **Deactivate Users**, then save.
-   The runner assigns the fixture user and pushes the fixture group via
-   Okta’s API.
+Okta uses the SCIM 2.0 Header Auth catalog integration for outbound
+provisioning and the separate custom SAML app for browser sign-in.
+When the runner reports that the console window is ready, open
+**Applications and Resources → Applications → `iki-live-scim`** in the
+Okta Admin Console. Copy each value separately and paste it before copying
+the next. The token includes its `Bearer ` prefix.
 
-These are run-by-run credentials for a disposable Iki deployment. [Okta custom SCIM integration](https://help.okta.com/en-us/Content/Topics/Apps/Apps_App_Integration_Wizard_SCIM.htm) · [Okta provisioning connection API](https://developer.okta.com/docs/guides/app-provisioning-connection/main/)
+```sh
+security find-generic-password -s iki-live-okta -a iki-live-scim-base-url -w | pbcopy
+security find-generic-password -s iki-live-okta -a iki-live-scim-bearer -w | pbcopy
+```
 
-Entra setup uses the non-gallery SAML app as its provisioning enterprise app.
-The GCP stage creates the synchronization job, validates the SCIM connection
-and maps Entra object IDs to SCIM `externalId`. Tests compare the provisioned
-user’s ID with the first SAML sign-in, verify a profile update, and check
-that deactivation revokes a still-open Iki session and reactivation
-keeps the same account. Licensed Entra tenants and Okta also exercise group
-membership updates. [Microsoft Graph provisioning guide](https://learn.microsoft.com/en-us/entra/identity/app-provisioning/application-provisioning-configuration-api)
+Under **Provisioning → Integration → Configure API Integration**, check
+**Enable API Integration** and paste the values into **Base URL** and
+**API Token**. Click **Test API Credentials** and **Save**. Under
+**Provisioning → To App → Edit**, enable **Create Users**,
+**Update User Attributes** and **Deactivate Users**, then save. The runner
+sees Okta's authenticated connection check and waits for provisioning.
+The tunnel closes within 30 minutes and cleanup removes both Keychain items
+and the temporary Okta app. [Okta private SCIM integration](https://developer.okta.com/docs/guides/scim-provisioning-integration-connect/)
+
+The quick tunnel's URL and bearer token change each run, so each Okta
+SCIM run uses this console step. A named Cloudflare Tunnel on a subdomain
+of an existing Cloudflare-managed domain is the lowest-cost way to keep the
+same URL. Okta would need one persistent test-only provisioning connection
+and a stable, scoped dev SCIM credential to make that a one-time console
+step. Start the tunnel connector only during tests. Cloudflare requires a
+domain for the public hostname and offers this without a paid Access plan.
+Okta's published provisioning connection API covers specific catalog apps.
+The SCIM 2.0 Header Auth test connector is outside that documented list.
+[Cloudflare Tunnel setup](https://developers.cloudflare.com/tunnel/get-started/) ·
+[Cloudflare published applications](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/routing-to-tunnel/) ·
+[Okta provisioning connection API](https://developer.okta.com/docs/guides/app-provisioning-connection/main/)
+
+Entra provisions from its non-gallery enterprise app. The temporary
+Graph synchronization job validates the connection and maps Entra object
+IDs to SCIM `externalId`. Free checks user provisioning, profile updates
+and session revocation. Licensed tenants can also enable group
+provisioning. [Microsoft Graph provisioning guide](https://learn.microsoft.com/en-us/entra/identity/app-provisioning/application-provisioning-configuration-api)
 
 ## Replay fixtures
 

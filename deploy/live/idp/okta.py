@@ -1,8 +1,10 @@
 """Okta Management API setup for the dedicated live test organization."""
 
 import os
+import secrets
+import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
 from urllib.parse import urlsplit
@@ -48,6 +50,7 @@ class Okta:
     def __init__(self) -> None:
         self.origin = https_origin(required("IKI_LIVE_OKTA_ORG_URL"), "IKI_LIVE_OKTA_ORG_URL")
         self.keychain = Keychain("okta")
+        self.scim_login = "scim"
         token = os.environ.get("IKI_LIVE_OKTA_API_TOKEN") or self.keychain.read("api-token")
         if not token:
             raise LiveIdpError("Add the Okta management token to the live IdP Keychain entry.")
@@ -105,7 +108,7 @@ class Okta:
 
     def address(self, account: str) -> str:
         domain = os.environ.get("IKI_LIVE_OKTA_USER_DOMAIN", "example.test")
-        return f"{PREFIX}{account}@{domain}"
+        return f"{PREFIX}{self.scim_login if account == 'scim' else account}@{domain}"
 
     def user(self, account: str) -> dict[str, Any]:
         user: dict[str, Any] = self.api("GET", f"/api/v1/users/{self.address(account)}")
@@ -376,7 +379,7 @@ class Okta:
             raise LiveIdpError("The Okta test policy group contains a non-fixture account.")
         for user in users.values():
             self.api("PUT", f"/api/v1/groups/{test_group}/users/{user}")
-        # The GCP workflow adds/removes the fixture membership through Okta.
+        # The SCIM workflow adds and removes the fixture membership through Okta.
         apps = [self.oidc(), self.saml()]
         self._authentication(test_group, apps)
         for app, accounts in zip(apps, (("oidc", "overage"), ("saml",)), strict=True):
@@ -393,31 +396,47 @@ class Okta:
                 self.api("PUT", f"/api/v1/groups/{group}/users/{overage}")
 
     @contextmanager
-    def scim(self, base: str, token: str) -> Iterator["OktaScim"]:
+    def scim(
+        self, base: str, token: str, *, connection_seen: Callable[[], bool]
+    ) -> Iterator["OktaScim"]:
         from .scim import Observation, waited
 
-        app = self.saml(base)
-        path = f"/api/v1/apps/{app['id']}"
-        group = self.groups()[PUSH_GROUP]["id"]
-        fixture = OktaScim(self, app["id"], self.user("scim")["id"], group)
+        self.scim_login = f"scim-{secrets.token_hex(4)}"
+        login_app = self.saml()
+        groups = self.groups()
+        group = groups[PUSH_GROUP]["id"]
+        user = self._user(self.scim_login)
+        app = None
+        saved_keys: list[str] = []
         try:
-            fixture.assign(False)
-            fixture.surname("Test")
-            fixture.push_member(False)
+            self.api("PUT", f"/api/v1/groups/{groups[TEST_USERS]['id']}/users/{user}")
+            self.api("POST", f"/api/v1/apps/{login_app['id']}/users", {"id": user})
+            if SCIM in self.apps():
+                raise LiveIdpError(
+                    "An Okta SCIM test app already exists. Remove the stale fixture."
+                )
+            app = self._app(SCIM, {"name": "scim2headerauth", "signOnMode": "AUTO_LOGIN"})
+            for account, value in (
+                (PREFIX + "scim-base-url", base + "/scim/v2"),
+                (PREFIX + "scim-bearer", "Bearer " + token),
+            ):
+                self.keychain.store(account, value)
+                saved_keys.append(account)
+            sys.stdout.write(
+                "Okta console window is ready. See the temporary SCIM Keychain entries.\n"
+            )
+            sys.stdout.flush()
+            waited("pass the Okta console connector test", connection_seen, within=1800)
 
-            # The operator may still be saving the provisioning actions after
-            # testing the connection. Wait for the documented Group Push API.
-            mappings = path + "/group-push/mappings"
-            for row in self.rows(mappings, sourceGroupId=group):
-                if row["status"] == "ACTIVE":
-                    self.api("PUT", f"{mappings}/{row['id']}", {"status": "INACTIVE"})
-                self.api("DELETE", f"{mappings}/{row['id']}", deleteTargetGroup="false")
+            path = f"/api/v1/apps/{app['id']}"
+            fixture = OktaScim(self, app["id"], user, group)
+            fixture.push_member(False)
 
             def map_group() -> bool:
                 try:
                     self.api(
                         "POST",
-                        mappings,
+                        path + "/group-push/mappings",
                         {
                             "sourceGroupId": group,
                             "targetGroupName": PUSH_GROUP,
@@ -430,16 +449,23 @@ class Okta:
                     raise
                 return True
 
-            waited("enable Group Push on the Okta SAML app", map_group, within=600)
-            waited(
-                "connect to this run and push an empty group", Observation(base, token, self).group
-            )
+            waited("enable Group Push in the temporary Okta app", map_group, within=1800)
+            waited("push an empty group", Observation(DEV_URL, token, self).group)
             yield fixture
         finally:
             try:
-                fixture.assign(False)
+                if app:
+                    path = f"/api/v1/apps/{app['id']}"
+                    self.api("POST", path + "/lifecycle/deactivate")
+                    self.api("DELETE", path)
             finally:
-                self.saml()
+                for account in saved_keys:
+                    self.keychain.remove(account)
+                path = f"/api/v1/users/{user}"
+                self.api("POST", path + "/lifecycle/deactivate", sendEmail="false")
+                self.api("DELETE", path, sendEmail="false")
+                self.keychain.remove(self.address("scim"))
+                self.scim_login = "scim"
 
     def remove(self) -> None:
         for app in self.apps().values():

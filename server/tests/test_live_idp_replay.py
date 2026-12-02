@@ -298,7 +298,26 @@ def test_capture_redacts_unknown_claims_wire_secrets_and_identity_values() -> No
       </saml:Assertion>
     </samlp:Response>'''
     saml = capture.saml_shape(base64.b64encode(response.encode()).decode())
-    public = json.dumps([safe_claims, safe_body, saml])
+    tunnel = "private-quick-tunnel.trycloudflare.com"
+    request = capture.scim_shape(
+        "PATCH",
+        f"/scim/v2/Users/{OBJECT_ID}",
+        "",
+        {
+            "authorization": f"Bearer {token}",
+            "content-type": "application/scim+json",
+            "user-agent": f"fixture {tunnel}",
+        },
+        json.dumps(
+            {"Operations": [{"op": "Replace", "path": "displayName", "value": tunnel}]}
+        ).encode(),
+        200,
+    )
+    public = json.dumps([safe_claims, safe_body, saml, request])
+    assert tunnel not in public
+    assert request["headers"]["authorization"] == "Bearer [redacted]"
+    assert request["headers"]["content-type"] == "application/scim+json"
+    assert request["path"] == f"/scim/v2/Users/{USER_ID}"
     assert private not in public
     assert identity not in public
     assert token not in public

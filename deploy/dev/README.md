@@ -97,8 +97,8 @@ its data.
 ## Real identity providers
 
 The [live identity-provider checks](../live/idp/README.md) use a dedicated
-Okta or Entra test account and a browser against this dev cluster. SCIM uses
-the separately enabled stage in the GCP live suite.
+Okta or Entra test account and a browser against this dev cluster. The opt-in
+SCIM check uses a temporary tunnel to the token-protected dev SCIM endpoint.
 
 ## What runs
 
