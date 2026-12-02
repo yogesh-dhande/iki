@@ -80,6 +80,9 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
         ("project", project, world.project.name, 8),
         ("records list", project + "entities/", world.project.name, 8),
         ("run", f"/runs/{run.hrid}/", run.hrid, 7),
+        ("notebook", project + "notebook/", world.project.name, 8),
+        ("protocols", project + "notebook/protocols/", world.project.name, 8),
+        ("templates", project + "notebook/templates/", world.project.name, 8),
     ):
         with browser.new_context(base_url=server.url) as context:
             context.add_cookies([{"name": "iki_session", "value": cookie, "url": server.url}])

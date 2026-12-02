@@ -2877,6 +2877,13 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         project("/notebook/entries"),
         visible(200, org_admin=403),
     ),
+    # Columns for a template's result table: for those who keep the project's templates.
+    (
+        "GET",
+        "/projects/{project_id}/notebook/result-columns",
+        project("/notebook/result-columns?type=acme/protein.Sample"),
+        visible(200, viewer=403, org_admin=403),
+    ),
     # Project notebook drafts and edit snapshots are private to the owning project.
     ("GET", "/notebook-entries/{ref}/references", notebook("/references"), readers(200)),
     ("GET", "/notebook-references/{record_id}/mentioned-in", notebook_mentions, readers(200)),

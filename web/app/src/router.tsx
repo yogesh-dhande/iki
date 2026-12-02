@@ -31,7 +31,11 @@ import {
   validateNewEntitySearch,
 } from "./entities";
 import { validateAuditSearch } from "./audit-trail";
-import { validateHistorySearch, validateNotebookSearch } from "./notebook-search";
+import {
+  validateHistorySearch,
+  validateNotebookSearch,
+  validateTemplateSearch,
+} from "./notebook-search";
 import { validateLineageSearch } from "./lineage";
 import { validateListSearch } from "./lists";
 import { validateEntrySearch, validateTypePageSearch } from "./lab-lists";
@@ -157,6 +161,12 @@ const NotebookHistory = lazyRouteComponent(
   "NotebookHistory",
 );
 const ProjectNotebook = lazyRouteComponent(() => import("./pages/notebook"), "ProjectNotebook");
+const protocolPages = () => import("./pages/notebook-protocols");
+const ProtocolLibrary = lazyRouteComponent(protocolPages, "ProtocolLibrary");
+const ProtocolPage = lazyRouteComponent(protocolPages, "ProtocolPage");
+const templatePages = () => import("./pages/notebook-templates");
+const TemplateLibrary = lazyRouteComponent(templatePages, "TemplateLibrary");
+const TemplatePage = lazyRouteComponent(templatePages, "TemplatePage");
 const EntityLineage = lazyRouteComponent(() => import("./pages/lineage"), "EntityLineage");
 const EntityViewer = lazyRouteComponent(() => import("./pages/entity-viewer"), "EntityViewer");
 const EntityComponent = lazyRouteComponent(
@@ -344,6 +354,34 @@ const projectNotebookRoute = createRoute({
   validateSearch: validateNotebookSearch,
   loader: ({ context }) => context.queryClient.query(typesQuery),
   component: ProjectNotebook,
+});
+
+// Its notebook library (ADR 0335): protocols, and entry templates.
+const projectProtocolsRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: "notebook/protocols",
+  component: ProtocolLibrary,
+});
+
+const projectProtocolRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: "notebook/protocols/$ref",
+  component: ProtocolPage,
+});
+
+const projectTemplatesRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: "notebook/templates",
+  component: TemplateLibrary,
+});
+
+// ?edit=true: open to be written, as a new template is.
+const projectTemplateRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: "notebook/templates/$ref",
+  validateSearch: validateTemplateSearch,
+  loader: ({ context }) => context.queryClient.query(typesQuery),
+  component: TemplatePage,
 });
 
 const projectFoldersRoute = createRoute({
@@ -888,6 +926,10 @@ const routeTree = rootRoute.addChildren([
       projectMembersRoute,
       projectEntitiesRoute,
       projectNotebookRoute,
+      projectProtocolsRoute,
+      projectProtocolRoute,
+      projectTemplatesRoute,
+      projectTemplateRoute,
       projectFoldersRoute,
       projectRequestsRoute,
       projectStockRoute,
