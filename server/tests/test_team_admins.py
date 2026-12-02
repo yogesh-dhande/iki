@@ -2,10 +2,14 @@
 
 import pytest
 from api_client import problem
+from django.utils import timezone
 from org_world import World
 from test_api import api_as, world
 from test_assignments import made, pk
 from test_lab_roles import give
+from test_review_assignments import assign, assignment
+from test_review_pins import chosen
+from test_review_pins import made as review_record
 from test_states import ANALYST, REVIEWER, roles, set_
 
 from iki_server.audit.models import AuditEvent
@@ -227,3 +231,88 @@ def test_preview_reports_effective_access_and_named_open_work(
         422,
         "validation_failed",
     )
+
+
+@pytest.mark.parametrize("path", ["manual", "link", "scim"])
+def test_roster_changes_flag_reviews_that_lose_the_pinned_role(
+    world: World, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    team = f"/teams/{world.team.pk}"
+    reviewer = world.users["viewer"]
+    subject = f"{team}/members/{reviewer.pk}"
+    org = api_as(world, "org_admin")
+    maintainer = api_as(world, "team_member")
+    grant = ProjectMembership.objects.create(
+        project=world.project, team=world.team, role=ProjectRole.VIEWER
+    )
+    assert give(world, grant, REVIEWER).status_code == 200
+    group = None
+    if path == "scim":
+        reviewer.provisioned_at = timezone.now()
+        reviewer.save(update_fields=["provisioned_at"])
+        group = scim.create_group("Reviewers", "", [reviewer.pk])
+        scim.link_group(group, world.team, by=world.users["org_admin"])
+    else:
+        assert org.put(subject).status_code == 200
+
+    chosen(world, "research")
+    first = review_record(world)["id"]
+    row = assign(world, first, "signed_off", "viewer")
+    if path == "manual":
+        role_path = f"{team}/members/{pk(world, 'team_member')}/role"
+        assert org.put(role_path, {"role": "admin"}).status_code == 200
+        assert org.put(f"{subject}/role", {"role": "admin"}).status_code == 200
+        assert org.put(f"{subject}/role", {"role": "member"}).status_code == 200
+        assert assignment(world, first, "signed_off") == row
+
+        proposal = {"operation": "remove"}
+        roles(world, viewer=(REVIEWER,))
+        assert maintainer.post(f"{subject}/preview", proposal).json()["assignments"] == []
+        roles(world, viewer=())
+        second = review_record(world)["id"]
+        second_row = assign(world, second, "signed_off", "viewer")
+        roles(world, editor=(ANALYST,))
+        sample = made(world, {"reviewer": str(reviewer.pk)})
+        set_(world, "editor", sample["id"], "status", "in_testing")
+        set_(world, "editor", sample["id"], "status", "in_review")
+        monkeypatch.setattr("iki_server.org.roster.ASSIGNMENT_LIMIT", 1)
+        preview = maintainer.post(f"{subject}/preview", proposal)
+        assert preview.status_code == 200, preview.content
+        data = preview.json()
+        assert [(a["id"], a["stage"]) for a in data["assignments"]] == [(sample["id"], None)]
+        assert data["next_assignment_cursor"]
+        data = maintainer.post(
+            f"{subject}/preview", {**proposal, "assignment_cursor": data["next_assignment_cursor"]}
+        ).json()
+        assert [
+            (a["id"], a["stage"], a["review_assignment_id"], a["eligible_after"])
+            for a in data["assignments"]
+        ] == [(first, "signed_off", row["id"], False)]
+        cursor = data["next_assignment_cursor"]
+        assert cursor
+        rest = maintainer.post(
+            f"{subject}/preview", {**proposal, "assignment_cursor": cursor}
+        ).json()
+        assert [a["review_assignment_id"] for a in rest["assignments"]] == [second_row["id"]]
+        assert rest["next_assignment_cursor"] is None
+        assert org.post(f"{subject}/preview", proposal).json()["assignments"] == []
+        assert assignment(world, first, "signed_off") == row
+        assert maintainer.delete(subject).status_code == 204
+        assert maintainer.put(subject).status_code == 200
+    elif path == "link":
+        group = scim.create_group("Empty roster", "", [])
+        scim.link_group(group, world.team, by=world.users["org_admin"])
+    else:
+        assert group is not None
+        scim.replace_group(group, group.display_name, None, [])
+        scim.replace_group(group, group.display_name, None, [reviewer.pk])
+
+    flagged = assignment(world, first, "signed_off")
+    assert flagged["status"] == "needs_reassignment"
+    assert flagged["version"] == row["version"] + 1
+    assert AuditEvent.objects.filter(
+        action="review.assignment_invalidated", data__assignment=row["id"]
+    ).exists()
+    assert Notification.objects.filter(
+        entity_id=first, recipient=world.users["editor"], kind="review.reassignment_needed"
+    ).exists()

@@ -1,6 +1,6 @@
 # 0189. An experiment pins the evidence its witness signs
 
-- Status: Accepted (amended 2026-11-30: a pin shows the record as it was at its revision)
+- Status: Accepted (amended 2026-11-30 and 2026-12-01)
 - Date: 2026-11-22
 
 ## Context
@@ -68,3 +68,27 @@ for a registered record, as Iki already checks a component's request to open one
   open at the revision it was given on.
 
 Pins, and the signatures binding them, are unchanged.
+
+## Amendment of 2026-12-01 — the notebook keeps the experiment's evidence
+
+The experiment is an `NBK` notebook entry (ADR 0335). A project can start it
+from a reusable Experiment template and find it again by its entry kind. It
+can name an outside ELN's entry and revision and an outside protocol's ID and
+revision. A native protocol run keeps its independent publication pin and step
+outcomes. A reference to another Iki entry can be a record block.
+
+Dated sections hold observations. File blocks keep the original files and
+their content hashes. Record blocks and mentions name the samples and results.
+A signing checkpoint pins the revision of every record block, including its
+registry revision where applicable. Result tables link the notebook rows to
+the resulting typed records. Material draws write the source movement and the
+receipt on the notebook entry in the same transaction. A signature covers the
+checkpointed document, the citations and the draw ledger. The notebook review
+roles staff the project's chosen review procedure.
+
+Notebook review version 3 keeps the signed correction returns from version 2.
+Regulated QC requires a native or outside method, or a written method and the
+reason no established method exists. It also requires recorded or pinned
+evidence before the author signs the submission. Research can witness a
+notebook entry without those prerequisites. An outside citation includes its
+identifier and exact revision in every flow.

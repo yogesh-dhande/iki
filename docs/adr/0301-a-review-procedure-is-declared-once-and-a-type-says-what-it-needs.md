@@ -274,3 +274,12 @@ Iki's types, without forking them, wherever the type's needs are met.
   patch soup, and independence stays opaque CEL that the preview can't read.
 - **A procedure per type, named by the type.** That's today's coupling under a new
   name: a lab couldn't apply its SOP to Iki's types.
+
+## Flow guards
+
+A procedure can put ordered guards on destinations in one of its flows. Each
+guard names the record fields its CEL condition and message read. A flow fits
+a type only when those fields are present and the expressions type-check
+against them. The chosen procedure version fixes the guards and their order
+for its records. A version removed from the active declarations remains
+available to records already pinned to it.

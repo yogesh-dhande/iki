@@ -20,7 +20,6 @@ plugins:
   - { name: iki/polymer, local: ../../plugins/polymer, state: active }
   - { name: iki/lots, local: ../../plugins/lots, state: active }
   - { name: iki/plate_assays, local: ../../plugins/plate_assays, state: active }
-  - { name: iki/experiments, local: ../../plugins/experiments, state: active }
   - { name: iki/reagents, local: ../../plugins/reagents, state: active }
   - { name: iki/qc, local: ../../plugins/qc, state: active }
   - { name: iki/qc_release, local: ../../plugins/qc_release, state: active }

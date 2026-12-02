@@ -4,7 +4,7 @@ import hashlib
 import inspect
 import io
 import json
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -1406,6 +1406,41 @@ def test_upstream_as_a_frame_and_as_csv(fake: FakeIki, client: Client) -> None:
     ]
 
 
+def test_review_assignments_use_the_versions_and_due_date_from_the_client(
+    fake: FakeIki, client: Client
+) -> None:
+    route = "/api/v1/entities/QC-000001/review-assignments"
+    user = "01a1ee10-0000-7000-8000-000000000003"
+    row = {"assignee": {"id": user}, "stage": "reviewed", "version": 2}
+    fake.on("GET", route, {"revision": 5, "stages": []})
+    fake.on("GET", route + "/reviewed/eligible", page([{"id": user}]))
+    fake.on("PUT", route + "/reviewed", row)
+    fake.on("GET", "/api/v1/me/review-assignments", page([row]))
+    assignments = client.review_assignments
+    assert assignments.get("QC-000001")["revision"] == 5
+    assert next(iter(assignments.eligible("QC-000001", "reviewed", q="Ada")))["id"] == user
+    assert fake.requests[-1].url.params["q"] == "Ada"
+    changed = assignments.assign(
+        "QC-000001",
+        "reviewed",
+        assignee=user,
+        due_at=datetime(2027, 1, 15, 18, tzinfo=UTC),
+        revision=5,
+        version=1,
+        reason="Covering leave",
+    )
+    assert changed["version"] == 2
+    sent = fake.requests[-1]
+    assert sent.headers["If-Match"] == '"5"'
+    assert json.loads(sent.content) == {
+        "assignee": user,
+        "due_at": "2027-01-15T18:00:00+00:00",
+        "version": 1,
+        "reason": "Covering leave",
+    }
+    assert list(assignments.inbox()) == [changed]
+
+
 def test_signatures_are_read_and_checked_never_given(fake: FakeIki, client: Client) -> None:
     """ADR 0126: the SDK lists a record's signatures and verifies one; it has no way to
     sign, which takes a person signing in again in the web app."""
@@ -1465,6 +1500,26 @@ def test_every_list_is_read_a_page_of_limit_at_a_time(client: Client) -> None:
                 assert signature.parameters["limit"].default == 50, f"{type(part).__name__}.{name}"
                 checked += 1
     assert checked >= 20
+
+
+def test_notebook_reference_methods(fake: FakeIki, client: Client) -> None:
+    target = "01a1ee10-0000-7000-8000-000000000001"
+    base = "/api/v1/notebook-entries/NBK-000001/references"
+    fake.on("GET", base, {"items": [], "next_cursor": None})
+    assert list(client.notebooks.references("NBK-000001", revision=3, limit=2)) == []
+    assert dict(fake.requests[-1].url.params) == {"revision": "3", "draft": "false", "limit": "2"}
+
+    path = f"/api/v1/notebook-references/{target}/mentioned-in"
+    items = [{"id": "entry", "hrid": "NBK-000001", "title": "Assay notes", "revision": 3}]
+    fake.on("GET", path, {"items": items, "next_cursor": None})
+    assert list(client.notebooks.mentioned_in(target, limit=2)) == items
+    assert dict(fake.requests[-1].url.params) == {"limit": "2"}
+
+    fake.on(
+        "GET", f"/api/v1/projects/{target}/notebook/entries", {"items": [], "next_cursor": None}
+    )
+    assert list(client.notebooks.list(target, entry_kind="experiment")) == []
+    assert fake.requests[-1].url.params["entry_kind"] == "experiment"
 
 
 def test_notebook_drafts_keep_both_save_preconditions(fake: FakeIki, client: Client) -> None:

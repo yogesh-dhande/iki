@@ -2,7 +2,7 @@ apiVersion: iki/v1
 kind: FieldGroup
 name: NotebookDocument
 label: Notebook document
-schema_version: 2
+schema_version: 3
 description: The ordered blocks in a notebook entry or protocol method.
 fields:
   body:
@@ -21,7 +21,7 @@ fields:
           {
             type: enum,
             required: true,
-            values: [section, prose, checklist, image, file, step, table, prompt],
+            values: [section, prose, checklist, image, file, step, table, prompt, mention, record],
           }
         date: { type: date, description: A dated section's date. }
         heading: { type: string, max_length: 200, description: A dated section's heading. }
@@ -128,3 +128,24 @@ fields:
                             items:
                               type: [string, number, boolean, "null"]
                               maxLength: 10000
+
+        record_id:
+          type: string
+          max_length: 36
+          pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          description: The record or file named by a mention or record block.
+        record_revision:
+          type: int
+          min: 1
+          max: 2147483647
+          description: The target revision that Iki pins at a signing checkpoint.
+        entry_revision:
+          type: int
+          min: 1
+          max: 2147483647
+          description: The registry entry revision that Iki pins along with a record of it.
+        run_snapshot:
+          type: string
+          max_length: 64
+          pattern: "^[0-9a-f]{64}$"
+          description: The SHA-256 of the worker run snapshot Iki pins for signing.

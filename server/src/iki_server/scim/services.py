@@ -13,12 +13,12 @@ from uuid import UUID
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import Q, QuerySet
 from django.utils import timezone
 
 from iki_server.accounts.models import User, claim_placeholder
 from iki_server.audit import log as audit
-from iki_server.org.models import Team, TeamMembership, TeamRole
+from iki_server.org.models import Project, Team, TeamMembership, TeamRole
 from iki_server.org.services import Refused
 from iki_server.scim.models import ScimGroup, ScimGroupMember
 
@@ -86,13 +86,30 @@ def _email(profile: Profile, fallback: str = "") -> str:
     return email
 
 
+def _lock_projects_of(people: QuerySet[User], *, teams: Iterable[Team] = ()) -> None:
+    """Lock these projects before their users, as review signing does."""
+    from iki_server.reviews import assignments
+
+    assignments.lock_membership_projects(
+        Project.objects.filter(
+            Q(memberships__user__in=people)
+            | Q(memberships__team__memberships__user__in=people)
+            | Q(memberships__team__in=teams)
+        )
+    )
+
+
 def _set_active(user: User, active: bool) -> None:
     if user.is_active == active:
         return
+    from iki_server.reviews import assignments
+
     user.is_active = active
     # Saving an inactive user ends their sessions (accounts.signals).
     user.save(update_fields=["is_active"])
     audit.record("user.activated" if active else "user.deactivated", target=user)
+    if not active:
+        assignments.roles_changed(actor=None, users=User.objects.filter(pk=user.pk))
 
 
 def provision(profile: Profile) -> User:
@@ -105,11 +122,10 @@ def provision(profile: Profile) -> User:
         raise invalid("userName is required.")
     email = _email(profile)
     with transaction.atomic():
-        matches = list(
-            User.objects.select_for_update().filter(
-                Q(email=email) | Q(scim_user_name=profile.user_name)
-            )
-        )
+        matching = User.objects.filter(Q(email=email) | Q(scim_user_name=profile.user_name))
+        if profile.active is False:
+            _lock_projects_of(matching)
+        matches = list(matching.select_for_update())
         if len(matches) > 1 or any(
             user.is_provisioned or user.is_service_account for user in matches
         ):
@@ -147,6 +163,8 @@ _PROFILE_FIELDS = ("email", "name", "scim_user_name", "scim_external_id", "scim_
 def update(user: User, profile: Profile) -> User:
     """Applies the given attributes; ``None`` leaves an attribute unchanged."""
     with transaction.atomic():
+        if profile.active is False:
+            _lock_projects_of(User.objects.filter(pk=user.pk))
         user = User.objects.select_for_update().get(pk=user.pk)
         before = {f: getattr(user, f) for f in _PROFILE_FIELDS}
         if profile.user_name is not None:
@@ -190,8 +208,16 @@ def deprovision(user: User) -> None:
     back over.
     """
     with transaction.atomic():
-        user = User.objects.select_for_update().get(pk=user.pk)
         teams = _teams_of_groups(ScimGroupMember.objects.filter(user=user).values("group"))
+        # sync_team also locks teams before projects, and a signing can reference this user.
+        if teams:
+            teams = list(
+                Team.objects.filter(pk__in=[team.pk for team in teams])
+                .order_by("pk")
+                .select_for_update(no_key=True)
+            )
+        _lock_projects_of(User.objects.filter(pk=user.pk), teams=teams)
+        user = User.objects.select_for_update().get(pk=user.pk)
         ScimGroupMember.objects.filter(user=user).delete()
         _set_active(user, False)
         user.provisioned_at = None
@@ -368,11 +394,13 @@ def delete_group(group: ScimGroup) -> None:
 # --- Teams -----------------------------------------------------------------------
 
 
-def sync_team(team: Team) -> None:
+def sync_team(team: Team, *, by: User | None = None) -> None:
     """Makes a linked team's members exactly the members of its groups.
 
     A team no group is linked to is left alone.
     """
+    from iki_server.reviews import assignments
+
     with transaction.atomic():
         team = Team.objects.select_for_update(no_key=True).get(pk=team.pk)
         groups = list(ScimGroup.objects.filter(team=team).order_by("display_name"))
@@ -383,14 +411,25 @@ def sync_team(team: Team) -> None:
             ScimGroupMember.objects.filter(group__in=groups).values_list("user_id", flat=True)
         )
         current = set(TeamMembership.objects.filter(team=team).values_list("user_id", flat=True))
+        if current == wanted:
+            return
+        projects = Project.objects.filter(memberships__team=team)
+        assignments.lock_membership_projects(projects)
         joining = User.objects.filter(pk__in=wanted - current)
         leaving = User.objects.filter(pk__in=current - wanted)
         for user in joining:
             TeamMembership.objects.create(team=team, user=user, added_by=None)
-            audit.record("team.member_added", target=user, team=team, data={"groups": names})
+            audit.record(
+                "team.member_added", actor=by, target=user, team=team, data={"groups": names}
+            )
         for user in leaving:
             TeamMembership.objects.filter(team=team, user=user).delete()
-            audit.record("team.member_removed", target=user, team=team, data={"groups": names})
+            audit.record(
+                "team.member_removed", actor=by, target=user, team=team, data={"groups": names}
+            )
+        assignments.roles_changed(
+            actor=by, projects=projects, users=User.objects.filter(pk__in=wanted ^ current)
+        )
 
 
 @dataclass(frozen=True)
@@ -412,6 +451,8 @@ def preview_link(group: ScimGroup, team: Team) -> LinkPreview:
 
 def link_group(group: ScimGroup, team: Team, *, by: User) -> None:
     """From now on, ``group`` decides who is on ``team`` (with any other linked groups)."""
+    from iki_server.reviews import assignments
+
     with transaction.atomic():
         group = _locked(group)
         if group.team_id == team.pk:
@@ -422,6 +463,8 @@ def link_group(group: ScimGroup, team: Team, *, by: User) -> None:
         list(Team.objects.filter(pk__in=ids).order_by("pk").select_for_update(no_key=True))
         if team.memberships.filter(role=TeamRole.ADMIN).exists():
             raise Refused(f"Remove the Team Admin roles in {team.name} before linking a group.")
+        if previous is not None:
+            assignments.lock_membership_projects(Project.objects.filter(memberships__team__in=ids))
         group.team = team
         group.save(update_fields=["team", "updated_at"])
         audit.record(
@@ -431,9 +474,9 @@ def link_group(group: ScimGroup, team: Team, *, by: User) -> None:
             team=team,
             data={"previous_team": previous.name if previous else None},
         )
-        sync_team(team)
+        sync_team(team, by=by)
         if previous is not None:
-            sync_team(previous)
+            sync_team(previous, by=by)
 
 
 def unlink_group(group: ScimGroup, *, by: User) -> None:
@@ -447,4 +490,4 @@ def unlink_group(group: ScimGroup, *, by: User) -> None:
         group.team = None
         group.save(update_fields=["team", "updated_at"])
         audit.record("scim.group_unlinked", actor=by, target=group, team=team)
-        sync_team(team)
+        sync_team(team, by=by)

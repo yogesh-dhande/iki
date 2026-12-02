@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from django.core.exceptions import PermissionDenied
@@ -22,6 +23,22 @@ if TYPE_CHECKING:
 
 TYPE = notebook_library.TEMPLATE
 BLOCKS = frozenset({"section", "prose", "checklist", "prompt", "table"})
+
+
+def experiment_body() -> list[dict[str, Any]]:
+    return [
+        {"kind": "prompt", "prompt_label": "Purpose", "prompt_hint": "What are you testing?"},
+        {
+            "kind": "prompt",
+            "prompt_label": "Method",
+            "prompt_hint": "Record the method or cite the protocol and version you followed.",
+        },
+        {
+            "kind": "prompt",
+            "prompt_label": "Observations",
+            "prompt_hint": "Record what happened, and add relevant files or records.",
+        },
+    ]
 
 
 def catalogue(project: Project) -> QuerySet[NotebookTemplate]:
@@ -76,6 +93,9 @@ def start_from(
         raise Http404("No such notebook template.")
     values = services.values_at(live, live.revision)
     body = notebooks.reusable_blocks(values[notebooks.BODY], start.section_date, template=True)
+    start = replace(
+        start, entry_kind=start.entry_kind or values.get(notebooks.ENTRY_KIND) or "note"
+    )
     origin = notebooks.Origin(live.pk, live.revision, notebooks.TEMPLATE_ORIGIN)
     if protocol := values.get("protocol"):
         version = protocols.current_for(target, protocol)

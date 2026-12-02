@@ -112,7 +112,6 @@ FIRST_PARTY = frozenset(
         "iki/lots",
         "iki/strains",
         "iki/plate_assays",
-        "iki/experiments",
         "iki/reagents",
         "iki/qc_release",
         "iki/sequencing",

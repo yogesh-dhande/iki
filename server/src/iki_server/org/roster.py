@@ -13,6 +13,7 @@ from iki_server.entities import assignments
 from iki_server.org import lab_roles, services
 from iki_server.org.models import Project, ProjectMembership, ProjectRole, Team, TeamMembership
 from iki_server.org.services import RosterOperation
+from iki_server.reviews import assignments as reviews
 
 ASSIGNMENT_LIMIT = 100
 _CURSOR_SALT = "iki.org.roster.assignments"
@@ -25,6 +26,7 @@ class ProjectImpact:
     role_after: ProjectRole | None
     lab_roles_gained: list[str]
     lab_roles_lost: list[str]
+    lab_roles_after: frozenset[str]
 
 
 @dataclass(frozen=True)
@@ -84,6 +86,7 @@ def _project_impacts(team: Team, user: User, *, adding: bool) -> list[ProjectImp
                 role_after,
                 sorted(labs_after - labs_before),
                 sorted(labs_before - labs_after),
+                labs_after,
             )
         )
     return impacts
@@ -102,13 +105,19 @@ def preview(
     membership = services.roster_membership(locked, user, operation, by=by)
     signer = signing.Signer(salt=_CURSOR_SALT)
     context = [str(locked.pk), str(user.pk), str(by.pk), operation]
-    after = None
+    after_work = None
+    after_review = None
     if assignment_cursor:
         try:
-            cursor_context, type_name, field, record_id = signer.unsign_object(assignment_cursor)
-            if cursor_context != context:
+            cursor_context, kind, *position = signer.unsign_object(assignment_cursor)
+            if cursor_context != context or kind not in {"work", "review"}:
                 raise ValueError
-            after = (type_name, field, UUID(record_id))
+            if kind == "review":
+                (assignment_id,) = position
+                after_review = UUID(assignment_id)
+            else:
+                type_name, field, record_id = position
+                after_work = (type_name, field, UUID(record_id))
         except (signing.BadSignature, ValueError) as error:
             raise BadCursor from error
     adding = operation == "add"
@@ -124,17 +133,30 @@ def preview(
                 roles.add(None)
             if roles:
                 changed_roles[impact.project.pk] = frozenset(roles)
-        if changed_roles:
+        if changed_roles and after_review is None:
             named_work = assignments.named_open_work(
                 by,
                 user,
                 changed_roles,
                 eligible_after=adding,
                 limit=ASSIGNMENT_LIMIT + 1,
-                after=after,
+                after=after_work,
+            )
+        if not adding and len(named_work) <= ASSIGNMENT_LIMIT:
+            named_work.extend(
+                reviews.preview_role_losses(
+                    by,
+                    user,
+                    {p.project.pk: p.lab_roles_after for p in projects if p.lab_roles_lost},
+                    after=after_review,
+                    limit=ASSIGNMENT_LIMIT + 1 - len(named_work),
+                )
             )
     next_cursor = None
     if len(named_work) > ASSIGNMENT_LIMIT:
         last = named_work[ASSIGNMENT_LIMIT - 1]
-        next_cursor = signer.sign_object([context, last.type, last.field, str(last.id)])
+        if isinstance(last, reviews.NamedReview):
+            next_cursor = signer.sign_object([context, "review", str(last.review_assignment_id)])
+        else:
+            next_cursor = signer.sign_object([context, "work", last.type, last.field, str(last.id)])
     return Preview(True, projects, named_work[:ASSIGNMENT_LIMIT], next_cursor)

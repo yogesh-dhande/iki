@@ -20,11 +20,13 @@ team.
    effective access after accounting for direct grants and other teams. Show
    lab roles gained or lost even when the project role stays the same.
 4. Review `assignments` for the person’s named open work that becomes eligible
-   or ineligible. Each entry gives the record ID, HRID, assignment field,
-   project and resulting eligibility. The preview shows up to 100 assignments
+   or ineligible and pinned reviews that would need a substitute. Each entry
+   gives the record ID, HRID, field, project and resulting eligibility. A pinned
+   review has a `stage` and `review_assignment_id`. The preview shows up to 100 assignments
    you can read per page. To see more, repeat the preview with
    `next_assignment_cursor` as `assignment_cursor`. The assignment itself stays
-   on the record.
+   on the record. An invalidated pinned review needs a substitute even if the
+   reviewer later regains the role.
 5. When ready, `PUT` or `DELETE` the member URL without `/preview`. To appoint or
    demote a current member, an Org Admin sends `PUT` to the same URL with
    `/role` appended and the body `{"role":"admin"}` or `{"role":"member"}`.

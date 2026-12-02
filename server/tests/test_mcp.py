@@ -145,6 +145,10 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
     assert [t["name"] for t in listed] == [
         "whoami",
         "list_work_items",
+        "get_review_assignments",
+        "list_eligible_reviewers",
+        "assign_reviewer",
+        "list_my_review_assignments",
         "list_projects",
         "list_teams",
         "get_team",
@@ -179,8 +183,11 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "delete_folder",
         "list_record_folders",
         "list_record_organization_events",
+        "list_notebook_entries",
         "get_notebook_draft",
         "save_notebook_draft",
+        "get_notebook_references",
+        "list_notebook_mentions",
         "get_notebook_result_columns",
         "check_notebook_result_table",
         "get_notebook_result_table",
@@ -262,6 +269,7 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "add_team_member",
         "remove_team_member",
         "set_team_member_role",
+        "assign_reviewer",
         "create_app",
         "create_view",
         "preview_app",
@@ -623,6 +631,35 @@ async def test_notebook_protocol_tools_use_the_published_method_and_pinned_step(
     )
     assert recorded["steps"][0]["by"] == str(world.users["editor"].pk)
     assert recorded["steps"][0]["status"] == "done"
+
+
+async def test_notebook_reference_tools_resolve_targets_and_backlinks(world: World) -> None:
+    from test_notebook_entries import choose, make
+
+    def create_entries() -> tuple[str, str]:
+        choose(world, "author_signed")
+        target = make(world, title="Assay readings")
+        notebook = make(
+            world,
+            title="Assay report",
+            entry_kind="experiment",
+            body=[{"kind": "mention", "record_id": target["id"]}],
+        )
+        return str(notebook["id"]), str(target["id"])
+
+    entry, target = await sync_to_async(create_entries)()
+    token = await token_for(world, scope="read")
+    found = data(await tool(token, "get_notebook_references", ref=entry))
+    assert found["items"][0]["target"]["title"] == "Assay readings"
+    backlinks = data(await tool(token, "list_notebook_mentions", record_id=target))
+    assert [item["id"] for item in backlinks["items"]] == [entry]
+
+    experiments = data(
+        await tool(
+            token, "list_notebook_entries", project=str(world.project.pk), entry_kind="experiment"
+        )
+    )
+    assert [item["id"] for item in experiments["items"]] == [entry]
 
 
 async def test_notebook_capture_tools_check_submit_and_trace_a_saved_row(world: World) -> None:
@@ -1284,7 +1321,7 @@ async def test_agents_set_records_states(world: World) -> None:
 
 
 async def test_mcp_discloses_a_signed_return_and_cannot_perform_it(world: World) -> None:
-    from test_notebook_entries import AUTHOR, QA, REVIEWER, choose, make
+    from test_notebook_entries import AUTHOR, QA, REVIEWER, choose, make, prose
     from test_signatures import ready, second_factor_provider, signed
     from test_states import roles
 
@@ -1292,7 +1329,14 @@ async def test_mcp_discloses_a_signed_return_and_cannot_perform_it(world: World)
         roles(world, editor=(AUTHOR,), admin=(REVIEWER,), viewer=(QA,))
         ready(world, second_factor_provider())
         choose(world, "regulated_qc")
-        ref = str(make(world, title="An entry awaiting review")["id"])
+        entry = make(
+            world,
+            title="An entry awaiting review",
+            protocol_id="SOP-7",
+            protocol_revision="2",
+            body=[prose("Recorded the sample reading.")],
+        )
+        ref = str(entry["id"])
         signed(world, "editor", ref, "submitted", field="review")
         return ref
 
@@ -1434,6 +1478,41 @@ async def test_agent_reads_request_references_with_its_persons_access(world: Wor
     readable = data(await tool(requester, "get_entity", ref=made["hrid"]))["entity"]
     assert readable["values"]["private_sample"] == private["id"]
     assert readable["refs"][private["id"]]["hrid"] == private["hrid"]
+
+
+async def test_agents_route_a_review_and_the_named_person_can_find_it(world: World) -> None:
+    from test_review_pins import chosen, made
+    from test_states import REVIEWER, roles
+
+    def record() -> dict[str, Any]:
+        chosen(world, "research")
+        roles(world, viewer=(REVIEWER,))
+        return made(world)
+
+    made_record = await sync_to_async(record)()
+    ref = made_record["id"]
+    token = await token_for(world)
+    stages = data(await tool(token, "get_review_assignments", ref=ref))
+    stage = stages["stages"][0]["id"]
+    candidates = data(await tool(token, "list_eligible_reviewers", ref=ref, stage=stage))
+    reviewer = str(world.users["viewer"].pk)
+    assert [person["id"] for person in candidates["items"]] == [reviewer]
+    row = data(
+        await tool(
+            token,
+            "assign_reviewer",
+            ref=ref,
+            revision=stages["revision"],
+            stage=stage,
+            assignee=reviewer,
+            due_at="2027-01-15T18:00:00Z",
+            version=None,
+        )
+    )
+    assert row["assignee"]["id"] == reviewer
+    assert data(await tool(token, "list_my_review_assignments"))["items"] == []
+    their_token = await token_for(world, "viewer")
+    assert data(await tool(their_token, "list_my_review_assignments"))["items"] == [row]
 
 
 async def test_agents_read_their_persons_work_and_name_people(world: World) -> None:
@@ -1726,7 +1805,11 @@ async def test_agents_read_and_verify_signatures_but_cant_give_them(world: World
     checked = data(await tool(token, "verify_signature", signature=signature["id"]))
     assert checked["valid"] is True
     tools = (await rpc(token, "tools/list")).json()["result"]["tools"]
-    assert not [t["name"] for t in tools if "sign" in t["name"] and "signature" not in t["name"]]
+    signing_words = {"sign", "signing", "signature", "signatures"}
+    assert {t["name"] for t in tools if signing_words.intersection(t["name"].split("_"))} == {
+        "get_signatures",
+        "verify_signature",
+    }
     analyst = await token_for(world, "editor")
     refused = error(
         await tool(

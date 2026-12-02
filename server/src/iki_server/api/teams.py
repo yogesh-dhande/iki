@@ -168,14 +168,16 @@ class TeamRosterAssignmentImpact(Schema):
     field_label: str
     required_lab_role: str | None
     eligible_after: bool
+    stage: str | None = Field(None, description="The pinned stage of a review assignment.")
+    review_assignment_id: UUID | None = Field(None, description="ID of the review assignment.")
 
 
 class TeamRosterPreviewOut(Schema):
     changes_membership: bool
     projects: list[TeamRosterProjectImpact]
     assignments: list[TeamRosterAssignmentImpact] = Field(
-        description="Open assignments naming the person whose eligibility would change, "
-        "among records the caller can read. At most 100."
+        description="Open work and pinned review assignments whose eligibility would change, "
+        "among records the caller can read. At most 100 per page."
     )
     next_assignment_cursor: str | None
 

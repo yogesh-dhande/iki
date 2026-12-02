@@ -242,6 +242,7 @@ def refusals_of(
     held: Mapping[UUID, Sequence[RuleHold]] | None = None,
     *,
     unseen: list[dict[str, int]] | None = None,
+    actors: Sequence[User] | None = None,
 ) -> list[dict[str, Refusal]]:
     """:func:`refusals` for each of ``asks``, a page of records' at once: what their guards
     read is read once for all of them, and they're evaluated together. ``held``: the
@@ -257,6 +258,8 @@ def refusals_of(
     from iki_server.org import permissions
     from iki_server.reviews import pins
 
+    # For a reviewer picker, evaluate the same record for several possible signers
+    # while sharing the reads. No candidate receives any of the refusal messages.
     out: list[dict[str, Refusal]] = [{} for _ in asks]
     if unseen is not None:
         unseen[:] = [{} for _ in asks]
@@ -323,12 +326,13 @@ def refusals_of(
         }
         project = entity.owner_project
         assert project is not None  # noqa: S101 - only a project's records are asked
-        if user is None:
+        person = actors[i] if actors is not None else user
+        if person is None:
             actor = dict(_NO_ONE)
         else:
-            roles = permissions.lab_roles(user, project)
-            actor = _actor(user, roles, _plugin_of(type_name, ask.field))
-        if user is not None and not actor["person"]:
+            roles = permissions.lab_roles(person, project)
+            actor = _actor(person, roles, _plugin_of(type_name, ask.field))
+        if person is not None and not actor["person"]:
             # No one to tell apart from whoever made the earlier changes: no guard can say yes.
             out[i] = {
                 s.name: Refusal(g, "It couldn’t be checked: no one is acting.")

@@ -1240,6 +1240,21 @@ fn every_accepted_form_evaluates_through_the_module() {
 }
 
 #[test]
+fn trim_distinguishes_written_text_from_whitespace() {
+    let expressions = &[
+        ("'\\u00a0\\t '.trim() == ''", Kind::Condition),
+        ("' \\tmeasure\\n '.trim() == 'measure'", Kind::Condition),
+    ];
+    let outcomes = evaluated_with(&json!({}), expressions, &[json!({})]);
+    assert!(
+        outcomes[0]
+            .iter()
+            .all(|outcome| matches!(outcome, RuleEvaluated::Value { value: true })),
+        "{outcomes:?}"
+    );
+}
+
+#[test]
 fn json_is_read_by_its_schema() {
     let (schemas, _) = kinds();
     let out = evaluated_with(

@@ -17,7 +17,7 @@ from uuid import UUID
 from django.conf import settings
 from mcp.server.mcpserver import MCPServer
 from mcp_types import CallToolResult, TextContent, ToolAnnotations
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from iki_server.amounts.models import DrawPurpose
 from iki_server.api.entities import Condition, SortIn
@@ -412,6 +412,97 @@ def build() -> MCPServer:
         }
         where = "/me/open-work-items" if open_to_my_roles else "/me/work-items"
         return answer(await call("GET", where, query=query))
+
+    @server.tool(annotations=READ, title="Get a record's review assignments")
+    async def get_review_assignments(ref: Ref, project: UUID | None = None) -> CallToolResult:
+        """Read the pinned review stages, each assignment, and the record revision."""
+        return answer(
+            await call(
+                "GET",
+                path("/entities/{ref}/review-assignments", ref=ref),
+                query={"project": str(project) if project else None},
+            )
+        )
+
+    @server.tool(annotations=READ, title="List eligible reviewers")
+    async def list_eligible_reviewers(
+        ref: Ref,
+        stage: str,
+        q: str = "",
+        project: UUID | None = None,
+        limit: Limit = DEFAULT_LIMIT,
+        cursor: Cursor = None,
+    ) -> CallToolResult:
+        """List people the server currently allows the author to name for this stage.
+        The list already applies signer roles and independence rules."""
+        return answer(
+            await call(
+                "GET",
+                path("/entities/{ref}/review-assignments/{stage}/eligible", ref=ref, stage=stage),
+                query={
+                    "q": q,
+                    "project": str(project) if project else None,
+                    "limit": limit,
+                    "cursor": cursor,
+                },
+            )
+        )
+
+    @server.tool(annotations=CHANGE, title="Name or substitute a reviewer")
+    async def assign_reviewer(
+        ref: Ref,
+        revision: Revision,
+        stage: str,
+        assignee: UUID,
+        due_at: AwareDatetime,
+        version: Annotated[
+            int | None,
+            Field(
+                description="Current assignment version, or null for the first nomination.", ge=1
+            ),
+        ],
+        reason: Annotated[
+            str,
+            Field(max_length=2000, description="Required for a substitution or due-date change."),
+        ] = "",
+        project: UUID | None = None,
+    ) -> CallToolResult:
+        """Name an eligible person to make a pinned review decision. Use the revision and
+        assignment version from get_review_assignments. Give a reason when changing it.
+        This routes work. The reviewer makes their own decision by signing in Iki."""
+        return answer(
+            await call(
+                "PUT",
+                path("/entities/{ref}/review-assignments/{stage}", ref=ref, stage=stage),
+                body={
+                    "assignee": str(assignee),
+                    "due_at": due_at.isoformat(),
+                    "version": version,
+                    "reason": reason,
+                },
+                query={"project": str(project) if project else None},
+                if_match=f'"{revision}"',
+            )
+        )
+
+    @server.tool(annotations=READ, title="List my pending review assignments")
+    async def list_my_review_assignments(
+        project: UUID | None = None,
+        limit: Limit = DEFAULT_LIMIT,
+        cursor: Cursor = None,
+    ) -> CallToolResult:
+        """The person's actionable review assignments, earliest due first."""
+        return answer(
+            await call(
+                "GET",
+                "/me/review-assignments",
+                query={
+                    "project": str(project) if project else None,
+                    "limit": limit,
+                    "cursor": cursor,
+                },
+            )
+        )
 
     @server.tool(annotations=READ, title="List projects")
     async def list_projects(
@@ -1144,6 +1235,30 @@ def build() -> MCPServer:
             )
         )
 
+    @server.tool(annotations=READ, title="List project notebook entries")
+    async def list_notebook_entries(
+        project: UUID,
+        entry_kind: Literal["note", "experiment"] | None = None,
+        query: Annotated[str, Field(max_length=200)] = "",
+        archived: bool = False,
+        limit: Limit = DEFAULT_LIMIT,
+        cursor: Cursor = None,
+    ) -> CallToolResult:
+        """Find a project's notebook entries by title, HRID or kind, such as experiment."""
+        return answer(
+            await call(
+                "GET",
+                path("/projects/{project_id}/notebook/entries", project_id=str(project)),
+                query={
+                    "entry_kind": entry_kind,
+                    "q": query,
+                    "archived": archived,
+                    "limit": limit,
+                    "cursor": cursor,
+                },
+            )
+        )
+
     @server.tool(annotations=READ, title="Resume a notebook entry")
     async def get_notebook_draft(ref: Ref) -> CallToolResult:
         """Read the entry's latest saved document and the revision and edit numbers to
@@ -1163,6 +1278,42 @@ def build() -> MCPServer:
                 path("/notebook-entries/{ref}/draft", ref=ref),
                 if_match=f'"{revision}"',
                 body=draft.model_dump(mode="json", exclude_none=True),
+            )
+        )
+
+    @server.tool(annotations=READ, title="Resolve notebook record references")
+    async def get_notebook_references(
+        ref: Ref,
+        revision: Revision | None = None,
+        draft: bool = False,
+        limit: Limit = DEFAULT_LIMIT,
+        cursor: Cursor = None,
+    ) -> CallToolResult:
+        """Read mentions and record blocks in a notebook revision or saved draft.
+        Private targets are shown as unresolved. Record blocks report pins and newer versions."""
+        return answer(
+            await call(
+                "GET",
+                path("/notebook-entries/{ref}/references", ref=ref),
+                query={
+                    "revision": revision,
+                    "draft": str(draft).lower(),
+                    "limit": limit,
+                    "cursor": cursor,
+                },
+            )
+        )
+
+    @server.tool(annotations=READ, title="Find notebook entries mentioning a record")
+    async def list_notebook_mentions(
+        record_id: UUID, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
+    ) -> CallToolResult:
+        """List the readable notebook entries that mention or embed a readable record or file."""
+        return answer(
+            await call(
+                "GET",
+                path("/notebook-references/{record_id}/mentioned-in", record_id=str(record_id)),
+                query={"limit": limit, "cursor": cursor},
             )
         )
 

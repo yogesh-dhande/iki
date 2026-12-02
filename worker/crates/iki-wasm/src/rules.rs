@@ -14,6 +14,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use cel::common::types::CelString;
 use serde::{Deserialize, Serialize};
 
 use crate::expressions::{self, MAX_DEPTH, MAX_LENGTH};
@@ -635,10 +636,24 @@ fn declared(variables: &BTreeMap<String, Schema>) -> BTreeMap<String, Ty> {
         .collect()
 }
 
+fn trim(text: &CelString<'_>) -> CelString<'static> {
+    text.trim().to_owned().into()
+}
+
+#[expect(
+    clippy::expect_used,
+    reason = "the standard environment has no trim overload"
+)]
+fn rule_env() -> Arc<cel::Env> {
+    let mut env = cel::Env::stdlib();
+    cel::add_member_overload!(env, fn trim: (CelString) -> CelString).expect("register trim");
+    Arc::new(env)
+}
+
 /// Whether each expression checks against the variables, and what it reads.
 #[must_use]
 pub fn check(request: &CheckRequest) -> Vec<RuleChecked> {
-    let probes = Probes::new(Arc::new(cel::Env::stdlib()));
+    let probes = Probes::new(rule_env());
     let variables = declared(&request.variables);
     request
         .expressions
@@ -658,7 +673,7 @@ pub fn check(request: &CheckRequest) -> Vec<RuleChecked> {
 /// expression. An expression that doesn't check fails in every context, saying why.
 #[must_use]
 pub fn evaluate(request: &EvaluateRequest) -> Vec<Vec<RuleEvaluated>> {
-    let probes = Probes::new(Arc::new(cel::Env::stdlib()));
+    let probes = Probes::new(rule_env());
     let variables = declared(&request.variables);
     let analysed: Vec<Result<Analysed, Rejection>> = request
         .expressions

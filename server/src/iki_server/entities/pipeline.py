@@ -343,6 +343,7 @@ def commit(plan: Plan, checked: Checked | None) -> Committed:
 
 def _commit(plan: Plan, checked: Checked | None) -> Committed:
     from iki_server.entities import notebook_templates, notebooks, protocols
+    from iki_server.reviews import assignments, pins
 
     entity = plan.entity
     record = getattr(entity, "registry_id", None) is None
@@ -384,6 +385,8 @@ def _commit(plan: Plan, checked: Checked | None) -> Committed:
             _tell(plan, revision, was)
             # The standing guards of the records it refers to, and its own (ADR 0320).
             standing.noticed(entity, revision, was)
+            if pins.review_of(entity.type) is not None:
+                assignments.changed(entity, revision)
     if checked is not None and record:
         _keep(plan, checked, revision)
     return Committed(revision)

@@ -1090,6 +1090,18 @@ class NotebookEdit(models.Model):
         ]
 
 
+class NotebookRunSnapshot(models.Model):
+    """A worker run's evidence at a notebook signing checkpoint, addressed by its hash."""
+
+    APPEND_ONLY = True
+
+    sha256 = models.CharField(max_length=64, primary_key=True)
+    content = models.JSONField()
+
+    class Meta:
+        db_table = "iki_notebook_run_snapshot"
+
+
 class NotebookCapture(models.Model):
     """One logical submission of a result table in a notebook entry."""
 

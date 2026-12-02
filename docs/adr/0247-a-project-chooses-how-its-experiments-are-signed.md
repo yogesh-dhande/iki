@@ -3,6 +3,7 @@
 - Status: Accepted
 - Superseded in part by [0301](0301-a-review-procedure-is-declared-once-and-a-type-says-what-it-needs.md) and [0302](0302-a-project-chooses-each-types-review-procedure-and-the-server-pins-it.md): an experiment is pinned at create and never re-pinned
 - Amended by [0328](0328-experiments-equipment-and-verifications-are-signed-by-declared-procedures.md): the flows are `iki/experiments.experiment_review@1`'s, chosen through its starter
+- Amended by [0335](0335-a-notebook-entry-is-an-entity-and-its-requests-track-each-sample.md): experiments use notebook entries and their project review choice
 - Date: 2026-11-26
 - Refines: [0189](0189-an-experiment-pins-the-evidence-its-witness-signs.md),
   [0198](0198-a-project-applies-a-versioned-assay-starter.md),

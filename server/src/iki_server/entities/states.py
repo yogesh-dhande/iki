@@ -402,6 +402,7 @@ def conditions_of(
         checking,
         holds,
         notebook_capture,
+        notebook_references,
         notebooks,
         protocols,
         requests,
@@ -411,16 +412,23 @@ def conditions_of(
     pending_notebooks = notebooks.pending_ids(
         a.entity for a in asks if any(st.signatures or st.locks for st in a.states)
     )
-    capture_blockers = notebook_capture.review_blockers(
-        user,
-        {
-            a.entity.pk: a.values.get(notebooks.BODY) or []
-            for a in asks
-            if a.entity.pk not in pending_notebooks
-            and notebooks.is_entry(a.entity.type)
-            and any(st.signatures or st.locks for st in a.states)
-        },
+    notebook_bodies = {
+        a.entity.pk: a.values.get(notebooks.BODY) or []
+        for a in asks
+        if a.entity.pk not in pending_notebooks
+        and notebooks.is_entry(a.entity.type)
+        and any(st.signatures or st.locks for st in a.states)
+    }
+    open_with_refs = {
+        a.entity.pk: a.entity
+        for a in asks
+        if not a.entity.locked
+        and notebook_references.has_blocks(notebook_bodies.get(a.entity.pk, ()))
+    }
+    uncheckpointed = open_with_refs.keys() - notebook_references.current_checkpoints(
+        list(open_with_refs.values())
     )
+    capture_blockers = notebook_capture.review_blockers(user, notebook_bodies)
     held = holds.open_of(
         {a.entity.pk for a in asks if any(st.locks or st.guards for st in a.states)}
     )
@@ -450,6 +458,11 @@ def conditions_of(
                 if candidate.signatures or candidate.locks:
                     found[candidate.name] = (notebooks.CHECKPOINT_NEEDED, None)
         for candidate in candidates:
+            if (candidate.signatures or candidate.locks) and (
+                entity.pk in uncheckpointed
+                or notebook_references.needs_checkpoint(notebook_bodies.get(entity.pk, ()))
+            ):
+                found[candidate.name] = (notebooks.CHECKPOINT_NEEDED, None)
             if entity.pk in capture_blockers and (candidate.signatures or candidate.locks):
                 found[candidate.name] = (capture_blockers[entity.pk], None)
             why = protocols.state_problem(user, entity, field, candidate, ask.values)

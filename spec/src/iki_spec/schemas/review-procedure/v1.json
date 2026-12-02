@@ -227,6 +227,34 @@
           "uniqueItems": true,
           "items": { "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName" }
         },
+        "guards": {
+          "description": "Ordered conditions on changing to a state in this flow. Read only the listed record fields, now and today.",
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "required": ["name", "on", "reads", "check", "message"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName" },
+              "on": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 10,
+                "uniqueItems": true,
+                "items": { "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName" }
+              },
+              "reads": {
+                "type": "array",
+                "maxItems": 20,
+                "uniqueItems": true,
+                "items": { "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName" }
+              },
+              "check": { "$ref": "https://ikisci.org/schemas/rule/v1#/$defs/expression" },
+              "message": { "$ref": "https://ikisci.org/schemas/rule/v1#/$defs/message" }
+            }
+          }
+        },
         "moves": {
           "description": "The other moves it allows: into a state, from the states listed. A return for correction, a return to testing, a cancellation.",
           "type": "object",

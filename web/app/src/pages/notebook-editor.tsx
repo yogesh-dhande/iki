@@ -1045,6 +1045,8 @@ function BlockInput(props: EditableProps & { describedBy: string | undefined }) 
       return <AttachmentInput {...props} block={block} />;
     case "prompt":
     case "table":
+    case "mention":
+    case "record":
       return <BlockView block={serialize(block)} />;
     case "step":
       // Where recording its outcome goes, as `actions`.

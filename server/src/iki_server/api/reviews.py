@@ -12,19 +12,26 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
+from django.core.exceptions import PermissionDenied
+from django.db.models import Q
 from django.http import HttpRequest
 from ninja import Field, Query, Router, Schema
-from pydantic import ConfigDict
+from pydantic import AwareDatetime, ConfigDict
 
-from iki_server.api import common
-from iki_server.api.pagination import PageParams, page_sorted
+from iki_server.accounts.models import User
+from iki_server.api import common, preconditions
+from iki_server.api.entities import _find
+from iki_server.api.pagination import PageParams, page_by, page_sorted
+from iki_server.api.preconditions import IfMatch
+from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page
+from iki_server.entities import services as entity_services
 from iki_server.org.permissions import Action
-from iki_server.reviews import choices, pins, readiness, sync
-from iki_server.reviews.models import Choice
+from iki_server.reviews import assignments, choices, pins, readiness, sync
+from iki_server.reviews.models import Assignment, Choice
 from iki_spec import procedures
 
 router = Router(tags=["reviews"])
@@ -271,3 +278,222 @@ def clear_choice(
     found = common.project(me, project, Action.PROJECT_MANAGE) if project else None
     choices.clear(me, project=found, type_name=name, reason=payload.reason)
     return _choices(name, found)
+
+
+class ReviewPersonOut(Schema):
+    id: UUID
+    name: str
+
+
+class EligibleReviewerOut(ReviewPersonOut):
+    email: str
+
+
+class ReviewAssignmentOut(Schema):
+    id: UUID
+    entity: UUID
+    hrid: str
+    entity_type: str
+    project: UUID
+    stage: str
+    assignee: ReviewPersonOut
+    assigned_by: ReviewPersonOut
+    due_at: datetime
+    version: int
+    status: Literal["planned", "pending", "needs_reassignment", "completed"]
+    invalid_reason: str | None
+    completed_revision: int | None
+
+
+class ReviewStageOut(Schema):
+    id: str
+    label: str
+    ready: bool
+    can_assign: bool
+    assignment: ReviewAssignmentOut | None
+
+
+class ReviewAssignmentsOut(Schema):
+    entity: UUID
+    revision: int
+    field: str | None
+    stages: list[ReviewStageOut]
+
+
+class EligibleReviewerFilters(PageParams):
+    q: str = Field("", max_length=200, description="Filter by part of a name or email address.")
+
+
+class ReviewAssignmentIn(Schema):
+    model_config = ConfigDict(extra="forbid")
+
+    assignee: UUID
+    due_at: AwareDatetime
+    version: int | None = Field(
+        ge=1, description="The current assignment version. Use null for the first assignment."
+    )
+    reason: str = Field("", max_length=choices.MAX_REASON, description="Required for a change.")
+
+
+def _person_out(user: User) -> dict[str, Any]:
+    return {"id": user.pk, "name": user.name}
+
+
+def _assignment_out(row: Assignment) -> dict[str, Any]:
+    if row.completed_revision is not None:
+        status = "completed"
+    elif row.invalid_reason:
+        status = "needs_reassignment"
+    else:
+        status = "pending" if row.active else "planned"
+    return {
+        "id": row.pk,
+        "entity": row.entity_id,
+        "hrid": row.entity.hrid,
+        "entity_type": row.entity.type,
+        "project": row.entity.owner_project_id,
+        "stage": row.stage,
+        "assignee": _person_out(row.assignee),
+        "assigned_by": _person_out(row.assigned_by),
+        "due_at": row.due_at,
+        "version": row.version,
+        "status": status,
+        "invalid_reason": row.invalid_reason or None,
+        "completed_revision": row.completed_revision,
+    }
+
+
+@router.get(
+    "/entities/{ref}/review-assignments",
+    response=ReviewAssignmentsOut,
+    summary="Review stages and their assignments",
+)
+def get_review_assignments(
+    request: HttpRequest, ref: str, project: UUID | None = None
+) -> dict[str, Any]:
+    me = common.caller(request)
+    entity = _find(me, ref, project)
+    plan = assignments.plan_of(entity)
+    stages = []
+    if plan is not None:
+        assigned = assignments.for_entity(entity)
+        for name, state in plan.stages.items():
+            row = assigned.get(name)
+            stages.append(
+                {
+                    "id": name,
+                    "label": state.label,
+                    "ready": plan.current in plan.sources[name],
+                    "can_assign": assignments.changeable(plan, name, row)
+                    and assignments.can_assign(me, entity, plan, row),
+                    "assignment": _assignment_out(row) if row else None,
+                }
+            )
+    return {
+        "entity": entity.pk,
+        "revision": entity.revision,
+        "field": plan.field if plan else None,
+        "stages": stages,
+    }
+
+
+@router.get(
+    "/entities/{ref}/review-assignments/{stage}/eligible",
+    response=Page[EligibleReviewerOut],
+    summary="List people eligible to sign a review stage",
+)
+def list_eligible_reviewers(
+    request: HttpRequest,
+    ref: str,
+    stage: str,
+    filters: Query[EligibleReviewerFilters],
+    project: UUID | None = None,
+) -> dict[str, Any]:
+    me = common.caller(request)
+    entity = _find(me, ref, project)
+    plan = assignments.plan_of(entity)
+    if plan is None or stage not in plan.stages:
+        raise Problem(404, "This record's pinned procedure has no such review stage.")
+    row = assignments.for_entity(entity).get(stage)
+    if not assignments.can_assign(me, entity, plan, row):
+        raise Problem(403, "The author can name the reviewer, and a project Admin can substitute.")
+    candidates = assignments.candidates(plan, plan.stages[stage])
+    if row is not None and row.invalid_reason:
+        candidates = candidates.exclude(pk=row.assignee_id)
+    if text := filters.q.strip():
+        candidates = candidates.filter(Q(name__icontains=text) | Q(email__icontains=text))
+    eligible = assignments.eligible(entity, plan, plan.stages[stage], candidates)
+    found = page_sorted(
+        eligible,
+        filters,
+        by=("name", "id"),
+        key=lambda user: ((user.name or user.email).casefold(), str(user.pk)),
+    )
+    return {**found, "items": [{**_person_out(u), "email": u.email} for u in found["items"]]}
+
+
+@router.put(
+    "/entities/{ref}/review-assignments/{stage}",
+    response=ReviewAssignmentOut,
+    summary="Name or substitute the reviewer for a stage",
+    openapi_extra=preconditions.changes(tagged=False),
+)
+def put_review_assignment(
+    request: HttpRequest,
+    ref: str,
+    stage: str,
+    payload: ReviewAssignmentIn,
+    project: UUID | None = None,
+    if_match: IfMatch = None,
+) -> dict[str, Any]:
+    """Use the record revision as If-Match and the current assignment version in the body.
+    Substituting a reviewer or changing a due date requires a reason."""
+    me = common.caller(request)
+    common.require_scope(me, "write")
+    entity = _find(me, ref, project)
+    try:
+        row = assignments.assign(
+            me,
+            entity,
+            stage,
+            assignee=payload.assignee,
+            due_at=payload.due_at,
+            reason=payload.reason,
+            expected_revision=preconditions.expected(if_match),
+            expected_version=payload.version,
+        )
+    except PermissionDenied as denied:
+        raise Problem(403, str(denied)) from None
+    except entity_services.Stale as stale:
+        raise preconditions.stale_revision(stale.current) from None
+    except assignments.StaleAssignment as stale_assignment:
+        raise Problem(409, str(stale_assignment), code="review_assignment_changed") from None
+    except assignments.IneligibleReviewer as ineligible:
+        raise Problem(409, str(ineligible), code="reviewer_ineligible") from None
+    except assignments.AssignmentRefused as refused:
+        raise Problem(
+            409,
+            str(refused),
+            code="review_assignment_refused",
+            errors=[{"pointer": f"#/{refused.field}", "detail": str(refused)}]
+            if refused.field
+            else None,
+        ) from None
+    return _assignment_out(row)
+
+
+@router.get(
+    "/me/review-assignments",
+    response=Page[ReviewAssignmentOut],
+    summary="Pending review assignments, by due date",
+)
+def list_my_review_assignments(
+    request: HttpRequest, params: Query[PageParams], project: UUID | None = None
+) -> dict[str, Any]:
+    me = common.caller(request)
+    common.require_scope(me, "read")
+    rows = assignments.inbox(me)
+    if project is not None:
+        rows = rows.filter(entity__owner_project=project)
+    found = page_by(rows, params, by=("due_at", "pk"))
+    return {**found, "items": [_assignment_out(row) for row in found["items"]]}

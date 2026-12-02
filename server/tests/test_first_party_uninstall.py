@@ -22,6 +22,8 @@ def test_all_first_party_migrations_reverse_after_sync(deployment_setup: Product
         assert first_party.trees(old)
         for name in (old, example):
             assert not (out / naming.package(name)).exists()
+    assert first_party.trees("iki/experiments")
+    assert not (out / naming.package("iki/experiments")).exists()
     assert orm(
         out,
         database,
