@@ -546,7 +546,7 @@ def test_research_author_signs_and_publishes_their_own_method(world: World) -> N
     assert response(api(world).get(run_url(entry)))["protocol"]["revision"] == proof.revision + 1
 
 
-def test_regulated_preset_retains_independent_approval(world: World) -> None:
+def test_regulated_preset_allows_a_signed_return_and_independent_approval(world: World) -> None:
     ready(world, second_factor_provider())
     choices.choose(
         world.users["admin"],
@@ -562,6 +562,14 @@ def test_regulated_preset_retains_independent_approval(world: World) -> None:
     with pytest.raises(Refused):
         begin(world, "editor", ref, "approved", field="review")
     assert publish(world, ref).status_code == 409
+    with pytest.raises(Refused):
+        begin(world, "editor", ref, "recorded", field="review", reason="Withdraw")
+    returned = signed(
+        world, "admin", ref, "recorded", field="review", reason="Add an equipment check"
+    ).signature
+    assert returned is not None and returned.meaning == "correction_return"
+    assert current(world, ref)["review"] == "recorded"
+    signed(world, "editor", ref, "submitted", field="review")
     signed(world, "admin", ref, "approved", field="review")
     assert response(publish(world, ref))["startable"]
 

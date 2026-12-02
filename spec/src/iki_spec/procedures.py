@@ -20,12 +20,14 @@ from iki_spec.model import (
     EXCLUSIONS,
     GUARD_GROUPS,
     SIGNATURE_MEANINGS,
+    CorrectionReturn,
     Exclusion,
     Field,
     Guard,
     Maker,
     ReviewFlow,
     ReviewProcedure,
+    ReviewReturn,
     ReviewSpec,
     ReviewState,
     Signature,
@@ -104,6 +106,7 @@ def read_procedure(plugin: str, data: Mapping[str, Any], file: str | None) -> Re
 def _state(name: str, data: Mapping[str, Any]) -> ReviewState:
     by = data.get("set_by")
     sig = data.get("signature")
+    returns = data.get("returns")
     signature = None
     if isinstance(sig, dict):
         meaning = str(sig.get("meaning") or "")
@@ -122,6 +125,7 @@ def _state(name: str, data: Mapping[str, Any]) -> ReviewState:
         reason=data.get("reason") if isinstance(data.get("reason"), str) else None,
         on_edit=data.get("on_edit") if isinstance(data.get("on_edit"), str) else None,
         signature=signature,
+        returns=ReviewReturn(**returns) if isinstance(returns, dict) else None,
         maker=Maker.read(data.get("maker")),
         independent_of=Exclusion.read_all(data.get("independent_of")),
     )
@@ -205,6 +209,33 @@ def check_procedure(procedure: ReviewProcedure) -> list[ProcedureProblem]:
                     + ("is signed." if st.signature is not None else "doesn't lock."),
                     *at,
                     "on_edit",
+                )
+        if st.returns is not None:
+            destination = procedure.states.get(st.returns.to)
+            if destination is None or destination.signature is not None:
+                add(
+                    "return-destination",
+                    "A return must name an unsigned state.",
+                    *at,
+                    "returns",
+                    "to",
+                )
+            if st.returns.by not in procedure.slots:
+                add(
+                    "unknown-slot",
+                    f"`{st.returns.by}` isn't one of its slots.",
+                    *at,
+                    "returns",
+                    "by",
+                )
+            if name in {"approved", "released"} or (
+                st.signature and st.signature.meaning == "approval"
+            ):
+                add(
+                    "return-after-approval",
+                    "An approved or released state cannot return for correction.",
+                    *at,
+                    "returns",
                 )
         for index, ex in enumerate(st.independent_of):
             where = (*at, "independent_of", index)
@@ -293,6 +324,12 @@ def check_procedure(procedure: ReviewProcedure) -> list[ProcedureProblem]:
         for s in flow.states:
             in_a_flow.add(s)
             found = procedure.states.get(s)
+            if (
+                found is not None
+                and found.returns is not None
+                and (problem := _return_problem(procedure, flow, found.name, found.returns))
+            ):
+                add("invalid-return", problem, "states", s, "returns")
             if found is not None and s != flow.open and not found.set_by:
                 add(
                     "unreachable-state",
@@ -318,6 +355,33 @@ def check_procedure(procedure: ReviewProcedure) -> list[ProcedureProblem]:
         if s not in in_a_flow
     )
     return out
+
+
+def _return_problem(
+    procedure: ReviewProcedure, flow: ReviewFlow, source: str, returns: ReviewReturn
+) -> str | None:
+    earlier = flow.route[: flow.route.index(source)] if source in flow.route else ()
+    if returns.to not in earlier:
+        return f"A return must go to an earlier state on the `{flow.name}` route."
+    at = len(earlier)
+    if at + 1 == len(flow.route):
+        return f"`{source}` is final in `{flow.name}`, so no decision is waiting."
+    step = procedure.states.get(flow.route[at + 1])
+    if step is None or step.signature is None or returns.by not in step.set_by:
+        return (
+            f"`{returns.by}` must sign the next state in `{flow.name}` to return it for correction."
+        )
+    authorships = {
+        name
+        for name in flow.route[: at + 1]
+        if (state := procedure.states.get(name)) is not None
+        and state.signature is not None
+        and state.signature.meaning == "authorship"
+    }
+    excluded = {name for ex in step.independent_of if ex.kind == "signers" for name in ex.states}
+    if not authorships <= excluded:
+        return f"`{step.name}` must exclude the authors who signed the submission in `{flow.name}`."
+    return None
 
 
 # --- What a type needs ----------------------------------------------------------------------
@@ -408,11 +472,18 @@ def _flow_states(flow: ReviewFlow, review: ReviewSpec | None) -> tuple[str, ...]
     return flow.states
 
 
-def _sources(flow: ReviewFlow, review: ReviewSpec | None, state: str) -> tuple[str, ...]:
+def _sources(
+    procedure: ReviewProcedure, flow: ReviewFlow, review: ReviewSpec | None, state: str
+) -> tuple[str, ...]:
     if review is not None and review.derived:
         route = _route(flow, review)
         return (route[0],) if len(route) > 1 and state == route[-1] else ()
-    return flow.sources(state)
+    returns = (
+        name
+        for name in flow.route
+        if (declared := procedure.states[name].returns) is not None and declared.to == state
+    )
+    return tuple(dict.fromkeys((*flow.sources(state), *returns)))
 
 
 # --- Compiling a flow ------------------------------------------------------------------------
@@ -471,7 +542,7 @@ def compile_flow(
                 independence = (*independence, *review.independent_of)
             maker = st.maker
         guards: dict[str, Guard] = {}
-        sources = _sources(flow, review, name)
+        sources = _sources(procedure, flow, review, name)
         # A flow's first state is set again only by its moves, such as a return for
         # correction; where it has none, records only start in it.
         reentered = name != flow.open or bool(sources)
@@ -509,6 +580,11 @@ def compile_flow(
             guards=guards,
             maker=maker,
             independent_of=independence,
+            returns=CorrectionReturn(
+                st.returns.to, binding.get(st.returns.by), flow.route[flow.route.index(name) + 1]
+            )
+            if st.returns is not None and (review is None or not review.derived)
+            else None,
         )
     return out
 

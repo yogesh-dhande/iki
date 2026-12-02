@@ -30,7 +30,6 @@ from iki_server.entities import (
     notebooks,
     protocols,
     services,
-    states,
 )
 from iki_server.entities.models import Entity, NotebookEdit, NotebookRunSnapshot, Revision
 from iki_server.entities.values import Invalid, ids_in, shape, to_json
@@ -500,21 +499,15 @@ def _blocks(body: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _lift(entity: Entity, revision: Revision) -> dict[str, Any]:
-    state = services.state_change(entity.type, revision)
-    # Its review states are its pinned procedure's (ADR 0301), labelled as that has them.
-    field = states.state_fields_of(entity).get(state["field"]["name"])
-
-    def labelled(named: dict[str, Any] | None) -> dict[str, Any] | None:
-        known = field.states.get(named["name"]) if field is not None and named else None
-        return {**named, "label": known.label} if named and known else named
+    state = services.state_change(entity, revision)
 
     return {
         "revision": revision.number,
         "user": revision.user,
         "at": revision.created_at,
         "reason": revision.reason,
-        "state_from": labelled(state["from"]),
-        "state_to": labelled(state["to"]),
+        "state_from": state["from"],
+        "state_to": state["to"],
     }
 
 

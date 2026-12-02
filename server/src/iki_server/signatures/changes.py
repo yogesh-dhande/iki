@@ -48,6 +48,16 @@ class Change:
         return any(isinstance(slot, Reversal) for slot in self.signatures)
 
     @property
+    def correction(self) -> State | None:
+        """The next decision whose signer may return this record for correction."""
+        if self.how is None:
+            return None
+        source = self.how.states.get(self.current)
+        if source is not None and source.returns is not None and source.returns.to == self.to:
+            return self.how.states[source.returns.next_state]
+        return None
+
+    @property
     def label(self) -> str:
         """How people read it: “Approved”, the state it sets."""
         return self.to_label

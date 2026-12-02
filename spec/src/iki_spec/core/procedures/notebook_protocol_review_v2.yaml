@@ -31,6 +31,7 @@ states:
     locks: true
     maker: true
     signature: { meaning: authorship }
+    returns: { to: recorded, by: approver }
   approved:
     label: Approved for publication
     description: An independent approver signed the method for publication.

@@ -1,0 +1,72 @@
+# How the disposition of a result a failed calibration may have affected is signed (ADR
+# 0301): by QA, or submitted by an engineer, independently reviewed and released by QA.
+# A lab declares its own procedure in its own plugin; version 2 adds signed returns for correction.
+apiVersion: iki/v1
+kind: ReviewProcedure
+name: impact_review
+version: 2
+label: Calibration impact review
+description: >-
+  How the disposition of a result a failed calibration may have affected is signed: by QA
+  who didn't assess it, or submitted by the engineer who assessed it, independently reviewed
+  and released by QA.
+slots:
+  engineer:
+    label: Engineer
+    description: Assesses the impact on the result and submits the disposition.
+  reviewer:
+    label: Reviewer
+    description: Independently reviews a submitted disposition.
+  qa:
+    label: QA
+    description: Signs off or releases the disposition of the affected result.
+states:
+  recorded:
+    label: Recorded
+    description: The impact is being assessed, and its disposition can be edited.
+    set_by: [engineer, reviewer, qa]
+    reason: required
+  signed_off:
+    label: Signed off
+    description: QA who didn't open or assess it has signed off the disposition.
+    set_by: qa
+    locks: true
+    signature: { meaning: approval }
+    independent_of: [creator, editors]
+  submitted:
+    label: Submitted
+    description: The engineer who assessed it has signed the disposition and submitted it for review.
+    set_by: engineer
+    locks: true
+    signature: { meaning: authorship }
+    maker: true
+    returns: { to: recorded, by: reviewer }
+  reviewed:
+    label: Independently reviewed
+    description: A reviewer independent of the assessment has signed the review.
+    set_by: reviewer
+    locks: true
+    signature: { meaning: review }
+    independent_of: [creator, editors, signers: [submitted]]
+    returns: { to: recorded, by: qa }
+  released:
+    label: QA released
+    description: QA, independent of the assessment and its review, has released the disposition.
+    set_by: qa
+    locks: true
+    signature: { meaning: approval, label: QA disposition }
+    independent_of: [creator, editors, signers: [submitted, reviewed]]
+flows:
+  research:
+    label: Research
+    summary: >-
+      QA, who didn't open or assess the case, signs off the reasoned disposition of the
+      result.
+    route: [recorded, signed_off]
+  regulated_qc:
+    label: Regulated QC
+    summary: >-
+      The engineer who assessed it signs the disposition, an independent reviewer signs the
+      review, and QA signs the release: three different people, each signing in again. For
+      GxP results.
+    route: [recorded, submitted, reviewed, released]

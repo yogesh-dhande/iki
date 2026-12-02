@@ -85,6 +85,27 @@ def test_a_bundle_carries_its_records_signatures(world: World, tmp_path: Path) -
     assert "you don't trust test's key" in said  # only its signatures were checked
 
 
+def test_a_bundle_keeps_the_submission_and_the_signed_return(world: World, tmp_path: Path) -> None:
+    from test_notebook_entries import AUTHOR, choose, make
+    from test_notebook_entries import QA as NOTEBOOK_QA
+    from test_notebook_entries import REVIEWER as NOTEBOOK_REVIEWER
+    from test_signatures import second_factor_provider
+
+    def returned_entry() -> list[Entity]:
+        ready(world, second_factor_provider())
+        roles(world, editor=(AUTHOR,), admin=(NOTEBOOK_REVIEWER,), viewer=(NOTEBOOK_QA,))
+        choose(world, "regulated_qc")
+        ref = make(world, title="An entry returned for correction")["id"]
+        signed(world, "editor", ref, "submitted", field="review")
+        signed(world, "admin", ref, "recorded", field="review", reason="Add a control")
+        return [Entity.objects.get(pk=ref)]
+
+    bundle = reading.read(bundle_of(world, tmp_path, returned_entry), TRUSTED, limit=1024**3)
+    found = offline.verify(bundle)
+    assert [(v.status, v.valid) for v in found] == [("carried", True), ("carried", True)]
+    assert found[1].manifestation.endswith("Meaning: Returned for correction.")
+
+
 @pytest.mark.parametrize("label", ["", "Approved by the review panel"])
 def test_offline_and_server_signature_labels_match(label: str) -> None:
     document = {

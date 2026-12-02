@@ -102,7 +102,7 @@ def test_a_plugin_declares_a_starter(tmp_path: Path) -> None:
     [
         (("governs: Case", "governs: Lot"), "unknown-type"),
         (("governs: Case", "governs: Certificate"), "starter-governs"),
-        (("result_review@1", "result_review@2"), "unknown-procedure"),
+        (("result_review@1", "result_review@3"), "unknown-procedure"),
         (("flows: [research, regulated_qc]", "flows: [research, gmp]"), "unknown-flow"),
         (("suggested: regulated_qc", "suggested: record_only"), "unknown-flow"),
         (("  qa: { minimum: viewer }\n", ""), "starter-slot-minimum"),

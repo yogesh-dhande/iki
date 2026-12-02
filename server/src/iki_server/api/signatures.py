@@ -122,7 +122,13 @@ class SignatureOut(Schema):
     index: int = Field(description="Which of the change's signatures, from 0.")
     of: int = Field(description="How many the change needed when it was signed.")
     meaning: Literal[
-        "authorship", "review", "approval", "verification", "responsibility", "witness"
+        "authorship",
+        "review",
+        "approval",
+        "verification",
+        "responsibility",
+        "witness",
+        "correction_return",
     ]
     meaning_label: str
     label: str = Field(description="How the plugin names it: “QA approval”.")

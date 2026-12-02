@@ -147,6 +147,14 @@ LAB_ROLES_CHANGED = register(
         group="Projects",
     )
 )
+RETURNED_FOR_CORRECTION = register(
+    Kind(
+        "review.returned_for_correction",
+        "Returned for correction",
+        "A reviewer returns your record for correction and gives a reason.",
+        group="Records",
+    )
+)
 ASSIGNED = register(
     Kind(
         "assignment.assigned",
