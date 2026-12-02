@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 
 import { ALICE, entity, field, KINASE, PROTEIN, renderApp, withTypes } from "./entity-fixtures";
 import { nextLabel } from "./pages/notebook-protocols";
-import { answer, calls, page } from "./test-server";
+import { answer, calls, page, problem } from "./test-server";
 
 const NOTEBOOK_TYPE: Schemas["EntityTypeOut"] = {
   ...PROTEIN,
@@ -27,6 +27,8 @@ const NOTEBOOK_TYPE: Schemas["EntityTypeOut"] = {
 
 const MANAGER = { ...KINASE, my_lab_roles: ["iki/core.template_manager"] };
 const TEMPLATE_ID = "00000000-0000-7000-8000-0000000000f1";
+const DRAFT_ID = "00000000-0000-7000-8000-0000000000f2";
+const REPLACEMENT_ID = "00000000-0000-7000-8000-0000000000f3";
 const FOLDER_ID = "00000000-0000-7000-8000-0000000000f9";
 const ENTRY_ID = "00000000-0000-7000-8000-00000000eb01";
 
@@ -45,7 +47,13 @@ function template(overrides: Partial<Schemas["NotebookTemplateOut"]> = {}) {
     title: "Experiment",
     entry_kind: "experiment",
     owner_project: KINASE.id,
-    revision: 1,
+    family_id: TEMPLATE_ID,
+    approved_revision: 3,
+    review: "signed",
+    review_flow: "research",
+    availability: "active",
+    can_start: true,
+    revision: 3,
     protocol: null,
     archived_at: null,
     can_manage: true,
@@ -67,12 +75,29 @@ function template(overrides: Partial<Schemas["NotebookTemplateOut"]> = {}) {
   } satisfies Schemas["NotebookTemplateOut"];
 }
 
+function draftTemplate() {
+  return template({
+    id: DRAFT_ID,
+    hrid: "NBT-000002",
+    title: "Working outline",
+    approved_revision: null,
+    review: "recorded",
+    can_start: false,
+    revision: 1,
+  });
+}
+
+function editionPath(id: string, revision: number) {
+  return `/api/v1/notebook-templates/${id}/revisions/${String(revision)}`;
+}
+
 describe("a project's templates", () => {
   it("lets a Template manager add the Experiment template, and opens it", async () => {
     onNotebook(MANAGER);
     answer("GET /api/v1/notebook-templates", page([]));
-    answer("POST /api/v1/notebook-templates", template());
-    answer(`GET /api/v1/notebook-templates/NBT-000001`, template());
+    const added = { ...draftTemplate(), hrid: "NBT-000001", title: "Experiment" };
+    answer("POST /api/v1/notebook-templates", added);
+    answer("GET /api/v1/notebook-templates/NBT-000001", added);
     const { user, router } = await renderApp(`/projects/${KINASE.slug}/notebook/templates/`);
     const nav = screen.getByRole("navigation", { name: "Notebook" });
     expect(within(nav).getByRole("link", { name: "Templates" })).toHaveAttribute(
@@ -98,6 +123,8 @@ describe("a project's templates", () => {
     const card = await screen.findByRole("region", { name: /^Experiment/ });
     expect(card).toHaveTextContent("Purpose");
     expect(card).toHaveTextContent("What are you testing?");
+    expect(card).toHaveTextContent("Draft");
+    expect(within(card).queryByRole("button", { name: "Use template" })).not.toBeInTheDocument();
   });
 
   it("keeps writing templates to its Template managers", async () => {
@@ -113,7 +140,7 @@ describe("a project's templates", () => {
   it("starts an entry from a template, filed in the folder chosen", async () => {
     onNotebook();
     answer("GET /api/v1/notebook-templates", page([template({ can_manage: false })]));
-    answer(`GET /api/v1/notebook-templates/${TEMPLATE_ID}`, template());
+    answer(`GET ${editionPath(TEMPLATE_ID, 3)}`, template());
     answer(
       `GET /api/v1/projects/${KINASE.id}/folders`,
       page([
@@ -137,6 +164,7 @@ describe("a project's templates", () => {
     });
     // What it starts with, before it's made.
     expect(await within(dialog).findByText("Purpose")).toBeInTheDocument();
+    expect(calls("GET", editionPath(TEMPLATE_ID, 3))[0]?.query.get("project_id")).toBe(KINASE.id);
     await user.type(
       within(dialog).getByRole("textbox", { name: /Title of the new entry/ }),
       "SPR binding, ABL1",
@@ -157,6 +185,76 @@ describe("a project's templates", () => {
       folder: FOLDER_ID,
     });
   });
+
+  it("shows a working draft on the Templates tab without offering to use it", async () => {
+    onNotebook(MANAGER);
+    answer("GET /api/v1/notebook-templates", page([template(), draftTemplate()]));
+    await renderApp(`/projects/${KINASE.slug}/notebook/templates/`);
+    const draftLink = await screen.findByRole("link", { name: "Working outline" });
+    expect(draftLink.closest("tr")).toHaveTextContent("Draft");
+    expect(screen.queryByRole("button", { name: "Use Working outline" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Use Experiment" })).toBeVisible();
+  });
+
+  it.each([404, 409])(
+    "requires a fresh confirmation when starting the selected edition is refused (%i)",
+    async (status) => {
+      onNotebook(MANAGER);
+      const original = template();
+      const next = template({
+        id: REPLACEMENT_ID,
+        hrid: "NBT-000003",
+        approved_revision: 5,
+        revision: 5,
+        body: [{ kind: "prompt", prompt_label: "Revised purpose" }],
+      });
+      let superseded = false;
+      answer("GET /api/v1/notebook-templates", () =>
+        page([superseded ? next : original, draftTemplate()]),
+      );
+      answer(`GET ${editionPath(TEMPLATE_ID, 3)}`, original);
+      answer(`GET ${editionPath(REPLACEMENT_ID, 5)}`, next);
+      const originalStart = `/api/v1/notebook-templates/${TEMPLATE_ID}/start-from`;
+      const replacementStart = `/api/v1/notebook-templates/${REPLACEMENT_ID}/start-from`;
+      answer(`POST ${originalStart}`, () => {
+        superseded = true;
+        return problem(status, "refused", "Choose a current, approved notebook template edition.");
+      });
+      answer(
+        `POST ${replacementStart}`,
+        entity({ id: ENTRY_ID, hrid: "NBK-000012", type: "iki/core.NotebookEntry" }),
+      );
+
+      const { user, router } = await renderApp(`/projects/${KINASE.slug}/notebook/`);
+      await user.click(await screen.findByRole("button", { name: "New entry" }));
+      await user.click(await screen.findByRole("menuitem", { name: "From a template…" }));
+      const dialog = within(
+        await screen.findByRole("alertdialog", { name: "Start an entry from a template" }),
+      );
+      const picker = await dialog.findByRole("combobox", { name: "Template" });
+      await user.type(picker, "Working outline");
+      expect(screen.queryByRole("option", { name: /Working outline/ })).not.toBeInTheDocument();
+      await user.clear(picker);
+      await user.type(picker, "Experiment");
+      await user.click(await screen.findByRole("option", { name: /Experiment/ }));
+      expect(await dialog.findByText("Purpose")).toBeInTheDocument();
+      await user.type(dialog.getByRole("textbox", { name: /Title of the new entry/ }), "Assay run");
+      await user.click(dialog.getByRole("button", { name: "Create entry" }));
+
+      expect(await dialog.findByText(/A newer edition is available/)).toBeVisible();
+      expect(await dialog.findByText("Revised purpose")).toBeVisible();
+      expect(dialog.getByRole("textbox", { name: /Title of the new entry/ })).toHaveValue(
+        "Assay run",
+      );
+      expect(calls("POST", originalStart)).toHaveLength(1);
+      expect(calls("POST", replacementStart)).toHaveLength(0);
+      await user.click(dialog.getByRole("button", { name: "Create entry" }));
+      await waitFor(() => {
+        expect(router.state.location.pathname).toBe("/entities/NBK-000012/");
+      });
+      expect(calls("POST", replacementStart)).toHaveLength(1);
+    },
+  );
 });
 
 describe("a project's protocols", () => {

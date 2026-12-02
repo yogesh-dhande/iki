@@ -1,15 +1,13 @@
 # ruff: noqa: F811 - test_browser's fixtures, imported by name, are parameters here.
 """Count API requests from fresh, signed-in browser page loads."""
 
-import re
 import sys
-import time
 from collections import Counter
 from urllib.parse import urlsplit
 
 import pytest
 from org_world import World
-from playwright.sync_api import Browser, Page, Request
+from playwright.sync_api import Browser, Locator, Page, Request
 from real_server import Server
 from test_browser import (  # noqa: F401 - fixtures
     _orm_beside_playwright,
@@ -22,43 +20,69 @@ from test_browser import (  # noqa: F401 - fixtures
 
 from iki_server.entities import folders
 from iki_server.entities import services as entities
-from iki_server.entities.models import Entity
+from iki_server.entities.models import Entity, ProjectLink
 from iki_server.runs import catalog
 from iki_server.runs import services as runs
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.built_web_app]
 
+# Observe the real stream's ready event and the order in which the page calls fetch.
+# HTTP response headers alone don't say when the browser received the ready event.
+WATCH_RUN_READS = r"""
+(() => {
+  const run = "/api/v1" + location.pathname.replace(/\/$/, "");
+  const reads = { beforeReady: 0, afterReady: 0 };
+  window.__runPageReads = reads;
+  let ready = false;
+  const Stream = window.EventSource;
+  window.EventSource = class extends Stream {
+    constructor(url, options) {
+      super(url, options);
+      if (new URL(url, location.href).pathname === run + "/events") {
+        this.addEventListener("ready", () => { ready = true; }, { once: true });
+      }
+    }
+  };
+  const fetch = window.fetch.bind(window);
+  window.fetch = (input, init) => {
+    const path = new URL(input instanceof Request ? input.url : input, location.href).pathname;
+    if (path === run + "/page") {
+      if (ready) reads.afterReady++;
+      else reads.beforeReady++;
+    }
+    return fetch(input, init);
+  };
+})();
+"""
 
-def measured(page: Page, path: str, heading: str) -> Counter[str]:
+
+def measured(page: Page, path: str, contents: Locator, project_link: Locator) -> Counter[str]:
     asked: Counter[str] = Counter()
-    pending: set[Request] = set()
-    last_activity = time.monotonic()
 
     def sent(request: Request) -> None:
-        nonlocal last_activity
         url = urlsplit(request.url)
         if url.path.startswith("/api/v1/"):
             asked[f"{request.method} {url.path}" + (f"?{url.query}" if url.query else "")] += 1
-            last_activity = time.monotonic()
-            if request.resource_type != "eventsource":
-                pending.add(request)
-
-    def done(request: Request) -> None:
-        nonlocal last_activity
-        if request in pending:
-            pending.remove(request)
-            last_activity = time.monotonic()
 
     page.on("request", sent)
-    page.on("requestfinished", done)
-    page.on("requestfailed", done)
-    page.goto(path)
-    page.get_by_role("heading", level=1, name=re.compile(heading, re.I)).wait_for()
-    deadline = time.monotonic() + 15
-    while pending or time.monotonic() - last_activity < 0.5:
-        assert time.monotonic() < deadline, [request.url for request in pending]
-        page.wait_for_timeout(50)
+    with page.expect_request("**/api/v1/events"):
+        page.goto(path)
+        contents.wait_for()
+        project_link.wait_for()
     return asked
+
+
+def run_catch_up(page: Page, asked: Counter[str], hrid: str) -> int:
+    reads = page.wait_for_function(
+        "() => window.__runPageReads.afterReady > 0 && window.__runPageReads"
+    ).json_value()
+    request = f"GET /api/v1/runs/{hrid}/page"
+    started = reads["beforeReady"] + reads["afterReady"]
+    if asked[request] < started:
+        page.wait_for_event("request", predicate=lambda _: asked[request] >= started)
+    # ADR 0336 allows the slow stream's fallback read and one catch-up. A normal
+    # load still has one read, and every other URL is counted in full.
+    return int(reads["beforeReady"] == 1 and reads["afterReady"] == 1)
 
 
 def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: World) -> None:
@@ -73,28 +97,56 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
     record = Entity.objects.get(pk=protein.pk)
     folder = folders.create(user, world.project, "Assays", None, 0)
     folders.change_placements(user, world.project, [record.pk], None, folder.pk)
+    ProjectLink.objects.create(entity=record, project=world.archived, linked_by=user)
     cookie = session_cookie(user)
     project = f"/projects/{world.project.slug}/"
-    for name, path, heading, budget in (
-        ("record", f"/entities/{record.hrid}/?project={world.project.slug}", "ABL1", 8),
-        ("project", project, world.project.name, 8),
-        ("records list", project + "entities/", world.project.name, 8),
-        ("run", f"/runs/{run.hrid}/", run.hrid, 7),
-        ("notebook", project + "notebook/", world.project.name, 8),
-        ("protocols", project + "notebook/protocols/", world.project.name, 8),
-        ("templates", project + "notebook/templates/", world.project.name, 8),
+    for name, path, budget in (
+        ("record", f"/entities/{record.hrid}/?project={world.project.slug}", 8),
+        ("project", project, 8),
+        ("records list", project + "entities/", 8),
+        ("run", f"/runs/{run.hrid}/", 7),
+        ("notebook", project + "notebook/", 8),
+        ("protocols", project + "notebook/protocols/", 8),
+        ("templates", project + "notebook/templates/", 8),
     ):
         with browser.new_context(base_url=server.url) as context:
             context.add_cookies([{"name": "iki_session", "value": cookie, "url": server.url}])
             page = context.new_page()
-            asked = measured(page, path, heading)
+            main = page.get_by_role("main")
+            contents = {
+                "record": main.get_by_role("region", name="Details").get_by_role(
+                    "link", name=world.archived.name, exact=True
+                ),
+                "project": main.get_by_role("list", name="Recent changes"),
+                "records list": main.get_by_role("link", name=record.hrid, exact=True),
+                "run": main.get_by_role("region", name="Inputs").get_by_role(
+                    "link", name=record.hrid, exact=True
+                ),
+                "notebook": main.get_by_text("No entries yet.", exact=True),
+                "protocols": main.get_by_text("No protocols yet.", exact=True),
+                "templates": main.get_by_text("No templates yet.", exact=True),
+            }
+            project_link = page.get_by_role("navigation", name="Main").get_by_role(
+                "link", name=world.project.name, exact=True
+            )
+            if name == "run":
+                page.add_init_script(WATCH_RUN_READS)
+            asked = measured(page, path, contents[name], project_link)
+            if name == "record":
+                page.get_by_role("list", name="In folder", exact=True).get_by_role(
+                    "link", name="Assays"
+                ).wait_for()
+            catch_up = run_catch_up(page, asked, run.hrid) if name == "run" else 0
             sys.stdout.write(f"\n{name}: {asked.total()} API requests\n")
             for request, count in sorted(asked.items()):
                 sys.stdout.write(f"  {count} × {request}\n")
-            assert asked.total() <= budget, (name, asked)
-            assert all(count == 1 for count in asked.values()), (name, asked)
+            assert asked.total() <= budget + catch_up, (name, asked)
+            run_page = f"GET /api/v1/runs/{run.hrid}/page"
+            assert all(
+                count == 1 + (catch_up if request == run_page else 0)
+                for request, count in asked.items()
+            ), (name, asked)
             if name == "record":
-                assert page.get_by_role("link", name="Assays", exact=True).is_visible()
                 assert not any("/folders" in request for request in asked), asked
                 assert not any("/revisions" in request for request in asked), asked
                 assert not any("/graph?" in request for request in asked), asked

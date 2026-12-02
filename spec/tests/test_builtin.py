@@ -50,7 +50,9 @@ def test_its_types_are_the_builtin_ones() -> None:
 
     template = BUILTIN_TYPES["iki/core.NotebookTemplate"]
     assert not template.identity and template.hrid_prefix == "NBT"
-    assert template.review is None and template.fields["body"] == entry.fields["body"]
+    assert template.review is not None and template.review.needs.signed_final
+    assert template.fields["body"] == entry.fields["body"]
+    assert tuple(template.fields["availability"].states) == ("active", "retired")
 
     sequence = BUILTIN_TYPES["iki/core.Sequence"]
     assert sequence.abstract

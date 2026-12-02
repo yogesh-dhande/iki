@@ -73,7 +73,11 @@ def visible_entries(user: Any) -> QuerySet[Entity]:  # noqa: ANN401 - User or An
 
 def readable(user: Any) -> QuerySet[Entity]:  # noqa: ANN401 - User or AnonymousUser
     """Records and registry entries the user can read: what a reference may show."""
-    return readable_in(readable_projects(user).values("pk"))
+    from iki_server.entities import notebook_templates
+
+    return readable_in(readable_projects(user).values("pk")).filter(
+        notebook_templates.readable(user, Entity)
+    )
 
 
 def readable_in(projects: QuerySet[Any]) -> QuerySet[Entity]:
@@ -147,12 +151,17 @@ def held_entries(project: Project) -> QuerySet[Entity]:
 def visible_of[E: Entity](user: Any, model: type[E]) -> QuerySet[E]:  # noqa: ANN401 - User or AnonymousUser
     """The entities of a type's model (its subtypes' included) the user can read. A purged
     entity's tombstone isn't one (ADR 0092): see :func:`tombstones`."""
+    from iki_server.entities import notebook_templates
+
     projects = readable_projects(user).values("pk")
     links = ProjectLink.objects.filter(entity=OuterRef("pk"), project__in=projects)
     return cast(
         "QuerySet[E]",
         model._default_manager.filter(
-            Exists(links), _views_they_read(model, projects), purged_at__isnull=True
+            Exists(links),
+            _views_they_read(model, projects),
+            notebook_templates.readable(user, model),
+            purged_at__isnull=True,
         ),
     )
 
@@ -424,7 +433,11 @@ def readers(entity: Entity, users: Iterable[Any]) -> set[Any]:
     one_by_one = [u for u in people if permissions.token_limits(u) is not None]
     together = {u.pk for u in people if permissions.token_limits(u) is None}
     found = {u.pk for u in one_by_one if can_read(u, entity)}
-    if VIEW in registry.types() and entity.type in subtypes(VIEW):
+    from iki_server.entities import notebook_library
+
+    if registry.is_a(entity.type, notebook_library.TEMPLATE) or (
+        VIEW in registry.types() and entity.type in subtypes(VIEW)
+    ):
         return found | {u.pk for u in people if u.pk in together and can_read(u, entity)}
     if entity.registry_id is not None and registry.is_lab_list(entity.type):
         # A lab list's option: every project in its registry reads it (ADR 0270).

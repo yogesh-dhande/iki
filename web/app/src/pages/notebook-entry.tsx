@@ -5,7 +5,7 @@
  * experiment is a notebook entry, so its page has the same.
  */
 
-import { ifMatch, unwrap } from "@ikisci/sdk";
+import { ifMatch, unwrap, type Schemas } from "@ikisci/sdk";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
@@ -28,6 +28,7 @@ import {
   protocolRunQuery,
   recentRevisionsQuery,
   stepOutcomes,
+  templateEditionQuery,
   type Block,
   type NotebookChild,
   type NotebookRow,
@@ -319,8 +320,7 @@ function InTheNotebook({ entity, types }: { entity: Entity; types: EntityType[] 
   const parentRef = parent ? refs[parent] : undefined;
   const originRef = origin ? refs[origin.record_id] : undefined;
   const template = (
-    entity.values["started_from_template"] as
-      { record_id: string; record_revision: number }[] | undefined
+    entity.values["started_from_template"] as Schemas["NotebookOriginPin"][] | undefined
   )?.[0];
   const templateRef = template ? refs[template.record_id] : undefined;
   return (
@@ -371,22 +371,42 @@ function InTheNotebook({ entity, types }: { entity: Entity; types: EntityType[] 
           <>
             <dt>From the template</dt>
             <dd>
-              <Link
-                to="/entities/$ref/revisions/$number/"
-                params={{
-                  ref: templateRef?.hrid ?? template.record_id,
-                  number: String(template.record_revision),
-                }}
-              >
-                {templateRef ? `${templateRef.hrid} · ${templateRef.title}` : "A template"},
-                revision {template.record_revision}
-              </Link>
+              {templateRef ? (
+                <Link
+                  to="/entities/$ref/revisions/$number/"
+                  params={{
+                    ref: templateRef.hrid,
+                    number: String(template.record_revision),
+                  }}
+                >
+                  {templateRef.hrid} · {templateRef.title}, revision {template.record_revision}
+                </Link>
+              ) : project ? (
+                <TemplateOrigin edition={template} project={project.id} />
+              ) : (
+                <>Notebook template, revision {template.record_revision}</>
+              )}
             </dd>
           </>
         ) : null}
       </dl>
       <ChildEntries entity={entity} types={types} />
     </section>
+  );
+}
+
+function TemplateOrigin({
+  edition,
+  project,
+}: {
+  edition: Schemas["NotebookOriginPin"];
+  project: string;
+}) {
+  const exact = useQuery(templateEditionQuery(project, edition)).data;
+  return (
+    <>
+      {exact?.title ?? "Notebook template"}, revision {edition.record_revision}
+    </>
   );
 }
 

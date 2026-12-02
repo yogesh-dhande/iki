@@ -193,21 +193,27 @@ def _in_state(form: Shape, a: Assignment) -> Q:
     return Q(**{f"{_column_of(form, a.state_field)}__in": a.states})
 
 
-def _named(form: Shape, a: Assignment, persons: Sequence[uuid.UUID] | None, *, able: bool) -> Q:
+def _named(
+    form: Shape, a: Assignment, persons: Sequence[uuid.UUID] | None, *, able: bool | None
+) -> Q:
     """Records whose field ``a`` names one of ``persons`` (anyone, if None) who could (or,
-    ``able=False``, couldn't) be named there now."""
+    ``able=False``, couldn't) be named there now. None skips eligibility."""
     owner = OuterRef(a.project_column)
     if a.many:
         items = a.part.list_model(a.name)._default_manager.filter(entity_id=OuterRef("pk"))
         if persons is not None:
             items = items.filter(item_id__in=persons)
+        if able is None:
+            return Q(Exists(items))
         can = people.eligible(OuterRef("item_id"), OuterRef(owner), a.role)
         return Q(Exists(items.filter(can if able else ~can)))
     path = _path(form, a)
-    can = people.eligible(OuterRef(path), owner, a.role)
     named = (
         Q(**{f"{path}__in": persons}) if persons is not None else Q(**{f"{path}__isnull": False})
     )
+    if able is None:
+        return named
+    can = people.eligible(OuterRef(path), owner, a.role)
     # ``OuterRef`` in a filter on the model itself reads its own row: wrap in a subquery.
     rows = form.model._default_manager.filter(pk=OuterRef("pk")).filter(can if able else ~can)
     return named & Q(Exists(rows))
@@ -581,6 +587,72 @@ def open_work(
     return _page(user, filters, cursor, limit, open_to_me, assigned_to=None)
 
 
+def _visible_open(user: User, type_name: str, form: Shape) -> QuerySet[Entity]:
+    found = access.visible_of(user, form.model).filter(type=type_name, archived_at__isnull=True)
+    if _can_withdraw(type_name):
+        found = found.exclude(**{_column_of(form, "standing"): "withdrawn"})
+    return found
+
+
+@dataclass(frozen=True)
+class NamedWork:
+    id: uuid.UUID
+    hrid: str
+    type: str
+    project_id: uuid.UUID
+    field: str
+    field_label: str
+    required_lab_role: str | None
+    eligible_after: bool
+
+
+def named_open_work(
+    reader: User,
+    person: User,
+    changed_roles: Mapping[uuid.UUID, frozenset[str | None]],
+    *,
+    eligible_after: bool,
+    limit: int,
+    after: tuple[str, str, uuid.UUID] | None,
+) -> list[NamedWork]:
+    """Open assignments a person is already named on whose eligibility would change.
+
+    None in a project's roles means general project access changed. The reader must
+    be allowed to see the record through its assignment project and the record itself.
+    """
+    readable = set(
+        access.readable_projects(reader).filter(pk__in=changed_roles).values_list("pk", flat=True)
+    )
+    if not readable:
+        return []
+    result: list[NamedWork] = []
+    for name in assigned_types():
+        form = shape(name)
+        for a in sorted(of(name), key=lambda assignment: assignment.name):
+            if after is not None and (name, a.name) < after[:2]:
+                continue
+            projects = [pk for pk in readable if a.role in changed_roles[pk]]
+            if not projects:
+                continue
+            rows = (
+                _visible_open(reader, name, form)
+                .filter(_in_state(form, a) & _named(form, a, [person.pk], able=None))
+                .filter(**{f"{a.project_column}__in": projects})
+                .order_by("pk")
+            )
+            if after is not None and (name, a.name) == after[:2]:
+                rows = rows.filter(pk__gt=after[2])
+            result.extend(
+                NamedWork(pk, hrid, name, project, a.name, a.label, a.role, eligible_after)
+                for pk, hrid, project in rows.values_list("pk", "hrid", a.project_column)[
+                    : limit - len(result)
+                ]
+            )
+            if len(result) >= limit:
+                return result
+    return result
+
+
 def _page(
     user: User,
     filters: WorkFilters,
@@ -599,13 +671,7 @@ def _page(
         condition, fields = build(name, form)
         if not fields:
             continue
-        found = (
-            access.visible_of(user, form.model)
-            .filter(type=name, archived_at__isnull=True)
-            .filter(condition)
-        )
-        if _can_withdraw(name):
-            found = found.exclude(**{_column_of(form, "standing"): "withdrawn"})
+        found = _visible_open(user, name, form).filter(condition)
         if filters.projects:
             # A request's work is in the service it was sent to, too (ADR 0132).
             found = found.filter(

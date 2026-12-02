@@ -18,7 +18,8 @@ from test_notebook_entries import (
     response,
     save,
 )
-from test_signatures import begin, ready, signed
+from test_notebook_templates import APPROVER, choose_template, publish_template
+from test_signatures import begin, ready, second_factor_provider, signed
 from test_spreadsheet_imports import SAMPLE, proteins
 from test_states import roles
 
@@ -141,7 +142,12 @@ def test_working_preview_respects_project_permissions_and_rejects_notebook_field
         )
 
 
-def test_starters_create_reusable_library_records(world: World) -> None:
+@pytest.mark.parametrize("flow", ["research", "regulated_qc"])
+def test_starters_create_reusable_library_records(world: World, flow: str) -> None:
+    if flow == "regulated_qc":
+        ready(world, second_factor_provider())
+        roles(world, admin=(REVIEWER, APPROVER))
+    choose_template(world, flow)
     api = Api(world.browser("editor"))
     project = str(world.project.pk)
     starters = api.every(f"/projects/{project}/notebook/template-starters")
@@ -162,19 +168,31 @@ def test_starters_create_reusable_library_records(world: World) -> None:
             ),
             201,
         )
-        entry = response(
-            api.post(
-                f"/notebook-templates/{template['id']}/start-from",
-                {
-                    "project": project,
-                    "title": starter["title"],
-                    "section_date": "2026-12-02",
-                },
-            ),
-            201,
-        )
+        template_id = template["id"]
+        ref = f"/notebook-templates/{template_id}"
+        start = f"{ref}/start-from"
+        payload = {"project": project, "title": starter["title"], "section_date": "2026-12-02"}
+        assert template["review"] == "recorded"
+        assert not template["can_start"]
+        assert api.post(start, payload).status_code == 409
+        if flow == "research":
+            publish_template(world, template_id)
+        else:
+            signed(world, "editor", template_id, "submitted", field="review")
+            assert api.post(start, payload).status_code == 409
+            signed(world, "admin", template_id, "approved", field="review")
+        published = response(api.get(ref))
+        assert published["can_start"]
+        assert published["approved_revision"] == published["revision"]
+        entry = response(api.post(start, payload), 201)
+        assert entry["template_start"] == {
+            "record_id": template_id,
+            "record_revision": published["approved_revision"],
+        }
         copied = response(api.get(draft_path(entry) + "/draft"))["body"]
-        source = template["body"][-1]["working_table"]
-        assert copied[-1]["working_table"] == source
-        assert not source["rows"]
+        assert [block["kind"] for block in copied] == [block["kind"] for block in template["body"]]
+        source = published["body"][-1]["working_table"]
+        assert copied[-1]["working_table"] == source and not source["rows"]
+        if published["body"][0]["kind"] == "working_values":
+            assert copied[0]["working_values"] == published["body"][0]["working_values"]
         assert copied[-1]["block_id"] != template["body"][-1]["block_id"]

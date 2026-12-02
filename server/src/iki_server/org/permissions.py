@@ -77,6 +77,7 @@ from iki_server.org.models import (
     Registry,
     RegistryRole,
     Team,
+    TeamRole,
 )
 
 
@@ -111,7 +112,9 @@ class Action(StrEnum):
     TEAM_VIEW = "team.view"
     """See the team, its members, and which of its projects you can see."""
     TEAM_MANAGE = "team.manage"
-    """Rename, archive, restore, add and remove members."""
+    """Rename, archive, restore, and appoint Team Admins."""
+    TEAM_ROSTER_MANAGE = "team.roster.manage"
+    """Preview, add and remove members on a team's roster."""
     PROJECT_CREATE = "project.create"
 
     # A project
@@ -161,7 +164,9 @@ ORG_ACTIONS = frozenset(
         Action.OUTSIDE_APIS_MANAGE,
     }
 )
-TEAM_ACTIONS = frozenset({Action.TEAM_VIEW, Action.TEAM_MANAGE, Action.PROJECT_CREATE})
+TEAM_ACTIONS = frozenset(
+    {Action.TEAM_VIEW, Action.TEAM_MANAGE, Action.TEAM_ROSTER_MANAGE, Action.PROJECT_CREATE}
+)
 REGISTRY_ACTIONS = frozenset({Action.REGISTRY_CURATE, Action.LISTS_CURATE})
 PROJECT_ACTIONS = frozenset(Action) - ORG_ACTIONS - TEAM_ACTIONS - REGISTRY_ACTIONS
 
@@ -187,6 +192,7 @@ ACTION_SCOPES: dict[Action, str] = {
     Action.ORG_MANAGE: "admin",
     Action.TEAM_CREATE: "admin",
     Action.TEAM_MANAGE: "admin",
+    Action.TEAM_ROSTER_MANAGE: "admin",
     Action.COMPUTE_MANAGE: "admin",
     Action.QUARANTINE_MANAGE: "admin",
     Action.COSTS_READ: "read",
@@ -523,6 +529,10 @@ def _held_role_allows(user: Any, action: Action, target: Team | Project | Regist
         org_admin = OrgRole.ORG_ADMIN in _held_org_roles(user)
         if action is Action.TEAM_MANAGE:
             return org_admin
+        if action is Action.TEAM_ROSTER_MANAGE:
+            return org_admin or (
+                _active(user) and target.memberships.filter(user=user, role=TeamRole.ADMIN).exists()
+            )
         if action is Action.TEAM_VIEW:
             return org_admin or _held_team_membership(user, target)
         # PROJECT_CREATE

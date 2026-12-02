@@ -231,18 +231,35 @@ protocol still gives its identifier and revision.
 ### Entry templates
 
 The template library stores the same ordered notebook document on
-`core.NotebookTemplate` records. Templates have ordinary revisions, belong to their
-owning project, and can be shared with selected projects or the deployment. Template
-managers with project editing access can create, edit, share, or archive them. They have
-no review or signatures and do not enter the ordinary notebook or search lists.
+`core.NotebookTemplate` records. Each edition has its own record and numbered history.
+Successor editions point to the first edition, which gives the family a stable identity.
+Template managers in the owning project create drafts and choose where to share them.
+Managers see the working editions. The assigned approver role sees submitted work.
+The library offers the current published edition in its approved sharing scope.
 
-A template keeps reusable instructions, prompts with labels and hints, and results
-tables with columns and no rows. Starting an entry from a template pins the template
-revision, fills in the chosen section date, and gives the new entry blank answers and
-tables. A template can choose a protocol from the library. Starting the entry then
-selects the currently effective version available in the running project, and pins
-both sources. The new entry follows its own project's review procedure. Informal reuse
-by copying an existing entry remains available.
+A project chooses how its editions are reviewed in the Notebook template approval
+starter. Research authors publish their own forms with an authorship signature. In
+Regulated QC the author submits the form and an independent approver signs and publishes
+it. The approver can sign a return for correction. The author then records a reason for
+their edits and resubmits. Publishing locks the edition. A successor leaves the current
+edition in use while it is reviewed and supersedes it on final signature. Retiring an
+edition requires a reason and leaves the older editions superseded.
+
+A template keeps reusable instructions, unticked checklists, blank prompts, and results
+tables with columns and no rows. Starting an entry requires the current approved edition
+and records its approval revision in the new entry's provenance. A Regulated QC
+destination requires independent approval even when the template comes from another
+project. The edition supplies the layout, with the chosen section date and fresh block IDs.
+When the template specifies a protocol, the entry also pins its current effective version
+in the running project. The entry follows its own project's review procedure.
+
+An issued entry keeps its edition pin after supersession, retirement, or a change in
+sharing. The receiving project's readers can retrieve that exact form. Existing unsigned
+templates enter a migration-only review flow that preserves their history and keeps them
+available to managers as the basis for a new draft. Informal reuse by copying an existing
+entry remains available. The controls support electronic issuance of
+traceable blank forms under [FDA data integrity guidance, question 6](https://www.fda.gov/media/119267/download)
+and [MHRA data integrity guidance, section 6.7](https://assets.publishing.service.gov.uk/media/5aa2b9ede5274a3e391e37f3/MHRA_GxP_data_integrity_guide_March_edited_Final.pdf).
 
 Benchling uses [Notebook templates and Template Collections](https://help.benchling.com/hc/en-us/articles/39939099777933-Configure-Notebook-templates-and-Template-Collections)
 to standardize how entries start. SciNote uses a [protocol repository](https://www.scinote.net/product/protocol-sop-management/)
@@ -334,8 +351,8 @@ with fixed precision before converting each result to a JSON number.
 The browser can use the preview API, which runs the same implementation
 against the server's UCUM catalogue.
 
-The library can save the dilution series, PCR master mix and sample
-normalisation starters as ordinary versioned templates. The table layout and
-named values carry over from a template. Rows and evidence are supplied in
-the entry. Notebook search includes literal prose, captions and attachment
-names, with file names filtered by the caller's current access.
+Template managers can create an edition draft from the dilution series, PCR master mix
+or sample normalisation starter. The draft follows the project's template approval flow.
+Only a current, approved edition can supply its working table layout and named values to
+a new entry. Rows and evidence are supplied in the entry. Notebook search includes literal
+prose, captions and attachment names, with file names filtered by the caller's current access.

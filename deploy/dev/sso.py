@@ -4430,26 +4430,47 @@ def choose_notebook_review(alice: requests.Session, project: dict[str, Any]) -> 
 def ensure_experiment_template(
     session: requests.Session, project: dict[str, Any]
 ) -> dict[str, Any]:
-    """Install the stock Experiment document as a reusable template in this project."""
-    give_lab_roles(session, project, "iki/core.template_manager")
-    templates = every(session, f"/notebook-templates?project_id={project['id']}&q=Experiment")
-    for template in templates:
-        if (
-            template["title"] == "Experiment"
-            and template["entry_kind"] == "experiment"
-            and template["owner_project"] == project["id"]
-        ):
-            return template
-    made = api_call(
+    """Publish the stock Experiment blank form as its author in this project."""
+    manager = "iki/core.template_manager"
+    give_lab_roles(session, project, manager)
+    choose_review(
         session,
-        "POST",
-        "/notebook-templates",
-        {"project": project["id"], "title": "Experiment", "entry_kind": "experiment"},
+        project,
+        "iki/core.NotebookTemplate",
+        procedure="iki/core.notebook_template_review@1",
+        binding={"author": manager, "approver": "iki/core.template_approver"},
     )
-    if made.status_code != 201:
-        fail(f"creating the Experiment template answered HTTP {made.status_code}: {made.text}")
-    created_template: dict[str, Any] = made.json()
-    return created_template
+    path = "/notebook-templates"
+    matching = [
+        template
+        for template in every(session, f"{path}?project_id={project['id']}&q=Experiment")
+        if template["title"] == "Experiment"
+        and template["entry_kind"] == "experiment"
+        and template["owner_project"] == project["id"]
+    ]
+    if published := next((template for template in matching if template["can_start"]), None):
+        return published
+    draft = next((template for template in matching if template["review"] == "recorded"), None)
+    if draft is None:
+        if legacy := next(iter(matching), None):
+            made = api_call(
+                session, "POST", f"{path}/{legacy['id']}/editions", {}, seen(legacy["revision"])
+            )
+        else:
+            made = api_call(
+                session,
+                "POST",
+                path,
+                {"project": project["id"], "title": "Experiment", "entry_kind": "experiment"},
+            )
+        if made.status_code != 201:
+            fail(f"creating the Experiment template answered HTTP {made.status_code}: {made.text}")
+        draft = made.json()
+    published_signing = signing(session, draft, "signed", "alice", field="review")
+    if not published_signing["set"]:
+        fail(f"the Experiment template was not published: {published_signing}")
+    current: dict[str, Any] = api_call(session, "GET", f"{path}/{draft['id']}").json()
+    return current
 
 
 def choose_verification_review(alice: requests.Session, project: dict[str, Any]) -> None:

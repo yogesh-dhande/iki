@@ -30,6 +30,7 @@ function last<T>(items: readonly T[]): T {
 }
 
 const ENTRY_ID = "00000000-0000-7000-8000-00000000eb01";
+const TEMPLATE_ID = "00000000-0000-7000-8000-00000000eb03";
 const CHILD_ID = "00000000-0000-7000-8000-00000000eb02";
 const DRAFT = `/api/v1/notebook-entries/${ENTRY_ID}/draft`;
 const CHECKPOINTS = `/api/v1/notebook-entries/${ENTRY_ID}/checkpoints`;
@@ -221,6 +222,32 @@ describe("a notebook entry's page", () => {
       ).toBe(file);
     },
   );
+
+  it("shows the exact template edition used even when it is no longer in the library", async () => {
+    const pin = { record_id: TEMPLATE_ID, record_revision: 4 };
+    onEntry({
+      values: { title: "HEK293 transfection, pIKI-12", body: BODY, started_from_template: [pin] },
+    });
+    const path = `/api/v1/notebook-templates/${TEMPLATE_ID}/revisions/4`;
+    answer(`GET ${path}`, {
+      id: TEMPLATE_ID,
+      title: "Controlled assay form",
+      revision: 4,
+      entry_kind: "experiment",
+      body: [],
+      protocol: null,
+      sharing: null,
+    } satisfies Schemas["NotebookTemplateEdition"]);
+
+    await renderApp("/entities/NBK-000001/");
+    const notebook = await screen.findByRole("region", { name: "In the notebook" });
+    expect(await within(notebook).findByText("Controlled assay form, revision 4")).toBeVisible();
+    expect(calls("GET", path)[0]?.query.get("project_id")).toBe(KINASE.id);
+
+    expect(screen.getByRole("region", { name: "Values" })).not.toHaveTextContent(
+      "Started from template",
+    );
+  });
 
   it("says which template edition it started from beside its place, not among its values", async () => {
     const TEMPLATE = "00000000-0000-7000-8000-00000000eb07";

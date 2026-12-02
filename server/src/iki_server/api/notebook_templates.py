@@ -9,7 +9,7 @@ from django.http import HttpRequest, HttpResponse
 from ninja import Field, Query, Router, Schema
 from ninja.responses import Status
 
-from iki_plugin_iki__core.models import NotebookTemplate
+from iki_plugin_iki__core.models import NotebookEntry_started_from_template, NotebookTemplate
 from iki_server.accounts.models import User
 from iki_server.api import preconditions
 from iki_server.api.common import caller, project
@@ -44,6 +44,7 @@ from iki_server.entities import (
 )
 from iki_server.entities.models import Revision
 from iki_server.entities.values import Invalid, to_json
+from iki_server.org.models import Project
 from iki_server.org.permissions import Action
 
 router = Router(tags=["notebook entry templates"])
@@ -70,7 +71,9 @@ class NotebookTemplateIn(_Closed):
     )
     sharing: NotebookSharing | None = None
     starter: notebook_starters.Starter | None = Field(
-        None, description="Populate a new library template with a stock working table document."
+        None,
+        description="Populate a new template draft with a stock working table document. "
+        "Publish the edition through the project's template approval flow before starting entries.",
     )
     body: list[TemplateBlock] | None = Field(
         None,
@@ -80,7 +83,7 @@ class NotebookTemplateIn(_Closed):
     )
 
 
-class NotebookTemplatePatch(_Closed):
+class NotebookTemplateChanges(_Closed):
     entry_kind: notebooks.EntryKind | None = None
     title: str | None = Field(None, min_length=1, max_length=200)
     protocol: UUID | None = Field(None, description="Replace or clear the optional protocol.")
@@ -88,7 +91,13 @@ class NotebookTemplatePatch(_Closed):
     body: list[TemplateBlock] | None = Field(
         None, max_length=200, description="Replace the ordered body. Preserve kept block IDs."
     )
-    archived: bool | None = Field(None, description="Archive or restore in a separate change.")
+
+
+class NotebookTemplatePatch(NotebookTemplateChanges):
+    archived: bool | None = Field(None, description="Archive or restore a draft separately.")
+    reason: str = Field(
+        "", max_length=2000, description="Required when correcting a returned draft."
+    )
 
 
 class NotebookTemplateSummary(Schema):
@@ -101,6 +110,14 @@ class NotebookTemplateSummary(Schema):
     protocol: UUID | None
     archived_at: datetime | None
     can_manage: bool
+    family_id: UUID = Field(description="Stable ID shared by all editions of this template.")
+    approved_revision: int | None = Field(description="Revision carrying the final signature.")
+    review: str | None
+    review_flow: str | None
+    availability: Literal["active", "retired"]
+    can_start: bool = Field(
+        description="This edition is current and meets the project's approval requirements."
+    )
 
 
 class NotebookTemplateOut(NotebookTemplateSummary):
@@ -110,7 +127,7 @@ class NotebookTemplateOut(NotebookTemplateSummary):
 
 class NotebookTemplateRevision(Schema):
     number: int
-    kind: Literal["created", "edited", "archived", "restored", "migrated"]
+    kind: Literal["created", "edited", "archived", "restored", "migrated", "state_changed"]
     by: UUID | None
     at: datetime
     changed_fields: list[str]
@@ -123,7 +140,7 @@ class NotebookTemplateEdition(Schema):
     title: str
     protocol: UUID | None
     body: list[TemplateBlock]
-    sharing: NotebookSharing
+    sharing: NotebookSharing | None
 
 
 def _owned(user: User, ref: str) -> NotebookTemplate:
@@ -134,15 +151,26 @@ def _owned(user: User, ref: str) -> NotebookTemplate:
     return template
 
 
-def _available(user: User, ref: str, project_id: UUID) -> NotebookTemplate:
-    target = project(user, project_id, Action.PROJECT_READ)
-    template = notebook_library.named(notebook_templates.catalogue(target), ref)
+def _available(user: User, ref: str, target: Project) -> NotebookTemplate:
+    # Also resolve an owned edition to give the project a specific refusal on
+    # an outdated start. An unpublished edition is visible only to its staff.
+    rows = NotebookTemplate.objects.filter(
+        Q(pk__in=notebook_templates.catalogue(target).values("pk"))
+        | Q(
+            pk__in=access.visible_of(user, NotebookTemplate)
+            .filter(owner_project=target)
+            .values("pk")
+        )
+    )
+    template = notebook_library.named(rows, ref)
     if template is None:
         raise Problem(404, "No such notebook template.")
     return template
 
 
-def _summary(row: NotebookTemplate, *, can_manage: bool) -> dict[str, Any]:
+def _summary(
+    row: NotebookTemplate, *, can_manage: bool, can_start: bool, approved_revision: int | None
+) -> dict[str, Any]:
     return {
         "id": row.pk,
         "hrid": row.hrid,
@@ -153,10 +181,18 @@ def _summary(row: NotebookTemplate, *, can_manage: bool) -> dict[str, Any]:
         "protocol": row.protocol,
         "archived_at": row.archived_at,
         "can_manage": can_manage,
+        "family_id": notebook_templates.family_of(row),
+        "approved_revision": approved_revision,
+        "review": row.review if row.review_procedure else None,
+        "review_flow": row.review_flow,
+        "availability": row.availability,
+        "can_start": can_start,
     }
 
 
-def _edition(template: NotebookTemplate, number: int) -> dict[str, Any]:
+def _edition(
+    template: NotebookTemplate, number: int, *, show_sharing: bool = True
+) -> dict[str, Any]:
     values = services.values_at(template, number)
     return {
         "id": template.pk,
@@ -164,24 +200,33 @@ def _edition(template: NotebookTemplate, number: int) -> dict[str, Any]:
         "title": values["title"],
         "entry_kind": values.get(notebooks.ENTRY_KIND) or "note",
         "protocol": values["protocol"],
-        "sharing": values["sharing"] or notebook_library.PRIVATE,
+        "sharing": (values["sharing"] or notebook_library.PRIVATE) if show_sharing else None,
         "body": _blocks(to_json(notebooks.body_field(), values[notebooks.BODY])),
     }
 
 
 def _out(
-    row: NotebookTemplate, user: User, response: HttpResponse, project_id: UUID | None = None
+    row: NotebookTemplate, user: User, response: HttpResponse, target: Project | None = None
 ) -> dict[str, Any]:
-    preconditions.tagged(response, row.revision)
+    owner = services.owner_of(row)
+    target = target or owner
+    own = target.pk == owner.pk
+    can_manage = own and notebook_library.can_manage(user, owner)
+    approved = notebook_templates.approved_revision(row)
+    can_start = (
+        approved is not None
+        and notebook_templates.catalogue(target).filter(pk=row.pk).exists()
+        and (
+            row.review_flow == notebook_templates.REGULATED
+            or not notebook_templates.requires_independent(target)
+        )
+    )
+    number = approved or row.revision
+    preconditions.tagged(response, row.revision if can_manage else number)
     response["Cache-Control"] = "private, no-store"
-    owner = row.owner_project
-    own = owner is not None and project_id in (None, owner.pk)
-    can_manage = own and owner is not None and notebook_library.can_manage(user, owner)
-    out = _edition(row, row.revision)
     return {
-        **_summary(row, can_manage=can_manage),
-        **out,
-        "sharing": out["sharing"] if own else None,
+        **_summary(row, can_manage=can_manage, can_start=can_start, approved_revision=approved),
+        **_edition(row, row.revision if can_manage else number, show_sharing=own),
     }
 
 
@@ -195,16 +240,36 @@ def list_notebook_templates(
     q: Annotated[str, Field(max_length=200)] = "",
     archived: bool = False,
 ) -> dict[str, Any]:
-    """List active templates owned by or shared with the project. Archived lists are local."""
+    """List the current publication of each available template and local drafts visible to you."""
     user = caller(request)
     target = project(user, project_id, Action.PROJECT_READ)
-    rows = notebook_templates.catalogue(target).filter(archived_at__isnull=not archived)
+    current = notebook_templates.catalogue(target)
+    drafts = NotebookTemplate.objects.filter(
+        notebook_templates.staff_scope(user),
+        owner_project=target,
+        purged_at__isnull=True,
+        archived_at__isnull=not archived,
+    ).exclude(review__in=notebook_templates.FINAL)
+    rows = (
+        drafts
+        if archived
+        else NotebookTemplate.objects.filter(
+            Q(pk__in=current.values("pk")) | Q(pk__in=drafts.values("pk"))
+        )
+    )
     if q := q.strip():
         rows = rows.filter(Q(title__icontains=q) | Q(hrid__icontains=q))
-    result = page(rows, params)
+    result = page(notebook_templates.with_approval_revision(rows), params)
     manage = notebook_library.can_manage(user, target)
+    independent = notebook_templates.requires_independent(target)
     result["items"] = [
-        _summary(row, can_manage=manage and row.owner_project_id == target.pk)
+        _summary(
+            row,
+            can_manage=manage and row.owner_project_id == target.pk,
+            can_start=row.approval_revision is not None
+            and (not independent or row.review_flow == notebook_templates.REGULATED),
+            approved_revision=row.approval_revision,
+        )
         for row in result["items"]
     ]
     return result
@@ -274,8 +339,9 @@ def get_notebook_template(
 ) -> dict[str, Any]:
     """Supply a receiving project to read a shared template."""
     user = caller(request)
-    template = _owned(user, ref) if project_id is None else _available(user, ref, project_id)
-    return _out(template, user, response, project_id)
+    target = project(user, project_id, Action.PROJECT_READ) if project_id is not None else None
+    template = _owned(user, ref) if target is None else _available(user, ref, target)
+    return _out(template, user, response, target)
 
 
 @router.patch(
@@ -291,21 +357,49 @@ def edit_notebook_template(
     response: HttpResponse,
     if_match: IfMatch = None,
 ) -> dict[str, Any]:
-    """Save an ordinary revision, including a change to sharing or an archive or restore."""
+    """Change a working edition or archive or restore a draft."""
     user = caller(request)
     template = _owned(user, ref)
-    values = payload.model_dump(mode="json", exclude_unset=True, exclude={"archived"})
+    values = payload.model_dump(mode="json", exclude_unset=True, exclude={"archived", "reason"})
     expected = preconditions.expected(if_match)
     with _change_errors():
         if payload.archived is not None:
             if values:
                 raise Invalid({"archived": ["Archive or restore separately from other edits."]})
             saved = services.set_archived(
-                user, template, payload.archived, expected_revision=expected
+                user, template, payload.archived, expected_revision=expected, reason=payload.reason
             )
         else:
-            saved = services.update(user, template, values, expected_revision=expected)
+            saved = services.update(
+                user, template, values, expected_revision=expected, reason=payload.reason
+            )
     return _out(NotebookTemplate.objects.get(pk=saved.entity.pk), user, response)
+
+
+@router.post(
+    "/notebook-templates/{ref}/editions",
+    response={201: NotebookTemplateOut},
+    summary="Draft a successor template edition",
+    openapi_extra=preconditions.changes(),
+)
+def create_notebook_template_edition(
+    request: HttpRequest,
+    ref: str,
+    response: HttpResponse,
+    payload: NotebookTemplateChanges | None = None,
+    if_match: IfMatch = None,
+) -> Status[dict[str, Any]]:
+    """Copy the latest publication or a legacy template into a separately reviewed draft."""
+    user = caller(request)
+    source = _owned(user, ref)
+    changes = payload.model_dump(mode="json", exclude_unset=True) if payload is not None else {}
+    with _change_errors():
+        saved = notebook_templates.new_draft(
+            user, source, preconditions.expected(if_match), changes
+        )
+    template = NotebookTemplate.objects.get(pk=saved.entity.pk)
+    response["Location"] = f"/api/v1/notebook-templates/{template.pk}"
+    return Status(201, _out(template, user, response))
 
 
 @router.get(
@@ -336,11 +430,33 @@ def list_notebook_template_revisions(
     response=NotebookTemplateEdition,
     summary="Read a template revision in its owning project",
 )
-def get_notebook_template_revision(request: HttpRequest, ref: str, number: int) -> dict[str, Any]:
-    template = _owned(caller(request), ref)
-    if not Revision.objects.filter(entity=template, number=number).exists():
-        raise Problem(404, "No such notebook template revision.")
-    return _edition(template, number)
+def get_notebook_template_revision(
+    request: HttpRequest, ref: str, number: int, project_id: UUID | None = None
+) -> dict[str, Any]:
+    """A receiving project can also read the exact edition it used for an existing entry."""
+    user = caller(request)
+    if project_id is None:
+        template = _owned(user, ref)
+        if Revision.objects.filter(entity=template, number=number).exists():
+            return _edition(template, number)
+    else:
+        target = project(user, project_id, Action.PROJECT_READ)
+        source = notebook_library.named(
+            NotebookTemplate.objects.filter(purged_at__isnull=True), ref
+        )
+        if source is not None:
+            available = notebook_templates.catalogue(target).filter(pk=source.pk)
+            issued = NotebookEntry_started_from_template.objects.filter(
+                record_id=source.pk,
+                record_revision=number,
+                entity__owner_project=target,
+                entity__purged_at__isnull=True,
+            )
+            if issued.exists() or (
+                available.exists() and notebook_templates.approved_revision(source) == number
+            ):
+                return _edition(source, number, show_sharing=source.owner_project_id == target.pk)
+    raise Problem(404, "No such notebook template revision.")
 
 
 @router.post(
@@ -351,11 +467,10 @@ def get_notebook_template_revision(request: HttpRequest, ref: str, number: int) 
 def start_notebook_from_template(
     request: HttpRequest, ref: str, payload: NotebookStartFromIn, response: HttpResponse
 ) -> Any:  # noqa: ANN401 - _started's status response
-    """Use the current template and, when it specifies a protocol, the current effective
-    publication available in the destination. The resulting entry has its own review."""
+    """Use the current approved edition and, if specified, the protocol's effective version."""
     user = caller(request)
-    template = _available(user, ref, payload.project)
     target = project(user, payload.project, Action.PROJECT_EDIT)
+    template = _available(user, ref, target)
     with _change_errors():
         saved = _start_in_folder(
             user,

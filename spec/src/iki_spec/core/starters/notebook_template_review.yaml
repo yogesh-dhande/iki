@@ -1,0 +1,13 @@
+apiVersion: iki/v1
+kind: Starter
+name: notebook_template_review
+version: 1.0.0
+label: Notebook template approval
+description: Choose how the project's blank notebook forms are approved for use.
+governs: NotebookTemplate
+procedure: iki/core.notebook_template_review@1
+flows: [research, regulated_qc]
+suggested: research
+slots:
+  author: { minimum: editor, role: iki/core.template_manager }
+  approver: { minimum: viewer, role: iki/core.template_approver }
