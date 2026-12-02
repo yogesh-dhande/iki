@@ -1717,7 +1717,11 @@ async def test_agents_read_and_verify_signatures_but_cant_give_them(world: World
     checked = data(await tool(token, "verify_signature", signature=signature["id"]))
     assert checked["valid"] is True
     tools = (await rpc(token, "tools/list")).json()["result"]["tools"]
-    assert not [t["name"] for t in tools if "sign" in t["name"] and "signature" not in t["name"]]
+    signing_words = {"sign", "signing", "signature", "signatures"}
+    assert {t["name"] for t in tools if signing_words.intersection(t["name"].split("_"))} == {
+        "get_signatures",
+        "verify_signature",
+    }
     analyst = await token_for(world, "editor")
     refused = error(
         await tool(
