@@ -75,9 +75,9 @@ from iki_server.entities.models import Entity, ProjectLink, Revision
 from iki_server.entities.pipeline import quietly, set_value, use_files, write_list
 from iki_server.entities.services import identity_lock
 from iki_server.entities.values import Shape, clear_rows, shape
+from iki_server.files import drafts, storage
 from iki_server.files import metadata as stated
 from iki_server.files import services as file_services
-from iki_server.files import storage
 from iki_server.files.models import Blob, File
 from iki_server.files.scan_state import require_usable
 from iki_server.files.scanner import ScannerError
@@ -513,8 +513,15 @@ class _Writer:
         return created
 
     def _files(self) -> None:
+        decisions = self.made.plan.get("members", {}).get("files", {})
+        try:
+            drafts.check_available(
+                uuid.UUID(pk) for pk, item in decisions.items() if item["action"] != "new"
+            )
+        except drafts.PrunedDraftError as error:
+            raise reading.BundleError(str(error)) from error
         for f in self.bundle.lines("files.ndjson"):
-            if self.made.plan["members"]["files"][f["id"]]["action"] != "new":
+            if decisions[f["id"]]["action"] != "new":
                 continue
             blob_id = self.file_blobs[f["id"]].pk
             # When its data was acquired, and how that was known, as the deployment it came

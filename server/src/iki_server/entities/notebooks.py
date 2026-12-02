@@ -27,6 +27,7 @@ from iki_server.entities.values import (
     shape,
     to_json,
 )
+from iki_server.files import drafts
 from iki_server.files.models import File
 from iki_server.org import permissions
 from iki_server.org.permissions import Action
@@ -281,18 +282,28 @@ def autosave(
     except ValueError as error:
         raise Invalid(problems_of(BODY, error)) from None
     notebook_capture.protect_submitted(locked, before, after)
-    # Draft-only attachments remain accessible to the people who read the project,
-    # including when removed before a checkpoint.
     file_ids = {row[k] for row in rows for k in ("image", "file") if row[k] is not None}
-    new_files = file_ids - {
+    previous_files = {
         UUID(block[key]) for block in before for key in ("image", "file") if block.get(key)
     }
+    new_files = file_ids - previous_files
     if File.objects.filter(pk__in=new_files).exclude(project=project).exists():
         raise Invalid({BODY: ["Upload draft attachments to this entry's project."]})
     if not same_document(before, after):
-        saved = _record(
-            locked, user, previous, after, before, "autosave", revision, reason=reason.strip()
-        )
+        try:
+            with drafts.editing_notebook(user, new_files, previous_files - file_ids):
+                saved = _record(
+                    locked,
+                    user,
+                    previous,
+                    after,
+                    before,
+                    "autosave",
+                    revision,
+                    reason=reason.strip(),
+                )
+        except drafts.PrunedDraftError as error:
+            raise Invalid({BODY: [str(error)]}) from error
         log.record(
             "notebook.autosaved",
             actor=user,

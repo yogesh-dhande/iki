@@ -215,6 +215,7 @@ export const REFRESHES = {
   // Sent, a file is checked before it's listed: "files uploaded", below, refreshes it.
   "POST /api/v1/uploads/{upload_id}/complete": NOTHING,
   "DELETE /api/v1/uploads/{upload_id}": NOTHING,
+  "PUT /api/v1/files/{file_id}/draft-discard": () => [FILES],
   "POST /api/v1/quarantine-decisions/{decision_id}/release": () => [QUARANTINE, FILES],
 
   // Runs and workflows

@@ -7,6 +7,7 @@
 - Deletes finished background tasks after a week (failed ones after 30 days).
 - Cancels uploads left unfinished for a day, deleting what of them arrived, and fails
   registrations still being read after a day.
+- Removes discarded draft files whose grace period has ended.
 - Expires requests for runs that agents asked for and nobody approved within a week.
 - Deletes runs' artifacts whose retention is over (ADR 0068), every version of them.
 - Deletes checkpoints no attempt will resume from (ADR 0069): those of ended runs, and those
@@ -31,7 +32,7 @@ from iki_server.accounts.models import UserSession
 from iki_server.amounts import stock_alerts
 from iki_server.bundles import exports as bundle_exports
 from iki_server.entities import app_drafts, record_exports
-from iki_server.files import scan_recovery
+from iki_server.files import drafts, scan_recovery
 from iki_server.files import services as files
 from iki_server.oauth import maintenance as oauth_maintenance
 from iki_server.plugins import purge
@@ -63,7 +64,8 @@ class Command(BaseCommand):
         approvals_expired = approvals.expire()
         artifacts_deleted = artifacts.delete_expired()
         checkpoints_deleted = checkpoints.delete_stale()
-        drafts = app_drafts.prune()
+        draft_files = drafts.prune()
+        app_drafts_deleted = app_drafts.prune()
         bundles = bundle_exports.expire()
         record_files = record_exports.expire()
         interrupted_exports = record_exports.interrupted()
@@ -85,7 +87,8 @@ class Command(BaseCommand):
             expired_run_approvals=approvals_expired,
             deleted_artifacts=artifacts_deleted,
             deleted_checkpoints=checkpoints_deleted,
-            expired_app_drafts=drafts,
+            removed_draft_files=draft_files,
+            expired_app_drafts=app_drafts_deleted,
             expired_bundles=bundles,
             expired_record_exports=record_files,
             interrupted_record_exports=interrupted_exports,
@@ -102,7 +105,8 @@ class Command(BaseCommand):
             f"failed {registrations} stalled registration(s), expired "
             f"{approvals_expired} run approval request(s), deleted {artifacts_deleted} "
             f"run artifact(s) whose retention was over, deleted {checkpoints_deleted} "
-            f"run checkpoint(s) nothing will resume from, deleted {drafts} expired app "
+            f"run checkpoint(s) nothing will resume from, removed {draft_files} unused draft "
+            f"file(s), deleted {app_drafts_deleted} expired app "
             f"draft(s), deleted {bundles} expired bundle(s) and {record_files} expired record "
             f"export(s), failed {interrupted_exports} interrupted record export(s), discarded "
             f"{sheets} abandoned spreadsheet import(s), ended {detached} run(s) of detached "

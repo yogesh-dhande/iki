@@ -31,6 +31,8 @@ def upload(
     timeout: float | None,
     poll: float,
     acquired_at: str = "",
+    *,
+    draft: bool = False,
 ) -> FileOut:
     if poll < 0 or (timeout is not None and timeout < 0):
         raise ValueError("poll and timeout must be nonnegative.")
@@ -70,6 +72,7 @@ def upload(
                         "size": size,
                         "sha256": sha256,
                         **({"acquired_at": acquired_at} if acquired_at else {}),
+                        **({"draft": True} if draft else {}),
                     },
                 ),
             )
