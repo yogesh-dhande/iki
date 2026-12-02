@@ -169,7 +169,10 @@ def test_pack_and_pdf_agree_at_the_frozen_signed_revision(
     root = make(
         world,
         title="Frozen µL observations",
-        body=[prose("Observed endpoint"), {"kind": "file", "file": str(original.pk)}],
+        body=[
+            prose("Observed endpoint"),
+            {"kind": "file", "file": str(original.pk), "caption": "Original endpoint data"},
+        ],
     )
     entry = make(
         world,
