@@ -141,7 +141,7 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
                 "run": main.get_by_role("region", name="Inputs").get_by_role(
                     "link", name=record.hrid, exact=True
                 ),
-                "notebook": main.get_by_text("No entries yet.", exact=True),
+                "notebook": main.get_by_role("table", name="Entries").get_by_text(written.title),
                 "protocols": main.get_by_text("No protocols yet.", exact=True),
                 "templates": main.get_by_text("No templates yet.", exact=True),
             }
