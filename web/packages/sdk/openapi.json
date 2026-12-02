@@ -70993,7 +70993,7 @@
     },
     "/api/v1/notebook-entries/{ref}/checkpoints": {
       "post": {
-        "description": "Save pending edits as a numbered entity revision. The editor calls this at a manual\ncheckpoint, after idle, or before submission or signature. Review the returned\nrevision before signing. If the draft is already checkpointed, return it as it is.",
+        "description": "Save pending edits as a numbered entity revision. The editor calls this at a manual\ncheckpoint, after idle, or before submission or signature. Review the returned\nrevision before signing. A signing checkpoint also pins embedded records.",
         "operationId": "iki_server_api_notebooks_checkpoint_notebook",
         "parameters": [
           {

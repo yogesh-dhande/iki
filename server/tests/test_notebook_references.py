@@ -56,7 +56,7 @@ def test_record_is_live_until_signing_checkpoint_then_signature_covers_the_pin(
     target_url = f"/entities/{target['id']}"
     initial = response(author.get(url + "/draft"))
     block = initial["body"][0]
-    assert "record_revision" not in block
+    assert block["record_revision"] is None
     problem(save(author, url, initial, [{**block, "record_revision": 1}]), 422, "validation_failed")
     with pytest.raises(Refused, match="Save a notebook checkpoint"):
         begin(world, "editor", entry["id"], "signed", field="review")
@@ -70,6 +70,7 @@ def test_record_is_live_until_signing_checkpoint_then_signature_covers_the_pin(
     frozen = checkpoint(author, url, initial, "sign")
     assert frozen["revision"] == 2
     assert frozen["body"][0]["record_revision"] == 2
+    assert checkpoint(author, url, frozen, "sign") == frozen
     response(author.patch(target_url, {"values": {"title": "Later assay"}}, headers=seen(2)))
     signature = signed(world, "editor", entry["id"], "signed", field="review").signature
     assert signature is not None
@@ -163,3 +164,32 @@ def test_running_action_can_be_pinned_before_it_finishes(world: World) -> None:
     (frozen,) = author.get(url + "/references").json()
     assert frozen["target"]["newer_version_available"]
     assert frozen["target"]["values"][0]["value"] == RunStatus.QUEUED
+
+
+def test_registered_target_pins_both_revisions(world: World) -> None:
+    from test_registries import registrar
+    from test_runs import protein
+
+    author = Api(world.browser("editor"))
+    target = protein(author, world.project)
+    notebook = make(world, title="Registry evidence", body=[ref("record", target["id"])])
+    url = draft_path(notebook)
+    pinned = checkpoint(author, url, response(author.get(url + "/draft")), "sign")
+    block = pinned["body"][0]
+    assert (block["record_revision"], block["entry_revision"]) == (1, 1)
+
+    curator = registrar(world)
+    registry = f"/entries/{target['hrid']}"
+    response(
+        curator.patch(
+            registry,
+            {"values": {"synonyms": ["Current annotation"]}, "reason": "Record annotation"},
+            headers={"If-Match": curator.get(registry)["ETag"]},
+        )
+    )
+    (resolved,) = author.get(url + "/references").json()
+    assert resolved["target"]["entry_revision"] == 1
+    assert resolved["target"]["newer_version_available"]
+    again = checkpoint(author, url, pinned, "sign")
+    assert again["body"][0]["record_revision"] == 1
+    assert again["body"][0]["entry_revision"] == 2

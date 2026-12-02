@@ -728,7 +728,7 @@ def checkpoint_notebook(
 ) -> dict[str, Any]:
     """Save pending edits as a numbered entity revision. The editor calls this at a manual
     checkpoint, after idle, or before submission or signature. Review the returned
-    revision before signing. If the draft is already checkpointed, return it as it is."""
+    revision before signing. A signing checkpoint also pins embedded records."""
     return _change(
         request,
         ref,
@@ -903,6 +903,15 @@ def notebook_references_out(
         raise Problem(422, "Choose a revision or the draft.")
     if draft:
         _, body, _ = notebooks.draft(entry)
+        if (
+            not entry.locked
+            and notebook_references.has_blocks(body)
+            and not notebook_references.current_checkpoints([entry])
+        ):
+            body = [
+                {k: v for k, v in block.items() if k not in notebook_references.PIN_FIELDS}
+                for block in body
+            ]
     else:
         number = entry.revision if revision is None else revision
         if number > entry.revision:

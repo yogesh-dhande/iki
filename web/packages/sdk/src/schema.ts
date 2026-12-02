@@ -3049,7 +3049,7 @@ export interface paths {
          * Checkpoint a notebook draft
          * @description Save pending edits as a numbered entity revision. The editor calls this at a manual
          *     checkpoint, after idle, or before submission or signature. Review the returned
-         *     revision before signing. If the draft is already checkpointed, return it as it is.
+         *     revision before signing. A signing checkpoint also pins embedded records.
          */
         post: operations["iki_server_api_notebooks_checkpoint_notebook"];
         delete?: never;

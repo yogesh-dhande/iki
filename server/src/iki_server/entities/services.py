@@ -1403,6 +1403,13 @@ def update(
             fields[name].reason_on_clear and rows.get(name) is True for name in new
         ):
             raise ClearReasonRequired({"reason": ["Give a reason for clearing this flag."]})
+        if (
+            not new
+            and _notebook_draft is None
+            and _notebook_checkpoint in notebook_references.SIGNING_CHECKPOINTS
+            and locked.pk in notebook_references.current_checkpoints([locked])
+        ):
+            return Saved(instance, None)
         if not (new or for_entry or _entry_moved):
             # Nothing changes: nothing is returned for a correction either.
             returns = {}

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
@@ -12,7 +12,7 @@ from django.db.models import OuterRef
 from django.db.models.functions import JSONObject
 
 from iki_server.entities import access, notebooks, services
-from iki_server.entities.models import NotebookRunSnapshot
+from iki_server.entities.models import NotebookEdit, NotebookRunSnapshot
 from iki_server.entities.values import RowProblems
 from iki_server.files.models import UploadState
 from iki_server.runs.models import RunArtifact
@@ -155,6 +155,21 @@ def needs_checkpoint(body: Sequence[dict[str, Any]]) -> bool:
         and row.get("run_snapshot") is None
         for row in body
     )
+
+
+def current_checkpoints(entities: Sequence[Entity]) -> set[UUID]:
+    """Open entries whose current numbered revision was checkpointed for signing."""
+    current = {entity.pk: entity.revision for entity in entities}
+    if not current:
+        return set()
+    saved = NotebookEdit.objects.filter(
+        entity_id__in=current, revision__in=set(current.values()), kind__in=SIGNING_CHECKPOINTS
+    ).values_list("entity_id", "revision")
+    return {pk for pk, revision in saved if current[pk] == revision}
+
+
+def has_blocks(body: Sequence[Mapping[str, Any]]) -> bool:
+    return any(row["kind"] == "record" for row in body)
 
 
 def body_at(entry: Entity, revision: int) -> list[dict[str, Any]]:

@@ -317,8 +317,7 @@ def checkpoint(
     pending = previous is not None and previous.revision is None
     body = previous.body if pending and previous is not None else _current(locked)
     if pending or (
-        kind in notebook_references.SIGNING_CHECKPOINTS
-        and any(block["kind"] == "record" for block in body)
+        kind in notebook_references.SIGNING_CHECKPOINTS and notebook_references.has_blocks(body)
     ):
         services.update(
             user,
