@@ -9,7 +9,7 @@
         "iki_accounts": "0006_signing_assurance",
         "iki_amounts": "0005_amount_revision",
         "iki_audit": "0006_via_calculation",
-        "iki_bundles": "0008_hrid_advance_counter",
+        "iki_bundles": "0009_inspection_exports",
         "iki_core": "0001_rate_limit",
         "iki_entities": "0039_notebook_edit_reason",
         "iki_files": "0011_file_scan_results",

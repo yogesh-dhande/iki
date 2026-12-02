@@ -143,7 +143,12 @@ def _limit_pending(user: User) -> None:
     ):
         from iki_server.api.problems import Problem
 
-        raise Problem(429, "Wait for an inspection export to finish before starting another.")
+        raise Problem(
+            429,
+            "Wait for an inspection export to finish before starting another.",
+            code="too_many_exports",
+            headers={"Retry-After": "60"},
+        )
 
 
 def _picked(user: User, project: Project, ref: str) -> Entity | None:

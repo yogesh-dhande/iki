@@ -24,6 +24,7 @@ from test_notebook_protocols import approve, family, publish, run_url, start_wit
 from test_notebook_protocols import draft as protocol_draft
 from test_notebook_protocols import world as protocol_world
 from test_oauth import bearer, signed_in_token
+from test_problems import answers_as_documented
 from test_signatures import signed
 
 from iki_server.audit.models import AuditEvent
@@ -300,3 +301,17 @@ def test_pack_needs_admin_and_the_background_job_keeps_token_limits(world: World
     assert ready["state"] == "ready"
     assert ready["result"]["records"] == 0
     assert ready["result"]["withheld"] == 1
+
+
+def test_pending_inspection_limit_uses_the_documented_retry_response(world: World) -> None:
+    record = make(world, title="Inspection quota")
+    api = Api(world.browser("viewer"))
+    route = "/projects/{project_id}/inspection-exports"
+    path = route.format(project_id=world.project.pk)
+    body = {"kind": "copy", "records": [{"record": record["id"]}], "reason": "For QA"}
+    for _ in range(3):
+        assert api.post(path, body).status_code == 202
+    refused = api.post(path, body)
+    problem(refused, 429, "too_many_exports")
+    answers_as_documented(refused, "post", route)
+    assert refused["Retry-After"] == "60"
