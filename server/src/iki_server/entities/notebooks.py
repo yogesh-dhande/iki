@@ -27,6 +27,7 @@ from iki_server.entities.values import (
     shape,
     to_json,
 )
+from iki_server.files import drafts
 from iki_server.org import permissions
 from iki_server.org.permissions import Action
 from iki_server.org.services import Refused
@@ -277,17 +278,29 @@ def autosave(
     notebook_capture.protect_submitted(locked, before, after)
     # Draft attachments are already in the project or readable via one of its records.
     file_ids = {row[k] for row in rows for k in ("image", "file") if row[k] is not None}
-    new_files = file_ids - {
+    previous_files = {
         UUID(block[key]) for block in before for key in ("image", "file") if block.get(key)
     }
+    new_files = file_ids - previous_files
     if new_files - set(
         access.project_files(project).filter(pk__in=new_files).values_list("pk", flat=True)
     ):
         raise Invalid({BODY: ["Choose a file in this entry's project."]})
     if not same_document(before, after):
-        saved = _record(
-            locked, user, previous, after, before, "autosave", revision, reason=reason.strip()
-        )
+        try:
+            with drafts.editing_notebook(user, new_files, previous_files - file_ids):
+                saved = _record(
+                    locked,
+                    user,
+                    previous,
+                    after,
+                    before,
+                    "autosave",
+                    revision,
+                    reason=reason.strip(),
+                )
+        except drafts.PrunedDraftError as error:
+            raise Invalid({BODY: [str(error)]}) from error
         log.record(
             "notebook.autosaved",
             actor=user,

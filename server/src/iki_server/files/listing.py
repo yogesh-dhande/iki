@@ -48,6 +48,7 @@ from iki_server.entities import access, registry
 from iki_server.entities.history import FieldNames
 from iki_server.entities.models import Entity, ProjectLink, Revision
 from iki_server.entities.values import shape
+from iki_server.files import drafts
 from iki_server.files.models import File, FileUse
 from iki_server.org.models import Project
 from iki_spec.model import Field
@@ -82,6 +83,7 @@ class Filters:
     #: Only files of these media types or families a field or param takes, and this small.
     accepts: tuple[str, ...] = ()
     max_size: int | None = None
+    unused: bool | None = None
     #: The files whose names or stated text hold ``q``, where the trigram indexes found few
     #: enough (:func:`named`); None to read the list's order instead.
     named: tuple[uuid.UUID, ...] | None = None
@@ -104,7 +106,9 @@ def named(filters: Filters) -> Filters:
     if len(q) < TRIGRAM or filters.named is not None:
         return filters
     statement, params = (
-        File.objects.filter(_text_match(q)).values_list("pk", flat=True)[: NAMED_MAX + 1]
+        drafts.available(File.objects.filter(_text_match(q))).values_list("pk", flat=True)[
+            : NAMED_MAX + 1
+        ]
     ).query.sql_with_params()
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute("SELECT " + ", ".join(f"current_setting('{n}')" for n in _PLANNED))
@@ -134,13 +138,13 @@ def branches(user: Any, project: Project | None) -> tuple[QuerySet[File], QueryS
         # in order to ask each whether a record holds it.
         uses = FileUse.objects.filter(entity__in=held_here.values("pk")).values("file_id")
         return (
-            File.objects.filter(project=project),
+            drafts.available(File.objects.filter(project=project)),
             File.objects.filter(pk__in=uses).exclude(project=project),
         )
     projects = access.readable_projects(user).values("pk")
     uses = FileUse.objects.filter(entity__in=access.visible(user).values("pk")).values("file_id")
     return (
-        File.objects.filter(project__in=projects),
+        drafts.available(File.objects.filter(project__in=projects)),
         File.objects.filter(pk__in=uses).exclude(project__in=projects),
     )
 
@@ -159,6 +163,9 @@ def filtered(user: User, files: QuerySet[File], filters: Filters) -> QuerySet[Fi
         files = files.filter(_formats(filters.accepts))
     if filters.max_size is not None:
         files = files.filter(blob__size__lte=filters.max_size)
+    if filters.unused is not None:
+        unused = Exists(drafts.pending().filter(file_id=OuterRef("pk")))
+        files = files.filter(unused if filters.unused else ~unused)
     if filters.acquired_from is not None:
         files = files.filter(acquired_on__gte=filters.acquired_from)
     if filters.acquired_to is not None:

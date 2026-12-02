@@ -155,6 +155,33 @@ RETURNED_FOR_CORRECTION = register(
         group="Records",
     )
 )
+REVIEW_ASSIGNED = register(
+    Kind("review.assigned", "Review assigned", "A review is ready for your decision.", group="Work")
+)
+REVIEW_UNASSIGNED = register(
+    Kind(
+        "review.unassigned",
+        "Review reassigned",
+        "Someone takes you off a review stage.",
+        group="Work",
+    )
+)
+REVIEW_REASSIGNMENT_NEEDED = register(
+    Kind(
+        "review.reassignment_needed",
+        "Review needs a substitute",
+        "An assigned reviewer loses eligibility to sign a stage.",
+        group="Work",
+    )
+)
+REVIEW_COMPLETED = register(
+    Kind(
+        "review.assignment_completed",
+        "Assigned review completed",
+        "The assigned reviewer signs their decision.",
+        group="Work",
+    )
+)
 ASSIGNED = register(
     Kind(
         "assignment.assigned",

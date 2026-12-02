@@ -293,6 +293,10 @@ class Upload(models.Model):
         db_comment="What it becomes: a file, a run's artifact (ADR 0068) or its checkpoint "
         "(ADR 0069), or a bundle to import (ADR 0096).",
     )
+    #: Draft uploads can be retired after the caller or the notebook discards them.
+    draft = models.BooleanField(default=False, db_default=False)
+    discarded_at = models.DateTimeField(null=True, blank=True)
+    pruned_at = models.DateTimeField(null=True, blank=True)
     #: The staging object the parts go to, and the store's ID for the multipart upload.
     staging_key = models.TextField()
     multipart_id = models.TextField(blank=True, default="")
@@ -310,6 +314,11 @@ class Upload(models.Model):
         indexes: ClassVar[list[models.Index]] = [
             models.Index(fields=["created_by", "id"], name="iki_upload_by_user"),
             models.Index(
+                fields=["discarded_at", "id"],
+                name="iki_upload_draft_due",
+                condition=Q(discarded_at__isnull=False, pruned_at__isnull=True),
+            ),
+            models.Index(
                 fields=["expires_at"],
                 name="iki_upload_unfinished",
                 condition=Q(state__in=["pending", "checking"]),
@@ -324,6 +333,15 @@ class Upload(models.Model):
             ),
             models.CheckConstraint(
                 condition=Q(kind__in=[k.value for k in UploadKind]), name="iki_upload_kind"
+            ),
+            models.CheckConstraint(
+                condition=Q(draft=False) | Q(kind="file"),
+                name="iki_upload_draft_is_file",
+            ),
+            models.CheckConstraint(
+                condition=Q(discarded_at__isnull=True, pruned_at__isnull=True)
+                | Q(draft=True, state="ready", discarded_at__isnull=False),
+                name="iki_upload_draft_discard",
             ),
             # A file upload is ready once its file exists; artifacts, checkpoints and bundles
             # never have one.

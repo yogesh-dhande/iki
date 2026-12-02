@@ -52,6 +52,7 @@ const NOTEBOOK_TYPE: Schemas["EntityTypeOut"] = {
     field({ name: "part_of", label: "Part of", type: "ref" }),
     field({ name: "body", label: "Body", type: "list" }),
     field({ name: "started_from", label: "Started from", type: "list" }),
+    field({ name: "started_from_template", label: "Started from template", type: "list" }),
   ],
 };
 
@@ -182,38 +183,71 @@ describe("a notebook entry's page", () => {
     expect(screen.getByText("reactions", { exact: true })).toBeVisible();
   });
 
-  it("shows imported records above their file and links to the usual run form", async () => {
-    onEntry({ locked: true });
-    const file = "00000000-0000-7000-8000-00000000f001";
-    answer(
-      `GET ${DRAFT}`,
-      draft({ body: [{ block_id: B1, kind: "file", file, caption: "Instrument trace" }] }),
-    );
-    answer(`GET /api/v1/files/${file}`, {
-      id: file,
-      name: "trace.csv",
-      size: 240,
-      media_type: "text/csv",
-      scan: { usable: true },
+  it.each([false, true])(
+    "shows imported records and the run action when locked is %s",
+    async (locked) => {
+      onEntry({ locked });
+      const file = "00000000-0000-7000-8000-00000000f001";
+      answer(
+        `GET ${DRAFT}`,
+        draft({ body: [{ block_id: B1, kind: "file", file, caption: "Instrument trace" }] }),
+      );
+      answer(`GET /api/v1/files/${file}`, {
+        id: file,
+        name: "trace.csv",
+        size: 240,
+        media_type: "text/csv",
+        scan: { usable: true },
+      });
+      answer(
+        `GET /api/v1/notebook-entries/${ENTRY_ID}/file-blocks/${B1}/records`,
+        page([
+          { record_id: B2, hrid: "PRT-000001", type: "acme/protein.Protein", record_revision: 2 },
+        ]),
+      );
+      answer(
+        `GET /api/v1/files/${file}/actions`,
+        page([{ name: "acme/protein.read_trace", label: "Read trace", params: ["trace"] }]),
+      );
+      await renderApp("/entities/NBK-000001/");
+      const result = await screen.findByRole("link", { name: "PRT-000001 · revision 2" });
+      const source = await screen.findByRole("link", { name: "trace.csv" });
+      expect(
+        result.compareDocumentPosition(source) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      const action = await screen.findByRole("link", { name: "Read trace" });
+      expect(
+        new URL(action.getAttribute("href") ?? "", window.location.origin).searchParams.get("file"),
+      ).toBe(file);
+    },
+  );
+
+  it("says which template edition it started from beside its place, not among its values", async () => {
+    const TEMPLATE = "00000000-0000-7000-8000-00000000eb07";
+    onEntry({
+      values: {
+        title: "HEK293 transfection, pIKI-12",
+        body: BODY,
+        started_from_template: [{ record_id: TEMPLATE, record_revision: 2 }],
+      },
+      refs: {
+        [TEMPLATE]: {
+          hrid: "NBT-000004",
+          title: "Experiment",
+          type: "iki/core.NotebookTemplate",
+          archived: false,
+          purged: false,
+        },
+      },
     });
-    answer(
-      `GET /api/v1/notebook-entries/${ENTRY_ID}/file-blocks/${B1}/records`,
-      page([
-        { record_id: B2, hrid: "PRT-000001", type: "acme/protein.Protein", record_revision: 2 },
-      ]),
-    );
-    answer(
-      `GET /api/v1/files/${file}/actions`,
-      page([{ name: "acme/protein.read_trace", label: "Read trace", params: ["trace"] }]),
-    );
     await renderApp("/entities/NBK-000001/");
-    const result = await screen.findByRole("link", { name: "PRT-000001 · revision 2" });
-    const source = await screen.findByRole("link", { name: "trace.csv" });
-    expect(result.compareDocumentPosition(source) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const action = await screen.findByRole("link", { name: "Read trace" });
+    const place = await screen.findByRole("region", { name: "In the notebook" });
     expect(
-      new URL(action.getAttribute("href") ?? "", window.location.origin).searchParams.get("file"),
-    ).toBe(file);
+      within(place).getByRole("link", { name: "NBT-000004 · Experiment, revision 2" }),
+    ).toHaveAttribute("href", "/entities/NBT-000004/revisions/2/");
+    expect(screen.getByRole("region", { name: "Values" })).not.toHaveTextContent(
+      "Started from template",
+    );
   });
 
   it("adds a checklist from the Insert menu and autosaves it from the revision read", async () => {
@@ -653,21 +687,52 @@ describe("a notebook entry's page", () => {
           reason: null,
         },
       ],
+      differences: {
+        deviations: [],
+        skipped: [
+          {
+            block_id: "p2",
+            entry_block_id: "e2",
+            required: true,
+            status: "skipped",
+            by: ana.id,
+            at: "2026-12-01T09:30:00Z",
+            reason: "Counter out of service; seeded by volume",
+          },
+        ],
+        additions: [],
+      },
     });
     await renderApp("/entities/NBK-000001/");
     const doc = await editor();
     const steps = await within(doc).findAllByRole("group", { name: "Protocol step" });
-    expect(steps).toHaveLength(3);
+    expect(steps).toHaveLength(2);
     await waitFor(() => {
       expect(nth(steps, 1)).toHaveTextContent(/Skipped by Ana Ruiz, .*: Counter out of service/);
     });
     expect(nth(steps, 0)).toHaveTextContent(
       /^Protocol stepRequiredThaw one vial of HEK293 on iceDone by you, /,
     );
-    expect(nth(steps, 2)).toHaveTextContent("Image at 48 hNot recorded yet.");
-    // Not written, moved or removed in the entry: no field, no block menu.
+    // Not written, moved or removed in the entry: no field, no block menu; a recorded
+    // outcome can be changed.
     expect(within(nth(steps, 0)).queryByRole("textbox")).not.toBeInTheDocument();
-    expect(within(nth(steps, 0)).queryByRole("button")).not.toBeInTheDocument();
+    expect(
+      within(nth(steps, 0))
+        .getAllByRole("button")
+        .map((b) => b.getAttribute("aria-label")),
+    ).toEqual(["Change the outcome: Thaw one vial of HEK293 on ice"]);
+    // An optional step reads as part of the method, with nothing to record.
+    const optional = within(doc).getByRole("group", { name: "Protocol step, optional" });
+    expect(optional).toHaveTextContent(/^Protocol stepOptionalImage at 48 h$/);
+    expect(within(optional).queryByRole("button")).not.toBeInTheDocument();
+    // The run as a whole: every required step has an outcome, and the skip is a difference.
+    const run = screen.getByRole("region", { name: "Protocol run" });
+    expect(run).toHaveTextContent("2 of 2 required steps have an outcome.");
+    expect(within(run).queryByRole("button", { name: "Mark the rest done" })).toBeNull();
+    const differences = within(run).getByRole("region", { name: "Differences from the protocol" });
+    expect(differences).toHaveTextContent(
+      /SkippedCount with trypan blue Ana Ruiz, .*Why: Counter out of service; seeded by volume/,
+    );
   });
 
   it("asks once why an entry returned by review is being corrected, and saves each change with it", async () => {

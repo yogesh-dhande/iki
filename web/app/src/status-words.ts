@@ -190,6 +190,25 @@ export const COUNT_STATUS: Record<Schemas["ReconciliationOut"]["status"], string
   cancelled: RUN_STATUS.cancelled,
 };
 
+/** A required step of a protocol an entry runs: its outcome (ADR 0335). */
+export const PROTOCOL_STEP_STATUS: Record<Schemas["ProtocolStepOut"]["status"], string> = {
+  pending: "Not recorded yet",
+  done: "Done",
+  done_with_deviation: "Done with a deviation",
+  skipped: STEP_STATE.skipped,
+};
+
+/** A protocol version's publication: a field of its own, set by ProtocolPublicationIn's
+ * state, so not among the API's statuses below. */
+export const PROTOCOL_PUBLICATION: Record<
+  Schemas["ProtocolVersionSummary"]["publication"],
+  string
+> = {
+  unpublished: "Not published",
+  published: "Published",
+  withdrawn: SIGNATURE_STATUS.withdrawn,
+};
+
 /** Every table above, by what it names: what status-words.test.ts checks pages against. */
 export const STATUS_WORDS = {
   run: RUN_STATUS,
@@ -209,4 +228,5 @@ export const STATUS_WORDS = {
   fileScan: FILE_SCAN_STATE,
   quarantine: QUARANTINE_STATE,
   count: COUNT_STATUS,
+  protocolStep: PROTOCOL_STEP_STATUS,
 } as const;

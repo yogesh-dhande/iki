@@ -45,6 +45,7 @@ from iki_server.entities import registry
 from iki_server.entities.models import Entity, ProjectLink
 from iki_server.entities.people import Namer
 from iki_server.entities.values import Refs, shape, subtypes
+from iki_server.files import drafts
 from iki_server.files.models import File, FileUse
 from iki_server.org import permissions
 from iki_server.org.models import Project, ProjectMembership
@@ -209,7 +210,7 @@ def readable_files(user: Any) -> QuerySet[File]:  # noqa: ANN401 - User or Anony
     """The files the user can read: through their project, or an entity that uses them."""
     projects = readable_projects(user).values("pk")
     uses = FileUse.objects.filter(file=OuterRef("pk"), entity__in=visible(user).values("pk"))
-    return File.objects.filter(Q(project__in=projects) | Exists(uses))
+    return drafts.available(File.objects.filter(Q(project__in=projects) | Exists(uses)))
 
 
 def in_project(project: Project) -> QuerySet[Entity]:
@@ -223,7 +224,7 @@ def in_project(project: Project) -> QuerySet[Entity]:
 def project_files(project: Project) -> QuerySet[File]:
     """The files that belong to `project`: added to it, or used by one of its entities."""
     uses = FileUse.objects.filter(file=OuterRef("pk"), entity__in=in_project(project).values("pk"))
-    return File.objects.filter(Q(project=project) | Exists(uses))
+    return drafts.available(File.objects.filter(Q(project=project) | Exists(uses)))
 
 
 def _their_own_way(user: Any) -> QuerySet[ProjectLink]:  # noqa: ANN401

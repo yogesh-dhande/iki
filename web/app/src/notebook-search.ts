@@ -6,6 +6,8 @@
 export interface NotebookSearch {
   q?: string;
   show?: "archived";
+  /** Only notes or only experiments. */
+  kind?: "note" | "experiment";
   /** Open the New entry dialog, as the project's New menu does. */
   new?: "entry";
 }
@@ -15,6 +17,9 @@ export function validateNotebookSearch(search: Record<string, unknown>): Noteboo
   return {
     ...(q ? { q } : {}),
     ...(search["show"] === "archived" ? { show: "archived" as const } : {}),
+    ...(search["kind"] === "note" || search["kind"] === "experiment"
+      ? { kind: search["kind"] }
+      : {}),
     ...(search["new"] === "entry" ? { new: "entry" as const } : {}),
   };
 }
@@ -32,4 +37,13 @@ export function validateHistorySearch(search: Record<string, unknown>): HistoryS
   const from = number(search["from"]);
   const to = search["to"] === "draft" ? "draft" : number(search["to"]);
   return { ...(from ? { from } : {}), ...(to ? { to } : {}) };
+}
+
+/** A template's page: ?edit=true opens it to be written, as a new one is. */
+export interface TemplateSearch {
+  edit?: boolean;
+}
+
+export function validateTemplateSearch(search: Record<string, unknown>): TemplateSearch {
+  return search["edit"] === true || search["edit"] === "true" ? { edit: true } : {};
 }

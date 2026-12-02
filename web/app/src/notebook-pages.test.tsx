@@ -124,9 +124,12 @@ describe("a project's notebook", () => {
     await screen.findByRole("table", { name: "Entries" });
     await user.click(screen.getByRole("button", { name: "New entry" }));
     expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
-      "Blank entry",
+      "Blank note",
+      "Blank experiment",
       "Assay notebook",
-      "Start from another entry…",
+      "From a template…",
+      "Run a protocol…",
+      "Copy another entry…",
     ]);
     await user.click(screen.getByRole("menuitem", { name: "Assay notebook" }));
     const dialog = await screen.findByRole("alertdialog", { name: "New assay notebook" });

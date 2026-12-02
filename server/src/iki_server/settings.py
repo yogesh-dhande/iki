@@ -860,6 +860,15 @@ except ValueError as _error:
         f"IKI_FILES_ARTIFACT_RETENTION and IKI_FILES_ARTIFACT_MIN_RETENTION must be durations "
         f"such as 90d: {_error}"
     ) from None
+# Discarded draft attachments remain in Files during this grace period.
+try:
+    IKI_FILES_DRAFT_GRACE: int = _parse_duration(
+        env.str("IKI_FILES_DRAFT_GRACE", default="") or "30d"
+    )
+except ValueError as _error:
+    raise environ.ImproperlyConfigured(
+        f"IKI_FILES_DRAFT_GRACE must be a duration such as 30d: {_error}"
+    ) from None
 # A purge waits this long once it's confirmed, and can be cancelled until then (ADR 0092).
 try:
     IKI_PURGE_WAIT: int = _parse_duration(env.str("IKI_PURGE_WAIT", default="") or "30d")

@@ -16,6 +16,11 @@ urlpatterns: list[URLPattern] = [
     path("projects/<slug:slug>/entities/", app, name="project_entities"),
     path("projects/<slug:slug>/entities/new/", app, name="project_entity_new"),
     path("projects/<slug:slug>/notebook/", app, name="project_notebook"),
+    # Its notebook library (ADR 0335): protocols and templates, and one of each.
+    path("projects/<slug:slug>/notebook/protocols/", app, name="project_protocols"),
+    path("projects/<slug:slug>/notebook/protocols/<str:ref>/", app, name="project_protocol"),
+    path("projects/<slug:slug>/notebook/templates/", app, name="project_templates"),
+    path("projects/<slug:slug>/notebook/templates/<str:ref>/", app, name="project_template"),
     # Importing a spreadsheet (ADR 0178), and an import at its step.
     path("projects/<slug:slug>/entities/import/", app, name="project_sheet_import"),
     path(

@@ -10,7 +10,7 @@ import platform
 import re
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from importlib import metadata
 from typing import TYPE_CHECKING, Any, BinaryIO, Literal, Unpack, cast
@@ -46,6 +46,7 @@ if TYPE_CHECKING:
         CostSummaryOut,
         CreatedOut,
         DrawPurpose,
+        EligibleReviewerOut,
         EntityOut,
         EntityTypeOut,
         EntryOut,
@@ -98,6 +99,8 @@ if TYPE_CHECKING:
         ProtocolVersionSummary,
         RegistrationOut,
         RequestOut,
+        ReviewAssignmentOut,
+        ReviewAssignmentsOut,
         RevisionDetailOut,
         RevisionOut,
         RunArtifactOut,
@@ -284,6 +287,7 @@ class Client:
         self.spreadsheets = Spreadsheets(self)
         self.costs = Costs(self)
         self.work = Work(self)
+        self.review_assignments = ReviewAssignments(self)
         self.signatures = Signatures(self)
         self.notifications = Notifications(self)
 
@@ -1697,6 +1701,79 @@ class Entries(_Part):
         )
 
 
+class ReviewAssignments(_Part):
+    """The people named to sign the stages of a record's pinned review procedure."""
+
+    def get(self, ref: str, *, project: str | None = None) -> ReviewAssignmentsOut:
+        """Read the record's review stages, assignments, and record revision."""
+        return cast(
+            "ReviewAssignmentsOut",
+            self._client.request(
+                "GET",
+                _path("/entities/{ref}/review-assignments", ref=ref),
+                params={"project": project} if project is not None else None,
+            ),
+        )
+
+    def eligible(
+        self,
+        ref: str,
+        stage: str,
+        *,
+        q: str = "",
+        project: str | None = None,
+        limit: int = DEFAULT_LIMIT,
+    ) -> Results[EligibleReviewerOut]:
+        """People eligible to sign this stage, optionally matching a name or email."""
+        return _pages(
+            self._client,
+            _path("/entities/{ref}/review-assignments/{stage}/eligible", ref=ref, stage=stage),
+            {"q": q, **({"project": project} if project is not None else {})},
+            limit=limit,
+        )
+
+    def assign(
+        self,
+        ref: str,
+        stage: str,
+        *,
+        assignee: str,
+        due_at: datetime,
+        revision: int,
+        version: int | None,
+        reason: str = "",
+        project: str | None = None,
+    ) -> ReviewAssignmentOut:
+        """Name a reviewer. Use the record revision and assignment version from your read,
+        or version=None for the first assignment. Changing an assignment requires a reason."""
+        return cast(
+            "ReviewAssignmentOut",
+            self._client.request(
+                "PUT",
+                _path("/entities/{ref}/review-assignments/{stage}", ref=ref, stage=stage),
+                json={
+                    "assignee": assignee,
+                    "due_at": due_at.isoformat(),
+                    "version": version,
+                    "reason": reason,
+                },
+                params={"project": project} if project is not None else None,
+                headers=if_match(revision),
+            ),
+        )
+
+    def inbox(
+        self, *, project: str | None = None, limit: int = DEFAULT_LIMIT
+    ) -> Results[ReviewAssignmentOut]:
+        """My pending review assignments, earliest due first."""
+        return _pages(
+            self._client,
+            "/me/review-assignments",
+            {"project": project} if project is not None else None,
+            limit=limit,
+        )
+
+
 class Signatures(_Part):
     """Electronic signatures under 21 CFR Part 11 (ADR 0126): read and checked here, given
     only by a person signing in again in Iki's web app. No token signs."""
@@ -2156,6 +2233,7 @@ class Files(_Part):
         run: str | None = None,
         accepts: str | Sequence[str] | None = None,
         max_size: int | None = None,
+        unused: bool | None = None,
     ) -> dict[str, Any]:
         return {
             "project": self._client._project_id(project) if project is not None else None,
@@ -2167,6 +2245,7 @@ class Files(_Part):
             "run": run,
             "accepts": [accepts] if isinstance(accepts, str) else list(accepts or ()),
             "max_size": max_size,
+            "unused": unused,
         }
 
     def list(
@@ -2183,7 +2262,8 @@ class Files(_Part):
         Filter by ``project``, ``format`` (a format ID, media type, family or sequence of these),
         inclusive days ``acquired_from`` and ``acquired_to``, ``sample`` or ``run`` (ID or
         HRID). ``accepts`` and ``max_size`` narrow results to what a file field takes.
-        Sorting by acquisition places unknown dates last.
+        Set ``unused=True`` to find discarded draft files awaiting cleanup, or
+        ``unused=False`` to omit them. Sorting by acquisition places unknown dates last.
         """
         params = {**self._filters(**filters), "sort": sort}
         return _pages(self._client, "/files", params, limit=limit)
@@ -2232,6 +2312,13 @@ class Files(_Part):
                     "GET", path + "/runs", params={"cursor": runs_cursor, "limit": limit}
                 ),
             },
+        )
+
+    def set_draft_discard(self, file_id: str, *, discarded: bool = True) -> None:
+        """Mark a removed draft upload as unused, or keep it again during its grace period.
+        The file is kept if a saved revision, run or current notebook draft holds it."""
+        self._client.request(
+            "PUT", _path("/files/{f}/draft-discard", f=file_id), json={"discarded": discarded}
         )
 
     def register(
@@ -2297,6 +2384,7 @@ class Files(_Part):
         acquired: date | str | None = None,
         timeout: float | None = None,
         poll: float = 2.0,
+        draft: bool = False,
     ) -> FileOut:
         """Upload a path or open binary stream and return the verified file record.
 
@@ -2307,6 +2395,8 @@ class Files(_Part):
         ``acquired`` is when its data was acquired, a date or datetime, or ISO 8601 text such
         as ``"2026-03-14"`` or ``"2026-03-14T09:21"``, for a file whose format doesn't record
         it: where it does, the file's own wins (ADR 0177). Without either, it's unknown.
+        Use ``draft=True`` for a draft attachment that can be discarded with
+        ``set_draft_discard`` if it is removed before any revision uses it.
         Iki waits for a scan decision before returning the file. Check ``file["scan"]["usable"]``
         before using it. A quarantined file keeps its metadata and finding.
         ``timeout`` limits the wait for verification and scanning, in seconds.
@@ -2323,6 +2413,7 @@ class Files(_Part):
             timeout,
             poll,
             given,
+            draft=draft,
         )
 
     def wait(

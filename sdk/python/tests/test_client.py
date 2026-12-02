@@ -4,7 +4,7 @@ import hashlib
 import inspect
 import io
 import json
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -915,6 +915,24 @@ def test_an_empty_upload_is_already_ready(
     assert len(fake.requests) == 1
 
 
+def test_draft_upload_can_be_discarded_and_found(fake: FakeIki, client: Client) -> None:
+    digest = hashlib.sha256(b"").hexdigest()
+    file = {"id": "f1", "name": "draft.pdb", "size": 0, "sha256": digest}
+    fake.on("POST", "/api/v1/uploads", {"id": "u1", "state": "ready", "file": file})
+    fake.on("PUT", "/api/v1/files/f1/draft-discard", httpx2.Response(204))
+    fake.on("GET", "/api/v1/files", page([{**file, "unused": True}]))
+    fake.on("GET", "/api/v1/files/count", {"total": 1, "more_than_total": False})
+
+    item = client.files.upload(io.BytesIO(), name="draft.pdb", project=PROJECT, draft=True)
+    assert item == file and fake.body("POST", "/api/v1/uploads")["draft"] is True
+    client.files.set_draft_discard(item["id"])
+    assert fake.body("PUT", "/api/v1/files/f1/draft-discard") == {"discarded": True}
+    assert [row["id"] for row in client.files.list(project=PROJECT, unused=True)] == ["f1"]
+    assert client.files.count(project=PROJECT, unused=False)["total"] == 1
+    assert fake.sent("GET", "/api/v1/files")[0].url.params["unused"] == "true"
+    assert fake.sent("GET", "/api/v1/files/count")[0].url.params["unused"] == "false"
+
+
 class _Pipe(io.BytesIO):
     """A binary stream that supports only bounded reads and may return short chunks."""
 
@@ -1404,6 +1422,41 @@ def test_upstream_as_a_frame_and_as_csv(fake: FakeIki, client: Client) -> None:
     assert client.entities.downstream_csv("TUB-000001", depth=2) == [
         {"hrid": "SAM-000001", "depth": "1"}
     ]
+
+
+def test_review_assignments_use_the_versions_and_due_date_from_the_client(
+    fake: FakeIki, client: Client
+) -> None:
+    route = "/api/v1/entities/QC-000001/review-assignments"
+    user = "01a1ee10-0000-7000-8000-000000000003"
+    row = {"assignee": {"id": user}, "stage": "reviewed", "version": 2}
+    fake.on("GET", route, {"revision": 5, "stages": []})
+    fake.on("GET", route + "/reviewed/eligible", page([{"id": user}]))
+    fake.on("PUT", route + "/reviewed", row)
+    fake.on("GET", "/api/v1/me/review-assignments", page([row]))
+    assignments = client.review_assignments
+    assert assignments.get("QC-000001")["revision"] == 5
+    assert next(iter(assignments.eligible("QC-000001", "reviewed", q="Ada")))["id"] == user
+    assert fake.requests[-1].url.params["q"] == "Ada"
+    changed = assignments.assign(
+        "QC-000001",
+        "reviewed",
+        assignee=user,
+        due_at=datetime(2027, 1, 15, 18, tzinfo=UTC),
+        revision=5,
+        version=1,
+        reason="Covering leave",
+    )
+    assert changed["version"] == 2
+    sent = fake.requests[-1]
+    assert sent.headers["If-Match"] == '"5"'
+    assert json.loads(sent.content) == {
+        "assignee": user,
+        "due_at": "2027-01-15T18:00:00+00:00",
+        "version": 1,
+        "reason": "Covering leave",
+    }
+    assert list(assignments.inbox()) == [changed]
 
 
 def test_signatures_are_read_and_checked_never_given(fake: FakeIki, client: Client) -> None:

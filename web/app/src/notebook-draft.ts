@@ -576,6 +576,22 @@ export class DraftController {
     this.schedule(0);
   }
 
+  /** The entry changed apart from its document, as when a protocol step's outcome is
+   * recorded or a value is set: reads its draft again, so the next save is made over the
+   * revision that made. Someone else's writing since is merged as any is. */
+  async refresh(): Promise<void> {
+    if (this.inFlight) await this.inFlight;
+    let current: Draft;
+    try {
+      current = await this.read();
+    } catch {
+      // The next save finds out, as any stale save does.
+      return;
+    }
+    if (current.edit === this.state.edit) this.adopt(current);
+    else await this.reconcile(current);
+  }
+
   /** Tries again after Iki refused a save, once whatever stopped it has changed. A refused
    * reason isn't tried again: `giveReason` sends the next. */
   retry(): void {

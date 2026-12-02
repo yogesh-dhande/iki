@@ -1514,3 +1514,17 @@ def start_notebook_from(
     except Invalid as error:
         raise _invalid(error) from None
     return _started(user, saved, response)
+
+
+@router.get(
+    "/projects/{project_id}/notebook/result-columns",
+    response=NotebookResultColumnsOut,
+    summary="List fields and input units for a template's result table",
+)
+def get_project_result_columns(request: HttpRequest, project_id: UUID, type: str) -> dict[str, Any]:
+    """Fields a result table of the type can take from cells, for a notebook template the
+    project keeps: a template has no entry to ask. A field with why_not cannot be selected."""
+    project(caller(request), project_id, Action.PROJECT_EDIT)
+    if not mapping.is_type(type) or shape(type).entity_type.is_lab_list:
+        raise _invalid(Invalid({"type": ["Choose a concrete record type."]}))
+    return {"type": type, "fields": field_targets(type)}

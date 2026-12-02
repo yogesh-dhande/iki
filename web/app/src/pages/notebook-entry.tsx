@@ -46,8 +46,10 @@ import {
   useMessages,
 } from "../ui";
 import { signaturesQuery } from "./entity-signatures";
-import { NotebookDocument, type Outcome } from "./notebook-document";
+import { EntryContext } from "./notebook-context";
+import { NotebookDocument } from "./notebook-document";
 import { NotebookEditor } from "./notebook-editor";
+import { MethodCard, outcomesOf, ProtocolRunPanel, StepActions } from "./notebook-run";
 import { StartFromDialog } from "./notebook-start";
 
 /** Whether this person writes in the entry now: they edit it, and nothing stops it. */
@@ -76,9 +78,9 @@ export default function NotebookEntryPanel({
   return (
     <>
       {writable(entity) ? (
-        <WritableEntry key={entity.id} entity={entity} actions={actions} />
+        <WritableEntry key={entity.id} entity={entity} actions={actions} types={types} />
       ) : (
-        <ReadOnlyEntry entity={entity} type={type} actions={actions} />
+        <ReadOnlyEntry entity={entity} type={type} types={types} actions={actions} />
       )}
       <InTheNotebook entity={entity} types={types} />
       {starting ? (
@@ -127,7 +129,7 @@ function EntryActions({ entity, onStart }: { entity: Entity; onStart: () => void
           </MenuItem>
           {entity.owner_project ? (
             <MenuItem id="start" className="menu-item">
-              Start a new entry from this…
+              Copy into a new entry…
             </MenuItem>
           ) : null}
         </Menu>
@@ -136,14 +138,15 @@ function EntryActions({ entity, onStart }: { entity: Entity; onStart: () => void
   );
 }
 
-/** Its protocol steps' outcomes, by the step's block ID in the entry, each naming who
- * recorded it: read only once there are steps. Who is found among the project's members
- * and those who made its recent revisions, as recording an outcome makes one. */
-function useOutcomes(
-  entity: Entity,
-  body: readonly (Block | ServerBlock)[],
-): ReadonlyMap<string, Outcome> | undefined {
-  const steps = body.some((b) => b.kind === "step");
+/** The protocol run an entry pins, if it was started from one, with the names of those
+ * who recorded its outcomes and the outcomes by the step's block ID in the entry. Who is
+ * found among the project's members and those who made its recent revisions, as recording
+ * an outcome makes one. */
+function useRun(entity: Entity, body: readonly (Block | ServerBlock)[]) {
+  const pinned = Array.isArray(entity.values["protocol_version"])
+    ? (entity.values["protocol_version"] as unknown[]).length > 0
+    : false;
+  const steps = pinned || body.some((b) => b.kind === "step");
   const project = entity.owner_project?.id ?? "";
   const run = useQuery({ ...protocolRunQuery(entity.id), enabled: steps }).data;
   const revisions = useQuery({ ...recentRevisionsQuery(entity.id), enabled: steps }).data;
@@ -156,20 +159,32 @@ function useOutcomes(
   }
   for (const r of revisions?.items ?? []) if (r.user) names.set(r.user.id, personName(r.user));
   if (me) names.set(me.id, "you");
-  const shown = new Map<string, Outcome>();
-  for (const [block, row] of stepOutcomes(body, run.steps)) {
-    shown.set(block, {
-      status: row.status,
-      who: row.by ? (names.get(row.by) ?? null) : null,
-      at: row.at,
-      reason: row.reason,
-      performed: row.performed ?? null,
-    });
-  }
-  return shown;
+  // Paired by the step's block in the entry, as Iki links them.
+  const paired = stepOutcomes(body, run.steps);
+  const outcomes = outcomesOf({ ...run, steps: [...paired.values()] }, names);
+  return { run, names, outcomes };
 }
 
-function WritableEntry({ entity, actions }: { entity: Entity; actions: React.ReactNode }) {
+/** Whether the entry says which method it followed: an experiment always does, and any
+ * entry that says already. */
+function showsMethod(entity: Entity): boolean {
+  const values = entity.values as Record<string, unknown>;
+  return (
+    values["entry_kind"] === "experiment" ||
+    Boolean(values["protocol_id"]) ||
+    Boolean(values["no_established_method_reason"])
+  );
+}
+
+function WritableEntry({
+  entity,
+  actions,
+  types,
+}: {
+  entity: Entity;
+  actions: React.ReactNode;
+  types: EntityType[];
+}) {
   const me = useQuery(meQuery).data;
   const client = useQueryClient();
   const { draft, controller } = useDraft(entity.id, me?.id ?? "", () => {
@@ -179,29 +194,62 @@ function WritableEntry({ entity, actions }: { entity: Entity; actions: React.Rea
       queryKey: signaturesQuery(apiRef(entity), false).queryKey.slice(0, -1),
     });
   });
-  const outcomes = useOutcomes(entity, draft.blocks);
+  const pinned = useRun(entity, draft.blocks);
   if (draft.loadProblem) return <ProblemAlert problem={draft.loadProblem} />;
   if (!draft.loaded) return <Loading label="Loading the entry…" />;
+  const writing = { draft, controller };
+  const instruction = new Map(
+    draft.blocks.flatMap((b) =>
+      b.kind === "step" && b.block_id ? [[b.block_id, b.instruction] as const] : [],
+    ),
+  );
+  const steps = new Map(
+    (pinned?.run.steps ?? []).flatMap((s) =>
+      s.entry_block_id && s.required ? [[s.entry_block_id, s] as const] : [],
+    ),
+  );
   return (
-    <NotebookEditor
-      draft={draft}
-      controller={controller}
-      projectId={entity.owner_project?.id ?? ""}
-      fileContext={{ entry: entity.id, draft: true, project: entity.owner_project ?? undefined }}
-      title={entity.title}
-      actions={actions}
-      {...(outcomes ? { outcomes } : {})}
-    />
+    <>
+      {pinned?.run.protocol ? (
+        <ProtocolRunPanel entity={entity} run={pinned.run} names={pinned.names} writing={writing} />
+      ) : showsMethod(entity) ? (
+        <MethodCard entity={entity} writing={writing} />
+      ) : null}
+      <NotebookEditor
+        draft={draft}
+        controller={controller}
+        projectId={entity.owner_project?.id ?? ""}
+        fileContext={{ entry: entity.id, draft: true, project: entity.owner_project ?? undefined }}
+        title={entity.title}
+        actions={actions}
+        types={types}
+        {...(pinned ? { outcomes: pinned.outcomes } : {})}
+        stepActions={(blockId) => {
+          const step = steps.get(blockId);
+          return step ? (
+            <StepActions
+              entryId={entity.id}
+              step={step}
+              instruction={instruction.get(blockId) ?? ""}
+              draft={draft}
+              controller={controller}
+            />
+          ) : null;
+        }}
+      />
+    </>
   );
 }
 
 function ReadOnlyEntry({
   entity,
   type,
+  types,
   actions,
 }: {
   entity: Entity;
   type: EntityType | undefined;
+  types: EntityType[];
   actions: React.ReactNode;
 }) {
   const id = useId();
@@ -209,7 +257,7 @@ function ReadOnlyEntry({
   const readsDraft = entity.owner_project !== null;
   const draft = useQuery({ ...draftQuery(entity.id), enabled: readsDraft, staleTime: 0 });
   const body = readsDraft ? draft.data?.body : (entity.values["body"] as ServerBlock[] | undefined);
-  const outcomes = useOutcomes(entity, body ?? []);
+  const pinned = useRun(entity, body ?? []);
   if (readsDraft && draft.error) return <ProblemAlert problem={problemOf(draft.error)} />;
   if (readsDraft && !draft.data) return <Loading label="Loading the entry…" />;
   const why = entity.archived
@@ -220,34 +268,41 @@ function ReadOnlyEntry({
         ? ""
         : "You can read it. Editors of its project write in it.";
   return (
-    <section className="card notebook" aria-labelledby={`${id}-title`}>
-      <div className="nb-bar">
-        <h2 className="section-title" id={`${id}-title`}>
-          <span className="visually-hidden">{entity.title}:</span> Entry
-        </h2>
-        <p className="nb-status">
-          Revision {entity.revision}
-          {draft.data?.pending ? ", with autosaved changes not in a revision yet" : ""}
-        </p>
-        <div className="nb-bar-actions">{actions}</div>
-      </div>
-      {why ? <p className="nb-pending muted">{why}</p> : null}
-      <NotebookDocument
-        body={body ?? []}
-        fileContext={{
-          entry: entity.id,
-          draft: readsDraft && !entity.locked,
-          revision: entity.revision,
-          project: entity.owner_project ?? undefined,
-        }}
-        {...(outcomes ? { outcomes } : {})}
-        empty={
-          type?.name === "iki/core.NotebookEntry"
-            ? "Nothing written yet."
-            : "Nothing written in it yet."
-        }
-      />
-    </section>
+    <EntryContext.Provider value={{ entryId: entity.id, types }}>
+      {pinned?.run.protocol ? (
+        <ProtocolRunPanel entity={entity} run={pinned.run} names={pinned.names} />
+      ) : showsMethod(entity) ? (
+        <MethodCard entity={entity} />
+      ) : null}
+      <section className="card notebook" aria-labelledby={`${id}-title`}>
+        <div className="nb-bar">
+          <h2 className="section-title" id={`${id}-title`}>
+            <span className="visually-hidden">{entity.title}:</span> Entry
+          </h2>
+          <p className="nb-status">
+            Revision {entity.revision}
+            {draft.data?.pending ? ", with autosaved changes not in a revision yet" : ""}
+          </p>
+          <div className="nb-bar-actions">{actions}</div>
+        </div>
+        {why ? <p className="nb-pending muted">{why}</p> : null}
+        <NotebookDocument
+          body={body ?? []}
+          fileContext={{
+            entry: entity.id,
+            draft: readsDraft && !entity.locked,
+            revision: entity.revision,
+            project: entity.owner_project ?? undefined,
+          }}
+          {...(pinned ? { outcomes: pinned.outcomes } : {})}
+          empty={
+            type?.name === "iki/core.NotebookEntry"
+              ? "Nothing written yet."
+              : "Nothing written in it yet."
+          }
+        />
+      </section>
+    </EntryContext.Provider>
   );
 }
 
@@ -263,6 +318,11 @@ function InTheNotebook({ entity, types }: { entity: Entity; types: EntityType[] 
   const refs = entity.refs as Record<string, { hrid: string; title: string } | undefined>;
   const parentRef = parent ? refs[parent] : undefined;
   const originRef = origin ? refs[origin.record_id] : undefined;
+  const template = (
+    entity.values["started_from_template"] as
+      { record_id: string; record_revision: number }[] | undefined
+  )?.[0];
+  const templateRef = template ? refs[template.record_id] : undefined;
   return (
     <section className="card nb-place" aria-labelledby={`${id}-title`}>
       <h2 className="section-title" id={`${id}-title`}>
@@ -303,6 +363,23 @@ function InTheNotebook({ entity, types }: { entity: Entity; types: EntityType[] 
               >
                 {originRef ? `${originRef.hrid} · ${originRef.title}` : "An entry"}, revision{" "}
                 {origin.record_revision}
+              </Link>
+            </dd>
+          </>
+        ) : null}
+        {template ? (
+          <>
+            <dt>From the template</dt>
+            <dd>
+              <Link
+                to="/entities/$ref/revisions/$number/"
+                params={{
+                  ref: templateRef?.hrid ?? template.record_id,
+                  number: String(template.record_revision),
+                }}
+              >
+                {templateRef ? `${templateRef.hrid} · ${templateRef.title}` : "A template"},
+                revision {template.record_revision}
               </Link>
             </dd>
           </>

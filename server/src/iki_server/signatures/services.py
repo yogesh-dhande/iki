@@ -47,7 +47,8 @@ from iki_server.org.models import Project
 from iki_server.org.permissions import Action
 from iki_server.org.services import Refused
 from iki_server.plugins.models import HistoryChange
-from iki_server.reviews import pins, readiness
+from iki_server.reviews import assignments, pins, readiness
+from iki_server.reviews.models import Assignment
 from iki_server.signatures import changes, proof, signing_keys
 from iki_server.signatures.changes import Change, roles_for
 from iki_server.signatures.entries import Reversal
@@ -194,7 +195,12 @@ def _terms(change: Change, index: int) -> dict[str, Any]:
     }
 
 
-def _terms_digest(change: Change, index: int, on: Mapping[str, Any] | None = None) -> str:
+def _terms_digest(
+    change: Change,
+    index: int,
+    on: Mapping[str, Any] | None = None,
+    assignment: Assignment | None = None,
+) -> str:
     """What a signing is started for: the change, its signature's terms, and the records
     it's given on (``on``, :func:`_signed_on`), which must be the same when it's signed."""
     terms: list[Any] = [
@@ -206,6 +212,8 @@ def _terms_digest(change: Change, index: int, on: Mapping[str, Any] | None = Non
     ]
     if on:
         terms.append(on)
+    if assignment is not None:
+        terms.append({"assignment": str(assignment.pk), "version": assignment.version})
     return proof.sha256(proof.canonical(terms))
 
 
@@ -303,6 +311,9 @@ def slots_of(user: User, signings: Sequence[Signable], *, cant: str | None) -> l
     # One of each signer, so what they hold in a project is read once for the page.
     signers: dict[Any, User] = {}
     pinned = pins.pins_of({item.entity.pk: item.entity for item in signings}.values())
+    review_assignments = assignments.for_decisions(
+        item.entity for item in signings if assignments.decision_stage(item.change) is not None
+    )
     regulated = {
         pk
         for pk, pin in pinned.items()
@@ -317,6 +328,9 @@ def slots_of(user: User, signings: Sequence[Signable], *, cant: str | None) -> l
     for at, signing in enumerate(signings):
         entity, change = signing.entity, signing.change
         owner = requests.field_project(entity, change.field)
+        stage = assignments.decision_stage(change)
+        assigned = review_assignments.get((entity.pk, stage)) if stage is not None else None
+        assignment_refusal = assignments.refusal(assigned, user)
         counted: dict[int, Signature] = {}
         lapsed: dict[int, str] = {}
         for s in signing.given:
@@ -387,6 +401,8 @@ def slots_of(user: User, signings: Sequence[Signable], *, cant: str | None) -> l
                 is not None
             ):
                 why = destination[0]
+            elif assignment_refusal is not None:
+                why = assignment_refusal
             elif cant is not None:
                 why = cant
             elif entity.pk in regulated and signing_problem is not None:
@@ -640,7 +656,12 @@ def begin(
             field=change.field,
             state=change.to,
             index=slot.index,
-            terms_digest=_terms_digest(change, slot.index, _signed_on(user, locked, change)),
+            terms_digest=_terms_digest(
+                change,
+                slot.index,
+                _signed_on(user, locked, change),
+                assignments.for_decision(locked, change),
+            ),
             reason=reason,
             return_to=return_to[:2000],
             acknowledged=ACKNOWLEDGMENT if first else "",
@@ -870,12 +891,20 @@ def _sign(s: Signing, evidence: Evidence, assurance_mode: SigningAssurance) -> S
         change = changes.find(locked, s.field, s.state)
     except Refused as refused:
         raise Failure("refused", str(refused)) from None
+    assignment = assignments.for_decision(locked, change, lock=True)
     on = _signed_on(user, locked, change)
-    if s.index >= len(change.signatures) or _terms_digest(change, s.index, on) != s.terms_digest:
+    if (
+        s.index >= len(change.signatures)
+        or _terms_digest(change, s.index, on, assignment) != s.terms_digest
+    ):
         raise Failure(
             "changed",
-            "What it's signed for, or the records it's signed on, changed while you were "
-            "signing in. Review them and sign again.",
+            (
+                "What it's signed for, or the records it's signed on, changed while you were "
+                if assignment is None
+                else "The decision, its records, or its review assignment changed while you were "
+            )
+            + "signing in. Review them and sign again.",
         )
     given = pending([locked]).get(locked.pk, [])
     slot = slots(user, locked, change, given=given, cant=why_cant_sign(user))[s.index]

@@ -670,6 +670,7 @@ def test_files_are_off_unless_a_bucket_is_set_and_then_reach_every_container() -
         assert variables["IKI_FILES_MAX_UPLOAD_SIZE"] == "100GiB", name
         assert variables["IKI_FILES_ARTIFACT_RETENTION"] == "90d", name
         assert variables["IKI_FILES_ARTIFACT_MIN_RETENTION"] == "", name
+        assert variables["IKI_FILES_DRAFT_GRACE"] == "30d", name
         # No keys: on AWS, the service account's IAM role gives access.
         assert "AWS_ACCESS_KEY_ID" not in variables, name
 

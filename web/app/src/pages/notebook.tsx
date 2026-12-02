@@ -20,9 +20,16 @@ import { usePageTitle } from "../layout";
 import { entryPagesQuery, NOTEBOOK_ENTRY, entryTypes, type NotebookRow } from "../notebook";
 import { type NotebookSearch } from "../notebook-search";
 import { useProject } from "../project";
-import { Badge, Button, Loading, ProblemAlert, RelativeTime } from "../ui";
+import { Badge, Button, Loading, ProblemAlert, RelativeTime, SelectField } from "../ui";
 import { FolderIcon } from "./folder-dialogs";
+import { NotebookNav } from "./notebook-nav";
 import { NewEntryDialog, NewEntryMenu } from "./notebook-start";
+
+/** "Entries", "Archived experiments": what the list shows. */
+export function listTitle(kind: NotebookSearch["kind"], archived: boolean): string {
+  const what = kind === "experiment" ? "experiments" : kind === "note" ? "notes" : "entries";
+  return archived ? `Archived ${what}` : what.charAt(0).toUpperCase() + what.slice(1);
+}
 
 /** The page's address without one of its settings. */
 function withoutKey(search: NotebookSearch, key: keyof NotebookSearch): NotebookSearch {
@@ -38,9 +45,11 @@ export function ProjectNotebook() {
   const writes = project.can.edit && !project.archived;
   const [typed, setTyped] = useState(search.q ?? "");
   const archived = search.show === "archived";
+  const kind = search.kind;
   const filter = {
     q: search.q ?? "",
     archived: search.show === "archived",
+    kind,
   };
   const entries = useInfiniteQuery(entryPagesQuery(project.id, filter));
   const rows = entries.data?.pages.flatMap((p) => p.items) ?? [];
@@ -48,11 +57,12 @@ export function ProjectNotebook() {
   const tableId = useId();
   return (
     <div className="nb-page">
+      <NotebookNav slug={project.slug} current="entries" />
       <section className="nb-list" aria-labelledby={`${tableId}-title`}>
         <div className="nb-list-head">
           <div>
             <h2 className="nb-list-title" id={`${tableId}-title`}>
-              {archived ? "Archived entries" : "Entries"}
+              {listTitle(kind, archived)}
             </h2>
             <p className="nb-views">
               <Link
@@ -115,6 +125,24 @@ export function ProjectNotebook() {
             />
           </div>
           <Button type="submit">Find</Button>
+          <div className="nb-kind-filter">
+            <SelectField
+              label="Show"
+              compact
+              value={kind ?? "all"}
+              onChange={(value) => {
+                void navigate({
+                  search: (prev) =>
+                    value === "all" ? withoutKey(prev, "kind") : { ...prev, kind: value },
+                });
+              }}
+              options={[
+                { value: "all", label: "All entries" },
+                { value: "experiment", label: "Experiments" },
+                { value: "note", label: "Notes" },
+              ]}
+            />
+          </div>
         </form>
         {entries.error ? <ProblemAlert problem={problemOf(entries.error)} /> : null}
         {entries.isPending ? <Loading label="Loading entries…" /> : null}
@@ -123,11 +151,13 @@ export function ProjectNotebook() {
             <p>
               {search.q
                 ? `No entry here matches “${search.q}”.`
-                : archived
-                  ? "No archived entries."
-                  : "No entries yet."}
+                : kind
+                  ? `No ${archived ? "archived " : ""}${kind === "experiment" ? "experiments" : "notes"} here.`
+                  : archived
+                    ? "No archived entries."
+                    : "No entries yet."}
             </p>
-            {writes && !search.q && !archived ? (
+            {writes && !search.q && !archived && !kind ? (
               <Button
                 variant="primary"
                 onClick={() => {
@@ -198,6 +228,7 @@ function EntryRow({ row, types }: { row: NotebookRow; types: EntityType[] }) {
         <span className="cell-meta">
           <span className="grid-id">{row.hrid}</span>
           {type && type.name !== NOTEBOOK_ENTRY ? ` · ${type.label}` : ""}
+          {row.entry_kind === "experiment" ? " · Experiment" : ""}
           {row.part_of ? " · part of another entry" : ""}
         </span>
       </td>

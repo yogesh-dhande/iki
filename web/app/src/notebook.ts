@@ -22,7 +22,18 @@ export { NOTEBOOK };
 
 export const NOTEBOOK_ENTRY = "iki/core.NotebookEntry";
 /** The fields the editor and the notebook's own panels show, not the record's Values. */
-export const NOTEBOOK_FIELDS = new Set(["body", "part_of", "started_from"]);
+export const NOTEBOOK_FIELDS = new Set([
+  "body",
+  "part_of",
+  "started_from",
+  "started_from_template",
+  // Its method and protocol run, which have sections of their own.
+  "protocol_id",
+  "protocol_revision",
+  "no_established_method_reason",
+  "protocol_version",
+  "protocol_steps",
+]);
 /** As many blocks as an entry can have (its type's `max_items`). */
 export const MAX_BLOCKS = 200;
 
@@ -318,8 +329,12 @@ export function blockProblem(block: Block): string | null {
       if (block.caption.length > 2000) return "Shorten the caption to 2,000 characters.";
       return null;
     }
-    case "step":
     case "prompt":
+      if ((block.prompt_answer ?? "").length > 10000) {
+        return "Shorten the answer to 10,000 characters.";
+      }
+      return null;
+    case "step":
     case "table":
     case "working_table":
     case "working_values":
@@ -361,7 +376,9 @@ export function serialize(block: Block): ServerBlock {
         kind: "prompt",
         prompt_label: block.prompt_label,
         ...(block.prompt_hint !== undefined ? { prompt_hint: block.prompt_hint } : {}),
-        ...(block.prompt_answer !== undefined ? { prompt_answer: block.prompt_answer } : {}),
+        ...(block.prompt_answer?.trim()
+          ? { prompt_answer: block.prompt_answer.replaceAll("\u0000", "") }
+          : {}),
       };
     case "step":
       // Sent back exactly as Iki gave it.
@@ -507,35 +524,6 @@ export function sectionDate(value: string): string {
     year: "numeric",
     timeZone: "UTC",
   });
-}
-
-// --- Starting from a revision ----------------------------------------------------------
-
-/** What starting a new entry from a revision copies, as Iki does (ADR 0335): each
- * section's heading, dated for the new entry, and the text and checklists marked as
- * method, unchecked. What it leaves behind, block by block. */
-export function startedFrom(
-  body: readonly ServerBlock[],
-  date: string,
-): { carried: ServerBlock[]; left: ServerBlock[] } {
-  const carried: ServerBlock[] = [];
-  const left: ServerBlock[] = [];
-  for (const block of body) {
-    if (block.kind === "section") {
-      carried.push({ kind: "section", date, heading: block.heading });
-    } else if (block.kind === "prose" && block.method === true) {
-      carried.push({ kind: "prose", prose: block.prose, method: true });
-    } else if (block.kind === "checklist" && block.method === true) {
-      carried.push({
-        kind: "checklist",
-        steps: block.steps.map((s) => ({ text: s.text, checked: false })),
-        method: true,
-      });
-    } else {
-      left.push(block);
-    }
-  }
-  return { carried, left };
 }
 
 // --- Comparing documents --------------------------------------------------------------
@@ -1137,6 +1125,8 @@ export function childrenQuery(id: string) {
 export interface EntryFilter {
   q: string;
   archived: boolean;
+  /** Only notes or only experiments; both without. */
+  kind?: "note" | "experiment" | undefined;
 }
 
 export function entriesQuery(projectId: string, filter: EntryFilter, limit = 50) {
@@ -1151,6 +1141,7 @@ export function entriesQuery(projectId: string, filter: EntryFilter, limit = 50)
               limit,
               ...(filter.q.trim() ? { q: filter.q.trim() } : {}),
               ...(filter.archived ? { archived: true } : {}),
+              ...(filter.kind ? { entry_kind: filter.kind } : {}),
             },
           },
           signal,
@@ -1220,6 +1211,7 @@ export function entryPagesQuery(projectId: string, filter: EntryFilter) {
               limit: 50,
               ...(filter.q.trim() ? { q: filter.q.trim() } : {}),
               ...(filter.archived ? { archived: true } : {}),
+              ...(filter.kind ? { entry_kind: filter.kind } : {}),
               ...(pageParam ? { cursor: pageParam } : {}),
             },
           },
