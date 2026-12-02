@@ -1,0 +1,82 @@
+{{- $bootstrap := .Values.operatorBootstrap }}
+{{- if and $bootstrap.existingSecret .Release.IsInstall (not .Values.recoveryMode) }}
+# Runs after migrations and after the release's network policies exist.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "iki.fullname" . }}-operator-bootstrap
+  labels:
+    {{- include "iki.labels" . | nindent 4 }}
+    app.kubernetes.io/component: operator-bootstrap
+  annotations:
+    helm.sh/hook: post-install
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 120
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        {{- include "iki.labels" . | nindent 8 }}
+        {{- include "iki.selectorLabels" (dict "ctx" . "component" "operator-bootstrap") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "iki.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: operator-bootstrap
+          image: {{ include "iki.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["operator_bootstrap", "--config", "/etc/iki-bootstrap/bootstrap.json"]
+          env:
+            {{- include "iki.env" . | nindent 12 }}
+            - name: IKI_DB_POOL
+              value: "false"
+          resources:
+            {{- toYaml $bootstrap.resources | nindent 12 }}
+          securityContext:
+            {{- include "iki.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            {{- include "iki.volumeMounts" . | nindent 12 }}
+            - name: bootstrap-config
+              mountPath: /etc/iki-bootstrap
+              readOnly: true
+      volumes:
+        {{- include "iki.volumes" . | nindent 8 }}
+        - name: bootstrap-config
+          secret:
+            secretName: {{ $bootstrap.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: bootstrap.json
+                path: bootstrap.json
+{{- $egress := .Values.networkPolicy.egress.identityProvider }}
+{{- if and .Values.networkPolicy.enabled $egress.to }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "iki.fullname" . }}-operator-bootstrap
+  labels:
+    {{- include "iki.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "iki.selectorLabels" (dict "ctx" . "component" "operator-bootstrap") | nindent 6 }}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        {{- toYaml $egress.to | nindent 8 }}
+      ports:
+        {{- range $egress.ports }}
+        - { protocol: TCP, port: {{ . }} }
+        {{- end }}
+{{- end }}
+{{- end }}

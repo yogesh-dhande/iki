@@ -41,7 +41,7 @@ case ${IKI_DEV_FIXTURES:-0} in
   1)
     profile=fixtures
     locks+=("$here/fixtures/plugins.lock.yaml")
-    sso_args+=(--fixtures --lims-port 18091 --foldcloud-port 18092)
+    sso_args+=(--fixtures --operator-bootstrap --lims-port 18091 --foldcloud-port 18092)
     ;;
   *) fail "IKI_DEV_FIXTURES must be 0 or 1" ;;
 esac
@@ -320,7 +320,7 @@ issuer=$(curl -fsS http://127.0.0.1:18080/realms/iki/.well-known/openid-configur
 pass "Keycloak serves the iki realm (issuer $issuer)"
 
 # --- Sign-in ----------------------------------------------------------------------
-# The real wizard and Keycloak's real login page, driven like a browser.
+# The setup wizard or bootstrap Job, then Keycloak's real login page.
 uv run --directory "$here/../.." --quiet python -m deploy.dev.sso "${sso_args[@]}" \
   --iki-port 18000 --keycloak-port 18080 --mailpit-port 18025 --webhook-port 18090 --web "pod/$web_pod"
 
