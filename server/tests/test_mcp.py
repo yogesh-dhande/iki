@@ -145,6 +145,10 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
     assert [t["name"] for t in listed] == [
         "whoami",
         "list_work_items",
+        "get_review_assignments",
+        "list_eligible_reviewers",
+        "assign_reviewer",
+        "list_my_review_assignments",
         "list_projects",
         "list_lab_roles",
         "list_lab_lists",
@@ -252,6 +256,7 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "rerun_workflow_run",
     ]
     writes = {
+        "assign_reviewer",
         "create_app",
         "create_view",
         "preview_app",

@@ -17,7 +17,7 @@ from uuid import UUID
 from django.conf import settings
 from mcp.server.mcpserver import MCPServer
 from mcp_types import CallToolResult, TextContent, ToolAnnotations
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from iki_server.amounts.models import DrawPurpose
 from iki_server.api.entities import Condition, SortIn
@@ -408,6 +408,94 @@ def build() -> MCPServer:
         }
         where = "/me/open-work-items" if open_to_my_roles else "/me/work-items"
         return answer(await call("GET", where, query=query))
+
+    @server.tool(annotations=READ, title="Get a record's review assignments")
+    async def get_review_assignments(ref: Ref, project: UUID | None = None) -> CallToolResult:
+        """Read the pinned review stages, each assignment, and the record revision."""
+        return answer(
+            await call(
+                "GET",
+                path("/entities/{ref}/review-assignments", ref=ref),
+                query={"project": str(project) if project else None},
+            )
+        )
+
+    @server.tool(annotations=READ, title="List eligible reviewers")
+    async def list_eligible_reviewers(
+        ref: Ref,
+        stage: str,
+        q: str = "",
+        project: UUID | None = None,
+        limit: Limit = DEFAULT_LIMIT,
+        cursor: Cursor = None,
+    ) -> CallToolResult:
+        """List people the server currently allows the author to name for this stage.
+        The list already applies signer roles and independence rules."""
+        return answer(
+            await call(
+                "GET",
+                path("/entities/{ref}/review-assignments/{stage}/eligible", ref=ref, stage=stage),
+                query={
+                    "q": q,
+                    "project": str(project) if project else None,
+                    "limit": limit,
+                    "cursor": cursor,
+                },
+            )
+        )
+
+    @server.tool(annotations=CHANGE, title="Name or substitute a reviewer")
+    async def assign_reviewer(
+        ref: Ref,
+        revision: Revision,
+        stage: str,
+        assignee: UUID,
+        due_at: AwareDatetime,
+        version: Annotated[
+            int | None,
+            Field(
+                description="Current assignment version, or null for the first nomination.", ge=1
+            ),
+        ],
+        reason: Reason,
+        project: UUID | None = None,
+    ) -> CallToolResult:
+        """Name an eligible person to make a pinned review decision. Use the revision and
+        assignment version from get_review_assignments. Give a reason when changing it.
+        This routes work. The reviewer makes their own decision by signing in Iki."""
+        return answer(
+            await call(
+                "PUT",
+                path("/entities/{ref}/review-assignments/{stage}", ref=ref, stage=stage),
+                body={
+                    "assignee": str(assignee),
+                    "due_at": due_at.isoformat(),
+                    "version": version,
+                    "reason": reason,
+                },
+                query={"project": str(project) if project else None},
+                if_match=f'"{revision}"',
+            )
+        )
+
+    @server.tool(annotations=READ, title="List my pending review assignments")
+    async def list_my_review_assignments(
+        project: UUID | None = None,
+        limit: Limit = DEFAULT_LIMIT,
+        cursor: Cursor = None,
+    ) -> CallToolResult:
+        """The person's actionable review assignments, earliest due first."""
+        return answer(
+            await call(
+                "GET",
+                "/me/review-assignments",
+                query={
+                    "project": str(project) if project else None,
+                    "limit": limit,
+                    "cursor": cursor,
+                },
+            )
+        )
 
     @server.tool(annotations=READ, title="List projects")
     async def list_projects(

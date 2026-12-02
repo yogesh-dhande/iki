@@ -18,7 +18,7 @@ from django.utils import timezone
 
 from iki_server.accounts.models import User, claim_placeholder
 from iki_server.audit import log as audit
-from iki_server.org.models import Team, TeamMembership
+from iki_server.org.models import Project, Team, TeamMembership
 from iki_server.scim.models import ScimGroup, ScimGroupMember
 
 #: How many names an audit event lists before only counting the rest.
@@ -88,10 +88,21 @@ def _email(profile: Profile, fallback: str = "") -> str:
 def _set_active(user: User, active: bool) -> None:
     if user.is_active == active:
         return
+    from iki_server.reviews import assignments
+
+    affected = User.objects.filter(pk=user.pk)
+    if not active:
+        assignments.lock_membership_projects(
+            Project.objects.filter(
+                Q(memberships__user=user) | Q(memberships__team__memberships__user=user)
+            )
+        )
     user.is_active = active
     # Saving an inactive user ends their sessions (accounts.signals).
     user.save(update_fields=["is_active"])
     audit.record("user.activated" if active else "user.deactivated", target=user)
+    if not active:
+        assignments.roles_changed(actor=None, users=affected)
 
 
 def provision(profile: Profile) -> User:
@@ -372,6 +383,8 @@ def sync_team(team: Team) -> None:
 
     A team no group is linked to is left alone.
     """
+    from iki_server.reviews import assignments
+
     with transaction.atomic():
         team = Team.objects.select_for_update().get(pk=team.pk)
         groups = list(ScimGroup.objects.filter(team=team).order_by("display_name"))
@@ -387,9 +400,13 @@ def sync_team(team: Team) -> None:
         for user in joining:
             TeamMembership.objects.create(team=team, user=user, added_by=None)
             audit.record("team.member_added", target=user, team=team, data={"groups": names})
+        if current - wanted:
+            assignments.lock_membership_projects(Project.objects.filter(memberships__team=team))
         for user in leaving:
             TeamMembership.objects.filter(team=team, user=user).delete()
             audit.record("team.member_removed", target=user, team=team, data={"groups": names})
+        if current - wanted:
+            assignments.roles_changed(actor=None, users=leaving)
 
 
 @dataclass(frozen=True)
