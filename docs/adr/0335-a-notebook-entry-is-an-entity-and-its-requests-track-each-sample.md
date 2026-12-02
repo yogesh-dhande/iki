@@ -255,8 +255,9 @@ in the running project. The entry follows its own project's review procedure.
 
 An issued entry keeps its edition pin after supersession, retirement, or a change in
 sharing. The receiving project's readers can retrieve that exact form. Existing unsigned
-templates retain their history and can seed a draft for approval. Informal reuse by
-copying an existing entry remains available. The controls support electronic issuance of
+templates enter a migration-only review flow that preserves their history and keeps them
+available to managers as the basis for a new draft. Informal reuse by copying an existing
+entry remains available. The controls support electronic issuance of
 traceable blank forms under [FDA data integrity guidance, question 6](https://www.fda.gov/media/119267/download)
 and [MHRA data integrity guidance, section 6.7](https://assets.publishing.service.gov.uk/media/5aa2b9ede5274a3e391e37f3/MHRA_GxP_data_integrity_guide_March_edited_Final.pdf).
 

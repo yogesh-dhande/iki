@@ -1,5 +1,6 @@
 """The entry template library issues signed, controlled blank forms."""
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -8,6 +9,8 @@ from django.core.exceptions import PermissionDenied
 from org_world import World, build_world
 from test_notebook_entries import choose, prose, response, section
 from test_notebook_protocols import approve, date_in, draft, family, publish, run_url, step
+from test_plugin_migrations import database as database
+from test_plugin_migrations import migrate, orm
 from test_signatures import begin, ready, second_factor_provider, signed, standing
 from test_states import put, roles
 
@@ -470,10 +473,15 @@ def test_legacy_template_can_seed_an_edition_and_cannot_issue_an_unsigned_form(
         author.post(library, {"project": project, "title": "Legacy form", "body": [prompt()]}),
         201,
     )
-    # The upgrade adds Draft as the stored state without inventing a review pin or signature.
-    NotebookTemplate.objects.filter(pk=legacy["id"]).update(review_procedure=None, review_flow=None)
+    # As on an upgraded deployment, the historical form has a migration-only flow.
+    NotebookTemplate.objects.filter(pk=legacy["id"]).update(
+        review=notebook_templates.LEGACY, review_flow=notebook_templates.LEGACY
+    )
     ref = f"{library}/{legacy['id']}"
-    assert response(author.get(ref))["review"] is None
+    assert response(author.get(ref))["review"] == notebook_templates.LEGACY
+    assert choices.fitting(notebook_templates.TYPE) == {
+        notebook_templates.REVIEW_PROCEDURE: ["research", "regulated_qc"]
+    }
     payload = {"project": project, "title": "Record", "section_date": date_in()}
     assert author.post(f"{ref}/start-from", payload).status_code == 409
 
@@ -493,3 +501,58 @@ def test_legacy_template_can_seed_an_edition_and_cannot_issue_an_unsigned_form(
     revision = publish_template(world, fresh["id"])
     entry = response(author.post(f"{library}/{fresh['id']}/start-from", payload), 201)
     assert entry["template_start"] == {"record_id": fresh["id"], "record_revision": revision}
+
+
+def test_upgrading_a_template_preserves_history_and_installs_the_review_constraint(
+    tmp_path: Path,
+    database: str,
+) -> None:
+    migrate(tmp_path, database)
+    result = orm(
+        tmp_path,
+        database,
+        """
+        from django.db import connection
+        from django.db.migrations.executor import MigrationExecutor
+        from iki_plugin_iki__core.models import NotebookTemplate
+        from iki_server.entities import notebook_templates, services
+        from iki_server.reviews import sync
+
+        with_old_template = (
+            "iki__core", "0014_notebookentry_eln_id_notebookentry_eln_revision_and_more",
+        )
+        executor = MigrationExecutor(connection)
+        executor.migrate([with_old_template])
+        old = executor.loader.project_state([with_old_template]).apps
+        legacy = old.get_model("iki__core", "NotebookTemplate").objects.create(
+            type="iki/core.NotebookTemplate", owner_project_id=project.pk,
+            hrid="NBT-000001", title="Legacy form", entry_kind="note", revision=1,
+        )
+        old.get_model("iki__core", "NotebookTemplate_History").objects.create(
+            entity_id=legacy.pk, revision=1, title=legacy.title, entry_kind="note", body=[],
+        )
+
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
+        sync.install_procedures()
+        with connection.cursor() as cursor:
+            guarded = sync.install(cursor, sync.tables())
+        current = NotebookTemplate.objects.get(pk=legacy.pk)
+        result = {
+            "review": [current.review_procedure, current.review_flow, current.review],
+            "guards_installed": current._meta.db_table in guarded,
+            "history_title": services.values_at(current, 1)["title"],
+            "library_count": notebook_templates.catalogue(project).count(),
+        }
+        """,
+    )
+    assert result == {
+        "review": [
+            notebook_templates.REVIEW_PROCEDURE,
+            notebook_templates.LEGACY,
+            notebook_templates.LEGACY,
+        ],
+        "guards_installed": True,
+        "history_title": "Legacy form",
+        "library_count": 0,
+    }

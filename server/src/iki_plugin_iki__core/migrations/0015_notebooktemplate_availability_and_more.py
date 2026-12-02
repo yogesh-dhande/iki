@@ -31,18 +31,20 @@ class Migration(migrations.Migration):
         iki_server.plugins.operations.AddField(
             model_name='notebooktemplate',
             name='review',
-            field=models.CharField(db_comment="A review state (ADR 0301): one of its pinned procedure flow's states.", default='recorded', max_length=50),
+            field=models.CharField(db_comment="A review state (ADR 0301): one of its pinned procedure flow's states.", default='legacy', max_length=50),
             preserve_default=False,
         ),
         iki_server.plugins.operations.AddField(
             model_name='notebooktemplate',
             name='review_flow',
-            field=models.CharField(db_index=True, max_length=50, null=True),
+            field=models.CharField(db_index=True, default='legacy', max_length=50, null=True),
+            preserve_default=False,
         ),
         iki_server.plugins.operations.AddField(
             model_name='notebooktemplate',
             name='review_procedure',
-            field=models.CharField(db_index=True, max_length=160, null=True),
+            field=models.CharField(db_index=True, default='iki/core.notebook_template_review@1', max_length=160, null=True),
+            preserve_default=False,
         ),
         migrations.AddField(
             model_name='notebooktemplate_history',
