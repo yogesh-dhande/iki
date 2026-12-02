@@ -89,7 +89,7 @@ function PublishingNote({ version }: { version: ProtocolVersion }) {
       : "Published. It’s run from its date, unless a later version takes over first.";
   } else if (version.approval_revision !== null) {
     text = research
-      ? "Signed. Publish it from the States section; as its signing author, only you can."
+      ? "Signed. Its signing author publishes it from the States section."
       : "Approved. A Protocol publisher publishes it from the States section.";
   } else if (research) {
     text =

@@ -263,6 +263,8 @@ def test_experiment_template_creates_a_filterable_notebook_entry(world: World) -
 def test_a_template_table_reads_its_columns_from_the_project(world: World) -> None:
     """A template has no entry to ask, so its result table's columns come from the
     project that keeps it: the same fields and units an entry's table offers."""
+    ready(world)
+    choose(world, "author_signed")
     editor = Api(world.browser("editor"))
     project = world.project.pk
     url = f"/projects/{project}/notebook/result-columns"

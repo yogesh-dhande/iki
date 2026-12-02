@@ -592,7 +592,7 @@ def test_a_template_manager_adds_the_experiment_template_and_an_author_starts_fr
         "SPR binding of ABL1 to imatinib"
     )
     dialog.get_by_role("combobox", name=re.compile("^Folder")).fill("Round")
-    page.get_by_role("option", name="Round 2").click()
+    page.get_by_role("option", name=re.compile("^Round 2")).click()
     dialog.locator(".nb-start-carried").get_by_text("Purpose").wait_for()
     assert_clean(page)
     dialog.get_by_role("button", name="Create entry").click()
@@ -674,7 +674,7 @@ def test_an_author_writes_publishes_and_runs_a_research_protocol_alone(
     signed(world, "editor", str(version.pk), "signed", field="review")
     page.reload()
     method = page.get_by_role("region", name="Method")
-    expect(method).to_contain_text("Signed. Publish it from the States section")
+    expect(method).to_contain_text("Signed. Its signing author publishes it")
     expect(method.get_by_role("button", name="Save method")).to_have_count(0)
     page.get_by_role("button", name="Set Publication").click()
     dialog = page.get_by_role("alertdialog", name=re.compile("^Set Publication"))
@@ -690,7 +690,8 @@ def test_an_author_writes_publishes_and_runs_a_research_protocol_alone(
     dialog = page.get_by_role("alertdialog", name="Share “HEK293 passage”")
     dialog.get_by_role("radio", name=re.compile("^Every project")).check()
     dialog.get_by_role("button", name="Save sharing").click()
-    page.get_by_text("Every project").wait_for()
+    expect(dialog).to_be_hidden()
+    expect(page.get_by_role("main")).to_contain_text("Every project")
     family = Entity.objects.get(type=protocols.PROTOCOL)
     assert entities.current_values(entities.specific(family))["sharing"]["scope"] == "deployment"
     page.get_by_role("button", name="Run this protocol").click()
