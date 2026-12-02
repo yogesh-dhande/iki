@@ -186,7 +186,7 @@ async function recordPageFixture(call: Sent, path: string): Promise<unknown> {
       placements: placements?.items ?? [],
       projects: (record.projects ?? []).filter((ref) =>
         projects?.items.some(
-          (project) => project.id === ref.id && project.can?.edit && !project.archived,
+          (project) => project.id === ref.id && project.can.edit && !project.archived,
         ),
       ),
     },
