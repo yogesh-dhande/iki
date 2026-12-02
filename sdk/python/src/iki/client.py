@@ -43,6 +43,7 @@ if TYPE_CHECKING:
         AssignOut,
         AttemptLogOut,
         BudgetOut,
+        ContentUrlOut,
         CostSummaryOut,
         CreatedOut,
         DrawPurpose,
@@ -54,6 +55,8 @@ if TYPE_CHECKING:
         FileRowOut,
         GraphOut,
         IkiIdConfirmationIn,
+        InspectionOut,
+        InspectionPickIn,
         IntakeOut,
         MakingOut,
         MeOut,
@@ -226,8 +229,8 @@ class Client:
     ``IKI_URL`` and ``IKI_TOKEN``.
 
     Its parts follow the API: ``entities``, ``entries``, ``types``, ``projects``, ``actions``,
-    ``runs``, ``files``, ``spreadsheets``, ``work`` and ``signatures``. For anything else,
-    ``request`` calls the API directly.
+    ``runs``, ``files``, ``spreadsheets``, ``work``, ``signatures`` and ``inspections``.
+    For anything else, ``request`` calls the API directly.
 
     An AI agent using it may say what model it is, ``agent_model="claude-opus-5-5"``
     (or ``IKI_AGENT_MODEL``): what it changes then records that, as the agent's own word.
@@ -282,6 +285,7 @@ class Client:
         self.costs = Costs(self)
         self.work = Work(self)
         self.signatures = Signatures(self)
+        self.inspections = Inspections(self)
         self.notifications = Notifications(self)
 
     # --- The connection -------------------------------------------------------------
@@ -1681,6 +1685,45 @@ class Signatures(_Part):
         return cast(
             "SignatureVerificationOut",
             self._client.request("GET", _path("/signatures/{id}/verification", id=signature)),
+        )
+
+
+class Inspections(_Part):
+    """Readable copies and verifiable packs of frozen record revisions."""
+
+    def start(
+        self,
+        project: str,
+        kind: Literal["copy", "pack"],
+        records: Sequence[InspectionPickIn],
+        *,
+        reason: str,
+        linked: bool = False,
+    ) -> InspectionOut:
+        """Queue an inspection export. A copy or linked pack takes one record."""
+        return cast(
+            "InspectionOut",
+            self._client.request(
+                "POST",
+                _path("/projects/{id}/inspection-exports", id=project),
+                json={"kind": kind, "records": list(records), "linked": linked, "reason": reason},
+            ),
+        )
+
+    def get(self, export_id: str) -> InspectionOut:
+        """Poll an inspection export you requested."""
+        return cast(
+            "InspectionOut",
+            self._client.request("GET", _path("/inspection-exports/{id}", id=export_id)),
+        )
+
+    def download_link(self, export_id: str) -> ContentUrlOut:
+        """Get a short-lived URL and SHA-256 for a ready export. Fetch it without the Iki token."""
+        return cast(
+            "ContentUrlOut",
+            self._client.request(
+                "GET", _path("/inspection-exports/{id}/content-url", id=export_id)
+            ),
         )
 
 

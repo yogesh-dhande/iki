@@ -262,6 +262,8 @@ def _plan(made: BundleImport) -> str:
 
 def check_archive(made: BundleImport, bundle: reading.Bundle) -> None:
     """The reviewed archive is the one whose size and SHA-256 the upload verified."""
+    if "inspection" in bundle.manifest:
+        raise reading.BundleError("An inspection pack is for review and cannot be imported.")
     if (bundle.sha256, bundle.size) != (made.sha256, made.size):
         raise reading.BundleError("The bundle's SHA-256 or size differs from the verified upload.")
 

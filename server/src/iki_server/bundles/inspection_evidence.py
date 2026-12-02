@@ -1,0 +1,373 @@
+"""Canonical inspection evidence. The PDFs and the archive read the same projection."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+from uuid import UUID
+
+from django.conf import settings
+from django.db.models import Q
+
+from iki_server.accounts.models import User
+from iki_server.audit.models import AuditEvent
+from iki_server.bundles import export, keys
+from iki_server.bundles.inspection import Pin, signed_pins
+from iki_server.bundles.models import BundleExport
+from iki_server.entities import access
+from iki_server.entities.models import Entity, Revision
+from iki_server.entities.values import ids_in, shape
+from iki_server.files import storage
+from iki_server.files.models import Blob, File
+from iki_server.files.scan_state import statuses_for_blobs
+from iki_server.signatures import proof
+from iki_server.signatures import services as signatures
+from iki_server.signatures.models import Signature
+from iki_spec import releases
+
+MAX_EVIDENCE_BYTES = 512 * 1024**2
+
+
+@dataclass
+class Record:
+    """One entity's history, exact copies of selected revisions and original proofs."""
+
+    entity: Entity
+    history: dict[str, Any]
+    copies: list[dict[str, Any]]
+    signatures: list[dict[str, Any]]
+    references: set[UUID]
+    files: set[UUID]
+    people: set[UUID]
+
+
+@dataclass
+class Evidence:
+    at: datetime
+    withheld: int
+    records: list[Record] = field(default_factory=list)
+    references: set[UUID] = field(default_factory=set)
+    files: dict[UUID, File] = field(default_factory=dict)
+    people: dict[str, dict[str, Any]] = field(default_factory=dict)
+    labels: dict[str, str] = field(default_factory=dict)
+    included_blobs: set[UUID] = field(default_factory=set)
+    notes: dict[str, int] = field(default_factory=dict)
+
+    def audit_projects(self) -> set[str]:
+        return {
+            event["project"]
+            for record in self.records
+            for copy in record.copies
+            for event in copy["audit"]
+            if event["project"]
+        }
+
+    def summary(self) -> dict[str, Any]:
+        return {
+            "records": len(self.records),
+            "copies": sum(len(record.copies) for record in self.records),
+            "withheld": self.withheld,
+            "omissions": self.notes,
+        }
+
+    def write(self, made: BundleExport, out: Path, media_type: str) -> None:
+        from iki_server.bundles import inspection_pdf
+
+        work = out.parent
+        images = inspection_pdf.Images(self)
+        images.prepare(work)
+        if media_type == "application/pdf":
+            record = self.records[0] if self.records else None
+            inspection_pdf.write(self, record, record.copies[0] if record else None, images, out)
+            return
+
+        if not settings.IKI_BUNDLE_SIGNING_KEY:
+            raise export.ExportError(
+                "This deployment has no bundle signing key for inspection packs."
+            )
+        signing = keys.private_key(settings.IKI_BUNDLE_SIGNING_KEY)
+        paths: dict[str, Path] = {}
+        members: list[dict[str, Any]] = []
+        copies = []
+        for record in self.records:
+            for copy in record.copies:
+                suffix = f"{copy['revision']}-{copy['entry_revision'] or 0}"
+                name = f"copies/{record.history['id']}-{suffix}.pdf"
+                path = work / Path(name).name
+                inspection_pdf.write(self, record, copy, images, path)
+                sha256, size = export._digest(path)
+                paths[name] = path
+                members.append({"path": name, "sha256": sha256, "size": size})
+                copies.append({**copy, "path": name})
+        signature_lines = [s for record in self.records for s in record.signatures]
+        for name, rows in {
+            "entities.ndjson": (record.history for record in self.records),
+            "signatures.ndjson": iter(signature_lines),
+            "people.ndjson": iter(self.people.values()),
+            "files.ndjson": (export._file(f) for f in self.files.values()),
+            "inspection.ndjson": iter(copies),
+        }.items():
+            paths[name] = work / name
+            members.append(export._write_lines(paths[name], name, rows))
+        blobs = self.blobs()
+        members.extend(
+            {"path": export._blob_path(b.sha256), "sha256": b.sha256, "size": b.size} for b in blobs
+        )
+        if sum(m["size"] for m in members) > min(MAX_EVIDENCE_BYTES, settings.IKI_BUNDLE_MAX_BYTES):
+            raise export.ExportError(
+                "The inspection pack is too large. Export a smaller selection."
+            )
+        project = made.project
+        manifest = {
+            "apiVersion": "iki/v1",
+            "kind": "Bundle",
+            "id": str(made.pk),
+            "created_at": self.at.isoformat(),
+            "source": {
+                "deployment": settings.IKI_ENVIRONMENT,
+                "url": settings.IKI_PUBLIC_URL,
+                "iki": releases.iki(),
+                "key": keys.public_text(signing),
+            },
+            "exported_by": export._person(made.requested_by),
+            "reason": made.reason,
+            "project": {
+                "id": str(project.pk),
+                "team": project.team.name,
+                "name": project.name,
+                "slug": project.slug,
+            },
+            "selection": made.selection,
+            "plugins": export._plugins(
+                export._Found(entities={record.entity.pk: record.entity for record in self.records})
+            ),
+            "signing_keys": export._signing_keys(signature_lines),
+            "counts": {
+                "entities": len(self.records),
+                "entries": 0,
+                "revisions": sum(len(record.history["revisions"]) for record in self.records),
+                "files": len(self.files),
+                "outside": self.withheld,
+                "runs": 0,
+                "signatures": len(signature_lines),
+            },
+            "inspection": self.summary(),
+            "members": members,
+        }
+        export._archive(out, paths, blobs, manifest, signing)
+
+    def blobs(self) -> list[Blob]:
+        return sorted(
+            {
+                f.blob
+                for f in self.files.values()
+                if not f.blob.registered_external and f.blob_id in self.included_blobs
+            },
+            key=lambda blob: blob.sha256,
+        )
+
+
+def collect(user: User, pins: Sequence[Pin], at: datetime, withheld: int) -> Evidence:
+    evidence = Evidence(at, withheld, notes={"comment_threads_unavailable": 1})
+    by_record: dict[UUID, list[Pin]] = {}
+    for pin in pins:
+        by_record.setdefault(UUID(pin.record), []).append(pin)
+    readable = access.visible(user).in_bulk(by_record)
+    people: set[UUID] = set()
+    omitted: set[UUID] = set()
+    for pk, revisions in by_record.items():
+        entity = readable.get(pk)
+        record = _record(user, entity, revisions, at) if entity else None
+        if record is None:
+            omitted.add(pk)
+            continue
+        evidence.records.append(record)
+        evidence.references.update(record.references)
+        people.update(record.people)
+    evidence.withheld += len(omitted)
+    file_ids = set().union(*(r.files for r in evidence.records))
+    evidence.files = dict(
+        access.readable_files(user)
+        .filter(pk__in=file_ids)
+        .select_related("blob")
+        .order_by("pk")
+        .in_bulk()
+    )
+    evidence.people = {
+        str(u.pk): export._person(u) for u in User.objects.filter(pk__in=people).order_by("pk")
+    }
+    evidence.labels = {
+        str(pk): hrid
+        for pk, hrid in Entity.objects.filter(pk__in=evidence.references)
+        .order_by("pk")
+        .values_list("pk", "hrid")
+    }
+    scans = statuses_for_blobs(f.blob_id for f in evidence.files.values())
+    for f in evidence.files.values():
+        if not scans[f.blob_id].usable:
+            evidence.notes["files_held"] = evidence.notes.get("files_held", 0) + 1
+        else:
+            evidence.included_blobs.add(f.blob_id)
+        if f.blob.registered_external:
+            evidence.notes["external_files"] = evidence.notes.get("external_files", 0) + 1
+    for record in evidence.records:
+        for copy in record.copies:
+            status = {}
+            for pk in sorted(copy["content"]["files"]):
+                f = evidence.files[UUID(pk)]
+                if f.blob_id not in evidence.included_blobs:
+                    status[pk] = "held"
+                elif f.blob.registered_external:
+                    status[pk] = "external"
+            if status:
+                copy["file_statuses"] = status
+    return evidence
+
+
+def _record(user: User, entity: Entity, pins: list[Pin], at: datetime) -> Record | None:
+    """Withhold the whole record if any exact source would disclose an unreadable ID.
+
+    Rewriting signed history or carrying signed proofs with redacted payloads would
+    give an inspection reader two different accounts of the same revision.
+    """
+    through = max(pin.revision for pin in pins)
+    form = shape(entity.type)
+    rows = export._history(form, entity.pk, through=through)
+    revisions = list(Revision.objects.filter(entity=entity, number__lte=through).order_by("number"))
+    if {pin.revision for pin in pins} - {r.number for r in revisions}:
+        return None
+    signed = list(
+        Signature.objects.filter(entity=entity, revision__lte=through, signed_at__lte=at)
+        .select_related("entity", "withdrawal")
+        .order_by("revision", "signed_at", "pk")
+    )
+    dependencies: dict[str, set[Any]] = {"ref": {entity.pk}, "file": set(), "person": set()}
+    fields = form.fields(removed=True)
+    for part, row in rows:
+        _dependencies(dependencies, ids_in(part.fields, row))
+    for revision in revisions:
+        if revision.moved_from_id:
+            dependencies["ref"].add(revision.moved_from_id)
+        if revision.user_id:
+            dependencies["person"].add(revision.user_id)
+    try:
+        for signature in signed:
+            dependencies["ref"].update(signatures.signed_references(signature))
+            dependencies["ref"].update(pin.record for pin in signed_pins(signature.document))
+            signed_content = proof.migrated(
+                json.loads(signature.content), signatures.since(signature, entity)
+            )
+            _dependencies(dependencies, ids_in(fields, signed_content["values"]))
+            dependencies["file"].update(signed_content["files"])
+            dependencies["person"].add(signature.signer_id)
+            if (withdrawal := export._withdrawal_of(signature)) is not None:
+                dependencies["person"].add(withdrawal.by_id)
+    except proof.Unexplained:
+        return None
+    copies: list[dict[str, Any]] = []
+    events = _audit_events(user, entity, at)
+    for pin in pins:
+        content = signatures.content_of(entity, pin.revision, pin.entry_revision)
+        if entry := content.get("entry"):
+            dependencies["ref"].add(entry["id"])
+        _dependencies(dependencies, ids_in(fields, content["values"]))
+        dependencies["file"].update(content["files"])
+        copies.append(
+            {
+                "record": str(entity.pk),
+                "revision": pin.revision,
+                "entry_revision": pin.entry_revision,
+                "content": content,
+                "audit": [
+                    event
+                    for event in events
+                    if event["revision"] is None or event["revision"] <= pin.revision
+                ],
+                "comments": [],
+            }
+        )
+    # The export's entity line uses the registry entry at the frozen head.
+    head = max(copies, key=lambda copy: copy["revision"])
+    history = export._entity(entity, revisions, rows)
+    if entry := head["content"].get("entry"):
+        history["entry"] = entry["id"]
+    else:
+        history.pop("entry", None)
+    history["archived_at"] = _archived_at(revisions)
+    history["has_been_locked"] = any(revision.signatures for revision in revisions)
+    references = {UUID(str(pk)) for pk in dependencies["ref"]}
+    files = {UUID(str(pk)) for pk in dependencies["file"]}
+    if not access.all_references_readable(user, references):
+        return None
+    if files and access.readable_files(user).filter(pk__in=files).count() != len(files):
+        return None
+    lines = []
+    for signature in signed:
+        line = export._signature(signature)
+        if (withdrawn := line["withdrawn"]) and datetime.fromisoformat(withdrawn["at"]) > at:
+            line["withdrawn"] = None
+        lines.append(line)
+    return Record(
+        entity,
+        history,
+        copies,
+        lines,
+        references,
+        files,
+        {UUID(str(pk)) for pk in dependencies["person"]},
+    )
+
+
+def _dependencies(target: dict[str, set[Any]], found: dict[str, set[Any]]) -> None:
+    for kind, ids in found.items():
+        target[kind].update(ids)
+
+
+def _archived_at(revisions: list[Revision]) -> str | None:
+    for revision in reversed(revisions):
+        if revision.kind == "archived":
+            return revision.created_at.isoformat()
+        if revision.kind == "restored":
+            break
+    return None
+
+
+def _audit_events(user: User, entity: Entity, at: datetime) -> list[dict[str, Any]]:
+    """Include the events a reader can associate with this record, without unrelated payloads."""
+    rows = AuditEvent.objects.filter(target_id=str(entity.pk), occurred_at__lte=at).filter(
+        Q(project_id__in=access.readable_projects(user).values("pk")) | Q(project__isnull=True)
+    )
+    return [
+        {
+            "id": str(row.pk),
+            "at": row.occurred_at.isoformat(),
+            "actor": row.actor_label,
+            "action": row.action,
+            "via": row.via,
+            "project": str(row.project_id) if row.project_id else None,
+            "revision": row.data.get("revision")
+            if isinstance(row.data.get("revision"), int)
+            else None,
+        }
+        for row in rows.order_by("occurred_at", "pk")
+    ]
+
+
+def checked_image(file: File, max_bytes: int) -> bytes | None:
+    """Only decode the same content-addressed bytes the archive checks as an original."""
+    blob = file.blob
+    if blob.size > max_bytes:
+        return None
+    body = storage.open_object(blob.storage_uri, blob.object_version)
+    try:
+        content: bytes = body.read(max_bytes + 1)
+    finally:
+        body.close()
+    if len(content) != blob.size or hashlib.sha256(content).hexdigest() != blob.sha256:
+        raise export.ExportError("An image does not match its recorded SHA-256.")
+    return content

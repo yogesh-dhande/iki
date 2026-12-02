@@ -27,7 +27,10 @@ MANIFEST_LIMIT = 16 * 1024 * 1024
 #: The most one NDJSON line may be.
 LINE_LIMIT = 64 * 1024 * 1024
 CHUNK = 1024 * 1024
-_MEMBER = re.compile(r"bundle\.json|bundle\.json\.sig|[a-z]+\.ndjson|blobs/sha256/[0-9a-f]{64}")
+_MEMBER = re.compile(
+    r"bundle\.json|bundle\.json\.sig|[a-z]+\.ndjson|blobs/sha256/[0-9a-f]{64}"
+    r"|copies/[0-9a-f-]{36}-[1-9][0-9]*-[0-9]+\.pdf"
+)
 _LINES = {
     "people.ndjson": "person",
     "agents.ndjson": "agent",
@@ -37,6 +40,7 @@ _LINES = {
     "outside.ndjson": "outside",
     "runs.ndjson": "run",
     "signatures.ndjson": "signature",
+    "inspection.ndjson": "inspectionCopy",
 }
 
 
@@ -157,6 +161,10 @@ def read(path: Path, trusted: Mapping[str, tuple[str, ...]], *, limit: int) -> B
     issues = schemas.check("bundle", manifest)
     if issues:
         raise BundleError(f"Its bundle.json isn't valid: {issues[0].message}")
+    if "inspection" not in manifest and (
+        "inspection.ndjson" in found or any(name.startswith("copies/") for name in found)
+    ):
+        raise BundleError("The bundle contains inspection members without inspection metadata.")
     if not signature:
         raise BundleError("It isn't signed (it has no bundle.json.sig).")
     key = manifest["source"]["key"]
