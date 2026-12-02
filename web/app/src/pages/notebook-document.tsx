@@ -25,6 +25,7 @@ import {
 } from "../notebook";
 import { OPEN_WITH_PAGE, PreviewButton } from "../previews/preview-places";
 import { StoredBytes, readMessage } from "../previews/source";
+import { PROTOCOL_STEP_STATUS } from "../status-words";
 import { buttonClass, Loading } from "../ui";
 import { ProseText } from "./notebook-prose";
 import { ResultTableView } from "./notebook-table";
@@ -169,7 +170,7 @@ export function ProtocolStep({
       <p className="nb-protocol-step-text">{instruction}</p>
       {outcome?.status === "done" || outcome?.status === "done_with_deviation" ? (
         <p className="nb-protocol-step-outcome">
-          {outcome.status === "done_with_deviation" ? "Done with a deviation" : "Done"} by {by}
+          {PROTOCOL_STEP_STATUS[outcome.status]} by {by}
           {outcome.at ? (
             <>
               , <Recorded value={outcome.at} />

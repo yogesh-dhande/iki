@@ -22,6 +22,7 @@ import { fieldErrors, iki, problemOf, useApiMutation } from "../api";
 import { formatDate, type Entity } from "../entities";
 import { blockLabel, protocolRunQuery, type ProtocolRun, type StepOutcome } from "../notebook";
 import type { DraftController, DraftSnapshot } from "../notebook-draft";
+import { PROTOCOL_STEP_STATUS } from "../status-words";
 import { Button, ConfirmDialog, RadioField, TextField, useMessages } from "../ui";
 import type { Outcome } from "./notebook-document";
 
@@ -109,12 +110,6 @@ function useRecord(entryId: string, draft: DraftSnapshot, controller: DraftContr
 
 type Recorder = ReturnType<typeof useRecord>;
 
-const STATUS_LABEL: Record<Status, string> = {
-  done: "Done",
-  done_with_deviation: "Done with a deviation",
-  skipped: "Skipped",
-};
-
 /** Saying how a step went, other than done as written: what was done instead and why, or
  * why it was skipped. In a round of corrections, done as written asks for the round's
  * reason, if none is given yet. */
@@ -172,7 +167,7 @@ function OutcomeDialog({
         record.mutate(undefined, {
           onSuccess: () => {
             onClose();
-            say(`Recorded: ${STATUS_LABEL[status].toLowerCase()}.`);
+            say(`Recorded: ${PROTOCOL_STEP_STATUS[status].toLowerCase()}.`);
           },
         });
       }}

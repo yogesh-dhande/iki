@@ -10,6 +10,7 @@ import { queryOptions } from "@tanstack/react-query";
 
 import { everyPage, iki } from "./api";
 import { NOTEBOOK } from "./entities";
+import { PROTOCOL_PUBLICATION } from "./status-words";
 
 export type Protocol = Schemas["NotebookProtocolOut"];
 export type ProtocolVersion = Schemas["ProtocolVersionOut"];
@@ -131,12 +132,6 @@ export function inEffect(versions: readonly ProtocolVersionRow[]): ProtocolVersi
   return versions.find((v) => v.startable);
 }
 
-const PUBLICATION: Record<ProtocolVersionRow["publication"], string> = {
-  unpublished: "Not published",
-  published: "Published",
-  withdrawn: "Withdrawn",
-};
-
 /** Where a version is in its life, in words: "In effect", "Published from 3 Dec 2026". */
 export function versionStatus(version: ProtocolVersionRow, today: string): string {
   if (version.archived_at) return "Archived";
@@ -144,7 +139,7 @@ export function versionStatus(version: ProtocolVersionRow, today: string): strin
   if (version.publication === "published") {
     return version.effective_from > today ? "Published, not yet in effect" : "Superseded";
   }
-  return PUBLICATION[version.publication];
+  return PROTOCOL_PUBLICATION[version.publication];
 }
 
 // --- Templates ---------------------------------------------------------------------------
