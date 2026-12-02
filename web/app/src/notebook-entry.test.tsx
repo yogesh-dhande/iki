@@ -222,24 +222,6 @@ describe("a notebook entry's page", () => {
     },
   );
 
-  it("waits for the entry document before showing the child entry controls", async () => {
-    onEntry();
-    let loaded: (value: unknown) => void = () => undefined;
-    answer(
-      `GET ${DRAFT}`,
-      () =>
-        new Promise((resolve) => {
-          loaded = resolve;
-        }),
-    );
-    await renderApp("/entities/NBK-000001/");
-    await screen.findByText("Loading the entry…");
-    expect(screen.queryByRole("region", { name: "In the notebook" })).not.toBeInTheDocument();
-    loaded(draft());
-    await editor();
-    expect(await screen.findByRole("region", { name: "In the notebook" })).toBeInTheDocument();
-  });
-
   it("says which template edition it started from beside its place, not among its values", async () => {
     const TEMPLATE = "00000000-0000-7000-8000-00000000eb07";
     onEntry({

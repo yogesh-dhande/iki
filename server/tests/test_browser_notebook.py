@@ -209,8 +209,6 @@ def test_signing_a_parent_waits_for_a_checkpoint_and_pins_its_children(
     notebook(world)
     parent = entry(world, "Knockdown of STAT3 in HeLa", [section("Plan"), text("Three siRNAs.")])
     page = open_as("editor", f"/entities/{parent.hrid}/")
-    # As someone would, once the entry's document is there and nothing above moves.
-    document(page, parent.title)
     children = page.get_by_role("group", name="Child entries")
     children.get_by_role("button", name="New child entry").click()
     dialog = page.get_by_role("alertdialog", name=f"New child entry of {parent.hrid}")

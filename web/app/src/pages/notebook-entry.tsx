@@ -8,7 +8,7 @@
 import { ifMatch, unwrap } from "@ikisci/sdk";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useCallback, useId, useLayoutEffect, useState } from "react";
+import { useId, useState } from "react";
 import { Button as AriaButton, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
 
 import { iki, meQuery, membersQuery, problemOf, useApiMutation } from "../api";
@@ -67,12 +67,6 @@ export default function NotebookEntryPanel({
   types: EntityType[];
 }) {
   const [starting, setStarting] = useState(false);
-  // Where it is in the notebook shows once the document above it has, so its buttons
-  // don't move down as someone presses them.
-  const [shownFor, setShownFor] = useState<string | null>(null);
-  const onShown = useCallback(() => {
-    setShownFor(entity.id);
-  }, [entity.id]);
   const actions = (
     <EntryActions
       entity={entity}
@@ -84,23 +78,11 @@ export default function NotebookEntryPanel({
   return (
     <>
       {writable(entity) ? (
-        <WritableEntry
-          key={entity.id}
-          entity={entity}
-          actions={actions}
-          types={types}
-          onShown={onShown}
-        />
+        <WritableEntry key={entity.id} entity={entity} actions={actions} types={types} />
       ) : (
-        <ReadOnlyEntry
-          entity={entity}
-          type={type}
-          types={types}
-          actions={actions}
-          onShown={onShown}
-        />
+        <ReadOnlyEntry entity={entity} type={type} types={types} actions={actions} />
       )}
-      {shownFor === entity.id ? <InTheNotebook entity={entity} types={types} /> : null}
+      <InTheNotebook entity={entity} types={types} />
       {starting ? (
         <StartFromDialog
           source={{
@@ -198,13 +180,10 @@ function WritableEntry({
   entity,
   actions,
   types,
-  onShown,
 }: {
   entity: Entity;
   actions: React.ReactNode;
   types: EntityType[];
-  /** Once its document, or why it can't be read, is shown. */
-  onShown: () => void;
 }) {
   const me = useQuery(meQuery).data;
   const client = useQueryClient();
@@ -216,10 +195,6 @@ function WritableEntry({
     });
   });
   const pinned = useRun(entity, draft.blocks);
-  const shown = draft.loaded || Boolean(draft.loadProblem);
-  useLayoutEffect(() => {
-    if (shown) onShown();
-  }, [shown, onShown]);
   if (draft.loadProblem) return <ProblemAlert problem={draft.loadProblem} />;
   if (!draft.loaded) return <Loading label="Loading the entry…" />;
   const writing = { draft, controller };
@@ -271,14 +246,11 @@ function ReadOnlyEntry({
   type,
   types,
   actions,
-  onShown,
 }: {
   entity: Entity;
   type: EntityType | undefined;
   types: EntityType[];
   actions: React.ReactNode;
-  /** Once its document, or why it can't be read, is shown. */
-  onShown: () => void;
 }) {
   const id = useId();
   // Readers of its project read its latest draft; others see the revision they can open.
@@ -286,10 +258,6 @@ function ReadOnlyEntry({
   const draft = useQuery({ ...draftQuery(entity.id), enabled: readsDraft, staleTime: 0 });
   const body = readsDraft ? draft.data?.body : (entity.values["body"] as ServerBlock[] | undefined);
   const pinned = useRun(entity, body ?? []);
-  const shown = !readsDraft || draft.data !== undefined || Boolean(draft.error);
-  useLayoutEffect(() => {
-    if (shown) onShown();
-  }, [shown, onShown]);
   if (readsDraft && draft.error) return <ProblemAlert problem={problemOf(draft.error)} />;
   if (readsDraft && !draft.data) return <Loading label="Loading the entry…" />;
   const why = entity.archived
