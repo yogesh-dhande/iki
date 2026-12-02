@@ -6,7 +6,7 @@
       "migration": "0001_iki_0_1",
       "after": {
         "iki__core": "0015_notebooktemplate_availability_and_more",
-        "iki_accounts": "0006_signing_assurance",
+        "iki_accounts": "0007_google_workspace_domains",
         "iki_amounts": "0005_amount_revision",
         "iki_audit": "0006_via_calculation",
         "iki_bundles": "0009_inspection_exports",
