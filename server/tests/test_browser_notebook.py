@@ -505,7 +505,7 @@ def test_results_typed_in_a_table_are_checked_and_submitted_as_records(
     page.get_by_role("menuitem", name=re.compile("^Result table")).click()
     dialog = page.get_by_role("alertdialog", name="Add a result table")
     dialog.get_by_role("combobox", name="Record type").fill("Sample")
-    page.get_by_role("option", name=re.compile(r"^Sample acme/protein")).click()
+    page.get_by_role("option", name=re.compile(r"^Sample acme.protein")).click()
     dialog.get_by_role("list", name="Columns, in order").get_by_text("Label").wait_for()
     dialog.get_by_role("button", name="Add Concentration").click()
     dialog.get_by_role("button", name="Add Purity").click()

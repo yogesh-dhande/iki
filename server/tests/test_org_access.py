@@ -155,6 +155,10 @@ CASES: list[Case] = [
     ("project_members", "GET", project_url("members/"), row(OK)),
     ("project_entities", "GET", project_url("entities/"), row(OK)),
     ("project_notebook", "GET", project_url("notebook/"), row(OK)),
+    ("project_protocols", "GET", project_url("notebook/protocols/"), row(OK)),
+    ("project_protocol", "GET", project_url("notebook/protocols/NPT-000001/"), row(OK)),
+    ("project_templates", "GET", project_url("notebook/templates/"), row(OK)),
+    ("project_template", "GET", project_url("notebook/templates/NBT-000001/"), row(OK)),
     ("project_entity_new", "GET", project_url("entities/new/"), row(OK)),
     ("project_sheet_import", "GET", project_url("entities/import/"), row(OK)),
     (
