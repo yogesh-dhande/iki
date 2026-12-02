@@ -1386,8 +1386,10 @@ def test_a_projects_page_says_what_it_holds_and_what_changed(
     assert automation.get_by_role("link", name="Triggers").get_attribute("aria-current") == "page"
     assert tabs.get_by_role("link", name="Automation").get_attribute("aria-current") == "page"
     assert_clean(page)
-    # Its own address opens the first of the three.
-    page.goto(f"/projects/{world.project.slug}/automation/")
+    page.context.close()
+
+    # Opening its address directly in a fresh browser context selects the first of the three.
+    page = open_as("admin", f"/projects/{world.project.slug}/automation/", color_scheme)
     page.wait_for_url(re.compile(r"/automation/workflows/$"))
     shown(page)
 
