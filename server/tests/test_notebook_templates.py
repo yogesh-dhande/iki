@@ -219,3 +219,42 @@ def test_template_selects_the_protocol_that_is_effective_when_the_entry_starts(
     started_table = entry["values"]["body"][-1]["table"]
     assert started_table["rows"] == [] and started_table["columns"] == columns["columns"]
     assert run["differences"]["additions"][0]["block"]["prompt_label"] == "Setting"
+
+
+def test_experiment_template_creates_a_filterable_notebook_entry(world: World) -> None:
+    from test_notebook_entries import make
+
+    ready(world)
+    choose(world, "author_signed")
+    roles(world, editor=("iki/core.template_manager",))
+    author = Api(world.browser("editor"))
+    project = str(world.project.pk)
+    library = "/notebook-templates"
+    template = response(
+        author.post(
+            library, {"project": project, "title": "Experiment", "entry_kind": "experiment"}
+        ),
+        201,
+    )
+    assert template["entry_kind"] == "experiment"
+    assert [b["prompt_label"] for b in template["body"]] == ["Purpose", "Method", "Observations"]
+    specification = {"project": project, "title": "Assay observations", "section_date": date_in()}
+    entry = response(author.post(f"{library}/{template['id']}/start-from", specification), 201)
+    assert entry["type"] == "iki/core.NotebookEntry"
+    assert entry["hrid"].startswith("NBK-") and entry["values"]["entry_kind"] == "experiment"
+    assert entry["template_start"] == {"record_id": template["id"], "record_revision": 1}
+    note = make(world, title="Meeting notes")
+    listing = f"/projects/{project}/notebook/entries"
+    assert [r["id"] for r in author.get(listing, entry_kind="experiment").json()["items"]] == [
+        entry["id"]
+    ]
+    assert [r["id"] for r in author.get(listing, entry_kind="note").json()["items"]] == [note["id"]]
+
+    copied = response(
+        author.post(
+            f"/notebook-entries/{entry['id']}/revisions/1/start-from",
+            {**specification, "title": "Repeat observations"},
+        ),
+        201,
+    )
+    assert copied["values"]["entry_kind"] == "experiment"

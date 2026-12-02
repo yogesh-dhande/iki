@@ -5,9 +5,9 @@ from __future__ import annotations
 import json
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 from uuid import UUID
 
 from django.core.exceptions import PermissionDenied
@@ -42,7 +42,8 @@ ENTRY = "iki/core.NotebookEntry"
 BODY = "body"
 ORIGIN = "started_from"
 TEMPLATE_ORIGIN = "started_from_template"
-CITATION = "native_notebook"
+ENTRY_KIND = "entry_kind"
+EntryKind = Literal["note", "experiment"]
 MAX_BODY_BYTES = 2 * 1024 * 1024
 BLOCK_FIELDS = {
     "section": ({"date", "heading"}, set()),
@@ -116,48 +117,28 @@ def validate_plan(plan: pipeline.Plan) -> None:
     if not is_entry(plan.type_name):
         return
     parent = plan.values.get("part_of")
-    citation = (
-        plan.values.get(CITATION)
-        if registry.is_a(plan.type_name, "iki/experiments.Experiment")
-        else None
-    )
-    if not (parent or citation):
+    if parent is None:
         return
     project = plan.project
     assert project is not None  # noqa: S101 - notebooks belong to projects
-    if parent:
-        # Concurrent A → B and B → A take the same lock before reading the tree.
-        with connection.cursor() as cursor:
-            cursor.execute(
-                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
-                [f"iki-notebook-tree:{project.pk}"],
-            )
-        targets = shape(ENTRY).model._default_manager.filter(
-            owner_project=project, purged_at__isnull=True
+    # Concurrent A → B and B → A take the same lock before reading the tree.
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+            [f"iki-notebook-tree:{project.pk}"],
         )
-        if not targets.filter(pk=parent, archived_at__isnull=True).exists():
-            raise Invalid({"part_of": ["Choose an active record in this project."]})
-        seen = {plan.entity.pk}
-        while parent is not None:
-            if parent in seen:
-                raise Invalid({"part_of": ["That would create a cycle."]})
-            seen.add(parent)
-            # The runtime model is the generated NotebookEntry, with its part_of field.
-            parent = targets.filter(pk=parent).values_list("part_of_id", flat=True).first()  # type: ignore[misc]
-    if citation:
-        chosen = citation[0]
-        _citation(project, plan.entity, chosen["record_id"], chosen["record_revision"])
-
-
-def _citation(project: Project, entity: Entity, target: UUID, revision: int) -> None:
-    if (
-        entity.pk == target
-        or not Entity.objects.filter(
-            pk=target, owner_project=project, purged_at__isnull=True
-        ).exists()
-        or not Revision.objects.filter(entity_id=target, number=revision).exists()
-    ):
-        raise Invalid({CITATION: ["Choose a saved revision of another entry in this project."]})
+    targets = shape(ENTRY).model._default_manager.filter(
+        owner_project=project, purged_at__isnull=True
+    )
+    if not targets.filter(pk=parent, archived_at__isnull=True).exists():
+        raise Invalid({"part_of": ["Choose an active record in this project."]})
+    seen = {plan.entity.pk}
+    while parent is not None:
+        if parent in seen:
+            raise Invalid({"part_of": ["That would create a cycle."]})
+        seen.add(parent)
+        # The runtime model is the generated NotebookEntry, with its part_of field.
+        parent = targets.filter(pk=parent).values_list("part_of_id", flat=True).first()  # type: ignore[misc]
 
 
 def latest(entity: Entity) -> NotebookEdit | None:
@@ -459,11 +440,13 @@ class Start:
     section_date: date
     type_name: str
     part_of: str | None
+    entry_kind: EntryKind | None = None
 
     def values(self, body: list[dict[str, Any]]) -> dict[str, Any]:
         return {
             "title": self.title,
             "part_of": self.part_of,
+            **({ENTRY_KIND: self.entry_kind} if self.entry_kind is not None else {}),
             BODY: body,
         }
 
@@ -475,6 +458,7 @@ class Start:
 @dataclass
 class Copy:
     body: list[dict[str, Any]]
+    entry_kind: EntryKind
     original_version: UUID | None
     version: Entity | None
 
@@ -534,7 +518,9 @@ def preview_copy(
         version = protocols.current_for(target, family)
         # Keep the caller's reusable additions. The selected publication supplies its method.
         body = [row for row in body if row["block_id"] not in method_ids]
-    return Copy(reusable_blocks(body, section_date), original, version)
+    return Copy(
+        reusable_blocks(body, section_date), values.get(ENTRY_KIND) or "note", original, version
+    )
 
 
 @transaction.atomic
@@ -545,6 +531,7 @@ def start_from(
 
     start.check_type()
     copy = preview_copy(user, source, number, target, start.section_date)
+    start = replace(start, entry_kind=start.entry_kind or copy.entry_kind)
     origin = Origin(source.pk, number)
     if copy.version is not None:
         return protocols.start_run(

@@ -2,19 +2,7 @@ apiVersion: iki/v1
 kind: Plugin
 name: iki/experiments
 version: 0.6.0
-title: Experiment records
-description: Record an experiment's evidence, notebook entry, protocol, material drawn and result revisions, and sign it under the review procedure the project chose.
+title: Historical experiment review
+description: The earlier review procedure for experiment records.
 iki: ">=0.1"
 license: Apache-2.0
-roles:
-  author:
-    {
-      label: Experiment author,
-      description: "Records observations, signs an author sign-off, and submits an experiment for QC review.",
-    }
-  reviewer:
-    {
-      label: Experiment reviewer,
-      description: Witnesses a research record or independently reviews a QC submission.,
-    }
-  qa: { label: Experiment QA, description: Releases the independently reviewed experiment. }

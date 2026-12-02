@@ -68,6 +68,7 @@ if TYPE_CHECKING:
         NotebookCopyPreview,
         NotebookDraftOut,
         NotebookEditOut,
+        NotebookEntrySummaryOut,
         NotebookMentionOut,
         NotebookProtocolIn,
         NotebookProtocolOut,
@@ -1046,6 +1047,23 @@ class Entities(_Part):
 class Notebooks(_Part):
     """Resume, save and checkpoint notebook entries. Use entities for ordinary record edits."""
 
+    def list(
+        self,
+        project: str,
+        *,
+        entry_kind: Literal["note", "experiment"] | None = None,
+        query: str = "",
+        archived: bool = False,
+        limit: int = DEFAULT_LIMIT,
+    ) -> Results[NotebookEntrySummaryOut]:
+        """List project notebook entries and optionally filter to one kind."""
+        return _pages(
+            self._client,
+            _path("/projects/{project}/notebook/entries", project=project),
+            {"entry_kind": entry_kind, "q": query, "archived": archived},
+            limit=limit,
+        )
+
     def draft(self, ref: str) -> NotebookDraftOut:
         """Resume the entry's latest document and get its revision and draft version."""
         return cast(
@@ -1067,10 +1085,10 @@ class Notebooks(_Part):
 
     def references(
         self, ref: str, *, revision: int | None = None, draft: bool = False
-    ) -> list[NotebookReferenceOut]:
+    ) -> builtins.list[NotebookReferenceOut]:
         """Resolve a numbered notebook revision's references or the latest saved draft's."""
         return cast(
-            "list[NotebookReferenceOut]",
+            "builtins.list[NotebookReferenceOut]",
             self._client.request(
                 "GET",
                 _path("/notebook-entries/{ref}/references", ref=ref),

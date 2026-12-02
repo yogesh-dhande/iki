@@ -17235,6 +17235,14 @@
             "title": "Archived",
             "type": "boolean"
           },
+          "entry_kind": {
+            "enum": [
+              "note",
+              "experiment"
+            ],
+            "title": "Entry Kind",
+            "type": "string"
+          },
           "hrid": {
             "title": "Hrid",
             "type": "string"
@@ -17280,6 +17288,7 @@
         },
         "required": [
           "id",
+          "entry_kind",
           "hrid",
           "title",
           "type",
@@ -17675,6 +17684,22 @@
             "description": "From the previous page's next_cursor.",
             "title": "Cursor"
           },
+          "entry_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "note",
+                  "experiment"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Filter by entry kind.",
+            "title": "Entry Kind"
+          },
           "limit": {
             "default": 50,
             "description": "Items per page.",
@@ -17738,6 +17763,14 @@
               }
             ],
             "description": "Who made the last save."
+          },
+          "entry_kind": {
+            "enum": [
+              "note",
+              "experiment"
+            ],
+            "title": "Entry Kind",
+            "type": "string"
           },
           "hrid": {
             "title": "Hrid",
@@ -17805,6 +17838,7 @@
         },
         "required": [
           "id",
+          "entry_kind",
           "hrid",
           "title",
           "type",
@@ -18652,6 +18686,22 @@
       "NotebookStartFromIn": {
         "additionalProperties": false,
         "properties": {
+          "entry_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "note",
+                  "experiment"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Defaults to the source entry or template's kind, when there is one.",
+            "title": "Entry Kind"
+          },
           "folder": {
             "anyOf": [
               {
@@ -19031,6 +19081,14 @@
             "title": "Body",
             "type": "array"
           },
+          "entry_kind": {
+            "enum": [
+              "note",
+              "experiment"
+            ],
+            "title": "Entry Kind",
+            "type": "string"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -19062,6 +19120,7 @@
         },
         "required": [
           "id",
+          "entry_kind",
           "revision",
           "title",
           "protocol",
@@ -19075,39 +19134,55 @@
         "additionalProperties": false,
         "properties": {
           "body": {
-            "description": "Ordered reusable blocks. Leave prompt answers and result rows empty.",
-            "items": {
-              "discriminator": {
-                "mapping": {
-                  "checklist": "#/components/schemas/ChecklistBlock",
-                  "prompt": "#/components/schemas/PromptBlock",
-                  "prose": "#/components/schemas/ProseBlock",
-                  "section": "#/components/schemas/SectionBlock",
-                  "table": "#/components/schemas/ResultTableBlock"
+            "anyOf": [
+              {
+                "items": {
+                  "discriminator": {
+                    "mapping": {
+                      "checklist": "#/components/schemas/ChecklistBlock",
+                      "prompt": "#/components/schemas/PromptBlock",
+                      "prose": "#/components/schemas/ProseBlock",
+                      "section": "#/components/schemas/SectionBlock",
+                      "table": "#/components/schemas/ResultTableBlock"
+                    },
+                    "propertyName": "kind"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SectionBlock"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProseBlock"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ChecklistBlock"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PromptBlock"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ResultTableBlock"
+                    }
+                  ]
                 },
-                "propertyName": "kind"
+                "maxItems": 200,
+                "type": "array"
               },
-              "oneOf": [
-                {
-                  "$ref": "#/components/schemas/SectionBlock"
-                },
-                {
-                  "$ref": "#/components/schemas/ProseBlock"
-                },
-                {
-                  "$ref": "#/components/schemas/ChecklistBlock"
-                },
-                {
-                  "$ref": "#/components/schemas/PromptBlock"
-                },
-                {
-                  "$ref": "#/components/schemas/ResultTableBlock"
-                }
-              ]
-            },
-            "maxItems": 200,
-            "title": "Body",
-            "type": "array"
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ordered reusable blocks with blank answers and result rows. Omit to use the stock document for the selected kind.",
+            "title": "Body"
+          },
+          "entry_kind": {
+            "default": "note",
+            "enum": [
+              "note",
+              "experiment"
+            ],
+            "title": "Entry Kind",
+            "type": "string"
           },
           "project": {
             "format": "uuid",
@@ -19202,6 +19277,14 @@
             "title": "Can Manage",
             "type": "boolean"
           },
+          "entry_kind": {
+            "enum": [
+              "note",
+              "experiment"
+            ],
+            "title": "Entry Kind",
+            "type": "string"
+          },
           "hrid": {
             "title": "Hrid",
             "type": "string"
@@ -19250,6 +19333,7 @@
         },
         "required": [
           "id",
+          "entry_kind",
           "hrid",
           "owner_project",
           "revision",
@@ -19319,6 +19403,21 @@
             ],
             "description": "Replace the ordered body. Preserve kept block IDs.",
             "title": "Body"
+          },
+          "entry_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "note",
+                  "experiment"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Kind"
           },
           "protocol": {
             "anyOf": [
@@ -19431,6 +19530,14 @@
             "title": "Can Manage",
             "type": "boolean"
           },
+          "entry_kind": {
+            "enum": [
+              "note",
+              "experiment"
+            ],
+            "title": "Entry Kind",
+            "type": "string"
+          },
           "hrid": {
             "title": "Hrid",
             "type": "string"
@@ -19468,6 +19575,7 @@
         },
         "required": [
           "id",
+          "entry_kind",
           "hrid",
           "owner_project",
           "revision",
@@ -82266,6 +82374,28 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Filter by entry kind.",
+            "in": "query",
+            "name": "entry_kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "note",
+                    "experiment"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by entry kind.",
+              "title": "Entry Kind"
             }
           },
           {

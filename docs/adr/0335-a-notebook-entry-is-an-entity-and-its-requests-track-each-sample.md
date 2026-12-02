@@ -49,11 +49,14 @@ with who, when and what changed, so the audit trail is complete. A revision is m
 points that matter: when the author checkpoints, when the entry is submitted, before it is
 signed, and after a pause in editing. Signatures, pins and comments always name a revision.
 
-**An experiment is a notebook entry.** The experiments plugin's `Experiment` becomes a
-subtype of `core.NotebookEntry`, adding its protocol, captured results and material draws
-(ADR 0189). A lab writes a plain notebook entry, such as meeting notes, or a structured
-experiment, and both are written, reviewed and signed the same way. Naming an outside ELN's
-entry and revision stays possible, for labs that keep another notebook.
+**An experiment is a notebook entry.** The Experiment template starts an ordinary
+`core.NotebookEntry` with the kind set to experiment. The kind is filterable in the
+project's notebook. Its body uses dated sections for observations, file blocks for
+attachments, record blocks and mentions for samples and results, and result tables
+for captured readings. The entry can keep an outside method's ID and revision
+alongside a native protocol run, and cite the exact revision of a notebook held in an
+outside ELN (ADR 0189). Plugins can still subtype `core.NotebookEntry` to add fields
+for their domain.
 
 ### Child entries are linked, not nested
 
@@ -162,12 +165,10 @@ reader gave for their own saves since then. The editor asks the author once per 
 corrections and sends that reason until the entry locks again. A refused reason waits for
 a new one, never a resend.
 
-An experiment keeps its own record prefix and the guards specific to its evidence.
-It inherits the notebook review field and pin, refining the procedures that fit it.
-Research and Regulated QC accept the experiment's native body, another Iki entry pinned
-at its revision, or the outside ELN's entry and revision. A parent signature uses the
-signed evidence mechanism of ADR 0333 to bind each child's current numbered revision.
-It verifies that the child set and revisions stayed the same during reauthentication.
+Both note and experiment entries receive material draws on their signed revision.
+A parent signature uses the signed evidence mechanism of ADR 0333 to bind each
+child's current numbered revision. It verifies that the child set and revisions
+stayed the same during reauthentication.
 
 Starting from an entry revision reuses its layout, explicitly marked method
 instructions, and empty prompts and result tables. Section dates use the date selected

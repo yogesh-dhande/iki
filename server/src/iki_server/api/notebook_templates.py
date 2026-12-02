@@ -47,20 +47,23 @@ TemplateBlock = Annotated[
 
 class NotebookTemplateIn(_Closed):
     project: UUID
+    entry_kind: notebooks.EntryKind = "note"
     title: str = Field(min_length=1, max_length=200)
     protocol: UUID | None = Field(
         None,
         description="An optional protocol catalogue ID. Each start selects its effective version.",
     )
     sharing: NotebookSharing | None = None
-    body: list[TemplateBlock] = Field(
-        default_factory=list,
+    body: list[TemplateBlock] | None = Field(
+        None,
         max_length=200,
-        description="Ordered reusable blocks. Leave prompt answers and result rows empty.",
+        description="Ordered reusable blocks with blank answers and result rows. "
+        "Omit to use the stock document for the selected kind.",
     )
 
 
 class NotebookTemplatePatch(_Closed):
+    entry_kind: notebooks.EntryKind | None = None
     title: str | None = Field(None, min_length=1, max_length=200)
     protocol: UUID | None = Field(None, description="Replace or clear the optional protocol.")
     sharing: NotebookSharing | None = Field(None, description="Null makes the template private.")
@@ -72,6 +75,7 @@ class NotebookTemplatePatch(_Closed):
 
 class NotebookTemplateSummary(Schema):
     id: UUID
+    entry_kind: notebooks.EntryKind
     hrid: str
     owner_project: UUID
     revision: int
@@ -96,6 +100,7 @@ class NotebookTemplateRevision(Schema):
 
 class NotebookTemplateEdition(Schema):
     id: UUID
+    entry_kind: notebooks.EntryKind
     revision: int
     title: str
     protocol: UUID | None
@@ -126,6 +131,7 @@ def _summary(row: NotebookTemplate, *, can_manage: bool) -> dict[str, Any]:
         "owner_project": row.owner_project_id,
         "revision": row.revision,
         "title": row.title,
+        "entry_kind": row.entry_kind,
         "protocol": row.protocol,
         "archived_at": row.archived_at,
         "can_manage": can_manage,
@@ -138,6 +144,7 @@ def _edition(template: NotebookTemplate, number: int) -> dict[str, Any]:
         "id": template.pk,
         "revision": number,
         "title": values["title"],
+        "entry_kind": values.get(notebooks.ENTRY_KIND) or "note",
         "protocol": values["protocol"],
         "sharing": values["sharing"] or notebook_library.PRIVATE,
         "body": _blocks(to_json(notebooks.body_field(), values[notebooks.BODY])),
@@ -196,13 +203,11 @@ def create_notebook_template(
     """Save a reusable document in the owning project's library as a Template manager."""
     user = caller(request)
     owner = project(user, payload.project, Action.PROJECT_EDIT)
+    values = payload.model_dump(mode="json", exclude={"project"}, exclude_none=True)
+    if payload.body is None and payload.entry_kind == "experiment":
+        values["body"] = notebook_templates.experiment_body()
     with _change_errors():
-        saved = services.create(
-            user,
-            notebook_templates.TYPE,
-            owner,
-            payload.model_dump(mode="json", exclude={"project"}, exclude_none=True),
-        )
+        saved = services.create(user, notebook_templates.TYPE, owner, values)
     template = NotebookTemplate.objects.get(pk=saved.entity.pk)
     response["Location"] = f"/api/v1/notebook-templates/{template.pk}"
     return Status(201, _out(template, user, response))

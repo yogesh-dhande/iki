@@ -3920,6 +3920,7 @@ class NotebookCheckpointIn(TypedDict):
 
 class NotebookChildOut(TypedDict):
     archived: bool
+    entry_kind: Literal['note', 'experiment']
     hrid: str
     id: str
     review: str
@@ -3995,6 +3996,8 @@ class NotebookEntryFilters(TypedDict):
     archived: NotRequired[bool]
     #: From the previous page's next_cursor.
     cursor: NotRequired[str | None]
+    #: Filter by entry kind.
+    entry_kind: NotRequired[Literal['note', 'experiment'] | None]
     #: Items per page.
     limit: NotRequired[int]
     #: Entries whose HRID or title contains it.
@@ -4012,6 +4015,7 @@ class NotebookEntrySummaryOut(TypedDict):
     edited_at: str
     #: Who made the last save.
     edited_by: UserOut | None
+    entry_kind: Literal['note', 'experiment']
     hrid: str
     id: str
     locked: bool
@@ -4175,6 +4179,8 @@ class NotebookSharing(TypedDict):
 
 
 class NotebookStartFromIn(TypedDict):
+    #: Defaults to the source entry or template's kind, when there is one.
+    entry_kind: NotRequired[Literal['note', 'experiment'] | None]
     #: Optionally file the new record in this project folder.
     folder: NotRequired[str | None]
     part_of: NotRequired[str | None]
@@ -4250,6 +4256,7 @@ class NotebookStartOut(TypedDict):
 
 class NotebookTemplateEdition(TypedDict):
     body: list[SectionBlock | ProseBlock | ChecklistBlock | PromptBlock | ResultTableBlock]
+    entry_kind: Literal['note', 'experiment']
     id: str
     protocol: str | None
     revision: int
@@ -4258,8 +4265,9 @@ class NotebookTemplateEdition(TypedDict):
 
 
 class NotebookTemplateIn(TypedDict):
-    #: Ordered reusable blocks. Leave prompt answers and result rows empty.
-    body: NotRequired[list[SectionBlock | ProseBlock | ChecklistBlock | PromptBlock | ResultTableBlock]]
+    #: Ordered reusable blocks with blank answers and result rows. Omit to use the stock document for the selected kind.
+    body: NotRequired[list[SectionBlock | ProseBlock | ChecklistBlock | PromptBlock | ResultTableBlock] | None]
+    entry_kind: NotRequired[Literal['note', 'experiment']]
     project: str
     #: An optional protocol catalogue ID. Each start selects its effective version.
     protocol: NotRequired[str | None]
@@ -4271,6 +4279,7 @@ class NotebookTemplateOut(TypedDict):
     archived_at: str | None
     body: list[SectionBlock | ProseBlock | ChecklistBlock | PromptBlock | ResultTableBlock]
     can_manage: bool
+    entry_kind: Literal['note', 'experiment']
     hrid: str
     id: str
     owner_project: str
@@ -4286,6 +4295,7 @@ class NotebookTemplatePatch(TypedDict):
     archived: NotRequired[bool | None]
     #: Replace the ordered body. Preserve kept block IDs.
     body: NotRequired[list[SectionBlock | ProseBlock | ChecklistBlock | PromptBlock | ResultTableBlock] | None]
+    entry_kind: NotRequired[Literal['note', 'experiment'] | None]
     #: Replace or clear the optional protocol.
     protocol: NotRequired[str | None]
     #: Null makes the template private.
@@ -4304,6 +4314,7 @@ class NotebookTemplateRevision(TypedDict):
 class NotebookTemplateSummary(TypedDict):
     archived_at: str | None
     can_manage: bool
+    entry_kind: Literal['note', 'experiment']
     hrid: str
     id: str
     owner_project: str

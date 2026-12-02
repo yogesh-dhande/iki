@@ -259,7 +259,6 @@ addopts = ["-p", "pytest_gate_skips", "-ra", "--strict-markers", "--strict-confi
 testpaths = [
   "plugins/plate_assays/tests",
   "plugins/biologics_ms/tests",
-  "plugins/experiments/tests",
   "plugins/reagents/tests",
   "plugins/qc/tests",
   "plugins/qc_release/tests",

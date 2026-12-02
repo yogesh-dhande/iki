@@ -1,6 +1,7 @@
 # 0328. Experiments, equipment and verifications are signed by declared procedures
 
 - Status: Accepted
+- Amended by [0335](0335-a-notebook-entry-is-an-entity-and-its-requests-track-each-sample.md): notebooks now hold experiment records and their review pins
 - Date: 2026-11-29
 - Refines: [0240](0240-a-project-chooses-its-release-stability-and-verification-review.md),
   [0247](0247-a-project-chooses-how-its-experiments-are-signed.md),

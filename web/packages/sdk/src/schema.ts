@@ -15310,6 +15310,11 @@ export interface components {
         NotebookChildOut: {
             /** Archived */
             archived: boolean;
+            /**
+             * Entry Kind
+             * @enum {string}
+             */
+            entry_kind: "note" | "experiment";
             /** Hrid */
             hrid: string;
             /**
@@ -15470,6 +15475,11 @@ export interface components {
              */
             cursor?: string | null;
             /**
+             * Entry Kind
+             * @description Filter by entry kind.
+             */
+            entry_kind?: ("note" | "experiment") | null;
+            /**
              * Limit
              * @description Items per page.
              * @default 50
@@ -15507,6 +15517,11 @@ export interface components {
             edited_at: string;
             /** @description Who made the last save. */
             edited_by: components["schemas"]["UserOut"] | null;
+            /**
+             * Entry Kind
+             * @enum {string}
+             */
+            entry_kind: "note" | "experiment";
             /** Hrid */
             hrid: string;
             /**
@@ -15832,6 +15847,11 @@ export interface components {
         /** NotebookStartFromIn */
         NotebookStartFromIn: {
             /**
+             * Entry Kind
+             * @description Defaults to the source entry or template's kind, when there is one.
+             */
+            entry_kind?: ("note" | "experiment") | null;
+            /**
              * Folder
              * @description Optionally file the new record in this project folder.
              */
@@ -16005,6 +16025,11 @@ export interface components {
             /** Body */
             body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"])[];
             /**
+             * Entry Kind
+             * @enum {string}
+             */
+            entry_kind: "note" | "experiment";
+            /**
              * Id
              * Format: uuid
              */
@@ -16021,9 +16046,15 @@ export interface components {
         NotebookTemplateIn: {
             /**
              * Body
-             * @description Ordered reusable blocks. Leave prompt answers and result rows empty.
+             * @description Ordered reusable blocks with blank answers and result rows. Omit to use the stock document for the selected kind.
              */
-            body?: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"])[];
+            body?: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"])[] | null;
+            /**
+             * Entry Kind
+             * @default note
+             * @enum {string}
+             */
+            entry_kind: "note" | "experiment";
             /**
              * Project
              * Format: uuid
@@ -16046,6 +16077,11 @@ export interface components {
             body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"])[];
             /** Can Manage */
             can_manage: boolean;
+            /**
+             * Entry Kind
+             * @enum {string}
+             */
+            entry_kind: "note" | "experiment";
             /** Hrid */
             hrid: string;
             /**
@@ -16079,6 +16115,8 @@ export interface components {
              * @description Replace the ordered body. Preserve kept block IDs.
              */
             body?: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"])[] | null;
+            /** Entry Kind */
+            entry_kind?: ("note" | "experiment") | null;
             /**
              * Protocol
              * @description Replace or clear the optional protocol.
@@ -16114,6 +16152,11 @@ export interface components {
             archived_at: string | null;
             /** Can Manage */
             can_manage: boolean;
+            /**
+             * Entry Kind
+             * @enum {string}
+             */
+            entry_kind: "note" | "experiment";
             /** Hrid */
             hrid: string;
             /**
@@ -47230,6 +47273,8 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Items per page. */
                 limit?: number;
+                /** @description Filter by entry kind. */
+                entry_kind?: ("note" | "experiment") | null;
                 /** @description Entries whose HRID or title contains it. */
                 q?: string;
                 /** @description Archived entries instead of active ones. */

@@ -172,6 +172,7 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "delete_folder",
         "list_record_folders",
         "list_record_organization_events",
+        "list_notebook_entries",
         "get_notebook_draft",
         "save_notebook_draft",
         "get_notebook_references",
@@ -584,7 +585,10 @@ async def test_notebook_reference_tools_resolve_targets_and_backlinks(world: Wor
         choose(world, "author_signed")
         target = make(world, title="Assay readings")
         notebook = make(
-            world, title="Assay report", body=[{"kind": "mention", "record_id": target["id"]}]
+            world,
+            title="Assay report",
+            entry_kind="experiment",
+            body=[{"kind": "mention", "record_id": target["id"]}],
         )
         return str(notebook["id"]), str(target["id"])
 
@@ -594,6 +598,13 @@ async def test_notebook_reference_tools_resolve_targets_and_backlinks(world: Wor
     assert found[0]["target"]["title"] == "Assay readings"
     backlinks = data(await tool(token, "list_notebook_mentions", record_id=target))
     assert [item["id"] for item in backlinks["items"]] == [entry]
+
+    experiments = data(
+        await tool(
+            token, "list_notebook_entries", project=str(world.project.pk), entry_kind="experiment"
+        )
+    )
+    assert [item["id"] for item in experiments["items"]] == [entry]
 
 
 async def test_notebook_capture_tools_check_submit_and_trace_a_saved_row(world: World) -> None:

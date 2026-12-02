@@ -10,7 +10,7 @@ __all__ = ["database"]
 
 def test_strain_identity_and_stock_to_data_lineage(tmp_path: Path, database: str) -> None:
     out = tmp_path / "build"
-    plugins = build_order(PLUGINS / "strains", PLUGINS / "experiments")
+    plugins = build_order(PLUGINS / "strains")
     built = iki("plugin", "build", *plugins, "--output", out, cwd=ROOT)
     assert built.returncode == 0, built.stdout + built.stderr
     migrate(out, database)
@@ -100,21 +100,23 @@ def test_strain_identity_and_stock_to_data_lineage(tmp_path: Path, database: str
 
         # Each physical isolate has its own label and evidence, even for the same design.
         # The project's Admin chooses how its experiments are signed before any is recorded
-        # (ADR 0302), as the experiments starter binds the procedure's parts.
+        # (ADR 0302), using the notebook roles for each part.
         from iki_server.reviews import choices
 
         lead = User.objects.create_user("strains-lead@example.org")
         ProjectMembership.objects.create(project=project, user=lead, role=ProjectRole.ADMIN)
         choices.choose(
-            lead, project=project, type_name="iki/experiments.Experiment",
-            procedure="iki/experiments.experiment_review@1", flow="research",
+            lead, project=project, type_name="iki/core.NotebookEntry",
+            procedure="iki/core.notebook_review@1", flow="research",
             binding={
-                "author": "iki/experiments.author",
-                "reviewer": "iki/experiments.reviewer",
-                "qa": "iki/experiments.qa",
+                "author": "iki/core.notebook_author",
+                "reviewer": "iki/core.notebook_reviewer",
+                "qa": "iki/core.notebook_qa",
             },
         )
-        notebook = make("iki/experiments.Experiment", title="Transformation log")
+        notebook = make(
+            "iki/core.NotebookEntry", title="Transformation log", entry_kind="experiment"
+        )
         report = File.objects.create(
             project=project, blob=blob, name="isolate-A.pdf", media_type="application/pdf",
         )

@@ -3,7 +3,7 @@ kind: EntityType
 name: NotebookEntry
 label: Notebook entry
 label_plural: Notebook entries
-schema_version: 4
+schema_version: 5
 description: A project's notebook entry, with its checkpointed document and review.
 hrid: { prefix: NBK }
 review:
@@ -11,8 +11,46 @@ review:
     locks: signed
     signed_final: true
 includes: [NotebookDocument]
+draws:
+  received: true
 fields:
   title: { type: string, required: true, max_length: 200 }
+  entry_kind:
+    type: enum
+    required: true
+    default: note
+    values: [note, experiment]
+    label: Entry kind
+    description: How this notebook entry is classified in the project.
+  eln_id:
+    type: string
+    label: ELN entry ID
+    max_length: 256
+    pattern: '.*\S.*'
+    description: The outside notebook's stable entry identifier. An entry URL may be supplied instead.
+  eln_url:
+    type: string
+    label: ELN entry URL
+    format: uri
+    pattern: 'https?://[^\s]+'
+    max_length: 2048
+  eln_revision:
+    type: string
+    label: ELN entry revision
+    max_length: 256
+    pattern: '.*\S.*'
+    description: The outside notebook's version, check-in ID or immutable rendition identifier.
+  protocol_id:
+    type: string
+    label: Outside protocol ID or URL
+    max_length: 2048
+    pattern: '.*\S.*'
+    description: An outside controlled method followed in this entry.
+  protocol_revision:
+    type: string
+    label: Outside protocol revision
+    max_length: 256
+    pattern: '.*\S.*'
   part_of:
     type: ref
     to: NotebookEntry

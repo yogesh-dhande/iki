@@ -1966,7 +1966,15 @@ writes it.
 `iki/core.NotebookEntry` holds a title, an optional same-project `part_of` entry
 and its ordered `body` blocks. Project folders reference notebook entries and
 other records through the folders API.
-`iki/experiments.Experiment` inherits the notebook fields and review pin.
+Experiments use `entry_kind: experiment` on the same notebook entry type.
+A project Template manager can create a reusable Experiment template with
+`POST /notebook-templates` and `entry_kind: experiment`. Omitting its body
+supplies prompts for purpose, method and observations. Starting from the
+template pins its edition and sets the new entry's kind to experiment.
+An entry can cite an outside ELN entry and revision or an outside protocol and
+revision. Record blocks can hold samples and results, file blocks keep
+attachments, and dated sections hold observations. The amount ledger keeps
+material received by the entry.
 Projects choose a procedure for notebook entries through the review choices
 API, with optional choices for individual subtypes. Iki's core notebook
 roles can play the steps in `iki/core.notebook_review@1`.
@@ -1974,7 +1982,8 @@ roles can play the steps in `iki/core.notebook_review@1`.
 Use the ordinary entity API to create and find entries by title.
 `GET /projects/{project_id}/notebook/entries` lists a project's entries, most
 recently edited first, with who started each, who made its last save and
-whether autosaves wait for a checkpoint. Resume
+whether autosaves wait for a checkpoint. Use `entry_kind=experiment` to list
+experiments. Resume
 with `GET /notebook-entries/{ref}/draft`. Send its ETag and edit number to
 `PUT /notebook-entries/{ref}/draft` with the complete ordered body. Keep the
 returned `block_id` for each retained block and omit it for a new block.

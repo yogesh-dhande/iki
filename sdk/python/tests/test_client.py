@@ -1451,6 +1451,12 @@ def test_notebook_reference_methods(fake: FakeIki, client: Client) -> None:
     assert list(client.notebooks.mentioned_in(target, limit=2)) == items
     assert dict(fake.requests[-1].url.params) == {"limit": "2"}
 
+    fake.on(
+        "GET", f"/api/v1/projects/{target}/notebook/entries", {"items": [], "next_cursor": None}
+    )
+    assert list(client.notebooks.list(target, entry_kind="experiment")) == []
+    assert fake.requests[-1].url.params["entry_kind"] == "experiment"
+
 
 def test_notebook_drafts_keep_both_save_preconditions(fake: FakeIki, client: Client) -> None:
     from iki.schema import NotebookAutosaveIn

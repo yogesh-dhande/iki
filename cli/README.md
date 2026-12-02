@@ -33,15 +33,8 @@ reports `Already applied`, setup is complete. A service that takes requests also
 applies `iki/requests.delivery_review`, which chooses how what it delivers is
 reviewed: it can't receive a request until it has.
 
-`iki/experiments.experiment_review` sets how a project's new experiment
-records are signed: `author_signed`, `research` or `regulated_qc`. Author
-sign-off needs only an author:
-
-```sh
-iki starter preview iki/experiments.experiment_review --version 1.0.0 \
-  --flow author_signed --project "$PROJECT" \
-  --role "iki/experiments.author=$AUTHOR"
-```
+Projects choose how notebook entries, including experiments, are signed. Their
+review choices bind the author, reviewer and QA slots to the core notebook roles.
 
 A starter (`kind: Starter`) is named by its qualified name, and its flows are
 its procedure's. It binds each part of the procedure to a lab role, the shared

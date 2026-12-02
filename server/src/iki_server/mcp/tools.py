@@ -1072,6 +1072,30 @@ def build() -> MCPServer:
             )
         )
 
+    @server.tool(annotations=READ, title="List project notebook entries")
+    async def list_notebook_entries(
+        project: UUID,
+        entry_kind: Literal["note", "experiment"] | None = None,
+        query: Annotated[str, Field(max_length=200)] = "",
+        archived: bool = False,
+        limit: Limit = DEFAULT_LIMIT,
+        cursor: Cursor = None,
+    ) -> CallToolResult:
+        """Find a project's notebook entries by title, HRID or kind, such as experiment."""
+        return answer(
+            await call(
+                "GET",
+                path("/projects/{project_id}/notebook/entries", project_id=str(project)),
+                query={
+                    "entry_kind": entry_kind,
+                    "q": query,
+                    "archived": archived,
+                    "limit": limit,
+                    "cursor": cursor,
+                },
+            )
+        )
+
     @server.tool(annotations=READ, title="Resume a notebook entry")
     async def get_notebook_draft(ref: Ref) -> CallToolResult:
         """Read the entry's latest saved document and the revision and edit numbers to

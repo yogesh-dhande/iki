@@ -388,6 +388,7 @@ class NotebookSavedEditOut(NotebookEditOut):
 
 class NotebookChildOut(Schema):
     id: UUID
+    entry_kind: notebooks.EntryKind
     hrid: str
     title: str
     type: str
@@ -412,6 +413,7 @@ class NotebookEntrySummaryOut(NotebookChildOut):
 
 
 class NotebookEntryFilters(PageParams):
+    entry_kind: notebooks.EntryKind | None = Field(None, description="Filter by entry kind.")
     q: str = Field("", max_length=200, description="Entries whose HRID or title contains it.")
     archived: bool = Field(False, description="Archived entries instead of active ones.")
 
@@ -427,9 +429,14 @@ class NotebookStartFromIn(_Closed):
         None, description="Optionally file the new record in this project folder."
     )
     part_of: str | None = None
+    entry_kind: notebooks.EntryKind | None = Field(
+        None, description="Defaults to the source entry or template's kind, when there is one."
+    )
 
     def start(self) -> notebooks.Start:
-        return notebooks.Start(self.title, self.section_date, self.type, self.part_of)
+        return notebooks.Start(
+            self.title, self.section_date, self.type, self.part_of, self.entry_kind
+        )
 
 
 class NotebookOriginPin(Schema):
@@ -997,6 +1004,7 @@ def list_notebook_children(
                 "id": entry.pk,
                 "hrid": entry.hrid,
                 "title": fields["title"],
+                "entry_kind": entry.entry_kind,
                 "type": entry.type,
                 "revision": entry.revision,
                 **reviews[entry.pk],
@@ -1037,6 +1045,8 @@ def _entries_in(target: Any, filters: NotebookEntryFilters) -> QuerySet[Notebook
         purged_at__isnull=True,
         archived_at__isnull=not filters.archived,
     )
+    if filters.entry_kind is not None:
+        entries = entries.filter(entry_kind=filters.entry_kind)
     if q := filters.q.strip():
         entries = entries.filter(Q(hrid__icontains=q) | Q(title__icontains=q))
     latest = NotebookEdit.objects.filter(entity=OuterRef("pk")).order_by("-sequence")
@@ -1088,6 +1098,7 @@ def list_notebook_entries(
                 "id": entry.pk,
                 "hrid": entry.hrid,
                 "title": entry.title,
+                "entry_kind": entry.entry_kind,
                 "type": entry.type,
                 "revision": entry.revision,
                 **reviews[entry.pk],
