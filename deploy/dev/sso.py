@@ -7883,6 +7883,7 @@ def instrument_collection(
             fail(
                 "the collection did not keep the original, its plate link, and its reader metadata"
             )
+        deadline = time.monotonic() + 130
         while True:
             firings = every(alice, f"{base}/trigger-firings?trigger={quote(trigger, safe='')}")
             found = [f for f in firings if f["file_id"] == file_id and f["run"] is not None]
@@ -7891,9 +7892,11 @@ def instrument_collection(
                 response.raise_for_status()
                 run = response.json()
                 if run["status"] == "succeeded":
+                    if run["metrics"].get("bytes_read") != len(export.encode()):
+                        fail("the file-triggered action did not read the preserved bytes")
                     break
-                if run["status"] in {"failed", "cancelled"}:
-                    fail(f"the file-triggered run ended {run['status']}")
+                if run["status"] in {"failed", "cancelled", "timed_out", "rejected", "declined"}:
+                    fail(f"the file-triggered run ended {run['status']}: {run['error']}")
             if time.monotonic() >= deadline:
                 fail("the collected file did not complete its configured format trigger")
             time.sleep(1)
