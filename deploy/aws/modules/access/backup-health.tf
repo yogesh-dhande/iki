@@ -1,0 +1,57 @@
+# The collector has no permissions for secrets, object bytes or backup changes.
+data "aws_iam_policy_document" "backup_health" {
+  count = var.backup_health == null ? 0 : 1
+
+  statement {
+    sid       = "ReadItsDatabase"
+    actions   = ["rds:DescribeDBInstances"]
+    resources = [var.backup_health.database_arn]
+  }
+
+  # These read APIs do not support resource ARNs. Keep each in the region that owns
+  # its telemetry. The collector sends the exact database and bucket filters.
+  statement {
+    sid       = "ReadRegionalBackupEvents"
+    actions   = ["rds:DescribeEvents"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = [data.aws_region.here.region]
+    }
+  }
+  statement {
+    sid       = "ReadReplicationMetricsInTheReplicaRegion"
+    actions   = ["cloudwatch:GetMetricStatistics"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = [var.backup_health.replica_region]
+    }
+  }
+}
+
+resource "aws_iam_role" "backup_health" {
+  count              = var.backup_health == null ? 0 : 1
+  name               = "${var.name}-backup-health"
+  description        = "Read-only backup health telemetry for ${var.name}"
+  assume_role_policy = data.aws_iam_policy_document.assume.json
+  tags               = local.tags
+}
+
+resource "aws_iam_role_policy" "backup_health" {
+  count  = var.backup_health == null ? 0 : 1
+  name   = "backup-health"
+  role   = aws_iam_role.backup_health[0].name
+  policy = data.aws_iam_policy_document.backup_health[0].json
+}
+
+resource "aws_eks_pod_identity_association" "backup_health" {
+  count           = var.backup_health == null ? 0 : 1
+  cluster_name    = var.cluster_name
+  namespace       = var.namespace
+  service_account = "${var.release}-backup-health"
+  role_arn        = aws_iam_role.backup_health[0].arn
+  tags            = local.tags
+}

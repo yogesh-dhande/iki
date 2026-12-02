@@ -142,6 +142,18 @@
         "$ref": "#/$defs/member"
       }
     },
+    "inspection": {
+      "description": "The completeness of a read-only inspection pack.",
+      "type": "object",
+      "required": ["records", "copies", "withheld", "omissions"],
+      "properties": {
+        "records": { "$ref": "#/$defs/count" },
+        "copies": { "$ref": "#/$defs/count" },
+        "withheld": { "$ref": "#/$defs/count" },
+        "omissions": { "type": "object", "additionalProperties": { "$ref": "#/$defs/count" } }
+      },
+      "additionalProperties": false
+    },
     "signing_keys": {
       "description": "The keys that signed its electronic signatures (ADR 0126), and that vouch for what was done to their records' history since (`since`), each with the deployment its source trusts it as. As trusted as the bundle: its signature covers them.",
       "type": "array",
@@ -186,14 +198,34 @@
       "type": "string",
       "pattern": "^ed25519:[A-Za-z0-9_-]{43}$"
     },
+    "inspectionCopy": {
+      "description": "A line of inspection.ndjson, identifying a PDF and the evidence it renders.",
+      "type": "object",
+      "required": ["path", "record", "revision", "entry_revision", "content", "audit", "comments"],
+      "properties": {
+        "path": { "type": "string", "pattern": "^copies/[0-9a-f-]{36}-[1-9][0-9]*-[0-9]+\\.pdf$" },
+        "record": { "$ref": "#/$defs/uuid" },
+        "revision": { "type": "integer", "minimum": 1 },
+        "entry_revision": { "type": ["integer", "null"], "minimum": 0 },
+        "content": { "type": "object" },
+        "audit": { "type": "array" },
+        "comments": { "type": "array" },
+        "file_statuses": {
+          "type": "object",
+          "additionalProperties": { "enum": ["held", "external"] }
+        },
+        "image_previews": { "type": "object", "additionalProperties": { "type": "string" } }
+      },
+      "additionalProperties": false
+    },
     "member": {
       "type": "object",
       "required": ["path", "sha256", "size"],
       "properties": {
         "path": {
-          "description": "`people.ndjson`, `agents.ndjson`, `files.ndjson`, `entries.ndjson`, `entities.ndjson`, `outside.ndjson`, `runs.ndjson`, or `blobs/sha256/` and a file's SHA-256 for its bytes.",
+          "description": "`people.ndjson`, `agents.ndjson`, `files.ndjson`, `entries.ndjson`, `entities.ndjson`, `outside.ndjson`, `runs.ndjson`, `inspection.ndjson`, a PDF under `copies/`, or `blobs/sha256/` and a file's SHA-256.",
           "type": "string",
-          "pattern": "^([a-z]+\\.ndjson|blobs/sha256/[0-9a-f]{64})$"
+          "pattern": "^([a-z]+\\.ndjson|blobs/sha256/[0-9a-f]{64}|copies/[0-9a-f-]{36}-[1-9][0-9]*-[0-9]+\\.pdf)$"
         },
         "sha256": {
           "$ref": "#/$defs/sha256"

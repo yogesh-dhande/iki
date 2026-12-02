@@ -1,0 +1,164 @@
+"""Operator setup stages a provider. Verified SSO consumes its admin invitation."""
+
+from datetime import timedelta
+from hmac import compare_digest
+from typing import TYPE_CHECKING
+
+from django.db import transaction
+from django.db.models import Q
+from django.http import HttpRequest
+from django.utils import timezone
+
+from iki_server.accounts.models import SERVICE_ACCOUNT_DOMAIN, IdentityProvider, User
+from iki_server.audit import log as audit
+from iki_server.org import services
+from iki_server.org.models import OrgRole
+from iki_server.setup.models import (
+    GRANT_LIFETIME,
+    BootstrapInvitation,
+    Installation,
+    SetupToken,
+    hash_token,
+)
+from iki_server.web import csp
+
+if TYPE_CHECKING:
+    from allauth.socialaccount.models import SocialLogin
+
+INVITATION_LIFETIME = timedelta(minutes=30)
+
+
+class BootstrapRefusedError(Exception):
+    """An operator can correct the setup state and retry."""
+
+
+def stage(organization: str, provider: IdentityProvider, subject: str) -> BootstrapInvitation:
+    """Keep the configuration disabled until the invited identity signs in."""
+    with transaction.atomic():
+        installation = Installation.locked()
+        if installation.is_set_up:
+            raise BootstrapRefusedError("Iki is already set up.")
+        now = timezone.now()
+        manual_setup = SetupToken.objects.live().filter(
+            Q(exchanged_at__isnull=True, expires_at__gt=now)
+            | Q(exchanged_at__gt=now - GRANT_LIFETIME)
+        )
+        if manual_setup.exists():
+            raise BootstrapRefusedError("A manual setup link or session is still active.")
+        existing = IdentityProvider.objects.filter(
+            protocol=provider.protocol, issuer=provider.issuer
+        ).first()
+        if existing:
+            if existing.is_enabled or (
+                not provider.is_saml and provider.provider_id != existing.provider_id
+            ):
+                raise BootstrapRefusedError(
+                    "The identity provider already exists with different settings."
+                )
+            provider.provider_id = existing.provider_id
+            provider.pk = existing.pk
+            provider.created_at = existing.created_at
+        elif IdentityProvider.objects.filter(provider_id=provider.provider_id).exists():
+            raise BootstrapRefusedError("The provider ID is already in use.")
+        provider.save(force_insert=existing is None, force_update=existing is not None)
+        installation.organization_name = organization
+        installation.save(update_fields=["organization_name", "updated_at"])
+        BootstrapInvitation.objects.filter(installation=installation).delete()
+        invitation = BootstrapInvitation.objects.create(
+            installation=installation,
+            provider=provider,
+            subject_hash=hash_token(subject),
+            expires_at=now + INVITATION_LIFETIME,
+        )
+        audit.record(
+            "setup.bootstrap_invited",
+            target=provider,
+            data={
+                "invitation_id": str(invitation.pk),
+                "expires_at": invitation.expires_at.isoformat(),
+            },
+        )
+        return invitation
+
+
+def pending(request: HttpRequest) -> BootstrapInvitation | None:
+    """Use the same invitation for provider selection and claim within a callback."""
+    if not hasattr(request, "iki_bootstrap_invitation"):
+        request.iki_bootstrap_invitation = (  # type: ignore[attr-defined]
+            BootstrapInvitation.objects.select_related("provider")
+            .filter(
+                installation__setup_completed_at__isnull=True,
+                provider__is_enabled=False,
+                expires_at__gt=timezone.now(),
+            )
+            .first()
+        )
+    return request.iki_bootstrap_invitation  # type: ignore[attr-defined, no-any-return]
+
+
+def claim(
+    request: HttpRequest,
+    invitation: BootstrapInvitation,
+    sociallogin: "SocialLogin",
+    *,
+    email: str,
+    name: str,
+) -> str | None:
+    """Claim once, using the subject of an authenticated SSO response."""
+    subject = sociallogin.account.uid
+    if not invitation.provider.is_saml:
+        data = sociallogin.account.extra_data or {}
+        if (data.get("id_token") or {}).get("sub") != subject:
+            return "bootstrap_invitation_required"
+    if not subject or not compare_digest(invitation.subject_hash, hash_token(subject)):
+        return "bootstrap_invitation_required"
+    with transaction.atomic():
+        installation = Installation.locked()
+        now = timezone.now()
+        if (
+            installation.is_set_up
+            or not BootstrapInvitation.objects.filter(pk=invitation.pk, expires_at__gt=now).exists()
+        ):
+            return "bootstrap_invitation_required"
+        user: User = sociallogin.user
+        if email.lower().endswith("@" + SERVICE_ACCOUNT_DOMAIN) or len(email) > 254:
+            return "email_in_use"
+        if User.objects.filter(email=email).exclude(pk=user.pk).exists():
+            return "email_in_use"
+        if not user.is_active or user.is_service_account or user.is_placeholder:
+            return "bootstrap_invitation_required"
+        user.email, user.name = email, name
+        if sociallogin.is_existing:
+            user.save(update_fields=["email", "name"])
+        else:
+            user.set_unusable_password()
+            sociallogin.save(request)
+            audit.record("user.created", actor=user, target=user, data={"name": user.name})
+        services.grant_org_role(user, OrgRole.ORG_ADMIN, by=None)
+        provider = invitation.provider
+        provider.is_enabled = True
+        provider.enabled_at = now
+        provider.save(update_fields=["is_enabled", "enabled_at", "updated_at"])
+        installation.setup_completed_at = now
+        installation.save(update_fields=["setup_completed_at", "updated_at"])
+        BootstrapInvitation.objects.filter(pk=invitation.pk).delete()
+        audit.record(
+            "identity_provider.enabled",
+            actor=user,
+            target=provider,
+            data={
+                "issuer": provider.issuer,
+                "provider_id": provider.provider_id,
+                "protocol": provider.protocol,
+                "signing_assurance": provider.signing_assurance,
+                "signing_contexts": provider.signing_contexts,
+            },
+        )
+        audit.record(
+            "setup.completed",
+            actor=user,
+            target=user,
+            data={"method": "operator", "invitation_id": str(invitation.pk), "recovery": False},
+        )
+        transaction.on_commit(csp.clear_cache)
+    return None

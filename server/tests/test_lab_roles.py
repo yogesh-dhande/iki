@@ -60,6 +60,7 @@ def test_lists_the_lab_roles_plugins_declare(world: World) -> None:
         "iki/core.notebook_reviewer",
         "iki/core.protocol_approver",
         "iki/core.protocol_publisher",
+        "iki/core.template_approver",
         "iki/core.template_manager",
     ]
     assert [r["label"] for r in listed[3:]] == [
@@ -68,6 +69,7 @@ def test_lists_the_lab_roles_plugins_declare(world: World) -> None:
         "Notebook reviewer",
         "Protocol approver",
         "Protocol publisher",
+        "Template approver",
         "Template manager",
     ]
     qa = listed[1]

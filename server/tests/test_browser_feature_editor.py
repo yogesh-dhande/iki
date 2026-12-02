@@ -107,7 +107,8 @@ def test_a_feature_annotated_from_the_bases_edited_from_the_map_and_removed(
     # its name takes focus, and its editing is there, by keyboard.
     page.goto(f"/entities/{hrid}/")
     card = page.get_by_role("region", name="Features")
-    page.locator("iki-plasmid-thumbnail [data-feature='0']").click()
+    map_image = page.get_by_role("img", name="Circular map of pUC19c, 2,686 bp: MCS, AatII site")
+    map_image.locator("[data-feature='0']").click()
     expect(card.get_by_role("cell", name="MCS", exact=True)).to_be_focused()
     edit = card.get_by_role("button", name="Edit MCS")
     edit.focus()
@@ -123,6 +124,7 @@ def test_a_feature_annotated_from_the_bases_edited_from_the_map_and_removed(
     name.press("Enter")
     said(page, f"Saved MCS (EcoRI–HindIII). Saved revision 3 of {hrid}.")
     # Focus is back on its Edit, in its row.
+    expect(dialog).not_to_be_visible()
     expect(card.get_by_role("button", name="Edit MCS (EcoRI–HindIII)")).to_be_focused()
     renamed = {**mcs, "name": "MCS (EcoRI–HindIII)", "strand": "forward"}
     assert features_of(record) == [renamed, AATII]

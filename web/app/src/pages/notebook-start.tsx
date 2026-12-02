@@ -28,6 +28,7 @@ import {
   entryTypes,
   NOTEBOOK_ENTRY,
   recentRevisionsQuery,
+  templateEditionQuery,
   today,
   type PickedEntry,
 } from "../notebook";
@@ -38,7 +39,6 @@ import {
   protocolsQuery,
   protocolVersionQuery,
   protocolVersionsQuery,
-  templateQuery,
   templatesQuery,
   type EntryKind,
   type Protocol,
@@ -47,6 +47,7 @@ import {
 } from "../notebook-library";
 import { SearchPicker, type Matches } from "../search-picker";
 import {
+  Button,
   ConfirmDialog,
   Loading,
   ProblemAlert,
@@ -540,16 +541,20 @@ export function templateOrder(rows: readonly TemplateRow[]): TemplateRow[] {
   );
 }
 
-function TemplatePreview({ projectId, templateId }: { projectId: string; templateId: string }) {
-  const read = useQuery(templateQuery(templateId, projectId));
+function TemplatePreview({
+  projectId,
+  template,
+}: {
+  projectId: string;
+  template: Schemas["NotebookTemplateEdition"];
+}) {
   const protocols = useQuery(protocolsQuery(projectId)).data ?? [];
-  if (read.error) return <ProblemAlert problem={problemOf(read.error)} />;
-  if (!read.data) return <Loading label="Reading the template…" />;
-  const template = read.data;
   const protocol = template.protocol ? protocols.find((p) => p.id === template.protocol) : null;
   return (
     <div className="nb-start-preview">
-      <h3 className="section-title">The new entry</h3>
+      <h3 className="section-title">
+        {template.title} · revision {template.revision}
+      </h3>
       {template.protocol ? (
         <p className="alert alert-info" role="note">
           It runs {protocol ? `“${protocol.title}”` : "the template’s protocol"} at its version in
@@ -573,70 +578,118 @@ export function TemplateStartDialog({
   onClose,
 }: {
   project: Pick<Project, "id" | "name">;
-  /** The template to start from; the person chooses one if none is given. */
+  /** The edition to start from; the person chooses one if none is given. */
   template?: TemplateRow;
   folder?: NewEntryFolder;
   onClose: () => void;
 }) {
-  const library = useQuery({ ...templatesQuery(project.id), enabled: !template });
-  const options = templateOrder(library.data ?? []).map((row) => ({ id: row.id, row }));
-  const [picked, setPicked] = useState<TemplateChoice | null>(null);
-  const chosen = template ?? picked?.row ?? null;
+  const [picked, setPicked] = useState<TemplateChoice | null>(
+    template?.can_start ? { id: template.id, row: template } : null,
+  );
+  const chosen = picked?.row;
+  const showPicker = !template || !chosen;
+  const library = useQuery({ ...templatesQuery(project.id), enabled: showPicker });
+  const options = templateOrder((library.data ?? []).filter((row) => row.can_start)).map((row) => ({
+    id: row.id,
+    row,
+  }));
+  const approved = chosen?.approved_revision ?? null;
+  const preview = useQuery({
+    ...templateEditionQuery(project.id, {
+      record_id: chosen?.id ?? "",
+      record_revision: approved ?? 0,
+    }),
+    enabled: Boolean(chosen) && approved !== null,
+  });
   const [start, set] = useStart(template?.entry_kind ?? "note");
+  const [replacement, setReplacement] = useState<"available" | "missing" | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const started = useStarted(onClose);
-  const create = useApiMutation(async () =>
+  const create = useApiMutation(async (edition: TemplateRow) =>
     unwrap(
       await iki.POST("/api/v1/notebook-templates/{ref}/start-from", {
-        params: { path: { ref: chosen?.id ?? "" } },
+        params: { path: { ref: edition.id } },
         body: startBody(project, start, folder),
       }),
     ),
   );
+
+  async function refreshEdition(previous: TemplateRow) {
+    setRefreshing(true);
+    const refreshed = await library.refetch();
+    setRefreshing(false);
+    if (!refreshed.isSuccess) return;
+    const current = refreshed.data.find(
+      (row) => row.can_start && row.family_id === previous.family_id,
+    );
+    if (current?.id === previous.id) return;
+    setPicked(current ? { id: current.id, row: current } : null);
+    create.reset();
+    setReplacement(current ? "available" : "missing");
+  }
+
   const problem = create.error ? problemOf(create.error) : undefined;
   const errors = fieldErrors(problem);
   return (
     <ConfirmDialog
       isOpen
       title={
-        template ? `Start an entry from “${template.title}”` : "Start an entry from a template"
+        template && chosen
+          ? `Start an entry from “${chosen.title}”`
+          : "Start an entry from a template"
       }
       confirmLabel="Create entry"
       confirmVariant="primary"
-      confirmDisabled={!chosen || !start.title.trim() || !start.date}
-      busy={create.isPending}
-      problem={problem && !Object.keys(errors).length ? problem : undefined}
+      confirmDisabled={!chosen || !preview.isSuccess || !start.title.trim() || !start.date}
+      busy={create.isPending || refreshing}
+      problem={!refreshing && problem && !Object.keys(errors).length ? problem : undefined}
       onCancel={onClose}
       onConfirm={() => {
-        create.mutate(undefined, {
-          onSuccess: (made) => {
-            started(
-              made,
-              `the template “${chosen?.title ?? ""}”`,
-              folder?.name ?? start.folder?.name,
-            );
+        if (!chosen) return;
+        create.mutate(chosen, {
+          onSuccess: (made, edition) => {
+            started(made, `the template “${edition.title}”`, folder?.name ?? start.folder?.name);
+          },
+          onError: (error, edition) => {
+            if (error.status === 404 || error.status === 409) void refreshEdition(edition);
           },
         });
       }}
     >
-      {template ? null : library.data && !library.data.length ? (
-        <p className="muted">
-          No templates yet. A Template manager in {project.name} adds them on the Templates tab.
+      {replacement ? (
+        <p className="alert alert-warning" role="status">
+          {replacement === "available"
+            ? "A newer edition is available. Review it below, then select Create entry to confirm."
+            : "That edition is no longer available. Choose another approved template."}
         </p>
-      ) : (
-        <SearchPicker
-          label="Template"
-          help={`One of ${project.name}’s templates, or one shared with it.`}
-          value={picked}
-          onChange={(value) => {
-            setPicked(value);
-            if (value) set({ kind: value.row.entry_kind });
-          }}
-          find={{ options, match: matchTemplates }}
-          textOf={(c) => c.row.title}
-          render={renderTemplate}
-          emptyText={(typed) => (typed ? `No template matches “${typed}”.` : "No templates yet.")}
-        />
-      )}
+      ) : null}
+      {showPicker ? (
+        library.error ? (
+          <ProblemAlert problem={problemOf(library.error)} />
+        ) : library.isPending ? (
+          <Loading label="Loading approved templates…" />
+        ) : !options.length ? (
+          <p className="muted">No approved templates are available in {project.name}.</p>
+        ) : (
+          <SearchPicker
+            label="Template"
+            required
+            disabled={create.isPending || refreshing}
+            help={`An approved template available in ${project.name}.`}
+            value={picked}
+            onChange={(value) => {
+              setPicked(value);
+              setReplacement(null);
+              create.reset();
+              if (value) set({ kind: value.row.entry_kind });
+            }}
+            find={{ options, match: matchTemplates }}
+            textOf={(c) => c.row.title}
+            render={renderTemplate}
+            emptyText={(typed) => `No template matches “${typed}”.`}
+          />
+        )
+      ) : null}
       {chosen ? (
         <>
           <StartFields
@@ -646,7 +699,20 @@ export function TemplateStartDialog({
             fixedFolder={folder}
             errors={errors}
           />
-          <TemplatePreview projectId={project.id} templateId={chosen.id} />
+          {preview.data ? (
+            <TemplatePreview projectId={project.id} template={preview.data} />
+          ) : preview.error ? (
+            <>
+              <ProblemAlert problem={problemOf(preview.error)} />
+              {problemOf(preview.error).status === 404 ? (
+                <Button disabled={refreshing} onClick={() => void refreshEdition(chosen)}>
+                  Refresh templates
+                </Button>
+              ) : null}
+            </>
+          ) : (
+            <Loading label="Reading the approved edition…" />
+          )}
         </>
       ) : null}
     </ConfirmDialog>

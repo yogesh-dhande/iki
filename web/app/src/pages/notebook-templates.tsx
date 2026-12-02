@@ -82,7 +82,9 @@ export function TemplateLibrary() {
   const [dialog, setDialog] = useState<
     { kind: "new"; experiment: boolean } | { kind: "use"; row: TemplateRow } | null
   >(null);
-  const rows = templateOrder(templates.data ?? []);
+  const rows = templateOrder(
+    (templates.data ?? []).filter((row) => row.can_start || row.approved_revision === null),
+  );
   const hasExperiment = rows.some(
     (r) => r.title === EXPERIMENT_TEMPLATE && r.owner_project === project.id,
   );
@@ -201,6 +203,7 @@ export function TemplateLibrary() {
                       <span className="cell-meta">
                         <span className="grid-id">{row.hrid}</span>
                         {row.protocol ? " · runs a protocol" : ""}
+                        {!row.can_start && !row.archived_at ? ` · ${templateStatus(row)}` : ""}
                       </span>
                     </td>
                     <td>{KIND_LABEL[row.entry_kind]}</td>
@@ -210,7 +213,7 @@ export function TemplateLibrary() {
                         : (names.get(row.owner_project) ?? "Another project")}
                     </td>
                     <td>
-                      {writes && !row.archived_at ? (
+                      {writes && row.can_start ? (
                         <Button
                           label={`Use ${row.title}`}
                           onClick={() => {
@@ -365,11 +368,24 @@ export function TemplatePage() {
   );
 }
 
+function templateStatus(template: TemplateRow): string {
+  if (template.archived_at) return "Archived";
+  if (template.availability === "retired") return "Retired";
+  if (template.can_start) return "Approved";
+  if (template.approved_revision !== null) return "Unavailable";
+  if (template.review === "submitted") return "In review";
+  if (template.review === "legacy") return "Needs approval";
+  return "Draft";
+}
+
 function TemplateDetail({ project, template }: { project: Project; template: Template }) {
   const id = useId();
   const writes = project.can.edit && !project.archived;
   const own = template.owner_project === project.id;
   const manages = own && template.can_manage && !project.archived;
+  const controls =
+    manages && template.approved_revision === null && template.review !== "submitted";
+  const archived = Boolean(template.archived_at);
   const names = useProjectNames();
   const protocols = useQuery(protocolsQuery(project.id)).data ?? [];
   const protocol = template.protocol ? protocols.find((p) => p.id === template.protocol) : null;
@@ -380,7 +396,7 @@ function TemplateDetail({ project, template }: { project: Project; template: Tem
   const close = () => {
     setDialog(null);
   };
-  if (editing && manages) {
+  if (editing && controls && !archived) {
     return (
       <TemplateEditor
         project={project}
@@ -398,13 +414,12 @@ function TemplateDetail({ project, template }: { project: Project; template: Tem
       />
     );
   }
-  const archived = Boolean(template.archived_at);
   return (
     <section className="card nb-library-item" aria-labelledby={`${id}-title`}>
       <div className="section-head">
         <div>
           <h2 className="nb-list-title" id={`${id}-title`}>
-            {template.title} {archived ? <Badge muted>Archived</Badge> : null}
+            {template.title} <Badge muted={!template.can_start}>{templateStatus(template)}</Badge>
           </h2>
           <p className="muted">
             <span className="grid-id">{template.hrid}</span> · Starts{" "}
@@ -431,7 +446,7 @@ function TemplateDetail({ project, template }: { project: Project; template: Tem
           ) : null}
         </div>
         <div className="actions">
-          {writes && !archived ? (
+          {writes && template.can_start ? (
             <Button
               variant="primary"
               onClick={() => {
@@ -441,7 +456,7 @@ function TemplateDetail({ project, template }: { project: Project; template: Tem
               Use template
             </Button>
           ) : null}
-          {manages && !archived ? (
+          {controls && !archived ? (
             <>
               <Button
                 onClick={() => {
@@ -460,7 +475,7 @@ function TemplateDetail({ project, template }: { project: Project; template: Tem
               </Button>
             </>
           ) : null}
-          {manages ? (
+          {controls ? (
             <Button
               variant="quiet"
               onClick={() => {
@@ -506,7 +521,7 @@ function usePatchTemplate(template: Template) {
       const saved = unwrap(
         await iki.PATCH("/api/v1/notebook-templates/{ref}", {
           params: { path: { ref: template.id }, header: ifMatch(template.revision) },
-          body,
+          body: { ...body, reason: "" },
         }),
       );
       await client.invalidateQueries({ queryKey: [...NOTEBOOK, "library"] });

@@ -110,6 +110,10 @@ schema, and knows the app's role so it can grant it privileges.
 {{- $ctx := .ctx | default . -}}
 - name: IKI_ENVIRONMENT
   value: {{ $ctx.Values.environment | quote }}
+- name: IKI_RECOVERY_KEY_VERSIONS
+  value: {{ $ctx.Values.migrate.recovery.keyVersions | toJson | quote }}
+- name: IKI_BACKUP_HEALTH
+  value: {{ pick $ctx.Values.backupHealth "provider" "database" "region" "project" "destination" "replicaRegion" "rule" | merge (dict "bucket" $ctx.Values.files.bucket) | toJson | quote }}
 - name: IKI_PUBLIC_URL
   value: {{ $ctx.Values.publicUrl | quote }}
 - name: IKI_ALLOW_LOCAL_PLUGINS

@@ -1,4 +1,11 @@
 {{- if and .Values.migrate.enabled (not .Values.recoveryMode) }}
+{{- $recovery := .Values.migrate.recovery }}
+{{- if ne (empty $recovery.overrideReason) (empty $recovery.overrideOperator) }}
+{{- fail "migrate.recovery requires both overrideReason and overrideOperator" }}
+{{- end }}
+{{- if and $recovery.evidenceSecret $recovery.overrideReason }}
+{{- fail "migrate.recovery evidence and emergency override are mutually exclusive" }}
+{{- end }}
 # Migrates the database to this release's build before any new web pod
 # starts, as the migrator (the schema's owner). Rolling back to an older build
 # reverses the plugin migrations it lacks, unless that could lose data (ADR
@@ -64,6 +71,21 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args:
             - migrate_deployment
+            - --require-recovery
+            {{- if .Values.image.digest }}
+            - --deployment-image
+            - {{ include "iki.image" . | quote }}
+            {{- end }}
+            {{- if $recovery.evidenceSecret }}
+            - --recovery-evidence
+            - /etc/iki-recovery/evidence.json
+            {{- end }}
+            {{- if $recovery.overrideReason }}
+            - --recovery-override-reason
+            - {{ $recovery.overrideReason | quote }}
+            - --recovery-override-operator
+            - {{ $recovery.overrideOperator | quote }}
+            {{- end }}
             {{- range .Values.migrate.acknowledgePreflight }}
             - --acknowledge-preflight
             - {{ . | quote }}
@@ -83,6 +105,19 @@ spec:
             {{- include "iki.containerSecurityContext" . | nindent 12 }}
           volumeMounts:
             {{- include "iki.volumeMounts" . | nindent 12 }}
+            {{- if $recovery.evidenceSecret }}
+            - name: recovery-evidence
+              mountPath: /etc/iki-recovery
+              readOnly: true
+            {{- end }}
       volumes:
+        {{- if $recovery.evidenceSecret }}
+        - name: recovery-evidence
+          secret:
+            secretName: {{ $recovery.evidenceSecret | quote }}
+            items:
+              - key: evidence.json
+                path: evidence.json
+        {{- end }}
         {{- include "iki.volumes" . | nindent 8 }}
 {{- end }}

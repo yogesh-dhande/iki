@@ -170,6 +170,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/backup-health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read deployment backup health
+         * @description Requires an Org Admin. Tokens need read and admin scopes and access to all projects.
+         */
+        get: operations["iki_server_api_recovery_backup_health_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/batches": {
         parameters: {
             query?: never;
@@ -2795,6 +2815,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/inspection-exports/{export_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Inspection
+         * @description Poll an inspection export by its ID as the requester.
+         */
+        get: operations["iki_server_api_inspection_get_inspection"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inspection-exports/{export_id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Inspection
+         * @description Redirect to a signed link for a ready inspection PDF or pack.
+         */
+        get: operations["iki_server_api_inspection_download_inspection"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inspection-exports/{export_id}/content-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Inspection Content Url
+         * @description Get a short-lived signed link to use without sending an Iki token.
+         */
+        get: operations["iki_server_api_inspection_inspection_content_url"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lab-roles": {
         parameters: {
             query?: never;
@@ -3628,7 +3708,7 @@ export interface paths {
         };
         /**
          * List notebook templates
-         * @description List active templates owned by or shared with the project. Archived lists are local.
+         * @description List the current publication of each available template and local drafts visible to you.
          */
         get: operations["iki_server_api_notebook_templates_list_notebook_templates"];
         put?: never;
@@ -3662,9 +3742,29 @@ export interface paths {
         head?: never;
         /**
          * Edit a notebook template
-         * @description Save an ordinary revision, including a change to sharing or an archive or restore.
+         * @description Change a working edition or archive or restore a draft.
          */
         patch: operations["iki_server_api_notebook_templates_edit_notebook_template"];
+        trace?: never;
+    };
+    "/api/v1/notebook-templates/{ref}/editions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Draft a successor template edition
+         * @description Copy the latest publication or a legacy template into a separately reviewed draft.
+         */
+        post: operations["iki_server_api_notebook_templates_create_notebook_template_edition"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/notebook-templates/{ref}/revisions": {
@@ -3691,7 +3791,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read a template revision in its owning project */
+        /**
+         * Read a template revision in its owning project
+         * @description A receiving project can also read the exact edition it used for an existing entry.
+         */
         get: operations["iki_server_api_notebook_templates_get_notebook_template_revision"];
         put?: never;
         post?: never;
@@ -3712,8 +3815,7 @@ export interface paths {
         put?: never;
         /**
          * Start an entry using a notebook template
-         * @description Use the current template and, when it specifies a protocol, the current effective
-         *     publication available in the destination. The resulting entry has its own review.
+         * @description Use the current approved edition and, if specified, the protocol's effective version.
          */
         post: operations["iki_server_api_notebook_templates_start_notebook_from_template"];
         delete?: never;
@@ -4321,6 +4423,30 @@ export interface paths {
          *     Needs an Org Admin who is also the project's Admin, and a token's admin scope.
          */
         post: operations["iki_server_api_bundles_start_import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/inspection-exports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Inspections
+         * @description The inspection exports you requested in this project, newest first.
+         */
+        get: operations["iki_server_api_inspection_list_inspections"];
+        put?: never;
+        /**
+         * Start an inspection export
+         * @description Queue a PDF or verifiable inspection pack. Revisions are frozen in the request.
+         */
+        post: operations["iki_server_api_inspection_start_inspection"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6692,6 +6818,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{team_id}/members/{user_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview a proposed roster change
+         * @description Shows changes in the person's effective roles and named open work without saving.
+         */
+        post: operations["iki_server_api_teams_preview_member_change"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{team_id}/members/{user_id}/role": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Appoint or remove a Team Admin
+         * @description Only Org Admins can change the role of an existing team member.
+         */
+        put: operations["iki_server_api_teams_set_member_role"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/triggers": {
         parameters: {
             query?: never;
@@ -8372,6 +8538,50 @@ export interface components {
             title: string;
             /** Type */
             type: string;
+        };
+        /** BackupAlertOut */
+        BackupAlertOut: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "warning" | "critical";
+        };
+        /** BackupHealthOut */
+        BackupHealthOut: {
+            /** Alerts */
+            alerts: components["schemas"]["BackupAlertOut"][];
+            /**
+             * Failed Backups
+             * @description Provider-reported backup failures in the last 24 hours.
+             */
+            failed_backups: number | null;
+            /**
+             * File Replication
+             * @enum {string}
+             */
+            file_replication: "measured" | "unavailable" | "unknown";
+            /** File Replication Lag Seconds */
+            file_replication_lag_seconds: number | null;
+            /** Last Restore Drill At */
+            last_restore_drill_at: string | null;
+            /** Latest Restorable At */
+            latest_restorable_at: string | null;
+            /** Observed At */
+            observed_at: string | null;
+            /**
+             * Pitr
+             * @enum {string}
+             */
+            pitr: "enabled" | "disabled" | "unknown";
+            /** Restore Drill Age Seconds */
+            restore_drill_age_seconds: number | null;
+            /** Source */
+            source: string;
         };
         /** BatchCan */
         BatchCan: {
@@ -14012,6 +14222,107 @@ export interface components {
             /** @description `about:blank`. */
             type: string;
         };
+        /** InspectionIn */
+        InspectionIn: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "copy" | "pack";
+            /**
+             * Linked
+             * @description Include linked evidence. Requires a pack and one record.
+             * @default false
+             */
+            linked: boolean;
+            /**
+             * Reason
+             * @description Why this evidence is needed.
+             */
+            reason: string;
+            /** Records */
+            records: components["schemas"]["InspectionPickIn"][];
+        };
+        /** InspectionOut */
+        InspectionOut: {
+            /** Error */
+            error: string;
+            /** Expires At */
+            expires_at: string | null;
+            /** File Name */
+            file_name: string;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Frozen At
+             * Format: date-time
+             * @description When the selected revisions were frozen.
+             */
+            frozen_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "copy" | "pack";
+            /** Linked */
+            linked: boolean;
+            /** Media Type */
+            media_type: string;
+            /**
+             * Project
+             * Format: uuid
+             */
+            project: string;
+            /** Reason */
+            reason: string;
+            result: components["schemas"]["InspectionResult"] | null;
+            /** Sha256 */
+            sha256: string;
+            /** Size */
+            size: number | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "writing" | "ready" | "failed" | "expired";
+        };
+        /** InspectionPickIn */
+        InspectionPickIn: {
+            /**
+             * Record
+             * @description A record UUID or HRID.
+             */
+            record: string;
+            /**
+             * Revision
+             * @description A saved revision. Defaults to current.
+             */
+            revision?: number | null;
+        };
+        /** InspectionResult */
+        InspectionResult: {
+            /** Copies */
+            copies: number;
+            /**
+             * Omissions
+             * @description Other limitations, by reason.
+             */
+            omissions: {
+                [key: string]: number;
+            };
+            /** Records */
+            records: number;
+            /**
+             * Withheld
+             * @description Withheld records or selections, without identifiers.
+             */
+            withheld: number;
+        };
         /** InstalledFormatOut */
         InstalledFormatOut: {
             /** Canonical */
@@ -16212,6 +16523,25 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** NotebookTemplateChanges */
+        NotebookTemplateChanges: {
+            /**
+             * Body
+             * @description Replace the ordered body. Preserve kept block IDs.
+             */
+            body?: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"])[] | null;
+            /** Entry Kind */
+            entry_kind?: ("note" | "experiment") | null;
+            /**
+             * Protocol
+             * @description Replace or clear the optional protocol.
+             */
+            protocol?: string | null;
+            /** @description Null makes the template private. */
+            sharing?: components["schemas"]["NotebookSharing"] | null;
+            /** Title */
+            title?: string | null;
+        };
         /** NotebookTemplateEdition */
         NotebookTemplateEdition: {
             /** Body */
@@ -16230,7 +16560,7 @@ export interface components {
             protocol: string | null;
             /** Revision */
             revision: number;
-            sharing: components["schemas"]["NotebookSharing"];
+            sharing: components["schemas"]["NotebookSharing"] | null;
             /** Title */
             title: string;
         };
@@ -16263,17 +16593,38 @@ export interface components {
         };
         /** NotebookTemplateOut */
         NotebookTemplateOut: {
+            /**
+             * Approved Revision
+             * @description Revision carrying the final signature.
+             */
+            approved_revision: number | null;
             /** Archived At */
             archived_at: string | null;
+            /**
+             * Availability
+             * @enum {string}
+             */
+            availability: "active" | "retired";
             /** Body */
             body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"])[];
             /** Can Manage */
             can_manage: boolean;
             /**
+             * Can Start
+             * @description This edition is current and meets the project's approval requirements.
+             */
+            can_start: boolean;
+            /**
              * Entry Kind
              * @enum {string}
              */
             entry_kind: "note" | "experiment";
+            /**
+             * Family Id
+             * Format: uuid
+             * @description Stable ID shared by all editions of this template.
+             */
+            family_id: string;
             /** Hrid */
             hrid: string;
             /**
@@ -16288,6 +16639,10 @@ export interface components {
             owner_project: string;
             /** Protocol */
             protocol: string | null;
+            /** Review */
+            review: string | null;
+            /** Review Flow */
+            review_flow: string | null;
             /** Revision */
             revision: number;
             /** @description Visible through the owning project. */
@@ -16299,7 +16654,7 @@ export interface components {
         NotebookTemplatePatch: {
             /**
              * Archived
-             * @description Archive or restore in a separate change.
+             * @description Archive or restore a draft separately.
              */
             archived?: boolean | null;
             /**
@@ -16314,6 +16669,12 @@ export interface components {
              * @description Replace or clear the optional protocol.
              */
             protocol?: string | null;
+            /**
+             * Reason
+             * @description Required when correcting a returned draft.
+             * @default
+             */
+            reason: string;
             /** @description Null makes the template private. */
             sharing?: components["schemas"]["NotebookSharing"] | null;
             /** Title */
@@ -16334,21 +16695,42 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "created" | "edited" | "archived" | "restored" | "migrated";
+            kind: "created" | "edited" | "archived" | "restored" | "migrated" | "state_changed";
             /** Number */
             number: number;
         };
         /** NotebookTemplateSummary */
         NotebookTemplateSummary: {
+            /**
+             * Approved Revision
+             * @description Revision carrying the final signature.
+             */
+            approved_revision: number | null;
             /** Archived At */
             archived_at: string | null;
+            /**
+             * Availability
+             * @enum {string}
+             */
+            availability: "active" | "retired";
             /** Can Manage */
             can_manage: boolean;
+            /**
+             * Can Start
+             * @description This edition is current and meets the project's approval requirements.
+             */
+            can_start: boolean;
             /**
              * Entry Kind
              * @enum {string}
              */
             entry_kind: "note" | "experiment";
+            /**
+             * Family Id
+             * Format: uuid
+             * @description Stable ID shared by all editions of this template.
+             */
+            family_id: string;
             /** Hrid */
             hrid: string;
             /**
@@ -16363,6 +16745,10 @@ export interface components {
             owner_project: string;
             /** Protocol */
             protocol: string | null;
+            /** Review */
+            review: string | null;
+            /** Review Flow */
+            review_flow: string | null;
             /** Revision */
             revision: number;
             /** Title */
@@ -17436,6 +17822,16 @@ export interface components {
         Page_ImportPersonOut_: {
             /** Items */
             items: components["schemas"]["ImportPersonOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
+        /** Page[InspectionOut] */
+        Page_InspectionOut_: {
+            /** Items */
+            items: components["schemas"]["InspectionOut"][];
             /**
              * Next Cursor
              * @description Pass as cursor for the next page; null at the end.
@@ -26736,6 +27132,46 @@ export interface components {
              */
             reason: string;
         };
+        /** TeamCan */
+        TeamCan: {
+            /**
+             * Manage Admins
+             * @description Appoint and remove Team Admins.
+             */
+            manage_admins: boolean;
+            /**
+             * Manage Roster
+             * @description Preview, add and remove ordinary team members.
+             */
+            manage_roster: boolean;
+        };
+        /** TeamDetailOut */
+        TeamDetailOut: {
+            /** Archived */
+            archived: boolean;
+            can: components["schemas"]["TeamCan"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Description */
+            description: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Linked Groups
+             * @description Identity provider groups that decide the members, if any.
+             */
+            linked_groups: string[];
+            /** Name */
+            name: string;
+            /** Slug */
+            slug: string;
+        };
         /** TeamFilters */
         TeamFilters: {
             /** Archived */
@@ -26774,6 +27210,11 @@ export interface components {
              * Format: date-time
              */
             added_at: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "member" | "admin";
             user: components["schemas"]["UserOut"];
         };
         /** TeamOut */
@@ -26822,6 +27263,90 @@ export interface components {
             name: string;
             /** Slug */
             slug: string;
+        };
+        /** TeamRoleIn */
+        TeamRoleIn: {
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "member" | "admin";
+        };
+        /** TeamRosterAssignmentImpact */
+        TeamRosterAssignmentImpact: {
+            /** Eligible After */
+            eligible_after: boolean;
+            /** Field */
+            field: string;
+            /** Field Label */
+            field_label: string;
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             * @description ID of the assigned record.
+             */
+            id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             * @description The project whose members can do this assignment.
+             */
+            project_id: string;
+            /** Required Lab Role */
+            required_lab_role: string | null;
+            /**
+             * Review Assignment Id
+             * @description ID of the review assignment.
+             */
+            review_assignment_id?: string | null;
+            /**
+             * Stage
+             * @description The pinned stage of a review assignment.
+             */
+            stage?: string | null;
+            /** Type */
+            type: string;
+        };
+        /** TeamRosterPreviewIn */
+        TeamRosterPreviewIn: {
+            /**
+             * Assignment Cursor
+             * @description The previous preview’s next_assignment_cursor.
+             */
+            assignment_cursor?: string | null;
+            /**
+             * Operation
+             * @enum {string}
+             */
+            operation: "add" | "remove";
+        };
+        /** TeamRosterPreviewOut */
+        TeamRosterPreviewOut: {
+            /**
+             * Assignments
+             * @description Open work and pinned review assignments whose eligibility would change, among records the caller can read. At most 100 per page.
+             */
+            assignments: components["schemas"]["TeamRosterAssignmentImpact"][];
+            /** Changes Membership */
+            changes_membership: boolean;
+            /** Next Assignment Cursor */
+            next_assignment_cursor: string | null;
+            /** Projects */
+            projects: components["schemas"]["TeamRosterProjectImpact"][];
+        };
+        /** TeamRosterProjectImpact */
+        TeamRosterProjectImpact: {
+            /** Lab Roles Gained */
+            lab_roles_gained: string[];
+            /** Lab Roles Lost */
+            lab_roles_lost: string[];
+            project: components["schemas"]["ProjectRef"];
+            /** Role After */
+            role_after: ("viewer" | "editor" | "runner" | "admin") | null;
+            /** Role Before */
+            role_before: ("viewer" | "editor" | "runner" | "admin") | null;
         };
         /** TrackOut */
         TrackOut: {
@@ -29270,6 +29795,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AppGuideOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_recovery_backup_health_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupHealthOut"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -40046,6 +40623,220 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    iki_server_api_inspection_get_inspection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                export_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InspectionOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_inspection_download_inspection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                export_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Found */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_inspection_inspection_content_url: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                export_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContentUrlOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     iki_server_api_projects_list_lab_roles: {
         parameters: {
             query?: {
@@ -44348,6 +45139,124 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    iki_server_api_notebook_templates_create_notebook_template_edition: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The ETag of the revision you read, such as `"3"`. Required. */
+                "If-Match"?: string | null;
+            };
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["NotebookTemplateChanges"] | null;
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotebookTemplateOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description `stale`: what you read isn't current. Nothing changed. Its current ETag comes with it. */
+            412: {
+                headers: {
+                    /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem412"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description `precondition_required`: send the ETag you read as If-Match. */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem428"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     iki_server_api_notebook_templates_list_notebook_template_revisions: {
         parameters: {
             query?: {
@@ -44427,7 +45336,9 @@ export interface operations {
     };
     iki_server_api_notebook_templates_get_notebook_template_revision: {
         parameters: {
-            query?: never;
+            query?: {
+                project_id?: string | null;
+            };
             header?: never;
             path: {
                 ref: string;
@@ -47420,6 +48331,170 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ImportStartedOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_inspection_list_inspections: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_InspectionOut_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_inspection_start_inspection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InspectionIn"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InspectionOut"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -58215,7 +59290,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TeamOut"];
+                    "application/json": components["schemas"]["TeamDetailOut"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -58536,6 +59611,182 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_teams_preview_member_change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamRosterPreviewIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamRosterPreviewOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_teams_set_member_role: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamRoleIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamMemberOut"];
+                };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
             401: {

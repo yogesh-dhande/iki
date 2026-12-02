@@ -62,7 +62,7 @@ EXPECTED: dict[str, tuple[set[Action], set[Action], set[Action]]] = {
             A.REGISTRIES_MANAGE,
             A.OUTSIDE_APIS_MANAGE,
         },
-        {A.TEAM_VIEW, A.TEAM_MANAGE},
+        {A.TEAM_VIEW, A.TEAM_MANAGE, A.TEAM_ROSTER_MANAGE},
         {A.PROJECT_SEE, A.PROJECT_MEMBERS_MANAGE},
     ),
     "compute_admin": ({A.COMPUTE_MANAGE, A.COSTS_READ}, set(), set()),
@@ -140,7 +140,7 @@ def test_other_teams_grant_nothing_by_membership_alone(world: World, principal: 
         if permissions.can(subject(world, principal), action, world.other_team)
     }
     expected = {
-        "org_admin": {A.TEAM_VIEW, A.TEAM_MANAGE},
+        "org_admin": {A.TEAM_VIEW, A.TEAM_MANAGE, A.TEAM_ROSTER_MANAGE},
         "via_team": {A.TEAM_VIEW, A.PROJECT_CREATE},
         "mixed": {A.TEAM_VIEW, A.PROJECT_CREATE},
     }.get(principal, set())

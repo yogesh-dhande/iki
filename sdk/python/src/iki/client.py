@@ -42,7 +42,9 @@ if TYPE_CHECKING:
         ApiCallOut,
         AssignOut,
         AttemptLogOut,
+        BackupHealthOut,
         BudgetOut,
+        ContentUrlOut,
         CostSummaryOut,
         CreatedOut,
         DrawPurpose,
@@ -55,6 +57,8 @@ if TYPE_CHECKING:
         FileRowOut,
         GraphOut,
         IkiIdConfirmationIn,
+        InspectionOut,
+        InspectionPickIn,
         IntakeOut,
         MakingOut,
         MeOut,
@@ -79,6 +83,7 @@ if TYPE_CHECKING:
         NotebookSavedEditOut,
         NotebookStartFromIn,
         NotebookStartOut,
+        NotebookTemplateChanges,
         NotebookTemplateEdition,
         NotebookTemplateIn,
         NotebookTemplateOut,
@@ -116,6 +121,10 @@ if TYPE_CHECKING:
         SignaturesOut,
         SignatureVerificationOut,
         SpreadsheetImportOut,
+        TeamDetailOut,
+        TeamMemberOut,
+        TeamOut,
+        TeamRosterPreviewOut,
         WalkItemOut,  # noqa: F401 - Walk's items, named in its base as a string
         WatchOut,
         WorkItemOut,
@@ -232,8 +241,8 @@ class Client:
     ``IKI_URL`` and ``IKI_TOKEN``.
 
     Its parts follow the API: ``entities``, ``entries``, ``types``, ``projects``, ``actions``,
-    ``runs``, ``files``, ``spreadsheets``, ``work`` and ``signatures``. For anything else,
-    ``request`` calls the API directly.
+    ``runs``, ``files``, ``spreadsheets``, ``work``, ``signatures`` and ``inspections``.
+    For anything else, ``request`` calls the API directly.
 
     An AI agent using it may say what model it is, ``agent_model="claude-opus-5-5"``
     (or ``IKI_AGENT_MODEL``): what it changes then records that, as the agent's own word.
@@ -281,6 +290,7 @@ class Client:
         self.entries = Entries(self)
         self.types = Types(self)
         self.projects = Projects(self)
+        self.teams = Teams(self)
         self.actions = Actions(self)
         self.runs = Runs(self)
         self.files = Files(self)
@@ -289,6 +299,7 @@ class Client:
         self.work = Work(self)
         self.review_assignments = ReviewAssignments(self)
         self.signatures = Signatures(self)
+        self.inspections = Inspections(self)
         self.notifications = Notifications(self)
 
     # --- The connection -------------------------------------------------------------
@@ -382,6 +393,10 @@ class Client:
     def me(self) -> MeOut:
         """Who you are, with your organization roles."""
         return cast("MeOut", self.request("GET", "/me"))
+
+    def backup_health(self) -> BackupHealthOut:
+        """The deployment's latest backup observations and alerts, for organization admins."""
+        return cast("BackupHealthOut", self.request("GET", "/backup-health"))
 
     # --- Refs ------------------------------------------------------------------------
 
@@ -1380,7 +1395,7 @@ class Notebooks(_Part):
     def templates(
         self, project: str, *, q: str = "", archived: bool = False, limit: int = DEFAULT_LIMIT
     ) -> Results[NotebookTemplateSummary]:
-        """List the templates the project's members can use."""
+        """List current editions and drafts the caller can see. Use can_start to select one."""
         return _pages(
             self._client,
             "/notebook-templates",
@@ -1400,7 +1415,7 @@ class Notebooks(_Part):
         )
 
     def create_template(self, payload: NotebookTemplateIn) -> NotebookTemplateOut:
-        """Create a template as a Template manager."""
+        """Draft a blank form as a Template manager, for approval before use."""
         return cast(
             "NotebookTemplateOut", self._client.request("POST", "/notebook-templates", json=payload)
         )
@@ -1419,26 +1434,43 @@ class Notebooks(_Part):
             ),
         )
 
+    def create_template_edition(
+        self, ref: str, *, revision: int, changes: NotebookTemplateChanges | None = None
+    ) -> NotebookTemplateOut:
+        """Copy a published edition or legacy template into a separately reviewed draft."""
+        return cast(
+            "NotebookTemplateOut",
+            self._client.request(
+                "POST",
+                _path("/notebook-templates/{ref}/editions", ref=ref),
+                json=changes if changes is not None else {},
+                headers=if_match(revision),
+            ),
+        )
+
     def template_revisions(
         self, ref: str, *, limit: int = DEFAULT_LIMIT
     ) -> Results[NotebookTemplateRevision]:
-        """List the owning project's saved template editions."""
+        """List the owning project's saved revisions of a template edition."""
         return _pages(
             self._client, _path("/notebook-templates/{ref}/revisions", ref=ref), limit=limit
         )
 
-    def template_revision(self, ref: str, revision: int) -> NotebookTemplateEdition:
-        """Read a template document at a particular revision."""
+    def template_revision(
+        self, ref: str, revision: int, *, project: str | None = None
+    ) -> NotebookTemplateEdition:
+        """Read a template revision. A receiving project can read an edition it used."""
         return cast(
             "NotebookTemplateEdition",
             self._client.request(
                 "GET",
                 _path("/notebook-templates/{ref}/revisions/{number}", ref=ref, number=revision),
+                params={"project_id": project} if project else None,
             ),
         )
 
     def start_from_template(self, ref: str, payload: NotebookStartFromIn) -> NotebookStartOut:
-        """Start a reviewed entry using the active template."""
+        """Start an entry using the current approved template edition."""
         return cast(
             "NotebookStartOut",
             self._client.request(
@@ -1807,6 +1839,51 @@ class Signatures(_Part):
         )
 
 
+class Inspections(_Part):
+    """Readable copies and verifiable packs of frozen record revisions."""
+
+    def start(
+        self,
+        project: str,
+        kind: Literal["copy", "pack"],
+        records: Sequence[InspectionPickIn],
+        *,
+        reason: str,
+        linked: bool = False,
+    ) -> InspectionOut:
+        """Queue an inspection export. A copy or linked pack takes one record."""
+        return cast(
+            "InspectionOut",
+            self._client.request(
+                "POST",
+                _path("/projects/{id}/inspection-exports", id=project),
+                json={"kind": kind, "records": list(records), "linked": linked, "reason": reason},
+            ),
+        )
+
+    def list(self, project: str, *, limit: int = DEFAULT_LIMIT) -> Results[InspectionOut]:
+        """Your inspection exports in a project, newest first."""
+        return _pages(
+            self._client, _path("/projects/{id}/inspection-exports", id=project), limit=limit
+        )
+
+    def get(self, export_id: str) -> InspectionOut:
+        """Poll an inspection export you requested."""
+        return cast(
+            "InspectionOut",
+            self._client.request("GET", _path("/inspection-exports/{id}", id=export_id)),
+        )
+
+    def download_link(self, export_id: str) -> ContentUrlOut:
+        """Get a short-lived URL and SHA-256 for a ready export. Fetch it without the Iki token."""
+        return cast(
+            "ContentUrlOut",
+            self._client.request(
+                "GET", _path("/inspection-exports/{id}/content-url", id=export_id)
+            ),
+        )
+
+
 class Types(_Part):
     """The installed entity types."""
 
@@ -1818,6 +1895,62 @@ class Types(_Part):
         """A type, such as ``iki/protein.Protein``: its fields, units and rules."""
         return cast(
             "EntityTypeOut", self._client.request("GET", _path("/entity-types/{n}", n=_Name(name)))
+        )
+
+
+class Teams(_Part):
+    """Teams and their rosters. Team and user arguments are IDs."""
+
+    def list(self, *, archived: bool | None = None, limit: int = DEFAULT_LIMIT) -> Results[TeamOut]:
+        return _pages(self._client, "/teams", {"archived": archived}, limit=limit)
+
+    def get(self, team: str) -> TeamDetailOut:
+        """A team, its identity provider groups and your roster permissions."""
+        return cast("TeamDetailOut", self._client.request("GET", _path("/teams/{t}", t=team)))
+
+    def members(self, team: str, *, limit: int = DEFAULT_LIMIT) -> Results[TeamMemberOut]:
+        """The team's members and their team roles."""
+        return _pages(self._client, _path("/teams/{t}/members", t=team), limit=limit)
+
+    def preview(
+        self,
+        team: str,
+        user: str,
+        operation: Literal["add", "remove"],
+        *,
+        assignment_cursor: str | None = None,
+    ) -> TeamRosterPreviewOut:
+        """Preview the change to effective project access and named open work."""
+        body: dict[str, str] = {"operation": operation}
+        if assignment_cursor is not None:
+            body["assignment_cursor"] = assignment_cursor
+        return cast(
+            "TeamRosterPreviewOut",
+            self._client.request(
+                "POST",
+                _path("/teams/{t}/members/{u}/preview", t=team, u=user),
+                json=body,
+            ),
+        )
+
+    def add_member(self, team: str, user: str) -> TeamMemberOut:
+        """Add an existing person to the team."""
+        return cast(
+            "TeamMemberOut",
+            self._client.request("PUT", _path("/teams/{t}/members/{u}", t=team, u=user)),
+        )
+
+    def remove_member(self, team: str, user: str) -> None:
+        """Remove someone from the team."""
+        self._client.request("DELETE", _path("/teams/{t}/members/{u}", t=team, u=user))
+
+    def set_role(self, team: str, user: str, role: Literal["member", "admin"]) -> TeamMemberOut:
+        """Appoint or remove a Team Admin. Requires Org Admin."""
+        return cast(
+            "TeamMemberOut",
+            self._client.request(
+                "PUT", _path("/teams/{t}/members/{u}/role", t=team, u=user), json={"role": role}
+            ),
         )
 
 

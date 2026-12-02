@@ -195,3 +195,17 @@ run "the_file_bucket_expires_only_staged_uploads" {
     error_message = "Staged objects and abandoned staging uploads expire after two days."
   }
 }
+
+run "replication_metrics_do_not_require_time_control" {
+  variables {
+    replication_metrics = true
+  }
+  assert {
+    condition     = aws_s3_bucket_replication_configuration.files.rule[0].destination[0].metrics[0].status == "Enabled"
+    error_message = "The backup collector needs S3 to publish replication latency."
+  }
+  assert {
+    condition     = length(aws_s3_bucket_replication_configuration.files.rule[0].destination[0].replication_time) == 0
+    error_message = "Publishing metrics should not enable the RTC SLA."
+  }
+}

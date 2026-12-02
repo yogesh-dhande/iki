@@ -30,7 +30,12 @@ from iki_server.api.folders import (
     PlacementChangeIn,
 )
 from iki_server.api.graph import FollowedName
-from iki_server.api.notebook_templates import NotebookTemplateIn, NotebookTemplatePatch
+from iki_server.api.inspection import InspectionPickIn
+from iki_server.api.notebook_templates import (
+    NotebookTemplateChanges,
+    NotebookTemplateIn,
+    NotebookTemplatePatch,
+)
 from iki_server.api.notebooks import (
     NotebookAutosaveIn,
     NotebookCaptureCheckIn,
@@ -49,11 +54,14 @@ from iki_server.api.protocols import (
     ProtocolVersionPatch,
 )
 from iki_server.api.runs import MAX_BATCH
+from iki_server.api.schemas import TeamRoleName
+from iki_server.bundles.inspection import MAX_RECORDS as MAX_INSPECTION_RECORDS
 from iki_server.entities.folders import DeleteMode
 from iki_server.entities.record_exports import MAX_RECORDS
 from iki_server.files.listing import Sort as FileSort
 from iki_server.graph import queries
 from iki_server.mcp.api import Query, call, path, web_url
+from iki_server.org.services import RosterOperation
 from iki_server.runs.models import RunStatus
 
 INSTRUCTIONS = """\
@@ -107,6 +115,8 @@ Cursor = Annotated[
 ]
 Limit = Annotated[int, Field(ge=1, le=MAX_LIMIT, description="Items per page.")]
 FileId = Annotated[UUID, Field(description="The file's ID from find_files or a file field.")]
+TeamId = Annotated[UUID, Field(description="The team's ID from list_teams.")]
+UserId = Annotated[UUID, Field(description="The person's Iki user ID.")]
 Revision = Annotated[
     int,
     Field(
@@ -367,6 +377,12 @@ def build() -> MCPServer:
         """The person you act for, with their organization roles."""
         return answer(await call("GET", "/me"))
 
+    @server.tool(annotations=READ, title="Get deployment backup health")
+    async def get_backup_health() -> CallToolResult:
+        """For organization administrators: database recovery time, failed backups, file
+        replication, the last restore drill, and any active backup health alerts."""
+        return answer(await call("GET", "/backup-health"))
+
     @server.tool(annotations=READ, title="List my work items")
     async def list_work_items(
         open_to_my_roles: Annotated[
@@ -514,6 +530,74 @@ def build() -> MCPServer:
         projects; tools take a project's ID."""
         query = {"member": member, "archived": archived, "limit": limit, "cursor": cursor}
         return answer(await call("GET", "/projects", query=query))
+
+    @server.tool(annotations=READ, title="List teams")
+    async def list_teams(limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None) -> CallToolResult:
+        """The teams the person can see. Org Admins can see every team."""
+        return answer(await call("GET", "/teams", query={"limit": limit, "cursor": cursor}))
+
+    @server.tool(annotations=READ, title="Get a team")
+    async def get_team(team: TeamId) -> CallToolResult:
+        """A team's identity provider groups and the person's roster permissions."""
+        return answer(await call("GET", path("/teams/{t}", t=str(team))))
+
+    @server.tool(annotations=READ, title="List team members")
+    async def list_team_members(
+        team: TeamId, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
+    ) -> CallToolResult:
+        """The team's members and which of them are Team Admins."""
+        return answer(
+            await call(
+                "GET",
+                path("/teams/{t}/members", t=str(team)),
+                query={"limit": limit, "cursor": cursor},
+            )
+        )
+
+    @server.tool(annotations=READ, title="Preview a team roster change")
+    async def preview_team_roster_change(
+        team: TeamId,
+        user: UserId,
+        operation: RosterOperation,
+        assignment_cursor: Annotated[
+            str | None, Field(description="The previous preview's next_assignment_cursor.")
+        ] = None,
+    ) -> CallToolResult:
+        """Preview a person's effective project roles, lab roles and named open assignments
+        affected by adding or removing them. A roster admin can preview without saving."""
+        return answer(
+            await call(
+                "POST",
+                path("/teams/{t}/members/{u}/preview", t=str(team), u=str(user)),
+                body={"operation": operation, "assignment_cursor": assignment_cursor},
+            )
+        )
+
+    @server.tool(annotations=CHANGE, title="Add a team member")
+    async def add_team_member(team: TeamId, user: UserId) -> CallToolResult:
+        """Add an existing person to the team, giving them its project roles. Use
+        preview_team_roster_change before asking the person to confirm."""
+        return answer(await call("PUT", path("/teams/{t}/members/{u}", t=str(team), u=str(user))))
+
+    @server.tool(annotations=CHANGE, title="Remove a team member")
+    async def remove_team_member(team: TeamId, user: UserId) -> CallToolResult:
+        """Remove someone from the team's roster and take away the access it gives them.
+        Use preview_team_roster_change before asking the person to confirm."""
+        await call("DELETE", path("/teams/{t}/members/{u}", t=str(team), u=str(user)))
+        return answer({"removed": True})
+
+    @server.tool(annotations=CHANGE, title="Set a team member's role")
+    async def set_team_member_role(
+        team: TeamId, user: UserId, role: TeamRoleName
+    ) -> CallToolResult:
+        """An Org Admin appoints (admin) or removes (member) a Team Admin on the roster."""
+        return answer(
+            await call(
+                "PUT",
+                path("/teams/{t}/members/{u}/role", t=str(team), u=str(user)),
+                body={"role": role},
+            )
+        )
 
     @server.tool(annotations=READ, title="List lab roles")
     async def list_lab_roles(limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None) -> CallToolResult:
@@ -942,6 +1026,57 @@ def build() -> MCPServer:
         expires. Use it without sending an Iki token. Each link is audited as a download."""
         return answer(
             await call("GET", path("/entity-exports/{id}/content-url", id=str(export_id)))
+        )
+
+    @server.tool(annotations=ADD, title="Start an inspection export")
+    async def export_inspection(
+        project: UUID,
+        kind: Literal["copy", "pack"],
+        records: Annotated[
+            list[InspectionPickIn], Field(min_length=1, max_length=MAX_INSPECTION_RECORDS)
+        ],
+        reason: Reason,
+        linked: bool = False,
+    ) -> CallToolResult:
+        """Queue a PDF copy of one record revision or a verifiable pack of selected records.
+        For a linked pack, pick one record and set linked to true. All selected revisions
+        freeze immediately. Poll get_inspection_export, then get its download link."""
+        return answer(
+            await call(
+                "POST",
+                path("/projects/{id}/inspection-exports", id=str(project)),
+                body={
+                    "kind": kind,
+                    "records": [record.model_dump(exclude_none=True) for record in records],
+                    "reason": reason,
+                    "linked": linked,
+                },
+            )
+        )
+
+    @server.tool(annotations=READ, title="List inspection exports")
+    async def list_inspection_exports(
+        project: UUID, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
+    ) -> CallToolResult:
+        """Your inspection exports in one project, newest first."""
+        return answer(
+            await call(
+                "GET",
+                path("/projects/{id}/inspection-exports", id=str(project)),
+                query={"limit": limit, "cursor": cursor},
+            )
+        )
+
+    @server.tool(annotations=READ, title="Get an inspection export")
+    async def get_inspection_export(export_id: UUID) -> CallToolResult:
+        """Get the state of your export and, when ready, its checksum and completeness."""
+        return answer(await call("GET", path("/inspection-exports/{id}", id=str(export_id))))
+
+    @server.tool(annotations=READ, title="Get an inspection export's download link")
+    async def get_inspection_export_download_link(export_id: UUID) -> CallToolResult:
+        """Get a short-lived download link for your ready export. Use it without an Iki token."""
+        return answer(
+            await call("GET", path("/inspection-exports/{id}/content-url", id=str(export_id)))
         )
 
     @server.tool(annotations=READ, title="Get an entity")
@@ -1588,7 +1723,7 @@ def build() -> MCPServer:
         q: str = "",
         archived: bool = False,
     ) -> CallToolResult:
-        """List the project's own and shared templates. Query archived templates in the owner."""
+        """List current publications and drafts you can see. Use can_start to select an edition."""
         return answer(
             await call(
                 "GET",
@@ -1605,7 +1740,7 @@ def build() -> MCPServer:
 
     @server.tool(annotations=ADD, title="Create a notebook entry template")
     async def create_notebook_template(template: NotebookTemplateIn) -> CallToolResult:
-        """Save a reusable template as a Template manager in its owning project."""
+        """Draft a blank form as a Template manager. Publish it through notebook template review."""
         return answer(
             await call("POST", "/notebook-templates", body=template.model_dump(mode="json"))
         )
@@ -1635,11 +1770,25 @@ def build() -> MCPServer:
             )
         )
 
+    @server.tool(annotations=ADD, title="Draft a successor notebook template edition")
+    async def create_notebook_template_edition(
+        ref: Ref, revision: Revision, changes: NotebookTemplateChanges | None = None
+    ) -> CallToolResult:
+        """Copy a published edition or legacy template into a separately reviewed draft."""
+        return answer(
+            await call(
+                "POST",
+                path("/notebook-templates/{ref}/editions", ref=ref),
+                body=changes.model_dump(mode="json", exclude_unset=True) if changes else {},
+                if_match=f'"{revision}"',
+            )
+        )
+
     @server.tool(annotations=READ, title="List notebook template revisions")
     async def list_notebook_template_revisions(
         ref: Ref, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
     ) -> CallToolResult:
-        """List the owning project's saved editions of a template."""
+        """List saved revisions and review changes of a template edition in its owning project."""
         return answer(
             await call(
                 "GET",
@@ -1649,18 +1798,21 @@ def build() -> MCPServer:
         )
 
     @server.tool(annotations=READ, title="Read a notebook template revision")
-    async def get_notebook_template_revision(ref: Ref, revision: Revision) -> CallToolResult:
-        """Read a saved edition of a template in its owning project."""
+    async def get_notebook_template_revision(
+        ref: Ref, revision: Revision, project: UUID | None = None
+    ) -> CallToolResult:
+        """Read a template revision. A receiving project can read an edition it used."""
         return answer(
             await call(
                 "GET",
                 path("/notebook-templates/{ref}/revisions/{number}", ref=ref, number=revision),
+                query={"project_id": str(project) if project else None},
             )
         )
 
     @server.tool(annotations=ADD, title="Start a notebook entry using a template")
     async def start_notebook_from_template(ref: Ref, into: NotebookStartFromIn) -> CallToolResult:
-        """Start an entry from the template and its protocol's current effective version."""
+        """Start an entry from a current approved edition and its protocol's effective version."""
         return answer(
             await call(
                 "POST",

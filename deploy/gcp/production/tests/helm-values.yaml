@@ -10,6 +10,13 @@ backendWorkers:
       key: iki.ikisci.org/pool
       operator: Equal
       value: runs
+backupHealth:
+  provider: gcp
+  project: iki-test-project
+  database: iki-test
+  rule: turbo
+  serviceAccountAnnotations:
+    iam.gke.io/gcp-service-account: iki-test-backup-health@iki-test-project.iam.gserviceaccount.com
 bundles:
   signingKey:
     existingSecret: iki-bundle-signing-key
@@ -30,6 +37,10 @@ ingress:
   enabled: false
 networkPolicy:
   egress:
+    backupProvider:
+      to:
+        - ipBlock:
+            cidr: 199.36.153.8/30
     cloudApi:
       ports:
         - 443

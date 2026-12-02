@@ -498,7 +498,7 @@ resource "aws_s3_bucket_replication_configuration" "files" {
       }
 
       dynamic "metrics" {
-        for_each = var.replication_time_control ? [1] : []
+        for_each = var.replication_time_control || var.replication_metrics ? [1] : []
         content {
           status = "Enabled"
           event_threshold {

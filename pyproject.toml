@@ -42,6 +42,7 @@ lab-tests = [
 ]
 dev = [
   { include-group = "lab-tests" },
+  { include-group = "release-manifest" },
   "iki-server; python_version >= '3.14'",
   "django-stubs[compatible-mypy]>=6.1.2",
   "mypy>=2.4.1",
@@ -68,7 +69,10 @@ dev = [
   # The plate reader plugin fits four-parameter curves and their confidence intervals.
   "scipy==1.18.1",
   "pytest-xdist>=3.8.0",
+  # Inspect text, pages and embedded images from inspection exports in tests.
+  "pypdf>=6,<7",
 ]
+release-manifest = ["packaging>=26.3", "python-hcl2==7.2.1"]
 
 [tool.ruff]
 line-length = 100

@@ -58,10 +58,52 @@
     "migrate": {
       "type": "object",
       "properties": {
+        "recovery": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "evidenceSecret": { "type": "string" },
+            "overrideReason": { "type": "string", "maxLength": 1000 },
+            "overrideOperator": { "type": "string", "maxLength": 254 },
+            "keyVersions": {
+              "type": "object",
+              "additionalProperties": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
         "acknowledgePreflight": {
           "type": "array",
           "uniqueItems": true,
           "items": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+        }
+      }
+    },
+    "operatorBootstrap": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "existingSecret": {
+          "type": "string",
+          "maxLength": 253,
+          "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
+        },
+        "resources": { "type": "object" }
+      }
+    },
+    "backupHealth": {
+      "type": "object",
+      "properties": {
+        "provider": { "enum": ["aws", "gcp", "disabled", "unknown"] },
+        "database": { "type": "string" },
+        "region": { "type": "string" },
+        "project": { "type": "string" },
+        "destination": { "type": "string" },
+        "replicaRegion": { "type": "string" },
+        "rule": { "type": "string" },
+        "schedule": { "type": "string", "minLength": 1 },
+        "serviceAccountAnnotations": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
         }
       }
     },

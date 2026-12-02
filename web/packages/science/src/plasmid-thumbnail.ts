@@ -166,7 +166,10 @@ export class PlasmidThumbnail extends HTMLElement {
         this.dispatchEvent(new CustomEvent("thumbnail-open", { bubbles: true, composed: true })),
       );
       this.replaceChildren(theme, picture, button);
-    } else this.replaceChildren(picture);
+    } else if (!picture.isEqualNode(this.firstElementChild)) {
+      // Keep the pressed path in place if an unrelated page update draws the same map.
+      this.replaceChildren(picture);
+    }
   }
 }
 

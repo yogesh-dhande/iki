@@ -36,3 +36,7 @@ server/tests/data/previews/*.ab1 binary
 server/tests/data/previews/*.jdx -text
 server/tests/data/previews/*.dx -text
 server/tests/data/previews/*.mzML -text
+
+# Noto Sans for offline inspection PDF exports (ADR 0343).
+*.ttf binary
+server/src/iki_server/bundles/fonts/OFL.txt -text -whitespace

@@ -766,6 +766,11 @@ def _template_manager(w: World) -> None:
 
 
 def new_notebook_template(w: World) -> tuple[str, Any]:
+    from test_notebook_templates import choose_template
+    from test_signatures import ready
+
+    ready(w)
+    choose_template(w)
     _template_manager(w)
     return "/notebook-templates", {"project": str(w.project.pk), "title": "Outline"}
 
@@ -773,9 +778,13 @@ def new_notebook_template(w: World) -> tuple[str, Any]:
 def notebook_template(suffix: str = "", body: Any = None) -> Build:
     def build(w: World) -> tuple[Any, ...]:
         from test_notebook_entries import choose
+        from test_notebook_templates import choose_template, publish_template
+        from test_signatures import ready
 
         from iki_server.entities import notebook_templates, services
 
+        ready(w)
+        choose_template(w)
         _template_manager(w)
         made = services.create(
             w.users["editor"], notebook_templates.TYPE, w.project, {"title": "Outline"}
@@ -788,7 +797,12 @@ def notebook_template(suffix: str = "", body: Any = None) -> Build:
                 "title": "From outline",
                 "section_date": "2026-12-01",
             }
-        return f"/notebook-templates/{made.entity.pk}{suffix}", given, {"If-Match": '"1"'}
+        number = (
+            publish_template(w, str(made.entity.pk))
+            if suffix in ("/start-from", "/editions")
+            else 1
+        )
+        return f"/notebook-templates/{made.entity.pk}{suffix}", given, {"If-Match": f'"{number}"'}
 
     return build
 
@@ -830,6 +844,43 @@ def bundle_export(suffix: str = "") -> Build:
             state="ready", sha256="0" * 64, size=1, references=made.picked, scanned_blobs=[]
         )
         return f"/bundles/{made.pk}{suffix}", None
+
+    return build
+
+
+def inspection_request(kind: str) -> Build:
+    def build(w: World) -> tuple[str, Any]:
+        return f"/projects/{w.project.pk}/inspection-exports", {
+            "kind": kind,
+            "records": [{"record": str(_entity(w).pk)}],
+            "reason": "Inspector request",
+        }
+
+    return build
+
+
+def inspection_export(suffix: str = "") -> Build:
+    def build(w: World) -> tuple[str, Any]:
+        from iki_server.bundles import inspection
+        from iki_server.bundles.models import BundleExport
+
+        made = inspection.start(
+            w.users["viewer"],
+            w.project,
+            kind="copy",
+            records=[inspection.Pick(str(_entity(w).pk))],
+            linked=False,
+            reason="Inspector request",
+        )
+        BundleExport.objects.filter(pk=made.pk).update(
+            state="ready",
+            sha256="0" * 64,
+            size=1,
+            references=made.picked,
+            scanned_blobs=[],
+            inspection_files=[],
+        )
+        return f"/inspection-exports/{made.pk}{suffix}", None
 
     return build
 
@@ -1525,6 +1576,7 @@ PROJECT_MEMBERS = visible(403, org_admin=200, admin=200)
 #: (method, OpenAPI path, how to build the request, expected status per principal)
 CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     ("GET", "/me", fixed("/me"), row(200)),
+    ("GET", "/backup-health", fixed("/backup-health"), ORG_ADMIN_ONLY),
     ("GET", "/users", fixed("/users"), ORG_ADMIN_ONLY),
     ("GET", "/users", fixed("/users?email=editor@example.com"), row(200)),
     ("GET", "/users/{user_id}", viewer(), row(200)),
@@ -1567,6 +1619,24 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         "/teams/{team_id}/members/{user_id}",
         lambda w: (f"/teams/{w.team.pk}/members/{w.users['team_member'].pk}", None),
         row(404, org_admin=204, team_member=403),
+    ),
+    (
+        "PUT",
+        "/teams/{team_id}/members/{user_id}/role",
+        lambda w: (
+            f"/teams/{w.team.pk}/members/{w.users['team_member'].pk}/role",
+            {"role": "admin"},
+        ),
+        TEAM_MANAGE,
+    ),
+    (
+        "POST",
+        "/teams/{team_id}/members/{user_id}/preview",
+        lambda w: (
+            f"/teams/{w.team.pk}/members/{w.users['outsider'].pk}/preview",
+            {"operation": "add"},
+        ),
+        TEAM_MANAGE,
     ),
     ("GET", "/projects", fixed("/projects"), row(200)),
     (
@@ -2511,6 +2581,37 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     ("POST", "/projects/{project_id}/bundles", export_request, visible(403, admin=202)),
     ("GET", "/bundles/{export_id}", bundle_export(), row(404, admin=200)),
     ("GET", "/bundles/{export_id}/content", bundle_export("/content"), row(404, admin=302)),
+    (
+        "GET",
+        "/projects/{project_id}/inspection-exports",
+        project("/inspection-exports"),
+        readers(200, org_admin=403),
+    ),
+    (
+        "POST",
+        "/projects/{project_id}/inspection-exports",
+        inspection_request("copy"),
+        readers(202, org_admin=403),
+    ),
+    (
+        "POST",
+        "/projects/{project_id}/inspection-exports",
+        inspection_request("pack"),
+        visible(403, admin=202),
+    ),
+    ("GET", "/inspection-exports/{export_id}", inspection_export(), row(404, viewer=200)),
+    (
+        "GET",
+        "/inspection-exports/{export_id}/content",
+        inspection_export("/content"),
+        row(404, viewer=302),
+    ),
+    (
+        "GET",
+        "/inspection-exports/{export_id}/content-url",
+        inspection_export("/content-url"),
+        row(404, viewer=200),
+    ),
     ("GET", "/projects/{project_id}/imports", project("/imports"), visible(403)),
     ("POST", "/projects/{project_id}/imports", project("/imports", IMPORT_BODY), visible(403)),
     ("GET", "/imports/{import_id}", bundle_import(), row(404)),
@@ -3017,24 +3118,30 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         visible(200, org_admin=403),
     ),
     ("POST", "/notebook-templates", new_notebook_template, visible(403, editor=201)),
-    ("GET", "/notebook-templates/{ref}", notebook_template(), readers(200)),
+    ("GET", "/notebook-templates/{ref}", notebook_template(), readers(404, editor=200)),
     (
         "PATCH",
         "/notebook-templates/{ref}",
         notebook_template(body={"title": "New outline"}),
-        readers(403, editor=200),
+        readers(404, editor=200),
+    ),
+    (
+        "POST",
+        "/notebook-templates/{ref}/editions",
+        notebook_template("/editions", {"title": "New outline"}),
+        readers(403, editor=201),
     ),
     (
         "GET",
         "/notebook-templates/{ref}/revisions",
         notebook_template("/revisions"),
-        readers(200),
+        readers(404, editor=200),
     ),
     (
         "GET",
         "/notebook-templates/{ref}/revisions/{number}",
         notebook_template("/revisions/1"),
-        readers(200),
+        readers(404, editor=200),
     ),
     (
         "POST",
@@ -3121,8 +3228,11 @@ def test_operation_matrix(
             "/imports",
             "/spreadsheet",
             "/entity-exports",
+            "/inspection-exports",
         )
-    ) or (template.endswith(("/bundles", "/imports", "/spreadsheet-imports"))):
+    ) or (
+        template.endswith(("/bundles", "/imports", "/spreadsheet-imports", "/inspection-exports"))
+    ):
         request.getfixturevalue("s3")
         settings = request.getfixturevalue("settings")
         settings.IKI_FILES_REGISTER_LOCATIONS = ["s3://lab-data/runs/"]

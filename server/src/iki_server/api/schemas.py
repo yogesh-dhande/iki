@@ -19,6 +19,7 @@ from iki_server.org.models import (
 ProjectRoleName = Literal["viewer", "editor", "runner", "admin"]
 OrgRoleName = Literal["org_admin", "compute_admin", "auditor", "quarantine_admin"]
 KindName = Literal["person", "service"]
+TeamRoleName = Literal["member", "admin"]
 
 
 def role_name(role: int | None) -> ProjectRoleName | None:
@@ -241,6 +242,28 @@ class TeamOut(TeamRef):
         return linked_groups(team)
 
 
+class TeamCan(Schema):
+    manage_roster: bool = Field(description="Preview, add and remove ordinary team members.")
+    manage_admins: bool = Field(description="Appoint and remove Team Admins.")
+
+
+class TeamDetailOut(TeamOut):
+    can: TeamCan
+
+    @staticmethod
+    def resolve_can(team: Team, context: dict[str, Any]) -> dict[str, bool]:
+        from iki_server.org import permissions
+        from iki_server.org.permissions import Action
+
+        managed_by_hand = not TeamOut.resolve_linked_groups(team)
+        user = context["request"].auth
+        return {
+            "manage_roster": managed_by_hand
+            and permissions.can(user, Action.TEAM_ROSTER_MANAGE, team),
+            "manage_admins": managed_by_hand and permissions.can(user, Action.TEAM_MANAGE, team),
+        }
+
+
 class TeamIn(Schema):
     name: str = Field(min_length=1, max_length=100)
     description: str = Field("", max_length=1000)
@@ -255,6 +278,7 @@ class TeamPatch(Schema):
 class TeamMemberOut(Schema):
     user: UserOut
     added_at: datetime
+    role: TeamRoleName
 
 
 class ProjectCan(Schema):

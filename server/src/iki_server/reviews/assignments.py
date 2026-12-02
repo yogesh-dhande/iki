@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import TYPE_CHECKING
@@ -15,6 +15,7 @@ from django.db.models import Q, QuerySet
 from iki_server.accounts.models import User
 from iki_server.audit import log
 from iki_server.entities import access, guards, people, requests, services, states
+from iki_server.entities.assignments import NamedWork
 from iki_server.entities.models import Entity, Revision, RevisionKind
 from iki_server.notifications import kinds
 from iki_server.notifications.services import notify
@@ -401,6 +402,68 @@ def lock_membership_projects(projects: QuerySet[Project]) -> None:
     )
 
 
+def _unresolved(projects: Collection[UUID] | None) -> QuerySet[Assignment]:
+    rows = _rows().filter(completed_revision__isnull=True, invalid_reason="")
+    if projects is not None:
+        rows = rows.filter(
+            Q(entity__owner_project_id__in=projects)
+            | Q(entity__iki_request__service_id__in=projects)
+        )
+    return rows
+
+
+@dataclass(frozen=True)
+class NamedReview(NamedWork):
+    stage: str
+    review_assignment_id: UUID
+
+
+def preview_role_losses(
+    reader: User,
+    reviewer: User,
+    lab_roles_after: Mapping[UUID, frozenset[str]],
+    *,
+    after: UUID | None,
+    limit: int,
+) -> list[NamedReview]:
+    """Visible, unresolved review stages that would need a substitute after a role loss."""
+    readable = set(
+        access.readable_projects(reader).filter(pk__in=lab_roles_after).values_list("pk", flat=True)
+    )
+    if not readable or limit <= 0:
+        return []
+    rows = _unresolved(readable).filter(assignee=reviewer, entity__in=access.visible(reader))
+    if after is not None:
+        rows = rows.filter(pk__gt=after)
+    result = []
+    for row in rows.order_by("pk").iterator():
+        plan = plan_of(row.entity)
+        if plan is None or plan.project.pk not in readable:
+            continue
+        stage = plan.stages.get(row.stage)
+        if stage is None or not lab_roles_after[plan.project.pk].isdisjoint(stage.set_by):
+            continue
+        if not candidates(plan, stage).filter(pk=reviewer.pk).exists():
+            continue
+        result.append(
+            NamedReview(
+                id=row.entity_id,
+                hrid=row.entity.hrid,
+                type=row.entity.type,
+                project_id=plan.project.pk,
+                field=plan.field,
+                field_label=stage.label,
+                required_lab_role=stage.set_by[0] if len(stage.set_by) == 1 else None,
+                eligible_after=False,
+                stage=row.stage,
+                review_assignment_id=row.pk,
+            )
+        )
+        if len(result) == limit:
+            break
+    return result
+
+
 def roles_changed(
     *,
     actor: User | None,
@@ -408,14 +471,17 @@ def roles_changed(
     users: QuerySet[User] | None = None,
 ) -> None:
     """Record an eligibility loss after a project or team membership change."""
-    rows = _rows().filter(completed_revision__isnull=True, invalid_reason="")
-    if projects is not None:
-        rows = rows.filter(entity__owner_project__in=projects)
+    project_ids = None if projects is None else set(projects.values_list("pk", flat=True))
+    rows = _unresolved(project_ids)
     if users is not None:
         rows = rows.filter(assignee__in=users)
     for row in rows.select_for_update(of=("self",)).order_by("pk"):
         plan = plan_of(row.entity)
-        if plan is None or (stage := plan.stages.get(row.stage)) is None:
+        if (
+            plan is None
+            or (project_ids is not None and plan.project.pk not in project_ids)
+            or (stage := plan.stages.get(row.stage)) is None
+        ):
             continue
         if not candidates(plan, stage).filter(pk=row.assignee_id).exists():
             _invalidate(

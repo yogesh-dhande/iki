@@ -37,6 +37,16 @@ kc rollout status deploy/iki-web --timeout=180s >/dev/null
 check iki --sample 50 >"$work/live.json" || fail "the live deployment doesn't pass check_restore: $(cat "$work/live.json")"
 pass "the live deployment passes check_restore"
 
+image_id=$(kc get pods -l app.kubernetes.io/component=web \
+  -o jsonpath='{.items[0].status.containerStatuses[?(@.name=="web")].imageID}')
+digest="sha256:${image_id##*sha256:}"
+[[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || fail "could not identify the running server image"
+image="iki-server@$digest"
+source_marker=$(kc exec deploy/iki-web -c web -- iki-server prepare_recovery_point \
+  --image "$image" --operator deploy/dev | tail -1)
+read -r marker marker_time <<<"$source_marker"
+[ -n "$marker_time" ] || fail "recovery marker was not written"
+point=$(python3 -c 'from datetime import datetime, timezone; print(datetime.now(timezone.utc).isoformat())')
 started=$(date +%s)
 kc exec "$DB_POD" -c postgres -- pg_dump --format=custom --dbname=iki >"$work/iki.dump"
 size=$(wc -c <"$work/iki.dump" | tr -d ' ')
@@ -83,3 +93,66 @@ if live["counts"]["file_contents"] and not files:
 print(f"  holds {restored['counts']}; data until {restored['data_until']}; {files} files checked")
 EOF
 pass "the restore holds everything the live deployment did when the backup began"
+
+# Verify an actual restore with the source deployment's image and keys. Each manifest line
+# names the version that was hashed, including those read without a version in the app.
+# shellcheck disable=SC2016 # expanded by the pod's shell
+kc exec deploy/iki-web -c web -- sh -ceu '
+    temp=$(mktemp -d)
+    trap "rm -rf \"$temp\"" EXIT
+    IKI_DATABASE_URL="${IKI_DATABASE_URL%/*}/$1" IKI_DB_POOL=false \
+      iki-server verify_recovery_point --marker "$2" --image "$3" --restorable-at "$4" \
+      --backup dev-pg-dump --manifest dev/versions.jsonl \
+      --manifest-output "$temp/versions.jsonl" --evidence-output "$temp/evidence.json" >&2
+    cat "$temp/evidence.json"
+  ' sh "$RESTORED" "$marker" "$image" "$point" >"$work/evidence.json"
+python3 - "$work/evidence.json" <<'EOF2'
+import json
+import sys
+
+with open(sys.argv[1]) as stream:
+    evidence = json.load(stream)
+if evidence["files_checked"] < 1:
+    sys.exit("verified recovery point did not pin any file versions")
+EOF2
+pass "verified a recovery point from the restored database and its file versions"
+
+# A real migration command must stop before doing any work without evidence.
+if kc exec deploy/iki-web -c web -- iki-server migrate_deployment --no-grant \
+  --require-recovery --deployment-image "$image" >"$work/refused.log" 2>&1; then
+  fail "migration without recovery evidence was allowed"
+fi
+grep -q 'No verified recovery point was supplied' "$work/refused.log" ||
+  fail "migration refused for the wrong reason: $(cat "$work/refused.log")"
+pass "migration stopped before writing without evidence"
+
+# shellcheck disable=SC2016 # expanded by the pod's shell
+kc exec -i deploy/iki-web -c web -- sh -ceu '
+    evidence=$(mktemp)
+    trap "rm -f \"$evidence\"" EXIT
+    cat >"$evidence"
+    IKI_DB_POOL=false iki-server record_restore_drill --evidence "$evidence" --operator deploy/dev
+    iki-server shell -c "from iki_server.core.backup_health import status; h = status(); assert h.pitr == \"disabled\" and h.last_restore_drill_at is not None"
+  ' <"$work/evidence.json"
+pass "backup health records the drill and reports the dev database has no point-in-time recovery"
+
+# Exercise the same guarded migration command as the Helm hook, as the dev migrator.
+# Feed its database URL directly into the pod alongside the verified evidence.
+# shellcheck disable=SC2016 # expanded by the pod's shell
+{
+  kc get secret iki-db-app -o jsonpath='{.data.uri}' | base64 -d
+  printf '\n'
+  cat "$work/evidence.json"
+} | kc exec -i deploy/iki-web -c web -- sh -ceu '
+    IFS= read -r migrator_url
+    export IKI_APP_DATABASE_URL="$IKI_DATABASE_URL"
+    export IKI_DATABASE_URL="$migrator_url" IKI_DB_POOL=false
+    evidence=$(mktemp)
+    trap "rm -f \"$evidence\"" EXIT
+    cat >"$evidence"
+    iki-server migrate_deployment --require-recovery --deployment-image "$1" \
+      --recovery-evidence "$evidence"
+  ' sh "$image" >"$work/migration.log" 2>&1 ||
+  fail "migration refused its verified point: $(tail -30 "$work/migration.log")"
+grep -q 'Deployment audit record' "$work/migration.log" || fail "migration had no audit record"
+pass "migration ran from the verified point and recorded the attempt"

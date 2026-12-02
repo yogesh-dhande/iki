@@ -5,7 +5,7 @@ from django.db import migrations
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("iki__core", "0014_notebookentry_eln_id_notebookentry_eln_revision_and_more"),
+        ("iki__core", "0015_notebooktemplate_availability_and_more"),
     ]
 
     operations = [

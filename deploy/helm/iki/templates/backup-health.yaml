@@ -1,0 +1,74 @@
+{{- if has .Values.backupHealth.provider (list "aws" "gcp") }}
+{{- $backup := .Values.backupHealth }}
+{{- $database := required "backupHealth.database is required for provider observations" $backup.database }}
+{{- if eq $backup.provider "aws" }}
+{{- $region := required "backupHealth.region is required for AWS" $backup.region }}
+{{- else }}
+{{- $project := required "backupHealth.project is required for Google Cloud" $backup.project }}
+{{- end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "iki.fullname" . }}-backup-health
+  labels:
+    {{- include "iki.labels" . | nindent 4 }}
+  {{- with $backup.serviceAccountAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+automountServiceAccountToken: false
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "iki.fullname" . }}-backup-health
+  labels:
+    {{- include "iki.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backup-health
+spec:
+  schedule: {{ $backup.schedule | quote }}
+  suspend: {{ .Values.recoveryMode }}
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 120
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 100
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            {{- include "iki.labels" . | nindent 12 }}
+            {{- include "iki.selectorLabels" (dict "ctx" . "component" "backup-health") | nindent 12 }}
+        spec:
+          restartPolicy: Never
+          serviceAccountName: {{ include "iki.fullname" . }}-backup-health
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          {{- with .Values.imagePullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- include "iki.podSecurityContext" . | nindent 12 }}
+          containers:
+            - name: collect
+              image: {{ include "iki.image" . }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              args: ["collect_backup_health"]
+              env:
+                {{- include "iki.env" . | nindent 16 }}
+                - name: IKI_DB_POOL
+                  value: "false"
+              resources:
+                {{- toYaml $backup.resources | nindent 16 }}
+              securityContext:
+                {{- include "iki.containerSecurityContext" . | nindent 16 }}
+              volumeMounts:
+                {{- include "iki.volumeMounts" . | nindent 16 }}
+          volumes:
+            {{- include "iki.volumes" . | nindent 12 }}
+{{- end }}

@@ -2,7 +2,7 @@
  * drawn, each saved as an edit of the record from the revision read, and in its edit form. */
 
 import type { Schemas } from "@ikisci/sdk";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { assert, describe, expect, it, vi } from "vitest";
 
 import { entity, field, PROTEIN, PROTEIN_ID, renderApp, withTypes } from "./entity-fixtures";
@@ -361,11 +361,15 @@ describe("on the record page", () => {
     onSequence();
     const { user } = await renderApp("/entities/DNA-000001/");
     const card = await screen.findByRole("region", { name: "Features" });
-    await user.click(within(card).getByRole("button", { name: "Edit spliced" }));
+    // A pointer can open the editor without giving the button focus in WebKit.
+    fireEvent.click(within(card).getByRole("button", { name: "Edit spliced" }));
     const dialog = await screen.findByRole("dialog", { name: "Edit spliced" });
     await user.type(within(dialog).getByRole("textbox", { name: /^Name/ }), " 2");
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
     await screen.findByText("Saved spliced 2. Saved revision 3 of DNA-000001.");
+    await waitFor(() => {
+      expect(within(card).getByRole("button", { name: "Edit spliced 2" })).toHaveFocus();
+    });
     expect(sentFeatures(calls("PATCH")[0])).toEqual([TET, { ...JOINED, name: "spliced 2" }]);
     // Pressing tet on the map marks its row, brought into view, and its name takes focus.
     const scrolled = vi.fn();

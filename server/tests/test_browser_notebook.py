@@ -16,6 +16,7 @@ import pytest
 from org_world import World
 from playwright.sync_api import Page, expect
 from test_browser import (  # noqa: F401 - fixtures
+    PAGE_ERRORS,
     _orm_beside_playwright,
     assert_clean,
     browser,
@@ -25,10 +26,11 @@ from test_browser import (  # noqa: F401 - fixtures
     server,
     world,
 )
+from test_notebook_templates import choose_template
 from test_signatures import ready, second_factor_provider, signed
 
-from iki_plugin_iki__core.models import NotebookEntry
-from iki_server.entities import folders, notebooks, protocols, states
+from iki_plugin_iki__core.models import NotebookEntry, NotebookTemplate
+from iki_server.entities import folders, notebook_templates, notebooks, protocols, states
 from iki_server.entities import services as entities
 from iki_server.entities.models import Entity, FolderPlacement, NotebookEdit, Revision
 from iki_server.org import permissions
@@ -361,7 +363,7 @@ def test_an_entry_started_from_a_protocol_shows_its_steps_and_keeps_them(
     )
     assert_clean(page)
 
-    doc.get_by_role("textbox", name="Text").last.click()
+    doc.get_by_role("textbox", name="Text").last.press("End")
     page.keyboard.type("Thawed vial 3 at 09:10; 92% viable.")
     expect(doc.get_by_role("status")).to_have_text(re.compile(r"^Saved at "))
     _revision, body, pending = notebooks.draft(entry)
@@ -566,6 +568,7 @@ def test_a_template_manager_adds_the_experiment_template_and_an_author_starts_fr
     open_as: Any, world: World
 ) -> None:
     notebook(world)
+    choose_template(world)
     LabRoleGrant.objects.create(
         membership=world.project.memberships.get(user=world.users["admin"]),
         role="iki/core.template_manager",
@@ -584,9 +587,13 @@ def test_a_template_manager_adds_the_experiment_template_and_an_author_starts_fr
     page.wait_for_url(re.compile(r"/notebook/templates/NBT-\d+/$"))
     card = page.get_by_role("region", name=re.compile("^Experiment"))
     expect(card).to_contain_text("Purpose")
+    expect(card.get_by_role("button", name="Use template")).to_have_count(0)
     assert_clean(page)
     page.context.close()
 
+    template = NotebookTemplate.objects.get(owner_project=world.project, title="Experiment")
+    signed(world, "admin", str(template.pk), "signed", field="review")
+    template.refresh_from_db()
     page = open_as("editor", f"/projects/{world.project.slug}/notebook/templates/")
     expect(page.get_by_role("button", name="New template")).to_have_count(0)
     page.get_by_role("button", name="Use Experiment").click()
@@ -598,10 +605,30 @@ def test_a_template_manager_adds_the_experiment_template_and_an_author_starts_fr
     page.get_by_role("option", name=re.compile("^Round 2")).click()
     dialog.locator(".nb-start-carried").get_by_text("Purpose").wait_for()
     assert_clean(page)
+
+    successor = notebook_templates.new_draft(
+        world.users["admin"],
+        template,
+        template.revision,
+        {"body": [{"kind": "prompt", "prompt_label": "Revised purpose"}]},
+    )
+    signed(world, "admin", str(successor.entity.pk), "signed", field="review")
+    published = NotebookTemplate.objects.get(pk=successor.entity.pk)
+    with page.expect_response(f"**/notebook-templates/{template.pk}/start-from") as refused:
+        dialog.get_by_role("button", name="Create entry").click()
+    assert refused.value.status == 409
+    expect(dialog.get_by_text(re.compile("A newer edition is available"))).to_be_visible()
+    PAGE_ERRORS[page][:] = [e for e in PAGE_ERRORS[page] if "status of 409 (Conflict)" not in e]
+    expect(dialog.locator(".nb-start-carried").get_by_text("Revised purpose")).to_be_visible()
+    assert not NotebookEntry.objects.filter(title="SPR binding of ABL1 to imatinib").exists()
+
     dialog.get_by_role("button", name="Create entry").click()
     page.wait_for_url(re.compile(r"/entities/NBK-\d+/$"))
     started = NotebookEntry.objects.get(title="SPR binding of ABL1 to imatinib")
     assert values(started)["entry_kind"] == "experiment"
+    [pin] = values(started)["started_from_template"]
+    assert str(pin["record_id"]) == str(published.pk)
+    assert pin["record_revision"] == published.revision
     assert FolderPlacement.objects.filter(membership__entity_id=started.pk, folder=round_2).exists()
 
     # An experiment says which method it followed: here, none established yet.

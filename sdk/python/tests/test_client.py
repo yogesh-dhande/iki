@@ -581,6 +581,35 @@ def test_work_is_listed_page_by_page(fake: FakeIki, client: Client) -> None:
     assert fake.sent("GET", "/api/v1/me/open-work-items")[0].url.params["sort"] == "updated"
 
 
+def test_inspection_exports_use_the_frozen_revision_and_download_link(
+    fake: FakeIki, client: Client
+) -> None:
+    collection = f"/api/v1/projects/{PROJECT}/inspection-exports"
+    export = "/api/v1/inspection-exports/inspection-1"
+    made = {"id": "inspection-1", "state": "queued"}
+    ready = {**made, "state": "ready"}
+    signed = {"url": "https://files.example/signed", "sha256": "a" * 64}
+    fake.on("POST", collection, made)
+    fake.on("GET", export, ready)
+    fake.on("GET", export + "/content-url", signed)
+    started = client.inspections.start(
+        PROJECT,
+        "pack",
+        [{"record": "SMP-000001", "revision": 2}],
+        reason="Inspection",
+        linked=True,
+    )
+    assert started["id"] == "inspection-1" and started["state"] == "queued"
+    assert fake.body("POST", collection) == {
+        "kind": "pack",
+        "records": [{"record": "SMP-000001", "revision": 2}],
+        "reason": "Inspection",
+        "linked": True,
+    }
+    assert client.inspections.get("inspection-1")["state"] == "ready"
+    assert client.inspections.download_link("inspection-1")["sha256"] == signed["sha256"]
+
+
 def test_notifications_are_listed_and_chosen(fake: FakeIki, client: Client) -> None:
     told: dict[str, Any] = {
         "id": "n1",
@@ -1471,6 +1500,35 @@ def test_signatures_are_read_and_checked_never_given(fake: FakeIki, client: Clie
     assert not [name for name in dir(client.signatures) if name.startswith("sign")]
 
 
+def test_team_membership_preview_and_writes(fake: FakeIki, client: Client) -> None:
+    team, user = "01a1ee10-0000-7000-8000-000000000001", "01a1ee10-0000-7000-8000-000000000002"
+    base = f"/api/v1/teams/{team}/members"
+    person = f"{base}/{user}"
+    ordinary = {"user": {"id": user}, "role": "member"}
+    admin = {**ordinary, "role": "admin"}
+    preview = {
+        "changes_membership": True,
+        "projects": [],
+        "assignments": [],
+        "next_assignment_cursor": None,
+    }
+    fake.on("GET", base, page([]), page([ordinary]))
+    fake.on("POST", f"{person}/preview", preview)
+    fake.on("PUT", person, ordinary)
+    fake.on("PUT", f"{person}/role", admin)
+    fake.on("DELETE", person, httpx2.Response(204))
+
+    assert client.teams.preview(team, user, "add") == preview
+    assert fake.body("POST", f"{person}/preview") == {"operation": "add"}
+    assert list(client.teams.members(team)) == []
+    assert client.teams.add_member(team, user)["role"] == "member"
+    assert next(iter(client.teams.members(team)))["user"]["id"] == user
+    assert client.teams.set_role(team, user, "admin")["role"] == "admin"
+    assert fake.body("PUT", f"{person}/role") == {"role": "admin"}
+    client.teams.remove_member(team, user)
+    assert fake.sent("DELETE", person)
+
+
 def test_every_list_is_read_a_page_of_limit_at_a_time(client: Client) -> None:
     """ADR 0291: every method that reads a list takes ``limit``, 50 by default as the API's
     own, and returns a :class:`Results` that follows the pages; none says ``page_size``."""
@@ -1575,3 +1633,11 @@ def test_notebook_capture_submission_sends_the_saved_edit_and_key(
     )
     assert fake.requests[-1].headers["If-Match"] == '"4"'
     assert json.loads(fake.requests[-1].content) == payload
+
+
+def test_backup_health_reads_the_admin_endpoint(fake: FakeIki, client: Client) -> None:
+    health = {"pitr": "disabled", "alerts": [{"code": "pitr_disabled", "severity": "critical"}]}
+    fake.on("GET", "/api/v1/backup-health", health)
+    found = client.backup_health()
+    assert found["pitr"] == "disabled"
+    assert found["alerts"][0]["code"] == "pitr_disabled"

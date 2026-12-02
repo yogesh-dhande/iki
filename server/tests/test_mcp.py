@@ -144,12 +144,20 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
     listed = (await rpc(token, "tools/list")).json()["result"]["tools"]
     assert [t["name"] for t in listed] == [
         "whoami",
+        "get_backup_health",
         "list_work_items",
         "get_review_assignments",
         "list_eligible_reviewers",
         "assign_reviewer",
         "list_my_review_assignments",
         "list_projects",
+        "list_teams",
+        "get_team",
+        "list_team_members",
+        "preview_team_roster_change",
+        "add_team_member",
+        "remove_team_member",
+        "set_team_member_role",
         "list_lab_roles",
         "list_lab_lists",
         "list_lab_list_options",
@@ -164,6 +172,10 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "export_entities",
         "get_entity_export",
         "get_entity_export_download_link",
+        "export_inspection",
+        "list_inspection_exports",
+        "get_inspection_export",
+        "get_inspection_export_download_link",
         "get_entity",
         "get_registry_entry",
         "get_entity_history",
@@ -209,6 +221,7 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "create_notebook_template",
         "get_notebook_template",
         "edit_notebook_template",
+        "create_notebook_template_edition",
         "list_notebook_template_revisions",
         "get_notebook_template_revision",
         "start_notebook_from_template",
@@ -259,6 +272,9 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "rerun_workflow_run",
     ]
     writes = {
+        "add_team_member",
+        "remove_team_member",
+        "set_team_member_role",
         "assign_reviewer",
         "create_app",
         "create_view",
@@ -290,6 +306,7 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "finish_notebook_protocol_steps",
         "create_notebook_template",
         "edit_notebook_template",
+        "create_notebook_template_edition",
         "start_notebook_from_template",
         "submit_request",
         "draw_amount",
@@ -303,8 +320,9 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "run_workflow",
         "cancel_workflow_run",
         "rerun_workflow_run",
-        # It makes a file, kept a week (ADR 0229), though it changes no record.
+        # These make retained files, though they change no record.
         "export_entities",
+        "export_inspection",
     }
     for t in listed:
         assert t["annotations"]["readOnlyHint"] is (t["name"] not in writes), t["name"]
@@ -373,6 +391,46 @@ async def test_a_token_for_the_mcp_server_works_its_tools(world: World) -> None:
 
 
 # --- Reading ------------------------------------------------------------------------------------
+
+
+async def test_team_tools_preview_and_apply_as_the_signed_in_person(world: World) -> None:
+    team = str(world.team.pk)
+    maintainer = str(world.users["team_member"].pk)
+    member = str(world.users["outsider"].pk)
+    admin_token = await token_for(world, "org_admin", scope="read admin")
+    promoted = data(
+        await tool(admin_token, "set_team_member_role", team=team, user=maintainer, role="admin")
+    )
+    assert promoted["role"] == "admin"
+
+    token = await token_for(world, "team_member", scope="read admin")
+    assert data(await tool(token, "get_team", team=team))["can"]["manage_roster"]
+    impact = data(
+        await tool(token, "preview_team_roster_change", team=team, user=member, operation="add")
+    )
+    assert impact == {
+        "changes_membership": True,
+        "projects": [],
+        "assignments": [],
+        "next_assignment_cursor": None,
+    }
+    assert [
+        item["user"]["id"]
+        for item in data(await tool(token, "list_team_members", team=team))["items"]
+    ] == [maintainer]
+    assert data(await tool(token, "add_team_member", team=team, user=member))["role"] == "member"
+    assert data(await tool(token, "remove_team_member", team=team, user=member)) == {
+        "removed": True
+    }
+
+    await ProjectMembership.objects.acreate(
+        project=world.project, user=world.users["team_member"], role=ProjectRole.VIEWER
+    )
+    limited = await token_for(world, "team_member", scope="read admin", projects=[world.project])
+    denied = await tool(
+        limited, "preview_team_roster_change", team=team, user=member, operation="add"
+    )
+    assert denied.get("isError") is True
 
 
 async def test_tools_answer_as_the_api_does(world: World) -> None:
@@ -1873,3 +1931,15 @@ async def test_project_folders_use_the_same_placements_and_audit_events(world: W
         )
     ) == {"deleted": second["id"]}
     assert data(await tool(viewer, "list_record_folders", ref=ref))["items"] == []
+
+
+async def test_backup_health_requires_an_org_admin_with_read_and_admin_scopes(world: World) -> None:
+    admin = await token_for(world, "org_admin", scope="read admin")
+    status = data(await tool(admin, "get_backup_health"))
+    assert status["pitr"] == "unknown"
+    assert "pitr_unknown" in {alert["code"] for alert in status["alerts"]}
+
+    for principal, scopes in [("org_admin", "read"), ("compute_admin", "read admin")]:
+        token = await token_for(world, principal, scope=scopes)
+        refused = await tool(token, "get_backup_health")
+        assert refused.get("isError") is True, refused

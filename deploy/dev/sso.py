@@ -23,6 +23,7 @@ import math
 import os
 import re
 import secrets
+import shutil
 import struct
 import subprocess
 import sys
@@ -370,6 +371,88 @@ def set_up(admin: str, protocol: str = "oidc") -> requests.Session:
         fail(f"finishing setup landed on {response.url}")
     ok(f"setup finished through Keycloak ({protocol.upper()}); {admin} is an Org Admin")
     return session
+
+
+def operator_set_up(admin: str) -> requests.Session:
+    """Run the chart's optional bootstrap Job against the fresh dev deployment."""
+    job = "iki-operator-bootstrap"
+    realm = json.loads(kubectl("get", "configmap", "keycloak-realm", "-o", "json"))
+    users = json.loads(realm["data"]["iki-realm.json"])["users"]
+    (subject,) = (user["id"] for user in users if user["username"] == admin)
+    password = secret("keycloak-dev", "IKI_DEV_OIDC_CLIENT_SECRET")
+    config = {
+        "protocol": "oidc",
+        "organization_name": "Development",
+        "display_name": "Keycloak",
+        "admin_subject": subject,
+        "provider_id": "sso-dev",
+        "issuer": ISSUER,
+        "client_id": "iki-web",
+        "client_secret": password,
+        "signing_assurance": "oidc_acr",
+        "signing_contexts": "mfa",
+    }
+    deploy = Path(__file__).resolve().parents[1]
+    web = json.loads(kubectl("get", "deployment", "iki-web", "-o", "json"))
+    (image,) = (
+        container["image"]
+        for container in web["spec"]["template"]["spec"]["containers"]
+        if container["name"] == "web"
+    )
+    repository, _, tag = image.rpartition(":")
+    helm = shutil.which("helm")
+    if helm is None:
+        fail("helm is required to render the operator bootstrap Job")
+    manifest = subprocess.run(  # noqa: S603 - fixed argv
+        [
+            helm,
+            "template",
+            "iki",
+            str(deploy / "helm/iki"),
+            "--namespace",
+            NAMESPACE,
+            "-f",
+            str(deploy / "dev/values-dev.yaml"),
+            "--set-string",
+            f"image.repository={repository}",
+            "--set-string",
+            f"image.tag={tag}",
+            "--set-string",
+            f"operatorBootstrap.existingSecret={job}",
+            "--show-only",
+            "templates/operator-bootstrap-job.yaml",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    ).stdout
+    # The Job receives this Secret as a file. Its data stays off argv and out of Helm.
+    kubectl(
+        "create",
+        "-f",
+        "-",
+        stdin=json.dumps(
+            {
+                "apiVersion": "v1",
+                "kind": "Secret",
+                "metadata": {"name": job},
+                "stringData": {"bootstrap.json": json.dumps(config)},
+            }
+        ),
+    )
+    try:
+        kubectl("create", "-f", "-", stdin=manifest)
+        kubectl("wait", "--for=condition=complete", f"job/{job}", "--timeout=150s")
+        job_log = kubectl("logs", f"job/{job}")
+        assert "First administrator invited until" in job_log  # noqa: S101
+        assert password not in job_log and subject not in job_log  # noqa: S101
+        session = sign_in_as(admin)
+        assert "org_admin" in api_call(session, "GET", "/me").json()["org_roles"]  # noqa: S101
+        ok("the operator bootstrap Job verified OIDC and invited the first Org Admin")
+        return session
+    finally:
+        kubectl("delete", "secret", job)
 
 
 def post(
@@ -4430,26 +4513,47 @@ def choose_notebook_review(alice: requests.Session, project: dict[str, Any]) -> 
 def ensure_experiment_template(
     session: requests.Session, project: dict[str, Any]
 ) -> dict[str, Any]:
-    """Install the stock Experiment document as a reusable template in this project."""
-    give_lab_roles(session, project, "iki/core.template_manager")
-    templates = every(session, f"/notebook-templates?project_id={project['id']}&q=Experiment")
-    for template in templates:
-        if (
-            template["title"] == "Experiment"
-            and template["entry_kind"] == "experiment"
-            and template["owner_project"] == project["id"]
-        ):
-            return template
-    made = api_call(
+    """Publish the stock Experiment blank form as its author in this project."""
+    manager = "iki/core.template_manager"
+    give_lab_roles(session, project, manager)
+    choose_review(
         session,
-        "POST",
-        "/notebook-templates",
-        {"project": project["id"], "title": "Experiment", "entry_kind": "experiment"},
+        project,
+        "iki/core.NotebookTemplate",
+        procedure="iki/core.notebook_template_review@1",
+        binding={"author": manager, "approver": "iki/core.template_approver"},
     )
-    if made.status_code != 201:
-        fail(f"creating the Experiment template answered HTTP {made.status_code}: {made.text}")
-    created_template: dict[str, Any] = made.json()
-    return created_template
+    path = "/notebook-templates"
+    matching = [
+        template
+        for template in every(session, f"{path}?project_id={project['id']}&q=Experiment")
+        if template["title"] == "Experiment"
+        and template["entry_kind"] == "experiment"
+        and template["owner_project"] == project["id"]
+    ]
+    if published := next((template for template in matching if template["can_start"]), None):
+        return published
+    draft = next((template for template in matching if template["review"] == "recorded"), None)
+    if draft is None:
+        if legacy := next(iter(matching), None):
+            made = api_call(
+                session, "POST", f"{path}/{legacy['id']}/editions", {}, seen(legacy["revision"])
+            )
+        else:
+            made = api_call(
+                session,
+                "POST",
+                path,
+                {"project": project["id"], "title": "Experiment", "entry_kind": "experiment"},
+            )
+        if made.status_code != 201:
+            fail(f"creating the Experiment template answered HTTP {made.status_code}: {made.text}")
+        draft = made.json()
+    published_signing = signing(session, draft, "signed", "alice", field="review")
+    if not published_signing["set"]:
+        fail(f"the Experiment template was not published: {published_signing}")
+    current: dict[str, Any] = api_call(session, "GET", f"{path}/{draft['id']}").json()
+    return current
 
 
 def choose_verification_review(alice: requests.Session, project: dict[str, Any]) -> None:
@@ -7708,6 +7812,7 @@ def main() -> None:
     parser.add_argument(
         "--fixtures", action="store_true", help="also run checks that require the dev-ci overlay"
     )
+    parser.add_argument("--operator-bootstrap", action="store_true")
     parser.add_argument("--admin", default="bob", help="Keycloak user who finishes setup")
     parser.add_argument("--iki-port", type=int, default=8000)
     parser.add_argument("--keycloak-port", type=int, default=8080)
@@ -7727,7 +7832,10 @@ def main() -> None:
     LIMS["url"] = f"http://127.0.0.1:{args.lims_port}"
     FOLDCLOUD_REQUESTS["url"] = f"http://127.0.0.1:{args.foldcloud_port}/requests"
     route(args.iki_port, args.keycloak_port)
-    admin = set_up(args.admin)
+    if args.operator_bootstrap and browser().get(f"{IKI}/login/").status_code == 503:
+        admin = operator_set_up(args.admin)
+    else:
+        admin = set_up(args.admin)
     if args.check:
         project = check("alice", admin, (args.iki_port, args.keycloak_port))
         provisioning(admin)
