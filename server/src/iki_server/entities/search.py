@@ -1052,7 +1052,7 @@ def queryset(
             if search.type
             else any_of or set(registry.types())
         )
-        found = found.filter(matching(user, search.q.strip(), names))
+        found = found.filter(matching(user, search.q.strip(), names, project=search.project))
     errors: list[tuple[str, str]] = []
     if search.where is not None:
         within = (
@@ -1184,8 +1184,8 @@ def looks_like_hrid(q: str) -> bool:
     return _HRID_START.fullmatch(q) is not None
 
 
-def matching(user: User, q: str, type_names: set[str]) -> Q:
-    """Entities whose HRID contains ``q``, or whose title's text fields do.
+def matching(user: User, q: str, type_names: set[str], *, project: uuid.UUID | None = None) -> Q:
+    """Entities matching ``q`` by HRID, title fields or notebook document.
 
     One ``IN`` over a union, not an ``OR``: each part then uses its own trigram index.
     ``q`` shaped like the start of an HRID (``prt-0001``) finds the HRIDs that start
@@ -1197,7 +1197,7 @@ def matching(user: User, q: str, type_names: set[str]) -> Q:
     hrid = Q(hrid__startswith=q.upper()) if looks_like_hrid(q) else Q(hrid__containing=q)
     parts: list[QuerySet[Any]] = [Entity.objects.filter(hrid).values("pk")]
     if any(notebooks.is_entry(name) for name in type_names):
-        parts.append(notebook_search.matching(user, q).values("entity_id"))
+        parts.append(notebook_search.matching(user, q, project=project).values("entity_id"))
     for name in sorted(type_names):
         entity_type = registry.types()[name]
         if name == "iki/core.Entity" or entity_type.abstract:

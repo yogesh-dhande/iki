@@ -1350,7 +1350,11 @@ def _entries_in(user: User, target: Any, filters: NotebookEntryFilters) -> Query
         entries = entries.filter(
             Q(hrid__icontains=q)
             | Q(title__icontains=q)
-            | Q(pk__in=notebook_search.matching(user, q, draft=True).values("entity_id"))
+            | Q(
+                pk__in=notebook_search.matching(user, q, project=target.pk, draft=True).values(
+                    "entity_id"
+                )
+            )
         )
     latest = NotebookEdit.objects.filter(entity=OuterRef("pk")).order_by("-sequence")
     revised = Revision.objects.filter(entity_id=OuterRef("pk")).order_by("-number")

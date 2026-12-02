@@ -2,11 +2,13 @@
 
 import json
 from typing import Any
+from urllib.parse import urlencode
 from uuid import UUID
 
 import pytest
 from api_client import Api, problem, seen
 from org_world import World, build_world
+from scan_fixtures import clean_blob
 from test_files import add
 from test_notebook_entries import (
     AUTHOR,
@@ -17,16 +19,22 @@ from test_notebook_entries import (
     draft_path,
     fixture_file,
     make,
+    prose,
     response,
 )
+from test_oauth import bearer
 from test_registrations import CSV, lab, put, register, run_tasks
 from test_signatures import ready, signed
 from test_spreadsheet_imports import proteins
 from test_states import roles
+from test_token_reach import token_for
 from test_workers import queued
 
 from iki_server.audit.models import AuditEvent
+from iki_server.entities import notebook_search
 from iki_server.files.models import File
+from iki_server.org import permissions
+from iki_server.org.models import ProjectMembership, ProjectRole
 from iki_server.runs import triggers
 from iki_server.runs.models import (
     EffectKind,
@@ -58,6 +66,50 @@ def attach(api: Api, url: str, draft: dict[str, Any], file_id: str, **fields: st
         {"edit": draft["edit"], "file": file_id, **fields},
         headers=seen(draft["revision"]),
     )
+
+
+def test_document_search_applies_person_and_token_scope_before_matching(world: World) -> None:
+    other = build_world("Other ")
+    roles(other, editor=(AUTHOR,), admin=(REVIEWER,), viewer=(QA,))
+    choose(other, "author_signed")
+    terms = ("Bench annotation", "Detector caption", "Instrument filename")
+    entries = []
+    for project_world, sha in ((world, "a"), (other, "b")):
+        file = File.objects.create(
+            blob=clean_blob(sha256=sha * 64, size=12, storage_uri=f"s3://iki/{sha}"),
+            name=f"{terms[2]} {sha}.txt",
+            media_type="text/plain",
+            project=project_world.project,
+        )
+        entries.append(
+            make(
+                project_world,
+                title=f"Notebook {sha}",
+                body=[prose(terms[0]), {"kind": "file", "file": str(file.pk), "caption": terms[1]}],
+            )["id"]
+        )
+
+    person = world.users["editor"]
+    for term in terms:
+        assert list(notebook_search.matching(person, term).values_list("entity_id", flat=True)) == [
+            UUID(entries[0])
+        ]
+
+    ProjectMembership.objects.create(project=other.project, user=person, role=ProjectRole.VIEWER)
+    permissions.forget(person)
+    token = token_for(person, projects=[world.project], scopes=["read"])
+    scope = permissions.TokenLimits(
+        scopes=frozenset({"read"}), projects=frozenset({world.project.pk})
+    )
+    permissions.limit_to(person, scope)
+    for term in terms:
+        assert list(notebook_search.matching(person, term).values_list("entity_id", flat=True)) == [
+            UUID(entries[0])
+        ]
+        url = "/search?" + urlencode({"kind": "entities", "q": term})
+        [group] = response(bearer(token, "GET", url))["groups"]
+        assert group["total"] == 1
+        assert [result["id"] for result in group["results"]] == entries[:1]
 
 
 def test_uploaded_format_fires_once_attaching_and_replacing_fire_nothing(
