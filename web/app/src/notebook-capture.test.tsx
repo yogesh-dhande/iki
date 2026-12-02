@@ -493,6 +493,43 @@ describe("a protocol run in an entry", () => {
     });
   });
 
+  it("sends the next outcome over the revision the last one made, once the entry is read again", async () => {
+    onEntry([step(E1, "Thaw one vial of HEK293 on ice"), step(E2, "Count with trypan blue")], {
+      protocol_version: [{ record_id: "00000000-0000-7000-8000-0000000000c1", record_revision: 4 }],
+    });
+    runs([
+      [`PUT ${RUN}/steps/${P1}`, { ...run(["done", "pending"]), revision: 4 }],
+      [`PUT ${RUN}/steps/${P2}`, { ...run(["done", "done"]), revision: 5 }],
+    ]);
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const panel = await screen.findByRole("region", { name: "Protocol run" });
+    // Reading the entry again after the first outcome is slow.
+    let reread: () => void = () => undefined;
+    answer(
+      `GET ${DRAFT}`,
+      () =>
+        new Promise((resolve) => {
+          reread = () => {
+            resolve({ id: ENTRY_ID, revision: 4, edit: 5, pending: false, body: [] });
+          };
+        }),
+    );
+    await user.click(screen.getByRole("button", { name: "Done: Thaw one vial of HEK293 on ice" }));
+    await waitFor(() => {
+      expect(panel).toHaveTextContent("1 of 2 required steps have an outcome.");
+    });
+    await user.click(screen.getByRole("button", { name: "Done: Count with trypan blue" }));
+    // Not sent over revision 3, which Iki would refuse as stale.
+    expect(calls("PUT", `${RUN}/steps/${P2}`)).toEqual([]);
+    reread();
+    await waitFor(() => {
+      expect(panel).toHaveTextContent("2 of 2 required steps have an outcome.");
+    });
+    expect(calls("PUT", `${RUN}/steps/${P2}`).map((c) => c.headers.get("If-Match"))).toEqual([
+      '"4"',
+    ]);
+  });
+
   it("records a deviation with what was done instead, and marks the rest done", async () => {
     onEntry([step(E1, "Thaw one vial of HEK293 on ice"), step(E2, "Count with trypan blue")], {
       protocol_version: [{ record_id: "00000000-0000-7000-8000-0000000000c1", record_revision: 4 }],
