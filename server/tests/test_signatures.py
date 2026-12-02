@@ -758,7 +758,7 @@ def test_google_workspace_oidc_cannot_be_used_for_signing(lab: World, oidc: Fake
         },
         headers={"If-Match": reviewed["ETag"]},
     )
-    assert answer.status_code == 403, answer.content
+    assert answer.status_code == 409, answer.content
     assert (
         "Google Workspace over OpenID Connect can’t be used for Part 11 signing"
         in (answer.json()["detail"])
