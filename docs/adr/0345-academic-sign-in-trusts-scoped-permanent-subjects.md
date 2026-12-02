@@ -5,7 +5,7 @@
 - Refines: [0023](0023-sso-only-sign-in-and-setup-link-wizard.md),
   [0026](0026-saml-and-scim-provisioning.md),
   [0124](0124-signing-signs-in-again-at-the-identity-provider.md),
-  [0151](0151-a-first-sign-in-links-by-what-the-identity-provider-vouches-for.md)
+  [0151](0151-a-first-sign-in-links-by-what-the-provider-vouches-for.md)
 
 ## Context
 
