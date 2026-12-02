@@ -49,11 +49,11 @@ def test_discarded_draft_ages_out_of_the_files_api(world: World, s3: Any, settin
     assert not AuditEvent.objects.filter(action="file.draft_pruned").exists()
 
     Upload.objects.filter(pk=draft["id"]).update(discarded_at=timezone.now() - timedelta(hours=2))
-    hold = holds.place(world.users["admin"], world.project, "Inspection")
+    hold = holds.place(world.users["org_admin"], world.project, "Inspection")
     call_command("maintain", stdout=StringIO())
     assert api.get(path).status_code == 200
     assert not AuditEvent.objects.filter(action="file.draft_pruned").exists()
-    holds.release(world.users["admin"], hold, reason="Inspection completed")
+    holds.release(world.users["org_admin"], hold, reason="Inspection completed")
 
     out = StringIO()
     call_command("maintain", stdout=out)
