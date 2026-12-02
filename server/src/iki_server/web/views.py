@@ -11,6 +11,7 @@ from django.shortcuts import redirect, render
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
+from iki_server.setup import bootstrap
 from iki_server.setup.models import Installation
 from iki_server.web import frontend
 from iki_server.web.ratelimit import RateLimiter, client_key
@@ -24,7 +25,7 @@ csp_report_limiter = RateLimiter("csp_report", limit_per_minute=30)
 
 @require_GET
 def home(request: HttpRequest) -> HttpResponse:
-    if not Installation.get().is_set_up:
+    if not Installation.get().is_set_up and bootstrap.pending(request) is None:
         return redirect("setup:start")
     return app(request)
 

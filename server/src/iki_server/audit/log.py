@@ -35,6 +35,7 @@ logger = structlog.get_logger("iki.audit")
 #: Every action Iki records, with how the audit page describes it.
 ACTIONS: dict[str, str] = {
     "setup.link_created": "Created a setup link",
+    "setup.bootstrap_invited": "Invited the first administrator through operator bootstrap",
     "setup.completed": "Finished setup",
     "identity_provider.enabled": "Turned on an identity provider",
     "identity_provider.signing_assurance_changed": "Changed signing assurance",
