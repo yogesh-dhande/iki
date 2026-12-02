@@ -23,6 +23,10 @@ def test_an_experiment_witness_reads_the_pinned_notebook_evidence(lab: Lab) -> N
         assert started.status_code == 201, started.text
         entry = started.json()
         assert entry["hrid"].startswith("NBK-")
+        assert entry["template_start"] == {
+            "record_id": template["id"],
+            "record_revision": template["approved_revision"],
+        }
         url = f"/notebook-entries/{entry['id']}"
         draft = sso.api_call(author, "GET", url + "/draft").json()
         body = [*draft["body"], {"kind": "record", "record_id": reading["id"]}]

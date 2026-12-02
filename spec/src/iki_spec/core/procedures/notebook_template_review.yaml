@@ -1,0 +1,55 @@
+apiVersion: iki/v1
+kind: ReviewProcedure
+name: notebook_template_review
+version: 1
+label: Notebook template approval
+description: Publish a blank form with authorship in Research or independent approval in Regulated QC.
+slots:
+  author:
+    label: Author
+    description: Writes and submits the blank form.
+  approver:
+    label: Approver
+    description: Independently approves the blank form.
+states:
+  recorded:
+    label: Draft
+    description: The author can edit the blank form before submitting it.
+    set_by: approver
+    reason: required
+  signed:
+    label: Published by author
+    description: The author signed and published this blank form.
+    set_by: author
+    locks: true
+    maker: true
+    signature:
+      meaning: authorship
+      statement: I publish this blank form for use as a notebook entry template.
+  submitted:
+    label: Submitted
+    description: The author signed and submitted this blank form for independent approval.
+    set_by: author
+    locks: true
+    maker: true
+    signature: { meaning: authorship }
+    returns: { to: recorded, by: approver }
+  approved:
+    label: Approved and published
+    description: An independent approver signed and published this blank form.
+    set_by: approver
+    locks: true
+    signature:
+      meaning: approval
+      statement: I approve this blank form for use as a notebook entry template.
+    independent_of: [creator, editors, signers: [submitted]]
+flows:
+  research:
+    label: Research
+    summary: The author signs and publishes the blank form.
+    route: [recorded, signed]
+  regulated_qc:
+    label: Independent approval (Regulated QC)
+    summary: The author submits the blank form and an independent approver signs and publishes it.
+    route: [recorded, submitted, approved]
+    moves: { recorded: [submitted] }

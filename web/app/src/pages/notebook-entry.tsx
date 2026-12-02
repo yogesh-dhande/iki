@@ -5,7 +5,7 @@
  * experiment is a notebook entry, so its page has the same.
  */
 
-import { ifMatch, unwrap } from "@ikisci/sdk";
+import { ifMatch, unwrap, type Schemas } from "@ikisci/sdk";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
@@ -28,6 +28,7 @@ import {
   protocolRunQuery,
   recentRevisionsQuery,
   stepOutcomes,
+  templateEditionQuery,
   type Block,
   type NotebookChild,
   type NotebookRow,
@@ -256,6 +257,7 @@ function InTheNotebook({ entity, types }: { entity: Entity; types: EntityType[] 
   const refs = entity.refs as Record<string, { hrid: string; title: string } | undefined>;
   const parentRef = parent ? refs[parent] : undefined;
   const originRef = origin ? refs[origin.record_id] : undefined;
+  const template = (entity.values["started_from_template"] as Schemas["NotebookOriginPin"][])?.[0];
   return (
     <section className="card nb-place" aria-labelledby={`${id}-title`}>
       <h2 className="section-title" id={`${id}-title`}>
@@ -300,9 +302,32 @@ function InTheNotebook({ entity, types }: { entity: Entity; types: EntityType[] 
             </dd>
           </>
         ) : null}
+        {template && project ? (
+          <>
+            <dt>Template edition</dt>
+            <dd>
+              <TemplateOrigin edition={template} project={project.id} />
+            </dd>
+          </>
+        ) : null}
       </dl>
       <ChildEntries entity={entity} types={types} />
     </section>
+  );
+}
+
+function TemplateOrigin({
+  edition,
+  project,
+}: {
+  edition: Schemas["NotebookOriginPin"];
+  project: string;
+}) {
+  const exact = useQuery(templateEditionQuery(project, edition)).data;
+  return (
+    <>
+      {exact?.title ?? "Notebook template"}, revision {edition.record_revision}
+    </>
   );
 }
 

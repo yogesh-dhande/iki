@@ -31,7 +31,10 @@ roles:
 
   template_manager:
     label: Template manager
-    description: Creates, revises, and shares notebook entry templates in their project.
+    description: Creates, revises, shares, and retires notebook entry templates in their project.
+  template_approver:
+    label: Template approver
+    description: Independently approves notebook entry template editions.
 
 # The first media type is canonical. A suffix shared by variants in this plugin
 # lists its default variant first. See ADRs 0213 and 0214.

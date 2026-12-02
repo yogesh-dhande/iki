@@ -22,7 +22,12 @@ export { NOTEBOOK };
 
 export const NOTEBOOK_ENTRY = "iki/core.NotebookEntry";
 /** The fields the editor and the notebook's own panels show, not the record's Values. */
-export const NOTEBOOK_FIELDS = new Set(["body", "part_of", "started_from"]);
+export const NOTEBOOK_FIELDS = new Set([
+  "body",
+  "part_of",
+  "started_from",
+  "started_from_template",
+]);
 /** As many blocks as an entry can have (its type's `max_items`). */
 export const MAX_BLOCKS = 200;
 
@@ -1148,6 +1153,28 @@ export type ProtocolRun = Schemas["ProtocolRunOut"];
 
 /** The protocol version an entry started from and each step's outcome (ADR 0335): kept
  * under ENTITIES, as recording an outcome makes a revision of the entry. */
+export function templateEditionQuery(project: string, edition: Schemas["NotebookOriginPin"]) {
+  return queryOptions({
+    queryKey: [
+      ...ENTITIES,
+      "template-edition",
+      project,
+      edition.record_id,
+      edition.record_revision,
+    ],
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await iki.GET("/api/v1/notebook-templates/{ref}/revisions/{number}", {
+          params: {
+            path: { ref: edition.record_id, number: edition.record_revision },
+            query: { project_id: project },
+          },
+          signal,
+        }),
+      ),
+  });
+}
+
 export function protocolRunQuery(id: string) {
   return queryOptions({
     queryKey: [...ENTITIES, "protocol-run", id],

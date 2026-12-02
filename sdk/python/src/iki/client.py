@@ -78,6 +78,7 @@ if TYPE_CHECKING:
         NotebookSavedEditOut,
         NotebookStartFromIn,
         NotebookStartOut,
+        NotebookTemplateChanges,
         NotebookTemplateEdition,
         NotebookTemplateIn,
         NotebookTemplateOut,
@@ -1376,7 +1377,7 @@ class Notebooks(_Part):
     def templates(
         self, project: str, *, q: str = "", archived: bool = False, limit: int = DEFAULT_LIMIT
     ) -> Results[NotebookTemplateSummary]:
-        """List the templates the project's members can use."""
+        """List current editions and drafts the caller can see. Use can_start to select one."""
         return _pages(
             self._client,
             "/notebook-templates",
@@ -1396,7 +1397,7 @@ class Notebooks(_Part):
         )
 
     def create_template(self, payload: NotebookTemplateIn) -> NotebookTemplateOut:
-        """Create a template as a Template manager."""
+        """Draft a blank form as a Template manager, for approval before use."""
         return cast(
             "NotebookTemplateOut", self._client.request("POST", "/notebook-templates", json=payload)
         )
@@ -1415,26 +1416,43 @@ class Notebooks(_Part):
             ),
         )
 
+    def create_template_edition(
+        self, ref: str, *, revision: int, changes: NotebookTemplateChanges | None = None
+    ) -> NotebookTemplateOut:
+        """Copy a published edition or legacy template into a separately reviewed draft."""
+        return cast(
+            "NotebookTemplateOut",
+            self._client.request(
+                "POST",
+                _path("/notebook-templates/{ref}/editions", ref=ref),
+                json=changes if changes is not None else {},
+                headers=if_match(revision),
+            ),
+        )
+
     def template_revisions(
         self, ref: str, *, limit: int = DEFAULT_LIMIT
     ) -> Results[NotebookTemplateRevision]:
-        """List the owning project's saved template editions."""
+        """List the owning project's saved revisions of a template edition."""
         return _pages(
             self._client, _path("/notebook-templates/{ref}/revisions", ref=ref), limit=limit
         )
 
-    def template_revision(self, ref: str, revision: int) -> NotebookTemplateEdition:
-        """Read a template document at a particular revision."""
+    def template_revision(
+        self, ref: str, revision: int, *, project: str | None = None
+    ) -> NotebookTemplateEdition:
+        """Read a template revision. A receiving project can read an edition it used."""
         return cast(
             "NotebookTemplateEdition",
             self._client.request(
                 "GET",
                 _path("/notebook-templates/{ref}/revisions/{number}", ref=ref, number=revision),
+                params={"project_id": project} if project else None,
             ),
         )
 
     def start_from_template(self, ref: str, payload: NotebookStartFromIn) -> NotebookStartOut:
-        """Start a reviewed entry using the active template."""
+        """Start an entry using the current approved template edition."""
         return cast(
             "NotebookStartOut",
             self._client.request(

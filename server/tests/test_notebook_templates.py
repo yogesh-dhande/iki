@@ -1,20 +1,41 @@
-"""The entry template library shares reusable documents without sharing experiments."""
+"""The entry template library issues signed, controlled blank forms."""
 
 from typing import Any
 
 import pytest
 from api_client import Api, problem, seen
+from django.core.exceptions import PermissionDenied
 from org_world import World, build_world
 from test_notebook_entries import choose, prose, response, section
 from test_notebook_protocols import approve, date_in, draft, family, publish, run_url, step
-from test_signatures import begin, ready
-from test_states import roles
+from test_signatures import begin, ready, second_factor_provider, signed, standing
+from test_states import put, roles
 
 from iki_server.entities import notebook_templates, services
 from iki_server.entities.models import Entity
 from iki_server.org.services import Refused
+from iki_server.reviews import choices
 
 pytestmark = pytest.mark.django_db
+
+MANAGER = "iki/core.template_manager"
+APPROVER = "iki/core.template_approver"
+
+
+def choose_template(world: World, flow: str = "research") -> None:
+    choices.choose(
+        world.users["admin"],
+        project=world.project,
+        type_name=notebook_templates.TYPE,
+        procedure=notebook_templates.REVIEW_PROCEDURE,
+        flow=flow,
+        binding={"author": MANAGER, "approver": APPROVER},
+    )
+
+
+def publish_template(world: World, ref: str) -> int:
+    signed(world, "editor", ref, "signed", field="review")
+    return Entity.objects.get(pk=ref).revision
 
 
 @pytest.fixture
@@ -26,9 +47,10 @@ def prompt(label: str = "Setting") -> dict[str, Any]:
     return {"kind": "prompt", "prompt_label": label, "prompt_hint": "Enter the instrument setting."}
 
 
-def test_templates_have_plain_history_and_require_a_manager(world: World) -> None:
+def test_templates_have_review_history_and_require_a_manager(world: World) -> None:
     ready(world)
     choose(world, "author_signed")
+    choose_template(world)
     client = Api(world.browser("editor"))
     payload = {
         "project": str(world.project.pk),
@@ -45,25 +67,24 @@ def test_templates_have_plain_history_and_require_a_manager(world: World) -> Non
     ref = f"/notebook-templates/{row['id']}"
     manager_edit = response(client.patch(ref, {"title": "Display setup template"}, headers=seen(1)))
     assert manager_edit["revision"] == 2
-    assert (
-        Api(world.browser("via_team"))
-        .patch(ref, {"title": "Cannot edit"}, headers=seen(2))
-        .status_code
-        == 403
-    )
+    other = Api(world.browser("via_team"))
+    assert other.patch(ref, {"title": "Cannot edit"}, headers=seen(2)).status_code == 404
+    assert other.get(ref).status_code == 404
+    assert other.get(f"/entities/{template.pk}").status_code == 404
     generic = Api(world.browser("via_team")).patch(
         f"/entities/{template.pk}", {"values": {"title": "Cannot bypass"}}, headers=seen(2)
     )
-    assert generic.status_code == 403
+    assert generic.status_code == 404
     log = response(client.get(f"{ref}/revisions"))["items"]
     assert [(item["number"], item["kind"]) for item in log] == [(2, "edited"), (1, "created")]
     assert response(client.get(f"{ref}/revisions/1"))["title"] == payload["title"]
-    with pytest.raises(Refused):
-        begin(world, "editor", str(template.pk), "signed", field="review")
-    assert "review" not in services.current_values(services.specific(template))
+    assert services.current_values(services.specific(template))["review"] == "recorded"
 
     params = {"project_id": str(world.project.pk)}
-    assert response(client.get("/notebook-templates", **params))["items"][0]["id"] == row["id"]
+    own_library = response(client.get("/notebook-templates", **params))["items"]
+    assert [item["id"] for item in own_library] == [row["id"]]
+    assert own_library[0]["approved_revision"] is None and not own_library[0]["can_start"]
+    assert response(other.get("/notebook-templates", **params))["items"] == []
     assert (
         response(client.get("/entities", project=str(world.project.pk), q="Display setup"))["items"]
         == []
@@ -80,12 +101,14 @@ def test_templates_have_plain_history_and_require_a_manager(world: World) -> Non
     )
 
 
-def test_shared_template_starts_an_entry_and_can_be_revoked(world: World) -> None:
+def test_shared_template_starts_an_entry_and_keeps_its_pin_when_retired(world: World) -> None:
     receiver = build_world("receiver-")
     another = build_world("another-")
     for w in (world, receiver, another):
         choose(w, "author_signed")
-    roles(world, editor=("iki/core.template_manager",))
+    ready(world)
+    choose_template(world)
+    roles(world, editor=(MANAGER,))
     source = Api(world.browser("editor"))
     open_target = Api(receiver.browser("editor"))
     blocked_target = Api(another.browser("editor"))
@@ -103,6 +126,8 @@ def test_shared_template_starts_an_entry_and_can_be_revoked(world: World) -> Non
     )
     route = f"/notebook-templates/{created['id']}"
     params = {"project_id": str(receiver.project.pk)}
+    assert response(open_target.get("/notebook-templates", **params))["items"] == []
+    approved = publish_template(world, created["id"])
     assert (
         response(open_target.get("/notebook-templates", **params))["items"][0]["id"]
         == created["id"]
@@ -131,19 +156,28 @@ def test_shared_template_starts_an_entry_and_can_be_revoked(world: World) -> Non
     placed = response(open_target.get(f"/entities/{entry['id']}/folders"))["items"]
     assert [location["breadcrumb"][-1]["id"] for location in placed] == [folder["id"]]
     assert entry["revision"] == 1
-    assert entry["template_start"] == {"record_id": created["id"], "record_revision": 1}
+    assert entry["template_start"] == {"record_id": created["id"], "record_revision": approved}
     assert entry["values"]["body"][0]["date"] == "2026-12-05"
     assert entry["values"]["body"][1]["block_id"] != created["body"][1]["block_id"]
     assert entry["values"]["body"][1].get("prompt_answer") is None
 
-    global_share = response(
-        source.patch(route, {"sharing": {"scope": "deployment"}}, headers=seen(1))
+    problem(
+        put(world, "editor", created["id"], "availability", "retired"), 422, "validation_failed"
     )
-    response(blocked_target.get(route, project_id=str(another.project.pk)))
-    response(source.patch(route, {"archived": True}, headers=seen(global_share["revision"])))
+    response(put(world, "editor", created["id"], "availability", "retired", "Form replaced."))
     assert open_target.post(f"{route}/start-from", payload).status_code == 404
+    assert response(open_target.get("/notebook-templates", **params))["items"] == []
     run = response(open_target.get(run_url(entry)))
     assert run["template_start"] == entry["template_start"]
+    exact = response(open_target.get(f"{route}/revisions/{approved}", **params))
+    assert exact["body"] == shared["body"] and exact["sharing"] is None
+    assert open_target.get(f"{route}/revisions/1", **params).status_code == 404
+    assert (
+        blocked_target.get(
+            f"{route}/revisions/{approved}", project_id=str(another.project.pk)
+        ).status_code
+        == 404
+    )
 
 
 def test_template_selects_the_protocol_that_is_effective_when_the_entry_starts(
@@ -152,10 +186,10 @@ def test_template_selects_the_protocol_that_is_effective_when_the_entry_starts(
     from test_notebook_capture import row, table
 
     from iki_server.entities import protocols
-    from iki_server.reviews import choices
 
     ready(world)
     choose(world, "author_signed")
+    choose_template(world)
     choices.choose(
         world.users["admin"],
         project=world.project,
@@ -201,6 +235,7 @@ def test_template_selects_the_protocol_that_is_effective_when_the_entry_starts(
         422,
         "validation_failed",
     )
+    publish_template(world, template["id"])
     entry = response(
         client.post(
             template_url + "/start-from",
@@ -226,7 +261,8 @@ def test_experiment_template_creates_a_filterable_notebook_entry(world: World) -
 
     ready(world)
     choose(world, "author_signed")
-    roles(world, editor=("iki/core.template_manager",))
+    choose_template(world)
+    roles(world, editor=(MANAGER,))
     author = Api(world.browser("editor"))
     project = str(world.project.pk)
     library = "/notebook-templates"
@@ -239,10 +275,11 @@ def test_experiment_template_creates_a_filterable_notebook_entry(world: World) -
     assert template["entry_kind"] == "experiment"
     assert [b["prompt_label"] for b in template["body"]] == ["Purpose", "Method", "Observations"]
     specification = {"project": project, "title": "Assay observations", "section_date": date_in()}
+    approved = publish_template(world, template["id"])
     entry = response(author.post(f"{library}/{template['id']}/start-from", specification), 201)
     assert entry["type"] == "iki/core.NotebookEntry"
     assert entry["hrid"].startswith("NBK-") and entry["values"]["entry_kind"] == "experiment"
-    assert entry["template_start"] == {"record_id": template["id"], "record_revision": 1}
+    assert entry["template_start"] == {"record_id": template["id"], "record_revision": approved}
     note = make(world, title="Meeting notes")
     listing = f"/projects/{project}/notebook/entries"
     assert [r["id"] for r in author.get(listing, entry_kind="experiment").json()["items"]] == [
@@ -258,3 +295,148 @@ def test_experiment_template_creates_a_filterable_notebook_entry(world: World) -
         201,
     )
     assert copied["values"]["entry_kind"] == "experiment"
+
+
+def test_research_author_publishes_and_a_successor_supersedes_the_edition(world: World) -> None:
+    ready(world)
+    choose(world, "author_signed")
+    choose_template(world)
+    roles(world, editor=(MANAGER,), admin=(MANAGER,))
+    author = Api(world.browser("editor"))
+    reader = Api(world.browser("via_team"))
+    library = "/notebook-templates"
+    project = str(world.project.pk)
+    parameters = {"project_id": project}
+    payload = {"project": project, "title": "Run form", "section_date": date_in()}
+    first = response(
+        author.post(library, {"project": project, "title": "Original blank form"}), 201
+    )
+    original = first["id"]
+    ref = f"{library}/{original}"
+    with pytest.raises(Refused, match="Only the author"):
+        begin(world, "admin", original, "signed", field="review")
+    initial_approval = publish_template(world, original)
+    assert standing(world, original)[0]["meaning"] == "authorship"
+    assert response(author.get(ref))["approved_revision"] == initial_approval
+    entry = response(reader.post(f"{ref}/start-from", payload), 201)
+
+    successor = response(
+        author.post(
+            f"{ref}/editions", {"title": "Revised blank form"}, headers=seen(initial_approval)
+        ),
+        201,
+    )
+    replace_ref = f"{library}/{successor['id']}"
+    assert successor["family_id"] == original and successor["review"] == "recorded"
+    assert [r["id"] for r in response(reader.get(library, **parameters))["items"]] == [original]
+    assert [r["id"] for r in response(author.get(library, **parameters))["items"]] == [
+        original,
+        successor["id"],
+    ]
+    assert reader.get(replace_ref).status_code == 404
+
+    latest = publish_template(world, successor["id"])
+    assert [r["id"] for r in response(reader.get(library, **parameters))["items"]] == [
+        successor["id"],
+    ]
+    assert author.post(f"{ref}/start-from", payload).status_code == 409
+    current = response(reader.post(f"{replace_ref}/start-from", payload), 201)
+    assert current["template_start"] == {"record_id": successor["id"], "record_revision": latest}
+    assert response(reader.get(run_url(entry)))["template_start"] == {
+        "record_id": original,
+        "record_revision": initial_approval,
+    }
+    response(put(world, "editor", successor["id"], "availability", "retired", "Obsolete."))
+    assert response(reader.get(library, **parameters))["items"] == []
+    assert author.post(f"{replace_ref}/start-from", payload).status_code == 409
+    assert author.post(f"{ref}/start-from", payload).status_code == 409
+
+
+def test_regulated_template_requires_independent_approval_and_supports_signed_returns(
+    world: World,
+) -> None:
+    ready(world, second_factor_provider())
+    choose(world, "author_signed")
+    choose_template(world, "regulated_qc")
+    roles(world, editor=(MANAGER, APPROVER), admin=(APPROVER,))
+    author = Api(world.browser("editor"))
+    reviewer = Api(world.browser("admin"))
+    project = str(world.project.pk)
+    library = "/notebook-templates"
+    draft = response(author.post(library, {"project": project, "title": "Assay form"}), 201)
+    template = draft["id"]
+    ref = f"{library}/{template}"
+    payload = {"project": project, "title": "Assay", "section_date": date_in()}
+    assert author.post(f"{ref}/start-from", payload).status_code == 409
+    assert reviewer.get(ref).status_code == 404
+
+    signed(world, "editor", template, "submitted", field="review")
+    assert response(reviewer.get(ref))["review"] == "submitted"
+    assert reviewer.get(f"/entities/{template}").status_code == 200
+    assert author.post(f"{ref}/start-from", payload).status_code == 409
+    with pytest.raises((PermissionDenied, Refused), match="someone other than"):
+        begin(world, "editor", template, "approved", field="review")
+    with pytest.raises((PermissionDenied, Refused), match="someone other than"):
+        begin(world, "editor", template, "recorded", field="review", reason="Change my form.")
+    signed(world, "admin", template, "recorded", field="review", reason="Clarify the instructions.")
+    returned = response(author.get(ref))
+    assert returned["review"] == "recorded" and not returned["can_start"]
+    fixed = response(
+        author.patch(
+            ref,
+            {"body": [prompt("Analyst")], "reason": "Clarified what to record."},
+            headers=seen(returned["revision"]),
+        )
+    )
+    assert fixed["body"][0]["prompt_label"] == "Analyst"
+    signed(world, "editor", template, "submitted", field="review")
+    signed(world, "admin", template, "approved", field="review")
+    approved = response(author.get(ref))
+    assert approved["review"] == "approved" and approved["can_start"]
+    entry = response(author.post(f"{ref}/start-from", payload), 201)
+    assert entry["template_start"] == {
+        "record_id": template,
+        "record_revision": approved["approved_revision"],
+    }
+    assert {signature["meaning"] for signature in standing(world, template)} == {
+        "authorship",
+        "correction_return",
+        "approval",
+    }
+    assert (
+        author.patch(
+            ref, {"title": "Edit signed content"}, headers=seen(approved["revision"])
+        ).status_code
+        == 409
+    )
+
+
+def test_regulated_destination_cannot_run_a_research_edition(world: World) -> None:
+    target = build_world("regulated-")
+    ready(world, second_factor_provider())
+    choose(world, "author_signed")
+    choose_template(world)
+    choose_template(target, "regulated_qc")
+    roles(world, editor=(MANAGER,))
+    author = Api(world.browser("editor"))
+    user = Api(target.browser("editor"))
+    created = response(
+        author.post(
+            "/notebook-templates",
+            {
+                "project": str(world.project.pk),
+                "title": "Shared form",
+                "sharing": {"scope": "deployment"},
+            },
+        ),
+        201,
+    )
+    publish_template(world, created["id"])
+    project_id = str(target.project.pk)
+    listing = response(user.get("/notebook-templates", project_id=project_id))["items"]
+    assert len(listing) == 1 and not listing[0]["can_start"]
+    refused = user.post(
+        f"/notebook-templates/{created['id']}/start-from",
+        {"project": project_id, "title": "Regulated run", "section_date": date_in()},
+    )
+    assert refused.status_code == 409 and "independent approver" in refused.json()["detail"]

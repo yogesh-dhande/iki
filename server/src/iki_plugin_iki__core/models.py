@@ -1431,7 +1431,7 @@ class NotebookProtocolVersion_body(models.Model):
 
 
 class NotebookTemplate(Entity):
-    """Notebook entry template (iki/core.NotebookTemplate), schema version 3. A reusable notebook document marked as a template, with ordinary revision history and no signing."""
+    """Notebook entry template (iki/core.NotebookTemplate), schema version 4. A controlled blank notebook form with its own review and edition history."""
 
     IKI_TYPE = 'iki/core.NotebookTemplate'
 
@@ -1447,6 +1447,23 @@ class NotebookTemplate(Entity):
     title = models.CharField(max_length=200)
     entry_kind = models.TextField(db_default='note')
     protocol = models.CharField(max_length=36, null=True)
+    original_template = models.ForeignKey(
+        'NotebookTemplate',
+        models.PROTECT,
+        related_name='+',
+        null=True,
+    )
+    availability = StateField(
+        states=['active', 'retired'],
+        db_default='active',
+        db_comment='A state field (ADR 0125): one of active, retired.',
+    )
+    review = models.CharField(
+        max_length=50,
+        db_comment="A review state (ADR 0301): one of its pinned procedure flow's states.",
+    )
+    review_procedure = models.CharField(max_length=160, null=True, db_index=True)
+    review_flow = models.CharField(max_length=50, null=True, db_index=True)
 
     class Meta:
         db_table = 'iki__core_notebooktemplate'
@@ -1477,6 +1494,38 @@ class NotebookTemplate(Entity):
                 ),
                 name='iki__core_notebooktemplate__protocol__pattern',
             ),
+            models.CheckConstraint(
+                condition=Q(availability__in=['active', 'retired']),
+                name='iki__core_notebooktemplate__availability__known',
+            ),
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('review_procedure'), 1),
+                name='iki__core_notebooktemplate__review_procedure__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=~Q(review_procedure__regex='[\\r\\n]'),
+                name='iki__core_notebooktemplate__review_procedure__one_line',
+            ),
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('review_flow'), 1),
+                name='iki__core_notebooktemplate__review_flow__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=~Q(review_flow__regex='[\\r\\n]'),
+                name='iki__core_notebooktemplate__review_flow__one_line',
+            ),
+        ]
+        indexes = [
+            GinIndex(
+                fields=['review_procedure'],
+                opclasses=['gin_trgm_ops'],
+                name='review_pro_trgm_3d3287adc2fe24',
+            ),
+            GinIndex(
+                fields=['review_flow'],
+                opclasses=['gin_trgm_ops'],
+                name='review_flo_trgm_5459c868c04105',
+            ),
         ]
 
 
@@ -1494,6 +1543,11 @@ class NotebookTemplate_History(models.Model):
     title = models.TextField(null=True)
     entry_kind = models.TextField(null=True)
     protocol = models.TextField(null=True)
+    original_template = models.UUIDField(db_column='original_template_id', null=True)
+    availability = models.TextField(null=True)
+    review = models.TextField(null=True)
+    review_procedure = models.TextField(null=True)
+    review_flow = models.TextField(null=True)
 
     class Meta:
         db_table = 'iki__core_notebooktemplate__history'
