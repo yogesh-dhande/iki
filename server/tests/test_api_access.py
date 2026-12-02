@@ -609,12 +609,15 @@ def notebook(
             ).entity.pk
         )
         payload = body
+        query = ""
         if suffix.endswith("/start-from"):
             payload = {"project": str(w.project.pk), "title": "Copy", "section_date": "2026-12-01"}
+        elif suffix.endswith("/copy-preview"):
+            query = f"?project_id={w.project.pk}&section_date=2026-12-01"
         elif checkpoint:
             notebooks.autosave(author, made, [], revision=made.revision, edit=1, reason="")
             payload = {"edit": 2}
-        return f"/notebook-entries/{made.pk}{suffix}", payload, {"If-Match": '"1"'}
+        return f"/notebook-entries/{made.pk}{suffix}{query}", payload, {"If-Match": '"1"'}
 
     return build
 
@@ -671,7 +674,7 @@ def notebook_protocol(
         author = w.users["editor"]
         method = services.create(author, protocols.PROTOCOL, w.project, {"title": "Method"})
         if not version:
-            return f"/notebook-protocols/{method.entity.pk}{suffix}", body
+            return f"/notebook-protocols/{method.entity.pk}{suffix}", body, {"If-Match": '"1"'}
         choices.choose(
             w.users["admin"],
             project=w.project,
@@ -706,6 +709,43 @@ def notebook_protocol(
             body_for_request,
             {"If-Match": '"1"'},
         )
+
+    return build
+
+
+def _template_manager(w: World) -> None:
+    from iki_server.org.models import LabRoleGrant
+
+    LabRoleGrant.objects.create(
+        membership=w.project.memberships.get(user=w.users["editor"]),
+        role="iki/core.template_manager",
+    )
+
+
+def new_notebook_template(w: World) -> tuple[str, Any]:
+    _template_manager(w)
+    return "/notebook-templates", {"project": str(w.project.pk), "title": "Outline"}
+
+
+def notebook_template(suffix: str = "", body: Any = None) -> Build:
+    def build(w: World) -> tuple[Any, ...]:
+        from test_notebook_entries import choose
+
+        from iki_server.entities import notebook_templates, services
+
+        _template_manager(w)
+        made = services.create(
+            w.users["editor"], notebook_templates.TYPE, w.project, {"title": "Outline"}
+        )
+        given = body
+        if suffix == "/start-from":
+            choose(w, "author_signed")
+            given = {
+                "project": str(w.project.pk),
+                "title": "From outline",
+                "section_date": "2026-12-01",
+            }
+        return f"/notebook-templates/{made.entity.pk}{suffix}", given, {"If-Match": '"1"'}
 
     return build
 
@@ -2811,6 +2851,12 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     ("GET", "/notebook-entries/{ref}/edits/{sequence}", notebook("/edits/1"), readers(200)),
     ("GET", "/notebook-entries/{ref}/children", notebook("/children"), readers(200)),
     (
+        "GET",
+        "/notebook-entries/{ref}/revisions/{number}/copy-preview",
+        notebook("/revisions/1/copy-preview"),
+        editors(200),
+    ),
+    (
         "POST",
         "/notebook-entries/{ref}/revisions/{number}/start-from",
         notebook("/revisions/1/start-from"),
@@ -2827,6 +2873,13 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         "/notebook-protocols",
         lambda w: ("/notebook-protocols", {"project": str(w.project.pk), "title": "Method"}),
         visible(403, **dict.fromkeys(ENTITY_EDITORS, 201)),
+    ),
+    ("GET", "/notebook-protocols/{ref}", notebook_protocol(), readers(200)),
+    (
+        "PATCH",
+        "/notebook-protocols/{ref}",
+        notebook_protocol(body={"title": "New title"}),
+        editors(200),
     ),
     (
         "GET",
@@ -2864,7 +2917,7 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         "POST",
         "/notebook-protocol-versions/{ref}/start-from",
         notebook_protocol("/start-from", version=True),
-        editors(409),  # Authorized editors reach the publication check.
+        visible(403, **dict.fromkeys(ENTITY_EDITORS, 409)),
     ),
     ("GET", "/notebook-entries/{ref}/protocol-run", notebook("/protocol-run"), readers(200)),
     (
@@ -2872,6 +2925,44 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         "/notebook-entries/{ref}/protocol-run/steps/{block_id}",
         notebook(f"/protocol-run/steps/{uuid4()}", {"status": "done"}),
         editors(404),  # Editors reach the lookup of the step on this entry.
+    ),
+    (
+        "POST",
+        "/notebook-entries/{ref}/protocol-run/finish-steps",
+        notebook("/protocol-run/finish-steps", {}),
+        editors(404),
+    ),
+    (
+        "GET",
+        "/notebook-templates",
+        lambda w: (f"/notebook-templates?project_id={w.project.pk}", None),
+        visible(200, org_admin=403),
+    ),
+    ("POST", "/notebook-templates", new_notebook_template, visible(403, editor=201)),
+    ("GET", "/notebook-templates/{ref}", notebook_template(), readers(200)),
+    (
+        "PATCH",
+        "/notebook-templates/{ref}",
+        notebook_template(body={"title": "New outline"}),
+        readers(403, editor=200),
+    ),
+    (
+        "GET",
+        "/notebook-templates/{ref}/revisions",
+        notebook_template("/revisions"),
+        readers(200),
+    ),
+    (
+        "GET",
+        "/notebook-templates/{ref}/revisions/{number}",
+        notebook_template("/revisions/1"),
+        readers(200),
+    ),
+    (
+        "POST",
+        "/notebook-templates/{ref}/start-from",
+        notebook_template("/start-from"),
+        visible(403, **dict.fromkeys(ENTITY_EDITORS, 201)),
     ),
 ]
 

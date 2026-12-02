@@ -5,6 +5,7 @@
     "BAT": "Iki's batches of runs",
     "COL": "iki/core.Collection",
     "NBK": "iki/core.NotebookEntry",
+    "NBT": "iki/core.NotebookTemplate",
     "NPT": "iki/core.NotebookProtocol",
     "NPV": "iki/core.NotebookProtocolVersion",
     "OPTION": "Iki's lab list options",

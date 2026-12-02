@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
@@ -40,6 +41,7 @@ if TYPE_CHECKING:
 ENTRY = "iki/core.NotebookEntry"
 BODY = "body"
 ORIGIN = "started_from"
+TEMPLATE_ORIGIN = "started_from_template"
 CITATION = "native_notebook"
 MAX_BODY_BYTES = 2 * 1024 * 1024
 BLOCK_FIELDS = {
@@ -48,7 +50,8 @@ BLOCK_FIELDS = {
     "checklist": ({"steps"}, {"method"}),
     "image": ({"image", "caption"}, set()),
     "file": ({"file", "caption"}, set()),
-    "step": ({"instruction", "required"}, set()),
+    "step": ({"instruction", "required"}, {"source_block_id"}),
+    "prompt": ({"prompt_label"}, {"prompt_hint", "prompt_answer"}),
     "table": ({"table"}, set()),
 }
 CHECKPOINT_NEEDED = "Save a notebook checkpoint and review its revision before signing or locking."
@@ -76,7 +79,7 @@ def validate_body(rows: list[dict[str, Any]]) -> None:
             problems[f"{index}/{key}"] = ["is required for this kind of block."]
         for key in sorted(payload - required - optional):
             problems[f"{index}/{key}"] = ["isn't a field of this kind of block."]
-        for key in ("heading", "caption", "instruction"):
+        for key in ("heading", "caption", "instruction", "prompt_label"):
             text = block.get(key)
             if text is not None and not text.strip():
                 problems[f"{index}/{key}"] = ["needs text."]
@@ -87,7 +90,17 @@ def validate_body(rows: list[dict[str, Any]]) -> None:
     except UnicodeEncodeError:
         raise RowProblems({"": ["contains invalid Unicode."]}) from None
     for block in rows:
-        texts = [block.get(key) or "" for key in ("heading", "caption", "instruction")]
+        texts = [
+            block.get(key) or ""
+            for key in (
+                "heading",
+                "caption",
+                "instruction",
+                "prompt_label",
+                "prompt_hint",
+                "prompt_answer",
+            )
+        ]
         texts.extend(item["text"] for item in (block.get("steps") or []))
         texts.extend(span["text"] for span in (block.get("prose") or []))
         if any("\x00" in text for text in texts):
@@ -243,7 +256,7 @@ def _match(edit: NotebookEdit | None, expected: int) -> None:
 def autosave(
     user: User, entity: Entity, body: list[dict[str, Any]], *, revision: int, edit: int, reason: str
 ) -> None:
-    from iki_server.entities import notebook_capture, services
+    from iki_server.entities import notebook_capture, protocols, services
 
     locked = _locked(user, entity, revision)
     if locked.has_been_locked and not reason.strip():
@@ -258,7 +271,11 @@ def autosave(
     try:
         rows = shape(locked.type).field_value(field, body, access.refs_for(user, project))
         validate_body(rows)
-        rows = services._row_ids(field, rows, from_history(field, before))
+        previous_rows = from_history(field, before)
+        values = services.current_values(services.specific(locked))
+        protected = protocols.protected_steps(locked, values.get(protocols.SOURCE))
+        rows = services._row_ids(field, rows, protocols.restore_ids(previous_rows, protected))
+        protocols.protect_body(rows, protected)
         after = to_json(field, rows)
         notebook_capture.validate_document(locked.type, after, before)
     except ValueError as error:
@@ -419,50 +436,110 @@ def children(parent_ids: Iterable[UUID]) -> QuerySet[NotebookEntry]:
     ).order_by("created_at", "pk")
 
 
-@transaction.atomic
-def start_from(
-    user: User,
-    source: Entity,
-    number: int,
-    target: Project,
-    *,
-    title: str,
-    section_date: date,
-    type_name: str,
-    part_of: str | None,
-) -> services.Saved:
-    from iki_server.entities import services
+@dataclass(frozen=True)
+class Origin:
+    record: UUID
+    revision: int
+    field: str = ORIGIN
+
+
+@dataclass(frozen=True)
+class Start:
+    title: str
+    section_date: date
+    type_name: str
+    part_of: str | None
+
+    def values(self, body: list[dict[str, Any]]) -> dict[str, Any]:
+        return {
+            "title": self.title,
+            "part_of": self.part_of,
+            BODY: body,
+        }
+
+    def check_type(self) -> None:
+        if not is_entry(self.type_name):
+            raise Invalid({"type": ["Choose a notebook entry type."]})
+
+
+@dataclass
+class Copy:
+    body: list[dict[str, Any]]
+    original_version: UUID | None
+    version: Entity | None
+
+
+def reusable_blocks(
+    body: Sequence[dict[str, Any]], section_date: date, *, template: bool = False
+) -> list[dict[str, Any]]:
+    blocks = []
+    for row in body:
+        kind = row["kind"]
+        if kind == "section":
+            blocks.append(
+                {"kind": kind, "date": section_date.isoformat(), "heading": row["heading"]}
+            )
+        elif (template or row.get("method") is True) and kind == "prose":
+            blocks.append({"kind": kind, "prose": row["prose"], "method": row.get("method")})
+        elif (template or row.get("method") is True) and kind == "checklist":
+            steps = [{"text": item["text"], "checked": False} for item in row["steps"]]
+            blocks.append({"kind": kind, "steps": steps, "method": row.get("method")})
+        elif kind == "prompt":
+            blocks.append(
+                {
+                    "kind": kind,
+                    "prompt_label": row["prompt_label"],
+                    "prompt_hint": row.get("prompt_hint"),
+                }
+            )
+        elif kind == "table":
+            table = row["table"]
+            blocks.append(
+                {
+                    "kind": kind,
+                    "table": {"type": table["type"], "columns": table["columns"], "rows": []},
+                }
+            )
+    return blocks
+
+
+def preview_copy(
+    user: User, source: Entity, number: int, target: Project, section_date: date
+) -> Copy:
+    from iki_server.entities import protocols, services
 
     if not (is_entry(source.type) and access.can_read(user, source)):
         raise Http404
     permissions.require(user, Action.PROJECT_EDIT, target)
     if not access.shareable_into(user, target).filter(pk=source.pk).exists():
         raise Refused(services.unshareable(user, source, target))
-    if not is_entry(type_name):
-        raise Invalid({"type": ["Choose a notebook entry type."]})
     if not Revision.objects.filter(entity=source, number=number).exists():
         raise Http404
     values = services.values_at(source, number)
-    blocks = []
-    for row in values.get(BODY) or []:
-        kind = row["kind"]
-        if kind == "section":
-            blocks.append(
-                {"kind": kind, "date": section_date.isoformat(), "heading": row["heading"]}
-            )
-        elif row["method"] is True and kind == "prose":
-            blocks.append({"kind": kind, "prose": row["prose"], "method": True})
-        elif row["method"] is True and kind == "checklist":
-            steps = [{"text": item["text"], "checked": False} for item in row["steps"]]
-            blocks.append({"kind": kind, "steps": steps, "method": True})
+    body = values.get(BODY) or []
+    original = None
+    version = None
+    if pin := values.get(protocols.SOURCE):
+        original, family, method_ids = protocols.copy_source(source, pin[0])
+        version = protocols.current_for(target, family)
+        # Keep the caller's reusable additions. The selected publication supplies its method.
+        body = [row for row in body if row["block_id"] not in method_ids]
+    return Copy(reusable_blocks(body, section_date), original, version)
+
+
+@transaction.atomic
+def start_from(
+    user: User, source: Entity, number: int, target: Project, start: Start
+) -> services.Saved:
+    from iki_server.entities import protocols, services
+
+    start.check_type()
+    copy = preview_copy(user, source, number, target, start.section_date)
+    origin = Origin(source.pk, number)
+    if copy.version is not None:
+        return protocols.start_run(
+            user, copy.version, target, start, extra=copy.body, origin=origin
+        )
     return services.create(
-        user,
-        type_name,
-        target,
-        {
-            "title": title,
-            "part_of": part_of,
-            BODY: blocks,
-        },
-        _notebook_origin=(source.pk, number),
+        user, start.type_name, target, start.values(copy.body), _notebook_origin=origin
     )

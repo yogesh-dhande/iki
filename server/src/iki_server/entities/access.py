@@ -463,9 +463,11 @@ def can_edit(user: Any, entity: Entity, *, acting_in: Project | None = None) -> 
     project's alone (a run in it)."""
     if entity.owner_project_id is None:
         return False
-    from iki_server.entities import requests
+    from iki_server.entities import notebook_library, requests
 
     if requests.spec_of(entity.type) is not None:
         return bool(requests.sides(user, entity, requests.of(entity), acting_in=acting_in))
     owner = Project.objects.select_related("team").get(pk=entity.owner_project_id)
+    if registry.is_a(entity.type, notebook_library.TEMPLATE):
+        return notebook_library.can_manage(user, owner)
     return permissions.can(user, edit_action(entity.type, by_run=acting_in is not None), owner)

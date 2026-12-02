@@ -74,12 +74,13 @@ export type Block = Keyed &
     | { kind: "file"; file: string | null; caption: string }
     // A protocol’s step (ADR 0335), copied from the version the entry started from: kept
     // as it is, never written in the entry. Its outcome is recorded apart from the body.
-    | { kind: "step"; instruction: string; required: boolean }
+    | { kind: "step"; instruction: string; required: boolean; source_block_id?: string }
+    | { kind: "prompt"; prompt_label: string; prompt_hint?: string; prompt_answer?: string }
     | { kind: "table"; table: Schemas["NotebookResultTable"] }
   );
 export type BlockKind = Block["kind"];
 /** The kinds this editor inserts into a document. */
-export type WrittenKind = Exclude<BlockKind, "step" | "table">;
+export type WrittenKind = Exclude<BlockKind, "step" | "prompt" | "table">;
 
 let counter = 0;
 /** A key for a block or step the editor made: never a block ID's shape. */
@@ -240,8 +241,24 @@ export function fromServer(body: readonly ServerBlock[]): Block[] {
         return { key, ...id, kind: "image", image: b.image, caption: b.caption };
       case "file":
         return { key, ...id, kind: "file", file: b.file, caption: b.caption };
+      case "prompt":
+        return {
+          key,
+          ...id,
+          kind: "prompt",
+          prompt_label: b.prompt_label,
+          ...(b.prompt_hint ? { prompt_hint: b.prompt_hint } : {}),
+          ...(b.prompt_answer ? { prompt_answer: b.prompt_answer } : {}),
+        };
       case "step":
-        return { key, ...id, kind: "step", instruction: b.instruction, required: b.required };
+        return {
+          key,
+          ...id,
+          kind: "step",
+          instruction: b.instruction,
+          required: b.required,
+          ...(b.source_block_id ? { source_block_id: b.source_block_id } : {}),
+        };
       case "table":
         return { key, ...id, kind: "table", table: b.table };
     }
@@ -279,6 +296,7 @@ export function blockProblem(block: Block): string | null {
       return null;
     }
     case "step":
+    case "prompt":
     case "table":
       return null;
   }
@@ -310,9 +328,23 @@ export function serialize(block: Block): ServerBlock {
       return { ...id, kind: "image", image: block.image ?? "", caption: block.caption.trim() };
     case "file":
       return { ...id, kind: "file", file: block.file ?? "", caption: block.caption.trim() };
+    case "prompt":
+      return {
+        ...id,
+        kind: "prompt",
+        prompt_label: block.prompt_label,
+        ...(block.prompt_hint !== undefined ? { prompt_hint: block.prompt_hint } : {}),
+        ...(block.prompt_answer !== undefined ? { prompt_answer: block.prompt_answer } : {}),
+      };
     case "step":
       // Sent back exactly as Iki gave it.
-      return { ...id, kind: "step", instruction: block.instruction, required: block.required };
+      return {
+        ...id,
+        kind: "step",
+        instruction: block.instruction,
+        required: block.required,
+        ...(block.source_block_id ? { source_block_id: block.source_block_id } : {}),
+      };
     case "table":
       return { ...id, kind: "table", table: block.table };
   }
@@ -387,6 +419,7 @@ const KIND_LABEL: Record<BlockKind, string> = {
   image: "Image",
   file: "File",
   step: "Protocol step",
+  prompt: "Prompt",
   table: "Result table",
 };
 
@@ -407,9 +440,11 @@ export function blockLabel(block: ServerBlock): string {
           ? (block.steps[0]?.text ?? "")
           : block.kind === "step"
             ? block.instruction
-            : block.kind === "table"
-              ? block.table.type
-              : block.caption;
+            : block.kind === "prompt"
+              ? block.prompt_label
+              : block.kind === "table"
+                ? block.table.type
+                : block.caption;
   const shown = clip(text);
   return shown ? `${kind} “${shown}”` : block.kind === "prose" ? "Empty text" : kind;
 }
@@ -639,7 +674,8 @@ export interface Conflict {
   mine: Block | undefined;
   /** The other person's, or undefined if they removed it. */
   theirs: ServerBlock | undefined;
-  /** The competing orders of the shared blocks. */
+  /** For the document's order: the order of the blocks both people kept that each choice
+   * gives. Moves that don't compete are in both. */
   order?: { mine: string[]; theirs: string[] };
 }
 
@@ -651,7 +687,7 @@ export interface Merged {
 }
 
 // Block IDs are assigned by Iki and cannot use this key.
-const ORDER_CONFLICT = "$order";
+export const ORDER_CONFLICT = "$order";
 
 interface Moves {
   /** The moved blocks using the same tie break as notebook history. */
@@ -871,12 +907,17 @@ export function merge(
     const id =
       mineShared.find((key) => myMoves.possible.has(key) && theirMoves.possible.has(key)) ??
       mineShared.find((key) => myMoves.possible.has(key));
+    // What the person is shown is what choosing gives: each side settles only the blocks
+    // that compete, so a move either person made elsewhere is in both.
+    const settled = (side: "mine" | "theirs") =>
+      mergeOrder(shared, mineShared, theirsShared, myMoves, theirMoves, side) ??
+      (side === "mine" ? mineShared : theirsShared);
     conflicts.push({
       key: ORDER_CONFLICT,
       base: id ? baseById.get(id) : undefined,
       mine: id ? mineById.get(id) : undefined,
       theirs: id ? theirsById.get(id) : undefined,
-      order: { mine: mineShared, theirs: theirsShared },
+      order: { mine: settled("mine"), theirs: settled("theirs") },
     });
   }
 
@@ -917,6 +958,54 @@ export function merge(
     }
   }
   return { blocks: result, conflicts, taken };
+}
+
+// --- Showing an order conflict ---------------------------------------------------------
+
+/** A block in a list of the document's order: its first line, or what kind it is and
+ * what it's called. Sections show their heading and date apart. */
+export function firstLine(block: ServerBlock): string {
+  if (block.kind !== "prose") return blockLabel(block);
+  const line = textOf(block.prose)
+    .split("\n")
+    .find((text) => text.trim());
+  return line ? clip(line, 64) : "Empty text";
+}
+
+/** The blocks two orders of the same blocks put in a different place: those outside every
+ * longest run of blocks both keep in the same order. Either block of a swap counts. */
+export function placedDifferently(a: readonly string[], b: readonly string[]): Set<string> {
+  const moves = movedBlocks(a, b);
+  return new Set([...moves.moved, ...moves.possible]);
+}
+
+export type OrderRow = { id: string; moved: boolean } | { same: number };
+
+/** An order for the person to compare: each block placed differently with the block either
+ * side of it, and each longer stretch in the same place as a count. */
+export function orderRows(order: readonly string[], moved: ReadonlySet<string>): OrderRow[] {
+  const near = (index: number) =>
+    [index - 1, index, index + 1].some((i) => {
+      const id = order[i];
+      return id !== undefined && moved.has(id);
+    });
+  const rows: OrderRow[] = [];
+  let hidden: string[] = [];
+  const flush = () => {
+    if (hidden.length > 1) rows.push({ same: hidden.length });
+    else rows.push(...hidden.map((id) => ({ id, moved: false })));
+    hidden = [];
+  };
+  for (const [index, id] of order.entries()) {
+    if (near(index)) {
+      flush();
+      rows.push({ id, moved: moved.has(id) });
+    } else {
+      hidden.push(id);
+    }
+  }
+  flush();
+  return rows;
 }
 
 // --- Queries ---------------------------------------------------------------------------
@@ -1041,30 +1130,16 @@ export function protocolRunQuery(id: string) {
   });
 }
 
-/** Each of an entry's protocol steps' outcomes, by the step's block ID in the entry.
- *
- * An outcome names its step by its ID in the protocol version pinned, and the entry's copy
- * of each step has an ID of its own. So the entry's steps are paired with the version's in
- * order, each with the next of the version's that gives the same instruction: a step the
- * entry no longer has leaves its outcome unpaired rather than shifting the rest onto the
- * wrong steps. */
+/** Each protocol outcome is linked to the corresponding run block by Iki. */
 export function stepOutcomes(
   body: readonly (Block | ServerBlock)[],
-  pinned: readonly ServerBlock[],
   outcomes: readonly StepOutcome[],
 ): Map<string, StepOutcome> {
-  const rows = new Map(outcomes.map((o) => [o.block_id, o]));
-  const steps = pinned.flatMap((b) =>
-    b.kind === "step" ? [{ instruction: b.instruction, row: rows.get(b.block_id ?? "") }] : [],
-  );
+  const rows = new Map(outcomes.map((row) => [row.entry_block_id, row]));
   const paired = new Map<string, StepOutcome>();
-  let from = 0;
   for (const block of body) {
     if (block.kind !== "step" || !block.block_id) continue;
-    const at = steps.findIndex((s, i) => i >= from && s.instruction === block.instruction);
-    if (at < 0) continue;
-    from = at + 1;
-    const row = steps[at]?.row;
+    const row = rows.get(block.block_id);
     if (row) paired.set(block.block_id, row);
   }
   return paired;

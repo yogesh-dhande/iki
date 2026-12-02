@@ -9846,6 +9846,20 @@
         "title": "FileSignatureOut",
         "type": "object"
       },
+      "FinishProtocolStepsIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "default": "",
+            "description": "Required only when amending a reopened entry.",
+            "maxLength": 2000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "title": "FinishProtocolStepsIn",
+        "type": "object"
+      },
       "FiredEntityOut": {
         "properties": {
           "hrid": {
@@ -16745,6 +16759,7 @@
                   "checklist": "#/components/schemas/ChecklistBlock",
                   "file": "#/components/schemas/FileBlock",
                   "image": "#/components/schemas/ImageBlock",
+                  "prompt": "#/components/schemas/PromptBlock",
                   "prose": "#/components/schemas/ProseBlock",
                   "section": "#/components/schemas/SectionBlock",
                   "step": "#/components/schemas/ProtocolStepBlock",
@@ -16770,6 +16785,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/ProtocolStepBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/PromptBlock"
                 },
                 {
                   "$ref": "#/components/schemas/ResultTableBlock"
@@ -17232,6 +17250,132 @@
         "title": "NotebookChildOut",
         "type": "object"
       },
+      "NotebookCopyPreview": {
+        "properties": {
+          "body": {
+            "description": "Reusable blocks. Starting a run supplies the effective method separately.",
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "checklist": "#/components/schemas/ChecklistBlock",
+                  "file": "#/components/schemas/FileBlock",
+                  "image": "#/components/schemas/ImageBlock",
+                  "prompt": "#/components/schemas/PromptBlock",
+                  "prose": "#/components/schemas/ProseBlock",
+                  "section": "#/components/schemas/SectionBlock",
+                  "step": "#/components/schemas/ProtocolStepBlock",
+                  "table": "#/components/schemas/ResultTableBlock"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/SectionBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/ProseBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/ChecklistBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/ImageBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/FileBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/ProtocolStepBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/PromptBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/ResultTableBlock"
+                }
+              ]
+            },
+            "title": "Body",
+            "type": "array"
+          },
+          "included": {
+            "description": "Categories of content carried into this new entry.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Included",
+            "type": "array"
+          },
+          "omitted": {
+            "description": "Categories of content excluded by the copy policy.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Omitted",
+            "type": "array"
+          },
+          "protocol": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookCopyProtocol"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "format": "uuid",
+            "title": "Source",
+            "type": "string"
+          },
+          "source_revision": {
+            "title": "Source Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source",
+          "source_revision",
+          "body",
+          "protocol",
+          "included",
+          "omitted"
+        ],
+        "title": "NotebookCopyPreview",
+        "type": "object"
+      },
+      "NotebookCopyProtocol": {
+        "properties": {
+          "changed": {
+            "description": "The effective version differs from the source entry's pin.",
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "effective_version": {
+            "format": "uuid",
+            "title": "Effective Version",
+            "type": "string"
+          },
+          "source_version": {
+            "format": "uuid",
+            "title": "Source Version",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_version",
+          "effective_version",
+          "version",
+          "changed"
+        ],
+        "title": "NotebookCopyProtocol",
+        "type": "object"
+      },
       "NotebookCorrectionOut": {
         "properties": {
           "lifted": {
@@ -17267,6 +17411,7 @@
                   "checklist": "#/components/schemas/ChecklistBlock",
                   "file": "#/components/schemas/FileBlock",
                   "image": "#/components/schemas/ImageBlock",
+                  "prompt": "#/components/schemas/PromptBlock",
                   "prose": "#/components/schemas/ProseBlock",
                   "section": "#/components/schemas/SectionBlock",
                   "step": "#/components/schemas/ProtocolStepBlock",
@@ -17292,6 +17437,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/ProtocolStepBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/PromptBlock"
                 },
                 {
                   "$ref": "#/components/schemas/ResultTableBlock"
@@ -17682,6 +17830,25 @@
         "title": "NotebookLiftOut",
         "type": "object"
       },
+      "NotebookOriginPin": {
+        "properties": {
+          "record_id": {
+            "format": "uuid",
+            "title": "Record Id",
+            "type": "string"
+          },
+          "record_revision": {
+            "title": "Record Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "record_id",
+          "record_revision"
+        ],
+        "title": "NotebookOriginPin",
+        "type": "object"
+      },
       "NotebookProtocolIn": {
         "additionalProperties": false,
         "properties": {
@@ -17689,6 +17856,16 @@
             "format": "uuid",
             "title": "Project",
             "type": "string"
+          },
+          "sharing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookSharing"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "title": {
             "maxLength": 200,
@@ -17727,9 +17904,25 @@
             "title": "Id",
             "type": "string"
           },
+          "owner_project": {
+            "format": "uuid",
+            "title": "Owner Project",
+            "type": "string"
+          },
           "revision": {
             "title": "Revision",
             "type": "integer"
+          },
+          "sharing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookSharing"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The sharing settings. Available in the owning project."
           },
           "title": {
             "title": "Title",
@@ -17741,9 +17934,67 @@
           "hrid",
           "title",
           "revision",
-          "archived_at"
+          "archived_at",
+          "owner_project",
+          "sharing"
         ],
         "title": "NotebookProtocolOut",
+        "type": "object"
+      },
+      "NotebookProtocolPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "sharing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookSharing"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Replace sharing. Null restricts access to the owning project."
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "title": "NotebookProtocolPatch",
+        "type": "object"
+      },
+      "NotebookProtocolSelection": {
+        "properties": {
+          "record_id": {
+            "format": "uuid",
+            "title": "Record Id",
+            "type": "string"
+          },
+          "record_revision": {
+            "title": "Record Revision",
+            "type": "integer"
+          },
+          "selection": {
+            "const": "current_effective",
+            "title": "Selection",
+            "type": "string"
+          }
+        },
+        "required": [
+          "record_id",
+          "record_revision",
+          "selection"
+        ],
+        "title": "NotebookProtocolSelection",
         "type": "object"
       },
       "NotebookResultColumn": {
@@ -17937,6 +18188,7 @@
                   "checklist": "#/components/schemas/ChecklistBlock",
                   "file": "#/components/schemas/FileBlock",
                   "image": "#/components/schemas/ImageBlock",
+                  "prompt": "#/components/schemas/PromptBlock",
                   "prose": "#/components/schemas/ProseBlock",
                   "section": "#/components/schemas/SectionBlock",
                   "step": "#/components/schemas/ProtocolStepBlock",
@@ -17962,6 +18214,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/ProtocolStepBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/PromptBlock"
                 },
                 {
                   "$ref": "#/components/schemas/ResultTableBlock"
@@ -18060,6 +18315,36 @@
         "title": "NotebookSavedEditOut",
         "type": "object"
       },
+      "NotebookSharing": {
+        "additionalProperties": false,
+        "properties": {
+          "projects": {
+            "description": "Project IDs when the scope is projects. Leave empty for other scopes.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Projects",
+            "type": "array"
+          },
+          "scope": {
+            "description": "Owning project only, selected projects, or all projects in the deployment.",
+            "enum": [
+              "project",
+              "projects",
+              "deployment"
+            ],
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope"
+        ],
+        "title": "NotebookSharing",
+        "type": "object"
+      },
       "NotebookStartFromIn": {
         "additionalProperties": false,
         "properties": {
@@ -18117,6 +18402,777 @@
           "section_date"
         ],
         "title": "NotebookStartFromIn",
+        "type": "object"
+      },
+      "NotebookStartOut": {
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AmountOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a type with an amount (ADR 0139), how much there is of it: changed only through `/entities/{ref}/amount`. None if none is recorded."
+          },
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "breaches": {
+            "description": "Rules it breaks that it was saved before (ADR 0127).",
+            "items": {
+              "$ref": "#/components/schemas/BreachOut"
+            },
+            "title": "Breaches",
+            "type": "array"
+          },
+          "can": {
+            "$ref": "#/components/schemas/EntityCan"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "draw_refusals": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The first draw guard refusing each purpose, including on a record without a balance, then those of what its material came from (its lot, ADR 0180). A state holding its amount, or its source's, also refuses all withdrawals.",
+            "propertyNames": {
+              "$ref": "#/components/schemas/DrawPurpose"
+            },
+            "title": "Draw Refusals",
+            "type": "object"
+          },
+          "entry": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EntryRefOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a record of a type with an identity, its registry entry (ADR 0115): the values marked `registry` are the entry's."
+          },
+          "files": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FileRef"
+            },
+            "description": "The files its values refer to that you can read, by ID.",
+            "title": "Files",
+            "type": "object"
+          },
+          "hold": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OnHoldOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its hold (ADR 0321), while it's on hold: why, who put it on hold, as which role and when, and who lifts it. Null when it isn't. A rule's holds, which a review clears, are `holds`."
+          },
+          "holds": {
+            "description": "The rules holding it for review (ADR 0127), oldest first. While any does, it can't be set to a state that locks it.",
+            "items": {
+              "$ref": "#/components/schemas/HoldOut"
+            },
+            "title": "Holds",
+            "type": "array"
+          },
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "lapses": {
+            "description": "States it's in whose standing guards no longer hold since it was set to them (ADR 0320), oldest first: such as a released lot with an investigation opened on it since.",
+            "items": {
+              "$ref": "#/components/schemas/LapseOut"
+            },
+            "title": "Lapses",
+            "type": "array"
+          },
+          "locked": {
+            "description": "A state locks it (ADR 0125). Archiving, restoring and moving need every lock lifted first. A reasoned value edit may return it for review (see `can.correct`).",
+            "title": "Locked",
+            "type": "boolean"
+          },
+          "locked_by": {
+            "description": "The state fields whose states lock it, in its type's order.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Locked By",
+            "type": "array"
+          },
+          "needs_reassigning": {
+            "description": "Who its assignment fields counting in its state name that can't be named there any more (ADR 0122): for those who can read its project, who reassign it.",
+            "items": {
+              "$ref": "#/components/schemas/ReassignOut"
+            },
+            "title": "Needs Reassigning",
+            "type": "array"
+          },
+          "needs_recalculation": {
+            "description": "Its calculations (ADR 0310) that need working out again: something they read changed, and no run has worked them out from that yet. Until one does, the values they write may be stale.",
+            "items": {
+              "$ref": "#/components/schemas/RecalculationOut"
+            },
+            "title": "Needs Recalculation",
+            "type": "array"
+          },
+          "owner_project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project that owns it, and decides its changes. Null if you can't see it."
+          },
+          "people": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PersonOut"
+            },
+            "description": "The people its values name, by ID (ADR 0122).",
+            "title": "People",
+            "type": "object"
+          },
+          "pinned": {
+            "description": "The records its lists of rows pin at a revision (ADR 0189) that you can read, each as it was at that revision. A pin is a row with `record_id` and `record_revision` (and `entry_revision`, for a registered record), such as an experiment's captured result. On a record's own read; a page of records leaves it out.",
+            "items": {
+              "$ref": "#/components/schemas/PinnedOut"
+            },
+            "title": "Pinned",
+            "type": "array"
+          },
+          "projects": {
+            "description": "The projects it belongs to that you can read (ADR 0176): its owner project first, then those it's linked into, by name. Projects you can't read aren't named.",
+            "items": {
+              "$ref": "#/components/schemas/ProjectRef"
+            },
+            "title": "Projects",
+            "type": "array"
+          },
+          "protocol_start": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookProtocolSelection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The current effective protocol version selected at creation, when applicable."
+          },
+          "refs": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RefOut"
+            },
+            "description": "The entities its values refer to that you can read, by ID.",
+            "title": "Refs",
+            "type": "object"
+          },
+          "registered": {
+            "description": "A new registry entry was made for it. False when the identity was registered already, by any project: then the project gets a record of that entry.",
+            "title": "Registered",
+            "type": "boolean"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RequestSidesOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a request between projects (ADR 0132): the project that asks and the service it's sent to, and whose each field is. Null for a record of another type."
+          },
+          "reused": {
+            "description": "The project had a record of this identity already: it's returned as it is, unchanged.",
+            "title": "Reused",
+            "type": "boolean"
+          },
+          "revision": {
+            "description": "Its latest revision. Send it back as If-Match to change it.",
+            "title": "Revision",
+            "type": "integer"
+          },
+          "template_start": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookOriginPin"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The exact edition of the entry template used to start this entry."
+          },
+          "title": {
+            "description": "What it's called: its type's display title, or its HRID.",
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": true,
+            "description": "Its fields' values, as its type's schema says. A reference to an entity you can't read is the string `unreadable` instead of an ID.",
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "hrid",
+          "title",
+          "type",
+          "revision",
+          "owner_project",
+          "created_by",
+          "created_at",
+          "updated_at",
+          "archived",
+          "archived_at",
+          "locked",
+          "locked_by",
+          "values",
+          "refs",
+          "files",
+          "can",
+          "reused",
+          "registered",
+          "template_start",
+          "protocol_start"
+        ],
+        "title": "NotebookStartOut",
+        "type": "object"
+      },
+      "NotebookTemplateEdition": {
+        "properties": {
+          "body": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "checklist": "#/components/schemas/ChecklistBlock",
+                  "prompt": "#/components/schemas/PromptBlock",
+                  "prose": "#/components/schemas/ProseBlock",
+                  "section": "#/components/schemas/SectionBlock",
+                  "table": "#/components/schemas/ResultTableBlock"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/SectionBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/ProseBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/ChecklistBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/PromptBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/ResultTableBlock"
+                }
+              ]
+            },
+            "title": "Body",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "protocol": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Protocol"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "sharing": {
+            "$ref": "#/components/schemas/NotebookSharing"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "revision",
+          "title",
+          "protocol",
+          "body",
+          "sharing"
+        ],
+        "title": "NotebookTemplateEdition",
+        "type": "object"
+      },
+      "NotebookTemplateIn": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "description": "Ordered reusable blocks. Leave prompt answers and result rows empty.",
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "checklist": "#/components/schemas/ChecklistBlock",
+                  "prompt": "#/components/schemas/PromptBlock",
+                  "prose": "#/components/schemas/ProseBlock",
+                  "section": "#/components/schemas/SectionBlock",
+                  "table": "#/components/schemas/ResultTableBlock"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/SectionBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/ProseBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/ChecklistBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/PromptBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/ResultTableBlock"
+                }
+              ]
+            },
+            "maxItems": 200,
+            "title": "Body",
+            "type": "array"
+          },
+          "project": {
+            "format": "uuid",
+            "title": "Project",
+            "type": "string"
+          },
+          "protocol": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An optional protocol catalogue ID. Each start selects its effective version.",
+            "title": "Protocol"
+          },
+          "sharing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookSharing"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "title"
+        ],
+        "title": "NotebookTemplateIn",
+        "type": "object"
+      },
+      "NotebookTemplateOut": {
+        "properties": {
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "body": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "checklist": "#/components/schemas/ChecklistBlock",
+                  "prompt": "#/components/schemas/PromptBlock",
+                  "prose": "#/components/schemas/ProseBlock",
+                  "section": "#/components/schemas/SectionBlock",
+                  "table": "#/components/schemas/ResultTableBlock"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/SectionBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/ProseBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/ChecklistBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/PromptBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/ResultTableBlock"
+                }
+              ]
+            },
+            "title": "Body",
+            "type": "array"
+          },
+          "can_manage": {
+            "title": "Can Manage",
+            "type": "boolean"
+          },
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "owner_project": {
+            "format": "uuid",
+            "title": "Owner Project",
+            "type": "string"
+          },
+          "protocol": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Protocol"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "sharing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookSharing"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Visible through the owning project."
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "hrid",
+          "owner_project",
+          "revision",
+          "title",
+          "protocol",
+          "archived_at",
+          "can_manage",
+          "body",
+          "sharing"
+        ],
+        "title": "NotebookTemplateOut",
+        "type": "object"
+      },
+      "NotebookTemplatePatch": {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Archive or restore in a separate change.",
+            "title": "Archived"
+          },
+          "body": {
+            "anyOf": [
+              {
+                "items": {
+                  "discriminator": {
+                    "mapping": {
+                      "checklist": "#/components/schemas/ChecklistBlock",
+                      "prompt": "#/components/schemas/PromptBlock",
+                      "prose": "#/components/schemas/ProseBlock",
+                      "section": "#/components/schemas/SectionBlock",
+                      "table": "#/components/schemas/ResultTableBlock"
+                    },
+                    "propertyName": "kind"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SectionBlock"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProseBlock"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ChecklistBlock"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PromptBlock"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ResultTableBlock"
+                    }
+                  ]
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Replace the ordered body. Preserve kept block IDs.",
+            "title": "Body"
+          },
+          "protocol": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Replace or clear the optional protocol.",
+            "title": "Protocol"
+          },
+          "sharing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookSharing"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null makes the template private."
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "title": "NotebookTemplatePatch",
+        "type": "object"
+      },
+      "NotebookTemplateRevision": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By"
+          },
+          "changed_fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Changed Fields",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "created",
+              "edited",
+              "archived",
+              "restored",
+              "migrated"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number",
+          "kind",
+          "by",
+          "at",
+          "changed_fields"
+        ],
+        "title": "NotebookTemplateRevision",
+        "type": "object"
+      },
+      "NotebookTemplateSummary": {
+        "properties": {
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "can_manage": {
+            "title": "Can Manage",
+            "type": "boolean"
+          },
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "owner_project": {
+            "format": "uuid",
+            "title": "Owner Project",
+            "type": "string"
+          },
+          "protocol": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Protocol"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "hrid",
+          "owner_project",
+          "revision",
+          "title",
+          "protocol",
+          "archived_at",
+          "can_manage"
+        ],
+        "title": "NotebookTemplateSummary",
         "type": "object"
       },
       "NotificationActor": {
@@ -20941,6 +21997,64 @@
           "next_cursor"
         ],
         "title": "Page[NotebookProtocolOut]",
+        "type": "object"
+      },
+      "Page_NotebookTemplateRevision_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NotebookTemplateRevision"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as cursor for the next page; null at the end.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[NotebookTemplateRevision]",
+        "type": "object"
+      },
+      "Page_NotebookTemplateSummary_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NotebookTemplateSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as cursor for the next page; null at the end.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[NotebookTemplateSummary]",
         "type": "object"
       },
       "Page_NotificationOut_": {
@@ -27295,6 +28409,65 @@
         "title": "ProjectTriggerOut",
         "type": "object"
       },
+      "PromptBlock": {
+        "additionalProperties": false,
+        "properties": {
+          "block_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Returned by Iki. Preserve it for a kept block and omit it for a new one.",
+            "title": "Block Id"
+          },
+          "kind": {
+            "const": "prompt",
+            "title": "Kind",
+            "type": "string"
+          },
+          "prompt_answer": {
+            "anyOf": [
+              {
+                "maxLength": 10000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Answer"
+          },
+          "prompt_hint": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Hint"
+          },
+          "prompt_label": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Prompt Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "prompt_label"
+        ],
+        "title": "PromptBlock",
+        "type": "object"
+      },
       "ProseBlock": {
         "additionalProperties": false,
         "properties": {
@@ -27440,12 +28613,138 @@
         "title": "ProtocolPublicationIn",
         "type": "object"
       },
+      "ProtocolRunAddition": {
+        "properties": {
+          "after_step": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The preceding published step's ID, if present.",
+            "title": "After Step"
+          },
+          "before_step": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The following published step's ID, if present.",
+            "title": "Before Step"
+          },
+          "block": {
+            "discriminator": {
+              "mapping": {
+                "checklist": "#/components/schemas/ChecklistBlock",
+                "file": "#/components/schemas/FileBlock",
+                "image": "#/components/schemas/ImageBlock",
+                "prompt": "#/components/schemas/PromptBlock",
+                "prose": "#/components/schemas/ProseBlock",
+                "section": "#/components/schemas/SectionBlock",
+                "step": "#/components/schemas/ProtocolStepBlock",
+                "table": "#/components/schemas/ResultTableBlock"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SectionBlock"
+              },
+              {
+                "$ref": "#/components/schemas/ProseBlock"
+              },
+              {
+                "$ref": "#/components/schemas/ChecklistBlock"
+              },
+              {
+                "$ref": "#/components/schemas/ImageBlock"
+              },
+              {
+                "$ref": "#/components/schemas/FileBlock"
+              },
+              {
+                "$ref": "#/components/schemas/ProtocolStepBlock"
+              },
+              {
+                "$ref": "#/components/schemas/PromptBlock"
+              },
+              {
+                "$ref": "#/components/schemas/ResultTableBlock"
+              }
+            ],
+            "title": "Block"
+          }
+        },
+        "required": [
+          "block",
+          "after_step",
+          "before_step"
+        ],
+        "title": "ProtocolRunAddition",
+        "type": "object"
+      },
+      "ProtocolRunDifference": {
+        "properties": {
+          "additions": {
+            "items": {
+              "$ref": "#/components/schemas/ProtocolRunAddition"
+            },
+            "title": "Additions",
+            "type": "array"
+          },
+          "deviations": {
+            "items": {
+              "$ref": "#/components/schemas/ProtocolStepOut"
+            },
+            "title": "Deviations",
+            "type": "array"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/ProtocolStepOut"
+            },
+            "title": "Skipped",
+            "type": "array"
+          }
+        },
+        "required": [
+          "deviations",
+          "skipped",
+          "additions"
+        ],
+        "title": "ProtocolRunDifference",
+        "type": "object"
+      },
       "ProtocolRunOut": {
         "properties": {
+          "differences": {
+            "$ref": "#/components/schemas/ProtocolRunDifference"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "no_established_method_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The saved reason for writing a newly developed method in the entry.",
+            "title": "No Established Method Reason"
           },
           "protocol": {
             "anyOf": [
@@ -27468,13 +28767,27 @@
             },
             "title": "Steps",
             "type": "array"
+          },
+          "template_start": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookOriginPin"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The template edition used when starting this entry, if any."
           }
         },
         "required": [
           "id",
           "revision",
           "protocol",
-          "steps"
+          "template_start",
+          "no_established_method_reason",
+          "steps",
+          "differences"
         ],
         "title": "ProtocolRunOut",
         "type": "object"
@@ -27488,6 +28801,7 @@
                   "checklist": "#/components/schemas/ChecklistBlock",
                   "file": "#/components/schemas/FileBlock",
                   "image": "#/components/schemas/ImageBlock",
+                  "prompt": "#/components/schemas/PromptBlock",
                   "prose": "#/components/schemas/ProseBlock",
                   "section": "#/components/schemas/SectionBlock",
                   "step": "#/components/schemas/ProtocolStepBlock"
@@ -27512,6 +28826,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/ProtocolStepBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/PromptBlock"
                 }
               ]
             },
@@ -27596,6 +28913,19 @@
             "description": "A run must record an outcome for this required step.",
             "title": "Required",
             "type": "boolean"
+          },
+          "source_block_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The published step ID, populated by Iki for a copied protocol step.",
+            "title": "Source Block Id"
           }
         },
         "required": [
@@ -27609,9 +28939,16 @@
       "ProtocolStepIn": {
         "additionalProperties": false,
         "properties": {
+          "performed": {
+            "default": "",
+            "description": "Required for a deviation. What was done instead.",
+            "maxLength": 2000,
+            "title": "Performed",
+            "type": "string"
+          },
           "reason": {
             "default": "",
-            "description": "Required when skipping a required step.",
+            "description": "Required for a deviation or skip.",
             "maxLength": 2000,
             "title": "Reason",
             "type": "string"
@@ -27619,6 +28956,7 @@
           "status": {
             "enum": [
               "done",
+              "done_with_deviation",
               "skipped"
             ],
             "title": "Status",
@@ -27665,6 +29003,30 @@
             "description": "Who recorded the latest outcome.",
             "title": "By"
           },
+          "entry_block_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The ID of its corresponding block in the run.",
+            "title": "Entry Block Id"
+          },
+          "performed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Performed"
+          },
           "reason": {
             "anyOf": [
               {
@@ -27684,6 +29046,7 @@
             "enum": [
               "pending",
               "done",
+              "done_with_deviation",
               "skipped"
             ],
             "title": "Status",
@@ -27692,6 +29055,7 @@
         },
         "required": [
           "block_id",
+          "entry_block_id",
           "required",
           "status",
           "by",
@@ -27712,6 +29076,7 @@
                   "checklist": "#/components/schemas/ChecklistBlock",
                   "file": "#/components/schemas/FileBlock",
                   "image": "#/components/schemas/ImageBlock",
+                  "prompt": "#/components/schemas/PromptBlock",
                   "prose": "#/components/schemas/ProseBlock",
                   "section": "#/components/schemas/SectionBlock",
                   "step": "#/components/schemas/ProtocolStepBlock"
@@ -27736,6 +29101,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/ProtocolStepBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/PromptBlock"
                 }
               ]
             },
@@ -27776,7 +29144,7 @@
                 "type": "null"
               }
             ],
-            "description": "The revision recording approval. Entries pin this revision.",
+            "description": "The revision of the final authorship or approval signature. Entries pin it.",
             "title": "Approval Revision"
           },
           "archived_at": {
@@ -27798,6 +29166,7 @@
                   "checklist": "#/components/schemas/ChecklistBlock",
                   "file": "#/components/schemas/FileBlock",
                   "image": "#/components/schemas/ImageBlock",
+                  "prompt": "#/components/schemas/PromptBlock",
                   "prose": "#/components/schemas/ProseBlock",
                   "section": "#/components/schemas/SectionBlock",
                   "step": "#/components/schemas/ProtocolStepBlock"
@@ -27822,6 +29191,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/ProtocolStepBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/PromptBlock"
                 }
               ]
             },
@@ -27913,6 +29285,7 @@
                       "checklist": "#/components/schemas/ChecklistBlock",
                       "file": "#/components/schemas/FileBlock",
                       "image": "#/components/schemas/ImageBlock",
+                      "prompt": "#/components/schemas/PromptBlock",
                       "prose": "#/components/schemas/ProseBlock",
                       "section": "#/components/schemas/SectionBlock",
                       "step": "#/components/schemas/ProtocolStepBlock"
@@ -27937,6 +29310,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/ProtocolStepBlock"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PromptBlock"
                     }
                   ]
                 },
@@ -70139,7 +71515,7 @@
     },
     "/api/v1/notebook-entries/{ref}/protocol-run": {
       "get": {
-        "description": "Read the method this entry started from and its outcomes at the current or a given\nentry revision. Step IDs refer to the pinned method, even if the copied body was\nedited. For a current run, use the ETag to record a step.",
+        "description": "Read the method this entry started from and its outcomes at the current or a given\nentry revision, with deviations, skips and additions around the published steps.\nEach outcome names the pinned and copied block IDs. An experiment without an\nestablished method sets no_established_method_reason in its entity values and\nwrites the method in its body. This endpoint reads that reason at the requested\nrevision. Use the current ETag to record outcomes.",
         "operationId": "iki_server_api_protocols_get_notebook_protocol_run",
         "parameters": [
           {
@@ -70272,9 +71648,202 @@
         ]
       }
     },
+    "/api/v1/notebook-entries/{ref}/protocol-run/finish-steps": {
+      "post": {
+        "description": "Record every pending required step as done in one revision under the caller's name.",
+        "operationId": "iki_server_api_protocols_finish_notebook_protocol_steps",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "title": "Ref",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinishProtocolStepsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProtocolRunOut"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem412"
+                }
+              }
+            },
+            "description": "`stale`: what you read isn't current. Nothing changed. Its current ETag comes with it.",
+            "headers": {
+              "ETag": {
+                "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem428"
+                }
+              }
+            },
+            "description": "`precondition_required`: send the ETag you read as If-Match."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Mark the remaining required protocol steps done",
+        "tags": [
+          "notebook protocols"
+        ]
+      }
+    },
     "/api/v1/notebook-entries/{ref}/protocol-run/steps/{block_id}": {
       "put": {
-        "description": "Record done or skipped against a pinned step ID. Iki records the caller and time.\nSkipping a required step needs a reason. Every required step needs an outcome before\nthe entry can be signed. A correction keeps the previous outcome in revision history.",
+        "description": "Record done, done with a deviation, or skipped against a published step ID.\nIki records the caller and time. Deviations require substitute work and a reason.\nSkips require a reason. Corrections keep the previous outcome in revision history.",
         "operationId": "iki_server_api_protocols_record_notebook_protocol_step",
         "parameters": [
           {
@@ -71048,9 +72617,148 @@
         ]
       }
     },
+    "/api/v1/notebook-entries/{ref}/revisions/{number}/copy-preview": {
+      "get": {
+        "description": "Preview the columns, prompts and method layout that carry over, and the effective\nprotocol that would start. Creation checks the effective version again.",
+        "operationId": "iki_server_api_notebooks_preview_notebook_copy",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "title": "Ref",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "title": "Number",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "section_date",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Section Date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebookCopyPreview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Preview reusable content from a notebook entry",
+        "tags": [
+          "notebooks"
+        ]
+      }
+    },
     "/api/v1/notebook-entries/{ref}/revisions/{number}/start-from": {
       "post": {
-        "description": "Copy dated section headings and prose or checklist instructions explicitly marked\nas method. The new entry gets fresh block IDs and unchecked checklists. Its own review\nprocedure is chosen at creation. Source provenance names the exact revision.",
+        "description": "Copy reusable layout and instructions with fresh IDs and empty tables and prompts.\nA protocol run starts from the current effective version. Provenance records the\nsource entry revision and which protocol version this copy selected.",
         "operationId": "iki_server_api_notebooks_start_notebook_from",
         "parameters": [
           {
@@ -71087,7 +72795,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CreatedOut"
+                  "$ref": "#/components/schemas/NotebookStartOut"
                 }
               }
             },
@@ -71190,7 +72898,7 @@
             "SessionAuth": []
           }
         ],
-        "summary": "Start a new notebook entry from a saved revision",
+        "summary": "Copy reusable content from a notebook entry",
         "tags": [
           "notebooks"
         ]
@@ -71198,7 +72906,7 @@
     },
     "/api/v1/notebook-protocol-versions/{ref}": {
       "get": {
-        "description": "Read the version's method blocks and publication status. Use the returned ETag to\nedit or publish. The entity API also gives review transitions, history and signatures.",
+        "description": "Read the method and its publication status. Supply the receiving project to read\na shared effective version. The owner can read review transitions and history.",
         "operationId": "iki_server_api_protocols_get_notebook_protocol_version",
         "parameters": [
           {
@@ -71208,6 +72916,23 @@
             "schema": {
               "title": "Ref",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
             }
           }
         ],
@@ -71700,7 +73425,7 @@
     },
     "/api/v1/notebook-protocol-versions/{ref}/start-from": {
       "post": {
-        "description": "Start in the protocol's own project from the selected current effective version.\nThe entry pins the approval revision, copies the method with fresh block IDs, and\nstarts each protocol step as pending. Use the protocol run API to record outcomes.",
+        "description": "Start in a project with access to the selected current effective version. The\nentry pins the signed method and starts each required step as pending.",
         "operationId": "iki_server_api_protocols_start_notebook_from_protocol",
         "parameters": [
           {
@@ -71728,7 +73453,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CreatedOut"
+                  "$ref": "#/components/schemas/NotebookStartOut"
                 }
               }
             },
@@ -71839,7 +73564,7 @@
     },
     "/api/v1/notebook-protocols": {
       "get": {
-        "description": "List the protocols owned by a project you can read, including archived protocols.",
+        "description": "List the project's protocols and the active protocols shared with it.",
         "operationId": "iki_server_api_protocols_list_notebook_protocols",
         "parameters": [
           {
@@ -72087,9 +73812,335 @@
         ]
       }
     },
+    "/api/v1/notebook-protocols/{ref}": {
+      "get": {
+        "description": "Read a catalogue record. Supply the receiving project to read a shared protocol.",
+        "operationId": "iki_server_api_protocols_get_notebook_protocol",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "title": "Ref",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebookProtocolOut"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Read a notebook protocol",
+        "tags": [
+          "notebook protocols"
+        ]
+      },
+      "patch": {
+        "description": "Change the owning project's catalogue title or sharing permissions.",
+        "operationId": "iki_server_api_protocols_edit_notebook_protocol",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "title": "Ref",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotebookProtocolPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebookProtocolOut"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem412"
+                }
+              }
+            },
+            "description": "`stale`: what you read isn't current. Nothing changed. Its current ETag comes with it.",
+            "headers": {
+              "ETag": {
+                "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem428"
+                }
+              }
+            },
+            "description": "`precondition_required`: send the ETag you read as If-Match."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Edit protocol sharing or title",
+        "tags": [
+          "notebook protocols"
+        ]
+      }
+    },
     "/api/v1/notebook-protocols/{ref}/versions": {
       "get": {
-        "description": "List draft, approved, published and withdrawn versions you can read. The version\nthat can start an entry has startable set to true.",
+        "description": "List versions for the owning project, or the current effective publication for\na receiving project supplied as project_id.",
         "operationId": "iki_server_api_protocols_list_notebook_protocol_versions",
         "parameters": [
           {
@@ -72131,6 +74182,23 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
             }
           }
         ],
@@ -72229,7 +74297,7 @@
         ]
       },
       "post": {
-        "description": "Draft a method under the project's pinned review procedure for NotebookProtocolVersion.\nUse the entity's review state and standard electronic signature flow to submit and\napprove it. Publish the approved version separately.",
+        "description": "Draft a method under the project's pinned review procedure for NotebookProtocolVersion.\nUse the entity's signature flow for research authorship or independent approval.\nPublish the signed version separately.",
         "operationId": "iki_server_api_protocols_create_notebook_protocol_version",
         "parameters": [
           {
@@ -72363,6 +74431,1001 @@
         "summary": "Draft a protocol version",
         "tags": [
           "notebook protocols"
+        ]
+      }
+    },
+    "/api/v1/notebook-templates": {
+      "get": {
+        "description": "List active templates owned by or shared with the project. Archived lists are local.",
+        "operationId": "iki_server_api_notebook_templates_list_notebook_templates",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "From the previous page's next_cursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From the previous page's next_cursor.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Archived",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_NotebookTemplateSummary_"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List notebook templates",
+        "tags": [
+          "notebook entry templates"
+        ]
+      },
+      "post": {
+        "description": "Save a reusable document in the owning project's library as a Template manager.",
+        "operationId": "iki_server_api_notebook_templates_create_notebook_template",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotebookTemplateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebookTemplateOut"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Create a notebook template",
+        "tags": [
+          "notebook entry templates"
+        ]
+      }
+    },
+    "/api/v1/notebook-templates/{ref}": {
+      "get": {
+        "description": "Supply a receiving project to read a shared template.",
+        "operationId": "iki_server_api_notebook_templates_get_notebook_template",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "title": "Ref",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebookTemplateOut"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Read a notebook template",
+        "tags": [
+          "notebook entry templates"
+        ]
+      },
+      "patch": {
+        "description": "Save an ordinary revision, including a change to sharing or an archive or restore.",
+        "operationId": "iki_server_api_notebook_templates_edit_notebook_template",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "title": "Ref",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotebookTemplatePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebookTemplateOut"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem412"
+                }
+              }
+            },
+            "description": "`stale`: what you read isn't current. Nothing changed. Its current ETag comes with it.",
+            "headers": {
+              "ETag": {
+                "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem428"
+                }
+              }
+            },
+            "description": "`precondition_required`: send the ETag you read as If-Match."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Edit a notebook template",
+        "tags": [
+          "notebook entry templates"
+        ]
+      }
+    },
+    "/api/v1/notebook-templates/{ref}/revisions": {
+      "get": {
+        "operationId": "iki_server_api_notebook_templates_list_notebook_template_revisions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "title": "Ref",
+              "type": "string"
+            }
+          },
+          {
+            "description": "From the previous page's next_cursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From the previous page's next_cursor.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_NotebookTemplateRevision_"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List the owning project's template revisions",
+        "tags": [
+          "notebook entry templates"
+        ]
+      }
+    },
+    "/api/v1/notebook-templates/{ref}/revisions/{number}": {
+      "get": {
+        "operationId": "iki_server_api_notebook_templates_get_notebook_template_revision",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "title": "Ref",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "title": "Number",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebookTemplateEdition"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Read a template revision in its owning project",
+        "tags": [
+          "notebook entry templates"
+        ]
+      }
+    },
+    "/api/v1/notebook-templates/{ref}/start-from": {
+      "post": {
+        "description": "Use the current template and, when it specifies a protocol, the current effective\npublication available in the destination. The resulting entry has its own review.",
+        "operationId": "iki_server_api_notebook_templates_start_notebook_from_template",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "title": "Ref",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotebookStartFromIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebookStartOut"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Start an entry using a notebook template",
+        "tags": [
+          "notebook entry templates"
         ]
       }
     },

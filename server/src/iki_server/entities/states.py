@@ -106,6 +106,7 @@ def state_fields_of(
     procedure's flow has it (ADR 0301): the states, guards, roles and signatures the
     record moves through. Use it, not its type's, wherever a record's states are read.
     ``pinned`` is what :func:`pins.pins_of` read for it and others, if it was read."""
+    from iki_server.entities import protocols
     from iki_server.reviews import pins
 
     fields = state_fields(entity.type)
@@ -123,6 +124,10 @@ def state_fields_of(
                 n: replace(st, set_by=(), guards={}, signatures=(), returns=None)
                 for n, st in placeholder.states.items()
             },
+        )
+    if pin is not None and protocols.is_version(entity.type):
+        fields[protocols.PUBLICATION] = protocols.publication_field(
+            fields[protocols.PUBLICATION], review, pin.procedure, pin.flow
         )
     return {**fields, review.name: review}
 
@@ -447,7 +452,7 @@ def conditions_of(
         for candidate in candidates:
             if entity.pk in capture_blockers and (candidate.signatures or candidate.locks):
                 found[candidate.name] = (capture_blockers[entity.pk], None)
-            why = protocols.state_problem(entity, field, candidate, ask.values)
+            why = protocols.state_problem(user, entity, field, candidate, ask.values)
             if why and candidate.name not in found:
                 found[candidate.name] = (why, None)
         completion = requests.spec_of(entity.type)

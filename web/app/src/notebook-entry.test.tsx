@@ -281,6 +281,98 @@ describe("a notebook entry's page", () => {
     ).toBeInTheDocument();
   });
 
+  it("asks which order to keep when both moved the same block to different places", async () => {
+    const B4 = "00000000-0000-4000-8000-0000000000b4";
+    const imaged: ServerBlock = {
+      block_id: B4,
+      kind: "prose",
+      prose: [{ text: "Imaged at 48 h\nGFP in most cells" }],
+      method: false,
+    };
+    const [day, seeded, thaw] = [nth(BODY, 0), nth(BODY, 1), nth(BODY, 2)];
+    onEntry();
+    let reads = 0;
+    answer(`GET ${DRAFT}`, () => {
+      reads += 1;
+      // Ana moved the imaging note up under the section; here it moves up one.
+      return reads === 1
+        ? draft({ body: [day, seeded, thaw, imaged] })
+        : draft({ edit: 5, pending: true, body: [day, imaged, seeded, thaw] });
+    });
+    answer(`GET /api/v1/notebook-entries/${ENTRY_ID}/edits`, {
+      items: [{ sequence: 5, user: { id: "u-ana", name: "Ana Ruiz" }, agent: null }],
+      next_cursor: null,
+    });
+    let puts = 0;
+    const save = saving();
+    answer(`PUT ${DRAFT}`, (call: Sent) => {
+      puts += 1;
+      return puts === 1 ? problem(409, "stale_notebook_draft", "Someone saved it.") : save(call);
+    });
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const doc = await editor();
+    const imaging = await waitFor(() => {
+      const line = within(doc)
+        .getAllByRole("textbox", { name: /^Text/ })
+        .find((box) => box.textContent.startsWith("Imaged at 48 h"));
+      if (!line) throw new Error("Expected the imaging note");
+      return line;
+    });
+    await user.click(imaging);
+    await user.keyboard("{Alt>}{Shift>}{ArrowUp}{/Shift}{/Alt}");
+
+    const panel = await screen.findByRole("region", {
+      name: "You and Ana Ruiz both moved blocks into different orders",
+    });
+    expect(panel).toHaveTextContent("Choose which order to keep.");
+    // Not the panel for changed text: there is no block to compare.
+    expect(within(panel).queryByRole("radio", { name: /^Keep yours/ })).not.toBeInTheDocument();
+    const group = within(panel).getByRole("group", { name: "1. Order of the blocks" });
+    expect(group).toHaveAccessibleDescription(
+      "Highlighted blocks are in a different place in each order.",
+    );
+    const mine = within(group).getByRole("radio", { name: "Keep your order" });
+    const theirs = within(group).getByRole("radio", { name: "Keep Ana Ruiz’s order" });
+    const items = (radio: HTMLElement) =>
+      within(nth(within(group).getAllByRole("list"), radio === mine ? 0 : 1))
+        .getAllByRole("listitem")
+        .map((item) => item.textContent);
+    expect(items(mine)).toEqual([
+      expect.stringMatching(/^Transfection /),
+      "Seeded 2e5 HEK293 cells per well., in a different place",
+      "Imaged at 48 h, in a different place",
+      "Checklist “Thaw cells”",
+    ]);
+    expect(items(theirs)).toEqual([
+      expect.stringMatching(/^Transfection /),
+      "Imaged at 48 h, in a different place",
+      "Seeded 2e5 HEK293 cells per well., in a different place",
+      "Checklist “Thaw cells”",
+    ]);
+    expect(within(doc).getByRole("status")).toHaveTextContent(
+      "Not saved: choose which changes to keep",
+    );
+
+    const keep = within(panel).getByRole("button", { name: "Keep this order" });
+    expect(keep).toHaveAttribute("aria-disabled", "true");
+    await user.click(theirs);
+    expect(theirs).toBeChecked();
+    await user.click(keep);
+    await waitFor(() => {
+      expect(screen.queryByRole("region", { name: /moved blocks/ })).not.toBeInTheDocument();
+    });
+    // Ana's order is what Iki has, so the document matches it with nothing more to save.
+    await waitFor(() => {
+      expect(within(doc).getByRole("status")).toHaveTextContent(/^Saved\./);
+    });
+    expect(
+      within(doc)
+        .getAllByRole("textbox", { name: /^Text/ })
+        .map((box) => box.textContent),
+    ).toEqual(["Imaged at 48 h\nGFP in most cells", "Seeded 2e5 HEK293 cells per well.", ""]);
+    expect(calls("PUT", DRAFT)).toHaveLength(1);
+  });
+
   it("lets readers read the document without an editor", async () => {
     onEntry({ can: { ...notebookEntry().can, edit: false } });
     await renderApp("/entities/NBK-000001/");
@@ -471,6 +563,7 @@ describe("a notebook entry's page", () => {
       steps: [
         {
           block_id: "p1",
+          entry_block_id: "e1",
           required: true,
           status: "done",
           by: ME.id,
@@ -479,13 +572,22 @@ describe("a notebook entry's page", () => {
         },
         {
           block_id: "p2",
+          entry_block_id: "e2",
           required: true,
           status: "skipped",
           by: ana.id,
           at: "2026-12-01T09:30:00Z",
           reason: "Counter out of service; seeded by volume",
         },
-        { block_id: "p3", required: false, status: "pending", by: null, at: null, reason: null },
+        {
+          block_id: "p3",
+          entry_block_id: "e3",
+          required: false,
+          status: "pending",
+          by: null,
+          at: null,
+          reason: null,
+        },
       ],
     });
     await renderApp("/entities/NBK-000001/");

@@ -7,7 +7,6 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from django.core.exceptions import PermissionDenied
-from django.db import transaction
 from django.http import HttpRequest, HttpResponse
 from ninja import Field, Query, Router, Schema
 from pydantic import field_serializer
@@ -16,14 +15,35 @@ from iki_plugin_iki__core.models import NotebookProtocol
 from iki_server.api import preconditions
 from iki_server.api.common import caller, project, require
 from iki_server.api.entities import CreatedOut, _created, _find, _invalid
-from iki_server.api.notebooks import NotebookStartFromIn, ProtocolBlock, _blocks, _Closed, _entry
+from iki_server.api.notebook_library import NotebookSharing
+from iki_server.api.notebooks import (
+    NotebookBlock,
+    NotebookOriginPin,
+    NotebookStartFromIn,
+    NotebookStartOut,
+    ProtocolBlock,
+    _blocks,
+    _Closed,
+    _entry,
+    _start_in_folder,
+    _started,
+)
 from iki_server.api.pagination import PageParams, page
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page
-from iki_server.entities import access, folders, notebooks, protocols, registry, services, states
+from iki_server.entities import (
+    access,
+    notebook_library,
+    notebooks,
+    protocols,
+    registry,
+    services,
+    states,
+)
 from iki_server.entities.models import Entity, Revision
 from iki_server.entities.values import Invalid, to_json
+from iki_server.org import permissions
 from iki_server.org.permissions import Action
 
 router = Router(tags=["notebook protocols"])
@@ -35,6 +55,14 @@ Reason = Annotated[str, Field(max_length=2000)]
 class NotebookProtocolIn(_Closed):
     project: UUID
     title: str = Field(min_length=1, max_length=200)
+    sharing: NotebookSharing | None = None
+
+
+class NotebookProtocolPatch(_Closed):
+    title: str | None = Field(None, min_length=1, max_length=200)
+    sharing: NotebookSharing | None = Field(
+        None, description="Replace sharing. Null restricts access to the owning project."
+    )
 
 
 class NotebookProtocolOut(Schema):
@@ -43,6 +71,10 @@ class NotebookProtocolOut(Schema):
     title: str
     revision: int
     archived_at: datetime | None
+    owner_project: UUID
+    sharing: NotebookSharing | None = Field(
+        description="The sharing settings. Available in the owning project."
+    )
 
 
 class ProtocolVersionIn(_Closed):
@@ -90,23 +122,26 @@ class ProtocolVersionOut(ProtocolVersionSummary):
     review_procedure: str
     review_flow: str
     approval_revision: int | None = Field(
-        description="The revision recording approval. Entries pin this revision."
+        description="The revision of the final authorship or approval signature. Entries pin it."
     )
     body: list[ProtocolBlock]
 
 
 class ProtocolStepIn(_Closed):
-    status: Literal["done", "skipped"]
-    reason: Reason = Field("", description="Required when skipping a required step.")
+    status: protocols.Outcome
+    reason: Reason = Field("", description="Required for a deviation or skip.")
+    performed: Reason = Field("", description="Required for a deviation. What was done instead.")
 
 
 class ProtocolStepOut(Schema):
     block_id: UUID = Field(description="The step's block ID in the pinned protocol document.")
+    entry_block_id: UUID | None = Field(description="The ID of its corresponding block in the run.")
     required: bool
-    status: Literal["pending", "done", "skipped"]
+    status: Literal["pending", "done", "done_with_deviation", "skipped"]
     by: UUID | None = Field(description="Who recorded the latest outcome.")
     at: datetime | None = Field(description="When Iki recorded the latest outcome.")
     reason: str | None
+    performed: str | None = None
 
     @field_serializer(
         "at", return_type=Annotated[str, Field(json_schema_extra={"format": "date-time"})] | None
@@ -128,13 +163,32 @@ class ProtocolSourceOut(Schema):
     )
 
 
+class ProtocolRunAddition(Schema):
+    block: NotebookBlock
+    after_step: UUID | None = Field(description="The preceding published step's ID, if present.")
+    before_step: UUID | None = Field(description="The following published step's ID, if present.")
+
+
+class ProtocolRunDifference(Schema):
+    deviations: list[ProtocolStepOut]
+    skipped: list[ProtocolStepOut]
+    additions: list[ProtocolRunAddition]
+
+
 class ProtocolRunOut(Schema):
     id: UUID
     revision: int
     protocol: ProtocolSourceOut | None = Field(
         description="The immutable protocol pin, or null for an entry started without a protocol."
     )
+    template_start: NotebookOriginPin | None = Field(
+        description="The template edition used when starting this entry, if any."
+    )
+    no_established_method_reason: str | None = Field(
+        description="The saved reason for writing a newly developed method in the entry."
+    )
     steps: list[ProtocolStepOut]
+    differences: ProtocolRunDifference
 
 
 @contextmanager
@@ -156,17 +210,42 @@ def _typed(request: HttpRequest, ref: str, kind: str) -> Entity:
     return entity
 
 
+def _family_out(family: NotebookProtocol, *, show_sharing: bool) -> dict[str, Any]:
+    return {
+        "id": family.pk,
+        "hrid": family.hrid,
+        "title": family.title,
+        "revision": family.revision,
+        "archived_at": family.archived_at,
+        "owner_project": family.owner_project_id,
+        "sharing": (family.sharing or notebook_library.PRIVATE) if show_sharing else None,
+    }
+
+
+def _catalogued_family(request: HttpRequest, ref: str, project_id: UUID | None) -> NotebookProtocol:
+    user = caller(request)
+    if project_id is None:
+        found = notebook_library.named(access.visible_of(user, NotebookProtocol), ref)
+    else:
+        target = project(user, project_id, Action.PROJECT_READ)
+        found = notebook_library.named(protocols.catalogue(target), ref)
+    if found is None:
+        raise Problem(404, "No such notebook protocol.")
+    return found
+
+
 @router.get("/notebook-protocols", response=Page[NotebookProtocolOut], summary="List protocols")
 def list_notebook_protocols(
     request: HttpRequest, project_id: UUID, params: Query[PageParams]
 ) -> dict[str, Any]:
-    """List the protocols owned by a project you can read, including archived protocols."""
+    """List the project's protocols and the active protocols shared with it."""
     user = caller(request)
-    owner = project(user, project_id, Action.PROJECT_READ)
-    return page(
-        access.visible_of(user, NotebookProtocol).filter(owner_project=owner),
-        params,
-    )
+    target = project(user, project_id, Action.PROJECT_READ)
+    result = page(protocols.catalogue(target), params)
+    result["items"] = [
+        _family_out(row, show_sharing=row.owner_project_id == target.pk) for row in result["items"]
+    ]
+    return result
 
 
 @router.post("/notebook-protocols", response={201: CreatedOut}, summary="Create a protocol")
@@ -177,8 +256,54 @@ def create_notebook_protocol(
     user = caller(request)
     owner = project(user, payload.project, Action.PROJECT_EDIT)
     with _change_errors():
-        saved = services.create(user, protocols.PROTOCOL, owner, {"title": payload.title})
+        saved = services.create(
+            user, protocols.PROTOCOL, owner, payload.model_dump(mode="json", exclude={"project"})
+        )
     return _created(user, saved, response)
+
+
+@router.get(
+    "/notebook-protocols/{ref}",
+    response=NotebookProtocolOut,
+    summary="Read a notebook protocol",
+    openapi_extra=preconditions.reads(),
+)
+def get_notebook_protocol(
+    request: HttpRequest, ref: str, response: HttpResponse, project_id: UUID | None = None
+) -> dict[str, Any]:
+    """Read a catalogue record. Supply the receiving project to read a shared protocol."""
+    entity = _catalogued_family(request, ref, project_id)
+    preconditions.tagged(response, entity.revision)
+    return _family_out(entity, show_sharing=project_id in (None, entity.owner_project_id))
+
+
+@router.patch(
+    "/notebook-protocols/{ref}",
+    response=NotebookProtocolOut,
+    summary="Edit protocol sharing or title",
+    openapi_extra=preconditions.changes(),
+)
+def edit_notebook_protocol(
+    request: HttpRequest,
+    ref: str,
+    payload: NotebookProtocolPatch,
+    response: HttpResponse,
+    if_match: IfMatch = None,
+) -> dict[str, Any]:
+    """Change the owning project's catalogue title or sharing permissions."""
+    user = caller(request)
+    entity = _typed(request, ref, protocols.PROTOCOL)
+    require(user, Action.PROJECT_EDIT, services.owner_of(entity))
+    with _change_errors():
+        saved = services.update(
+            user,
+            entity,
+            payload.model_dump(mode="json", exclude_unset=True),
+            expected_revision=preconditions.expected(if_match),
+        )
+    stored = NotebookProtocol.objects.get(pk=saved.entity.pk)
+    preconditions.tagged(response, stored.revision)
+    return _family_out(stored, show_sharing=True)
 
 
 def _summary(entity: Entity, values: dict[str, Any], current: UUID | None) -> dict[str, Any]:
@@ -194,8 +319,7 @@ def _summary(entity: Entity, values: dict[str, Any], current: UUID | None) -> di
             current == entity.pk
             and entity.archived_at is None
             and values["publication"] == "published"
-            and values["review"] == "approved"
-            and protocols.approval_revision(entity) is not None
+            and protocols.approval_revision(entity, values) is not None
         ),
     }
 
@@ -206,17 +330,25 @@ def _summary(entity: Entity, values: dict[str, Any], current: UUID | None) -> di
     summary="List a protocol's versions",
 )
 def list_notebook_protocol_versions(
-    request: HttpRequest, ref: str, params: Query[PageParams]
+    request: HttpRequest, ref: str, params: Query[PageParams], project_id: UUID | None = None
 ) -> dict[str, Any]:
-    """List draft, approved, published and withdrawn versions you can read. The version
-    that can start an entry has startable set to true."""
-    family = _typed(request, ref, protocols.PROTOCOL)
-    owner = services.owner_of(family)
+    """List versions for the owning project, or the current effective publication for
+    a receiving project supplied as project_id."""
+    family = _catalogued_family(request, ref, project_id)
     user = caller(request)
-    require(user, Action.PROJECT_READ, owner)
-    rows = protocols.versions(family.pk, owner.pk).filter(pk__in=access.visible(user).values("pk"))
+    current = (
+        protocols.current_version(family.pk, family.owner_project_id)
+        if family.archived_at is None
+        else None
+    )
+    rows = protocols.versions(family.pk, family.owner_project_id)
+    if permissions.can(user, Action.PROJECT_READ, services.owner_of(family)):
+        rows = rows.filter(pk__in=access.visible(user).values("pk"))
+    elif current is not None:
+        rows = rows.filter(pk=current, publication="published", archived_at__isnull=True)
+    else:
+        rows = rows.none()
     result = page(rows, params, newest_first=True)
-    current = protocols.current_version(family.pk, owner.pk) if family.archived_at is None else None
     records = result["items"]
     values = services.current_values_of(records)
     result["items"] = [_summary(record, values[record.pk], current) for record in records]
@@ -232,8 +364,8 @@ def create_notebook_protocol_version(
     request: HttpRequest, ref: str, payload: ProtocolVersionIn, response: HttpResponse
 ) -> Any:  # noqa: ANN401 - _created's status response
     """Draft a method under the project's pinned review procedure for NotebookProtocolVersion.
-    Use the entity's review state and standard electronic signature flow to submit and
-    approve it. Publish the approved version separately."""
+    Use the entity's signature flow for research authorship or independent approval.
+    Publish the signed version separately."""
     family = _typed(request, ref, protocols.PROTOCOL)
     owner = services.owner_of(family)
     user = caller(request)
@@ -266,7 +398,7 @@ def _version(entity: Entity, response: HttpResponse) -> dict[str, Any]:
     return {
         **_summary(entity, values, current),
         "body": _blocks(to_json(notebooks.body_field(), values[notebooks.BODY])),
-        "approval_revision": protocols.approval_revision(entity),
+        "approval_revision": protocols.approval_revision(entity, values),
         "review_procedure": values["review_procedure"],
         "review_flow": values["review_flow"],
     }
@@ -279,11 +411,23 @@ def _version(entity: Entity, response: HttpResponse) -> dict[str, Any]:
     openapi_extra=preconditions.reads(),
 )
 def get_notebook_protocol_version(
-    request: HttpRequest, ref: str, response: HttpResponse
+    request: HttpRequest,
+    ref: str,
+    response: HttpResponse,
+    project_id: UUID | None = None,
 ) -> dict[str, Any]:
-    """Read the version's method blocks and publication status. Use the returned ETag to
-    edit or publish. The entity API also gives review transitions, history and signatures."""
-    return _version(_typed(request, ref, protocols.VERSION), response)
+    """Read the method and its publication status. Supply the receiving project to read
+    a shared effective version. The owner can read review transitions and history."""
+    if project_id is None:
+        entity = _typed(request, ref, protocols.VERSION)
+    else:
+        user = caller(request)
+        target = project(user, project_id, Action.PROJECT_READ)
+        shared = protocols.visible_version(user, ref, target)
+        if shared is None:
+            raise Problem(404, "No such notebook protocol version.")
+        entity = shared
+    return _version(entity, response)
 
 
 @router.patch(
@@ -346,45 +490,48 @@ def set_notebook_protocol_publication(
 
 @router.post(
     "/notebook-protocol-versions/{ref}/start-from",
-    response={201: CreatedOut},
+    response={201: NotebookStartOut},
     summary="Start a notebook entry from an effective protocol",
 )
 def start_notebook_from_protocol(
     request: HttpRequest, ref: str, payload: NotebookStartFromIn, response: HttpResponse
 ) -> Any:  # noqa: ANN401 - _created's status response
-    """Start in the protocol's own project from the selected current effective version.
-    The entry pins the approval revision, copies the method with fresh block IDs, and
-    starts each protocol step as pending. Use the protocol run API to record outcomes."""
+    """Start in a project with access to the selected current effective version. The
+    entry pins the signed method and starts each required step as pending."""
     user = caller(request)
-    entity = _typed(request, ref, protocols.VERSION)
     target = project(user, payload.project, Action.PROJECT_EDIT)
-    with _change_errors(), transaction.atomic():
-        if payload.folder is not None:
-            # Take the organization lock before creating the record and its project link.
-            target = folders.lock_for_edit(user, target)
-            folders.get(target, payload.folder)
-        saved = protocols.start_from(
+    entity = protocols.visible_version(user, ref, target)
+    if entity is None:
+        raise Problem(404, "No such notebook protocol version.")
+    with _change_errors():
+        saved = _start_in_folder(
             user,
-            entity,
             target,
-            title=payload.title,
-            section_date=payload.section_date,
-            type_name=payload.type,
-            part_of=payload.part_of,
+            payload.folder,
+            lambda owner: protocols.start_run(user, entity, owner, payload.start()),
         )
-        if payload.folder is not None:
-            folders.change_placements(user, target, [saved.entity.pk], None, payload.folder)
-    return _created(user, saved, response)
+    return _started(user, saved, response)
 
 
 def _run(
     request: HttpRequest, entity: Entity, number: int, response: HttpResponse
 ) -> dict[str, Any]:
-    run = protocols.run_at(caller(request), entity, number)
+    values = services.values_at(entity, number)
+    run = protocols.run_at(caller(request), entity, number, values=values)
+    origin = values.get(notebooks.TEMPLATE_ORIGIN) or []
+    template_start = origin[0] if origin else None
     preconditions.tagged(response, number)
     response["Cache-Control"] = "private, no-store"
     if run is None:
-        return {"id": entity.pk, "revision": number, "protocol": None, "steps": []}
+        return {
+            "id": entity.pk,
+            "revision": number,
+            "protocol": None,
+            "template_start": template_start,
+            "no_established_method_reason": values.get(protocols.NO_METHOD),
+            "steps": [],
+            "differences": {"deviations": [], "skipped": [], "additions": []},
+        }
     return {
         "id": entity.pk,
         "revision": number,
@@ -399,7 +546,14 @@ def _run(
                 "A newer protocol version has been published." if run.newer_version_exists else None
             ),
         },
+        "template_start": template_start,
+        "no_established_method_reason": None,
         "steps": run.steps,
+        "differences": {
+            "deviations": [step for step in run.steps if step["status"] == "done_with_deviation"],
+            "skipped": [step for step in run.steps if step["status"] == "skipped"],
+            "additions": [{**row, "block": _blocks([row["block"]])[0]} for row in run.additions],
+        },
     }
 
 
@@ -416,8 +570,11 @@ def get_notebook_protocol_run(
     revision: Annotated[int | None, Field(ge=1)] = None,
 ) -> dict[str, Any]:
     """Read the method this entry started from and its outcomes at the current or a given
-    entry revision. Step IDs refer to the pinned method, even if the copied body was
-    edited. For a current run, use the ETag to record a step."""
+    entry revision, with deviations, skips and additions around the published steps.
+    Each outcome names the pinned and copied block IDs. An experiment without an
+    established method sets no_established_method_reason in its entity values and
+    writes the method in its body. This endpoint reads that reason at the requested
+    revision. Use the current ETag to record outcomes."""
     entity = _entry(request, ref)
     if (
         revision is not None
@@ -441,9 +598,9 @@ def record_notebook_protocol_step(
     response: HttpResponse,
     if_match: IfMatch = None,
 ) -> dict[str, Any]:
-    """Record done or skipped against a pinned step ID. Iki records the caller and time.
-    Skipping a required step needs a reason. Every required step needs an outcome before
-    the entry can be signed. A correction keeps the previous outcome in revision history."""
+    """Record done, done with a deviation, or skipped against a published step ID.
+    Iki records the caller and time. Deviations require substitute work and a reason.
+    Skips require a reason. Corrections keep the previous outcome in revision history."""
     entity = _entry(request, ref)
     user = caller(request)
     require(user, Action.PROJECT_EDIT, services.owner_of(entity))
@@ -454,6 +611,34 @@ def record_notebook_protocol_step(
             block_id,
             payload.status,
             payload.reason,
+            payload.performed,
             revision=preconditions.expected(if_match),
+        )
+    return _run(request, entity, revision, response)
+
+
+class FinishProtocolStepsIn(_Closed):
+    reason: Reason = Field("", description="Required only when amending a reopened entry.")
+
+
+@router.post(
+    "/notebook-entries/{ref}/protocol-run/finish-steps",
+    response=ProtocolRunOut,
+    summary="Mark the remaining required protocol steps done",
+    openapi_extra=preconditions.changes(),
+)
+def finish_notebook_protocol_steps(
+    request: HttpRequest,
+    ref: str,
+    payload: FinishProtocolStepsIn,
+    response: HttpResponse,
+    if_match: IfMatch = None,
+) -> dict[str, Any]:
+    """Record every pending required step as done in one revision under the caller's name."""
+    entity = _entry(request, ref)
+    user = caller(request)
+    with _change_errors():
+        revision = protocols.finish_steps(
+            user, entity, revision=preconditions.expected(if_match), reason=payload.reason
         )
     return _run(request, entity, revision, response)

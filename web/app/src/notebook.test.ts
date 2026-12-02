@@ -4,12 +4,16 @@ import {
   blockProblem,
   diffBodies,
   emptyBlock,
+  firstLine,
   fromServer,
   grouped,
   hasMark,
   marksAt,
   merge,
   normalize,
+  ORDER_CONFLICT,
+  orderRows,
+  placedDifferently,
   replaceText,
   savable,
   serialize,
@@ -158,33 +162,39 @@ describe("saving blocks", () => {
 });
 
 describe("a protocol's steps", () => {
-  const outcome = (block_id: string, over: Partial<StepOutcome> = {}): StepOutcome => ({
+  const outcome = (block_id: string, entry_block_id: string): StepOutcome => ({
     block_id,
+    entry_block_id,
     required: true,
     status: "pending",
     by: null,
     at: null,
     reason: null,
-    ...over,
   });
 
-  it("pairs each of the entry's steps with the pinned version's by order and instruction", () => {
-    const pinned: ServerBlock[] = [
-      { block_id: "p1", kind: "step", instruction: "Thaw on ice", required: true },
-      { block_id: "p2", kind: "step", instruction: "Spin 5 min at 300 g", required: true },
-      { block_id: "p3", kind: "step", instruction: "Resuspend in PBS", required: false },
-    ];
-    const done = outcome("p3", { status: "done", by: "u1", at: "2026-12-01T09:00:00Z" });
-    const outcomes = [outcome("p1"), outcome("p2", { status: "skipped", reason: "No spin" }), done];
-    // The entry's copy has IDs of its own, and lost the second step.
+  it("uses the exact link for identical instructions even after an old run lost a step", () => {
+    const skipped = { ...outcome("p2", "e2"), status: "skipped" as const, reason: "Unavailable" };
+    const done = { ...outcome("p3", "e3"), status: "done" as const };
     const entry: ServerBlock[] = [
-      { block_id: "e1", kind: "step", instruction: "Thaw on ice", required: true },
-      prose("e2", "Thawed 3 vials"),
-      { block_id: "e3", kind: "step", instruction: "Resuspend in PBS", required: false },
+      prose("note", "Observation"),
+      {
+        block_id: "e2",
+        source_block_id: "p2",
+        kind: "step",
+        instruction: "Check status",
+        required: true,
+      },
+      {
+        block_id: "e3",
+        source_block_id: "p3",
+        kind: "step",
+        instruction: "Check status",
+        required: true,
+      },
     ];
-    const paired = stepOutcomes(entry, pinned, outcomes);
+    const paired = stepOutcomes(entry, [outcome("p1", "e1"), skipped, done]);
     expect([...paired]).toEqual([
-      ["e1", outcome("p1")],
+      ["e2", skipped],
       ["e3", done],
     ]);
   });
@@ -299,6 +309,27 @@ describe("merging another person's save", () => {
     expect(merged.taken).toEqual([edited]);
   });
 
+  it("merges note moves around published steps and keeps the steps' source IDs", () => {
+    const step = (id: string): ServerBlock => ({
+      block_id: id,
+      kind: "step",
+      instruction: "Record the result",
+      required: true,
+      source_block_id: `protocol-${id}`,
+    });
+    const [first, second, third] = [step("a"), step("b"), step("c")] as const;
+    const note = prose("note", "Setup");
+    const observation = prose("observation", "Reading");
+    const original = [first, note, second, observation, third];
+    const local = fromServer([note, first, second, observation, third]);
+    const remote = [first, note, second, third, observation];
+
+    const merged = merge(original, local, remote);
+
+    expect(merged.conflicts).toEqual([]);
+    expect(merged.blocks.map(serialize)).toEqual([note, first, second, third, observation]);
+  });
+
   it.each([
     ["their move", "abcd", "abcd", "adbc", "adbc"],
     ["the same move", "abcd", "bcad", "bcad", "bcad"],
@@ -355,6 +386,22 @@ describe("merging another person's save", () => {
     expect(settled.conflicts).toEqual([]);
     expect(settled.blocks.map((block) => block.key).join("")).toBe("bcadfze");
     expect(settled.blocks.map(serialize)).toContainEqual(prose("a", "their edit"));
+  });
+
+  it("shows each order as choosing it leaves the document, with moves that don't compete", () => {
+    const original = "abcdef".split("").map((id) => prose(id, id));
+    const local = fromServer("bacdfe".split("").map((id) => prose(id, id)));
+    const remote = "bcadefz".split("").map((id) => prose(id, id));
+    const merged = merge(original, local, remote);
+    const [conflict] = merged.conflicts;
+    expect(conflict?.key).toBe(ORDER_CONFLICT);
+    // My swap of e and f is in both: only where a goes is the choice.
+    expect(conflict?.order).toEqual({ mine: "bacdfe".split(""), theirs: "bcadfe".split("") });
+    for (const choice of ["mine", "theirs"] as const) {
+      const settled = merge(original, merged.blocks, remote, new Map([[ORDER_CONFLICT, choice]]));
+      const shared = settled.blocks.map((block) => block.key).filter((key) => key !== "z");
+      expect(shared).toEqual(conflict?.order?.[choice]);
+    }
   });
 
   it.each(["mine", "theirs"] as const)(
@@ -428,6 +475,50 @@ describe("history", () => {
       [null, [6]],
       [5, [4, 3]],
       [2, [1]],
+    ]);
+  });
+});
+
+describe("showing an order conflict", () => {
+  it("names a block by its first line, or by its kind and what it's called", () => {
+    expect(firstLine(prose("p", "\n  Lysed in RIPA on ice\nSpun 10 min"))).toBe(
+      "Lysed in RIPA on ice",
+    );
+    expect(firstLine(prose("p", ""))).toBe("Empty text");
+    expect(firstLine(prose("p", "x".repeat(80)))).toBe(`${"x".repeat(63)}…`);
+    expect(
+      firstLine({
+        block_id: "c",
+        kind: "checklist",
+        steps: [{ text: "Thaw cells", checked: false }],
+      }),
+    ).toBe("Checklist “Thaw cells”");
+  });
+
+  it.each([
+    ["one block moved further", "bacd", "bcad", "ac"],
+    ["a block moved from the start to the end", "bcdea", "abcde", "a"],
+    ["the same order", "abcd", "abcd", ""],
+  ])("highlights the blocks placed differently: %s", (_name, a, b, expected) => {
+    expect([...placedDifferently(a.split(""), b.split(""))].sort().join("")).toBe(expected);
+  });
+
+  it("keeps the blocks either side of a moved block and counts the longer stretches", () => {
+    const order = "abcdefghij".split("");
+    expect(orderRows(order, new Set(["e"]))).toEqual([
+      { same: 3 },
+      { id: "d", moved: false },
+      { id: "e", moved: true },
+      { id: "f", moved: false },
+      { same: 4 },
+    ]);
+    // A single block between two kept ones is shown rather than counted.
+    expect(orderRows("abcde".split(""), new Set(["a", "e"]))).toEqual([
+      { id: "a", moved: true },
+      { id: "b", moved: false },
+      { id: "c", moved: false },
+      { id: "d", moved: false },
+      { id: "e", moved: true },
     ]);
   });
 });

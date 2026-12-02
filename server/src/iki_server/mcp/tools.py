@@ -30,6 +30,7 @@ from iki_server.api.folders import (
     PlacementChangeIn,
 )
 from iki_server.api.graph import FollowedName
+from iki_server.api.notebook_templates import NotebookTemplateIn, NotebookTemplatePatch
 from iki_server.api.notebooks import (
     NotebookAutosaveIn,
     NotebookCaptureCheckIn,
@@ -39,7 +40,9 @@ from iki_server.api.notebooks import (
 )
 from iki_server.api.pagination import DEFAULT_LIMIT, MAX_LIMIT
 from iki_server.api.protocols import (
+    FinishProtocolStepsIn,
     NotebookProtocolIn,
+    NotebookProtocolPatch,
     ProtocolPublicationIn,
     ProtocolStepIn,
     ProtocolVersionIn,
@@ -1208,12 +1211,29 @@ def build() -> MCPServer:
             )
         )
 
+    @server.tool(annotations=READ, title="Preview a notebook entry copy")
+    async def preview_notebook_copy(
+        ref: Ref, revision: Revision, project: UUID, section_date: date
+    ) -> CallToolResult:
+        """See what can be reused and the current protocol version the copy would run."""
+        return answer(
+            await call(
+                "GET",
+                path(
+                    "/notebook-entries/{ref}/revisions/{number}/copy-preview",
+                    ref=ref,
+                    number=revision,
+                ),
+                query={"project_id": str(project), "section_date": section_date.isoformat()},
+            )
+        )
+
     @server.tool(annotations=ADD, title="Start a notebook entry from a revision")
     async def start_notebook_from(
         ref: Ref, revision: Revision, into: NotebookStartFromIn
     ) -> CallToolResult:
-        """Copy section layout and explicitly marked method blocks with fresh IDs and
-        unchecked checklists. The new entry keeps a reference to the source revision."""
+        """Reuse layout, method instructions, prompts and empty tables. A protocol run
+        starts from the current effective version. Review the reuse policy in the preview."""
         return answer(
             await call(
                 "POST",
@@ -1230,7 +1250,7 @@ def build() -> MCPServer:
     async def list_notebook_protocols(
         project: UUID, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
     ) -> CallToolResult:
-        """List a project's notebook methods, with their IDs and archive dates."""
+        """List a project's own and shared notebook protocols."""
         return answer(
             await call(
                 "GET",
@@ -1246,16 +1266,45 @@ def build() -> MCPServer:
             await call("POST", "/notebook-protocols", body=protocol.model_dump(mode="json"))
         )
 
+    @server.tool(annotations=READ, title="Read a notebook protocol")
+    async def get_notebook_protocol(ref: Ref, project: UUID | None = None) -> CallToolResult:
+        """Read a library protocol. Supply the receiving project for a shared protocol."""
+        return answer(
+            await call(
+                "GET",
+                path("/notebook-protocols/{ref}", ref=ref),
+                query={"project_id": str(project) if project else None},
+            )
+        )
+
+    @server.tool(annotations=CHANGE, title="Edit a notebook protocol's sharing or title")
+    async def edit_notebook_protocol(
+        ref: Ref, revision: Revision, change: NotebookProtocolPatch
+    ) -> CallToolResult:
+        """Set the title or share a protocol from its owning project."""
+        return answer(
+            await call(
+                "PATCH",
+                path("/notebook-protocols/{ref}", ref=ref),
+                body=change.model_dump(mode="json", exclude_unset=True),
+                if_match=f'"{revision}"',
+            )
+        )
+
     @server.tool(annotations=READ, title="List a notebook protocol's versions")
     async def list_notebook_protocol_versions(
-        ref: Ref, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
+        ref: Ref, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None, project: UUID | None = None
     ) -> CallToolResult:
-        """List drafts and publications. A version marked startable is effective now."""
+        """List the owner's versions, or the effective publication shared with a project."""
         return answer(
             await call(
                 "GET",
                 path("/notebook-protocols/{ref}/versions", ref=ref),
-                query={"limit": limit, "cursor": cursor},
+                query={
+                    "limit": limit,
+                    "cursor": cursor,
+                    "project_id": str(project) if project else None,
+                },
             )
         )
 
@@ -1274,9 +1323,17 @@ def build() -> MCPServer:
         )
 
     @server.tool(annotations=READ, title="Read a notebook protocol version")
-    async def get_notebook_protocol_version(ref: Ref) -> CallToolResult:
-        """Read a protocol version's method, review and publication states and revision."""
-        return answer(await call("GET", path("/notebook-protocol-versions/{ref}", ref=ref)))
+    async def get_notebook_protocol_version(
+        ref: Ref, project: UUID | None = None
+    ) -> CallToolResult:
+        """Read the method and its publication. Supply the receiving project when shared."""
+        return answer(
+            await call(
+                "GET",
+                path("/notebook-protocol-versions/{ref}", ref=ref),
+                query={"project_id": str(project) if project else None},
+            )
+        )
 
     @server.tool(annotations=CHANGE, title="Edit a notebook protocol draft")
     async def edit_notebook_protocol_version(
@@ -1297,8 +1354,8 @@ def build() -> MCPServer:
     async def set_notebook_protocol_publication(
         ref: Ref, revision: Revision, publication: ProtocolPublicationIn
     ) -> CallToolResult:
-        """Publish an approved version under the Protocol publisher role, or withdraw a
-        published version with a reason. Entries already pinned keep that version."""
+        """Publish a Research version as its signer or an independently approved version
+        as a Protocol publisher. A publisher can withdraw with a reason."""
         return answer(
             await call(
                 "POST",
@@ -1310,8 +1367,8 @@ def build() -> MCPServer:
 
     @server.tool(annotations=ADD, title="Start a notebook entry from a protocol")
     async def start_notebook_from_protocol(ref: Ref, into: NotebookStartFromIn) -> CallToolResult:
-        """Start an entry in the method's project from a published, effective version.
-        The entry keeps its approved method revision and has pending protocol steps."""
+        """Run the current effective version from the owning project or a project it is
+        shared with. Required steps start pending."""
         return answer(
             await call(
                 "POST",
@@ -1338,8 +1395,8 @@ def build() -> MCPServer:
     async def record_notebook_protocol_step(
         ref: Ref, revision: Revision, block_id: UUID, outcome: ProtocolStepIn
     ) -> CallToolResult:
-        """Record done or skipped for a step from the pinned method. A required skip
-        needs a reason. Iki records who and when with the entry's revision."""
+        """Record done, done with a deviation, or skipped for a required published step.
+        Deviations need what was done and why. A skip needs a reason."""
         return answer(
             await call(
                 "PUT",
@@ -1350,6 +1407,110 @@ def build() -> MCPServer:
                 ),
                 body=outcome.model_dump(mode="json"),
                 if_match=f'"{revision}"',
+            )
+        )
+
+    @server.tool(annotations=CHANGE, title="Mark remaining required protocol steps done")
+    async def finish_notebook_protocol_steps(
+        ref: Ref, revision: Revision, reason: str = ""
+    ) -> CallToolResult:
+        """Mark all pending required steps done in one revision. Give a reason only to amend."""
+        payload = FinishProtocolStepsIn(reason=reason)
+        return answer(
+            await call(
+                "POST",
+                path("/notebook-entries/{ref}/protocol-run/finish-steps", ref=ref),
+                body=payload.model_dump(mode="json"),
+                if_match=f'"{revision}"',
+            )
+        )
+
+    @server.tool(annotations=READ, title="List a project's notebook entry templates")
+    async def list_notebook_templates(
+        project: UUID,
+        limit: Limit = DEFAULT_LIMIT,
+        cursor: Cursor = None,
+        q: str = "",
+        archived: bool = False,
+    ) -> CallToolResult:
+        """List the project's own and shared templates. Query archived templates in the owner."""
+        return answer(
+            await call(
+                "GET",
+                "/notebook-templates",
+                query={
+                    "project_id": str(project),
+                    "limit": limit,
+                    "cursor": cursor,
+                    "q": q,
+                    "archived": archived,
+                },
+            )
+        )
+
+    @server.tool(annotations=ADD, title="Create a notebook entry template")
+    async def create_notebook_template(template: NotebookTemplateIn) -> CallToolResult:
+        """Save a reusable template as a Template manager in its owning project."""
+        return answer(
+            await call("POST", "/notebook-templates", body=template.model_dump(mode="json"))
+        )
+
+    @server.tool(annotations=READ, title="Read a notebook entry template")
+    async def get_notebook_template(ref: Ref, project: UUID | None = None) -> CallToolResult:
+        """Read the template document. For a shared template give the receiving project."""
+        return answer(
+            await call(
+                "GET",
+                path("/notebook-templates/{ref}", ref=ref),
+                query={"project_id": str(project) if project else None},
+            )
+        )
+
+    @server.tool(annotations=CHANGE, title="Edit or archive a notebook entry template")
+    async def edit_notebook_template(
+        ref: Ref, revision: Revision, change: NotebookTemplatePatch
+    ) -> CallToolResult:
+        """Save a template document, protocol or sharing change as a Template manager."""
+        return answer(
+            await call(
+                "PATCH",
+                path("/notebook-templates/{ref}", ref=ref),
+                body=change.model_dump(mode="json", exclude_unset=True),
+                if_match=f'"{revision}"',
+            )
+        )
+
+    @server.tool(annotations=READ, title="List notebook template revisions")
+    async def list_notebook_template_revisions(
+        ref: Ref, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
+    ) -> CallToolResult:
+        """List the owning project's saved editions of a template."""
+        return answer(
+            await call(
+                "GET",
+                path("/notebook-templates/{ref}/revisions", ref=ref),
+                query={"limit": limit, "cursor": cursor},
+            )
+        )
+
+    @server.tool(annotations=READ, title="Read a notebook template revision")
+    async def get_notebook_template_revision(ref: Ref, revision: Revision) -> CallToolResult:
+        """Read a saved edition of a template in its owning project."""
+        return answer(
+            await call(
+                "GET",
+                path("/notebook-templates/{ref}/revisions/{number}", ref=ref, number=revision),
+            )
+        )
+
+    @server.tool(annotations=ADD, title="Start a notebook entry using a template")
+    async def start_notebook_from_template(ref: Ref, into: NotebookStartFromIn) -> CallToolResult:
+        """Start an entry from the template and its protocol's current effective version."""
+        return answer(
+            await call(
+                "POST",
+                path("/notebook-templates/{ref}/start-from", ref=ref),
+                body=into.model_dump(mode="json", exclude_none=True),
             )
         )
 

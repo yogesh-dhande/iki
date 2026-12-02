@@ -1,7 +1,7 @@
 apiVersion: iki/v1
 kind: EntityType
 name: Experiment
-schema_version: 7
+schema_version: 8
 extends: iki/core.NotebookEntry
 label: Experiment
 hrid: { prefix: EXP }
@@ -41,11 +41,21 @@ review:
         ((record.eln_id == null && record.eln_url == null) || record.eln_revision != null)
       message: Write in this notebook entry, or name the notebook entry and its exact revision.
     protocol:
-      on: [witnessed, submitted]
+      on: [witnessed]
       check: >-
         size(record.protocol_version) > 0 ||
         (record.protocol_id != null && record.protocol_revision != null)
       message: Identify the protocol followed and its revision.
+    regulated_method:
+      on: [submitted]
+      check: >-
+        size(record.protocol_version) > 0 ||
+        (record.protocol_id != null && record.protocol_revision != null) ||
+        (record.no_established_method_reason != null &&
+        record.body.exists(block, block.kind in ["checklist", "step"] ||
+        (block.kind == "prose" && size(block.prose) > 0) ||
+        (block.kind == "prompt" && block.prompt_answer != null)))
+      message: Cite the protocol and revision, or say why there is no established method and write it in this entry.
   statements:
     signed: I recorded this experiment and checked the evidence it cites.
     witnessed: I witnessed the experiment record and checked the cited notebook version and evidence.

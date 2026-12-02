@@ -36,10 +36,13 @@ import {
   blockLabel,
   blockProblem,
   emptyBlock,
+  firstLine,
   grouped,
   MARKS,
   MAX_BLOCKS,
   newKey,
+  orderRows,
+  placedDifferently,
   sectionDate,
   serialize,
   textOf,
@@ -697,6 +700,7 @@ export function NotebookEditor({
         <ConflictPanel
           conflicts={draft.conflict.conflicts}
           by={draft.conflict.by}
+          blocks={draft.blocks}
           onResolve={(choices) => {
             controller.resolve(choices);
           }}
@@ -1039,6 +1043,7 @@ function BlockInput(props: EditableProps & { describedBy: string | undefined }) 
     case "image":
     case "file":
       return <AttachmentInput {...props} block={block} />;
+    case "prompt":
     case "table":
       return <BlockView block={serialize(block)} />;
     case "step":
@@ -1424,33 +1429,69 @@ function AttachmentInput(
   );
 }
 
-/** Blocks both people changed: each one's version, and which to keep. */
+/** Blocks both people changed, or blocks both moved into different orders: each one's
+ * version, and which to keep. */
 function ConflictPanel({
   conflicts,
   by,
+  blocks,
   onResolve,
 }: {
   conflicts: Conflict[];
   by: string[];
+  /** The document as it is here, which names the blocks in an order. */
+  blocks: readonly Block[];
   onResolve: (choices: ReadonlyMap<string, "mine" | "theirs">) => void;
 }) {
   const id = useId();
   const [choices, setChoices] = useState<Map<string, "mine" | "theirs">>(new Map());
   const who = by.length ? by.join(" and ") : "Someone";
+  const theirs = by.length === 1 ? `${by[0] ?? ""}’s` : undefined;
   const all = conflicts.every((c) => choices.has(c.key));
+  const changed = conflicts.filter((c) => !c.order).length;
+  const moved = conflicts.some((c) => c.order);
+  const blocksText = changed === 1 ? "block" : `${String(changed)} blocks`;
+  const choose = (key: string, side: "mine" | "theirs") => {
+    setChoices((was) => new Map(was).set(key, side));
+  };
   return (
     <section className="alert alert-warning nb-conflict" aria-labelledby={`${id}-title`}>
       <h3 className="section-title" id={`${id}-title`}>
-        {who} changed the same{" "}
-        {conflicts.length === 1 ? "block" : `${String(conflicts.length)} blocks`} as you
+        {!changed
+          ? `${withYou(by)} ${by.length > 1 ? "all" : "both"} moved blocks into different orders`
+          : moved
+            ? `${who} changed the same ${blocksText} as you, and moved blocks into a different order`
+            : `${who} changed the same ${blocksText} as you`}
       </h3>
       <p>
-        Everything else from both of you is in the entry. For{" "}
-        {conflicts.length === 1 ? "this block" : "each block"}, choose which version to keep. Saving
-        waits until you do; what you type meanwhile is kept.
+        Everything else from both of you is in the entry.{" "}
+        {!changed
+          ? "Choose which order to keep."
+          : moved
+            ? `Choose which version of ${changed === 1 ? "the block" : "each block"} to keep, and which order.`
+            : `For ${changed === 1 ? "this block" : "each block"}, choose which version to keep.`}{" "}
+        Saving waits until you do; what you type meanwhile is kept.
       </p>
       <ol className="nb-conflicts">
         {conflicts.map((conflict, i) => {
+          const name = `${id}-${conflict.key}`;
+          if (conflict.order) {
+            return (
+              <li key={conflict.key}>
+                <OrderChoice
+                  number={i + 1}
+                  order={conflict.order}
+                  blocks={blocks}
+                  theirs={theirs ?? "their"}
+                  chosen={choices.get(conflict.key)}
+                  onChoose={(side) => {
+                    choose(conflict.key, side);
+                  }}
+                  name={name}
+                />
+              </li>
+            );
+          }
           const mine = conflict.mine ? serialize(conflict.mine) : undefined;
           return (
             <li key={conflict.key}>
@@ -1463,22 +1504,22 @@ function ConflictPanel({
                 </legend>
                 <div className="nb-conflict-sides">
                   <Side
-                    title="Yours"
+                    keep="Keep yours"
                     block={mine}
                     chosen={choices.get(conflict.key) === "mine"}
                     onChoose={() => {
-                      setChoices((was) => new Map(was).set(conflict.key, "mine"));
+                      choose(conflict.key, "mine");
                     }}
-                    name={`${id}-${conflict.key}`}
+                    name={name}
                   />
                   <Side
-                    title={by.length === 1 ? `${by[0] ?? ""}’s` : "Theirs"}
+                    keep={`Keep ${theirs ?? "theirs"}`}
                     block={conflict.theirs}
                     chosen={choices.get(conflict.key) === "theirs"}
                     onChoose={() => {
-                      setChoices((was) => new Map(was).set(conflict.key, "theirs"));
+                      choose(conflict.key, "theirs");
                     }}
-                    name={`${id}-${conflict.key}`}
+                    name={name}
                   />
                 </div>
               </fieldset>
@@ -1494,21 +1535,111 @@ function ConflictPanel({
             onResolve(choices);
           }}
         >
-          Keep these versions
+          {!changed ? "Keep this order" : moved ? "Keep these choices" : "Keep these versions"}
         </Button>
       </div>
     </section>
   );
 }
 
+/** "You and Ana Ruiz", or "You, Ana Ruiz and Ben Okafor". */
+function withYou(by: readonly string[]): string {
+  if (!by.length) return "You and someone else";
+  const others = by.slice(0, -1);
+  return `You${others.map((name) => `, ${name}`).join("")} and ${by.at(-1) ?? ""}`;
+}
+
+/** The two orders side by side, as each choice leaves the document. */
+function OrderChoice({
+  number,
+  order,
+  blocks,
+  theirs,
+  chosen,
+  onChoose,
+  name,
+}: {
+  number: number;
+  order: { mine: string[]; theirs: string[] };
+  blocks: readonly Block[];
+  /** Whose the other order is, as in "Ana Ruiz’s order". */
+  theirs: string;
+  chosen: "mine" | "theirs" | undefined;
+  onChoose: (side: "mine" | "theirs") => void;
+  name: string;
+}) {
+  const id = useId();
+  const byKey = new Map(blocks.map((b) => [b.key, b]));
+  const moved = placedDifferently(order.mine, order.theirs);
+  return (
+    <fieldset aria-describedby={`${id}-note`}>
+      <legend>{String(number)}. Order of the blocks</legend>
+      <p className="nb-order-note muted" id={`${id}-note`}>
+        Highlighted blocks are in a different place in each order.
+      </p>
+      <div className="nb-conflict-sides">
+        {(["mine", "theirs"] as const).map((side) => {
+          const head = `${id}-${side}-head`;
+          const list = `${id}-${side}-list`;
+          return (
+            <label key={side} className={`nb-side${chosen === side ? " nb-side-chosen" : ""}`}>
+              <span className="nb-side-head">
+                <input
+                  type="radio"
+                  name={name}
+                  checked={chosen === side}
+                  onChange={() => {
+                    onChoose(side);
+                  }}
+                  aria-labelledby={head}
+                  aria-describedby={list}
+                />
+                <span id={head}>Keep {side === "mine" ? "your" : theirs} order</span>
+              </span>
+              <span className="nb-order" role="list" id={list}>
+                {orderRows(order[side], moved).map((row, i) =>
+                  "same" in row ? (
+                    <span className="nb-order-same muted" role="listitem" key={`same-${String(i)}`}>
+                      {String(row.same)} blocks in the same place
+                    </span>
+                  ) : (
+                    <OrderItem key={row.id} block={byKey.get(row.id)} moved={row.moved} />
+                  ),
+                )}
+              </span>
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
+function OrderItem({ block, moved }: { block: Block | undefined; moved: boolean }) {
+  const shown = block ? serialize(block) : undefined;
+  return (
+    <span className={`nb-order-item${moved ? " nb-order-moved" : ""}`} role="listitem">
+      {shown?.kind === "section" ? (
+        <span className="nb-order-section">
+          <strong>{shown.heading.trim() || "Section"}</strong>{" "}
+          <span className="muted">{sectionDate(shown.date)}</span>
+        </span>
+      ) : (
+        <span className="nb-order-line">{shown ? firstLine(shown) : "A block you removed"}</span>
+      )}
+      {moved ? <span className="visually-hidden">, in a different place</span> : null}
+    </span>
+  );
+}
+
 function Side({
-  title,
+  keep,
   block,
   chosen,
   onChoose,
   name,
 }: {
-  title: string;
+  keep: string;
   block: ServerBlock | undefined;
   chosen: boolean;
   onChoose: () => void;
@@ -1518,7 +1649,7 @@ function Side({
     <label className={`nb-side${chosen ? " nb-side-chosen" : ""}`}>
       <span className="nb-side-head">
         <input type="radio" name={name} checked={chosen} onChange={onChoose} />
-        Keep {title.toLowerCase() === "yours" ? "yours" : title}
+        {keep}
       </span>
       <span className="nb-side-body">
         {block ? <BlockView block={block} /> : <em className="muted">Removed</em>}

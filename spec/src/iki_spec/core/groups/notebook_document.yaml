@@ -2,7 +2,7 @@ apiVersion: iki/v1
 kind: FieldGroup
 name: NotebookDocument
 label: Notebook document
-schema_version: 1
+schema_version: 2
 description: The ordered blocks in a notebook entry or protocol method.
 fields:
   body:
@@ -21,7 +21,7 @@ fields:
           {
             type: enum,
             required: true,
-            values: [section, prose, checklist, image, file, step, table],
+            values: [section, prose, checklist, image, file, step, table, prompt],
           }
         date: { type: date, description: A dated section's date. }
         heading: { type: string, max_length: 200, description: A dated section's heading. }
@@ -69,6 +69,17 @@ fields:
         required:
           type: bool
           description: Whether a protocol step must have an outcome before the run is signed.
+
+        source_block_id:
+          type: string
+          max_length: 36
+          pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          description: The published block ID. Iki sets it when copying a protocol step into a run.
+
+        prompt_label: { type: string, max_length: 200, description: The question the entry asks. }
+        prompt_hint: { type: text, max_length: 2000, description: Guidance about what to enter. }
+        prompt_answer:
+          { type: text, max_length: 10000, description: The person's answer in an entry. }
 
         table:
           type: json

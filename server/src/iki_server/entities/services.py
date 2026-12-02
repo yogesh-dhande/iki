@@ -103,7 +103,7 @@ from iki_spec.model import (
 )
 
 if TYPE_CHECKING:
-    from iki_server.entities import protocols
+    from iki_server.entities import notebooks, protocols
 
 __all__ = [
     "Invalid",
@@ -268,7 +268,7 @@ def create(
     amount_reason: str | None = None,
     fills: frozenset[str] = frozenset(),
     keeping: frozenset[Any] = frozenset(),
-    _notebook_origin: tuple[uuid.UUID, int] | None = None,
+    _notebook_origin: notebooks.Origin | None = None,
     _protocol_run: protocols.RunStart | None = None,
 ) -> Saved:
     """A new entity of ``type_name`` in ``project``. For a type with an identity, the
@@ -287,12 +287,14 @@ def create(
     (ADR 0165).
     """
     from iki_server.amounts import services as amounts
-    from iki_server.entities import notebooks
+    from iki_server.files.models import File
 
     if amount is not None and amounts.spec(type_name) is None:
         raise amounts.Wrong({"amount": [f"{type_name} has no amount."]})
     given_amount = amounts.Given.of(amount) if amount is not None else None
     refs = access.refs_for(user, project)
+    if _protocol_run is not None and _protocol_run.files:
+        refs.files |= File.objects.filter(pk__in=_protocol_run.files)
     with refs.keeping(keeping):
         form, given, checked = prepare(
             user,
@@ -306,8 +308,9 @@ def create(
             _protocol_run=_protocol_run,
         )
     if _notebook_origin is not None:
-        source, number = _notebook_origin
-        given[notebooks.ORIGIN] = [{"record_id": source, "record_revision": number}]
+        given[_notebook_origin.field] = [
+            {"record_id": _notebook_origin.record, "record_revision": _notebook_origin.revision}
+        ]
     from iki_server.runs import calculations
 
     # Its calculations run once it's in its project, and its entry's registered.
@@ -962,7 +965,7 @@ def prepare(
     without the plugins' rules (``check_rules=False``): they work a chunk's computed values
     out (ADR 0297) and check its rules at once.
     """
-    from iki_server.entities import notebook_capture, notebooks, protocols
+    from iki_server.entities import notebook_capture, notebook_templates, notebooks, protocols
 
     if type_name not in registry.types() or type_name == "iki/core.Entity":
         raise Invalid({"type": [f"There's no entity type {type_name}."]})
@@ -975,6 +978,9 @@ def prepare(
     why = frozen(form)
     if why:
         raise Invalid({"type": [why]})
+    template = registry.is_a(type_name, notebook_templates.TYPE)
+    if template:
+        notebook_templates.require_manager(user, project)
     fields = form.fields()
     kept = _kept(form)
     errors: dict[str, list[str]] = {}
@@ -982,7 +988,11 @@ def prepare(
     if _protocol_run is not None:
         # A subtype's computed values and rules read the run as it will be recorded.
         given[protocols.SOURCE] = [
-            {"record_id": _protocol_run.version, "record_revision": _protocol_run.revision}
+            {
+                "record_id": _protocol_run.version,
+                "record_revision": _protocol_run.revision,
+                "selection": "current_effective",
+            }
         ]
         given[protocols.STEPS] = _protocol_run.steps
     ledger_field = registry.effective(type_name).draws.received
@@ -1002,7 +1012,9 @@ def prepare(
             errors[name] = [PINNED_BY_SERVER]
         elif f.made_by == "holds":
             errors[name] = [holding.SET_AS_A_HOLD]
-        elif name == notebooks.ORIGIN and notebooks.is_entry(type_name):
+        elif name in (notebooks.ORIGIN, notebooks.TEMPLATE_ORIGIN) and notebooks.is_entry(
+            type_name
+        ):
             errors[name] = ["is recorded when starting from an existing revision."]
         elif protocols.run_field(type_name, name):
             errors[name] = [protocols.SET_BY_RUN]
@@ -1020,6 +1032,10 @@ def prepare(
                 if name == notebooks.BODY and protocols.has_notebook_body(type_name):
                     converted = converted or []
                     notebooks.validate_body(converted)
+                    if template:
+                        notebook_templates.validate_body(converted)
+                    if _protocol_run is None:
+                        protocols.protect_body(converted, [])
                     given[name] = _row_ids(f, converted, [])
                     notebook_capture.validate_document(type_name, to_json(f, given[name]))
                 else:
@@ -1152,7 +1168,7 @@ def update(
     (ADR 0115). The checks reading them have their results cleared and run again, as an
     edit of them would.
     """
-    from iki_server.entities import notebook_capture, notebooks, protocols
+    from iki_server.entities import notebook_capture, notebook_templates, notebooks, protocols
     from iki_server.runs import calculations
 
     # Its entry's change is worked out once its own revision is saved, with what it cleared.
@@ -1208,6 +1224,9 @@ def update(
         instance = _specific(locked)
         rows = Rows.of(instance)
         project = owner_of(locked)
+        template = registry.is_a(locked.type, notebook_templates.TYPE)
+        if template:
+            notebook_templates.require_manager(user, project)
         refs = access.refs_for(user, project)
         asked = requests.spec_of(locked.type) is not None
         request = requests.of(locked) if asked else None
@@ -1254,7 +1273,9 @@ def update(
             if f.made_by == "holds":
                 errors[name] = [holding.SET_AS_A_HOLD]
                 continue
-            if name == notebooks.ORIGIN and notebooks.is_entry(locked.type):
+            if name in (notebooks.ORIGIN, notebooks.TEMPLATE_ORIGIN) and notebooks.is_entry(
+                locked.type
+            ):
                 errors[name] = ["is recorded when starting from an existing revision."]
                 continue
             if protocols.run_field(locked.type, name):
@@ -1300,14 +1321,22 @@ def update(
                     if is_body:
                         converted = converted or []
                         notebooks.validate_body(converted)
+                        if template:
+                            notebook_templates.validate_body(converted)
                         if _notebook_draft is not None:
                             existing = from_history(f, _notebook_draft.body)
                         elif notebooks.is_entry(locked.type) and locked.pk in notebooks.pending_ids(
                             [locked]
                         ):
                             raise Refused(notebooks.CHECKPOINT_NEEDED)
+                        protected = protocols.protected_steps(
+                            locked,
+                            rows.get(protocols.SOURCE) if notebooks.is_entry(locked.type) else None,
+                        )
+                        existing = protocols.restore_ids(existing or [], protected)
                     converted = _row_ids(f, converted, existing)
                     if is_body:
+                        protocols.protect_body(converted, protected)
                         before = to_json(f, existing or [])
                         after = to_json(f, converted)
                         notebook_capture.validate_document(locked.type, after, before)
@@ -1483,6 +1512,8 @@ def set_archived(
 ) -> Saved:
     """Archives or restores an entity. Archived entities keep their history and can't change.
     A registry entry isn't archived: its registrars supersede it (ADR 0115)."""
+    from iki_server.entities import notebook_templates
+
     with transaction.atomic():
         locked = Entity.objects.select_for_update(no_key=True).get(pk=entity.pk)
         if locked.registry_id is not None:
@@ -1491,6 +1522,8 @@ def set_archived(
             raise Stale(locked.revision)
         if locked.purged_at is not None:
             raise Refused(purged(locked))
+        if registry.is_a(locked.type, notebook_templates.TYPE):
+            notebook_templates.require_manager(user, owner_of(locked))
         if (locked.archived_at is not None) == archived:
             return Saved(_specific(locked))
         why = states.locked_why(locked, doing="be archived or restored")
