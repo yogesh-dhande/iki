@@ -862,7 +862,7 @@ export function ResultTableInput({
             variant="primary"
             busy={submit.isPending}
             busyText="Submitting…"
-            disabled={!typed}
+            disabled={!typed && !anySubmitted}
             onClick={() => {
               submit.mutate(undefined, {
                 onSuccess: (result) => {

@@ -70,7 +70,11 @@ const FIELDS = [
   target({ name: "sequence", label: "Sequence", why_not: "Sequences are imported from files." }),
 ];
 
-function onEntry(body: ServerBlock[], values: Record<string, unknown> = {}): void {
+function onEntry(
+  body: ServerBlock[],
+  values: Record<string, unknown> = {},
+  correction: Schemas["NotebookCorrectionOut"] | null = null,
+): void {
   withTypes();
   answer("GET /api/v1/entity-types", page([PROTEIN, NOTEBOOK_TYPE]));
   answer(
@@ -95,12 +99,12 @@ function onEntry(body: ServerBlock[], values: Record<string, unknown> = {}): voi
     edit,
     pending: false,
     body: saved,
-    correction: null,
+    correction,
   }));
   answer(`PUT ${DRAFT}`, (call: Sent) => {
     edit += 1;
     saved = (call.body as { body: ServerBlock[] }).body;
-    return { id: ENTRY_ID, revision: 3, edit, pending: true, body: saved, correction: null };
+    return { id: ENTRY_ID, revision: 3, edit, pending: true, body: saved, correction };
   });
   answer(`GET /api/v1/notebook-entries/${ENTRY_ID}/children`, page([]));
   answer(`GET /api/v1/entities/${ENTRY_ID}/revisions`, page([]));
@@ -476,6 +480,45 @@ describe("a protocol run in an entry", () => {
       expect(panel).toHaveTextContent("2 of 2 required steps have an outcome.");
     });
     expect(calls("POST", `${RUN}/finish-steps`)[0]?.body).toEqual({ reason: "" });
+  });
+  it("asks why, once, when a returned entry's step is recorded", async () => {
+    onEntry(
+      [step(E1, "Thaw one vial of HEK293 on ice"), step(E2, "Count with trypan blue")],
+      {
+        protocol_version: [
+          { record_id: "00000000-0000-7000-8000-0000000000c1", record_revision: 4 },
+        ],
+      },
+      {
+        lifted: {
+          revision: 3,
+          user: null,
+          at: "2026-12-02T08:00:00Z",
+          reason: "Record the thaw",
+          state_from: { name: "submitted", label: "Submitted" },
+          state_to: { name: "recorded", label: "Draft" },
+        },
+        reason: "",
+      },
+    );
+    runs([[`PUT ${RUN}/steps/${P1}`, run(["done", "pending"])]]);
+    const { user } = await renderApp("/entities/NBK-000001/");
+    await user.click(
+      await screen.findByRole("button", { name: "Done: Thaw one vial of HEK293 on ice" }),
+    );
+    const dialog = await screen.findByRole("alertdialog", { name: "Mark this step done" });
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "Your reason for these changes" }),
+      "Thaw was done; recording it as review asked",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Record outcome" }));
+    await waitFor(() => {
+      expect(calls("PUT", `${RUN}/steps/${P1}`)[0]?.body).toEqual({
+        status: "done",
+        reason: "Thaw was done; recording it as review asked",
+        performed: "",
+      });
+    });
   });
 });
 
