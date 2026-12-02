@@ -107,7 +107,8 @@ def test_a_feature_annotated_from_the_bases_edited_from_the_map_and_removed(
     # its name takes focus, and its editing is there, by keyboard.
     page.goto(f"/entities/{hrid}/")
     card = page.get_by_role("region", name="Features")
-    page.locator("iki-plasmid-thumbnail [data-feature='0']").click()
+    map_image = page.get_by_role("img", name="Circular map of pUC19c, 2,686 bp: MCS, AatII site")
+    map_image.locator("[data-feature='0']").click()
     expect(card.get_by_role("cell", name="MCS", exact=True)).to_be_focused()
     edit = card.get_by_role("button", name="Edit MCS")
     edit.focus()
