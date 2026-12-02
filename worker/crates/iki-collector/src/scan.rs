@@ -435,7 +435,17 @@ mod tests {
     #[test]
     fn marker_capture_is_durable_and_records_changes_and_removal() -> io::Result<()> {
         use cap_std::ambient_authority;
-        use std::fs;
+        use std::fs::{self, FileTimes, OpenOptions};
+
+        fn mark_complete(source: &Path, marker: &Path) -> io::Result<()> {
+            let modified = fs::metadata(source)?.modified()? + Duration::from_secs(1);
+            OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .open(marker)?
+                .set_times(FileTimes::new().set_modified(modified))
+        }
 
         let scratch = Scratch(std::env::temp_dir().join(format!(
             "iki-collector-{}-{}",
@@ -476,7 +486,7 @@ mod tests {
             assert_eq!(scanner.scan(&root, &rule, &mut journal)?.waiting, 1);
             assert!(journal.state.pending.is_empty());
             fs::write(&source, b"first chunk and final readings")?;
-            fs::write(&marker, b"")?;
+            mark_complete(&source, &marker)?;
             assert_eq!(scanner.scan(&root, &rule, &mut journal)?.waiting, 0);
             assert_eq!(journal.state.pending.len(), 1);
             assert_eq!(
@@ -494,7 +504,7 @@ mod tests {
         scanner.scan(&root, &rule, &mut journal)?;
         assert_eq!(journal.state.pending.len(), 1);
         fs::write(&source, b"corrected raw readings")?;
-        fs::write(&marker, b"")?;
+        mark_complete(&source, &marker)?;
         scanner.scan(&root, &rule, &mut journal)?;
         assert_eq!(journal.state.pending.len(), 2);
         assert_eq!(
