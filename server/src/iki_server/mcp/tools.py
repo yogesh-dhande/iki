@@ -1072,6 +1072,30 @@ def build() -> MCPServer:
             )
         )
 
+    @server.tool(annotations=READ, title="List project notebook entries")
+    async def list_notebook_entries(
+        project: UUID,
+        entry_kind: Literal["note", "experiment"] | None = None,
+        query: Annotated[str, Field(max_length=200)] = "",
+        archived: bool = False,
+        limit: Limit = DEFAULT_LIMIT,
+        cursor: Cursor = None,
+    ) -> CallToolResult:
+        """Find a project's notebook entries by title, HRID or kind, such as experiment."""
+        return answer(
+            await call(
+                "GET",
+                path("/projects/{project_id}/notebook/entries", project_id=str(project)),
+                query={
+                    "entry_kind": entry_kind,
+                    "q": query,
+                    "archived": archived,
+                    "limit": limit,
+                    "cursor": cursor,
+                },
+            )
+        )
+
     @server.tool(annotations=READ, title="Resume a notebook entry")
     async def get_notebook_draft(ref: Ref) -> CallToolResult:
         """Read the entry's latest saved document and the revision and edit numbers to
@@ -1091,6 +1115,42 @@ def build() -> MCPServer:
                 path("/notebook-entries/{ref}/draft", ref=ref),
                 if_match=f'"{revision}"',
                 body=draft.model_dump(mode="json", exclude_none=True),
+            )
+        )
+
+    @server.tool(annotations=READ, title="Resolve notebook record references")
+    async def get_notebook_references(
+        ref: Ref,
+        revision: Revision | None = None,
+        draft: bool = False,
+        limit: Limit = DEFAULT_LIMIT,
+        cursor: Cursor = None,
+    ) -> CallToolResult:
+        """Read mentions and record blocks in a notebook revision or saved draft.
+        Private targets are shown as unresolved. Record blocks report pins and newer versions."""
+        return answer(
+            await call(
+                "GET",
+                path("/notebook-entries/{ref}/references", ref=ref),
+                query={
+                    "revision": revision,
+                    "draft": str(draft).lower(),
+                    "limit": limit,
+                    "cursor": cursor,
+                },
+            )
+        )
+
+    @server.tool(annotations=READ, title="Find notebook entries mentioning a record")
+    async def list_notebook_mentions(
+        record_id: UUID, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
+    ) -> CallToolResult:
+        """List the readable notebook entries that mention or embed a readable record or file."""
+        return answer(
+            await call(
+                "GET",
+                path("/notebook-references/{record_id}/mentioned-in", record_id=str(record_id)),
+                query={"limit": limit, "cursor": cursor},
             )
         )
 

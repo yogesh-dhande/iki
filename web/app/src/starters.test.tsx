@@ -682,8 +682,8 @@ describe("a plugin's starter", () => {
   });
 
   it("draws each of the procedure's flows and asks only for the parts the flow chosen has", async () => {
-    // Experiment review's own procedure (ADR 0301), with a part for each of its signers.
-    const EXPERIMENT = "iki/experiments.Experiment";
+    // Notebook entry review's own procedure (ADR 0301), with a part for each of its signers.
+    const NOTEBOOK = "iki/core.NotebookEntry";
     const flow = (
       id: string,
       label: string,
@@ -692,7 +692,7 @@ describe("a plugin's starter", () => {
     ): Schemas["StarterFlowOut"] => ({
       id,
       label,
-      result_type: EXPERIMENT,
+      result_type: NOTEBOOK,
       states: ["recorded", ...steps.map((s) => s.state)],
       required_roles: [],
       independent_roles: [],
@@ -710,11 +710,11 @@ describe("a plugin's starter", () => {
     });
     onStarters({
       ...procedureStarter(),
-      id: "iki/experiments.experiment_review",
-      label: "Experiment review",
-      description: "Choose how new experiment records are signed in this project.",
-      governs: "experiments",
-      procedure: "iki/experiments.experiment_review@1",
+      id: "iki/core.notebook_review",
+      label: "Notebook entry review",
+      description: "Choose how new notebook entries are signed in this project.",
+      governs: NOTEBOOK,
+      procedure: "iki/core.notebook_review@3",
       suggested: "research",
       flows: [
         flow("author_signed", "Author sign-off", [
@@ -736,19 +736,19 @@ describe("a plugin's starter", () => {
       ],
       roles: [],
       slots: [
-        slot("author", "Author", "iki/experiments.author", "editor"),
-        slot("reviewer", "Reviewer", "iki/experiments.reviewer", "viewer"),
-        slot("qa", "QA", "iki/experiments.qa", "viewer"),
+        slot("author", "Author", "iki/core.notebook_author", "editor"),
+        slot("reviewer", "Reviewer", "iki/core.notebook_reviewer", "viewer"),
+        slot("qa", "QA", "iki/core.notebook_qa", "viewer"),
       ],
-      types: [EXPERIMENT],
+      types: [NOTEBOOK],
     });
-    answer(`GET /api/v1/entity-types/${EXPERIMENT}/flow`, withDefault(EXPERIMENT, "research"));
+    answer(`GET /api/v1/entity-types/${NOTEBOOK}/flow`, withDefault(NOTEBOOK, "research"));
     const { user } = await renderApp("/projects/assay-core/settings/starters/");
-    const card = await screen.findByRole("region", { name: "Experiment review" });
+    const card = await screen.findByRole("region", { name: "Notebook entry review" });
     const flows = within(card).getByRole("group", { name: "Review flow" });
     expect(within(flows).getByRole("radio", { name: /^Research \(suggested\)/ })).toBeChecked();
     expect(stateNames(await within(card).findByRole("list", { name: "Review’s states" }))).toEqual([
-      "Recorded",
+      "Draft",
       "Witnessed",
     ]);
     // Only a witness is asked for.
@@ -758,17 +758,17 @@ describe("a plugin's starter", () => {
 
     await user.click(within(flows).getByRole("radio", { name: /^Author sign-off/ }));
     expect(stateNames(within(card).getByRole("list", { name: "Review’s states" }))).toEqual([
-      "Recorded",
+      "Draft",
       "Signed by author",
     ]);
     expect(parts()).toEqual(["Author"]);
     expect(
-      within(card).getByRole("group", { name: "Members who hold Experiment author" }),
+      within(card).getByRole("group", { name: "Members who hold Notebook author" }),
     ).toBeVisible();
 
     await user.click(within(flows).getByRole("radio", { name: /^Regulated QC/ }));
     expect(stateNames(within(card).getByRole("list", { name: "Review’s states" }))).toEqual([
-      "Recorded",
+      "Draft",
       "Submitted",
       "Independently reviewed",
       "QA released",

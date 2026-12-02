@@ -43,7 +43,6 @@
     "EQI": "iki/equipment.CalibrationImpact",
     "EQS": "iki/equipment.EquipmentService",
     "EQU": "iki/equipment.InstrumentUse",
-    "EXP": "iki/experiments.Experiment",
     "FQC": "iki/sequencing.FASTQSummary",
     "FRZ": "iki/inventory.Freezer",
     "GDE": "iki/dna.GuideDesign",

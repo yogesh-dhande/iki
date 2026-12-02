@@ -2,7 +2,7 @@ apiVersion: iki/v1
 kind: EntityType
 name: NotebookProtocolVersion
 label: Notebook protocol version
-schema_version: 2
+schema_version: 3
 description: One version of a notebook method, signed before publication.
 hrid: { prefix: NPV }
 review:

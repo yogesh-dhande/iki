@@ -15,7 +15,7 @@ FIRST = str(UUID(int=3))
 SECOND = str(UUID(int=4))
 REVIEWER = "acme/plate_recipe.reviewer"
 RESULTS = {
-    "author_signed": "iki/experiments.Experiment",
+    "author_signed": "iki/core.NotebookEntry",
     "research": "acme/plate_recipe.ResearchResult",
     "regulated_qc": "acme/plate_recipe.QCResult",
 }

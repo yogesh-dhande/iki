@@ -1449,9 +1449,12 @@ def strain_stocks(
     again = created(alice, project, "iki/strains.TransformedStrain", identity)
     if not again["reused"] or again["id"] != strain["id"]:
         fail(f"Registering {strain['hrid']}'s base and plasmid again created another strain")
-    choose_experiment_review(alice, project)
+    choose_notebook_review(alice, project)
     transformation = created(
-        alice, project, "iki/experiments.Experiment", {"title": "Synthetic transformation"}
+        alice,
+        project,
+        NOTEBOOK_ENTRY,
+        {"title": "Synthetic transformation", "entry_kind": "experiment"},
     )
     isolate = created(
         alice,
@@ -4365,12 +4368,13 @@ def give_lab_roles(alice: requests.Session, project: dict[str, Any], *roles: str
 
 #: Core's result review, whose slots the shared lab roles play (ADRs 0301, 0304).
 RESULT_REVIEW = "iki/core.result_review@1"
-EXPERIMENT_REVIEW = "iki/experiments.experiment_review@1"
-#: How the experiments starter binds its procedure's parts (ADR 0304).
-EXPERIMENT_ROLES = {
-    "author": "iki/experiments.author",
-    "reviewer": "iki/experiments.reviewer",
-    "qa": "iki/experiments.qa",
+NOTEBOOK_ENTRY = "iki/core.NotebookEntry"
+NOTEBOOK_REVIEW = "iki/core.notebook_review@3"
+#: Which notebook roles bind the review procedure's slots (ADR 0304).
+NOTEBOOK_ROLES = {
+    "author": "iki/core.notebook_author",
+    "reviewer": "iki/core.notebook_reviewer",
+    "qa": "iki/core.notebook_qa",
 }
 #: How the equipment starters bind their procedures' parts.
 EQUIPMENT_ROLES = {
@@ -4412,15 +4416,40 @@ def choose_review(
         fail(f"choosing {flow} for {kind} answered HTTP {made.status_code}: {made.text[:300]}")
 
 
-def choose_experiment_review(alice: requests.Session, project: dict[str, Any]) -> None:
-    """Research, the experiments starter's suggestion: a witness signs each experiment."""
+def choose_notebook_review(alice: requests.Session, project: dict[str, Any]) -> None:
+    """Set Research notebook review, where an independent witness signs the entry."""
     choose_review(
         alice,
         project,
-        "iki/experiments.Experiment",
-        procedure=EXPERIMENT_REVIEW,
-        binding=EXPERIMENT_ROLES,
+        NOTEBOOK_ENTRY,
+        procedure=NOTEBOOK_REVIEW,
+        binding=NOTEBOOK_ROLES,
     )
+
+
+def ensure_experiment_template(
+    session: requests.Session, project: dict[str, Any]
+) -> dict[str, Any]:
+    """Install the stock Experiment document as a reusable template in this project."""
+    give_lab_roles(session, project, "iki/core.template_manager")
+    templates = every(session, f"/notebook-templates?project_id={project['id']}&q=Experiment")
+    for template in templates:
+        if (
+            template["title"] == "Experiment"
+            and template["entry_kind"] == "experiment"
+            and template["owner_project"] == project["id"]
+        ):
+            return template
+    made = api_call(
+        session,
+        "POST",
+        "/notebook-templates",
+        {"project": project["id"], "title": "Experiment", "entry_kind": "experiment"},
+    )
+    if made.status_code != 201:
+        fail(f"creating the Experiment template answered HTTP {made.status_code}: {made.text}")
+    created_template: dict[str, Any] = made.json()
+    return created_template
 
 
 def choose_verification_review(alice: requests.Session, project: dict[str, Any]) -> None:
@@ -4743,32 +4772,36 @@ def linked_experiment(
     alice: requests.Session, project: dict[str, Any], sample: str, raw_file: str, result: str
 ) -> None:
     """Witness an ELN entry revision, its material movement and the signed plate result."""
-    prefix = "iki/experiments."
-    give_lab_roles(alice, project, prefix + "author", "iki/lots.qa")
+    choose_notebook_review(alice, project)
+    ensure_experiment_template(alice, project)
+    give_lab_roles(alice, project, "iki/core.notebook_author", "iki/lots.qa")
     title = "Firefly luciferase inhibition in the ELN"
-    records = matching_records(alice, project, prefix + "Experiment", "title", title)
+    records = matching_records(alice, project, NOTEBOOK_ENTRY, "title", title)
     experiment = (
         records[0]
         if records
         else created(
             alice,
             project,
-            prefix + "Experiment",
+            NOTEBOOK_ENTRY,
             {
                 "title": title,
+                "entry_kind": "experiment",
                 "eln_id": "TOX21-FLUC-01",
                 "eln_url": "https://eln.example.org/entries/TOX21-FLUC-01",
                 "eln_revision": "2",
                 "protocol_id": public_plate.ASSAY,
                 "protocol_revision": public_plate.SOURCE["procedure_revision"],
-                "samples": [sample],
-                "observations": [
+                "body": [
+                    {"kind": "section", "date": "2025-01-01", "heading": "Observations"},
                     {
-                        "observed_at": "2025-01-01T00:00:00Z",
-                        "note": "Tox21 apigenin activity against firefly luciferase.",
-                    }
+                        "kind": "prose",
+                        "prose": [{"text": "Tox21 apigenin activity against firefly luciferase."}],
+                    },
+                    {"kind": "mention", "record_id": sample},
+                    {"kind": "file", "file": raw_file, "caption": "Plate reader export"},
+                    {"kind": "record", "record_id": result},
                 ],
-                "attachments": [raw_file],
             },
         )
     )
@@ -4822,18 +4855,22 @@ def linked_experiment(
             )
         used = [drawn.json()["movement"]]
     [movement] = used
-    experiment = record(alice, experiment["id"])
-    if not experiment["values"].get("result_pins"):
-        launch(
-            alice,
-            project,
-            prefix + "capture_results",
-            {"experiment": experiment["id"], "results": [result]},
-        )
     witness = sign_in_as("bob")
-    person = assign_reviewer(alice, witness, project, prefix + "reviewer")
+    person = assign_reviewer(alice, witness, project, "iki/core.notebook_reviewer")
     experiment = record(witness, experiment["id"])
     if experiment["values"]["review"] == "recorded":
+        url = f"/notebook-entries/{experiment['id']}"
+        draft = api_call(alice, "GET", url + "/draft").json()
+        checkpoint = api_call(
+            alice,
+            "POST",
+            url + "/checkpoints",
+            {"edit": draft["edit"], "kind": "sign"},
+            extra=seen(draft["revision"]),
+        )
+        if checkpoint.status_code != 200:
+            fail(f"checkpointing {experiment['hrid']} failed: {checkpoint.text}")
+        experiment = record(witness, experiment["id"])
         signed = signing(witness, experiment, "witnessed", "bob", field="review")
         if not signed["set"]:
             fail(f"witnessing {experiment['hrid']} failed: {signed}")
@@ -4841,7 +4878,7 @@ def linked_experiment(
     [proof] = api_call(witness, "GET", path + "/signatures?verify=true").json()["signatures"]
     snapshot = api_call(witness, "GET", f"{path}/revisions/{proof['revision']}").json()
     values = snapshot["values"]
-    [pin] = values["result_pins"]
+    [pin] = [block for block in values["body"] if block["kind"] == "record"]
     [draw] = values["material_draws"]
     pinned = api_call(
         witness, "GET", f"/entities/{result}/revisions/{pin['record_revision']}"
@@ -4850,7 +4887,6 @@ def linked_experiment(
         not proof["verification"]["valid"]
         or proof["meaning"] != "witness"
         or proof["signer"]["id"] != person
-        or pin["result"] != result
         or pin["record_id"] != result
         or pinned["values"]["review"] != "signed_off"
         or draw["movement"] != movement["id"]
@@ -4860,7 +4896,8 @@ def linked_experiment(
         or values["eln_revision"] != "2"
         or values["protocol_id"] != public_plate.ASSAY
         or values["protocol_revision"] != public_plate.SOURCE["procedure_revision"]
-        or values["samples"] != [entry_of(record(witness, sample))]
+        or [block["record_id"] for block in values["body"] if block["kind"] == "mention"]
+        != [sample]
         or raw_file not in snapshot["files"]
     ):
         fail(f"{experiment['hrid']} did not witness the ELN, protocol, plate and lot evidence")
@@ -4963,8 +5000,8 @@ def reagent_stock(alice: requests.Session, project: dict[str, Any]) -> None:
     ):
         fail(f"{order['hrid']} still appears outstanding after both racks arrived")
     title = "Synthetic stock-use experiment"
-    kind = "iki/experiments.Experiment"
-    choose_experiment_review(alice, project)
+    kind = NOTEBOOK_ENTRY
+    choose_notebook_review(alice, project)
     experiments = matching_records(alice, project, kind, "title", title)
     experiment = (
         experiments[0]
@@ -4975,6 +5012,7 @@ def reagent_stock(alice: requests.Session, project: dict[str, Any]) -> None:
             kind,
             {
                 "title": title,
+                "entry_kind": "experiment",
                 "eln_id": "SYNTH-STOCK-USE-01",
                 "eln_revision": "1",
                 "protocol_id": "SYNTH-TUBE-USE",

@@ -37,14 +37,14 @@ const NOTEBOOK_TYPE: Schemas["EntityTypeOut"] = {
     field({ name: "body", label: "Body", type: "list" }),
   ],
 };
-const EXPERIMENT_TYPE: Schemas["EntityTypeOut"] = {
+const ASSAY_NOTEBOOK: Schemas["EntityTypeOut"] = {
   ...NOTEBOOK_TYPE,
-  name: "iki/experiments.Experiment",
-  plugin: "iki/experiments",
-  label: "Experiment",
-  label_plural: "Experiments",
+  name: "lab/notebooks.AssayNotebook",
+  plugin: "lab/notebooks",
+  label: "Assay notebook",
+  label_plural: "Assay notebooks",
   ancestors: ["iki/core.NotebookEntry", "iki/core.Entity"],
-  hrid_prefix: "EXP",
+  hrid_prefix: "ABK",
 };
 
 const ENTRY_ID = "00000000-0000-7000-8000-00000000eb01";
@@ -54,6 +54,7 @@ function row(overrides: Partial<Schemas["NotebookEntrySummaryOut"]> = {}) {
     id: ENTRY_ID,
     hrid: "NBK-000001",
     title: "IL-6 ELISA, plate 3",
+    entry_kind: "note",
     type: "iki/core.NotebookEntry",
     revision: 3,
     review: "recorded",
@@ -75,7 +76,7 @@ function row(overrides: Partial<Schemas["NotebookEntrySummaryOut"]> = {}) {
 function onNotebook(): void {
   withTypes();
   answer("GET /api/v1/projects", page([KINASE]));
-  answer("GET /api/v1/entity-types", page([PROTEIN, NOTEBOOK_TYPE, EXPERIMENT_TYPE]));
+  answer("GET /api/v1/entity-types", page([PROTEIN, NOTEBOOK_TYPE, ASSAY_NOTEBOOK]));
   answer(`GET /api/v1/projects/${KINASE.id}/notebook/entries`, page([row()]));
 }
 
@@ -124,11 +125,11 @@ describe("a project's notebook", () => {
     await user.click(screen.getByRole("button", { name: "New entry" }));
     expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
       "Blank entry",
-      "Experiment",
+      "Assay notebook",
       "Start from another entry…",
     ]);
-    await user.click(screen.getByRole("menuitem", { name: "Experiment" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "New experiment" });
+    await user.click(screen.getByRole("menuitem", { name: "Assay notebook" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "New assay notebook" });
     await user.type(within(dialog).getByRole("textbox", { name: /Title/ }), "IL-6 ELISA, plate 4");
     await user.click(within(dialog).getByRole("button", { name: "Create and start writing" }));
     await waitFor(() => {
@@ -136,7 +137,7 @@ describe("a project's notebook", () => {
     });
     expect(calls("POST", "/api/v1/entities")[0]?.body).toEqual({
       project: KINASE.id,
-      type: "iki/experiments.Experiment",
+      type: "lab/notebooks.AssayNotebook",
       values: { title: "IL-6 ELISA, plate 4" },
       reason: "",
     });

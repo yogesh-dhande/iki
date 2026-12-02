@@ -1966,15 +1966,31 @@ writes it.
 `iki/core.NotebookEntry` holds a title, an optional same-project `part_of` entry
 and its ordered `body` blocks. Project folders reference notebook entries and
 other records through the folders API.
-`iki/experiments.Experiment` inherits the notebook fields and review pin.
+Experiments use `entry_kind: experiment` on the same notebook entry type.
+A project Template manager can create a reusable Experiment template with
+`POST /notebook-templates` and `entry_kind: experiment`. Omitting its body
+supplies prompts for purpose, method and observations. Starting from the
+template pins its edition and sets the new entry's kind to experiment.
+An entry can cite an outside ELN entry and revision or an outside protocol and
+revision. Record blocks can hold samples and results, file blocks keep
+attachments, and dated sections hold observations. The amount ledger keeps
+material received by the entry.
 Projects choose a procedure for notebook entries through the review choices
 API, with optional choices for individual subtypes. Iki's core notebook
-roles can play the steps in `iki/core.notebook_review@1`.
+roles can play the steps in `iki/core.notebook_review@3`. The notebook review
+starter offers author sign-off, Research and Regulated QC. Regulated QC asks
+for the native or outside method, or a written method with a reason why
+there is no established one, and for recorded or pinned evidence before
+submission. The reviewer or QA can sign a return for correction at their
+step. Research can proceed without a method or recorded evidence. A project
+with an earlier Regulated QC notebook choice selects the current procedure
+before creating new entries. Existing entries keep their pinned procedure.
 
 Use the ordinary entity API to create and find entries by title.
 `GET /projects/{project_id}/notebook/entries` lists a project's entries, most
 recently edited first, with who started each, who made its last save and
-whether autosaves wait for a checkpoint. Resume
+whether autosaves wait for a checkpoint. Use `entry_kind=experiment` to list
+experiments. Resume
 with `GET /notebook-entries/{ref}/draft`. Send its ETag and edit number to
 `PUT /notebook-entries/{ref}/draft` with the complete ordered body. Keep the
 returned `block_id` for each retained block and omit it for a new block.
@@ -2306,9 +2322,9 @@ admits, so a migration made with a newer Iki still runs on the older
 releases the plugin works with. It refuses a migration that needs a model
 of Iki's the anchor's release hasn't got, naming the release that adds it.
 
-| Release | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| ------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.1     | `0001_iki_0_1`         | iki__core `0012_notebookentry_started_from_template_notebooktemplate_and_more`, iki_accounts `0006_signing_assurance`, iki_amounts `0005_amount_revision`, iki_audit `0006_via_calculation`, iki_bundles `0008_hrid_advance_counter`, iki_core `0001_rate_limit`, iki_entities `0039_notebook_edit_reason`, iki_files `0011_file_scan_results`, iki_graph `0004_used_edges`, iki_notifications `0002_notifications_about_records`, iki_oauth `0005_delegations`, iki_org `0008_registry_roles`, iki_plugins `0007_preflight_baseline`, iki_reviews `0001_review_procedures`, iki_runs `0060_recalculation_setting`, iki_scim `0002_token_overlap`, iki_searches `0002_searches_of_every_project`, iki_setup `0007_remove_starter_application`, iki_signatures `0007_return_for_correction`, iki_spreadsheets `0005_import_headers`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
+| Release | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.1     | `0001_iki_0_1`         | iki__core `0014_notebookentry_eln_id_notebookentry_eln_revision_and_more`, iki_accounts `0006_signing_assurance`, iki_amounts `0005_amount_revision`, iki_audit `0006_via_calculation`, iki_bundles `0008_hrid_advance_counter`, iki_core `0001_rate_limit`, iki_entities `0040_notebook_run_snapshot`, iki_files `0011_file_scan_results`, iki_graph `0004_used_edges`, iki_notifications `0002_notifications_about_records`, iki_oauth `0005_delegations`, iki_org `0008_registry_roles`, iki_plugins `0007_preflight_baseline`, iki_reviews `0001_review_procedures`, iki_runs `0060_recalculation_setting`, iki_scim `0002_token_overlap`, iki_searches `0002_searches_of_every_project`, iki_setup `0007_remove_starter_application`, iki_signatures `0007_return_for_correction`, iki_spreadsheets `0005_import_headers`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0001_task_queue`, iki_webhooks `0003_organization_movement_notifications` |
 
 A patch release adds nothing plugins depend on, so its migrations come
 after its minor release's anchor.

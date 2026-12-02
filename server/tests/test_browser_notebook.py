@@ -59,9 +59,7 @@ def notebook(world: World, flow: str = "author_signed") -> None:
         world.users["admin"],
         project=world.project,
         type_name=notebooks.ENTRY,
-        procedure="iki/core.notebook_review@2"
-        if flow == "regulated_qc"
-        else "iki/core.notebook_review@1",
+        procedure="iki/core.notebook_review@3",
         flow=flow,
         binding={"author": AUTHOR, "reviewer": REVIEWER, "qa": QA},
     )
@@ -366,7 +364,13 @@ def test_an_author_corrects_an_entry_review_returned_giving_a_reason_once(
     open_as: Any, world: World
 ) -> None:
     notebook(world, "regulated_qc")
-    made = entry(world, "IL-6 ELISA, plate 3", [section("Plate 3"), text("Read 1.92 at 450 nm.")])
+    made = entry(
+        world,
+        "IL-6 ELISA, plate 3",
+        [section("Plate 3"), text("Read 1.92 at 450 nm.")],
+        protocol_id="SOP-7",
+        protocol_revision="2",
+    )
     signed(world, "editor", str(made.pk), "submitted", field="review")
     signed(world, "admin", str(made.pk), "recorded", field="review", reason="No positive control")
     made.refresh_from_db()

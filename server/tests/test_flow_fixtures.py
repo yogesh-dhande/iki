@@ -2,7 +2,7 @@
 (web/app/src/flow-fixtures.json) are what Iki serves for them (ADR 0198).
 
 The diagram's tests draw QC deliverables, samples and requests, lots, plate
-assays' results, a stability measurement's two routes, an experiment's three and a
+assays' results, a stability measurement's two routes, a notebook entry's three, and a
 proteomics result's three, so their states, roles, signatures, guards and transitions are
 the plugins' own, not a hand-copied likeness.
 When a plugin changes them, regenerate the file:
@@ -28,7 +28,7 @@ DRAWN = {
     "lots": ("Lot",),
     "plate_assays": ("AssayResult",),
     "stability": ("Measurement",),
-    "experiments": ("Experiment",),
+    "core": ("NotebookEntry",),
     "proteomics": ("ProteomicsResult",),
 }
 
@@ -48,16 +48,20 @@ def served() -> dict[str, Any]:
     core = core_plugin()
     installed = dict(core.procedures)
     for plugin, names in DRAWN.items():
-        directory = PLUGINS / plugin
-        loaded = load_plugin(directory, dependencies=list(FIRST_PARTY[directory]))
-        assert loaded.problems == [], loaded.problems
-        assert loaded.plugin is not None
-        installed.update(loaded.plugin.procedures)
-        for role in loaded.plugin.roles.values():
+        if plugin == "core":
+            found_plugin = core
+        else:
+            directory = PLUGINS / plugin
+            loaded = load_plugin(directory, dependencies=list(FIRST_PARTY[directory]))
+            assert loaded.problems == [], loaded.problems
+            assert loaded.plugin is not None
+            found_plugin = loaded.plugin
+        installed.update(found_plugin.procedures)
+        for role in found_plugin.roles.values():
             roles[role.qualified_name] = role.label
         for name in names:
-            spec = loaded.plugin.types[f"iki/{plugin}.{name}"]
-            found = effective.review_of({**core.types, **loaded.plugin.types}, spec)
+            spec = found_plugin.types[f"iki/{plugin}.{name}"]
+            found = effective.review_of({**core.types, **found_plugin.types}, spec)
             review = found[1] if found is not None else None
             drawn: dict[str, Any] = {
                 "type": spec.qualified_name,
@@ -74,7 +78,7 @@ def served() -> dict[str, Any]:
             if review is not None:
                 # Each flow its starter offers, played as the starter binds it (ADR 0306):
                 # a follower's, the starter of the type that pins it.
-                known = loaded.plugin.types
+                known = found_plugin.types
                 governing = (
                     [spec.qualified_name] if review.by is None else list(spec.fields[review.by].to)
                 )
@@ -85,7 +89,7 @@ def served() -> dict[str, Any]:
                         lineage.add(at)
                         at = known[at].extends
                 flows = []
-                for starter in loaded.plugin.starters.values():
+                for starter in found_plugin.starters.values():
                     if starter.governs not in lineage:
                         continue
                     procedure = installed[starter.procedure]

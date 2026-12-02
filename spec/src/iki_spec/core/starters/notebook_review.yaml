@@ -1,0 +1,14 @@
+apiVersion: iki/v1
+kind: Starter
+name: notebook_review
+version: 1.0.0
+label: Notebook entry review
+description: Choose how the project's notebook entries, including experiments, are signed.
+governs: NotebookEntry
+procedure: iki/core.notebook_review@3
+flows: [author_signed, research, regulated_qc]
+suggested: research
+slots:
+  author: { minimum: editor, role: iki/core.notebook_author }
+  reviewer: { minimum: viewer, role: iki/core.notebook_reviewer }
+  qa: { minimum: viewer, role: iki/core.notebook_qa }

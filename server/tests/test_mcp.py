@@ -172,8 +172,11 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "delete_folder",
         "list_record_folders",
         "list_record_organization_events",
+        "list_notebook_entries",
         "get_notebook_draft",
         "save_notebook_draft",
+        "get_notebook_references",
+        "list_notebook_mentions",
         "get_notebook_result_columns",
         "check_notebook_result_table",
         "get_notebook_result_table",
@@ -573,6 +576,35 @@ async def test_notebook_protocol_tools_use_the_published_method_and_pinned_step(
     )
     assert recorded["steps"][0]["by"] == str(world.users["editor"].pk)
     assert recorded["steps"][0]["status"] == "done"
+
+
+async def test_notebook_reference_tools_resolve_targets_and_backlinks(world: World) -> None:
+    from test_notebook_entries import choose, make
+
+    def create_entries() -> tuple[str, str]:
+        choose(world, "author_signed")
+        target = make(world, title="Assay readings")
+        notebook = make(
+            world,
+            title="Assay report",
+            entry_kind="experiment",
+            body=[{"kind": "mention", "record_id": target["id"]}],
+        )
+        return str(notebook["id"]), str(target["id"])
+
+    entry, target = await sync_to_async(create_entries)()
+    token = await token_for(world, scope="read")
+    found = data(await tool(token, "get_notebook_references", ref=entry))
+    assert found["items"][0]["target"]["title"] == "Assay readings"
+    backlinks = data(await tool(token, "list_notebook_mentions", record_id=target))
+    assert [item["id"] for item in backlinks["items"]] == [entry]
+
+    experiments = data(
+        await tool(
+            token, "list_notebook_entries", project=str(world.project.pk), entry_kind="experiment"
+        )
+    )
+    assert [item["id"] for item in experiments["items"]] == [entry]
 
 
 async def test_notebook_capture_tools_check_submit_and_trace_a_saved_row(world: World) -> None:
@@ -1234,7 +1266,7 @@ async def test_agents_set_records_states(world: World) -> None:
 
 
 async def test_mcp_discloses_a_signed_return_and_cannot_perform_it(world: World) -> None:
-    from test_notebook_entries import AUTHOR, QA, REVIEWER, choose, make
+    from test_notebook_entries import AUTHOR, QA, REVIEWER, choose, make, prose
     from test_signatures import ready, second_factor_provider, signed
     from test_states import roles
 
@@ -1242,7 +1274,14 @@ async def test_mcp_discloses_a_signed_return_and_cannot_perform_it(world: World)
         roles(world, editor=(AUTHOR,), admin=(REVIEWER,), viewer=(QA,))
         ready(world, second_factor_provider())
         choose(world, "regulated_qc")
-        ref = str(make(world, title="An entry awaiting review")["id"])
+        entry = make(
+            world,
+            title="An entry awaiting review",
+            protocol_id="SOP-7",
+            protocol_revision="2",
+            body=[prose("Recorded the sample reading.")],
+        )
+        ref = str(entry["id"])
         signed(world, "editor", ref, "submitted", field="review")
         return ref
 

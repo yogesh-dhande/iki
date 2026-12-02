@@ -158,7 +158,9 @@ def misfits(
         found = review_of(name)
         if found is None:
             continue
-        for sentence in procedures.misfits(found[1], types[name].label, procedure, flows):
+        for sentence in procedures.misfits(
+            found[1], types[name].label, procedure, flows, fields=registry.effective(name).fields
+        ):
             if sentence not in out:
                 out.append(sentence)
     return out
@@ -218,13 +220,30 @@ def stamp(project: Project, type_name: str, given: Mapping[str, Any]) -> dict[st
                 f"{label} follows the review procedure of its {review.by}, which has none."
             )
         # A record follows only a procedure that fits what its own type needs.
-        unfit = procedures.misfits(review, label, installed(pin.procedure), [pin.flow])
+        unfit = procedures.misfits(
+            review,
+            label,
+            installed(pin.procedure),
+            [pin.flow],
+            fields=registry.effective(type_name).fields,
+        )
         if unfit:
             raise _unfit(unfit)
     else:
         choice = chosen(project, type_name)
         if choice is None:
             raise _not_chosen(project, type_name)
+        if (
+            choice.flow == "regulated_qc"
+            and choice.procedure.plugin == "iki/core"
+            and choice.procedure.name == "notebook_review"
+            and registry.is_a(type_name, "iki/core.NotebookEntry")
+            and choice.procedure_id not in sync.declared()
+        ):
+            raise ProcedureNotChosen(
+                "This project uses a retired Regulated QC notebook procedure. A project "
+                "Admin chooses the current procedure in Project settings → Starters."
+            )
         pin = Pin(choice.procedure_id, choice.flow)
         if review.opens:
             unfit = misfits(type_name, installed(pin.procedure), [pin.flow], own=False)

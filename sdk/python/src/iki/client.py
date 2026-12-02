@@ -68,9 +68,12 @@ if TYPE_CHECKING:
         NotebookCopyPreview,
         NotebookDraftOut,
         NotebookEditOut,
+        NotebookEntrySummaryOut,
+        NotebookMentionOut,
         NotebookProtocolIn,
         NotebookProtocolOut,
         NotebookProtocolPatch,
+        NotebookReferenceOut,
         NotebookResultColumnsOut,
         NotebookSavedEditOut,
         NotebookStartFromIn,
@@ -1044,6 +1047,23 @@ class Entities(_Part):
 class Notebooks(_Part):
     """Resume, save and checkpoint notebook entries. Use entities for ordinary record edits."""
 
+    def list(
+        self,
+        project: str,
+        *,
+        entry_kind: Literal["note", "experiment"] | None = None,
+        query: str = "",
+        archived: bool = False,
+        limit: int = DEFAULT_LIMIT,
+    ) -> Results[NotebookEntrySummaryOut]:
+        """List project notebook entries and optionally filter to one kind."""
+        return _pages(
+            self._client,
+            _path("/projects/{project}/notebook/entries", project=project),
+            {"entry_kind": entry_kind, "q": query, "archived": archived},
+            limit=limit,
+        )
+
     def draft(self, ref: str) -> NotebookDraftOut:
         """Resume the entry's latest document and get its revision and draft version."""
         return cast(
@@ -1061,6 +1081,32 @@ class Notebooks(_Part):
                 json=payload,
                 headers=if_match(revision),
             ),
+        )
+
+    def references(
+        self,
+        ref: str,
+        *,
+        revision: int | None = None,
+        draft: bool = False,
+        limit: int = DEFAULT_LIMIT,
+    ) -> Results[NotebookReferenceOut]:
+        """Resolve a numbered notebook revision's references or the latest saved draft's."""
+        return _pages(
+            self._client,
+            _path("/notebook-entries/{ref}/references", ref=ref),
+            {"revision": revision, "draft": draft},
+            limit=limit,
+        )
+
+    def mentioned_in(
+        self, record_id: str, *, limit: int = DEFAULT_LIMIT
+    ) -> Results[NotebookMentionOut]:
+        """Find readable notebooks that mention or embed a readable record or file."""
+        return _pages(
+            self._client,
+            _path("/notebook-references/{record_id}/mentioned-in", record_id=record_id),
+            limit=limit,
         )
 
     def result_columns(self, ref: str, type: str) -> NotebookResultColumnsOut:
