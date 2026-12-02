@@ -6,7 +6,14 @@ RUN /opt/shibboleth-idp/bin/module.sh -t idp.authn.Password \
 COPY attribute-filter.xml attribute-resolver.xml metadata-providers.xml relying-party.xml logback.xml /opt/shibboleth-idp/conf/
 COPY password-authn-config.xml /opt/shibboleth-idp/conf/authn/
 COPY iki-sp.xml /opt/shibboleth-idp/metadata/
-RUN chown -R 10001:10001 /opt/shibboleth-idp /usr/local/tomcat
+# Tomcat's flow session also has to work on the dev cluster's HTTP origin.
+# Its cookie is declared in the WAR separately from Shibboleth's idp.cookie.secure.
+RUN mkdir -p /tmp/dev-war/WEB-INF \
+    && unzip -p /opt/shibboleth-idp/war/idp.war WEB-INF/web.xml > /tmp/dev-war/WEB-INF/web.xml \
+    && sed -i '/<cookie-config>/,/<\/cookie-config>/{s/__Host-JSESSIONID/JSESSIONID/;s/<secure>true/<secure>false/;s/>None</>Lax</;}' /tmp/dev-war/WEB-INF/web.xml \
+    && jar --update --file /opt/shibboleth-idp/war/idp.war -C /tmp/dev-war WEB-INF/web.xml \
+    && rm -r /tmp/dev-war \
+    && chown -R 10001:10001 /opt/shibboleth-idp /usr/local/tomcat
 COPY start.sh server.xml /opt/dev-idp/
 
 USER 10001:10001
