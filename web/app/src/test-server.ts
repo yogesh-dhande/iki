@@ -4,6 +4,7 @@
  */
 
 import type { Schemas } from "@ikisci/sdk";
+import { entityTabs } from "./components";
 import core from "../../../server/src/iki_plugin_iki__core/manifest.json";
 
 /** The test deployment uses the same generated declarations that ship with the server. */
@@ -27,6 +28,7 @@ export interface Sent {
 }
 
 let routes = new Map<string, Answer>();
+const recordsById = new Map<string, Schemas["EntityOut"]>();
 export let sent: Sent[] = [];
 
 /** Answers `METHOD /api/v1/path` with JSON (or a `respond()` for other statuses). */
@@ -80,6 +82,7 @@ export function stale(current: number): Response {
 
 export function resetApi(): void {
   routes = new Map();
+  recordsById.clear();
   sent = [];
 }
 
@@ -93,6 +96,295 @@ export function made(call: Sent): unknown {
   if (tag === null) return call.body;
   return { "If-Match": tag, ...(call.body as object | undefined) };
 }
+
+/** Existing component fixtures declare resource documents independently. Compose those
+ * same fixtures for the page reads without recording extra HTTP requests. A test can
+ * answer either page endpoint directly when it needs to control that response. */
+async function fixture(call: Sent): Promise<unknown> {
+  const route = routes.get(`${call.method} ${call.path}`);
+  const value = typeof route === "function" ? await (route as (r: Sent) => unknown)(call) : route;
+  if (value instanceof Response && value.ok) return value.clone().json();
+  return value;
+}
+
+async function recordPageFixture(call: Sent, path: string): Promise<unknown> {
+  const get = <T>(path: string, query = new URLSearchParams()) =>
+    fixture({ ...call, path, query }) as Promise<T | undefined>;
+  const project = call.query.get("project_slug");
+  const selected = project
+    ? await get<{ items: { id: string }[] }>(
+        "/api/v1/projects",
+        new URLSearchParams({ slug: project }),
+      )
+    : undefined;
+  const query = new URLSearchParams();
+  if (selected?.items[0]) query.set("project", selected.items[0].id);
+  const record = await get<Schemas["EntityOut"] | Response>(path, query);
+  if (!record || record instanceof Response) return record;
+  recordsById.set(record.id, record);
+  const ref = record.entry ? record.id : record.hrid;
+  const related = `/api/v1/entities/${ref}`;
+  const defaultLimit = new URLSearchParams({ limit: "100" });
+  const [types, components, apps, watch, lineage, signatures, placements, projects] =
+    await Promise.all([
+      get<{ items: Schemas["EntityTypeOut"][] }>("/api/v1/entity-types", defaultLimit),
+      get<{ items: Schemas["ComponentOut"][] }>("/api/v1/components", defaultLimit),
+      get<{ items: Schemas["EntityAppOut"][] }>(
+        `${related}/apps`,
+        new URLSearchParams({ limit: "20" }),
+      ),
+      get<Schemas["WatchOut"]>(`/api/v1/entities/${record.id}/watch`),
+      get<Schemas["GraphOut"]>(`${related}/graph`, new URLSearchParams({ up: "1", down: "1" })),
+      get<Schemas["SignaturesOut"]>(
+        `${related}/signatures`,
+        new URLSearchParams({ verify: "false" }),
+      ),
+      get<{ items: Schemas["FolderMembership"][] }>(`${related}/folders`, defaultLimit),
+      record.projects?.length
+        ? get<{ items: Schemas["ProjectOut"][] }>("/api/v1/projects", defaultLimit)
+        : undefined,
+    ]);
+  const tabs = await Promise.all(
+    entityTabs(record.type, types?.items ?? [], components?.items ?? []).map(async (tab) => {
+      if (tab.slot.type === "iki/core.Entity") {
+        const result = (await fixture({
+          ...call,
+          method: "POST",
+          path: `/api/v1/components/${tab.component.name}/entities`,
+          body: { home: false, entity: record.id, limit: 1 },
+        })) as { items?: unknown[] } | undefined;
+        if (result?.items?.length === 0) return null;
+      }
+      return { name: tab.component.name, label: tab.label };
+    }),
+  );
+  return {
+    record,
+    type: types?.items.find((type) => type.name === record.type) ?? null,
+    watch: watch ?? null,
+    apps: apps?.items ?? [],
+    components: tabs.filter((tab) => tab !== null),
+    linked_count: lineage?.entities
+      ? new Set(
+          lineage.entities
+            .filter((node) => node.at)
+            .map((node) => `${node.hrid}|${String(node.at)}`),
+        ).size
+      : null,
+    audit_count: record.revision + (record.entry?.revision ?? 0),
+    lineage_preview: lineage?.entities
+      ? {
+          ...lineage,
+          edges: lineage.edges.filter((edge) => edge.kind === "reference" && edge.field),
+        }
+      : null,
+    signatures:
+      signatures && !(signatures instanceof Response)
+        ? signatures
+        : { signatures: [], missing: [] },
+    filing: {
+      placements: placements?.items ?? [],
+      projects: (record.projects ?? []).filter((ref) =>
+        projects?.items.some(
+          (project) => project.id === ref.id && project.can.edit && !project.archived,
+        ),
+      ),
+    },
+  } satisfies Schemas["RecordPageOut"];
+}
+
+async function recordOverviewFixture(
+  call: Sent,
+  id: string,
+): Promise<Schemas["RecordOverviewOut"]> {
+  const record = recordsById.get(id);
+  const ref = record?.entry ? record.id : (record?.hrid ?? id);
+  const lookup = (suffix: string) =>
+    fixture({ ...call, path: `/api/v1/entities/${ref}/${suffix}` });
+  type Overview = Schemas["RecordOverviewOut"];
+  const collection = async <K extends "projects" | "origins" | "makings" | "bundles">(
+    suffix: K,
+  ): Promise<Overview[K]> => {
+    type Item = Overview[K]["items"][number];
+    const found = (await lookup(suffix)) as
+      { items: Item[]; next_cursor: string | null } | Item[] | undefined;
+    return (Array.isArray(found) ? page(found) : found?.items ? found : page([])) as Overview[K];
+  };
+  const entry = record?.entry
+    ? ((await fixture({ ...call, path: `/api/v1/entries/${record.entry.id}` })) as
+        Schemas["EntryOut"] | undefined)
+    : undefined;
+  const provenance = (await lookup("provenance")) as
+    Schemas["RecordOverviewOut"]["provenance"] | Response | undefined;
+  return {
+    provenance: provenance && !(provenance instanceof Response) ? provenance : {},
+    projects: await collection("projects"),
+    origins: await collection("origins"),
+    makings: await collection("makings"),
+    bundles: await collection("bundles"),
+    entry_records: entry?.records ?? [],
+  };
+}
+
+function resourceFixture(call: Sent) {
+  return <T>(path: string, query = new URLSearchParams()) =>
+    fixture({ ...call, path, query }) as Promise<T | undefined>;
+}
+
+async function projectPageFixture(call: Sent, slug: string): Promise<unknown> {
+  const get = resourceFixture(call);
+  const found = await get<{ items: Schemas["ProjectOut"][] }>(
+    "/api/v1/projects",
+    new URLSearchParams({ slug }),
+  );
+  const project = found?.items.find((item) => item.slug === slug);
+  if (!project) return undefined;
+  const path = `/api/v1/projects/${project.id}`;
+  const scope = new URLSearchParams({ project: project.id });
+  const [roles, members, counts, intake, services, types, settings] = await Promise.all([
+    get<{ items: Schemas["ProjectRoleOut"][] }>("/api/v1/project-roles"),
+    get<{ items: Schemas["ProjectMemberOut"][] }>(`${path}/members`),
+    get<Schemas["CountsOut"] | Response>("/api/v1/entities/counts", scope),
+    get<Schemas["IntakeOut"]>(`${path}/intake`),
+    get<{ items: Schemas["ProjectRef"][] }>(`${path}/sent-to`),
+    get<{ items: Schemas["EntityTypeOut"][] }>("/api/v1/entity-types"),
+    get<Schemas["SettingsOut"]>("/api/v1/me/notification-settings"),
+  ]);
+  const requestTypes = types?.items.filter((type) => type.request) ?? [];
+  const countsByRequest =
+    (counts instanceof Response ? undefined : counts)?.types.filter((row) =>
+      requestTypes.some((type) => type.name === row.type),
+    ) ?? [];
+  const findRequests = async (field: string, type?: string) => {
+    const result = (await fixture({
+      ...call,
+      path: "/api/v1/entities/search",
+      method: "POST",
+      body: {
+        project: project.id,
+        where: { field, op: "eq", value: project.id },
+        limit: 1,
+        exact_type: false,
+        ...(type ? { type } : {}),
+      },
+    })) as { items?: Schemas["EntityOut"][] } | undefined;
+    return (
+      result?.items?.some((row) =>
+        requestTypes.some((candidate) => candidate.name === row.type),
+      ) === true
+    );
+  };
+  const queued = requestTypes.length > 0 && (await findRequests("sent_to"));
+  const owned = await Promise.all(
+    requestTypes.map((type) => findRequests("owner_project", type.name)),
+  );
+  const grants = members?.items ?? [];
+  return {
+    project,
+    role: roles?.items.find((item) => item.name === project.my_role) ?? null,
+    member_count: grants.length,
+    has_admin: grants.some((item) => item.role === "admin"),
+    members_preview: grants.slice(0, 12),
+    counts: counts && !(counts instanceof Response) ? counts : null,
+    request_count: countsByRequest.some((row) => row.count === null)
+      ? null
+      : countsByRequest.reduce((sum, row) => sum + (row.count ?? 0), 0),
+    intake: intake ?? null,
+    receives_requests: queued || Boolean(intake?.types.length),
+    sends_requests: owned.includes(true) || Boolean(services?.items.length),
+    has_stock: types?.items.some((type) => type.name === "iki/reagents.StockItem") === true,
+    can_choose_notifications: settings?.kinds.some((kind) => kind.per_project) === true,
+  } satisfies Schemas["ProjectPageOut"];
+}
+
+async function projectOverviewFixture(
+  call: Sent,
+  id: string,
+): Promise<Schemas["ProjectOverviewOut"]> {
+  const get = resourceFixture(call);
+  const path = `/api/v1/projects/${id}`;
+  const [changes, dashboard, workflows, triggers, webhooks, costs, components] = await Promise.all([
+    get<{ items: Schemas["ProjectChangeOut"][] }>(
+      `${path}/changes`,
+      new URLSearchParams({ limit: "8" }),
+    ),
+    get<Schemas["DashboardOut"]>(`${path}/dashboard`),
+    get<{ items: unknown[] }>("/api/v1/workflows"),
+    get<{ items: { enabled: boolean }[] }>(`${path}/triggers`),
+    get<{ items: unknown[] }>(`${path}/webhooks`),
+    get<Schemas["ProjectCostSummaryOut"]>(`${path}/costs`),
+    get<{ items: Schemas["ComponentOut"][] }>("/api/v1/components"),
+  ]);
+  return {
+    changes: changes?.items ?? [],
+    dashboard: dashboard ?? { app: null, set_by: null, set_at: null },
+    automation: {
+      workflows: workflows?.items.length ?? 0,
+      triggers: triggers?.items.length ?? 0,
+      triggers_on: triggers?.items.filter((item) => item.enabled).length ?? 0,
+      webhooks: webhooks?.items.length ?? null,
+    },
+    costs: costs ?? { since: "", until: "", by: "action", groups: [], totals: [], budget: null },
+    has_plugin_panels:
+      components?.items.some((item) => item.slots.some((slot) => slot.slot === "project.page")) ===
+      true,
+  };
+}
+
+async function projectRecordsFixture(
+  call: Sent,
+  id: string,
+): Promise<Schemas["ProjectRecordsOut"]> {
+  const get = resourceFixture(call);
+  const [types, views, searches, services] = await Promise.all([
+    get<{ items: Schemas["EntityTypeOut"][] }>("/api/v1/entity-types"),
+    get<{ items: Schemas["ComponentOut"][] }>("/api/v1/components"),
+    get<{ items: Schemas["SavedSearchOut"][] }>(
+      "/api/v1/saved-searches",
+      new URLSearchParams({ project: id, limit: "100" }),
+    ),
+    get<{ items: Schemas["ProjectRef"][] }>(`/api/v1/projects/${id}/sent-to`),
+  ]);
+  return {
+    types: types?.items ?? [],
+    views: views?.items ?? [],
+    saved_searches: searches?.items ?? [],
+    sent_to: services?.items ?? [],
+  };
+}
+
+async function runPageFixture(call: Sent, ref: string): Promise<unknown> {
+  const get = resourceFixture(call);
+  const base = `/api/v1/runs/${ref}`;
+  const run = await get<Schemas["RunOut"] | Response>(base);
+  if (!run || run instanceof Response) return run;
+  const path = `/api/v1/runs/${run.hrid}`;
+  const [owner, actions, attempts, artifacts] = await Promise.all([
+    get<Schemas["ProjectRef"]>(`/api/v1/projects/${run.project}`),
+    get<{ items: Schemas["ActionOut"][] }>("/api/v1/actions"),
+    get<Schemas["RunPageOut"]["attempts"]>(`${path}/attempts`),
+    get<Schemas["RunPageOut"]["artifacts"]>(`${path}/artifacts`),
+  ]);
+  return {
+    run,
+    project: owner ?? project({ id: run.project }),
+    action: actions?.items.find((action) => action.name === run.action) ?? null,
+    attempts: attempts ?? page([]),
+    artifacts: artifacts ?? page([]),
+  };
+}
+
+const composedFixtures = [
+  [
+    /^\/api\/v1\/entities\/([^/]+)\/page$/,
+    (call: Sent, ref: string) => recordPageFixture(call, `/api/v1/entities/${ref}`),
+  ],
+  [/^\/api\/v1\/entities\/([^/]+)\/overview$/, recordOverviewFixture],
+  [/^\/api\/v1\/projects\/([^/]+)\/page$/, projectPageFixture],
+  [/^\/api\/v1\/projects\/([^/]+)\/overview$/, projectOverviewFixture],
+  [/^\/api\/v1\/projects\/([^/]+)\/records-page$/, projectRecordsFixture],
+  [/^\/api\/v1\/runs\/([^/]+)\/page$/, runPageFixture],
+] as const;
 
 export const serverFetch: typeof fetch = async (input, init) => {
   const request = new Request(input, init);
@@ -108,6 +400,15 @@ export const serverFetch: typeof fetch = async (input, init) => {
   sent.push(call);
   const route = routes.get(`${call.method} ${call.path}`);
   if (route === undefined) {
+    if (call.method === "GET") {
+      for (const [pattern, build] of composedFixtures) {
+        const ref = pattern.exec(call.path)?.[1];
+        if (!ref) continue;
+        const generated = await build(call, ref);
+        if (generated instanceof Response) return generated;
+        if (generated !== undefined) return respond(200, generated);
+      }
+    }
     return problem(404, "not_found", `No fake for ${call.method} ${call.path}`);
   }
   // An answer may be a promise, to hold a response back until a test lets it go.

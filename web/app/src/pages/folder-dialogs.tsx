@@ -298,6 +298,7 @@ function FormDialog({
 
 /** Where the picker files things: a folder, with its path, or the top level (null). */
 export type Destination = { id: string; path: FolderCrumb[] } | null;
+type FilingProject = Pick<Project, "id" | "name">;
 
 /**
  * The folder picker: find a folder by name, or browse them all by name with their paths,
@@ -320,14 +321,14 @@ export function FolderPicker({
   title: string;
   intro?: ReactNode;
   /** The projects it can be filed in: those the reader edits. */
-  projects: readonly Project[];
+  projects: readonly FilingProject[];
   confirmLabel: string;
   allowTopLevel?: boolean;
-  excluded?: (folder: { id: string; path: FolderCrumb[] }, project: Project) => boolean;
+  excluded?: (folder: { id: string; path: FolderCrumb[] }, project: FilingProject) => boolean;
   /** More to choose, under the folders: where a record is moved from, say. */
-  extra?: (project: Project) => ReactNode;
+  extra?: (project: FilingProject) => ReactNode;
   /** Files it; its message is said once it's done. */
-  onConfirm: (project: Project, destination: Destination) => Promise<string>;
+  onConfirm: (project: FilingProject, destination: Destination) => Promise<string>;
   onClose: () => void;
   /** Once it's filed, in place of `onClose`. */
   onDone?: () => void;

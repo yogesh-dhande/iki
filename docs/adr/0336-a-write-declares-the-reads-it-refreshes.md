@@ -37,6 +37,39 @@ or for an entry no code makes. Tests check the pairs that matter across pages: a
 saved and the dashboard's choices, a hold lifted and every record's banner, an import
 or a run ending and the project's counts and lists.
 
+## Composed record reads
+
+The record route reads `GET /entities/{ref}/page` for the record, its type,
+permissions, watch state, tab labels and counts, and folder paths and filing projects.
+Folder renames, moves, deletions and placement changes refresh the record header.
+Opening the folder picker loads its available destinations. Overview loads its details
+from `GET /entities/{ref}/overview`. The other tabs request their contents
+when opened, with the shell still in place, as on a
+[GitHub pull request](https://docs.github.com/en/pull-requests/get-started/about-pull-requests).
+The record stays under the same query key as the reader switches tabs, using
+the ref and any explicit project slug in the address.
+
+Both reads are under `ENTITIES`. Their inputs include record and registry
+changes, linked records, apps, project membership and signature state. A
+watch change refreshes the narrower record-page prefix along with the watch
+resource. Run and import completion use the existing `ENTITIES` refresh
+rules. The overview uses the existing source-list cursors for additional
+pages.
+
+The project header combines the project, role, tab counts and request
+directions. Overview reads its cards together, while opening Plugin panels
+or the notification dialog loads its contents. Entities loads the grid's
+types, saved searches and other views together. The filtered rows keep their
+own cursor. These reads use the entities prefix, with targeted refreshes for
+settings such as intake, the dashboard, saved searches and automation.
+
+A run's page uses the runs prefix for its run, action, project and first
+pages of attempts and artifacts. It subscribes before taking the first
+snapshot so opening a live run needs no startup reread. After a slow or
+failed stream handshake the page can read on its own and catch up on a
+connection or reconnection. Attempt logs are read only while open and when
+the attempt has printed something.
+
 ## Consequences
 
 - Positive: a page that shows something no longer depends on every writer

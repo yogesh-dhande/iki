@@ -124,22 +124,6 @@ export function folderSearchQuery(projectId: string, q: string) {
   });
 }
 
-/** Every folder the record is in, in each project the reader can read. */
-export function recordFoldersQuery(ref: string) {
-  return queryOptions({
-    queryKey: [...FOLDERS, "of", ref.toUpperCase()],
-    queryFn: ({ signal }) =>
-      everyPage(async (page) =>
-        unwrap(
-          await iki.GET("/api/v1/entities/{ref}/folders", {
-            params: { path: { ref }, query: page },
-            signal,
-          }),
-        ),
-      ),
-  });
-}
-
 /** The record's folder changes, newest first, for its audit trail: apart from its
  * revisions, as filing changes nothing in it. */
 export function organizationEventsQuery(ref: string, person: string | undefined) {

@@ -4205,6 +4205,24 @@
         "title": "ComponentPersonOut",
         "type": "object"
       },
+      "ComponentTabOut": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "label"
+        ],
+        "title": "ComponentTabOut",
+        "type": "object"
+      },
       "CompoundExportOut": {
         "properties": {
           "data": {
@@ -14936,6 +14954,31 @@
         "title": "LiftIn",
         "type": "object"
       },
+      "LineageReferenceOut": {
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "node": {
+            "format": "uuid",
+            "title": "Node",
+            "type": "string"
+          },
+          "on": {
+            "format": "uuid",
+            "title": "On",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node",
+          "on",
+          "field"
+        ],
+        "title": "LineageReferenceOut",
+        "type": "object"
+      },
       "ListCan": {
         "properties": {
           "curate": {
@@ -15692,6 +15735,18 @@
             },
             "title": "Org Roles",
             "type": "array"
+          },
+          "unread_notifications": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The browser's initial unread notification count.",
+            "title": "Unread Notifications"
           }
         },
         "required": [
@@ -26687,6 +26742,41 @@
         ],
         "type": "object"
       },
+      "ProjectAutomationOut": {
+        "properties": {
+          "triggers": {
+            "title": "Triggers",
+            "type": "integer"
+          },
+          "triggers_on": {
+            "title": "Triggers On",
+            "type": "integer"
+          },
+          "webhooks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Webhooks"
+          },
+          "workflows": {
+            "title": "Workflows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "workflows",
+          "triggers",
+          "triggers_on",
+          "webhooks"
+        ],
+        "title": "ProjectAutomationOut",
+        "type": "object"
+      },
       "ProjectCalculationCan": {
         "properties": {
           "disable": {
@@ -27494,6 +27584,134 @@
         "title": "ProjectOut",
         "type": "object"
       },
+      "ProjectOverviewOut": {
+        "properties": {
+          "automation": {
+            "$ref": "#/components/schemas/ProjectAutomationOut"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectChangeOut"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "costs": {
+            "$ref": "#/components/schemas/ProjectCostSummaryOut"
+          },
+          "dashboard": {
+            "$ref": "#/components/schemas/DashboardOut"
+          },
+          "has_plugin_panels": {
+            "title": "Has Plugin Panels",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "changes",
+          "dashboard",
+          "automation",
+          "costs",
+          "has_plugin_panels"
+        ],
+        "title": "ProjectOverviewOut",
+        "type": "object"
+      },
+      "ProjectPageOut": {
+        "properties": {
+          "can_choose_notifications": {
+            "title": "Can Choose Notifications",
+            "type": "boolean"
+          },
+          "counts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CountsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "has_admin": {
+            "title": "Has Admin",
+            "type": "boolean"
+          },
+          "has_stock": {
+            "title": "Has Stock",
+            "type": "boolean"
+          },
+          "intake": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IntakeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "member_count": {
+            "title": "Member Count",
+            "type": "integer"
+          },
+          "members_preview": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectMemberOut"
+            },
+            "title": "Members Preview",
+            "type": "array"
+          },
+          "project": {
+            "$ref": "#/components/schemas/ProjectOut"
+          },
+          "receives_requests": {
+            "title": "Receives Requests",
+            "type": "boolean"
+          },
+          "request_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Count"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectRoleOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sends_requests": {
+            "title": "Sends Requests",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "project",
+          "role",
+          "member_count",
+          "has_admin",
+          "members_preview",
+          "counts",
+          "request_count",
+          "intake",
+          "receives_requests",
+          "sends_requests",
+          "has_stock",
+          "can_choose_notifications"
+        ],
+        "title": "ProjectPageOut",
+        "type": "object"
+      },
       "ProjectParams": {
         "properties": {
           "by": {
@@ -27600,6 +27818,46 @@
           }
         },
         "title": "ProjectPatch",
+        "type": "object"
+      },
+      "ProjectRecordsOut": {
+        "properties": {
+          "saved_searches": {
+            "items": {
+              "$ref": "#/components/schemas/SavedSearchOut"
+            },
+            "title": "Saved Searches",
+            "type": "array"
+          },
+          "sent_to": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectRef"
+            },
+            "title": "Sent To",
+            "type": "array"
+          },
+          "types": {
+            "items": {
+              "$ref": "#/components/schemas/EntityTypeOut"
+            },
+            "title": "Types",
+            "type": "array"
+          },
+          "views": {
+            "items": {
+              "$ref": "#/components/schemas/ComponentOut"
+            },
+            "title": "Views",
+            "type": "array"
+          }
+        },
+        "required": [
+          "types",
+          "views",
+          "saved_searches",
+          "sent_to"
+        ],
+        "title": "ProjectRecordsOut",
         "type": "object"
       },
       "ProjectRef": {
@@ -30926,6 +31184,209 @@
           "expires_at"
         ],
         "title": "RecordExportOut",
+        "type": "object"
+      },
+      "RecordFilingOut": {
+        "properties": {
+          "placements": {
+            "items": {
+              "$ref": "#/components/schemas/FolderMembership"
+            },
+            "title": "Placements",
+            "type": "array"
+          },
+          "projects": {
+            "description": "Readable projects where the caller can file this record, owner first.",
+            "items": {
+              "$ref": "#/components/schemas/ProjectRef"
+            },
+            "title": "Projects",
+            "type": "array"
+          }
+        },
+        "required": [
+          "placements",
+          "projects"
+        ],
+        "title": "RecordFilingOut",
+        "type": "object"
+      },
+      "RecordLineageOut": {
+        "properties": {
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/LineageReferenceOut"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "entities": {
+            "items": {
+              "$ref": "#/components/schemas/GraphNodeOut"
+            },
+            "title": "Entities",
+            "type": "array"
+          },
+          "root": {
+            "format": "uuid",
+            "title": "Root",
+            "type": "string"
+          }
+        },
+        "required": [
+          "root",
+          "entities",
+          "edges"
+        ],
+        "title": "RecordLineageOut",
+        "type": "object"
+      },
+      "RecordOverviewOut": {
+        "properties": {
+          "bundles": {
+            "$ref": "#/components/schemas/Page_BundleOriginOut_"
+          },
+          "entry_records": {
+            "items": {
+              "$ref": "#/components/schemas/EntryRecordOut"
+            },
+            "title": "Entry Records",
+            "type": "array"
+          },
+          "makings": {
+            "$ref": "#/components/schemas/Page_MakingOut_"
+          },
+          "origins": {
+            "$ref": "#/components/schemas/Page_OriginOut_"
+          },
+          "projects": {
+            "$ref": "#/components/schemas/Page_EntityProjectOut_"
+          },
+          "provenance": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RevisionOut"
+            },
+            "title": "Provenance",
+            "type": "object"
+          }
+        },
+        "required": [
+          "provenance",
+          "projects",
+          "origins",
+          "makings",
+          "bundles",
+          "entry_records"
+        ],
+        "title": "RecordOverviewOut",
+        "type": "object"
+      },
+      "RecordPageOut": {
+        "properties": {
+          "apps": {
+            "items": {
+              "$ref": "#/components/schemas/EntityAppOut"
+            },
+            "title": "Apps",
+            "type": "array"
+          },
+          "audit_count": {
+            "description": "Revisions of this record and its registry entry.",
+            "title": "Audit Count",
+            "type": "integer"
+          },
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/ComponentTabOut"
+            },
+            "title": "Components",
+            "type": "array"
+          },
+          "filing": {
+            "$ref": "#/components/schemas/RecordFilingOut"
+          },
+          "lineage_preview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecordLineageOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Overview's one-step rail preview. Null if the graph timed out."
+          },
+          "linked_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Readable links within one step, including those beyond the rail preview.",
+            "title": "Linked Count"
+          },
+          "record": {
+            "$ref": "#/components/schemas/EntityOut"
+          },
+          "signatures": {
+            "$ref": "#/components/schemas/SignaturesOut"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EntityTypeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "watch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WatchOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "record",
+          "type",
+          "watch",
+          "apps",
+          "components",
+          "linked_count",
+          "audit_count",
+          "lineage_preview",
+          "signatures",
+          "filing"
+        ],
+        "title": "RecordPageOut",
+        "type": "object"
+      },
+      "RecordPageParams": {
+        "properties": {
+          "project_slug": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whose record, when an entry's HRID names several.",
+            "title": "Project Slug"
+          }
+        },
+        "title": "RecordPageParams",
         "type": "object"
       },
       "RefOut": {
@@ -35011,6 +35472,41 @@
           "can"
         ],
         "title": "RunOut",
+        "type": "object"
+      },
+      "RunPageOut": {
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "artifacts": {
+            "$ref": "#/components/schemas/Page_RunArtifactOut_"
+          },
+          "attempts": {
+            "$ref": "#/components/schemas/Page_RunAttemptOut_"
+          },
+          "project": {
+            "$ref": "#/components/schemas/ProjectRef"
+          },
+          "run": {
+            "$ref": "#/components/schemas/RunOut"
+          }
+        },
+        "required": [
+          "run",
+          "project",
+          "action",
+          "attempts",
+          "artifacts"
+        ],
+        "title": "RunPageOut",
         "type": "object"
       },
       "RunRef": {
@@ -58750,6 +59246,245 @@
         ]
       }
     },
+    "/api/v1/entities/{ref}/overview": {
+      "get": {
+        "description": "The first page of each of the Overview's source lists, with their cursors.\nThe full collections can be read separately.",
+        "operationId": "iki_server_api_record_pages_record_overview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "title": "Ref",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordOverviewOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "The sources and project details shown on a record's Overview tab",
+        "tags": [
+          "record pages"
+        ]
+      }
+    },
+    "/api/v1/entities/{ref}/page": {
+      "get": {
+        "description": "The current record with its permissions, type, watch state, and tab labels and\ncounts. Audit history, full lineage and the contents of other tabs are separate reads.",
+        "operationId": "iki_server_api_record_pages_record_page",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "title": "Ref",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Whose record, when an entry's HRID names several.",
+            "in": "query",
+            "name": "project_slug",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Whose record, when an entry's HRID names several.",
+              "title": "Project Slug"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordPageOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "The record and what its page header shows",
+        "tags": [
+          "record pages"
+        ]
+      }
+    },
     "/api/v1/entities/{ref}/projects": {
       "get": {
         "description": "Only the projects you can see, in the order it joined them.",
@@ -80984,6 +81719,116 @@
         ]
       }
     },
+    "/api/v1/projects/{project_id}/overview": {
+      "get": {
+        "operationId": "iki_server_api_project_pages_project_overview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOverviewOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "The cards on a project's Overview tab",
+        "tags": [
+          "project pages"
+        ]
+      }
+    },
     "/api/v1/projects/{project_id}/people": {
       "get": {
         "description": "The people its records' fields can name (ADR 0122), for a picker: active people\nwho can read it, holding the field's lab role if it has one. Service accounts and\nplaceholders can't be named. Best matches first: those whose name, a word of it, or\nemail address starts with ``q``, then the rest, each by name. It needs you to read the\nproject.",
@@ -81191,6 +82036,116 @@
         "summary": "Whom its records can name",
         "tags": [
           "work"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/records-page": {
+      "get": {
+        "operationId": "iki_server_api_project_pages_project_records",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRecordsOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "The filters and views on a project's Entities tab",
+        "tags": [
+          "project pages"
         ]
       }
     },
@@ -83723,6 +84678,116 @@
         "summary": "Add a webhook to a project",
         "tags": [
           "webhooks"
+        ]
+      }
+    },
+    "/api/v1/projects/{slug}/page": {
+      "get": {
+        "description": "The project, tab counts, and the caller's role. Project data is for members.",
+        "operationId": "iki_server_api_project_pages_project_page",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectPageOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "A project's page header",
+        "tags": [
+          "project pages"
         ]
       }
     },
@@ -91308,6 +92373,116 @@
           }
         ],
         "summary": "What a run changed",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/v1/runs/{ref}/page": {
+      "get": {
+        "description": "The run, the project and action it names, and the first page of attempts and files.",
+        "operationId": "iki_server_api_runs_run_page",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "title": "Ref",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunPageOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "A run's detail page",
         "tags": [
           "runs"
         ]

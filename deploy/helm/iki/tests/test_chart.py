@@ -385,9 +385,11 @@ def test_maintenance_cronjob_runs_hourly() -> None:
 
 
 def test_api_rate_limit_is_configurable() -> None:
-    for name, spec in pod_specs(manifests({"api": {"rateLimitPerMinute": 1200}})):
+    values = {"api": {"rateLimitPerMinute": 1300, "tokenRateLimitPerMinute": 700}}
+    for name, spec in pod_specs(manifests(values)):
         env = {e["name"]: e.get("value") for e in spec["containers"][0]["env"]}
-        assert env["IKI_API_RATE_LIMIT_PER_MINUTE"] == "1200", name
+        assert env["IKI_API_RATE_LIMIT_PER_MINUTE"] == "1300", name
+        assert env["IKI_API_TOKEN_RATE_LIMIT_PER_MINUTE"] == "700", name
 
 
 def test_client_worker_updates_are_configurable() -> None:
@@ -2096,8 +2098,8 @@ def test_dev_fixture_services_and_secrets_are_opt_in(fixtures: bool) -> None:
 
 def test_the_dev_cluster_lets_its_people_work_faster_than_a_lab_does() -> None:
     """Lab journeys, e2e checks and browser QC do a week's work as alice in minutes: well
-    past the per-person limit a real deployment keeps (values.yaml's 600 a minute)."""
-    assert yaml.safe_load((CHART / "values.yaml").read_text())["api"]["rateLimitPerMinute"] == 600
+    past the per-person limit a real deployment keeps (values.yaml's 1200 a minute)."""
+    assert yaml.safe_load((CHART / "values.yaml").read_text())["api"]["rateLimitPerMinute"] == 1200
     limits = {
         name: int(e["value"])
         for name, spec in pod_specs(manifests(_merged(DEV)))

@@ -33,6 +33,7 @@ import {
   ENTITIES,
   editReturns,
   entityQuery,
+  recordPageQuery,
   inSentence,
   personName,
   recordSearch,
@@ -699,7 +700,8 @@ export function EditEntity() {
   // Read again whenever the tab comes back, however recently it was: someone may have
   // saved or locked it meanwhile, and the form says so before anything is sent.
   const entity = useSuspenseQuery({
-    ...entityQuery(ref, project),
+    ...recordPageQuery(ref, project),
+    select: ({ record }) => record,
     refetchOnWindowFocus: "always",
   }).data;
   const types = useSuspenseQuery(typesQuery).data;

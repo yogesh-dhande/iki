@@ -16,7 +16,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { queryClient } from "./api";
 import { entity, field, KINASE, nth } from "./entity-fixtures";
 import { RecordSheet } from "./pages/record-sheet";
-import { answer, calls, optionPage, page, problem, type Sent } from "./test-server";
+import { answer, calls, optionPage, problem, type Sent } from "./test-server";
 
 // jsdom lays nothing out; the sheet draws the rows that fit in its scrolling region.
 const sizes = { clientHeight: 600, clientWidth: 1000, offsetHeight: 600, offsetWidth: 1000 };
@@ -105,7 +105,11 @@ function checked(row: Schemas["SheetEditCheckRowIn"], over: Partial<Schemas["She
  * loaded them. `refetched` hands it the table's records as a refetch would: the same
  * records, reordered or changed, some gone, some new.
  */
-async function mount(type: Schemas["EntityTypeOut"], records: Schemas["EntityOut"][]) {
+async function mount(
+  type: Schemas["EntityTypeOut"],
+  records: Schemas["EntityOut"][],
+  types = [type],
+) {
   const onClose = vi.fn();
   const user = userEvent.setup();
   let refetch: (next: Schemas["EntityOut"][]) => void = () => undefined;
@@ -115,6 +119,7 @@ async function mount(type: Schemas["EntityTypeOut"], records: Schemas["EntityOut
     return (
       <RecordSheet
         type={type}
+        types={types}
         project={KINASE}
         records={loaded}
         more={{ hasNextPage: false, isFetchingNextPage: false, fetchNextPage: () => undefined }}
@@ -527,12 +532,11 @@ describe("a sheet's lab list cells (ADR 0270)", () => {
   }
 
   function openPreps(options = [PROTEIN_A, SEC], record = prep()) {
-    answer("GET /api/v1/entity-types", page([PREP, LIST]));
     answer(`GET /api/v1/lists/${METHOD}/options`, ({ query }: Sent) => optionPage(options, query));
     answer(`POST ${PATH}`, (request: { body: { rows: Schemas["SheetEditCheckRowIn"][] } }) => ({
       rows: request.body.rows.map((r) => checked(r, { values: {}, shown: {} })),
     }));
-    return mount(PREP, [record]);
+    return mount(PREP, [record], [PREP, LIST]);
   }
 
   it("reads an option by its label, marked when it's archived, and offers the list's options", async () => {
@@ -547,6 +551,7 @@ describe("a sheet's lab list cells (ADR 0270)", () => {
     const box = screen.getByRole("combobox", { name: "Method, PRP-000001" });
     expect(box).toHaveValue("Dialysis");
     const options = await screen.findByRole("listbox", { name: "Purification methods" });
+    expect(calls("GET", "/api/v1/entity-types")).toHaveLength(0);
     await waitFor(() => {
       expect(
         within(options)

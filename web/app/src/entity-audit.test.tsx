@@ -198,42 +198,15 @@ function onPlasmid(currentRevision: 2 | 3 = 3): void {
 }
 
 describe("a record's header", () => {
-  it("draws its tabs once its links are counted, so none moves once it can be pressed", async () => {
+  it("displays the tab counts from the page read with no separate graph request", async () => {
     onPlasmid(2);
-    const held: ((graph: unknown) => void)[] = [];
-    answer(
-      `GET /api/v1/entities/PLS-000001/graph`,
-      () =>
-        new Promise((resolve) => {
-          held.push(resolve);
-        }),
-    );
     await renderApp("/entities/PLS-000001/");
-    // As tall as the tabs, in their place, with nothing in it to press or to read.
-    await waitFor(() => {
-      expect(held).toHaveLength(1);
-    });
-    const settling = document.querySelector(".tabs-settling");
-    expect(settling).toHaveAttribute("aria-hidden", "true");
-    expect(settling?.querySelectorAll("a, button")).toHaveLength(0);
-    expect(screen.queryByRole("navigation", { name: "Record" })).toBeNull();
-    held[0]?.({
-      root: PLS_ID,
-      entities: [
-        { id: PLS_ID, hrid: "PLS-000001", title: "pUC19c", type: "iki/dna.Plasmid", at: 0 },
-      ],
-      runs: [],
-      edges: [],
-      hidden: 0,
-      earlier: false,
-      later: false,
-      capped: false,
-    });
     const tabs = await screen.findByRole("navigation", { name: "Record" });
     expect(
-      within(tabs).getByRole("link", { name: /^Lineage,\s*0\s*linked records$/ }),
+      within(tabs).getByRole("link", { name: /^Lineage,\s*2\s*linked records$/ }),
     ).toBeVisible();
-    expect(document.querySelector(".tabs-settling")).toBeNull();
+    expect(calls("GET", "/api/v1/entities/PLS-000001/page")).toHaveLength(1);
+    expect(calls("GET", "/api/v1/entities/PLS-000001/graph")).toHaveLength(0);
   });
 
   it("has its actions, its ⋯ menu, and tabs that count its links and revisions", async () => {

@@ -22,6 +22,7 @@ import { fieldErrors, iki, problemOf, useApiMutation } from "../api";
 import {
   amountText,
   ENTITIES,
+  RECORD_PAGES,
   personName,
   type Entity,
   type EntityType,
@@ -420,7 +421,7 @@ function AmountDialog({
           move.mutate(header, {
             onError: (error) => {
               if (doing === "draw" && error.status === 403) {
-                void client.invalidateQueries({ queryKey: [...ENTITIES, "one"] });
+                void client.invalidateQueries({ queryKey: RECORD_PAGES });
               }
             },
             onSuccess: ({ moved, aliquots }) => {

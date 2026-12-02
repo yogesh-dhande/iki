@@ -197,6 +197,9 @@ class MeOut(UserOut):
         description="For a token an agent got by acting for you (ADR 0073), your delegation "
         "to it. Null otherwise."
     )
+    unread_notifications: int | None = Field(
+        None, description="The browser's initial unread notification count."
+    )
 
 
 class ProjectRef(Schema):

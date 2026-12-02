@@ -630,7 +630,7 @@ describe("a run's page", () => {
   it("follows the log as it grows, and the run until it ends", async () => {
     let log = "hello\n";
     let current = run();
-    let attempts = [attempt()];
+    let attempts = [attempt({ log_size: 6 })];
     onRun(
       () => current,
       () => attempts,
@@ -761,31 +761,36 @@ describe("a run's page", () => {
     ).toEqual(["after-100", "after-200"]);
   });
 
-  it("reads everything again once its stream is ready, and when it reconnects", async () => {
+  it("subscribes before its first read and catches up after reconnecting", async () => {
     let found = run();
     onRun(
       () => found,
-      () => [attempt()],
+      () => [attempt({ log_size: 0 })],
     );
-    withLog(() => "hello\n");
-    await renderApp("/runs/RUN-000001/");
-    await screen.findByRole("log", { name: "Log of attempt 1" });
+    const rendered = renderApp("/runs/RUN-000001/");
+    const requests = () => calls("GET", "/api/v1/runs/RUN-000001/page");
+    await waitFor(() => {
+      expect(FakeEventSource.opened.some((s) => s.url === EVENTS)).toBe(true);
+    });
+    expect(requests()).toHaveLength(0);
     const stream = runStream();
-    const before = calls("GET", "/api/v1/runs/RUN-000001").length;
+    act(() => {
+      stream.send("ready", { id: RUN_ID });
+    });
+    await rendered;
+    expect(requests()).toHaveLength(1);
+    expect(calls("GET", "/api/v1/runs/RUN-000001/attempts")).toHaveLength(0);
+    expect(calls("GET", "/api/v1/runs/RUN-000001/attempts/1/log")).toHaveLength(0);
 
-    // It ended after the page read it, before its stream listened: no event says so.
     found = run({ status: "succeeded", finished_at: "2026-03-14T09:01:00Z" });
     act(() => {
       stream.send("ready", { id: RUN_ID });
     });
     await waitFor(() => {
-      expect(calls("GET", "/api/v1/runs/RUN-000001")).toHaveLength(before + 1);
-    });
-    act(() => {
-      stream.send("ready", { id: RUN_ID });
+      expect(requests()).toHaveLength(2);
     });
     await waitFor(() => {
-      expect(calls("GET", "/api/v1/runs/RUN-000001")).toHaveLength(before + 2);
+      expect(stream.readyState).toBe(FakeEventSource.CLOSED);
     });
   });
 
@@ -811,7 +816,7 @@ describe("a run's page", () => {
     expect(runStream().readyState).not.toBe(FakeEventSource.CLOSED);
   });
 
-  it("doesn't open a stream for a run that has ended, and says why it failed", async () => {
+  it("closes the stream for a finished run, and says why it failed", async () => {
     onRun(
       () =>
         run({
@@ -835,7 +840,11 @@ describe("a run's page", () => {
     expect(alert).toHaveTextContent("Its output didn't match what the action declares.");
     expect(alert).toHaveTextContent("/updates/0/values/pi: Not a number.");
     expect(await screen.findByText("It printed nothing.")).toBeInTheDocument();
-    expect(FakeEventSource.opened.filter((s) => s.url === EVENTS)).toEqual([]);
+    expect(
+      FakeEventSource.opened
+        .filter((s) => s.url === EVENTS)
+        .every((s) => s.readyState === FakeEventSource.CLOSED),
+    ).toBe(true);
   });
 
   it("says what each attempt saved, and what it resumed from", async () => {
@@ -1159,12 +1168,14 @@ describe("a run's page", () => {
   it("cancels, with a reason for the record", async () => {
     onRun(run, () => [attempt()]);
     withLog(() => "");
-    answer(`POST /api/v1/runs/${RUN_ID}/cancel`, () =>
-      run({
+    answer(`POST /api/v1/runs/${RUN_ID}/cancel`, () => {
+      const cancelled = run({
         cancel_requested_at: "2026-03-14T09:00:30Z",
         can: { cancel: false, reproduce: false, run_again: false },
-      }),
-    );
+      });
+      answer("GET /api/v1/runs/RUN-000001", cancelled);
+      return cancelled;
+    });
     const { user } = await renderApp("/runs/RUN-000001/");
     await user.click(screen.getByRole("button", { name: "Cancel run" }));
     const dialog = screen.getByRole("alertdialog", { name: "Cancel RUN-000001?" });
@@ -1220,7 +1231,7 @@ describe("a run's page", () => {
       await user.click(within(dialog).getByRole("button", { name: "Reproduce" }));
       expect(await screen.findByText("Started RUN-000002, reproducing RUN-000001.")).toBeVisible();
       expect(calls("POST").at(-1)?.body).toEqual({ reason: "Audit", consent: [] });
-      expect(screen.getByText(/^Reproduces/)).toHaveTextContent(
+      expect(await screen.findByText(/^Reproduces/)).toHaveTextContent(
         /When it ends, it compares its results with those/,
       );
       expect(screen.getByRole("link", { name: "RUN-000001" })).toHaveAttribute(
@@ -1431,7 +1442,7 @@ describe("a run's page", () => {
         return approved;
       });
       const { user } = await renderApp("/runs/RUN-000001/");
-      expect(screen.getByText("Awaiting approval")).toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Awaiting approval");
       const request = screen.getByRole("region", { name: "Waiting for your approval" });
       expect(request).toHaveTextContent(
         /Claude asked to start this run for Rosalind Franklin .* on the container tier, which an AI agent can’t start by itself, so it waits for you\./,

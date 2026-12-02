@@ -45,11 +45,6 @@ export interface EntityTab {
  * the record, unless the component has a tab for a nearer type (ADR 0237). */
 export const EVERY_RECORD = "iki/core.Entity";
 
-/** Whether the tab is on every record, shown only where its search finds something. */
-export function onEveryRecord(tab: EntityTab): boolean {
-  return tab.slot.type === EVERY_RECORD;
-}
-
 /** The component's tab on pages of entities of `type`: the one for the nearest type it
  * extends, or else its tab on every record, as the server picks it. */
 export function tabFor(

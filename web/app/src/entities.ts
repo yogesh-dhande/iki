@@ -279,6 +279,32 @@ export function entityQuery(ref: string, project?: string) {
   });
 }
 
+/** The record and its stable header. The API resolves the project slug with the record. */
+export const RECORD_PAGES = [...ENTITIES, "page"] as const;
+
+export function recordPageQuery(ref: string, project?: string) {
+  return queryOptions({
+    queryKey: [...RECORD_PAGES, ref.toUpperCase(), project ?? null],
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await iki.GET("/api/v1/entities/{ref}/page", {
+          params: { path: { ref }, query: project ? { project_slug: project } : {} },
+          signal,
+        }),
+      ),
+  });
+}
+
+export function recordOverviewQuery(ref: string) {
+  return queryOptions({
+    queryKey: [...ENTITIES, "overview", ref.toUpperCase()],
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await iki.GET("/api/v1/entities/{ref}/overview", { params: { path: { ref } }, signal }),
+      ),
+  });
+}
+
 /** An entity by its ID, or a project's record of a registry entry by the entry's ID, in the
  * project with ID `project`: a view's targets are entries, shown as its project's records. */
 export function recordQuery(ref: string, project?: string) {
@@ -347,64 +373,72 @@ export function provenanceQuery(ref: string) {
 }
 
 /** Where runs imported it from, newest first. */
-export function originsQuery(ref: string) {
+export function originsQuery(ref: string, cursor?: string) {
   return queryOptions({
-    queryKey: [...ENTITIES, "origins", ref.toUpperCase()],
+    queryKey: [...ENTITIES, "origins", ref.toUpperCase(), cursor ?? null],
     queryFn: ({ signal }) =>
-      everyPage(async (page) =>
-        unwrap(
-          await iki.GET("/api/v1/entities/{ref}/origins", {
-            params: { path: { ref }, query: page },
-            signal,
-          }),
-        ),
+      everyPage(
+        async (page) =>
+          unwrap(
+            await iki.GET("/api/v1/entities/{ref}/origins", {
+              params: { path: { ref }, query: page },
+              signal,
+            }),
+          ),
+        cursor,
       ),
   });
 }
 
 /** How it was made, one tool at a time (ADR 0106): Iki's records first, then sources'. */
-export function makingQuery(ref: string) {
+export function makingQuery(ref: string, cursor?: string) {
   return queryOptions({
-    queryKey: [...ENTITIES, "making", ref.toUpperCase()],
+    queryKey: [...ENTITIES, "making", ref.toUpperCase(), cursor ?? null],
     queryFn: ({ signal }) =>
-      everyPage(async (page) =>
-        unwrap(
-          await iki.GET("/api/v1/entities/{ref}/makings", {
-            params: { path: { ref }, query: page },
-            signal,
-          }),
-        ),
+      everyPage(
+        async (page) =>
+          unwrap(
+            await iki.GET("/api/v1/entities/{ref}/makings", {
+              params: { path: { ref }, query: page },
+              signal,
+            }),
+          ),
+        cursor,
       ),
   });
 }
 
 /** The bundles from other deployments that made it here, or added to its history. */
-export function bundleOriginsQuery(ref: string) {
+export function bundleOriginsQuery(ref: string, cursor?: string) {
   return queryOptions({
-    queryKey: [...ENTITIES, "bundles", ref.toUpperCase()],
+    queryKey: [...ENTITIES, "bundles", ref.toUpperCase(), cursor ?? null],
     queryFn: ({ signal }) =>
-      everyPage(async (page) =>
-        unwrap(
-          await iki.GET("/api/v1/entities/{ref}/bundles", {
-            params: { path: { ref }, query: page },
-            signal,
-          }),
-        ),
+      everyPage(
+        async (page) =>
+          unwrap(
+            await iki.GET("/api/v1/entities/{ref}/bundles", {
+              params: { path: { ref }, query: page },
+              signal,
+            }),
+          ),
+        cursor,
       ),
   });
 }
 
-export function entityProjectsQuery(ref: string) {
+export function entityProjectsQuery(ref: string, cursor?: string) {
   return queryOptions({
-    queryKey: [...ENTITIES, "projects", ref.toUpperCase()],
+    queryKey: [...ENTITIES, "projects", ref.toUpperCase(), cursor ?? null],
     queryFn: ({ signal }) =>
-      everyPage(async (page) =>
-        unwrap(
-          await iki.GET("/api/v1/entities/{ref}/projects", {
-            params: { path: { ref }, query: page },
-            signal,
-          }),
-        ),
+      everyPage(
+        async (page) =>
+          unwrap(
+            await iki.GET("/api/v1/entities/{ref}/projects", {
+              params: { path: { ref }, query: page },
+              signal,
+            }),
+          ),
+        cursor,
       ),
   });
 }

@@ -18,12 +18,20 @@ import { savedSearchesQuery, type EntitySearch, type SavedSearch } from "../enti
 import { fromAddress, toAddress } from "../search-address";
 import { Button, ConfirmDialog, TextField, useMessages } from "../ui";
 
-export function SavedSearches({ project, search }: { project: Project; search: EntitySearch }) {
-  const saved = useQuery(savedSearchesQuery(project.id));
+export function SavedSearches({
+  project,
+  search,
+  items,
+}: {
+  project: Project;
+  search: EntitySearch;
+  items?: SavedSearch[] | undefined;
+}) {
+  const saved = useQuery({ ...savedSearchesQuery(project.id), enabled: items === undefined });
   const [saving, setSaving] = useState(false);
   const [removing, setRemoving] = useState<SavedSearch | null>(null);
   const narrowed = Boolean(search.q) || Boolean(search.filters?.length) || Boolean(search.sort);
-  const searches = saved.data ?? [];
+  const searches = items ?? saved.data ?? [];
 
   if (!searches.length && !narrowed) return null;
   return (

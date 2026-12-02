@@ -488,7 +488,10 @@ def get_graph(request: HttpRequest, ref: str, params: Query[GraphParams]) -> dic
     for a picture. A record and its registry entry are drawn as one, unless more than one
     project's record of it is in the picture: then the entry joins them."""
     me = caller(request)
-    root = _find(me, ref, params.project)
+    return record_graph(me, _find(me, ref, params.project), params)
+
+
+def record_graph(me: User, root: Entity, params: GraphParams) -> dict[str, Any]:
     kinds = queries.kinds_of(params.edges)
     with _limited():
         drawn = queries.graph(

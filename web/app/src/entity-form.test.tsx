@@ -302,7 +302,9 @@ describe("creating an entity", () => {
         reason: "",
       });
       // The page read that project's record of it.
-      expect(calls("GET", "/api/v1/entities/PRT-000001")[0]?.query.get("project")).toBe(KINASE.id);
+      expect(calls("GET", "/api/v1/entities/PRT-000001/page")[0]?.query.get("project_slug")).toBe(
+        KINASE.slug,
+      );
     });
 
     it("says when the identity was registered already, and the project has its own record now", async () => {
@@ -862,10 +864,11 @@ describe("archiving and restoring", () => {
     answer("GET /api/v1/entities/SMP-000001", sample());
     answer("GET /api/v1/entities/SMP-000001/provenance", {});
     answer("GET /api/v1/entities/SMP-000001/projects", page([]));
-    answer(
-      "PATCH /api/v1/entities/" + SAMPLE_ID,
-      sample({ revision: 3, archived: true, archived_at: "2026-03-16T09:00:00Z" }),
-    );
+    answer("PATCH /api/v1/entities/" + SAMPLE_ID, () => {
+      const archived = sample({ revision: 3, archived: true, archived_at: "2026-03-16T09:00:00Z" });
+      answer("GET /api/v1/entities/SMP-000001", archived);
+      return archived;
+    });
     const { user } = await renderApp("/entities/SMP-000001/");
     // Archiving is in its ⋯ menu (ADR 0176).
     await moreAction(user, "SMP-000001", "Archive…");
@@ -899,7 +902,7 @@ describe("archiving and restoring", () => {
     await moreAction(user, "SMP-000001", "Archive…");
     const dialog = await screen.findByRole("alertdialog", { name: "Archive SMP-000001?" });
     await user.type(within(dialog).getByRole("textbox", { name: /Reason/ }), "Used up");
-    const reads = calls("GET", "/api/v1/entities/SMP-000001").length;
+    const reads = calls("GET", "/api/v1/entities/SMP-000001/page").length;
     await user.click(within(dialog).getByRole("button", { name: "Archive" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "Someone changed it while this was open. The page now shows their change: check it, then try again.",
@@ -908,7 +911,7 @@ describe("archiving and restoring", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Plasma A (spun down)", hidden: true }),
     ).toBeInTheDocument();
-    expect(calls("GET", "/api/v1/entities/SMP-000001").length).toBeGreaterThan(reads);
+    expect(calls("GET", "/api/v1/entities/SMP-000001/page").length).toBeGreaterThan(reads);
 
     answer(
       "PATCH /api/v1/entities/" + SAMPLE_ID,

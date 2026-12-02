@@ -159,6 +159,8 @@ schema, and knows the app's role so it can grant it privileges.
   value: {{ $ctx.Values.sessions.maxAgeHours | quote }}
 - name: IKI_API_RATE_LIMIT_PER_MINUTE
   value: {{ $ctx.Values.api.rateLimitPerMinute | quote }}
+- name: IKI_API_TOKEN_RATE_LIMIT_PER_MINUTE
+  value: {{ $ctx.Values.api.tokenRateLimitPerMinute | quote }}
 - name: IKI_RUNS_CHECKPOINT_INTERVAL
   value: {{ $ctx.Values.checkpoints.interval | quote }}
 {{- if $ctx.Values.containerTier.enabled }}

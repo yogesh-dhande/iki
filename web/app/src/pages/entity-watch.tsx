@@ -3,17 +3,9 @@
  * a button saying which, opening a dialog to choose.
  */
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import {
-  chooseWatch,
-  problemOf,
-  useApiMutation,
-  watchQuery,
-  type WatchMode,
-  type Watching,
-} from "../api";
+import { chooseWatch, problemOf, useApiMutation, type WatchMode, type Watching } from "../api";
 import type { Entity } from "../entities";
 import { Button, ConfirmDialog, RadioField, useMessages } from "../ui";
 
@@ -61,15 +53,12 @@ function options(watching: Watching) {
 }
 
 /** The record's watch button. Nothing for an entry, or a type that tells nobody anything. */
-export function EntityWatch({ entity }: { entity: Entity }) {
+export function EntityWatch({ entity, watching }: { entity: Entity; watching: Watching | null }) {
   const ref = entity.id;
-  const found = useQuery({ ...watchQuery(ref), enabled: entity.owner_project !== null });
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<WatchMode>("default");
-  const client = useQueryClient();
   const { say } = useMessages();
   const change = useApiMutation((chosen: WatchMode) => chooseWatch(ref, chosen));
-  const watching = found.data;
   if (!watching || (!watching.can_watch && !watching.can_mute && watching.mode === "default")) {
     return null;
   }
@@ -100,7 +89,6 @@ export function EntityWatch({ entity }: { entity: Entity }) {
         onConfirm={() => {
           change.mutate(mode, {
             onSuccess: (saved) => {
-              client.setQueryData(watchQuery(ref).queryKey, saved);
               say(SAID[saved.mode]);
               close();
             },

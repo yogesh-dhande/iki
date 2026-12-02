@@ -1,16 +1,12 @@
 /** A project's heading and tabs, above each of its pages. */
 
-import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Button as AriaButton, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
 
-import { membersQuery, rolesQuery, type Project } from "../api";
-import { typesQuery } from "../entities";
-import { countsQuery } from "../lists";
+import type { Project } from "../api";
 import { TopBar } from "../page-top";
-import { useProject } from "../project";
+import { useProjectPage } from "../project";
 import { swatchColor } from "../project-color";
-import { useRequestSides } from "../requests";
 import { TabStrip } from "../tab-strip";
 import { Badge, PageTitle } from "../ui";
 import { ProjectNotifications } from "./project-notifications";
@@ -36,42 +32,15 @@ function TabCount({ count }: { count: number | undefined }) {
 /** The project's heading and tabs, shared by its pages: where it is, what it's called, who's
  * in it, and its tabs. Automation's three are a row of their own under it. */
 export function ProjectTabs() {
-  const project = useProject();
-  const sides = useRequestSides(project);
+  const page = useProjectPage();
+  const { project, role, counts, member_count: members, request_count: requests } = page;
   const path = useRouterState({ select: (state) => state.location.pathname });
   const section = path.slice(`/projects/${project.slug}/`.length).split("/")[0] ?? "";
   const inAutomation = section === "automation";
-  const role = useQuery(rolesQuery).data?.find((r) => r.name === project.my_role);
-  // What decides which tabs there are and how wide each is. Until each has answered, or
-  // failed, the tabs aren't drawn: one pressed as they arrived would move under the finger,
-  // and a press would end on its neighbour, or on nothing.
-  const read = {
-    members: useQuery(membersQuery(project.id)),
-    counts: useQuery({ ...countsQuery(project.id), enabled: project.can.read }),
-    // The types installed: a plugin's tab is there or not by them.
-    types: useQuery(typesQuery),
-  };
-  const members = read.members.data;
-  const counts = read.counts.data;
-  const types = read.types.data;
-  const settled =
-    Object.values(read).every((q) => !q.isLoading) && (sides.ready || read.types.isError);
-  // Its request types' records: unknown if any of them is uncounted.
-  const requestCounts =
-    counts && types
-      ? counts.types
-          .filter((c) => types.find((t) => t.name === c.type)?.request)
-          .map((c) => c.count)
-      : undefined;
-  const requests =
-    requestCounts && !requestCounts.includes(null)
-      ? requestCounts.reduce<number>((sum, c) => sum + (c ?? 0), 0)
-      : undefined;
-  // What a tab's width changes with: the tab you're on is brought into view again.
-  const widths = `${String(counts?.total)} ${String(requests)} ${String(members?.length)}`;
+  const widths = `${String(counts?.total)} ${String(requests)} ${String(members)}`;
   const summary = [
     project.description.split("\n")[0]?.trim(),
-    members ? `${String(members.length)} ${members.length === 1 ? "member" : "members"}` : "",
+    `${String(members)} ${members === 1 ? "member" : "members"}`,
     role ? `you’re ${withArticle(role.label)}` : "you’re not a member",
   ].filter(Boolean);
   return (
@@ -91,7 +60,7 @@ export function ProjectTabs() {
         ]}
         actions={
           <>
-            {project.can.read ? <ProjectNotifications project={project} /> : null}
+            {page.can_choose_notifications ? <ProjectNotifications project={project} /> : null}
             <NewMenu project={project} />
           </>
         }
@@ -128,7 +97,7 @@ export function ProjectTabs() {
       <TabStrip
         label="Project"
         className="project-tabs"
-        settled={settled}
+        settled
         sure={[
           "Overview",
           ...(project.can.read ? ["Entities", "Notebook", "Folders", "Runs", "Files"] : []),
@@ -161,16 +130,16 @@ export function ProjectTabs() {
             Folders
           </Link>
         ) : null}
-        {project.can.read && types?.some((t) => t.name === "iki/reagents.StockItem") ? (
+        {project.can.read && page.has_stock ? (
           <Link to="/projects/$slug/stock/" params={{ slug: project.slug }} activeProps={tab}>
             Stock
           </Link>
         ) : null}
         {/* For a service, or a project that asks one (ADR 0132). */}
-        {sides.received || sides.sent ? (
+        {page.receives_requests || page.sends_requests ? (
           <Link to="/projects/$slug/requests/" params={{ slug: project.slug }} activeProps={tab}>
             Requests
-            <TabCount count={requests} />
+            <TabCount count={requests ?? undefined} />
           </Link>
         ) : null}
         {project.can.read ? (
@@ -191,7 +160,7 @@ export function ProjectTabs() {
         ) : null}
         <Link to="/projects/$slug/members/" params={{ slug: project.slug }} activeProps={tab}>
           Members
-          <TabCount count={members?.length} />
+          <TabCount count={members} />
         </Link>
         {/* Org Admins choose a new project's registry, without a role in it (ADR 0115). */}
         {project.can.manage || project.can.change_registry ? (

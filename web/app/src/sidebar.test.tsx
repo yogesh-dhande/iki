@@ -195,7 +195,7 @@ describe("what it lists", () => {
       page(query.get("slug") ? [calls_] : [atlas, calls_]),
     );
     await renderApp("/projects/variant-calls/");
-    const here = within(nav()).getByRole("link", { name: "Variant Calls" });
+    const here = await within(nav()).findByRole("link", { name: "Variant Calls" });
     expect(here).toHaveAttribute("aria-current", "page");
     // Its color, as the server's sidebar draws it for the same ID (test_web_app.py).
     expect(here.querySelector(".swatch")).toHaveAttribute("data-swatch", "2");

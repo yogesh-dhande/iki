@@ -6,35 +6,21 @@
  * locked record is filed like any other.
  */
 
-import { useQuery } from "@tanstack/react-query";
+import type { Schemas } from "@ikisci/sdk";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { problemOf, projectsQuery, useApiMutation, type Project } from "../api";
-import { apiRef, type Entity } from "../entities";
-import { changePlacements, pathText, recordFoldersQuery, type FolderMembership } from "../folders";
+import { problemOf, useApiMutation, type Project } from "../api";
+import type { Entity } from "../entities";
+import { changePlacements, pathText, type FolderMembership } from "../folders";
 import { ProblemAlert, RadioField, useMessages } from "../ui";
 import { FolderIcon, FolderPicker } from "./folder-dialogs";
 
-/** The projects it can be filed in: those it's in that you edit, its own first. */
-export function useFilingProjects(entity: Entity): Project[] {
-  const projects = useQuery(projectsQuery).data ?? [];
-  return (entity.projects ?? [])
-    .map((ref) => projects.find((p) => p.id === ref.id))
-    .filter((p): p is Project => Boolean(p && p.can.edit && !p.archived));
-}
-
-/** Whether it's in a folder of a project you edit: what Move to folder… moves it from. */
-export function useFiled(entity: Entity): boolean {
-  const projects = useFilingProjects(entity);
-  const placements = useQuery(recordFoldersQuery(apiRef(entity))).data ?? [];
-  return placements.some((p) => projects.some((q) => q.id === p.project.id));
-}
+type RecordFiling = Schemas["RecordFilingOut"];
 
 /** The folders it's in, under its title: each a link, and removable by its Editors. */
-export function RecordFolders({ entity }: { entity: Entity }) {
-  const placements = useQuery(recordFoldersQuery(apiRef(entity))).data ?? [];
-  const filing = useFilingProjects(entity);
+export function RecordFolders({ entity, filing }: { entity: Entity; filing: RecordFiling }) {
+  const { placements, projects } = filing;
   const { say } = useMessages();
   const remove = useApiMutation(async (placement: FolderMembership) => {
     const leaf = placement.breadcrumb.at(-1);
@@ -54,7 +40,7 @@ export function RecordFolders({ entity }: { entity: Entity }) {
           const leaf = placement.breadcrumb.at(-1);
           if (!leaf) return null;
           const where = pathText(placement.breadcrumb);
-          const removable = filing.some((p) => p.id === placement.project.id);
+          const removable = projects.some((p) => p.id === placement.project.id);
           return (
             <li key={`${placement.project.id}:${leaf.id}`} className="folder-chip">
               <Link
@@ -106,20 +92,21 @@ const EVERY = "every";
 /** Adding it to a folder, or moving it to one from a folder it's in, in a project you edit. */
 export function RecordFilingDialog({
   entity,
+  filing,
   mode,
   onClose,
 }: {
   entity: Entity;
+  filing: RecordFiling;
   mode: "add" | "move";
   onClose: () => void;
 }) {
-  const projects = useFilingProjects(entity);
-  const placements = useQuery(recordFoldersQuery(apiRef(entity))).data ?? [];
+  const { placements, projects } = filing;
   const [from, setFrom] = useState<Record<string, string>>({});
-  const inProject = (project: Project) =>
+  const inProject = (project: Pick<Project, "id">) =>
     placements.filter((p) => p.project.id === project.id && p.breadcrumb.length);
   // Where it's moved from, in this project: chosen, or the first folder it's in.
-  const source = (project: Project) =>
+  const source = (project: Pick<Project, "id">) =>
     from[project.id] ?? inProject(project)[0]?.breadcrumb.at(-1)?.id;
   // For a move, the projects it's in a folder of.
   const offered = mode === "move" ? projects.filter((p) => inProject(p).length) : projects;

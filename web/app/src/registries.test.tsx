@@ -181,9 +181,11 @@ describe("a project's record of a registry entry", () => {
   it("shows its registry ID, and which values are the entry's and which the project's", async () => {
     onRecord();
     const { user } = await renderApp("/entities/PRT-000001/?project=kinase-atlas");
-    expect(calls("GET", "/api/v1/entities/PRT-000001")[0]?.query.get("project")).toBe(KINASE.id);
+    expect(calls("GET", "/api/v1/entities/PRT-000001/page")[0]?.query.get("project_slug")).toBe(
+      KINASE.slug,
+    );
     // Everything else it reads, it reads by the record's ID: other projects have its HRID.
-    expect(calls("GET", `/api/v1/entities/${PROTEIN_ID}/provenance`)).toHaveLength(1);
+    expect(calls("GET", `/api/v1/entities/${PROTEIN_ID}/overview`)).toHaveLength(1);
 
     const entry = screen.getByRole("region", { name: "Registry entry PRT-000001" });
     expect(entry).toHaveTextContent(

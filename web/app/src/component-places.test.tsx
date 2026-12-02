@@ -307,7 +307,9 @@ describe("sections", () => {
   it("show on a project's page once their search finds something there", async () => {
     onProject();
     answer(`POST ${BOARD_PATH}`, page([item(1)]));
-    await renderApp("/projects/kinase-atlas/");
+    const { user } = await renderApp("/projects/kinase-atlas/");
+    expect(calls("POST", BOARD_PATH)).toHaveLength(0);
+    await user.click(await screen.findByText("Plugin panels", { exact: true }));
     const section = await screen.findByRole("region", { name: "Protein board" });
     expect(within(section).getByTitle("Protein board")).toHaveAttribute("sandbox", "allow-scripts");
     expect(calls("POST", BOARD_PATH)[0]?.body).toEqual({
@@ -320,7 +322,8 @@ describe("sections", () => {
   it("take no room when they find nothing", async () => {
     onProject();
     answer(`POST ${BOARD_PATH}`, page([]));
-    await renderApp("/projects/kinase-atlas/");
+    const { user } = await renderApp("/projects/kinase-atlas/");
+    await user.click(await screen.findByText("Plugin panels", { exact: true }));
     await vi.waitFor(() => {
       expect(calls("POST", BOARD_PATH)).toHaveLength(1);
     });
@@ -431,7 +434,9 @@ describe("sections", () => {
           { status: 422, headers: { "Content-Type": "application/problem+json" } },
         ),
     );
-    await renderApp("/projects/kinase-atlas/");
+    const { user } = await renderApp("/projects/kinase-atlas/");
+    expect(calls("POST", BOARD_PATH)).toHaveLength(0);
+    await user.click(await screen.findByText("Plugin panels", { exact: true }));
     const section = await screen.findByRole("region", { name: "Protein board" });
     expect(await within(section).findByText(/search doesn’t work here/)).toBeInTheDocument();
   });

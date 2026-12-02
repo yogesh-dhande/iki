@@ -6,6 +6,7 @@ from ninja import Router
 from iki_server.api.common import caller
 from iki_server.api.schemas import MeOut, agent_out
 from iki_server.audit import log as audit
+from iki_server.notifications import services as notifications
 from iki_server.org import permissions
 
 router = Router(tags=["me"])
@@ -32,4 +33,7 @@ def me(request: HttpRequest) -> dict[str, Any]:
         "delegation": _delegation(request),
         "org_roles": sorted(str(role) for role in permissions.org_roles(user)),
         "can": permissions.capabilities(user),
+        "unread_notifications": notifications.unread_count(user)
+        if getattr(request, "iki_oauth_client", None) is None
+        else None,
     }

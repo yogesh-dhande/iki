@@ -15,7 +15,7 @@ from iki_server.api.entities import _find, _referenced, _title
 from iki_server.api.pagination import PageParams, page, page_by, page_union
 from iki_server.api.schemas import Page, ProjectRef
 from iki_server.entities import folders, registry, services
-from iki_server.entities.models import Folder
+from iki_server.entities.models import Folder, FolderPlacement
 from iki_server.entities.values import shape, to_json
 from iki_server.org.permissions import Action
 
@@ -378,12 +378,14 @@ def list_record_folders(
     user = caller(request)
     record = _find(user, ref, params.project)
     found = page(folders.placements(user, record), params)
-    breadcrumbs = folders.paths(placement.folder_id for placement in found["items"])
-    return {
-        **found,
-        "items": [
-            {"project": p.project, "breadcrumb": breadcrumbs[p.folder_id]}
-            for p in found["items"]
-            if breadcrumbs[p.folder_id]
-        ],
-    }
+    return {**found, "items": placement_paths(found["items"])}
+
+
+def placement_paths(placements: list[FolderPlacement]) -> list[dict[str, Any]]:
+    """The readable placements whose folders still exist, in placement order."""
+    breadcrumbs = folders.paths(placement.folder_id for placement in placements)
+    return [
+        {"project": placement.project, "breadcrumb": breadcrumbs[placement.folder_id]}
+        for placement in placements
+        if breadcrumbs[placement.folder_id]
+    ]

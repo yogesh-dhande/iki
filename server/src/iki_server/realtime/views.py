@@ -38,7 +38,7 @@ from django.utils import timezone
 from iki_server.accounts.models import User, UserSession
 from iki_server.accounts.session_policy import AUTHENTICATED_AT, passive
 from iki_server.api.problems import Problem, response
-from iki_server.api.security import ANONYMOUS_LIMIT, POLICY, BearerAuth, _limit, token_access
+from iki_server.api.security import ANONYMOUS_LIMIT, BearerAuth, _limit, limit_session, token_access
 from iki_server.notifications import services as notifications
 from iki_server.org import permissions
 from iki_server.realtime.hub import Hub, Stream, hub
@@ -113,7 +113,7 @@ def _session(request: HttpRequest, user: Any) -> tuple[User, Check]:  # noqa: AN
     if not (user.is_authenticated and user.is_active):
         _limit(request, RateLimiter("api_anonymous", ANONYMOUS_LIMIT), client_key(request))
         raise Problem(401)
-    _limit(request, RateLimiter(POLICY, settings.IKI_API_RATE_LIMIT_PER_MINUTE), f"user:{user.pk}")
+    limit_session(request, user.pk)
     key = request.session.session_key
     started = request.session.get(AUTHENTICATED_AT, 0)
 
@@ -229,6 +229,11 @@ async def run_events(request: HttpRequest, ref: str) -> HttpResponseBase:
     except Problem as problem:
         return response(problem)
     stream = streams.subscribe(user.pk, live.topic(UUID(run_id)))
+    try:
+        await streams.caught_up()
+    except BaseException:
+        streams.unsubscribe(stream)
+        raise
     ready = sse("ready", {"id": run_id})
     return _streaming(
         _run(streams, stream, user, still_valid, ready, partial(_prepare_run, run_id))

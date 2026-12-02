@@ -178,6 +178,11 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 100000
+        },
+        "tokenRateLimitPerMinute": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
         }
       }
     },

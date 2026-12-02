@@ -1667,6 +1667,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/entities/{ref}/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The sources and project details shown on a record's Overview tab
+         * @description The first page of each of the Overview's source lists, with their cursors.
+         *     The full collections can be read separately.
+         */
+        get: operations["iki_server_api_record_pages_record_overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/entities/{ref}/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The record and what its page header shows
+         * @description The current record with its permissions, type, watch state, and tab labels and
+         *     counts. Audit history, full lineage and the contents of other tabs are separate reads.
+         */
+        get: operations["iki_server_api_record_pages_record_page"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/entities/{ref}/projects": {
         parameters: {
             query?: never;
@@ -4319,6 +4361,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The cards on a project's Overview tab */
+        get: operations["iki_server_api_project_pages_project_overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/people": {
         parameters: {
             query?: never;
@@ -4335,6 +4394,23 @@ export interface paths {
          *     project.
          */
         get: operations["iki_server_api_work_nameable"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/records-page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The filters and views on a project's Entities tab */
+        get: operations["iki_server_api_project_pages_project_records"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4659,6 +4735,26 @@ export interface paths {
          * @description Iki sends it a ``ping`` at once. The response holds the secret, shown only now.
          */
         post: operations["iki_server_api_webhooks_create_project_webhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{slug}/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A project's page header
+         * @description The project, tab counts, and the caller's role. Project data is for members.
+         */
+        get: operations["iki_server_api_project_pages_project_page"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5556,6 +5652,26 @@ export interface paths {
          *     wrote them.
          */
         get: operations["iki_server_api_runs_list_effects"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runs/{ref}/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A run's detail page
+         * @description The run, the project and action it names, and the first page of attempts and files.
+         */
+        get: operations["iki_server_api_runs_run_page"];
         put?: never;
         post?: never;
         delete?: never;
@@ -9078,6 +9194,13 @@ export interface components {
              * Name
              * @description The person's display name for this record.
              */
+            name: string;
+        };
+        /** ComponentTabOut */
+        ComponentTabOut: {
+            /** Label */
+            label: string;
+            /** Name */
             name: string;
         };
         /** CompoundExportOut */
@@ -14081,6 +14204,21 @@ export interface components {
              */
             reason: string;
         };
+        /** LineageReferenceOut */
+        LineageReferenceOut: {
+            /** Field */
+            field: string;
+            /**
+             * Node
+             * Format: uuid
+             */
+            node: string;
+            /**
+             * On
+             * Format: uuid
+             */
+            on: string;
+        };
         /** ListCan */
         ListCan: {
             /**
@@ -14455,6 +14593,11 @@ export interface components {
             name: string;
             /** Org Roles */
             org_roles: ("org_admin" | "compute_admin" | "auditor" | "quarantine_admin")[];
+            /**
+             * Unread Notifications
+             * @description The browser's initial unread notification count.
+             */
+            unread_notifications?: number | null;
         };
         /** MessageOut */
         MessageOut: {
@@ -18725,6 +18868,17 @@ export interface components {
             /** @description `about:blank`. */
             type: string;
         };
+        /** ProjectAutomationOut */
+        ProjectAutomationOut: {
+            /** Triggers */
+            triggers: number;
+            /** Triggers On */
+            triggers_on: number;
+            /** Webhooks */
+            webhooks: number | null;
+            /** Workflows */
+            workflows: number;
+        };
         /** ProjectCalculationCan */
         ProjectCalculationCan: {
             /**
@@ -19099,6 +19253,39 @@ export interface components {
             slug: string;
             team: components["schemas"]["TeamRef"];
         };
+        /** ProjectOverviewOut */
+        ProjectOverviewOut: {
+            automation: components["schemas"]["ProjectAutomationOut"];
+            /** Changes */
+            changes: components["schemas"]["ProjectChangeOut"][];
+            costs: components["schemas"]["ProjectCostSummaryOut"];
+            dashboard: components["schemas"]["DashboardOut"];
+            /** Has Plugin Panels */
+            has_plugin_panels: boolean;
+        };
+        /** ProjectPageOut */
+        ProjectPageOut: {
+            /** Can Choose Notifications */
+            can_choose_notifications: boolean;
+            counts: components["schemas"]["CountsOut"] | null;
+            /** Has Admin */
+            has_admin: boolean;
+            /** Has Stock */
+            has_stock: boolean;
+            intake: components["schemas"]["IntakeOut"] | null;
+            /** Member Count */
+            member_count: number;
+            /** Members Preview */
+            members_preview: components["schemas"]["ProjectMemberOut"][];
+            project: components["schemas"]["ProjectOut"];
+            /** Receives Requests */
+            receives_requests: boolean;
+            /** Request Count */
+            request_count: number | null;
+            role: components["schemas"]["ProjectRoleOut"] | null;
+            /** Sends Requests */
+            sends_requests: boolean;
+        };
         /** ProjectParams */
         ProjectParams: {
             /**
@@ -19136,6 +19323,17 @@ export interface components {
              * @description Move it to another registry its team may use: Org Admins, while it has no entities (ADR 0115).
              */
             registry?: string | null;
+        };
+        /** ProjectRecordsOut */
+        ProjectRecordsOut: {
+            /** Saved Searches */
+            saved_searches: components["schemas"]["SavedSearchOut"][];
+            /** Sent To */
+            sent_to: components["schemas"]["ProjectRef"][];
+            /** Types */
+            types: components["schemas"]["EntityTypeOut"][];
+            /** Views */
+            views: components["schemas"]["ComponentOut"][];
         };
         /** ProjectRef */
         ProjectRef: {
@@ -20454,6 +20652,73 @@ export interface components {
             writer: {
                 [key: string]: string;
             };
+        };
+        /** RecordFilingOut */
+        RecordFilingOut: {
+            /** Placements */
+            placements: components["schemas"]["FolderMembership"][];
+            /**
+             * Projects
+             * @description Readable projects where the caller can file this record, owner first.
+             */
+            projects: components["schemas"]["ProjectRef"][];
+        };
+        /** RecordLineageOut */
+        RecordLineageOut: {
+            /** Edges */
+            edges: components["schemas"]["LineageReferenceOut"][];
+            /** Entities */
+            entities: components["schemas"]["GraphNodeOut"][];
+            /**
+             * Root
+             * Format: uuid
+             */
+            root: string;
+        };
+        /** RecordOverviewOut */
+        RecordOverviewOut: {
+            bundles: components["schemas"]["Page_BundleOriginOut_"];
+            /** Entry Records */
+            entry_records: components["schemas"]["EntryRecordOut"][];
+            makings: components["schemas"]["Page_MakingOut_"];
+            origins: components["schemas"]["Page_OriginOut_"];
+            projects: components["schemas"]["Page_EntityProjectOut_"];
+            /** Provenance */
+            provenance: {
+                [key: string]: components["schemas"]["RevisionOut"];
+            };
+        };
+        /** RecordPageOut */
+        RecordPageOut: {
+            /** Apps */
+            apps: components["schemas"]["EntityAppOut"][];
+            /**
+             * Audit Count
+             * @description Revisions of this record and its registry entry.
+             */
+            audit_count: number;
+            /** Components */
+            components: components["schemas"]["ComponentTabOut"][];
+            filing: components["schemas"]["RecordFilingOut"];
+            /** @description The Overview's one-step rail preview. Null if the graph timed out. */
+            lineage_preview: components["schemas"]["RecordLineageOut"] | null;
+            /**
+             * Linked Count
+             * @description Readable links within one step, including those beyond the rail preview.
+             */
+            linked_count: number | null;
+            record: components["schemas"]["EntityOut"];
+            signatures: components["schemas"]["SignaturesOut"];
+            type: components["schemas"]["EntityTypeOut"] | null;
+            watch: components["schemas"]["WatchOut"] | null;
+        };
+        /** RecordPageParams */
+        RecordPageParams: {
+            /**
+             * Project Slug
+             * @description Whose record, when an entry's HRID names several.
+             */
+            project_slug?: string | null;
         };
         /** RefOut */
         RefOut: {
@@ -22335,6 +22600,14 @@ export interface components {
             waiting_for_scan: components["schemas"]["RunScanWaitOut"] | null;
             /** @description The workflow run it's a step of, if any (ADR 0079). */
             workflow_run: components["schemas"]["WorkflowStepRefOut"] | null;
+        };
+        /** RunPageOut */
+        RunPageOut: {
+            action: components["schemas"]["ActionOut"] | null;
+            artifacts: components["schemas"]["Page_RunArtifactOut_"];
+            attempts: components["schemas"]["Page_RunAttemptOut_"];
+            project: components["schemas"]["ProjectRef"];
+            run: components["schemas"]["RunOut"];
         };
         /** RunRef */
         RunRef: {
@@ -34268,6 +34541,153 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_OriginOut_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_record_pages_record_overview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordOverviewOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_record_pages_record_page: {
+        parameters: {
+            query?: {
+                /** @description Whose record, when an entry's HRID names several. */
+                project_slug?: string | null;
+            };
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordPageOut"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -46568,6 +46988,78 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    iki_server_api_project_pages_project_overview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOverviewOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     iki_server_api_work_nameable: {
         parameters: {
             query?: {
@@ -46599,6 +47091,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_NameableOut_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_project_pages_project_records: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectRecordsOut"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -48025,6 +48589,78 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_project_pages_project_page: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectPageOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
                 };
             };
             /** @description Some fields or parameters are invalid: `errors` says which, and why. */
@@ -52302,6 +52938,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_EffectOut_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_runs_run_page: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunPageOut"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
