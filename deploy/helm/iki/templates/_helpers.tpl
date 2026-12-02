@@ -256,6 +256,8 @@ volumes machines there get (ADR 0075). The rest is the provisioner's alone. */}}
   value: {{ .artifactRetention | quote }}
 - name: IKI_FILES_ARTIFACT_MIN_RETENTION
   value: {{ .artifactMinRetention | quote }}
+- name: IKI_FILES_DRAFT_GRACE
+  value: {{ .draftGrace | quote }}
 - name: IKI_FILES_REGISTER_LOCATIONS
   value: {{ join "," (.registerLocations | default list) | quote }}
 {{- $aliases := list }}

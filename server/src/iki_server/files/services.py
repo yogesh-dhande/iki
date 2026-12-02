@@ -189,6 +189,7 @@ def start(
     sha256: str,
     kind: UploadKind = UploadKind.FILE,
     acquired_at: str = "",
+    draft: bool = False,
 ) -> Upload:
     """A new upload. Callers check the user may add files to the project."""
     name, media_type, sha256 = clean_name(name), clean_media_type(media_type), sha256.lower()
@@ -213,6 +214,7 @@ def start(
         size=size,
         sha256=sha256,
         kind=kind,
+        draft=draft,
         part_size=storage.part_size_for(size),
         expires_at=timezone.now() + UPLOAD_LIFETIME,
     )

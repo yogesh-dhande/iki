@@ -12,7 +12,7 @@
         "iki_bundles": "0008_hrid_advance_counter",
         "iki_core": "0001_rate_limit",
         "iki_entities": "0040_notebook_run_snapshot",
-        "iki_files": "0011_file_scan_results",
+        "iki_files": "0012_draft_upload_retention",
         "iki_graph": "0004_used_edges",
         "iki_notifications": "0002_notifications_about_records",
         "iki_oauth": "0005_delegations",

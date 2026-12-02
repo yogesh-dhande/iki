@@ -2546,6 +2546,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/files/{file_id}/draft-discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Discard or keep a draft file
+         * @description An editor of the upload's project can mark it as removed from a draft, or keep it
+         *     again during the grace period. Files held in a notebook draft, revision or run are kept.
+         */
+        put: operations["iki_server_api_files_set_draft_discard"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/files/{file_id}/records": {
         parameters: {
             query?: never;
@@ -10087,6 +10108,14 @@ export interface components {
              */
             reason: string;
         };
+        /** DraftDiscardIn */
+        DraftDiscardIn: {
+            /**
+             * Discarded
+             * @description Set false to keep a file still within its grace period.
+             */
+            discarded: boolean;
+        };
         /** DraftEntityOut */
         DraftEntityOut: {
             /** Hrid */
@@ -11274,6 +11303,8 @@ export interface components {
             run?: string | null;
             /** Sample */
             sample?: string | null;
+            /** Unused */
+            unused?: boolean | null;
         };
         /** FetchedAgainOut */
         FetchedAgainOut: {
@@ -11571,6 +11602,11 @@ export interface components {
             /** @description The agent that added it, acting for created_by, if one did (ADR 0072). */
             agent: components["schemas"]["AgentOut"] | null;
             /**
+             * Cleanup After
+             * @description When maintenance can remove an unused file from Files.
+             */
+            cleanup_after?: string | null;
+            /**
              * Created At
              * Format: date-time
              */
@@ -11609,6 +11645,12 @@ export interface components {
              * @description Bytes.
              */
             size: number;
+            /**
+             * Unused
+             * @description Discarded from a draft and never used in a revision or run.
+             * @default false
+             */
+            unused: boolean;
             used_by: components["schemas"]["UsedByCountOut"];
         };
         /** FileExportOut */
@@ -11722,6 +11764,11 @@ export interface components {
              * @enum {string}
              */
             sort: "newest" | "oldest" | "name" | "name_desc" | "acquired" | "acquired_oldest";
+            /**
+             * Unused
+             * @description Only unused files when true, or omit them when false.
+             */
+            unused?: boolean | null;
         };
         /** FileFormatOut */
         FileFormatOut: {
@@ -11852,6 +11899,11 @@ export interface components {
             /** @description The agent that added it, acting for created_by, if one did (ADR 0072). */
             agent: components["schemas"]["AgentOut"] | null;
             /**
+             * Cleanup After
+             * @description When maintenance can remove an unused file from Files.
+             */
+            cleanup_after?: string | null;
+            /**
              * Created At
              * Format: date-time
              */
@@ -11884,6 +11936,12 @@ export interface components {
              * @description Bytes.
              */
             size: number;
+            /**
+             * Unused
+             * @description Discarded from a draft and never used in a revision or run.
+             * @default false
+             */
+            unused: boolean;
             used_by: components["schemas"]["UsedByCountOut"];
         };
         /** FileScanOut */
@@ -12374,6 +12432,8 @@ export interface components {
             run?: string | null;
             /** Sample */
             sample?: string | null;
+            /** Unused */
+            unused?: boolean | null;
         };
         /** FormatOut */
         FormatOut: {
@@ -27423,6 +27483,11 @@ export interface components {
              */
             acquired_at: string;
             /**
+             * Draft
+             * @description A draft attachment. It can retire after it is discarded.
+             */
+            draft?: boolean | null;
+            /**
              * Media Type
              * @description Such as chemical/x-pdb.
              */
@@ -38608,6 +38673,8 @@ export interface operations {
                 accepts?: string[];
                 /** @description Only files this many bytes or fewer. */
                 max_size?: number | null;
+                /** @description Only unused files when true, or omit them when false. */
+                unused?: boolean | null;
                 /** @description newest or oldest added, name (A to Z) or name_desc, or by when acquired: acquired (latest first) or acquired_oldest, unknown last either way. */
                 sort?: "newest" | "oldest" | "name" | "name_desc" | "acquired" | "acquired_oldest";
             };
@@ -38681,6 +38748,7 @@ export interface operations {
                 run?: string | null;
                 accepts?: string[];
                 max_size?: number | null;
+                unused?: boolean | null;
                 format?: string[];
             };
             header?: never;
@@ -38757,6 +38825,7 @@ export interface operations {
                 run?: string | null;
                 accepts?: string[];
                 max_size?: number | null;
+                unused?: boolean | null;
                 format?: string[];
             };
             header?: never;
@@ -39070,6 +39139,91 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem503"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_files_set_draft_discard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftDiscardIn"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
                 };
             };
             default: components["responses"]["Problem"];

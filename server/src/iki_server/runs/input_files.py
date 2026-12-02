@@ -17,9 +17,10 @@ from typing import TYPE_CHECKING, Any
 
 from django.db import transaction
 
-from iki_server.files import storage
+from iki_server.files import drafts, storage
 from iki_server.files.models import File
 from iki_server.files.scan_state import require_usable
+from iki_server.org.services import Refused
 from iki_server.runs.models import ActionRun, RunFile, RunFileRole, Worker
 from iki_server.runs.queue import held
 from iki_spec.model import Field
@@ -96,6 +97,10 @@ def record_given(run: ActionRun, manifest: Manifest) -> None:
     """Records the files a run is given (ADR 0177): its file params', and those its inputs,
     and the references they include, hold at the revisions it reads. So each file lists the
     runs that read it, from when they're launched. Call once its inputs are recorded."""
+    try:
+        drafts.check_available(manifest.param_files | manifest.input_files)
+    except drafts.PrunedDraftError as error:
+        raise Refused(str(error)) from error
     RunFile.objects.bulk_create(
         [
             *(

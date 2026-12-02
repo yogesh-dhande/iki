@@ -21,6 +21,7 @@ class FileFilters(TypedDict, total=False):
     run: str | None
     accepts: str | Sequence[str] | None
     max_size: int | None
+    unused: bool | None
 
 
 class FileWithUses(FileDetailOut):

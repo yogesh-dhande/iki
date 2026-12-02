@@ -915,6 +915,24 @@ def test_an_empty_upload_is_already_ready(
     assert len(fake.requests) == 1
 
 
+def test_draft_upload_can_be_discarded_and_found(fake: FakeIki, client: Client) -> None:
+    digest = hashlib.sha256(b"").hexdigest()
+    file = {"id": "f1", "name": "draft.pdb", "size": 0, "sha256": digest}
+    fake.on("POST", "/api/v1/uploads", {"id": "u1", "state": "ready", "file": file})
+    fake.on("PUT", "/api/v1/files/f1/draft-discard", httpx2.Response(204))
+    fake.on("GET", "/api/v1/files", page([{**file, "unused": True}]))
+    fake.on("GET", "/api/v1/files/count", {"total": 1, "more_than_total": False})
+
+    item = client.files.upload(io.BytesIO(), name="draft.pdb", project=PROJECT, draft=True)
+    assert item == file and fake.body("POST", "/api/v1/uploads")["draft"] is True
+    client.files.set_draft_discard(item["id"])
+    assert fake.body("PUT", "/api/v1/files/f1/draft-discard") == {"discarded": True}
+    assert [row["id"] for row in client.files.list(project=PROJECT, unused=True)] == ["f1"]
+    assert client.files.count(project=PROJECT, unused=False)["total"] == 1
+    assert fake.sent("GET", "/api/v1/files")[0].url.params["unused"] == "true"
+    assert fake.sent("GET", "/api/v1/files/count")[0].url.params["unused"] == "false"
+
+
 class _Pipe(io.BytesIO):
     """A binary stream that supports only bounded reads and may return short chunks."""
 
