@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
+from uuid import uuid4
 
 import pytest
 from api_client import Api
@@ -40,7 +41,12 @@ def fixtures(kind: str) -> Iterator[tuple[str, Any, str]]:
 
 
 def issued(captured: dict[str, Any]) -> dict[str, Any]:
-    return {key: value for key, value in captured.items() if key not in DYNAMIC}
+    claims = {key: value for key, value in captured.items() if key not in DYNAMIC}
+    if "jti" in claims:
+        # A replay keeps the claim but issues a new token. Reusing the redacted
+        # ID can trigger allauth's duplicate-token check across fixture cases.
+        claims["jti"] = str(uuid4())
+    return claims
 
 
 def record(method: str, path: str, body: Any, token: str, headers: dict[str, str]) -> Any:
@@ -206,7 +212,8 @@ def test_oidc_signing_capture_requires_fresh_sign_in(
     assert (authorization["prompt"], authorization["max_age"]) == ("login", "0")
     if provider == "entra" and shape.get("acrs"):
         assert json.loads(authorization["claims"])["id_token"]["acrs"]["value"] in shape["acrs"]
-    assert api.get(f"/signings/{signing['id']}").json()["status"] == "signed"
+    result = api.get(f"/signings/{signing['id']}").json()
+    assert result["status"] == "signed", result.get("message")
 
 
 def substitute(value: Any, ids: dict[str, str]) -> Any:
