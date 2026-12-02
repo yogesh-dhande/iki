@@ -96,19 +96,20 @@ its data.
 
 ## What runs
 
-| Component                        | Local URL                            | Notes                                                                                     |
-| -------------------------------- | ------------------------------------ | ----------------------------------------------------------------------------------------- |
-| Iki web (`iki-web`)              | <http://localhost:8000>              | Helm chart with `values-dev.yaml`                                                         |
-| Task runner (`iki-tasks`)        | n/a                                  | `iki-server tasks`: sends email and other background work                                 |
-| Migrations (`iki-migrate`)       | n/a                                  | Job; web pods turn ready only once it has finished                                        |
-| Backend worker (`iki-worker`)    | n/a                                  | Runs backend actions; reaches the web Service over plain HTTP (dev only)                  |
-| Postgres 18 (`iki-db`)           | n/a                                  | CloudNativePG, TLS verified with its own CA                                               |
-| ClamAV (`iki-clamd`)             | cluster only                         | Scans files using the chart's pinned signatures and FreshClam updates                     |
-| SeaweedFS (S3)                   | <http://localhost:8333>              | Bucket `iki`; signed requests only (ADR 0022)                                             |
-| Keycloak                         | <http://keycloak.iki.localhost:8080> | Realm `iki` includes `alice`, `bob` and `carol`, OIDC client `iki-web` and a SAML client  |
-| Mailpit (email)                  | <http://localhost:8025>              | Catches every email Iki and Keycloak send; nothing leaves the cluster                     |
-| Webhook receiver                 | <http://localhost:8090/requests>     | Lists what Iki sent to `http://webhook-receiver.iki.svc:8080/…` webhooks                  |
-| Grafana, Tempo, Loki, Prometheus | <http://localhost:3300>              | `grafana/otel-lgtm`; Iki sends OTLP traces and metrics. Dashboards → Iki → Iki (ADR 0098) |
+| Component                        | Local URL                                             | Notes                                                                                     |
+| -------------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Iki web (`iki-web`)              | <http://localhost:8000>                               | Helm chart with `values-dev.yaml`                                                         |
+| Task runner (`iki-tasks`)        | n/a                                                   | `iki-server tasks`: sends email and other background work                                 |
+| Migrations (`iki-migrate`)       | n/a                                                   | Job; web pods turn ready only once it has finished                                        |
+| Backend worker (`iki-worker`)    | n/a                                                   | Runs backend actions; reaches the web Service over plain HTTP (dev only)                  |
+| Postgres 18 (`iki-db`)           | n/a                                                   | CloudNativePG, TLS verified with its own CA                                               |
+| ClamAV (`iki-clamd`)             | cluster only                                          | Scans files using the chart's pinned signatures and FreshClam updates                     |
+| SeaweedFS (S3)                   | <http://localhost:8333>                               | Bucket `iki`; signed requests only (ADR 0022)                                             |
+| Keycloak                         | <http://keycloak.iki.localhost:8080>                  | Realm `iki` includes `alice`, `bob` and `carol`, OIDC client `iki-web` and a SAML client  |
+| Shibboleth (SAML)                | <http://shibboleth.iki.localhost:8081/idp/shibboleth> | Campus IdP with three synthetic accounts and different attribute releases                 |
+| Mailpit (email)                  | <http://localhost:8025>                               | Catches every email Iki and Keycloak send; nothing leaves the cluster                     |
+| Webhook receiver                 | <http://localhost:8090/requests>                      | Lists what Iki sent to `http://webhook-receiver.iki.svc:8080/…` webhooks                  |
+| Grafana, Tempo, Loki, Prometheus | <http://localhost:3300>                               | `grafana/otel-lgtm`; Iki sends OTLP traces and metrics. Dashboards → Iki → Iki (ADR 0098) |
 
 The fixture cluster also exposes the requests received by
 [the fake LIMS](http://localhost:8091/requests) and [FoldCloud](http://localhost:8092/requests).
@@ -147,9 +148,18 @@ hand:
 Keycloak lives at `keycloak.iki.localhost` so that your browser and Iki's pods
 use the same issuer URL. Browsers resolve every `*.localhost` name to your
 own machine, where Tilt forwards port 8080; inside the cluster, `up.sh` adds a
-CoreDNS rewrite that points the name at the Keycloak Service. Chrome and
-Firefox resolve `*.localhost` on their own; if your browser doesn't (some
-Safari versions), add `127.0.0.1 keycloak.iki.localhost` to `/etc/hosts`.
+CoreDNS rewrite that points the name at the Keycloak Service.
+Chrome and Firefox resolve `*.localhost` on their own. For browsers that
+need host mappings, add both `keycloak.iki.localhost` and
+`shibboleth.iki.localhost` as `127.0.0.1` in `/etc/hosts`.
+
+The Shibboleth IdP uses the same arrangement on port 8081. To try it, use
+`make dev-creds`, open the recovery wizard, choose **SAML 2.0**, and enter
+the Shibboleth metadata URL above. `ada` releases a subject ID, display
+name and mail, `bea` releases a pairwise ID, given and family names and
+mail, and `tess` releases a pairwise ID without mail. `make dev-ci`
+checks the three releases and signing with a fresh Shibboleth login, then
+switches the cluster back to Keycloak.
 
 The dev realm asks for a password and an authenticator code when signing.
 After `make dev-up`, run `make dev-sso` to save this signing policy in Iki.
@@ -250,5 +260,5 @@ The dev cluster is deliberately close to production:
   written to the repo.
 - Every image and the CloudNativePG chart are pinned by digest.
 
-Only Keycloak runs with a writable root filesystem, because its dev mode
+Keycloak runs with a writable root filesystem, because its dev mode
 builds itself on start.

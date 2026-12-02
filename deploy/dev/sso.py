@@ -45,6 +45,8 @@ IKI = "http://localhost:8000"
 WEB = {"target": "deploy/iki-web"}
 ISSUER = "http://keycloak.iki.localhost:8080/realms/iki"
 SAML_METADATA = f"{ISSUER}/protocol/saml/descriptor"
+SHIBBOLETH = "http://shibboleth.iki.localhost:8081"
+SHIBBOLETH_METADATA = SHIBBOLETH + "/idp/shibboleth"
 #: Mailpit's API (``--mailpit-port``), where the dev cluster's email lands.
 MAILPIT = {"url": "http://127.0.0.1:8025"}
 #: The dev webhook receiver (``--webhook-port``), which lists what it was sent.
@@ -192,9 +194,13 @@ def report_maintenance_memory(name: str) -> None:
     )
 
 
-def route(iki_port: int, keycloak_port: int) -> None:
-    """Sends connections for Iki's and Keycloak's public URLs to local ports."""
-    routes = {("localhost", 8000): iki_port, ("keycloak.iki.localhost", 8080): keycloak_port}
+def route(iki_port: int, keycloak_port: int, shibboleth_port: int = 8081) -> None:
+    """Send connections for the public dev URLs to local ports."""
+    routes = {
+        ("localhost", 8000): iki_port,
+        ("keycloak.iki.localhost", 8080): keycloak_port,
+        ("shibboleth.iki.localhost", 8081): shibboleth_port,
+    }
     original = urllib3.util.connection.create_connection
 
     def create_connection(address: tuple[str, int], *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401
@@ -316,6 +322,27 @@ def keycloak_sign_in(
     return response
 
 
+def shibboleth_sign_in(
+    session: requests.Session, response: requests.Response, username: str
+) -> requests.Response:
+    if not response.url.startswith(SHIBBOLETH) or 'name="j_username"' not in response.text:
+        fail(f"expected Shibboleth’s login page, got {response.url} (HTTP {response.status_code})")
+    action, inputs = form(response)
+    response = session.post(
+        action,
+        data={
+            **inputs,
+            "j_username": username,
+            "j_password": secret("shibboleth-dev", "password"),
+            "_eventId_proceed": "",
+        },
+    )
+    if not response.url.startswith(SHIBBOLETH) or "SAMLResponse" not in response.text:
+        fail(f"Shibboleth did not return a SAML response (HTTP {response.status_code})")
+    action, inputs = form(response)
+    return session.post(action, data=inputs)
+
+
 def setup_link() -> str:
     try:
         out = kubectl("exec", WEB["target"], "-c", "web", "--", "iki-server", "setup_link")
@@ -331,7 +358,7 @@ def setup_link() -> str:
     return match.group(2)
 
 
-def set_up(admin: str, protocol: str = "oidc") -> requests.Session:
+def set_up(admin: str, protocol: str = "oidc", *, campus: bool = False) -> requests.Session:
     """Runs the wizard; returns the admin's signed-in browser."""
     session = browser()
     response = submit(session, f"{IKI}/setup/", {"token": setup_link()}, form_id="setup-token-form")
@@ -339,8 +366,12 @@ def set_up(admin: str, protocol: str = "oidc") -> requests.Session:
         response = submit(session, response.url, {"organization_name": "Development"})
     if urlsplit(response.url).path != "/setup/identity-provider/":
         fail(f"wizard went to {response.url} after the setup link (HTTP {response.status_code})")
+    name = "Shibboleth" if campus else "Keycloak"
     if protocol == "saml":
-        details = {"display_name": "Keycloak", "metadata_url": SAML_METADATA}
+        details = {
+            "display_name": name,
+            "metadata_url": SHIBBOLETH_METADATA if campus else SAML_METADATA,
+        }
     else:
         details = {
             "display_name": "Keycloak",
@@ -359,16 +390,17 @@ def set_up(admin: str, protocol: str = "oidc") -> requests.Session:
         errors = re.findall(r'class="field-error"[^>]*>([^<]+)', response.text)
         fail(f"identity provider step failed: {errors or response.status_code}")
     if protocol == "saml":
-        ok("wizard read Keycloak's SAML metadata in the cluster and pinned its certificate")
+        ok(f"wizard read {name}'s SAML metadata in the cluster and pinned its certificate")
     else:
         ok("wizard checked Keycloak's discovery document from inside the cluster")
-    response = keycloak_sign_in(session, submit(session, response.url), admin)
+    sign_in = shibboleth_sign_in if campus else keycloak_sign_in
+    response = sign_in(session, submit(session, response.url), admin)
     if urlsplit(response.url).path != "/setup/complete/":
-        fail(f"after signing in at Keycloak, landed on {response.url}")
+        fail(f"after signing in at {name}, landed on {response.url}")
     response = submit(session, response.url)
     if urlsplit(response.url).path != "/setup/done/" or "Iki is ready" not in response.text:
         fail(f"finishing setup landed on {response.url}")
-    ok(f"setup finished through Keycloak ({protocol.upper()}); {admin} is an Org Admin")
+    ok(f"setup finished through {name} ({protocol.upper()}); {admin} is an Org Admin")
     return session
 
 
@@ -1191,12 +1223,100 @@ def saml() -> None:
     set_up("bob")
 
 
-def browser_hosts(ports: tuple[int, int]) -> str:
+def browser_hosts(ports: tuple[int, int], shibboleth_port: int = 8081) -> str:
     iki_port, keycloak_port = ports
     return (
         f"--host-resolver-rules=MAP localhost:8000 127.0.0.1:{iki_port}, "
-        f"MAP keycloak.iki.localhost:8080 127.0.0.1:{keycloak_port}"
+        f"MAP keycloak.iki.localhost:8080 127.0.0.1:{keycloak_port}, "
+        f"MAP shibboleth.iki.localhost:8081 127.0.0.1:{shibboleth_port}"
     )
+
+
+def academic_sign_in(ports: tuple[int, int], campus_port: int) -> None:
+    """Sign in through the real campus IdP and sign an entry with its existing SSO session."""
+    from playwright.sync_api import Page, sync_playwright
+
+    ada = set_up("ada", protocol="saml", campus=True)
+    profile = api_call(ada, "GET", "/me").json()
+    if (profile["name"], profile["email"]) != ("Ada Researcher", "ada@campus.iki.test"):
+        fail("Shibboleth displayName and mail did not reach Ada’s account")
+
+    try:
+        created_team = api_call(ada, "POST", "/teams", {"name": f"Campus {secrets.token_hex(4)}"})
+        if created_team.status_code != 201:
+            fail(f"creating a campus team answered HTTP {created_team.status_code}")
+        created_project = api_call(
+            ada, "POST", "/projects", {"team": created_team.json()["id"], "name": "Campus notebook"}
+        )
+        if created_project.status_code != 201:
+            fail(f"creating a campus project answered HTTP {created_project.status_code}")
+        project = created_project.json()
+        give_lab_roles(ada, project, NOTEBOOK_ROLES["author"], email="ada@campus.iki.test")
+        choose_review(
+            ada,
+            project,
+            NOTEBOOK_ENTRY,
+            "author_signed",
+            procedure=NOTEBOOK_REVIEW,
+            binding=NOTEBOOK_ROLES,
+        )
+        entry = created(
+            ada, project, NOTEBOOK_ENTRY, {"title": "Campus research", "entry_kind": "experiment"}
+        )
+        password = secret("shibboleth-dev", "password")
+
+        def at_campus(page: Page, username: str) -> None:
+            page.locator('[name="j_username"]').fill(username)
+            page.locator('[name="j_password"]').fill(password)
+            page.locator('[name="_eventId_proceed"]').click()
+
+        with sync_playwright() as playwright:
+            chromium = playwright.chromium.launch(args=[browser_hosts(ports, campus_port)])
+            for username in ("bea", "tess"):
+                page = chromium.new_page()
+                page.goto(f"{IKI}/projects/")
+                page.get_by_role("button", name="Continue with Shibboleth").click()
+                at_campus(page, username)
+                if username == "bea":
+                    page.wait_for_url(f"{IKI}/projects/")
+                    me = page.evaluate("async () => (await fetch('/api/v1/me')).json()")
+                    if (me["name"], me["email"]) != ("Bea Researcher", "bea@campus.iki.test"):
+                        fail("Bea’s account did not receive the name and email from Shibboleth")
+                else:
+                    page.get_by_text("Ask campus IT to release", exact=False).wait_for()
+                page.context.close()
+            ok("Chromium signed in with Shibboleth pairwise-id and explained the no-mail release")
+
+            page = chromium.new_page()
+            record_url = f"{IKI}/entities/{entry['hrid']}/"
+            page.goto(record_url)
+            page.get_by_role("button", name="Continue with Shibboleth").click()
+            at_campus(page, "ada")
+            page.get_by_role("button", name="Sign: Authorship", exact=True).click()
+            dialog = page.get_by_role("alertdialog")
+            agree = dialog.get_by_role("checkbox", name="I agree", exact=True)
+            if agree.count():
+                agree.check()
+            started = time.time()
+            dialog.get_by_role("button", name="Sign in again to sign").click()
+            # The browser still has Ada's Shibboleth session. ForceAuthn makes it prompt again.
+            at_campus(page, "ada")
+            page.wait_for_url(re.compile(r"[?&]signing="))
+            chromium.close()
+
+        result = api_call(ada, "GET", f"/entities/{entry['id']}/signatures?verify=true").json()
+        [signature] = result["signatures"]
+        evidence = signature["authentication"]
+        if (
+            evidence["protocol"] != "saml"
+            or evidence["assurance"] != "re_sign_in"
+            or datetime.fromisoformat(evidence["authenticated_at"]).timestamp() < started - 60
+            or not signature["verification"]["valid"]
+        ):
+            fail("the campus notebook signature lacks verified fresh SAML evidence")
+        ok("Chromium prompted again at Shibboleth and the notebook signature verified")
+    finally:
+        set_up("bob")
 
 
 def in_a_browser(user: str, ports: tuple[int, int]) -> None:
@@ -4352,9 +4472,11 @@ PUC19 = (
 POLYLINKER = PUC19[389:455]
 
 
-def give_lab_roles(alice: requests.Session, project: dict[str, Any], *roles: str) -> None:
+def give_lab_roles(
+    alice: requests.Session, project: dict[str, Any], *roles: str, email: str = "alice@iki.test"
+) -> None:
     members = api_call(alice, "GET", f"/projects/{project['id']}/members?limit=100").json()
-    grant = next(m for m in members["items"] if (m["user"] or {}).get("email") == "alice@iki.test")
+    grant = next(m for m in members["items"] if (m["user"] or {}).get("email") == email)
     held = {r["role"] for r in grant["lab_roles"]}
     given = api_call(
         alice,
@@ -4363,7 +4485,7 @@ def give_lab_roles(alice: requests.Session, project: dict[str, Any], *roles: str
         {"roles": sorted(held.union(roles))},
     )
     if given.status_code != 200:
-        fail(f"giving alice {', '.join(roles)} answered HTTP {given.status_code}")
+        fail(f"giving {email} {', '.join(roles)} answered HTTP {given.status_code}")
 
 
 #: Core's result review, whose slots the shared lab roles play (ADRs 0301, 0304).
@@ -7732,6 +7854,7 @@ def main() -> None:
     parser.add_argument("--admin", default="bob", help="Keycloak user who finishes setup")
     parser.add_argument("--iki-port", type=int, default=8000)
     parser.add_argument("--keycloak-port", type=int, default=8080)
+    parser.add_argument("--shibboleth-port", type=int, default=8081)
     parser.add_argument("--mailpit-port", type=int, default=8025)
     parser.add_argument("--webhook-port", type=int, default=8090)
     parser.add_argument("--lims-port", type=int, default=8091)
@@ -7747,7 +7870,7 @@ def main() -> None:
     RECEIVER["url"] = f"http://127.0.0.1:{args.webhook_port}"
     LIMS["url"] = f"http://127.0.0.1:{args.lims_port}"
     FOLDCLOUD_REQUESTS["url"] = f"http://127.0.0.1:{args.foldcloud_port}/requests"
-    route(args.iki_port, args.keycloak_port)
+    route(args.iki_port, args.keycloak_port, args.shibboleth_port)
     admin = set_up(args.admin)
     if args.check:
         project = check("alice", admin, (args.iki_port, args.keycloak_port))
@@ -7779,6 +7902,8 @@ def main() -> None:
             plugin_export(alice, project)
         oauth(admin)
         saml()
+        if args.fixtures:
+            academic_sign_in((args.iki_port, args.keycloak_port), args.shibboleth_port)
 
 
 if __name__ == "__main__":

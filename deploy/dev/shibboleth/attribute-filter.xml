@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<AttributeFilterPolicyGroup id="DevRelease" xmlns="urn:mace:shibboleth:2.0:afp"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="urn:mace:shibboleth:2.0:afp http://shibboleth.net/schema/idp/shibboleth-afp.xsd">
+  <AttributeFilterPolicy id="Iki">
+    <PolicyRequirementRule xsi:type="Requester" value="http://localhost:8000/accounts/saml/sso/metadata/"/>
+    <AttributeRule attributeID="samlPairwiseID" permitAny="true"/>
+    <AttributeRule attributeID="eduPersonScopedAffiliation" permitAny="true"/>
+  </AttributeFilterPolicy>
+  <AttributeFilterPolicy id="Personalized">
+    <PolicyRequirementRule xsi:type="PrincipalNameRegex" regex="^(ada|bea)$"/>
+    <AttributeRule attributeID="mail" permitAny="true"/>
+    <AttributeRule attributeID="eduPersonPrincipalName" permitAny="true"/>
+  </AttributeFilterPolicy>
+  <AttributeFilterPolicy id="CampusName">
+    <PolicyRequirementRule xsi:type="PrincipalName" value="ada"/>
+    <AttributeRule attributeID="samlSubjectID" permitAny="true"/>
+    <AttributeRule attributeID="displayName" permitAny="true"/>
+  </AttributeFilterPolicy>
+  <AttributeFilterPolicy id="GivenAndFamilyNames">
+    <PolicyRequirementRule xsi:type="PrincipalName" value="bea"/>
+    <AttributeRule attributeID="givenName" permitAny="true"/>
+    <AttributeRule attributeID="sn" permitAny="true"/>
+  </AttributeFilterPolicy>
+</AttributeFilterPolicyGroup>

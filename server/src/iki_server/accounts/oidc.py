@@ -1,16 +1,29 @@
 """OpenID Connect discovery, used to check a provider before it is saved."""
 
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
 import requests
+from allauth.socialaccount.providers.oauth2.client import OAuth2Error
+from allauth.socialaccount.providers.openid_connect.provider import OpenIDConnectProvider
 
 from iki_server import __version__
 
 TIMEOUT = (5, 10)  # connect, read (seconds)
 MAX_BYTES = 512 * 1024
+CILOGON_ISSUER = "https://cilogon.org"
+CILOGON_PROVIDER_ID = "cilogon"
+
+
+def scopes(issuer: str) -> list[str]:
+    defaults = ["openid", "profile", "email"]
+    if issuer == CILOGON_ISSUER:
+        defaults.append("org.cilogon.userinfo")
+    return defaults
 
 
 class DiscoveryError(Exception):
@@ -41,11 +54,9 @@ def check_url(url: str, *, allow_http: bool, what: str, allow_query: bool = Fals
         raise DiscoveryError(f"The {what} must not have a query or fragment.")
 
 
-def fetch(url: str, *, accept: str, what: str, redirect_hint: str) -> bytes:
-    """GETs a small document from an identity provider, without following redirects.
-
-    Errors are :class:`DiscoveryError` with a message for the administrator.
-    """
+@contextmanager
+def open_document(url: str, *, accept: str, redirect_hint: str) -> Iterator[requests.Response]:
+    """Open a discovery or metadata response without following redirects."""
     host = urlsplit(url).hostname
     try:
         with requests.get(
@@ -59,7 +70,7 @@ def fetch(url: str, *, accept: str, what: str, redirect_hint: str) -> bytes:
                 raise DiscoveryError(f"{url} redirects elsewhere. {redirect_hint}")
             if response.status_code != 200:
                 raise DiscoveryError(f"{url} returned HTTP {response.status_code}.")
-            body: bytes = response.raw.read(MAX_BYTES + 1, decode_content=True)
+            yield response
     except requests.exceptions.SSLError:
         raise DiscoveryError(f"Couldn't verify the TLS certificate of {host}.") from None
     except requests.exceptions.Timeout:
@@ -68,6 +79,14 @@ def fetch(url: str, *, accept: str, what: str, redirect_hint: str) -> bytes:
         raise DiscoveryError(
             f"Couldn't connect to {host}. Check the URL, and that Iki's network policy allows it."
         ) from None
+    except requests.RequestException:
+        raise DiscoveryError(f"Couldn't read the document from {host}.") from None
+
+
+def fetch(url: str, *, accept: str, what: str, redirect_hint: str) -> bytes:
+    """Get a small discovery or metadata document."""
+    with open_document(url, accept=accept, redirect_hint=redirect_hint) as response:
+        body: bytes = response.raw.read(MAX_BYTES + 1, decode_content=True)
     if len(body) > MAX_BYTES:
         raise DiscoveryError(f"The {what} is too large.")
     return body
@@ -111,7 +130,10 @@ def _validate(issuer: str, doc: dict[str, Any], *, allow_http: bool) -> Provider
     if isinstance(pkce_methods, list) and "S256" not in pkce_methods:
         raise DiscoveryError("The provider doesn't support PKCE with S256.")
     auth_methods = doc.get("token_endpoint_auth_methods_supported") or ["client_secret_basic"]
-    if "client_secret_basic" in auth_methods:
+    if issuer == CILOGON_ISSUER and "client_secret_post" in auth_methods:
+        # CILogon client IDs contain colons. POST keeps both credentials in separate fields.
+        method = "client_secret_post"
+    elif "client_secret_basic" in auth_methods:
         method = "client_secret_basic"
     elif "client_secret_post" in auth_methods:
         method = "client_secret_post"
@@ -123,3 +145,19 @@ def _validate(issuer: str, doc: dict[str, Any], *, allow_http: bool) -> Provider
         token_endpoint=doc["token_endpoint"],
         token_auth_method=method,
     )
+
+
+class IkiOIDCProvider(OpenIDConnectProvider):  # type: ignore[misc]
+    def extract_uid(self, data: dict[str, Any]) -> str:
+        if self.app.settings["server_url"] != discovery_url(CILOGON_ISSUER):
+            return str(super().extract_uid(data))
+        claims = data.get("id_token") or {}
+        sub = claims.get("sub")
+        if (
+            not isinstance(sub, str)
+            or not sub
+            or claims.get("iss") != CILOGON_ISSUER
+            or (data.get("userinfo") or {}).get("sub") != sub
+        ):
+            raise OAuth2Error("CILogon did not return one consistent subject.")
+        return sub

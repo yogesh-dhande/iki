@@ -78,14 +78,18 @@ if [[ "$fixtures" == 1 ]]; then
   done
 fi
 
-# Keycloak's URL is http://keycloak.iki.localhost:8080 for browsers (which
-# resolve *.localhost to loopback, where Tilt forwards the port) and for pods
-# (CoreDNS rewrites the name to the Keycloak Service). Same URL, same issuer.
-KEYCLOAK_REWRITE="rewrite name exact keycloak.iki.localhost keycloak.iki.svc.cluster.local answer auto"
+# Browsers resolve the dev identity providers' *.localhost names to loopback.
+# Inside kind, rewrite the same names to the Services so issuer URLs agree.
 corefile=$(kc -n kube-system get configmap coredns -o jsonpath='{.data.Corefile}')
-if ! grep -qF "$KEYCLOAK_REWRITE" <<<"$corefile"; then
-  log "Pointing keycloak.iki.localhost at the in-cluster Keycloak (CoreDNS)"
-  patched=$(awk -v rule="    $KEYCLOAK_REWRITE" '{print} /^\.:53 \{/ {print rule}' <<<"$corefile")
+patched=$corefile
+for idp in keycloak shibboleth; do
+  rewrite="rewrite name exact $idp.iki.localhost $idp.iki.svc.cluster.local answer auto"
+  if ! grep -qF "$rewrite" <<<"$patched"; then
+    log "Pointing $idp.iki.localhost at the in-cluster Service (CoreDNS)"
+    patched=$(awk -v rule="    $rewrite" '{print} /^\.:53 \{/ {print rule}' <<<"$patched")
+  fi
+done
+if [[ "$corefile" != "$patched" ]]; then
   kc -n kube-system create configmap coredns --from-literal=Corefile="$patched" \
     --dry-run=client -o yaml | kc apply -f - >/dev/null
   kc -n kube-system rollout restart deploy/coredns >/dev/null
@@ -132,6 +136,22 @@ ensure_secret keycloak-dev-otp \
   --from-literal=IKI_DEV_OTP_ALICE="$(otp_seed)" \
   --from-literal=IKI_DEV_OTP_BOB="$(otp_seed)" \
   --from-literal=IKI_DEV_OTP_CAROL="$(otp_seed)"
+if ! kc -n "$NAMESPACE" get secret shibboleth-dev >/dev/null 2>&1; then
+  log "Generating Shibboleth development credentials"
+  (
+    certs=$(mktemp -d)
+    trap 'rm -rf "$certs"' EXIT
+    campus_password=$(rand 24 24)
+    # Apache's portable htpasswd format. The shared fixture password is randomly generated.
+    password_hash=$(printf '%s\n' "$campus_password" | openssl passwd -apr1 -stdin)
+    printf '%s:%s\n' ada "$password_hash" bea "$password_hash" tess "$password_hash" >"$certs/htpasswd"
+    openssl req -new -x509 -newkey rsa:2048 -nodes -sha256 -days 365 \
+      -subj '/CN=Iki dev campus' -keyout "$certs/signing-key" -out "$certs/signing-cert" 2>/dev/null
+    ensure_secret shibboleth-dev --from-literal=password="$campus_password" \
+      --from-file=htpasswd="$certs/htpasswd" --from-file=signing-key="$certs/signing-key" \
+      --from-file=signing-cert="$certs/signing-cert"
+  )
+fi
 ensure_secret grafana-dev --from-literal=admin-password="$(rand 24 24)"
 if ! kc -n "$NAMESPACE" get secret seaweedfs-s3 >/dev/null 2>&1; then
   access_key="iki$(rand 24 17)"

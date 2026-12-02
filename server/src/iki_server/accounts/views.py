@@ -7,15 +7,16 @@ from allauth.socialaccount.providers.openid_connect import views as oidc_views
 from allauth.socialaccount.providers.saml import views as saml_views
 from allauth.socialaccount.views import LoginCancelledView, LoginErrorView
 from django.contrib.auth import logout as auth_logout
-from django.http import HttpRequest, HttpResponse
+from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
-from django.urls import path
+from django.urls import path, reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from iki_server.accounts.models import IdentityProvider
+from iki_server.accounts import saml
+from iki_server.accounts.models import SAML_SLUG, IdentityProvider
 from iki_server.setup.models import Installation
 from iki_server.signatures import reauth
 from iki_server.web.ratelimit import RateLimiter, client_key
@@ -102,6 +103,17 @@ def saml_acs(request: HttpRequest, organization_slug: str) -> HttpResponse:
     return saml_views.acs(request, organization_slug=organization_slug)  # type: ignore[no-any-return]
 
 
+@require_GET
+def saml_metadata(request: HttpRequest, organization_slug: str) -> HttpResponse:
+    if organization_slug != SAML_SLUG:
+        raise Http404
+    entity_id = request.build_absolute_uri(reverse("saml_metadata", args=[SAML_SLUG]))
+    acs = request.build_absolute_uri(reverse("saml_acs", args=[SAML_SLUG]))
+    return HttpResponse(
+        saml.sp_metadata(entity_id, acs), content_type="application/samlmetadata+xml"
+    )
+
+
 def not_available(request: HttpRequest, **_: Any) -> HttpResponse:  # noqa: ANN401
     """Stands in for allauth pages Iki doesn't offer (local sign-up, account linking)."""
     return render(request, "accounts/sign_in_error.html", {"reason": "not_available"}, status=404)
@@ -129,7 +141,7 @@ allauth_urlpatterns = [
     path("signing/<str:signing_id>/", reauth.start, name="signing_start"),
     path(
         "saml/<slug:organization_slug>/metadata/",
-        require_GET(saml_views.metadata),
+        saml_metadata,
         name="saml_metadata",
     ),
     # Single logout isn't offered: signing out of Iki doesn't sign people out

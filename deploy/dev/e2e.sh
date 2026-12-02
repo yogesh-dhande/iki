@@ -41,7 +41,7 @@ case ${IKI_DEV_FIXTURES:-0} in
   1)
     profile=fixtures
     locks+=("$here/fixtures/plugins.lock.yaml")
-    sso_args+=(--fixtures --lims-port 18091 --foldcloud-port 18092)
+    sso_args+=(--fixtures --lims-port 18091 --foldcloud-port 18092 --shibboleth-port 18081)
     ;;
   *) fail "IKI_DEV_FIXTURES must be 0 or 1" ;;
 esac
@@ -71,6 +71,7 @@ forward svc/otel-lgtm 13200 3200
 forward svc/mailpit 18025 8025
 forward svc/webhook-receiver 18090 8080
 if [[ "$profile" == fixtures ]]; then
+  forward svc/shibboleth 18081 8081
   forward svc/fake-lims 18091 8080
   forward svc/fake-foldcloud 18092 8080
 else
