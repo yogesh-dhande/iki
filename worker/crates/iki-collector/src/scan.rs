@@ -187,6 +187,10 @@ pub(crate) struct ScanReport {
     pub error: String,
 }
 
+fn source_key(rule: &CollectionWorkerRule) -> String {
+    format!("{}\0{}", rule.id, rule.config.folder)
+}
+
 impl Scanner {
     fn capture(
         &mut self,
@@ -210,14 +214,14 @@ impl Scanner {
             .seen
             .get(&key)
             .is_some_and(|known| known.contains_key(path));
+        let source = source_key(rule);
+        let first = journal.state.first_seen.entry(source.clone()).or_default();
+        let first_seen_at = first
+            .entry(path.to_owned())
+            .or_insert_with(|| Timestamp::now().to_string());
         if cutoff.is_some_and(|date| modified < date) && !previously_seen {
             return Ok(true);
         }
-        let first = journal.state.first_seen.entry(key.clone()).or_default();
-        let first_seen_at = first
-            .entry(path.to_owned())
-            .or_insert_with(|| Timestamp::now().to_string())
-            .clone();
         let now = Instant::now();
         let window = Duration::from_secs(
             u64::try_from(rule.config.stable_seconds.unwrap_or(10)).map_err(io::Error::other)?,
@@ -243,7 +247,7 @@ impl Scanner {
         if journal
             .state
             .seen
-            .get(&edition_key(rule))
+            .get(&key)
             .and_then(|files| files.get(path))
             .is_some_and(|previous| previous.present && previous.sha256.as_ref() == Some(&hash))
         {
@@ -256,7 +260,7 @@ impl Scanner {
         report.size = Some(i64::try_from(times.size).map_err(io::Error::other)?);
         report.modified_at = Some(modified.to_string());
         report.changed_at = times.changed.map(|value| value.to_string());
-        report.first_seen_at = Some(first_seen_at);
+        report.first_seen_at = Some(first_seen_at.clone());
         report.created_at = times.created.map(timestamp).transpose()?;
         let spooled = match rule.config.mode.unwrap_or(CollectionRuleConfigMode::Upload) {
             CollectionRuleConfigMode::Upload => true,
@@ -276,7 +280,7 @@ impl Scanner {
             }
         }
         journal.record(rule, report, spooled)?;
-        if let Some(first) = journal.state.first_seen.get_mut(&key) {
+        if let Some(first) = journal.state.first_seen.get_mut(&source) {
             first.remove(path);
         }
         self.checked.insert(path.to_owned(), (times, now));
@@ -317,7 +321,7 @@ impl Scanner {
         self.stable.retain(|path, _| found.contains(path));
         self.checked.retain(|path, _| found.contains(path));
         if report.error.is_empty()
-            && let Some(first) = journal.state.first_seen.get_mut(&edition_key(rule))
+            && let Some(first) = journal.state.first_seen.get_mut(&source_key(rule))
         {
             first.retain(|path, _| found.contains(path));
         }
@@ -445,7 +449,7 @@ mod tests {
         let marker = folder.join("run").join("plate.csv.done");
         fs::write(&source, b"first chunk")?;
         let root = Dir::open_ambient_dir(&folder, ambient_authority())?;
-        let rule: CollectionWorkerRule = serde_json::from_value(serde_json::json!({
+        let mut rule: CollectionWorkerRule = serde_json::from_value(serde_json::json!({
             "id": "reader",
             "version": 1,
             "config": {
@@ -455,7 +459,18 @@ mod tests {
                 "include": ["**/*.csv"],
             }
         }))?;
+        rule.effective_from = Some("9999-01-01T00:00:00Z".to_owned());
+        let first_seen = {
+            let mut journal = Journal::open(state.clone())?;
+            let mut scanner = Scanner::default();
+            assert_eq!(scanner.scan(&root, &rule, &mut journal)?.waiting, 0);
+            assert!(journal.state.pending.is_empty());
+            journal.save()?;
+            journal.state.first_seen[&source_key(&rule)]["run/plate.csv"].clone()
+        };
         {
+            rule.version += 1;
+            rule.effective_from = None;
             let mut journal = Journal::open(state.clone())?;
             let mut scanner = Scanner::default();
             assert_eq!(scanner.scan(&root, &rule, &mut journal)?.waiting, 1);
@@ -464,6 +479,13 @@ mod tests {
             fs::write(&marker, b"")?;
             assert_eq!(scanner.scan(&root, &rule, &mut journal)?.waiting, 0);
             assert_eq!(journal.state.pending.len(), 1);
+            assert_eq!(
+                journal.state.pending[&0]
+                    .observation
+                    .first_seen_at
+                    .as_deref(),
+                Some(first_seen.as_str())
+            );
             assert_eq!(fs::read(journal.spool(0))?, fs::read(&source)?);
             journal.save()?;
         }
