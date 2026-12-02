@@ -121,7 +121,7 @@ class Runner:
     def claim(self) -> TaskRecord | None:
         """Leases the best ready task, or returns None if there is none."""
         now = timezone.now()
-        with read_only.write_window() as why:
+        with read_only.background_window() as why, transaction.atomic():
             ready = TaskRecord.objects.select_for_update(skip_locked=True).filter(
                 queue_name__in=self.queues, status=TaskResultStatus.READY, run_after__lte=now
             )

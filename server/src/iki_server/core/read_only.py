@@ -30,11 +30,21 @@ def write_window() -> Iterator[str]:
 def background_window() -> Iterator[str]:
     """A session lock for multi-transaction jobs, including their external side effects."""
     with connection.cursor() as cursor:
-        cursor.execute("SELECT pg_advisory_lock_shared(%s)", [LOCK])
+        physical = connection.connection
+        reusable = False
         try:
-            yield reason()
+            cursor.execute("SELECT pg_advisory_lock_shared(%s)", [LOCK])
+            try:
+                yield reason()
+            finally:
+                cursor.execute("SELECT pg_advisory_unlock_shared(%s)", [LOCK])
+                reusable = True
         finally:
-            cursor.execute("SELECT pg_advisory_unlock_shared(%s)", [LOCK])
+            if not reusable:
+                # A connection with uncertain lock ownership must not return to the pool.
+                if physical is not None:
+                    physical.close()
+                connection.close()
 
 
 def set_mode(*, enabled: bool, explanation: str, operator: str) -> bool:

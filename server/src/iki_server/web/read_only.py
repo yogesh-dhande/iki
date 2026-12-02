@@ -9,7 +9,7 @@ from django.http import HttpRequest, HttpResponse, HttpResponseBase
 from django.shortcuts import render
 from django.utils.decorators import sync_and_async_middleware
 
-from iki_server.api import problems
+from iki_server.api.problems import Problem, response
 from iki_server.core import read_only
 
 # These operations read data or create an export of it. Other POST operations
@@ -45,8 +45,8 @@ def _requires_write(request: HttpRequest) -> bool:
     )
 
 
-def problem(why: str) -> problems.Problem:
-    return problems.Problem(
+def problem(why: str) -> Problem:
+    return Problem(
         409,
         f"Iki is in read-only mode. {why}",
         code="deployment_read_only",
@@ -55,7 +55,7 @@ def problem(why: str) -> problems.Problem:
 
 def refused(request: HttpRequest, why: str) -> HttpResponse:
     if request.path_info.startswith(("/api/", "/worker/", "/scim/")):
-        return problems.response(problem(why))
+        return response(problem(why))
     return render(request, "web/read_only.html", {"read_only_reason": why}, status=409)
 
 

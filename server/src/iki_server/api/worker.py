@@ -1017,7 +1017,7 @@ def _authenticate(request: HttpRequest) -> Worker:
 
 
 def _lease(worker: Worker) -> dict[str, Any] | None:
-    with read_only.write_window() as why:
+    with read_only.background_window() as why:
         if why:
             raise read_only_problem(why)
         # A machine started for a setup build runs that, and nothing else (ADR 0075).

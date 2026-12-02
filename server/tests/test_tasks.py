@@ -246,6 +246,7 @@ def test_a_dead_runner_at_the_attempt_limit_fails_the_task() -> None:
     assert result.status == TaskResultStatus.FAILED
 
 
+@pytest.mark.django_db(transaction=True)
 def test_a_housekeeping_sweep_that_fails_doesnt_keep_the_others_from_running(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
