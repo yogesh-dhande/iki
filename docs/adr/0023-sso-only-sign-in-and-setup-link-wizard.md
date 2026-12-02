@@ -113,6 +113,15 @@ only. The NetworkPolicy blocks private ranges, link-local addresses (cloud
 metadata services) and loopback, so the discovery check can't be turned
 against the cluster.
 
+**Operator bootstrap.** The same installation can start from
+[declared sign-in settings](../operator-bootstrap.md). Running the command or
+installing the configured Helm Job requires deployment access. The command
+checks provider metadata and stages a 30-minute invitation tied to one subject
+at that provider. Iki enables sign-in and grants Org Admin when that subject
+returns through the provider's verified callback. The installation update,
+role grant, invitation consumption and audit events commit together. The
+manual setup and break-glass paths remain available to operators.
+
 ## Consequences
 
 - Positive:

@@ -2721,3 +2721,33 @@ def test_provider_access_is_exclusive_to_the_backup_collector() -> None:
     assert policy["egress"] == [
         {"to": [{"ipBlock": {"cidr": "10.0.0.0/24"}}], "ports": [{"protocol": "TCP", "port": 443}]}
     ]
+
+
+def test_operator_bootstrap_job_uses_only_a_mounted_config_on_initial_install() -> None:
+    name = "iki-operator-bootstrap"
+    assert not any(doc["metadata"]["name"] == name for doc in manifests())
+    values = {"operatorBootstrap": {"existingSecret": "bootstrap-tmp"}}
+    docs = manifests(values)
+    job = named(docs, "Job", name)
+    assert job["metadata"]["annotations"]["helm.sh/hook"] == "post-install"
+    assert job["spec"]["backoffLimit"] == 0
+    pod = job["spec"]["template"]["spec"]
+    assert not pod["automountServiceAccountToken"]
+    (container,) = pod["containers"]
+    assert container["args"] == [
+        "operator_bootstrap",
+        "--config",
+        "/etc/iki-bootstrap/bootstrap.json",
+    ]
+    assert "bootstrap-tmp" not in repr(container["env"])
+    database = next(e for e in container["env"] if e["name"] == "IKI_DATABASE_URL")
+    assert database["valueFrom"]["secretKeyRef"]["name"] == REQUIRED["database"]["existingSecret"]
+    source = next(volume for volume in pod["volumes"] if volume["name"] == "bootstrap-config")
+    assert source["secret"]["secretName"] == "bootstrap-tmp"
+    policy = named(docs, "NetworkPolicy", name)
+    assert policy["spec"]["podSelector"]["matchLabels"]["app.kubernetes.io/component"] == (
+        "operator-bootstrap"
+    )
+    assert not any(
+        doc["metadata"]["name"] == name for doc in manifests({**values, "recoveryMode": True})
+    )

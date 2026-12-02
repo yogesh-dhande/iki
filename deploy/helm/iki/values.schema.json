@@ -78,6 +78,18 @@
         }
       }
     },
+    "operatorBootstrap": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "existingSecret": {
+          "type": "string",
+          "maxLength": 253,
+          "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
+        },
+        "resources": { "type": "object" }
+      }
+    },
     "backupHealth": {
       "type": "object",
       "properties": {
