@@ -11,7 +11,7 @@ import subprocess
 import tomllib
 from pathlib import Path, PurePosixPath
 
-import hcl2
+from hcl2.api import loads
 from packaging.version import Version
 
 MODULE_ROOTS = ("deploy/aws/modules", "deploy/gcp/modules")
@@ -74,10 +74,10 @@ def module_calls(path: PurePosixPath, content: bytes) -> list[tuple[str, object]
         calls = blocks if isinstance(blocks, list) else [blocks]
         return [(label, body.get("source")) for block in calls for label, body in block.items()]
 
-    # hcl2 preserves quotes on literal strings, distinguishing them from expressions.
+    # hcl2 returns literal strings as values and wraps expressions in ${...}.
     return [
-        (json.loads(label), body.get("source"))
-        for block in hcl2.loads(content.decode("utf-8")).get("module", [])
+        (label, body.get("source"))
+        for block in loads(content.decode("utf-8")).get("module", [])
         for label, body in block.items()
     ]
 
@@ -114,10 +114,6 @@ def dependencies(
                 if source is not None:
                     sources[label] = (path, source)
         for path, source in sources.values():
-            if path.suffix != ".json" and isinstance(source, str) and source.startswith('"'):
-                source = json.loads(source)
-            elif path.suffix != ".json":
-                raise ValueError(f"{path}: module source must be a literal string.")
             if not isinstance(source, str) or not source or "${" in source or "%{" in source:
                 raise ValueError(f"{path}: module source must be a literal string.")
             if source.startswith("/") or "\\" in source or re.match(r"^[A-Za-z]:", source):
