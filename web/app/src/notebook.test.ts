@@ -4,12 +4,16 @@ import {
   blockProblem,
   diffBodies,
   emptyBlock,
+  firstLine,
   fromServer,
   grouped,
   hasMark,
   marksAt,
   merge,
   normalize,
+  ORDER_CONFLICT,
+  orderRows,
+  placedDifferently,
   replaceText,
   savable,
   serialize,
@@ -357,6 +361,22 @@ describe("merging another person's save", () => {
     expect(settled.blocks.map(serialize)).toContainEqual(prose("a", "their edit"));
   });
 
+  it("shows each order as choosing it leaves the document, with moves that don't compete", () => {
+    const original = "abcdef".split("").map((id) => prose(id, id));
+    const local = fromServer("bacdfe".split("").map((id) => prose(id, id)));
+    const remote = "bcadefz".split("").map((id) => prose(id, id));
+    const merged = merge(original, local, remote);
+    const [conflict] = merged.conflicts;
+    expect(conflict?.key).toBe(ORDER_CONFLICT);
+    // My swap of e and f is in both: only where a goes is the choice.
+    expect(conflict?.order).toEqual({ mine: "bacdfe".split(""), theirs: "bcadfe".split("") });
+    for (const choice of ["mine", "theirs"] as const) {
+      const settled = merge(original, merged.blocks, remote, new Map([[ORDER_CONFLICT, choice]]));
+      const shared = settled.blocks.map((block) => block.key).filter((key) => key !== "z");
+      expect(shared).toEqual(conflict?.order?.[choice]);
+    }
+  });
+
   it.each(["mine", "theirs"] as const)(
     "asks if %s removed a block the other side moved",
     (side) => {
@@ -428,6 +448,50 @@ describe("history", () => {
       [null, [6]],
       [5, [4, 3]],
       [2, [1]],
+    ]);
+  });
+});
+
+describe("showing an order conflict", () => {
+  it("names a block by its first line, or by its kind and what it's called", () => {
+    expect(firstLine(prose("p", "\n  Lysed in RIPA on ice\nSpun 10 min"))).toBe(
+      "Lysed in RIPA on ice",
+    );
+    expect(firstLine(prose("p", ""))).toBe("Empty text");
+    expect(firstLine(prose("p", "x".repeat(80)))).toBe(`${"x".repeat(63)}…`);
+    expect(
+      firstLine({
+        block_id: "c",
+        kind: "checklist",
+        steps: [{ text: "Thaw cells", checked: false }],
+      }),
+    ).toBe("Checklist “Thaw cells”");
+  });
+
+  it.each([
+    ["one block moved further", "bacd", "bcad", "ac"],
+    ["a block moved from the start to the end", "bcdea", "abcde", "a"],
+    ["the same order", "abcd", "abcd", ""],
+  ])("highlights the blocks placed differently: %s", (_name, a, b, expected) => {
+    expect([...placedDifferently(a.split(""), b.split(""))].sort().join("")).toBe(expected);
+  });
+
+  it("keeps the blocks either side of a moved block and counts the longer stretches", () => {
+    const order = "abcdefghij".split("");
+    expect(orderRows(order, new Set(["e"]))).toEqual([
+      { same: 3 },
+      { id: "d", moved: false },
+      { id: "e", moved: true },
+      { id: "f", moved: false },
+      { same: 4 },
+    ]);
+    // A single block between two kept ones is shown rather than counted.
+    expect(orderRows("abcde".split(""), new Set(["a", "e"]))).toEqual([
+      { id: "a", moved: true },
+      { id: "b", moved: false },
+      { id: "c", moved: false },
+      { id: "d", moved: false },
+      { id: "e", moved: true },
     ]);
   });
 });

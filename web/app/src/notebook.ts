@@ -639,7 +639,8 @@ export interface Conflict {
   mine: Block | undefined;
   /** The other person's, or undefined if they removed it. */
   theirs: ServerBlock | undefined;
-  /** The competing orders of the shared blocks. */
+  /** For the document's order: the order of the blocks both people kept that each choice
+   * gives. Moves that don't compete are in both. */
   order?: { mine: string[]; theirs: string[] };
 }
 
@@ -651,7 +652,7 @@ export interface Merged {
 }
 
 // Block IDs are assigned by Iki and cannot use this key.
-const ORDER_CONFLICT = "$order";
+export const ORDER_CONFLICT = "$order";
 
 interface Moves {
   /** The moved blocks using the same tie break as notebook history. */
@@ -871,12 +872,17 @@ export function merge(
     const id =
       mineShared.find((key) => myMoves.possible.has(key) && theirMoves.possible.has(key)) ??
       mineShared.find((key) => myMoves.possible.has(key));
+    // What the person is shown is what choosing gives: each side settles only the blocks
+    // that compete, so a move either person made elsewhere is in both.
+    const settled = (side: "mine" | "theirs") =>
+      mergeOrder(shared, mineShared, theirsShared, myMoves, theirMoves, side) ??
+      (side === "mine" ? mineShared : theirsShared);
     conflicts.push({
       key: ORDER_CONFLICT,
       base: id ? baseById.get(id) : undefined,
       mine: id ? mineById.get(id) : undefined,
       theirs: id ? theirsById.get(id) : undefined,
-      order: { mine: mineShared, theirs: theirsShared },
+      order: { mine: settled("mine"), theirs: settled("theirs") },
     });
   }
 
@@ -917,6 +923,54 @@ export function merge(
     }
   }
   return { blocks: result, conflicts, taken };
+}
+
+// --- Showing an order conflict ---------------------------------------------------------
+
+/** A block in a list of the document's order: its first line, or what kind it is and
+ * what it's called. Sections show their heading and date apart. */
+export function firstLine(block: ServerBlock): string {
+  if (block.kind !== "prose") return blockLabel(block);
+  const line = textOf(block.prose)
+    .split("\n")
+    .find((text) => text.trim());
+  return line ? clip(line, 64) : "Empty text";
+}
+
+/** The blocks two orders of the same blocks put in a different place: those outside every
+ * longest run of blocks both keep in the same order. Either block of a swap counts. */
+export function placedDifferently(a: readonly string[], b: readonly string[]): Set<string> {
+  const moves = movedBlocks(a, b);
+  return new Set([...moves.moved, ...moves.possible]);
+}
+
+export type OrderRow = { id: string; moved: boolean } | { same: number };
+
+/** An order for the person to compare: each block placed differently with the block either
+ * side of it, and each longer stretch in the same place as a count. */
+export function orderRows(order: readonly string[], moved: ReadonlySet<string>): OrderRow[] {
+  const near = (index: number) =>
+    [index - 1, index, index + 1].some((i) => {
+      const id = order[i];
+      return id !== undefined && moved.has(id);
+    });
+  const rows: OrderRow[] = [];
+  let hidden: string[] = [];
+  const flush = () => {
+    if (hidden.length > 1) rows.push({ same: hidden.length });
+    else rows.push(...hidden.map((id) => ({ id, moved: false })));
+    hidden = [];
+  };
+  for (const [index, id] of order.entries()) {
+    if (near(index)) {
+      flush();
+      rows.push({ id, moved: moved.has(id) });
+    } else {
+      hidden.push(id);
+    }
+  }
+  flush();
+  return rows;
 }
 
 // --- Queries ---------------------------------------------------------------------------
