@@ -1,0 +1,349 @@
+"""The release manifest covers source bytes, local module calls, and the built anchor."""
+
+import hashlib
+import json
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+from release_manifest import ANCHOR_TABLE, DRY_RUN_DIGEST, SERVER_PROJECT, generate, git
+
+ROOT = Path(__file__).resolve().parents[3]
+WORKFLOWS = ROOT / ".github/workflows"
+AWS = "deploy/aws/modules"
+GCP = "deploy/gcp/modules"
+TAG = "v0.2.0"
+DIGEST = "sha256:" + "a" * 64
+SOURCE = "server/src/iki_server/anchors/migrations/0002_iki_0_2.py"
+REPORT = {
+    "version": "0.2.0",
+    "app_label": "iki_anchors",
+    "migration_name": "0002_iki_0_2",
+    "sha256": hashlib.sha256(b"# anchor\n").hexdigest(),
+    "after": {"iki_core": "0002_more"},
+}
+
+
+def write(repo: Path, path: str, data: str | bytes) -> None:
+    file = repo / path
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_bytes(data.encode() if isinstance(data, str) else data)
+
+
+def commit(repo: Path) -> None:
+    git(repo, "add", "--all")
+    git(repo, "commit", "--quiet", "-m", "Release sources")
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    git(tmp_path, "init", "--quiet")
+    git(tmp_path, "config", "user.name", "CI")
+    git(tmp_path, "config", "user.email", "ci@example.com")
+    git(tmp_path, "config", "commit.gpgsign", "false")
+    write(tmp_path, SERVER_PROJECT, '[project]\nversion = "0.2.0"\n')
+    write(
+        tmp_path,
+        ANCHOR_TABLE,
+        json.dumps(
+            {
+                "anchors": [
+                    {"release": "0.1", "migration": "0001_iki_0_1", "after": {}},
+                    {
+                        "release": "0.2",
+                        "migration": REPORT["migration_name"],
+                        "after": REPORT["after"],
+                    },
+                ]
+            }
+        ),
+    )
+    write(tmp_path, SOURCE, b"# anchor\n")
+    write(tmp_path, f"{AWS}/network/main.tf", 'resource "fake" "one" {}')
+    write(tmp_path, f"{AWS}/network/tests/exact bytes.dat", b"\x00\r\n\xff")
+    write(tmp_path, f"{GCP}/network/main.tf", "")
+    commit(tmp_path)
+    git(tmp_path, "tag", "--annotate", TAG, "-m", TAG)
+    return tmp_path
+
+
+def test_exact_bytes_and_sorted_paths_are_deterministic(repo: Path) -> None:
+    first = generate(repo, REPORT, TAG, DIGEST)
+    write(repo, f"{AWS}/network/ignored.tf", "this file is untracked")
+    write(repo, f"{AWS}/not-a-module/README.md", "this directory has no configuration")
+    assert generate(repo, dict(reversed(list(REPORT.items()))), TAG, DIGEST) == first
+    manifest = json.loads(first)
+    assert manifest == {
+        "schema_version": 1,
+        "tag": TAG,
+        "version": "0.2.0",
+        "commit": git(repo, "rev-parse", "HEAD").decode().strip(),
+        "migration_anchor": {
+            "app_label": "iki_anchors",
+            "migration_name": "0002_iki_0_2",
+            "path": SOURCE,
+            "sha256": REPORT["sha256"],
+            "server_image_digest": DIGEST,
+        },
+        "modules": [
+            {
+                "path": f"{AWS}/network",
+                "files": [
+                    {
+                        "path": path,
+                        "sha256": hashlib.sha256(
+                            (repo / AWS / "network" / path).read_bytes()
+                        ).hexdigest(),
+                    }
+                    for path in ("main.tf", "tests/exact bytes.dat")
+                ],
+                "dependencies": [],
+            },
+            {
+                "path": f"{GCP}/network",
+                "files": [{"path": "main.tf", "sha256": hashlib.sha256(b"").hexdigest()}],
+                "dependencies": [],
+            },
+        ],
+    }
+    assert first.endswith(b"\n")
+
+
+def test_dependencies_come_from_effective_module_calls(repo: Path) -> None:
+    base = f"{AWS}/network"
+    write(
+        repo,
+        f"{base}/main.tf",
+        """
+      # module "ignored" { source = "../missing" }
+      module "sibling" {
+        source = "../sibling"
+      }
+      module "inside" { source = "./child" }
+      module "remote" { source = "example/module/cloud" }
+      module "overridden" { source = "../missing" }
+      locals { source = "../not_a_module" }
+      """,
+    )
+    write(repo, f"{base}/prefer.tf", 'module "wrong" { source = "../missing" }')
+    write(repo, f"{base}/prefer.tofu", 'module "replaced" { source = "../sibling" }')
+    write(
+        repo,
+        f"{base}/change_override.tf.json",
+        '{"module": {"overridden": {"source": "../another"}}}',
+    )
+    write(repo, f"{base}/tests/fixture/main.tf", 'module "test_only" { source = "../missing" }')
+    write(
+        repo, f"{base}/child/main.tf.json", '{"module": {"peer":{"source":"../../another/child"}}}'
+    )
+    write(repo, f"{AWS}/sibling/main.tf", "")
+    write(repo, f"{AWS}/another/main.tf", "")
+    write(repo, f"{AWS}/another/child/main.tf", "")
+    commit(repo)
+
+    unsigned = json.loads(generate(repo, REPORT, None, None, dry_run=True))
+    modules = {module["path"]: module for module in unsigned["modules"]}
+    assert modules[base]["dependencies"] == [f"{AWS}/another", f"{AWS}/sibling"]
+    assert f"{base}/child" not in modules
+    assert unsigned["migration_anchor"]["server_image_digest"] == DRY_RUN_DIGEST
+
+
+@pytest.mark.parametrize(
+    "source", ["../../production", "../../../../../outside", "/outside/module"]
+)
+def test_rejects_sources_outside_packaged_modules(repo: Path, source: str) -> None:
+    write(repo, f"{AWS}/network/main.tf", f'module "outside" {{ source = {json.dumps(source)} }}')
+    commit(repo)
+    with pytest.raises(ValueError, match=r"outside the packaged modules|absolute or invalid"):
+        generate(repo, REPORT, None, None, dry_run=True)
+
+
+def test_rejects_dynamic_sources(repo: Path) -> None:
+    write(repo, f"{AWS}/network/main.tf", 'module "dynamic" { source = var.module_source }')
+    commit(repo)
+    with pytest.raises(ValueError, match="literal string"):
+        generate(repo, REPORT, None, None, dry_run=True)
+
+
+@pytest.mark.parametrize("symlink_at", ["tracked file", "untracked file", "directory"])
+def test_rejects_symlinks(repo: Path, symlink_at: str) -> None:
+    module = repo / AWS / "network"
+    if symlink_at == "directory":
+        module.rename(repo / "other")
+        module.symlink_to(repo / "other", target_is_directory=True)
+    else:
+        path = module / "main.tf"
+        path.unlink()
+        path.symlink_to(repo / GCP / "network/main.tf")
+        if symlink_at == "tracked file":
+            commit(repo)
+    with pytest.raises(ValueError, match=r"mode 120000|without symlinks"):
+        generate(repo, REPORT, None, None, dry_run=True)
+
+
+def test_rejects_a_modified_checkout_even_with_an_unchanged_index(repo: Path) -> None:
+    path = f"{AWS}/network/main.tf"
+    git(repo, "update-index", "--assume-unchanged", "--", path)
+    write(repo, path, "# modified\n")
+    with pytest.raises(ValueError, match="differs from HEAD"):
+        generate(repo, REPORT, TAG, DIGEST)
+
+
+def test_rejects_a_tag_pointing_at_another_commit(repo: Path) -> None:
+    write(repo, "README.md", "New commit")
+    commit(repo)
+    with pytest.raises(ValueError, match="does not point to HEAD"):
+        generate(repo, REPORT, TAG, DIGEST)
+
+
+@pytest.mark.parametrize("digest", [None, "sha256:bad", DRY_RUN_DIGEST])
+def test_tag_requires_a_real_digest(repo: Path, digest: str | None) -> None:
+    with pytest.raises(ValueError, match="signed server OCI index"):
+        generate(repo, REPORT, TAG, digest)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"after": {"iki_core": "0001_old"}},
+        {"sha256": "b" * 64},
+        {"migration_name": "0001_iki_0_1"},
+        {"version": "0.2.1"},
+    ],
+)
+def test_rejects_a_different_anchor_in_the_release_build(
+    repo: Path, change: dict[str, object]
+) -> None:
+    with pytest.raises(ValueError, match="Built server migration anchor does not match"):
+        generate(repo, {**REPORT, **change}, TAG, DIGEST)
+
+
+def test_rejects_an_anchor_table_from_a_previous_release(repo: Path) -> None:
+    table = ANCHOR_TABLE
+    data = json.loads((repo / table).read_bytes())
+    data["anchors"].pop()
+    write(repo, table, json.dumps(data))
+    commit(repo)
+    with pytest.raises(ValueError, match="needs its own latest anchor"):
+        generate(repo, REPORT, None, None, dry_run=True)
+
+
+def test_manifest_is_verified_and_uploaded_only_after_tag_validation() -> None:
+    jobs = yaml.safe_load((WORKFLOWS / "release.yml").read_text())["jobs"]
+    assert jobs["version"]["needs"] == "live-tests"
+    manifest = jobs["sign-release-manifest"]
+    assert manifest["needs"] == "version"
+    assert manifest["if"] == "github.ref_type == 'tag' && needs.version.outputs.publish == 'true'"
+    assert manifest["permissions"]["actions"] == "read"
+    assert manifest["permissions"]["id-token"] == manifest["permissions"]["attestations"] == "write"
+    steps = manifest["steps"]
+    generate = next(
+        step for step in steps if "scripts/ci/release_manifest.py" in step.get("run", "")
+    )
+    assert generate["env"]["SERVER_IDENTITY"].endswith("/publish.yml@${{ github.ref }}")
+    assert generate["run"].index("fetch-release-server.sh") < generate["run"].index("cosign verify")
+    assert generate["run"].index("gh attestation verify") < generate["run"].index(
+        "release_manifest.py"
+    )
+    assert '--source-ref "$REF" --source-digest "$commit"' in generate["run"]
+    sign = next(step for step in steps if "cosign sign-blob" in step.get("run", ""))
+    attest = next(
+        step for step in steps if "actions/attest-build-provenance@" in step.get("uses", "")
+    )
+    verify = next(step for step in steps if "cosign verify-blob" in step.get("run", ""))
+    upload = next(step for step in steps if step.get("with", {}).get("name") == "release-manifest")
+    file = attest["with"]["subject-path"]
+    assert file == "dist/iki-release-manifest.json"
+    assert f"file={file}" in sign["run"] and f"file={file}" in verify["run"]
+    assert f"{file}.sigstore.json" in upload["with"]["path"]
+    assert steps.index(generate) < steps.index(sign) < steps.index(attest) < steps.index(verify)
+    assert steps.index(verify) < steps.index(upload)
+    release = jobs["github-release"]
+    assert "sign-release-manifest" in release["needs"]
+    assert "release-manifest" in release["steps"][0]["with"]["pattern"]
+    assert "dist/*" in release["steps"][1]["run"]
+
+
+def test_server_handoff_follows_native_graph_checks_and_index_verification() -> None:
+    jobs = yaml.safe_load((WORKFLOWS / "publish.yml").read_text())["jobs"]
+    build = jobs["build"]
+    assert set(build["strategy"]["matrix"]["arch"]) == {"amd64", "arm64"}
+    check = next(
+        step for step in build["steps"] if "server-release-anchor.sh" in step.get("run", "")
+    )
+    assert check["if"] == "matrix.image == 'iki-server' && github.ref_type == 'tag'"
+    assert check["env"]["REF"].endswith("@${{ steps.build.outputs.digest }}")
+    assert 'docker pull --platform "$PLATFORM" "$REF"' in check["run"]
+    publish = jobs["publish"]["steps"]
+    verify_at = next(i for i, step in enumerate(publish) if "cosign verify" in step.get("run", ""))
+    compare_at = next(
+        i for i, step in enumerate(publish) if "cmp release-anchor" in step.get("run", "")
+    )
+    upload_at = next(
+        i
+        for i, step in enumerate(publish)
+        if step.get("with", {}).get("name") == "verified-server-index"
+    )
+    assert verify_at < compare_at < upload_at
+    assert publish[upload_at]["if"] == check["if"]
+
+
+def test_pull_requests_generate_an_unsigned_manifest_from_the_ci_server() -> None:
+    jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
+    job = jobs["server-image"]
+    steps = job["steps"]
+    draft = next(step for step in steps if "--dry-run --built-anchor" in step.get("run", ""))
+    build = next(step for step in steps if "--tag iki-server:ci --load" in step.get("run", ""))
+    assert steps.index(build) < steps.index(draft)
+    assert "scripts/ci/server-release-anchor.sh iki-server:ci" in draft["run"]
+    assert draft["if"] == "github.event_name == 'pull_request'"
+    assert job["permissions"] == {"contents": "read"}
+    assert "server-image" in jobs["ci-ok"]["needs"]
+
+
+def test_handoff_only_downloads_from_the_matching_tag_and_commit(tmp_path: Path) -> None:
+    gh = tmp_path / "gh"
+    gh.write_text(
+        "#!/bin/bash\n"
+        'if [[ "$1" == api ]]; then cat "$RUNS"; else printf "%s\\n" "$@" > "$DOWNLOAD"; fi\n'
+    )
+    gh.chmod(0o755)
+    sha = "b" * 40
+    runs = tmp_path / "runs.json"
+    runs.write_text(
+        json.dumps(
+            {
+                "workflow_runs": [
+                    {"id": 1, "head_branch": "main", "head_sha": sha},
+                    {"id": 2, "head_branch": TAG, "head_sha": "c" * 40},
+                    {"id": 3, "head_branch": TAG, "head_sha": sha},
+                ]
+            }
+        )
+    )
+    download = tmp_path / "download"
+    script = ROOT / "scripts/ci/fetch-release-server.sh"
+    args = ["OWN/REPO", TAG, sha, str(tmp_path / "artifact")]
+    subprocess.run(  # noqa: S603 - our script with the recording gh above
+        [str(script), *args],
+        check=True,
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+            "RUNS": str(runs),
+            "DOWNLOAD": str(download),
+        },
+    )
+    assert download.read_text().splitlines() == [
+        "run",
+        "download",
+        "3",
+        "--repo",
+        args[0],
+        "--name",
+        "verified-server-index",
+        "--dir",
+        args[3],
+    ]
