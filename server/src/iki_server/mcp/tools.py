@@ -1120,7 +1120,11 @@ def build() -> MCPServer:
 
     @server.tool(annotations=READ, title="Resolve notebook record references")
     async def get_notebook_references(
-        ref: Ref, revision: Revision | None = None, draft: bool = False
+        ref: Ref,
+        revision: Revision | None = None,
+        draft: bool = False,
+        limit: Limit = DEFAULT_LIMIT,
+        cursor: Cursor = None,
     ) -> CallToolResult:
         """Read mentions and record blocks in a notebook revision or saved draft.
         Private targets are shown as unresolved. Record blocks report pins and newer versions."""
@@ -1128,7 +1132,12 @@ def build() -> MCPServer:
             await call(
                 "GET",
                 path("/notebook-entries/{ref}/references", ref=ref),
-                query={"revision": revision, "draft": str(draft).lower()},
+                query={
+                    "revision": revision,
+                    "draft": str(draft).lower(),
+                    "limit": limit,
+                    "cursor": cursor,
+                },
             )
         )
 

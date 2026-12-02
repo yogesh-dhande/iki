@@ -1084,16 +1084,19 @@ class Notebooks(_Part):
         )
 
     def references(
-        self, ref: str, *, revision: int | None = None, draft: bool = False
-    ) -> builtins.list[NotebookReferenceOut]:
+        self,
+        ref: str,
+        *,
+        revision: int | None = None,
+        draft: bool = False,
+        limit: int = DEFAULT_LIMIT,
+    ) -> Results[NotebookReferenceOut]:
         """Resolve a numbered notebook revision's references or the latest saved draft's."""
-        return cast(
-            "builtins.list[NotebookReferenceOut]",
-            self._client.request(
-                "GET",
-                _path("/notebook-entries/{ref}/references", ref=ref),
-                params={"revision": revision, "draft": draft},
-            ),
+        return _pages(
+            self._client,
+            _path("/notebook-entries/{ref}/references", ref=ref),
+            {"revision": revision, "draft": draft},
+            limit=limit,
         )
 
     def mentioned_in(

@@ -42,6 +42,28 @@ def ref(kind: str, record_id: str) -> dict[str, str]:
     return {"kind": kind, "record_id": record_id}
 
 
+def test_reference_pages_follow_document_order_and_bind_the_cursor_to_the_document(
+    world: World,
+) -> None:
+    author = Api(world.browser("editor"))
+    first = make(world, title="First record")
+    second = make(world, title="Second record")
+    entry = make(
+        world,
+        title="Analysis",
+        body=[ref("mention", second["id"]), ref("record", first["id"])],
+    )
+    url = draft_path(entry) + "/references"
+    page = response(author.get(url, limit=1))
+    assert [item["target"]["id"] for item in page["items"]] == [second["id"]]
+    cursor = page["next_cursor"]
+    assert cursor
+    rest = response(author.get(url, limit=1, cursor=cursor))
+    assert [item["target"]["id"] for item in rest["items"]] == [first["id"]]
+    assert rest["next_cursor"] is None
+    problem(author.get(url, draft=True, cursor=cursor), 422, "validation_failed")
+
+
 def test_record_is_live_until_signing_checkpoint_then_signature_covers_the_pin(
     world: World,
 ) -> None:
@@ -66,7 +88,7 @@ def test_record_is_live_until_signing_checkpoint_then_signature_covers_the_pin(
     with pytest.raises(Refused, match="Save a notebook checkpoint"):
         begin(world, "editor", entry["id"], "signed", field="review")
     response(author.patch(target_url, {"values": {"title": "Updated assay"}}, headers=seen(1)))
-    (live,) = author.get(url + "/references").json()
+    (live,) = author.every(url + "/references")
     assert live["target"]["title"] == "Updated assay"
     assert live["target"]["revision"] == 2
     assert live["target"]["files"][0]["id"] == str(file.pk)
@@ -84,11 +106,11 @@ def test_record_is_live_until_signing_checkpoint_then_signature_covers_the_pin(
     assert evidence[0]["record_id"] == target["id"] and evidence[0]["record_revision"] == 2
     assert all(check.ok for check in signing.verify(signature))
 
-    (pinned,) = author.get(url + "/references").json()
+    (pinned,) = author.every(url + "/references")
     assert pinned["target"]["title"] == "Updated assay"
     assert pinned["target"]["revision"] == 2
     assert pinned["target"]["pinned"] and pinned["target"]["newer_version_available"]
-    (old,) = author.get(url + "/references", revision=1).json()
+    (old,) = author.every(url + "/references", revision=1)
     assert old["target"]["title"] == "Later assay" and not old["target"]["pinned"]
 
 
@@ -111,13 +133,13 @@ def test_mentions_require_both_records_and_only_backlink_the_checkpoint(world: W
     problem(save(reader, url, initial, [ref("mention", target["id"])]), 403, "forbidden")
     saved = response(save(author, url, initial, [ref("mention", target["id"])]))
     assert author.every(backlinks) == []
-    assert author.get(url + "/references").json() == []
-    (draft,) = author.get(url + "/references", draft=True).json()
+    assert author.every(url + "/references") == []
+    (draft,) = author.every(url + "/references", draft=True)
     assert draft["target"]["title"] == "Private record"
     current = checkpoint(author, url, saved)
     (backlink,) = author.every(backlinks)
     assert backlink["id"] == entry["id"]
-    (hidden,) = reader.get(url + "/references").json()
+    (hidden,) = reader.every(url + "/references")
     assert hidden == {"block_id": current["body"][0]["block_id"], "kind": "mention", "target": None}
     problem(reader.get(backlinks), 404, "not_found")
     assert target_reader.every(backlinks) == []
@@ -137,10 +159,10 @@ def test_file_record_pins_an_immutable_file_without_granting_access(world: World
     url = draft_path(entry)
     pinned = checkpoint(author, url, response(author.get(url + "/draft")), "sign")
     assert pinned["body"][0]["record_revision"] == 1
-    (shown,) = author.get(url + "/references").json()
+    (shown,) = author.every(url + "/references")
     assert shown["target"]["files"][0]["id"] == str(file.pk)
     assert shown["target"]["pinned"] and not shown["target"]["newer_version_available"]
-    (hidden,) = reader.get(url + "/references").json()
+    (hidden,) = reader.every(url + "/references")
     assert hidden["target"] is None
     problem(reader.get(f"/files/{file.pk}"), 404, "not_found")
 
@@ -161,7 +183,7 @@ def test_running_action_can_be_pinned_before_it_finishes(world: World) -> None:
     author = Api(world.browser("editor"))
     entry = make(world, title="Worker evidence", body=[ref("record", run["id"])])
     url = draft_path(entry)
-    (live,) = author.get(url + "/references").json()
+    (live,) = author.every(url + "/references")
     assert live["target"]["values"][0]["value"] == RunStatus.QUEUED
     (file,) = live["target"]["files"]
     assert (file["id"], file["name"], file["artifact"]) == (
@@ -175,7 +197,7 @@ def test_running_action_can_be_pinned_before_it_finishes(world: World) -> None:
     signature = signed(world, "editor", entry["id"], "signed", field="review").signature
     assert signature is not None
     assert json.loads(signature.content)["values"]["body"][0]["run_snapshot"] == digest
-    (frozen,) = author.get(url + "/references").json()
+    (frozen,) = author.every(url + "/references")
     assert frozen["target"]["newer_version_available"]
     assert frozen["target"]["values"][0]["value"] == RunStatus.QUEUED
     assert frozen["target"]["files"] == [file]
@@ -202,7 +224,7 @@ def test_registered_target_pins_both_revisions(world: World) -> None:
             headers={"If-Match": curator.get(registry)["ETag"]},
         )
     )
-    (resolved,) = author.get(url + "/references").json()
+    (resolved,) = author.every(url + "/references")
     assert resolved["target"]["entry_revision"] == 1
     assert resolved["target"]["newer_version_available"]
     again = checkpoint(author, url, pinned, "sign")
@@ -225,7 +247,7 @@ def test_edit_after_signing_checkpoint_requires_reviewing_a_new_checkpoint(world
     )
     with pytest.raises(Refused, match="Save a notebook checkpoint"):
         begin(world, "editor", entry["id"], "signed", field="review")
-    (draft,) = author.get(url + "/references", draft=True).json()
+    (draft,) = author.every(url + "/references", draft=True)
     assert not draft["target"]["pinned"]
     refreshed = checkpoint(author, url, response(author.get(url + "/draft")), "sign")
     assert refreshed["body"] == pinned["body"]

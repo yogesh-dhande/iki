@@ -53,7 +53,7 @@ def test_an_experiment_witness_reads_the_pinned_notebook_evidence(lab: Lab) -> N
             author, f"/projects/{project['id']}/notebook/entries?entry_kind=experiment"
         )
         assert [row["id"] for row in listed] == [entry["id"]]
-        [reference] = sso.api_call(reviewer, "GET", url + "/references").json()
+        [reference] = sso.every(reviewer, url + "/references")
         assert reference["target"]["id"] == reading["id"]
         assert reference["target"]["revision"] == 1 and reference["target"]["pinned"]
         [backlink] = sso.every(reviewer, f"/notebook-references/{reading['id']}/mentioned-in")

@@ -17350,6 +17350,16 @@ export interface components {
              */
             next_cursor: string | null;
         };
+        /** Page[NotebookReferenceOut] */
+        Page_NotebookReferenceOut_: {
+            /** Items */
+            items: components["schemas"]["NotebookReferenceOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
         /** Page[NotebookTemplateRevision] */
         Page_NotebookTemplateRevision_: {
             /** Items */
@@ -41688,6 +41698,10 @@ export interface operations {
     iki_server_api_notebooks_notebook_references_out: {
         parameters: {
             query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
                 revision?: number | null;
                 draft?: boolean;
             };
@@ -41705,7 +41719,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NotebookReferenceOut"][];
+                    "application/json": components["schemas"]["Page_NotebookReferenceOut_"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */

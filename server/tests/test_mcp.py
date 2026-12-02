@@ -595,7 +595,7 @@ async def test_notebook_reference_tools_resolve_targets_and_backlinks(world: Wor
     entry, target = await sync_to_async(create_entries)()
     token = await token_for(world, scope="read")
     found = data(await tool(token, "get_notebook_references", ref=entry))
-    assert found[0]["target"]["title"] == "Assay readings"
+    assert found["items"][0]["target"]["title"] == "Assay readings"
     backlinks = data(await tool(token, "list_notebook_mentions", record_id=target))
     assert [item["id"] for item in backlinks["items"]] == [entry]
 
@@ -1266,7 +1266,7 @@ async def test_agents_set_records_states(world: World) -> None:
 
 
 async def test_mcp_discloses_a_signed_return_and_cannot_perform_it(world: World) -> None:
-    from test_notebook_entries import AUTHOR, QA, REVIEWER, choose, make
+    from test_notebook_entries import AUTHOR, QA, REVIEWER, choose, make, prose
     from test_signatures import ready, second_factor_provider, signed
     from test_states import roles
 
@@ -1274,7 +1274,14 @@ async def test_mcp_discloses_a_signed_return_and_cannot_perform_it(world: World)
         roles(world, editor=(AUTHOR,), admin=(REVIEWER,), viewer=(QA,))
         ready(world, second_factor_provider())
         choose(world, "regulated_qc")
-        ref = str(make(world, title="An entry awaiting review")["id"])
+        entry = make(
+            world,
+            title="An entry awaiting review",
+            protocol_id="SOP-7",
+            protocol_revision="2",
+            body=[prose("Recorded the sample reading.")],
+        )
+        ref = str(entry["id"])
         signed(world, "editor", ref, "submitted", field="review")
         return ref
 

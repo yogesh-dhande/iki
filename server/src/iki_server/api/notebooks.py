@@ -17,7 +17,7 @@ from iki_server.accounts.models import User
 from iki_server.api import preconditions
 from iki_server.api.common import caller, project, require
 from iki_server.api.entities import CreatedOut, NamedOut, _created, _find, _invalid, _title
-from iki_server.api.pagination import PageParams, page, page_by
+from iki_server.api.pagination import PageParams, page, page_by, page_sorted
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import AgentOut, Page, UserOut, agent_out
@@ -763,8 +763,7 @@ def _reference_files(user: User, ids: set[UUID]) -> dict[UUID, dict[str, Any]]:
     )
 
 
-def _resolve_references(user: User, body: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    blocks = [block for block in body if block["kind"] in notebook_references.KINDS]
+def _resolve_references(user: User, blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     if not blocks:
         return []
     ids = {UUID(block["record_id"]) for block in blocks}
@@ -886,16 +885,17 @@ def _resolve_references(user: User, body: list[dict[str, Any]]) -> list[dict[str
 
 @router.get(
     "/notebook-entries/{ref}/references",
-    response=list[NotebookReferenceOut],
+    response=Page[NotebookReferenceOut],
     summary="Resolve the record references in a notebook document",
 )
 def notebook_references_out(
     request: HttpRequest,
     ref: str,
     response: HttpResponse,
+    params: Query[PageParams],
     revision: Annotated[int | None, Field(ge=1)] = None,
     draft: bool = False,
-) -> list[dict[str, Any]]:
+) -> dict[str, Any]:
     """Resolve the latest numbered revision, a specific revision, or the saved draft.
     Each target and attached file is checked against the caller's current access."""
     entry = _entry(request, ref, draft=draft)
@@ -908,7 +908,8 @@ def notebook_references_out(
             ],
         )
     if draft:
-        _, body, _ = notebooks.draft(entry)
+        edit, body, _ = notebooks.draft(entry)
+        document = f"draft:{edit}"
         if (
             not entry.locked
             and notebook_references.has_blocks(body)
@@ -923,8 +924,20 @@ def notebook_references_out(
         if number > entry.revision:
             raise Problem(404, "No such notebook revision.")
         body = notebook_references.body_at(entry, number)
+        document = f"revision:{number}"
+    found = page_sorted(
+        (
+            (position, block)
+            for position, block in enumerate(body)
+            if block["kind"] in notebook_references.KINDS
+        ),
+        params,
+        by=(f"notebook-references:{entry.pk}:{document}",),
+        key=lambda pair: (pair[0],),
+    )
+    found["items"] = _resolve_references(caller(request), [block for _, block in found["items"]])
     response["Cache-Control"] = "private, no-store"
-    return _resolve_references(caller(request), body)
+    return found
 
 
 @router.get(
