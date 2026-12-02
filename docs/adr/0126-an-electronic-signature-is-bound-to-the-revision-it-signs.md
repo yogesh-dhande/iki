@@ -155,6 +155,27 @@ record’s own state history for the field.
 Iki uses these controls to preserve who authorized a change, its sequence and the meaning of
 each signature linked to its record. [21 CFR 11.10(e) and (g)](https://www.ecfr.gov/current/title-21/chapter-I/subchapter-A/part-11/subpart-B/section-11.10), [11.50(a)](https://www.ecfr.gov/current/title-21/chapter-I/subchapter-A/part-11/subpart-B/section-11.50), and [11.70](https://www.ecfr.gov/current/title-21/chapter-I/subchapter-A/part-11/subpart-B/section-11.70).
 
+## Amendment, 2026-12-01: Return for correction
+
+A review procedure may declare `returns: { to: recorded, by: reviewer }` on an
+intermediate state. The destination must be an earlier, unsigned state on each flow
+that includes the source. The named slot must be able to sign the next state in each
+of those flows. That state's signer eligibility and independence rules apply to the
+return, including independence from any author who signed the submission. A final,
+released, or approved state cannot declare a return.
+
+The person making the decision signs in again and gives a reason. The signature's
+meaning is **Returned for correction**. It signs the exact revision and identifies
+both states. The transition and its reason are recorded in history and the author is
+told why the work came back. Earlier signatures remain carried by their original
+state changes and can still be verified. The new submission starts a fresh review
+cycle and requires fresh signatures.
+
+The exit rule above continues to govern reversals, including reversal of a lot's
+release. A declared return is a separate decision by the next signer. The procedure
+offers that decision for the declared pair of states. A changed procedure is published
+as a new version, and existing records keep their pins ([ADR 0302](0302-a-project-chooses-each-types-review-procedure-and-the-server-pins-it.md)).
+
 ## Consequences
 
 - A signature can't be moved, edited or kept through a change without a

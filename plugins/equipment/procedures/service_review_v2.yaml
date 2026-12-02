@@ -1,0 +1,80 @@
+# How a calibration or maintenance appointment's evidence is signed (ADR 0301): by the
+# engineer who did the work, or submitted by them, independently reviewed and released by
+# QA. It starts scheduled, and is cancelled if the work is never done. A lab declares its
+# own procedure in its own plugin; version 2 adds signed returns for correction.
+apiVersion: iki/v1
+kind: ReviewProcedure
+name: service_review
+version: 2
+label: Service review
+description: >-
+  How a service appointment's evidence is signed: by the engineer who performed the work, or
+  submitted by them, independently reviewed and released by QA.
+slots:
+  engineer:
+    label: Engineer
+    description: Schedules and performs the work, and signs or submits its evidence.
+  reviewer:
+    label: Reviewer
+    description: Independently reviews an engineer's submitted evidence.
+  qa:
+    label: QA
+    description: Releases independently reviewed evidence.
+states:
+  scheduled:
+    label: Scheduled
+    description: The work is scheduled, and its evidence is recorded here.
+    set_by: [engineer, reviewer, qa]
+    reason: required
+  cancelled:
+    label: Cancelled
+    description: The appointment was cancelled before any work was recorded.
+    set_by: engineer
+    locks: true
+    reason: required
+  signed_off:
+    label: Signed off
+    description: The engineer who performed the work has signed its evidence.
+    set_by: engineer
+    locks: true
+    signature: { meaning: verification }
+    maker: true
+  submitted:
+    label: Submitted
+    description: The engineer who performed the work has signed it and submitted it for review.
+    set_by: engineer
+    locks: true
+    signature: { meaning: authorship }
+    maker: true
+    returns: { to: scheduled, by: reviewer }
+  reviewed:
+    label: Independently reviewed
+    description: A reviewer independent of the engineer has signed the review.
+    set_by: reviewer
+    locks: true
+    signature: { meaning: review }
+    independent_of: [creator, editors, signers: [submitted]]
+    returns: { to: scheduled, by: qa }
+  released:
+    label: QA released
+    description: QA, independent of everyone before, has released it.
+    set_by: qa
+    locks: true
+    signature: { meaning: approval, label: QA release }
+    independent_of: [creator, editors, signers: [submitted, reviewed]]
+flows:
+  research:
+    label: Research
+    summary: >-
+      The engineer who performed the work signs its time, report and outcome. For an
+      instrument programme one signature closes.
+    route: [scheduled, signed_off]
+    moves: { cancelled: [scheduled] }
+  regulated_qc:
+    label: Regulated QC
+    summary: >-
+      The engineer who performed the work signs the submission, an independent reviewer signs
+      the review, and QA signs the release: three different people, each signing in again.
+      For GxP instruments.
+    route: [scheduled, submitted, reviewed, released]
+    moves: { cancelled: [scheduled] }

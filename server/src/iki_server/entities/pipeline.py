@@ -915,7 +915,7 @@ def _announce(
 
     entity = Entity.objects.select_related("owner_project__team").get(pk=entity_id)
     state = (
-        {"state": services.state_change(entity.type, revision)}
+        {"state": services.state_change(entity, revision)}
         if revision.kind == RevisionKind.STATE_CHANGED
         else {}
     )

@@ -1600,7 +1600,15 @@
           "maximum": 4
         },
         "meaning": {
-          "enum": ["authorship", "review", "approval", "verification", "responsibility", "witness"]
+          "enum": [
+            "authorship",
+            "review",
+            "approval",
+            "verification",
+            "responsibility",
+            "witness",
+            "correction_return"
+          ]
         },
         "signer": {
           "description": "Its signer, from `people.ndjson`.",

@@ -180,7 +180,9 @@ def test_a_procedure_that_doesnt_fit_the_type_is_refused(world: World) -> None:
     fitting = api_as(world, "viewer").get(f"/review-choices/{PURITY}").json()["fitting"]
     assert fitting == {
         CORE: ["research", "regulated_qc"],
+        "iki/core.result_review@2": ["research", "regulated_qc"],
         NOTEBOOK: ["regulated_qc"],
+        "iki/core.notebook_review@2": ["regulated_qc"],
         LAB: ["two_person"],
     }
 
@@ -367,7 +369,9 @@ def test_a_procedure_chosen_for_a_record_that_others_follow_must_fit_what_they_n
     fitting = api_as(world, "viewer").get(f"/review-choices/{CASE}").json()["fitting"]
     assert fitting == {
         CORE: ["research", "regulated_qc"],
+        "iki/core.result_review@2": ["research", "regulated_qc"],
         NOTEBOOK: ["regulated_qc"],
+        "iki/core.notebook_review@2": ["regulated_qc"],
         LAB: ["two_person"],
     }
     assert choices.fitting(CASE) == fitting

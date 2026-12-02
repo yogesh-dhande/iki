@@ -7,6 +7,7 @@ from uuid import uuid4
 import pytest
 from api_client import Api, problem, seen
 from browser import Response
+from django.core.exceptions import PermissionDenied
 from django.db import connection, transaction
 from django.db.utils import DatabaseError
 from org_world import World, build_world
@@ -17,7 +18,9 @@ from test_states import roles
 from iki_server.audit.models import AuditEvent
 from iki_server.entities import notebooks
 from iki_server.entities.models import Entity, NotebookEdit, Revision
+from iki_server.entities.values import Invalid
 from iki_server.files.models import File, FileUse
+from iki_server.notifications.models import Notification
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 from iki_server.org.services import Refused
 from iki_server.reviews import choices
@@ -40,12 +43,12 @@ def world() -> World:
     return world
 
 
-def choose(world: World, flow: str, project: Project | None = None) -> None:
+def choose(world: World, flow: str, project: Project | None = None, *, version: int = 2) -> None:
     choices.choose(
         world.users["admin"],
         project=project or world.project,
         type_name=notebooks.ENTRY,
-        procedure="iki/core.notebook_review@1",
+        procedure=f"iki/core.notebook_review@{version}",
         flow=flow,
         binding={"author": AUTHOR, "reviewer": REVIEWER, "qa": QA},
     )
@@ -372,12 +375,10 @@ def test_a_returned_entry_says_why_and_keeps_each_corrections_reason(world: Worl
     checkpoint(author, url, saved, "submit")
     signed(world, "editor", entry["id"], "submitted", field="review")
     assert response(author.get(url + "/draft"))["correction"] is None  # locked: no editing
-    # Returned to Draft: a signed reversal of the author's submission, so the author signs it
-    # (ADR 0126), with the reason review gave.
-    signed(world, "editor", entry["id"], "recorded", field="review", reason="No positive control")
+    signed(world, "admin", entry["id"], "recorded", field="review", reason="No positive control")
     returned = response(author.get(url + "/draft"))
     lifted = returned["correction"]["lifted"]
-    assert lifted["user"]["id"] == str(world.users["editor"].pk)
+    assert lifted["user"]["id"] == str(world.users["admin"].pk)
     assert lifted["reason"] == "No positive control"
     assert lifted["state_from"] == {"name": "submitted", "label": "Submitted"}
     assert lifted["state_to"] == {"name": "recorded", "label": "Draft"}
@@ -422,8 +423,96 @@ def test_a_returned_entry_says_why_and_keeps_each_corrections_reason(world: Worl
 
     # Submitted and returned again: a new round, with a reason of its own.
     signed(world, "editor", entry["id"], "submitted", field="review")
-    signed(world, "editor", entry["id"], "recorded", field="review", reason="Wrong plate map")
+    signed(world, "admin", entry["id"], "recorded", field="review", reason="Wrong plate map")
     assert response(author.get(url + "/draft"))["correction"]["reason"] == ""
+
+
+def test_qa_returns_reviewed_with_its_own_signature_and_a_fresh_review_cycle(world: World) -> None:
+    ready(world, second_factor_provider())
+    choose(world, "regulated_qc")
+    author = Api(world.browser("editor"))
+    qa = Api(world.browser("viewer"))
+    entry = make(world, title="QA checks the assay")
+    url = f"/entities/{entry['id']}"
+    submitted = signed(world, "editor", entry["id"], "submitted", field="review").signature
+    assert submitted is not None
+
+    with pytest.raises(PermissionDenied, match="Notebook reviewer"):
+        begin(world, "editor", entry["id"], "recorded", field="review", reason="Withdraw")
+    roles(world, editor=(AUTHOR, REVIEWER), admin=(REVIEWER, QA), viewer=(QA,))
+    with pytest.raises(Refused, match="other than"):
+        begin(world, "editor", entry["id"], "recorded", field="review", reason="Withdraw")
+
+    reviewed = signed(world, "admin", entry["id"], "reviewed", field="review").signature
+    assert reviewed is not None
+    with pytest.raises(Refused, match="other than"):
+        begin(world, "admin", entry["id"], "recorded", field="review", reason="Undo review")
+    found = response(qa.get(url))
+    offered = next(change for change in found["can"]["sign"] if change["to"] == "recorded")
+    assert (offered["to_label"], offered["allowed"], offered["reason"]) == (
+        "Draft",
+        True,
+        "required",
+    )
+    assert [(slot["meaning"], slot["roles"]) for slot in offered["signatures"]] == [
+        ("correction_return", [QA])
+    ]
+    assert next(st for st in found["can"]["states"]["review"] if st["name"] == "recorded")["signed"]
+    direct = qa.post(
+        url + "/states/review",
+        {"state": "recorded", "reason": "Missing calibration"},
+        headers=seen(found["revision"]),
+    )
+    problem(direct, 409, "signatures_required")
+    with pytest.raises(Invalid, match="reason"):
+        begin(world, "viewer", entry["id"], "recorded", field="review", reason=" ")
+
+    returned = signed(
+        world, "viewer", entry["id"], "recorded", field="review", reason="Missing calibration"
+    ).signature
+    assert returned is not None
+    revision = response(author.get(url + f"/revisions/{returned.revision + 1}"))
+    assert revision["state"]["from"] == {"name": "reviewed", "label": "Independently reviewed"}
+    assert revision["state"]["to"] == {"name": "recorded", "label": "Draft"}
+    assert revision["state"]["signatures"][0]["id"] == str(returned.pk)
+    assert revision["reason"] == "Missing calibration"
+    notice = Notification.objects.get(recipient=world.users["editor"], actor=world.users["viewer"])
+    assert notice.kind == "review.returned_for_correction"
+    assert "Missing calibration" in notice.body
+
+    signatures = {row["id"]: row for row in response(author.get(url + "/signatures"))["signatures"]}
+    assert set(signatures) == {str(s.pk) for s in (submitted, reviewed, returned)}
+    assert all(row["status"] == "carried" for row in signatures.values())
+    correction = signatures[str(returned.pk)]
+    assert correction["signer"]["id"] == str(world.users["viewer"].pk)
+    assert correction["label"] == "Returned for correction"
+    assert "Meaning: Returned for correction." in correction["manifestation"]
+    assert not signing.parsed(returned)["change"].get("reversal")
+    assert all(check.ok for s in (submitted, reviewed, returned) for check in signing.verify(s))
+
+    resubmitted = signed(world, "editor", entry["id"], "submitted", field="review").signature
+    assert resubmitted and resubmitted.revision > returned.revision
+    rereviewed = signed(
+        world, "admin", entry["id"], "reviewed", field="review", reason="Calibration verified"
+    ).signature
+    assert rereviewed and rereviewed.revision > resubmitted.revision
+    signed(world, "viewer", entry["id"], "released", field="review")
+    with pytest.raises(Refused, match="only from"):
+        begin(world, "viewer", entry["id"], "recorded", field="review", reason="Reopen release")
+
+
+def test_notebook_pinned_to_v1_keeps_its_signed_reversal(world: World) -> None:
+    ready(world, second_factor_provider())
+    choose(world, "regulated_qc", version=1)
+    entry = make(world, title="A record under the earlier procedure")
+    choose(world, "regulated_qc")
+    signed(world, "editor", entry["id"], "submitted", field="review")
+    with pytest.raises(PermissionDenied, match="Notebook author"):
+        begin(world, "admin", entry["id"], "recorded", field="review", reason="Needs a control")
+    reversed_ = signed(
+        world, "editor", entry["id"], "recorded", field="review", reason="Wrong notebook"
+    ).signature
+    assert reversed_ and signing.parsed(reversed_)["change"]["reversal"]
 
 
 def test_start_from_chosen_revision_only_copies_layout_and_method(world: World) -> None:

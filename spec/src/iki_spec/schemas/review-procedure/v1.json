@@ -97,6 +97,16 @@
           "description": "For an unsigned locking state, the state a correction returns the record to (ADR 0179).",
           "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
         },
+        "returns": {
+          "description": "A signed return for correction to an earlier unsigned state by a slot that signs the next decision (ADR 0126).",
+          "type": "object",
+          "required": ["to", "by"],
+          "additionalProperties": false,
+          "properties": {
+            "to": { "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName" },
+            "by": { "$ref": "https://ikisci.org/schemas/field/v1#/$defs/roleName" }
+          }
+        },
         "signature": {
           "description": "The electronic signature setting it needs (21 CFR Part 11, ADR 0126). A signed state declares `maker` or `independent_of`.",
           "type": "object",

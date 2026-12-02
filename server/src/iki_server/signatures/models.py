@@ -22,7 +22,15 @@ from django.db.models.functions import Now
 from iki_server.core.ids import uuid7
 
 #: The meanings a signature can have (21 CFR 11.50(a)(3)), as ``iki_spec`` names them.
-MEANINGS = ("authorship", "review", "approval", "verification", "responsibility", "witness")
+MEANINGS = (
+    "authorship",
+    "review",
+    "approval",
+    "verification",
+    "responsibility",
+    "witness",
+    "correction_return",
+)
 
 
 class SigningKey(models.Model):

@@ -1679,9 +1679,9 @@ def build() -> MCPServer:
         states need a reason. A state's guards may refuse it (`guard_refused`, its message
         says why), and a record held for review can't be set to a state that locks it. A
         state may lock the record. A declared on_edit allows a reasoned correction when
-        can.correct is true. A state that needs electronic signatures (ADR
-        0126, can.states marks it signed) can't be set here: only people signing in again
-        in Iki's web app set it, so this is refused."""
+        can.correct is true. A signed transition, including a review procedure's return for
+        correction, is listed in can.sign. It needs a person signing in again in Iki's web
+        app (ADR 0126); this tool returns `signatures_required`."""
         return answer(
             await call(
                 "POST",
