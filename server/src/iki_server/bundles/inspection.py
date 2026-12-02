@@ -81,6 +81,14 @@ def start(
     with snapshot():
         frozen_at = timezone.now()
         pins, withheld = _freeze(user, project, records, linked=linked, pack=kind == "pack")
+        locked_records = [
+            str(pk)
+            for pk in Entity.objects.filter(
+                pk__in={pin.record for pin in pins}, has_been_locked=True
+            )
+            .order_by("pk")
+            .values_list("pk", flat=True)
+        ]
     limits = permissions.token_limits(user)
     with transaction.atomic():
         _limit_pending(user)
@@ -96,6 +104,7 @@ def start(
                 "kind": kind,
                 "linked": linked,
                 "pins": [asdict(p) for p in pins],
+                "locked_records": locked_records,
                 "withheld": withheld,
                 "frozen_at": frozen_at.isoformat(),
                 "limits": limits.stored() if limits is not None else None,
@@ -373,6 +382,7 @@ def write(context: TaskContext[Any, Any], export_id: str) -> str:
                     [Pin(**pin) for pin in plan["pins"]],
                     datetime.fromisoformat(plan["frozen_at"]),
                     plan["withheld"],
+                    locked_records=set(plan.get("locked_records", [])),
                 )
             evidence.write(made, out, media_type(made))
             sha256, size = export._digest(out)

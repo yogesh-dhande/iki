@@ -172,7 +172,9 @@ class Evidence:
         )
 
 
-def collect(user: User, pins: Sequence[Pin], at: datetime, withheld: int) -> Evidence:
+def collect(
+    user: User, pins: Sequence[Pin], at: datetime, withheld: int, *, locked_records: set[str]
+) -> Evidence:
     evidence = Evidence(at, withheld, notes={"comment_threads_unavailable": 1})
     by_record: dict[UUID, list[Pin]] = {}
     for pin in pins:
@@ -186,6 +188,7 @@ def collect(user: User, pins: Sequence[Pin], at: datetime, withheld: int) -> Evi
         if record is None:
             omitted.add(pk)
             continue
+        record.history["has_been_locked"] = str(pk) in locked_records
         evidence.records.append(record)
         evidence.references.update(record.references)
         people.update(record.people)
@@ -265,7 +268,7 @@ def _record(user: User, entity: Entity, pins: list[Pin], at: datetime) -> Record
             _dependencies(dependencies, ids_in(fields, signed_content["values"]))
             dependencies["file"].update(signed_content["files"])
             dependencies["person"].add(signature.signer_id)
-            if (withdrawal := export._withdrawal_of(signature)) is not None:
+            if (withdrawal := export._withdrawal_of(signature)) and withdrawal.withdrawn_at <= at:
                 dependencies["person"].add(withdrawal.by_id)
     except proof.Unexplained:
         return None
@@ -299,7 +302,6 @@ def _record(user: User, entity: Entity, pins: list[Pin], at: datetime) -> Record
     else:
         history.pop("entry", None)
     history["archived_at"] = _archived_at(revisions)
-    history["has_been_locked"] = any(revision.signatures for revision in revisions)
     references = {UUID(str(pk)) for pk in dependencies["ref"]}
     files = {UUID(str(pk)) for pk in dependencies["file"]}
     if not access.all_references_readable(user, references):
