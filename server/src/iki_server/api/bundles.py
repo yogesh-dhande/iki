@@ -103,7 +103,7 @@ def _export(request: HttpRequest, export_id: UUID) -> BundleExport:
     me = caller(request)
     made = (
         BundleExport.objects.select_related("project__team", "requested_by")
-        .filter(pk=export_id)
+        .filter(pk=export_id, inspection__isnull=True)
         .first()
     )
     if made is None or not can(me, Action.PROJECT_EXPORT, made.project):
@@ -142,7 +142,9 @@ def list_exports(
     """Newest first: who asked for each, why, and whether it's ready."""
     me = caller(request)
     target = project(me, project_id, Action.PROJECT_EXPORT)
-    found = BundleExport.objects.filter(project=target).select_related("project", "requested_by")
+    found = BundleExport.objects.filter(project=target, inspection__isnull=True).select_related(
+        "project", "requested_by"
+    )
     return page(found, params, newest_first=True)
 
 

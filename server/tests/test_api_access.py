@@ -852,6 +852,43 @@ def bundle_export(suffix: str = "") -> Build:
     return build
 
 
+def inspection_request(kind: str) -> Build:
+    def build(w: World) -> tuple[str, Any]:
+        return f"/projects/{w.project.pk}/inspection-exports", {
+            "kind": kind,
+            "records": [{"record": str(_entity(w).pk)}],
+            "reason": "Inspector request",
+        }
+
+    return build
+
+
+def inspection_export(suffix: str = "") -> Build:
+    def build(w: World) -> tuple[str, Any]:
+        from iki_server.bundles import inspection
+        from iki_server.bundles.models import BundleExport
+
+        made = inspection.start(
+            w.users["viewer"],
+            w.project,
+            kind="copy",
+            records=[inspection.Pick(str(_entity(w).pk))],
+            linked=False,
+            reason="Inspector request",
+        )
+        BundleExport.objects.filter(pk=made.pk).update(
+            state="ready",
+            sha256="0" * 64,
+            size=1,
+            references=made.picked,
+            scanned_blobs=[],
+            inspection_files=[],
+        )
+        return f"/inspection-exports/{made.pk}{suffix}", None
+
+    return build
+
+
 def bundle_import(suffix: str = "", body: Any = None) -> Build:
     """An import someone started: nobody in the world is both an Org Admin and the
     project's Admin, as importing needs, so nobody sees it."""
@@ -1548,6 +1585,7 @@ PROJECT_MEMBERS = visible(403, org_admin=200, admin=200)
 #: (method, OpenAPI path, how to build the request, expected status per principal)
 CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     ("GET", "/me", fixed("/me"), row(200)),
+    ("GET", "/backup-health", fixed("/backup-health"), ORG_ADMIN_ONLY),
     ("GET", "/users", fixed("/users"), ORG_ADMIN_ONLY),
     ("GET", "/users", fixed("/users?email=editor@example.com"), row(200)),
     ("GET", "/users/{user_id}", viewer(), row(200)),
@@ -2535,6 +2573,37 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     ("POST", "/projects/{project_id}/bundles", export_request, visible(403, admin=202)),
     ("GET", "/bundles/{export_id}", bundle_export(), row(404, admin=200)),
     ("GET", "/bundles/{export_id}/content", bundle_export("/content"), row(404, admin=302)),
+    (
+        "GET",
+        "/projects/{project_id}/inspection-exports",
+        project("/inspection-exports"),
+        readers(200, org_admin=403),
+    ),
+    (
+        "POST",
+        "/projects/{project_id}/inspection-exports",
+        inspection_request("copy"),
+        readers(202, org_admin=403),
+    ),
+    (
+        "POST",
+        "/projects/{project_id}/inspection-exports",
+        inspection_request("pack"),
+        visible(403, admin=202),
+    ),
+    ("GET", "/inspection-exports/{export_id}", inspection_export(), row(404, viewer=200)),
+    (
+        "GET",
+        "/inspection-exports/{export_id}/content",
+        inspection_export("/content"),
+        row(404, viewer=302),
+    ),
+    (
+        "GET",
+        "/inspection-exports/{export_id}/content-url",
+        inspection_export("/content-url"),
+        row(404, viewer=200),
+    ),
     ("GET", "/projects/{project_id}/imports", project("/imports"), visible(403)),
     ("POST", "/projects/{project_id}/imports", project("/imports", IMPORT_BODY), visible(403)),
     ("GET", "/imports/{import_id}", bundle_import(), row(404)),
@@ -3175,8 +3244,11 @@ def test_operation_matrix(
             "/imports",
             "/spreadsheet",
             "/entity-exports",
+            "/inspection-exports",
         )
-    ) or (template.endswith(("/bundles", "/imports", "/spreadsheet-imports"))):
+    ) or (
+        template.endswith(("/bundles", "/imports", "/spreadsheet-imports", "/inspection-exports"))
+    ):
         request.getfixturevalue("s3")
         settings = request.getfixturevalue("settings")
         settings.IKI_FILES_REGISTER_LOCATIONS = ["s3://lab-data/runs/"]

@@ -62,13 +62,16 @@ the affected context.
 ```console
 set -euo pipefail
 kubectl -n iki patch cronjob iki-maintenance --type=merge -p '{"spec":{"suspend":true}}'
+if kubectl -n iki get cronjob iki-backup-health -o name --ignore-not-found | grep -q .; then
+  kubectl -n iki patch cronjob iki-backup-health --type=merge -p '{"spec":{"suspend":true}}'
+fi
 kubectl -n iki scale deploy --all --replicas=0
 kubectl -n iki wait --for=delete pod \
   -l 'app.kubernetes.io/instance=iki,app.kubernetes.io/component notin (maintenance,migrate)' \
   --timeout=10m
 kubectl -n iki delete job iki-migrate --ignore-not-found --cascade=foreground
 kubectl -n iki get jobs -o json |
-  jq -r '.items[] | select(any(.metadata.ownerReferences[]?; .kind == "CronJob" and .name == "iki-maintenance")) | .metadata.name' |
+  jq -r '.items[] | select(any(.metadata.ownerReferences[]?; .kind == "CronJob" and (.name == "iki-maintenance" or .name == "iki-backup-health"))) | .metadata.name' |
   while IFS= read -r job; do
     kubectl -n iki delete job "$job" --ignore-not-found --cascade=foreground
   done
@@ -152,6 +155,116 @@ Helm upgrade with the production values and `--set recoveryMode=false`
 only when the full check has passed. Confirm the expected replicas,
 maintenance schedule and traffic before resuming external writers. Keep
 the old deployment fenced after a regional cutover.
+
+## Prepare a recovery point for an upgrade
+
+Every Helm upgrade or rollback that runs migrations against an initialized
+database requires verified recovery evidence. The migration Job records
+the attempt before changing the database. It consumes one point per
+attempt. Use a fresh point if the Job began migrating and failed.
+
+1. Retain the current server image by digest, its deployment configuration,
+   and the immutable versions of the secrets needed to run it. Set
+   `migrate.recovery.keyVersions` to a map of secret names to provider
+   version IDs, such as `secret-key: projects/…/secrets/…/versions/7`.
+   Include the Django, encryption and bundle-signing keys used by the
+   deployment. Keep the key material in the deployment's secret store.
+   During an encryption rotation, keep the outgoing Fernet key among the
+   candidate's decryption keys until the new deployment starts.
+2. Fence writers and file-expiry jobs as described above. In an operator
+   Job using the current server image and source configuration, invoke
+   `iki-server prepare_recovery_point --image "$SOURCE_IMAGE" --operator "$OPERATOR"`
+   against the source database. Keep the marker ID and time. A cluster
+   principal authorized to deploy runs this command and records their
+   identity or the responsible automation identity.
+3. Choose a UTC time after the marker that the database provider can
+   restore. Restore that exact time to an isolated instance. On AWS use
+   RDS point-in-time restore and keep the source instance or automated
+   backup ARN. On Google Cloud use Cloud SQL point-in-time clone and
+   keep the source instance and clone operation identifiers. A site
+   with logical snapshots can take one after the marker and use the
+   snapshot's recorded point and immutable backup identifier. Keep the
+   tested recovery artifact until the rollback window closes.
+4. Run the current image against the isolated copy with the source key
+   versions and reads to the storage that recovery will use. Treat the
+   manifest as access-controlled backup data. Use an immutable archive
+   locator, and save the manifest and evidence outside the deployment.
+
+   ```console
+   iki-server verify_recovery_point      --image "$SOURCE_IMAGE" --marker "$MARKER" --restorable-at "$RESTORE_TIME"      --backup "$BACKUP_ID" --manifest "$MANIFEST_ARCHIVE_URI"      --manifest-output versions.jsonl --evidence-output evidence.json
+   ```
+
+   Verification reads each referenced object version and compares its
+   SHA-256 with the database. It includes registered files, kept run
+   artifacts and checkpoints, and ready exports. Stage and import work
+   in progress may be restarted. Coordinate retention with external
+   bucket owners. Preserve the manifest's versions through the rollback
+   window, including the files normally removed by housekeeping.
+
+5. After archiving the manifest, make a one-use Secret in Iki's namespace.
+   Pass its name in `migrate.recovery.evidenceSecret` for the deployment.
+   Use a candidate pinned by `image.digest`.
+
+   ```console
+   kubectl -n iki create secret generic "$POINT_SECRET" --from-file=evidence.json      --dry-run=client -o json |
+     jq '.immutable = true' | kubectl -n iki create -f -
+   helm upgrade iki ./deploy/helm/iki -n iki -f production-values.yaml      --set-string "migrate.recovery.evidenceSecret=$POINT_SECRET"
+   ```
+
+   Evidence expires 24 hours after the restore point. Keep the audit ID
+   printed by the migrate Job with the archived manifest and deploy
+   record. Remove the temporary Secret and its reference after the Job
+   finishes. Resume the suspended jobs when the release and its rollback
+   retention arrangements are in place.
+
+If the upgrade cannot proceed and an emergency warrants it, supply a
+one-time Helm values file with `migrate.recovery.overrideReason` and
+`migrate.recovery.overrideOperator`, with the evidence reference unset.
+Name the incident and decision maker. The Job writes an append-only
+override event before migrating, including when the migration later
+fails. Preserve the Job's audit ID and remove the override values after
+use. Existing deployments adopting the guard need the preparation and
+verification commands in their outgoing image. An operator can backport
+them to that build or record an explicit adoption override.
+
+### Roll back to the recorded point
+
+Find the attempted deploy in the `iki.audit` stream or export the
+organization audit log as an auditor. For `deployment.migration_started`,
+use the recorded `recovery.backup` and `recovery.restorable_at` to restore
+a new database. Fence the failed deployment, restore the source image by
+digest and its recorded plugin lockfile and secret versions, and verify
+the archived manifest SHA-256. Use the manifest's object versions to
+recover files, and run `check_restore --external --hashes` before resuming
+writes. Archived evidence and the audit stream must be accessible even
+if the primary database is lost.
+
+## Backup health
+
+Org Admins can read `GET /api/v1/backup-health`, Python
+`client.backup_health()`, or the `get_backup_health` MCP tool. Tokens
+need read and admin scopes and access to all projects. Provider
+observations expire after ten minutes. The response supplies the last
+observation time, the latest restorable **database** time, failures the
+provider reported in the last 24 hours, file replication lag and the last
+verified restore drill. A reported database recovery window alone does
+not qualify as evidence for an upgrade.
+
+Production OpenTofu configures a dedicated collector identity and
+network route. It reads RDS and CloudWatch on AWS, and Cloud SQL and
+Cloud Monitoring on Google Cloud. The AWS reference deployment enables
+CloudWatch replication metrics and reads them in the replica region.
+The reference GCP deployment enables Turbo Replication to report lag.
+Turbo Replication adds a per-GB charge. Setting `turbo_replication=false`
+on GCP leaves numeric lag unavailable. Missing samples or access failures
+appear as unknown. A deployment with no provider integration reports
+unknown protection. A deployment known to have no PITR can declare
+`backupHealth.provider=disabled` to show that explicitly.
+
+With Helm's monitoring alerts enabled, Prometheus alerts on unavailable
+PITR or a database point over five minutes old, failed backups or
+unreadable backup history, file replication lag over 15 minutes or
+unavailable, and a missing restore drill or one over 90 days old.
 
 ## Restoring in the same region
 
@@ -323,3 +436,8 @@ proven by drills:
 
 Record each drill's date, timings, `check_restore`'s report and what you
 changed after it, for your validation file.
+
+For a drill with a recovery marker and a verified file manifest, record
+the result on its source deployment with
+`iki-server record_restore_drill --evidence evidence.json --operator "$OPERATOR"`.
+Record it before running a subsequent migration.

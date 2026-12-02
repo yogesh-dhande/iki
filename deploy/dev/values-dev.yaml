@@ -4,6 +4,11 @@ image:
   repository: iki-server
   tag: dev
 environment: dev
+backupHealth: { provider: disabled }
+migrate:
+  recovery:
+    overrideReason: "Disposable kind deployment without point-in-time recovery"
+    overrideOperator: "deploy/dev"
 plugins:
   # The dev lockfile (deploy/dev/plugins.lock.yaml) may use local directories.
   allowLocal: true

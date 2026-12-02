@@ -66,7 +66,7 @@ from iki_live import REPO, Iki, until
 pytestmark = pytest.mark.aws_live
 
 #: Bumped when what the suite checks changes: recorded with each passing run.
-SUITE_VERSION = "2"
+SUITE_VERSION = "3"
 #: The cluster's controllers, as the runbook installs them: (repository, chart, version).
 LOAD_BALANCER_CONTROLLER = (
     "https://aws.github.io/eks-charts",
@@ -1087,7 +1087,8 @@ def stand_up(d: Deployment) -> None:
         "replicas": 1,
     }
     (production / "values-live.yaml").write_text(yaml.safe_dump(live))
-    aws.helm(*chart, "--timeout", "20m")
+    iki_live.check_upgrade_recovery_gate(aws, chart)
+    iki_live.check_backup_health(aws, "aws")
 
 
 @pytest.fixture(scope="module")
@@ -1244,6 +1245,10 @@ def test_the_dr_backup_covers_the_database_recovery_window(deployment: Deploymen
         region=settings.dr_region,
     )["DBInstanceAutomatedBackups"]
     iki_live.check_aws_dr_recovery_window(database, backup)
+
+
+def test_the_collectors_file_replication_lag_is_measured(deployment: Deployment) -> None:
+    iki_live.check_backup_health(deployment.aws, "aws", require_lag=True)
 
 
 def test_tearing_down_leaves_only_what_aws_keeps(deployment: Deployment) -> None:

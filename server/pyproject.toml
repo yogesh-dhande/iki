@@ -37,6 +37,8 @@ dependencies = [
   "packaging>=26.3",
   "python-calamine>=0.9.1",
   "google-re2>=1.1.20251105",
+  "fpdf2>=2.8.5,<3",
+  "pillow>=13,<14",
 ]
 
 [project.optional-dependencies]

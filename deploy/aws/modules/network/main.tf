@@ -144,6 +144,10 @@ resource "aws_route_table_association" "database" {
 
 # --- VPC endpoints -----------------------------------------------------------------------
 
+locals {
+  interface_endpoints = toset(concat(var.interface_endpoints, var.backup_endpoint ? ["rds"] : []))
+}
+
 # S3 through a gateway endpoint: free, and files never cross the NAT gateways.
 resource "aws_vpc_endpoint" "s3" {
   vpc_id            = aws_vpc.this.id
@@ -160,7 +164,7 @@ data "aws_ec2_managed_prefix_list" "s3" {
 }
 
 resource "aws_security_group" "endpoints" {
-  count       = length(var.interface_endpoints) > 0 ? 1 : 0
+  count       = length(local.interface_endpoints) > 0 ? 1 : 0
   name        = "${var.name}-endpoints"
   description = "HTTPS from inside the VPC to AWS service endpoints"
   vpc_id      = aws_vpc.this.id
@@ -168,7 +172,7 @@ resource "aws_security_group" "endpoints" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "endpoints_https" {
-  count             = length(var.interface_endpoints) > 0 ? 1 : 0
+  count             = length(local.interface_endpoints) > 0 ? 1 : 0
   security_group_id = aws_security_group.endpoints[0].id
   description       = "HTTPS from the VPC"
   cidr_ipv4         = var.cidr
@@ -178,7 +182,7 @@ resource "aws_vpc_security_group_ingress_rule" "endpoints_https" {
 }
 
 resource "aws_vpc_endpoint" "interface" {
-  for_each            = toset(var.interface_endpoints)
+  for_each            = local.interface_endpoints
   vpc_id              = aws_vpc.this.id
   service_name        = "com.amazonaws.${data.aws_region.here.region}.${each.key}"
   vpc_endpoint_type   = "Interface"

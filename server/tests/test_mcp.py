@@ -144,6 +144,7 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
     listed = (await rpc(token, "tools/list")).json()["result"]["tools"]
     assert [t["name"] for t in listed] == [
         "whoami",
+        "get_backup_health",
         "list_work_items",
         "get_review_assignments",
         "list_eligible_reviewers",
@@ -164,6 +165,10 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "export_entities",
         "get_entity_export",
         "get_entity_export_download_link",
+        "export_inspection",
+        "list_inspection_exports",
+        "get_inspection_export",
+        "get_inspection_export_download_link",
         "get_entity",
         "get_registry_entry",
         "get_entity_history",
@@ -310,8 +315,9 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "run_workflow",
         "cancel_workflow_run",
         "rerun_workflow_run",
-        # It makes a file, kept a week (ADR 0229), though it changes no record.
+        # These make retained files, though they change no record.
         "export_entities",
+        "export_inspection",
     }
     for t in listed:
         assert t["annotations"]["readOnlyHint"] is (t["name"] not in writes), t["name"]
@@ -1933,3 +1939,15 @@ async def test_project_folders_use_the_same_placements_and_audit_events(world: W
         )
     ) == {"deleted": second["id"]}
     assert data(await tool(viewer, "list_record_folders", ref=ref))["items"] == []
+
+
+async def test_backup_health_requires_an_org_admin_with_read_and_admin_scopes(world: World) -> None:
+    admin = await token_for(world, "org_admin", scope="read admin")
+    status = data(await tool(admin, "get_backup_health"))
+    assert status["pitr"] == "unknown"
+    assert "pitr_unknown" in {alert["code"] for alert in status["alerts"]}
+
+    for principal, scopes in [("org_admin", "read"), ("compute_admin", "read admin")]:
+        token = await token_for(world, principal, scope=scopes)
+        refused = await tool(token, "get_backup_health")
+        assert refused.get("isError") is True, refused

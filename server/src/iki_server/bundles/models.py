@@ -1,6 +1,6 @@
 """Bundles: exports of a project's entities for another deployment, and imports from one."""
 
-from typing import ClassVar
+from typing import Any, ClassVar, cast
 
 from django.conf import settings
 from django.contrib.postgres.fields import ArrayField
@@ -42,6 +42,12 @@ class BundleExport(models.Model):
     references = ArrayField(models.UUIDField(), null=True)
     #: The immutable sources checked before the archive was written, including registrations.
     scanned_blobs = ArrayField(models.UUIDField(), null=True)
+    #: Frozen revision selection and authorization for an inspection export.
+    inspection = models.JSONField(null=True)
+    #: Safe to show to the requester. Contains no identifiers for withheld items.
+    inspection_result = models.JSONField(default=dict, blank=True)
+    #: The file identities needed to download an inspection export.
+    inspection_files = ArrayField(models.UUIDField(), null=True)
     state = models.CharField(max_length=16, choices=ExportState.choices, default=ExportState.QUEUED)
     #: Why it failed, said to the person who asked.
     error = models.TextField(blank=True, default="")
@@ -66,6 +72,11 @@ class BundleExport(models.Model):
                 name="iki_bundle_export_ready_sha256",
             ),
         ]
+
+    def inspection_plan(self) -> dict[str, Any]:
+        """The persisted selection for an inspection export."""
+        assert self.inspection is not None  # noqa: S101 - only called for inspection rows
+        return cast("dict[str, Any]", self.inspection)
 
     def __str__(self) -> str:
         return f"Bundle of {self.selection}"[:254]

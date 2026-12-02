@@ -30,6 +30,7 @@ from iki_server.api.folders import (
     PlacementChangeIn,
 )
 from iki_server.api.graph import FollowedName
+from iki_server.api.inspection import InspectionPickIn
 from iki_server.api.notebook_templates import NotebookTemplateIn, NotebookTemplatePatch
 from iki_server.api.notebooks import (
     NotebookAutosaveIn,
@@ -51,6 +52,7 @@ from iki_server.api.protocols import (
     ProtocolVersionPatch,
 )
 from iki_server.api.runs import MAX_BATCH
+from iki_server.bundles.inspection import MAX_RECORDS as MAX_INSPECTION_RECORDS
 from iki_server.entities.folders import DeleteMode
 from iki_server.entities.record_exports import MAX_RECORDS
 from iki_server.files.listing import Sort as FileSort
@@ -368,6 +370,12 @@ def build() -> MCPServer:
     async def whoami() -> CallToolResult:
         """The person you act for, with their organization roles."""
         return answer(await call("GET", "/me"))
+
+    @server.tool(annotations=READ, title="Get deployment backup health")
+    async def get_backup_health() -> CallToolResult:
+        """For organization administrators: database recovery time, failed backups, file
+        replication, the last restore drill, and any active backup health alerts."""
+        return answer(await call("GET", "/backup-health"))
 
     @server.tool(annotations=READ, title="List my work items")
     async def list_work_items(
@@ -944,6 +952,57 @@ def build() -> MCPServer:
         expires. Use it without sending an Iki token. Each link is audited as a download."""
         return answer(
             await call("GET", path("/entity-exports/{id}/content-url", id=str(export_id)))
+        )
+
+    @server.tool(annotations=ADD, title="Start an inspection export")
+    async def export_inspection(
+        project: UUID,
+        kind: Literal["copy", "pack"],
+        records: Annotated[
+            list[InspectionPickIn], Field(min_length=1, max_length=MAX_INSPECTION_RECORDS)
+        ],
+        reason: Reason,
+        linked: bool = False,
+    ) -> CallToolResult:
+        """Queue a PDF copy of one record revision or a verifiable pack of selected records.
+        For a linked pack, pick one record and set linked to true. All selected revisions
+        freeze immediately. Poll get_inspection_export, then get its download link."""
+        return answer(
+            await call(
+                "POST",
+                path("/projects/{id}/inspection-exports", id=str(project)),
+                body={
+                    "kind": kind,
+                    "records": [record.model_dump(exclude_none=True) for record in records],
+                    "reason": reason,
+                    "linked": linked,
+                },
+            )
+        )
+
+    @server.tool(annotations=READ, title="List inspection exports")
+    async def list_inspection_exports(
+        project: UUID, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
+    ) -> CallToolResult:
+        """Your inspection exports in one project, newest first."""
+        return answer(
+            await call(
+                "GET",
+                path("/projects/{id}/inspection-exports", id=str(project)),
+                query={"limit": limit, "cursor": cursor},
+            )
+        )
+
+    @server.tool(annotations=READ, title="Get an inspection export")
+    async def get_inspection_export(export_id: UUID) -> CallToolResult:
+        """Get the state of your export and, when ready, its checksum and completeness."""
+        return answer(await call("GET", path("/inspection-exports/{id}", id=str(export_id))))
+
+    @server.tool(annotations=READ, title="Get an inspection export's download link")
+    async def get_inspection_export_download_link(export_id: UUID) -> CallToolResult:
+        """Get a short-lived download link for your ready export. Use it without an Iki token."""
+        return answer(
+            await call("GET", path("/inspection-exports/{id}/content-url", id=str(export_id)))
         )
 
     @server.tool(annotations=READ, title="Get an entity")

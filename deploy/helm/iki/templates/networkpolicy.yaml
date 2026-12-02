@@ -180,7 +180,7 @@ spec:
     matchExpressions:
       - { key: app.kubernetes.io/name, operator: In, values: [{{ include "iki.name" $ }}] }
       - { key: app.kubernetes.io/instance, operator: In, values: [{{ $.Release.Name }}] }
-      - { key: app.kubernetes.io/component, operator: In, values: [web, tasks, maintenance{{ if $.Values.vmTier.enabled }}, provisioner{{ end }}] }
+      - { key: app.kubernetes.io/component, operator: In, values: [web, tasks, maintenance{{ if has $.Values.backupHealth.provider (list "aws" "gcp") }}, backup-health{{ end }}{{ if $.Values.vmTier.enabled }}, provisioner{{ end }}] }
   policyTypes: [Egress]
   egress:
     - to:
@@ -407,4 +407,23 @@ spec:
       ports:
         - { protocol: TCP, port: 8000 }
 {{- end }}
+{{- end }}
+
+{{- if and .Values.networkPolicy.enabled (has .Values.backupHealth.provider (list "aws" "gcp")) .Values.networkPolicy.egress.backupProvider.to }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "iki.fullname" . }}-backup-provider
+  labels:
+    {{- include "iki.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "iki.selectorLabels" (dict "ctx" . "component" "backup-health") | nindent 6 }}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        {{- toYaml .Values.networkPolicy.egress.backupProvider.to | nindent 8 }}
+      ports: [{ protocol: TCP, port: 443 }]
 {{- end }}

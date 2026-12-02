@@ -13,7 +13,7 @@ from typing import Any
 
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
-from django.db.models import Max
+from django.db.models import Max, QuerySet
 from django.utils import timezone
 
 from iki_server.core import crypto
@@ -113,7 +113,7 @@ def encryption() -> Check:
 
 
 @dataclass(frozen=True)
-class _Stored:
+class Stored:
     what: str
     storage_uri: str
     version: str
@@ -121,12 +121,18 @@ class _Stored:
     sha256: str
 
 
-def files(*, sample: int | None, hashes: bool, external: bool) -> Check:
+def files(
+    *,
+    sample: int | None,
+    hashes: bool,
+    external: bool,
+    keep_version: Callable[[Stored, str], None] | None = None,
+) -> Check:
     """A file the records name and the check didn't read is a failure, not a pass: a
     restore whose storage isn't configured, or isn't reached, holds no file anyone can
     read, however whole its database is."""
     found = Check("Files in storage")
-    expected = _expected(external=external)
+    expected = _expected(external=external, retained=keep_version is not None)
     if not storage.configured():
         if expected:
             found.problem(
@@ -136,13 +142,15 @@ def files(*, sample: int | None, hashes: bool, external: bool) -> Check:
         else:
             found.note = "File storage isn't configured, and no file is recorded."
         return found
-    kinds: list[Iterable[_Stored]] = [_own_blobs(), _artifacts()]
+    kinds: list[Iterable[Stored]] = [_own_blobs(), _artifacts()]
     if external:
         kinds.append(_external_blobs())
+    if keep_version:
+        kinds.append(_retained())
     for kind in kinds:
         for stored in _sampled(kind, sample):
             found.checked += 1
-            _check_one(found, stored, hashes=hashes)
+            _check_one(found, stored, hashes=hashes, keep_version=keep_version)
     if expected and not found.checked:
         found.problem(f"{expected} stored files are recorded, and none was checked")
     if not external:
@@ -150,17 +158,24 @@ def files(*, sample: int | None, hashes: bool, external: bool) -> Check:
     return found
 
 
-def _expected(*, external: bool) -> int:
+def _expected(*, external: bool, retained: bool) -> int:
     """How many stored files the records name, of the kinds this check reads."""
     from iki_server.files.models import Blob, UploadState
     from iki_server.runs.models import RunArtifact
 
     blobs = Blob.objects.all() if external else Blob.objects.filter(registered_external=False)
     artifacts = RunArtifact.objects.filter(deleted_at__isnull=True, upload__state=UploadState.READY)
-    return blobs.count() + artifacts.count()
+    kept = sum(rows.count() for _, _, rows in _retained_rows()) if retained else 0
+    return blobs.count() + artifacts.count() + kept
 
 
-def _check_one(found: Check, stored: _Stored, *, hashes: bool) -> None:
+def _check_one(
+    found: Check,
+    stored: Stored,
+    *,
+    hashes: bool,
+    keep_version: Callable[[Stored, str], None] | None,
+) -> None:
     bucket_name, key = storage.split_uri(stored.storage_uri)
     try:
         head = storage.head(bucket_name, key, stored.version)
@@ -173,33 +188,44 @@ def _check_one(found: Check, stored: _Stored, *, hashes: bool) -> None:
     if head["size"] != stored.size:
         found.problem(f"{stored.what}: {head['size']} bytes, not {stored.size}")
         return
+    version = head["version"] if keep_version else stored.version
+    if keep_version and (not version or version == "null"):
+        found.problem(f"{stored.what}: no recoverable object version")
+        return
     if hashes:
-        sha256, _ = storage.digest_object(bucket_name, key, stored.version)
+        try:
+            sha256, _ = storage.digest_object(bucket_name, key, version)
+        except Exception as error:
+            found.problem(f"{stored.what}: bytes couldn’t be read ({type(error).__name__})")
+            return
         if sha256 != stored.sha256:
             found.problem(f"{stored.what}: its SHA-256 isn't the one recorded")
+            return
+    if keep_version:
+        keep_version(stored, version)
 
 
-def _own_blobs() -> Iterator[_Stored]:
+def _own_blobs() -> Iterator[Stored]:
     from iki_server.files.models import Blob
 
     rows = Blob.objects.filter(registered_external=False).order_by("pk")
     for pk, uri, version, size, sha256 in rows.values_list(
         "pk", "storage_uri", "object_version", "size", "sha256"
     ).iterator():
-        yield _Stored(f"File contents {sha256[:12]} ({pk})", uri, version, size, sha256)
+        yield Stored(f"File contents {sha256[:12]} ({pk})", uri, version, size, sha256)
 
 
-def _external_blobs() -> Iterator[_Stored]:
+def _external_blobs() -> Iterator[Stored]:
     from iki_server.files.models import Blob
 
     rows = Blob.objects.filter(registered_external=True).order_by("pk")
     for pk, uri, version, size, sha256 in rows.values_list(
         "pk", "storage_uri", "object_version", "size", "sha256"
     ).iterator():
-        yield _Stored(f"Registered file {uri} ({pk})", uri, version, size, sha256)
+        yield Stored(f"Registered file {uri} ({pk})", uri, version, size, sha256)
 
 
-def _artifacts() -> Iterator[_Stored]:
+def _artifacts() -> Iterator[Stored]:
     """Runs' kept files whose retention hasn't ended: Iki deletes the others."""
     from iki_server.files.models import UploadState
     from iki_server.runs.models import RunArtifact
@@ -211,15 +237,53 @@ def _artifacts() -> Iterator[_Stored]:
     )
     for pk, upload_id, size, sha256 in rows.iterator():
         uri = storage.uri(storage.artifact_key(upload_id))
-        yield _Stored(f"Run artifact {pk}", uri, "", size, sha256)
+        yield Stored(f"Run artifact {pk}", uri, "", size, sha256)
 
 
-def _sampled(stored: Iterable[_Stored], sample: int | None) -> Iterable[_Stored]:
+def _retained_rows() -> list[tuple[str, Callable[[Any], str], QuerySet[Any]]]:
+    """Downloadable exports and active checkpoints, until the matching record expires."""
+    from iki_server.bundles.models import BundleExport, ExportState
+    from iki_server.entities.models import RecordExport, RecordExportState
+    from iki_server.files.models import UploadState
+    from iki_server.runs.models import RunCheckpoint
+
+    return [
+        (
+            "Run checkpoint",
+            storage.checkpoint_key,
+            RunCheckpoint.objects.filter(deleted_at__isnull=True, upload__state=UploadState.READY)
+            .order_by("pk")
+            .values_list("upload_id", "upload__size", "upload__sha256"),
+        ),
+        (
+            "Bundle export",
+            storage.bundle_key,
+            BundleExport.objects.filter(state=ExportState.READY)
+            .order_by("pk")
+            .values_list("pk", "size", "sha256"),
+        ),
+        (
+            "Record export",
+            storage.record_export_key,
+            RecordExport.objects.filter(state=RecordExportState.READY)
+            .order_by("pk")
+            .values_list("pk", "size", "sha256"),
+        ),
+    ]
+
+
+def _retained() -> Iterator[Stored]:
+    for name, key, rows in _retained_rows():
+        for pk, size, sha256 in rows.iterator():
+            yield Stored(f"{name} {pk}", storage.uri(key(pk)), "", size, sha256)
+
+
+def _sampled(stored: Iterable[Stored], sample: int | None) -> Iterable[Stored]:
     """All of them, or `sample` of them chosen at random (reservoir sampling, so a large
     table isn't read into memory)."""
     if sample is None:
         return stored
-    chosen: list[_Stored] = []
+    chosen: list[Stored] = []
     pick = random.SystemRandom()
     for seen, item in enumerate(stored):
         if seen < sample:

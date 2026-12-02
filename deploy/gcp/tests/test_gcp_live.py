@@ -91,7 +91,7 @@ from iki_live import REPO, Iki, until
 pytestmark = pytest.mark.gcp_live
 
 #: Bumped when what the suite checks changes: recorded with each passing run.
-SUITE_VERSION = "9"
+SUITE_VERSION = "10"
 #: Services whose Data Access audit logs are on in a project of Iki's own (the logs
 #: module's default), less Cloud Storage's: a shared project's other workloads read there.
 # Cloud SQL's audit logs are cloudsql.googleapis.com's (sqladmin has no audit config).
@@ -1383,7 +1383,8 @@ def stand_up(d: Deployment) -> None:
         "replicas": 1,
     }
     (values / "values-live.yaml").write_text(yaml.safe_dump(live))
-    gcp.helm(*chart, "--timeout", "20m")
+    iki_live.check_upgrade_recovery_gate(gcp, chart)
+    iki_live.check_backup_health(gcp, "gcp")
 
 
 @pytest.fixture(scope="module")
@@ -1819,6 +1820,10 @@ def test_a_vm_tier_run_reads_the_volume_from_its_image_on_a_machine_of_its_own(
     # with it: none of the VM tier's is left.
     until("the run's machine to go", lambda: not machines(deployment), 600, every=20)
     check_attempt_machine(deployment, attempt["worker"])
+
+
+def test_the_collectors_file_replication_lag_is_measured(deployment: Deployment) -> None:
+    iki_live.check_backup_health(deployment.gcp, "gcp", require_lag=True)
 
 
 def test_tearing_down_leaves_only_what_google_cloud_keeps(deployment: Deployment) -> None:

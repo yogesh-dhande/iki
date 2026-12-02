@@ -1,0 +1,72 @@
+# 0343. Inspection copies use the pack's frozen evidence
+
+- Status: Accepted
+- Date: 2026-12-02
+- Refines: [0096](0096-bundles-carry-entities-between-deployments-with-their-history.md),
+  [0126](0126-an-electronic-signature-is-bound-to-the-revision-it-signs.md),
+  [0226](0226-files-are-previewed-by-their-formats-viewers.md),
+  [0335](0335-a-notebook-entry-is-an-entity-and-its-requests-track-each-sample.md)
+
+## Context
+
+An inspection needs a paginated copy a person can read offline alongside
+evidence they can verify. The copy shows the printed signer name, signing time,
+and meaning from the original signature document, as required for
+human-readable records. [21 CFR 11.50](https://www.ecfr.gov/current/title-21/chapter-I/subchapter-A/part-11/subpart-B/section-11.50)
+ADR 0226 uses pdf.js to display a PDF in the browser. A task must be able to
+produce the same copy without a browser, session, or system fonts.
+
+## Decision
+
+A request pins the selected revisions, registry entry revisions and the
+connected selection in one database snapshot. Signed evidence pins keep the
+revision their signer reviewed. The task reads through those pins and uses
+the request time as the cutoff for audit events and signatures. It writes
+under the request's token limits and rechecks current access. Issuing each
+download link also checks the records, files, and scan status of the retained
+artifact. Links and exports follow the usual bundle retention and audit rules.
+
+An inspection pack is an ADR 0096 archive with the signed member index,
+original signature proofs, record history, available original blobs, and an
+inspection section. Each inspection line holds the record and registry
+revisions, content, audit events, comments, and the corresponding PDF path.
+The PDF renders that same evidence. Inspection packs verify with
+`iki bundle verify` and are read-only evidence. Inspection packs can contain
+partial selections and records from more than one project, so importing
+them is refused.
+
+An export request must resolve at least one readable selection. A requested
+record or a reference that the exporter may discover can be withheld. The result records a count without identities. A record whose
+exact history or signature would disclose a hidden reference is withheld in
+full, preserving the meaning of the signature proof. A hidden backlink
+belongs to its unreadable source and is invisible, as on other graph walks
+(ADR 0123). A file held by scanning is listed by checksum for readers of its
+metadata, with its original and inline preview omitted. A registered external
+file keeps its recorded location and checksum in the manifest's file index.
+Comment threads are tracked by roadmap row 62aa. Until that source exists the
+copy lists their unavailability.
+
+FPDF2 writes deterministic PDF bytes from ordered evidence, with the frozen
+time as creation metadata and an embedded, pinned Noto Sans font. It takes
+literal text, with no HTML, script or remote asset loading. A character
+outside the font appears by Unicode code point and name. Notebook tables
+paginate with repeated headings and can lay out wide tables in column
+groups. Attachments carry their checksums and images are shown inline.
+
+The server uses Pillow's native decoders for bounded decoding of
+PNG, JPEG, TIFF, WebP and GIF in the export task. Inputs come from authorized,
+scan-usable blobs and must match their recorded SHA-256 before decoding.
+The task places bounded pixels in the PDF without original metadata. The
+pack preserves available originals alongside that view. Multi-frame images
+show their first frame and the omission is stated. Unavailable image
+previews retain their file and checksum entry. The task also caps selections,
+graph size, pages, and uncompressed archive bytes.
+
+## Consequences
+
+The PDF needs no online access to Iki. With the archive a reader can verify
+its bytes and the original electronic signature proofs offline. A standalone
+PDF carries the signature manifestations and the audited export has a
+distinct file checksum. The server avoids a browser or print service in
+production. The lockfile controls changes to PDF and image encoding, so a
+new renderer version may produce different bytes from the same evidence.

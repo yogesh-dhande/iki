@@ -110,3 +110,9 @@ variable "external_dns" {
   })
   default = null
 }
+
+variable "backup_health" {
+  description = "The RDS instance whose recovery status the backup-health collector reads."
+  type        = object({ database_arn = string, replica_region = string })
+  default     = null
+}

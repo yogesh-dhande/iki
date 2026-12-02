@@ -73,6 +73,15 @@ override_resource {
   }
 }
 
+override_resource {
+  target = module.access.google_service_account.backup_health[0]
+  values = {
+    name   = "projects/iki-test-project/serviceAccounts/iki-test-backup-health@iki-test-project.iam.gserviceaccount.com"
+    email  = "iki-test-backup-health@iki-test-project.iam.gserviceaccount.com"
+    member = "serviceAccount:iki-test-backup-health@iki-test-project.iam.gserviceaccount.com"
+  }
+}
+
 # And the external load balancer's address, which workers reach the server at.
 override_resource {
   target = google_compute_global_address.web
