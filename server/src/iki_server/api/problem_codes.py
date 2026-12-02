@@ -183,6 +183,15 @@ CODES: dict[str, Code] = {
         "chooses one that fits in its starters (ADR 0301).",
         {"errors": _ERRORS},
     ),
+    "review_assignment_refused": Code(
+        409, "The review assignment cannot be changed, as `detail` says.", {"errors": _ERRORS}
+    ),
+    "review_assignment_changed": Code(
+        409, "The assignment version is stale. Read it again before changing it."
+    ),
+    "reviewer_ineligible": Code(
+        409, "This person cannot sign the stage. Refresh the eligible reviewer list."
+    ),
     # --- Records ---------------------------------------------------------------------------
     "choose_project": Code(
         409,

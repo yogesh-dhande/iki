@@ -4,7 +4,7 @@ import hashlib
 import inspect
 import io
 import json
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -1404,6 +1404,41 @@ def test_upstream_as_a_frame_and_as_csv(fake: FakeIki, client: Client) -> None:
     assert client.entities.downstream_csv("TUB-000001", depth=2) == [
         {"hrid": "SAM-000001", "depth": "1"}
     ]
+
+
+def test_review_assignments_use_the_versions_and_due_date_from_the_client(
+    fake: FakeIki, client: Client
+) -> None:
+    route = "/api/v1/entities/QC-000001/review-assignments"
+    user = "01a1ee10-0000-7000-8000-000000000003"
+    row = {"assignee": {"id": user}, "stage": "reviewed", "version": 2}
+    fake.on("GET", route, {"revision": 5, "stages": []})
+    fake.on("GET", route + "/reviewed/eligible", page([{"id": user}]))
+    fake.on("PUT", route + "/reviewed", row)
+    fake.on("GET", "/api/v1/me/review-assignments", page([row]))
+    assignments = client.review_assignments
+    assert assignments.get("QC-000001")["revision"] == 5
+    assert next(iter(assignments.eligible("QC-000001", "reviewed", q="Ada")))["id"] == user
+    assert fake.requests[-1].url.params["q"] == "Ada"
+    changed = assignments.assign(
+        "QC-000001",
+        "reviewed",
+        assignee=user,
+        due_at=datetime(2027, 1, 15, 18, tzinfo=UTC),
+        revision=5,
+        version=1,
+        reason="Covering leave",
+    )
+    assert changed["version"] == 2
+    sent = fake.requests[-1]
+    assert sent.headers["If-Match"] == '"5"'
+    assert json.loads(sent.content) == {
+        "assignee": user,
+        "due_at": "2027-01-15T18:00:00+00:00",
+        "version": 1,
+        "reason": "Covering leave",
+    }
+    assert list(assignments.inbox()) == [changed]
 
 
 def test_signatures_are_read_and_checked_never_given(fake: FakeIki, client: Client) -> None:

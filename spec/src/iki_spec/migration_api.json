@@ -18,7 +18,7 @@
         "iki_oauth": "0005_delegations",
         "iki_org": "0008_registry_roles",
         "iki_plugins": "0007_preflight_baseline",
-        "iki_reviews": "0001_review_procedures",
+        "iki_reviews": "0002_review_assignments",
         "iki_runs": "0060_recalculation_setting",
         "iki_scim": "0002_token_overlap",
         "iki_searches": "0002_searches_of_every_project",

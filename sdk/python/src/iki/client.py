@@ -10,7 +10,7 @@ import platform
 import re
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from importlib import metadata
 from typing import TYPE_CHECKING, Any, BinaryIO, Literal, Unpack, cast
@@ -46,6 +46,7 @@ if TYPE_CHECKING:
         CostSummaryOut,
         CreatedOut,
         DrawPurpose,
+        EligibleReviewerOut,
         EntityOut,
         EntityTypeOut,
         EntryOut,
@@ -98,6 +99,8 @@ if TYPE_CHECKING:
         ProtocolVersionSummary,
         RegistrationOut,
         RequestOut,
+        ReviewAssignmentOut,
+        ReviewAssignmentsOut,
         RevisionDetailOut,
         RevisionOut,
         RunArtifactOut,
@@ -284,6 +287,7 @@ class Client:
         self.spreadsheets = Spreadsheets(self)
         self.costs = Costs(self)
         self.work = Work(self)
+        self.review_assignments = ReviewAssignments(self)
         self.signatures = Signatures(self)
         self.notifications = Notifications(self)
 
@@ -1694,6 +1698,79 @@ class Entries(_Part):
                 json=body,
                 headers=if_match(revision),
             ),
+        )
+
+
+class ReviewAssignments(_Part):
+    """The people named to sign the stages of a record's pinned review procedure."""
+
+    def get(self, ref: str, *, project: str | None = None) -> ReviewAssignmentsOut:
+        """Read the record's review stages, assignments, and record revision."""
+        return cast(
+            "ReviewAssignmentsOut",
+            self._client.request(
+                "GET",
+                _path("/entities/{ref}/review-assignments", ref=ref),
+                params={"project": project} if project is not None else None,
+            ),
+        )
+
+    def eligible(
+        self,
+        ref: str,
+        stage: str,
+        *,
+        q: str = "",
+        project: str | None = None,
+        limit: int = DEFAULT_LIMIT,
+    ) -> Results[EligibleReviewerOut]:
+        """People eligible to sign this stage, optionally matching a name or email."""
+        return _pages(
+            self._client,
+            _path("/entities/{ref}/review-assignments/{stage}/eligible", ref=ref, stage=stage),
+            {"q": q, **({"project": project} if project is not None else {})},
+            limit=limit,
+        )
+
+    def assign(
+        self,
+        ref: str,
+        stage: str,
+        *,
+        assignee: str,
+        due_at: datetime,
+        revision: int,
+        version: int | None,
+        reason: str = "",
+        project: str | None = None,
+    ) -> ReviewAssignmentOut:
+        """Name a reviewer. Use the record revision and assignment version from your read,
+        or version=None for the first assignment. Changing an assignment requires a reason."""
+        return cast(
+            "ReviewAssignmentOut",
+            self._client.request(
+                "PUT",
+                _path("/entities/{ref}/review-assignments/{stage}", ref=ref, stage=stage),
+                json={
+                    "assignee": assignee,
+                    "due_at": due_at.isoformat(),
+                    "version": version,
+                    "reason": reason,
+                },
+                params={"project": project} if project is not None else None,
+                headers=if_match(revision),
+            ),
+        )
+
+    def inbox(
+        self, *, project: str | None = None, limit: int = DEFAULT_LIMIT
+    ) -> Results[ReviewAssignmentOut]:
+        """My pending review assignments, earliest due first."""
+        return _pages(
+            self._client,
+            "/me/review-assignments",
+            {"project": project} if project is not None else None,
+            limit=limit,
         )
 
 
