@@ -457,7 +457,10 @@ def build() -> MCPServer:
                 description="Current assignment version, or null for the first nomination.", ge=1
             ),
         ],
-        reason: Reason,
+        reason: Annotated[
+            str,
+            Field(max_length=2000, description="Required for a substitution or due-date change."),
+        ] = "",
         project: UUID | None = None,
     ) -> CallToolResult:
         """Name an eligible person to make a pinned review decision. Use the revision and

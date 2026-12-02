@@ -1418,7 +1418,6 @@ async def test_agents_route_a_review_and_the_named_person_can_find_it(world: Wor
             assignee=reviewer,
             due_at="2027-01-15T18:00:00Z",
             version=None,
-            reason="",
         )
     )
     assert row["assignee"]["id"] == reviewer
