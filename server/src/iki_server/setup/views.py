@@ -71,6 +71,12 @@ View = Callable[..., HttpResponse]
 def requires_grant(view: View) -> View:
     @wraps(view)
     def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:  # noqa: ANN401
+        if request.method == "POST":
+            with transaction.atomic():
+                Installation.locked()
+                if grants.current(request) is None:
+                    return redirect("setup:start")
+                return view(request, *args, **kwargs)
         if grants.current(request) is None:
             return redirect("setup:start")
         return view(request, *args, **kwargs)

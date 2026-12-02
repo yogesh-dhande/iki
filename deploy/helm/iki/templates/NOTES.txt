@@ -10,10 +10,15 @@ image has loaded and passed its checks. If it isn't, its readiness says why:
   curl http://localhost:8091/healthz/ready
 {{- end }}
 
+{{- if and .Release.IsInstall .Values.operatorBootstrap.existingSecret (not .Values.recoveryMode) }}
+The operator bootstrap Job staged sign-in. The invited administrator completes setup
+by signing in at {{ .Values.publicUrl }}. Remove the bootstrap Secret after the Job completes.
+{{- else }}
 First install? Set up sign-in with a one-time link (valid for 60 minutes):
   kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "iki.fullname" . }}-web -- iki-server setup_link
 Open the link it prints and follow the wizard. It connects your identity
 provider; whoever signs in at the end becomes the first administrator.
+{{- end }}
 
 Sign-in broken later (for example after changing identity providers)?
   kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "iki.fullname" . }}-web -- iki-server setup_link --recover
