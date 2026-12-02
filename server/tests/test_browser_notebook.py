@@ -16,6 +16,7 @@ import pytest
 from org_world import World
 from playwright.sync_api import Page, expect
 from test_browser import (  # noqa: F401 - fixtures
+    PAGE_ERRORS,
     _orm_beside_playwright,
     assert_clean,
     browser,
@@ -360,7 +361,7 @@ def test_an_entry_started_from_a_protocol_shows_its_steps_and_keeps_them(
     )
     assert_clean(page)
 
-    doc.get_by_role("textbox", name="Text").last.click()
+    doc.get_by_role("textbox", name="Text").last.press("End")
     page.keyboard.type("Thawed vial 3 at 09:10; 92% viable.")
     expect(doc.get_by_role("status")).to_have_text(re.compile(r"^Saved at "))
     _revision, body, pending = notebooks.draft(entry)
@@ -610,8 +611,11 @@ def test_a_template_manager_adds_the_experiment_template_and_an_author_starts_fr
     )
     signed(world, "admin", str(successor.entity.pk), "signed", field="review")
     published = NotebookTemplate.objects.get(pk=successor.entity.pk)
-    dialog.get_by_role("button", name="Create entry").click()
+    with page.expect_response(f"**/notebook-templates/{template.pk}/start-from") as refused:
+        dialog.get_by_role("button", name="Create entry").click()
+    assert refused.value.status == 409
     expect(dialog.get_by_text(re.compile("A newer edition is available"))).to_be_visible()
+    PAGE_ERRORS[page][:] = [e for e in PAGE_ERRORS[page] if "status of 409 (Conflict)" not in e]
     expect(dialog.locator(".nb-start-carried").get_by_text("Revised purpose")).to_be_visible()
     assert not NotebookEntry.objects.filter(title="SPR binding of ABL1 to imatinib").exists()
 
