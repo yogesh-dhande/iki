@@ -11,6 +11,7 @@ from test_notebook_protocols import approve, date_in, draft, family, publish, ru
 from test_signatures import begin, ready, second_factor_provider, signed, standing
 from test_states import put, roles
 
+from iki_plugin_iki__core.models import NotebookTemplate
 from iki_server.entities import notebook_templates, services
 from iki_server.entities.models import Entity
 from iki_server.org.services import Refused
@@ -94,11 +95,11 @@ def test_templates_have_review_history_and_require_a_manager(world: World) -> No
     )
     assert response(client.get(f"/projects/{world.project.pk}/notebook/entries"))["items"] == []
     assert client.get(f"/notebook-entries/{template.pk}/draft").status_code == 404
-    problem(
-        client.patch(ref, {"body": [{**prompt(), "prompt_answer": "Value"}]}, headers=seen(2)),
-        422,
-        "validation_failed",
-    )
+    for answered in (
+        {**prompt(), "prompt_answer": "Value"},
+        {"kind": "checklist", "steps": [{"text": "Instrument log reviewed", "checked": True}]},
+    ):
+        problem(client.patch(ref, {"body": [answered]}, headers=seen(2)), 422, "validation_failed")
 
 
 def test_shared_template_starts_an_entry_and_keeps_its_pin_when_retired(world: World) -> None:
@@ -320,6 +321,10 @@ def test_research_author_publishes_and_a_successor_supersedes_the_edition(world:
     assert response(author.get(ref))["approved_revision"] == initial_approval
     entry = response(reader.post(f"{ref}/start-from", payload), 201)
 
+    another_draft = response(
+        author.post(f"{ref}/editions", {}, headers=seen(initial_approval)),
+        201,
+    )
     successor = response(
         author.post(
             f"{ref}/editions", {"title": "Revised blank form"}, headers=seen(initial_approval)
@@ -331,11 +336,14 @@ def test_research_author_publishes_and_a_successor_supersedes_the_edition(world:
     assert [r["id"] for r in response(reader.get(library, **parameters))["items"]] == [original]
     assert [r["id"] for r in response(author.get(library, **parameters))["items"]] == [
         original,
+        another_draft["id"],
         successor["id"],
     ]
     assert reader.get(replace_ref).status_code == 404
 
     latest = publish_template(world, successor["id"])
+    with pytest.raises(Refused, match="A newer edition is already published"):
+        begin(world, "editor", another_draft["id"], "signed", field="review")
     assert [r["id"] for r in response(reader.get(library, **parameters))["items"]] == [
         successor["id"],
     ]
@@ -381,6 +389,12 @@ def test_regulated_template_requires_independent_approval_and_supports_signed_re
     signed(world, "admin", template, "recorded", field="review", reason="Clarify the instructions.")
     returned = response(author.get(ref))
     assert returned["review"] == "recorded" and not returned["can_start"]
+    assert (
+        author.patch(
+            ref, {"body": [prompt("Analyst")]}, headers=seen(returned["revision"])
+        ).status_code
+        == 422
+    )
     fixed = response(
         author.patch(
             ref,
@@ -440,3 +454,42 @@ def test_regulated_destination_cannot_run_a_research_edition(world: World) -> No
         {"project": project_id, "title": "Regulated run", "section_date": date_in()},
     )
     assert refused.status_code == 409 and "independent approver" in refused.json()["detail"]
+
+
+def test_legacy_template_can_seed_an_edition_and_cannot_issue_an_unsigned_form(
+    world: World,
+) -> None:
+    ready(world)
+    choose(world, "author_signed")
+    choose_template(world)
+    roles(world, editor=(MANAGER,))
+    author = Api(world.browser("editor"))
+    project = str(world.project.pk)
+    library = "/notebook-templates"
+    legacy = response(
+        author.post(library, {"project": project, "title": "Legacy form", "body": [prompt()]}),
+        201,
+    )
+    # The upgrade adds Draft as the stored state without inventing a review pin or signature.
+    NotebookTemplate.objects.filter(pk=legacy["id"]).update(review_procedure=None, review_flow=None)
+    ref = f"{library}/{legacy['id']}"
+    assert response(author.get(ref))["review"] is None
+    payload = {"project": project, "title": "Record", "section_date": date_in()}
+    assert author.post(f"{ref}/start-from", payload).status_code == 409
+
+    fresh = response(author.post(f"{ref}/editions", {}, headers=seen(legacy["revision"])), 201)
+    assert fresh["family_id"] == legacy["id"] and fresh["review"] == "recorded"
+    assert fresh["body"][0]["prompt_label"] == legacy["body"][0]["prompt_label"]
+    assert fresh["body"][0]["block_id"] != legacy["body"][0]["block_id"]
+    problem(
+        author.patch(
+            f"/entities/{legacy['id']}",
+            {"values": {"original_template": fresh["id"]}},
+            headers=seen(legacy["revision"]),
+        ),
+        422,
+        "validation_failed",
+    )
+    revision = publish_template(world, fresh["id"])
+    entry = response(author.post(f"{library}/{fresh['id']}/start-from", payload), 201)
+    assert entry["template_start"] == {"record_id": fresh["id"], "record_revision": revision}

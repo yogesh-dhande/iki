@@ -200,12 +200,11 @@ def validate_plan(plan: pipeline.Plan) -> None:
             # retirement with starts, which only need to lock the family.
             root = plan.stored.get(ORIGINAL) or plan.entity.pk
             _lock_family(root)
-            if (
-                field == REVIEW
-                and _approved(_family_editions(root)).filter(pk__gt=plan.entity.pk).exists()
-            ):
-                raise Refused("A newer edition is already published. Start a new draft.")
+            if field == REVIEW and (why := _superseded_draft(root, plan.entity.pk)):
+                raise Refused(why)
         return
+    if ORIGINAL in plan.values and not plan.new:
+        raise Invalid({ORIGINAL: ["A template edition stays in the family where it was created."]})
     if (
         plan.new
         and (root := plan.values.get(ORIGINAL))
@@ -224,6 +223,12 @@ def validate_plan(plan: pipeline.Plan) -> None:
 
 def _lock_family(root: UUID) -> None:
     Entity.objects.select_for_update(no_key=True).only("pk").get(pk=root)
+
+
+def _superseded_draft(root: UUID, edition: UUID) -> str | None:
+    if _approved(_family_editions(root)).filter(pk__gt=edition).exists():
+        return "A newer edition is already published. Start a new draft."
+    return None
 
 
 def state_problem(
@@ -246,6 +251,10 @@ def state_problem(
         return "A published edition keeps its approval. Start a new draft."
     if state.name == "signed" and user.pk != entity.created_by_id:
         return "Only the author who created this edition can publish it in Research."
+    if state.name in FINAL and (
+        why := _superseded_draft(values.get(ORIGINAL) or entity.pk, entity.pk)
+    ):
+        return why
     if state.locks:
         try:
             validate_body(values.get(notebooks.BODY) or [])
@@ -260,9 +269,12 @@ def new_draft(
 ) -> services.Saved:
     owner = services.owner_of(source)
     require_manager(user, owner)
+    source = NotebookTemplate.objects.select_for_update(of=("entity",), no_key=True).get(
+        pk=source.pk
+    )
     root = family_of(source)
-    _lock_family(root)
-    source.refresh_from_db()
+    if root != source.pk:
+        _lock_family(root)
     if source.revision != expected:
         raise services.Stale(source.revision)
     latest = _approved(_family_editions(root)).order_by("-pk").first()
