@@ -60,6 +60,8 @@ ACTIONS: dict[str, str] = {
     "team.restored": "Restored a team",
     "team.member_added": "Added a team member",
     "team.member_removed": "Removed a team member",
+    "team.admin_granted": "Appointed a Team Admin",
+    "team.admin_revoked": "Removed a Team Admin",
     "project.created": "Created a project",
     "project.updated": "Changed a project",
     "project.archived": "Archived a project",

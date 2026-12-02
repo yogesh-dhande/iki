@@ -17,7 +17,7 @@ Every change is recorded in the audit log, in the same transaction, and
 the people it's about are notified (ADR 0030).
 """
 
-from typing import Any
+from typing import Any, Literal
 
 from django.db import IntegrityError, transaction
 from django.db.models import Q
@@ -27,6 +27,7 @@ from iki_server.accounts.models import User
 from iki_server.audit import log as audit
 from iki_server.notifications import kinds as notification_kinds
 from iki_server.notifications.services import notify
+from iki_server.org import permissions
 from iki_server.org.models import (
     LabRoleGrant,
     OrgRole,
@@ -37,7 +38,11 @@ from iki_server.org.models import (
     Registry,
     Team,
     TeamMembership,
+    TeamRole,
 )
+from iki_server.org.permissions import Action
+
+RosterOperation = Literal["add", "remove"]
 
 
 class Refused(Exception):  # noqa: N818 - reads as "the change was refused"
@@ -180,7 +185,11 @@ def linked_groups(team: Team) -> list[str]:
     """The identity provider groups that decide this team's members, if any."""
     from iki_server.scim.models import ScimGroup
 
-    return list(ScimGroup.objects.filter(team=team).values_list("display_name", flat=True))
+    return list(
+        ScimGroup.objects.filter(team=team)
+        .order_by("display_name")
+        .values_list("display_name", flat=True)
+    )
 
 
 def _require_hand_managed(team: Team) -> None:
@@ -224,48 +233,123 @@ def set_team_archived(team: Team, archived: bool, *, by: User) -> None:
         )
 
 
-def add_team_member(team: Team, user: User, *, by: User) -> None:
-    _require_active(user)
-    if user.is_service_account:
-        raise Refused(
-            "Service accounts don’t join teams. Give them a role in each project they need."
-        )
+def roster_membership(
+    team: Team, user: User, operation: RosterOperation, *, by: User
+) -> TeamMembership | None:
+    """Validate a proposed change and return the current membership, if any."""
+    permissions.require(by, Action.TEAM_ROSTER_MANAGE, team)
     _require_hand_managed(team)
-    with transaction.atomic():
-        _, created = TeamMembership.objects.get_or_create(
-            team=team, user=user, defaults={"added_by": by}
-        )
-        if created:
-            audit.record("team.member_added", actor=by, target=user, team=team)
-            notify(
-                [user],
-                notification_kinds.TEAM_ADDED,
-                title=f"{by.get_full_name()} added you to the team {team.name}",
-                path=f"/teams/{team.slug}/",
-                actor=by,
+    if operation == "add":
+        if user.pk == by.pk and not permissions.can(by, Action.TEAM_MANAGE, team):
+            raise Refused("You can’t add yourself to a team you administer.")
+        _require_active(user)
+        if user.is_service_account:
+            raise Refused(
+                "Service accounts don’t join teams. Give them a role in each project they need."
             )
+    membership = TeamMembership.objects.filter(team=team, user=user).first()
+    if (
+        operation == "remove"
+        and membership is not None
+        and membership.role == TeamRole.ADMIN
+        and not permissions.can(by, Action.TEAM_MANAGE, team)
+    ):
+        raise Refused("Only an Org Admin can remove a Team Admin from the roster.")
+    return membership
 
 
-def remove_team_member(team: Team, user: User, *, by: User) -> None:
+def _locked_team(team: Team) -> Team:
+    return Team.objects.select_for_update(no_key=True).get(pk=team.pk)
+
+
+def add_team_member(team: Team, user: User, *, by: User) -> TeamMembership:
     from iki_server.reviews import assignments
 
-    _require_hand_managed(team)
     with transaction.atomic():
+        team = _locked_team(team)
+        membership = roster_membership(team, user, "add", by=by)
+        if membership is not None:
+            return membership
         projects = Project.objects.filter(memberships__team=team)
         assignments.lock_membership_projects(projects)
-        deleted, _ = TeamMembership.objects.filter(team=team, user=user).delete()
-        if deleted:
-            assignments.roles_changed(
-                actor=by, projects=projects, users=User.objects.filter(pk=user.pk)
-            )
-            audit.record("team.member_removed", actor=by, target=user, team=team)
-            notify(
-                [user],
-                notification_kinds.TEAM_REMOVED,
-                title=f"{by.get_full_name()} removed you from the team {team.name}",
-                path="/teams/",
-                actor=by,
-            )
+        membership = TeamMembership.objects.create(team=team, user=user, added_by=by)
+        assignments.roles_changed(
+            actor=by, projects=projects, users=User.objects.filter(pk=user.pk)
+        )
+        audit.record("team.member_added", actor=by, target=user, team=team)
+        notify(
+            [user],
+            notification_kinds.TEAM_ADDED,
+            title=f"{by.get_full_name()} added you to the team {team.name}",
+            path=f"/teams/{team.slug}/",
+            actor=by,
+        )
+        return membership
+
+
+def remove_team_member(team: Team, user: User, *, by: User) -> bool:
+    from iki_server.reviews import assignments
+
+    with transaction.atomic():
+        team = _locked_team(team)
+        membership = roster_membership(team, user, "remove", by=by)
+        if membership is None:
+            return False
+        projects = Project.objects.filter(memberships__team=team)
+        assignments.lock_membership_projects(projects)
+        if membership.role == TeamRole.ADMIN:
+            _record_team_role(team, user, TeamRole.ADMIN, TeamRole.MEMBER, by=by, path="/teams/")
+        membership.delete()
+        assignments.roles_changed(
+            actor=by, projects=projects, users=User.objects.filter(pk=user.pk)
+        )
+        audit.record("team.member_removed", actor=by, target=user, team=team)
+        notify(
+            [user],
+            notification_kinds.TEAM_REMOVED,
+            title=f"{by.get_full_name()} removed you from the team {team.name}",
+            path="/teams/",
+            actor=by,
+        )
+        return True
+
+
+def set_team_role(team: Team, user: User, role: TeamRole, *, by: User) -> TeamMembership | None:
+    """Change roster authority. Project grants depend on the membership itself."""
+    with transaction.atomic():
+        team = _locked_team(team)
+        permissions.require(by, Action.TEAM_MANAGE, team)
+        _require_hand_managed(team)
+        membership = TeamMembership.objects.filter(team=team, user=user).first()
+        if membership is not None and role != membership.role:
+            if role == TeamRole.ADMIN:
+                _require_active(user)
+                if user.is_service_account or user.is_placeholder:
+                    raise Refused("Choose an active person on the team as a Team Admin.")
+            before = TeamRole(membership.role)
+            membership.role = role
+            membership.save(update_fields=["role"])
+            _record_team_role(team, user, before, role, by=by, path=f"/teams/{team.slug}/")
+        return membership
+
+
+def _record_team_role(
+    team: Team, user: User, before: TeamRole, role: TeamRole, *, by: User, path: str
+) -> None:
+    if role == TeamRole.ADMIN:
+        kind = notification_kinds.TEAM_ADMIN_GRANTED
+        title = f"{by.get_full_name()} made you a Team Admin of {team.name}"
+    else:
+        kind = notification_kinds.TEAM_ADMIN_REVOKED
+        title = f"{by.get_full_name()} removed your Team Admin role in {team.name}"
+    audit.record(
+        kind.key,
+        actor=by,
+        target=user,
+        team=team,
+        data={"role": [before, role]},
+    )
+    notify([user], kind, title=title, path=path, actor=by)
 
 
 # --- Projects ------------------------------------------------------------------

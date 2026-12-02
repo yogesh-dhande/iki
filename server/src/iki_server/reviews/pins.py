@@ -151,6 +151,14 @@ def misfits(
     """Why ``procedure``'s ``flows`` can't review ``type_name``'s records (unless not
     ``own``) or those of any type that follows them, however far, one sentence each, as
     the validator says them; empty if they fit (ADR 0301)."""
+    from iki_server.entities import notebook_templates
+
+    template = registry.is_a(type_name, notebook_templates.TYPE)
+    template_procedure = procedure.qualified_name == notebook_templates.REVIEW_PROCEDURE
+    if template and not template_procedure:
+        return ["Choose the notebook template approval procedure for controlled blank forms."]
+    if template_procedure and not template:
+        return ["The notebook template approval procedure is for controlled blank forms."]
     flows = list(flows)
     types = registry.types()
     out: list[str] = []

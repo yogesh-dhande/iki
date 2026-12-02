@@ -1500,6 +1500,35 @@ def test_signatures_are_read_and_checked_never_given(fake: FakeIki, client: Clie
     assert not [name for name in dir(client.signatures) if name.startswith("sign")]
 
 
+def test_team_membership_preview_and_writes(fake: FakeIki, client: Client) -> None:
+    team, user = "01a1ee10-0000-7000-8000-000000000001", "01a1ee10-0000-7000-8000-000000000002"
+    base = f"/api/v1/teams/{team}/members"
+    person = f"{base}/{user}"
+    ordinary = {"user": {"id": user}, "role": "member"}
+    admin = {**ordinary, "role": "admin"}
+    preview = {
+        "changes_membership": True,
+        "projects": [],
+        "assignments": [],
+        "next_assignment_cursor": None,
+    }
+    fake.on("GET", base, page([]), page([ordinary]))
+    fake.on("POST", f"{person}/preview", preview)
+    fake.on("PUT", person, ordinary)
+    fake.on("PUT", f"{person}/role", admin)
+    fake.on("DELETE", person, httpx2.Response(204))
+
+    assert client.teams.preview(team, user, "add") == preview
+    assert fake.body("POST", f"{person}/preview") == {"operation": "add"}
+    assert list(client.teams.members(team)) == []
+    assert client.teams.add_member(team, user)["role"] == "member"
+    assert next(iter(client.teams.members(team)))["user"]["id"] == user
+    assert client.teams.set_role(team, user, "admin")["role"] == "admin"
+    assert fake.body("PUT", f"{person}/role") == {"role": "admin"}
+    client.teams.remove_member(team, user)
+    assert fake.sent("DELETE", person)
+
+
 def test_every_list_is_read_a_page_of_limit_at_a_time(client: Client) -> None:
     """ADR 0291: every method that reads a list takes ``limit``, 50 by default as the API's
     own, and returns a :class:`Results` that follows the pages; none says ``page_size``."""

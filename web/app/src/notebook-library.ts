@@ -1,6 +1,6 @@
 /**
  * A project's notebook library (ADR 0335): its protocols, each a method with versions
- * signed before they're published, and its entry templates, plain reusable documents.
+ * signed before they're published, and its entry templates, reusable blank forms with approved editions.
  * Either can be shared with chosen projects or the whole deployment; a project reads what's
  * shared with it through its own ID, and runs or starts from it there.
  */

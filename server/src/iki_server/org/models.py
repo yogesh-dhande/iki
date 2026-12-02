@@ -122,6 +122,11 @@ class Team(models.Model):
         return self.archived_at is not None
 
 
+class TeamRole(models.TextChoices):
+    MEMBER = "member", "Member"
+    ADMIN = "admin", "Team Admin"
+
+
 class TeamMembership(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
     team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="memberships")
@@ -132,6 +137,9 @@ class TeamMembership(models.Model):
         settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
     )
     added_at = models.DateTimeField(auto_now_add=True)
+    role = models.CharField(
+        max_length=6, choices=TeamRole, default=TeamRole.MEMBER, db_default=TeamRole.MEMBER
+    )
 
     class Meta:
         db_table = "iki_team_membership"

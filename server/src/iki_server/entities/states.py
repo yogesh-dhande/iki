@@ -403,6 +403,7 @@ def conditions_of(
         holds,
         notebook_capture,
         notebook_references,
+        notebook_templates,
         notebooks,
         protocols,
         requests,
@@ -465,7 +466,11 @@ def conditions_of(
                 found[candidate.name] = (notebooks.CHECKPOINT_NEEDED, None)
             if entity.pk in capture_blockers and (candidate.signatures or candidate.locks):
                 found[candidate.name] = (capture_blockers[entity.pk], None)
-            why = protocols.state_problem(user, entity, field, candidate, ask.values)
+            why = (
+                notebook_templates.state_problem(user, entity, field, candidate, ask.values)
+                if registry.is_a(entity.type, notebook_templates.TYPE)
+                else protocols.state_problem(user, entity, field, candidate, ask.values)
+            )
             if why and candidate.name not in found:
                 found[candidate.name] = (why, None)
         completion = requests.spec_of(entity.type)
