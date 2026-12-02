@@ -1305,3 +1305,37 @@ export function timelineOf(edits: readonly NotebookEdit[]): Checkpointed[] {
   if (open.checkpoint || open.autosaves.length) out.push(open);
   return out;
 }
+
+// --- Mentioning with @ ------------------------------------------------------------------
+
+/** How far back from the caret "@" is looked for: a name or an ID, not a sentence. */
+const MENTION_REACH = 40;
+
+/**
+ * What's typed after an "@" the caret is in, to mention a record, run or file: the "@"
+ * starts a word (it follows the start, a space or an opening bracket or quote, so an email
+ * address doesn't start one), and what follows it is on its line and short. Null if the
+ * caret isn't in one. A mention already made never starts another.
+ */
+export function mentionQuery(
+  spans: readonly Span[],
+  caret: number,
+): { start: number; query: string } | null {
+  let text = "";
+  const made = new Set<number>();
+  for (const span of spans) {
+    if (span.mention) made.add(text.length);
+    text += span.text;
+  }
+  for (let at = caret - 1; at >= 0 && caret - at <= MENTION_REACH + 1; at--) {
+    const char = text[at];
+    if (made.has(at) || char === "\n") return null;
+    if (char !== "@") continue;
+    const before = at > 0 ? (text[at - 1] ?? "") : "";
+    if (before && !/[\s([{"'“‘]/u.test(before)) return null;
+    const query = text.slice(at + 1, caret);
+    if (/^\s/u.test(query) || /\s{2}/u.test(query)) return null;
+    return { start: at, query };
+  }
+  return null;
+}

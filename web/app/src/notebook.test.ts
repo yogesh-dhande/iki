@@ -9,6 +9,9 @@ import {
   grouped,
   hasMark,
   marksAt,
+  mentionQuery,
+  mentionSpan,
+  mentionsOf,
   merge,
   normalize,
   ORDER_CONFLICT,
@@ -79,6 +82,65 @@ describe("prose spans", () => {
       { text: " buffer" },
     ]);
     expect(textOf(replaceText(spans, 0, 4, "HEPES", []))).toBe("HEPES buffer");
+  });
+});
+
+describe("mentions in text", () => {
+  const PLASMID = "00000000-0000-7000-8000-00000000a001";
+  const BUFFER = "00000000-0000-7000-8000-00000000a002";
+
+  it("keeps a mention as a span of its own, never joined to the text beside it", () => {
+    const spans = normalize([
+      { text: "Transformed " },
+      { text: "@", mention: PLASMID },
+      { text: "@", mention: PLASMID },
+      { text: " into DH5α" },
+    ]);
+    expect(spans).toEqual([
+      { text: "Transformed " },
+      mentionSpan(PLASMID),
+      mentionSpan(PLASMID),
+      { text: " into DH5α" },
+    ]);
+    expect(mentionsOf([...spans, mentionSpan(BUFFER)])).toEqual([PLASMID, BUFFER]);
+    // What's typed straight after it is text, not part of the mention.
+    expect(replaceText(spans, 13, 13, ",")).toEqual([
+      { text: "Transformed " },
+      mentionSpan(PLASMID),
+      { text: "," },
+      mentionSpan(PLASMID),
+      { text: " into DH5α" },
+    ]);
+  });
+
+  it("marks the text around a mention, and not the mention", () => {
+    const spans = [{ text: "Lyse in " }, mentionSpan(BUFFER), { text: " on ice" }];
+    const bold = toggleMark(spans, 0, 16, "bold");
+    expect(bold).toEqual([
+      { text: "Lyse in ", marks: ["bold"] },
+      mentionSpan(BUFFER),
+      { text: " on ice", marks: ["bold"] },
+    ]);
+    expect(hasMark(bold, 0, 16, "bold")).toBe(true);
+  });
+
+  it("finds what's typed after an @ that starts a word", () => {
+    const typed = (text: string, caret = text.length) => mentionQuery([{ text }], caret);
+    expect(typed("@")).toEqual({ start: 0, query: "" });
+    expect(typed("Lysed in @RIPA")).toEqual({ start: 9, query: "RIPA" });
+    expect(typed("Grown in (@LB br")).toEqual({ start: 10, query: "LB br" });
+    expect(typed("See @SMP-12 and more", 11)).toEqual({ start: 4, query: "SMP-12" });
+    // An email address, a space straight after the @, or a new line isn't one.
+    expect(typed("ask lab@example.org")).toBeNull();
+    expect(typed("@ RIPA")).toBeNull();
+    expect(typed("@RIPA\nbuffer")).toBeNull();
+    expect(typed("no at sign")).toBeNull();
+  });
+
+  it("never starts a search from a mention already made", () => {
+    const spans = [{ text: "Used " }, mentionSpan(BUFFER), { text: "buff" }];
+    expect(mentionQuery(spans, 10)).toBeNull();
+    expect(mentionQuery([...spans, { text: " @Tr" }], 14)).toEqual({ start: 11, query: "Tr" });
   });
 });
 

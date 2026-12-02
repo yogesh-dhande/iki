@@ -49,6 +49,7 @@ import { signaturesQuery } from "./entity-signatures";
 import { EntryContext } from "./notebook-context";
 import { NotebookDocument } from "./notebook-document";
 import { NotebookEditor } from "./notebook-editor";
+import { WithReferences } from "./notebook-mention";
 import { MethodCard, outcomesOf, ProtocolRunPanel, StepActions } from "./notebook-run";
 import { StartFromDialog } from "./notebook-start";
 
@@ -285,15 +286,21 @@ function ReadOnlyEntry({
           <div className="nb-bar-actions">{actions}</div>
         </div>
         {why ? <p className="nb-pending muted">{why}</p> : null}
-        <NotebookDocument
+        <WithReferences
+          entryId={entity.id}
+          document={readsDraft ? { draft: draft.data?.edit ?? 0 } : { revision: entity.revision }}
           body={body ?? []}
-          {...(pinned ? { outcomes: pinned.outcomes } : {})}
-          empty={
-            type?.name === "iki/core.NotebookEntry"
-              ? "Nothing written yet."
-              : "Nothing written in it yet."
-          }
-        />
+        >
+          <NotebookDocument
+            body={body ?? []}
+            {...(pinned ? { outcomes: pinned.outcomes } : {})}
+            empty={
+              type?.name === "iki/core.NotebookEntry"
+                ? "Nothing written yet."
+                : "Nothing written in it yet."
+            }
+          />
+        </WithReferences>
       </section>
     </EntryContext.Provider>
   );

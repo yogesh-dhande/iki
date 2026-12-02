@@ -367,7 +367,11 @@ function TableColumns({ table, types }: { table: ResultTable; types: readonly En
       {table.columns
         .map((c) => {
           const f = field(c.field);
-          return columnHeading(c, f ? { label: f.label, unit: f.unit ?? null } : undefined);
+          return columnHeading(
+            c,
+            f ? { label: f.label, unit: f.unit ?? null } : undefined,
+            f?.input_units,
+          );
         })
         .join(", ")}
       .

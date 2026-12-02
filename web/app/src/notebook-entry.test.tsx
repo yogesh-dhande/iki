@@ -6,7 +6,7 @@
  */
 
 import type { Schemas } from "@ikisci/sdk";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -752,5 +752,250 @@ describe("a notebook entry's page", () => {
     const table = within(dialog).getByRole("table", { name: "Keys in a notebook entry" });
     expect(table).toHaveTextContent(/Checkpoint now/);
     expect(table).toHaveTextContent(/Bold/);
+  });
+});
+
+// --- Records in what's written ---------------------------------------------------------
+
+const LYSATE_ID = "00000000-0000-7000-8000-00000000a001";
+const BUFFER_ID = "00000000-0000-7000-8000-00000000a002";
+const HIDDEN_ID = "00000000-0000-7000-8000-00000000a003";
+const REFERENCES = `/api/v1/notebook-entries/${ENTRY_ID}/references`;
+
+function found(id: string, title: string, hrid: string, detail: string) {
+  return {
+    kind: "entity",
+    id,
+    hrid,
+    title,
+    detail,
+    type: "acme/lims.Sample",
+    projects: [{ id: KINASE.id, name: KINASE.name, slug: KINASE.slug }],
+    href: `/entities/${hrid}/`,
+    query: null,
+  };
+}
+
+const LYSATE = found(LYSATE_ID, "HEK293 lysate", "SMP-000001", "Sample");
+const BUFFER = found(BUFFER_ID, "RIPA lysis buffer", "BUF-000002", "Buffer");
+
+/** Iki's search: what was used lately with nothing typed, the matches with something. */
+function searching(call: Sent) {
+  const q = call.query.get("q") ?? "";
+  const matches = [LYSATE, BUFFER].filter((r) =>
+    `${r.title} ${r.hrid}`.toLowerCase().includes(q.toLowerCase()),
+  );
+  return {
+    q,
+    groups: q
+      ? [
+          {
+            kind: "entities",
+            label: "Entities",
+            total: matches.length,
+            more_than_total: false,
+            href: null,
+            results: matches,
+          },
+        ]
+      : [],
+    searched_records: Boolean(q),
+    recent: [BUFFER],
+    projects_readable: 1,
+  };
+}
+
+const LYSATE_NOW = {
+  id: LYSATE_ID,
+  title: "HEK293 lysate",
+  hrid: "SMP-000001",
+  type: "acme/lims.Sample",
+  revision: 3,
+  entry_revision: null,
+  pinned: false,
+  newer_version_available: false,
+  run_snapshot: null,
+  values: [{ field: "volume", label: "Volume", value: 1.5, unit: "mL" }],
+  files: [],
+};
+
+describe("records in an entry", () => {
+  it("mentions a record by typing @, choosing with the arrow keys and Enter", async () => {
+    onEntry();
+    answer("GET /api/v1/search", searching);
+    answer(`GET ${REFERENCES}`, (call: Sent) => {
+      const body = (calls("PUT", DRAFT).at(-1)?.body as { body: ServerBlock[] } | undefined)?.body;
+      const said = body?.some((b) => b.kind === "prose" && b.prose.some((s) => s.mention));
+      expect(call.query.get("draft")).toBe("true");
+      return page(
+        said ? [{ block_id: B2, kind: "mention", record_id: LYSATE_ID, target: LYSATE_NOW }] : [],
+      );
+    });
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const doc = await editor();
+    const empty = last(within(doc).getAllByRole("textbox", { name: "Text" }));
+    await user.click(empty);
+    await user.keyboard("Lysed in @");
+    // Before anything's typed, what was used lately.
+    const list = await within(doc).findByRole("listbox", { name: "Mention a record, run or file" });
+    expect(
+      await within(list).findByRole("option", { name: /RIPA lysis buffer/ }),
+    ).toHaveTextContent("Used lately");
+    await user.keyboard("lys");
+    await waitFor(() => {
+      expect(within(list).getAllByRole("option")).toHaveLength(2);
+    });
+    // Each option is announced from the text box, as it's chosen.
+    expect(within(doc).getByText(/^2 matches\. Up and down to choose/)).toHaveAttribute(
+      "role",
+      "status",
+    );
+    const options = within(list).getAllByRole("option");
+    expect(empty).toHaveAttribute("aria-controls", list.id);
+    expect(empty).toHaveAttribute("aria-autocomplete", "list");
+    expect(empty).toHaveAttribute("aria-activedescendant", options[0]?.id);
+    await user.keyboard("{ArrowDown}");
+    expect(empty).toHaveAttribute("aria-activedescendant", options[1]?.id);
+    expect(options[1]).toHaveAttribute("aria-selected", "true");
+    expect(options[1]).toHaveTextContent("HEK293 lysate");
+    await user.keyboard("{Enter}");
+    expect(within(doc).queryByRole("listbox")).not.toBeInTheDocument();
+    // It reads as its name and ID at once, and typing goes on after it.
+    expect(empty).toHaveTextContent("Lysed in HEK293 lysate SMP-000001");
+    await user.keyboard("for the blot");
+    await waitFor(() => {
+      const body = (calls("PUT", DRAFT).at(-1)?.body as { body: ServerBlock[] } | undefined)?.body;
+      expect(body?.at(-1)).toMatchObject({
+        kind: "prose",
+        prose: [
+          { text: "Lysed in " },
+          { text: "@", mention: LYSATE_ID },
+          { text: " for the blot" },
+        ],
+      });
+    });
+  });
+
+  it("closes the list with Escape, and leaves what was typed", async () => {
+    onEntry();
+    answer("GET /api/v1/search", searching);
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const doc = await editor();
+    const empty = last(within(doc).getAllByRole("textbox", { name: "Text" }));
+    await user.click(empty);
+    await user.keyboard("Email lab@");
+    // An @ inside a word, as in an address, isn't a mention.
+    expect(within(doc).queryByRole("listbox")).not.toBeInTheDocument();
+    await user.keyboard(" @RI");
+    await within(doc).findByRole("listbox", { name: "Mention a record, run or file" });
+    await user.keyboard("{Escape}");
+    expect(within(doc).queryByRole("listbox")).not.toBeInTheDocument();
+    expect(empty).toHaveTextContent("Email lab@ @RI");
+  });
+
+  it("shows a record as a block, chosen from the Insert menu", async () => {
+    onEntry();
+    answer("GET /api/v1/search", searching);
+    answer(`GET ${REFERENCES}`, page([]));
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const doc = await editor();
+    await user.click(within(doc).getByRole("button", { name: "Insert" }));
+    await user.click(await screen.findByRole("menuitem", { name: /^Record, run or file/ }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Show a record, run or file" });
+    await user.type(within(dialog).getByRole("combobox", { name: /Record, run or file/ }), "SMP-");
+    await user.click(await screen.findByRole("option", { name: /HEK293 lysate/ }));
+    await user.click(within(dialog).getByRole("button", { name: "Add it" }));
+    const block = await within(doc).findByRole("group", { name: "Record, run or file" });
+    expect(block).toHaveTextContent("HEK293 lysate");
+    await waitFor(() => {
+      const body = (calls("PUT", DRAFT).at(-1)?.body as { body: ServerBlock[] } | undefined)?.body;
+      expect(body?.filter((b) => b.kind === "record")).toEqual([
+        { kind: "record", record_id: LYSATE_ID },
+      ]);
+    });
+  });
+
+  it("reads mentions by name, says nothing of one the reader can't open, and shows a pin", async () => {
+    const TEXT = "00000000-0000-4000-8000-0000000000b4";
+    const BLOCK = "00000000-0000-4000-8000-0000000000b5";
+    onEntry({ can: { ...notebookEntry().can, edit: false } });
+    answer(
+      `GET ${DRAFT}`,
+      draft({
+        body: [
+          {
+            block_id: TEXT,
+            kind: "prose",
+            prose: [
+              { text: "Lysed " },
+              { text: "@", mention: LYSATE_ID },
+              { text: " with " },
+              { text: "@", mention: HIDDEN_ID },
+            ],
+          },
+          { block_id: BLOCK, kind: "record", record_id: LYSATE_ID, record_revision: 2 },
+        ],
+      }),
+    );
+    answer(
+      `GET ${REFERENCES}`,
+      page([
+        { block_id: TEXT, kind: "mention", record_id: LYSATE_ID, target: LYSATE_NOW },
+        { block_id: TEXT, kind: "mention", record_id: HIDDEN_ID, target: null },
+        {
+          block_id: BLOCK,
+          kind: "record",
+          record_id: LYSATE_ID,
+          target: { ...LYSATE_NOW, revision: 2, pinned: true, newer_version_available: true },
+        },
+      ]),
+    );
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const doc = await editor();
+    // The mention in the text, then the record block's title.
+    const [mention, title] = await within(doc).findAllByRole("link", {
+      name: "HEK293 lysate SMP-000001",
+    });
+    if (!mention) throw new Error("No mention");
+    expect(mention).toHaveAttribute("href", "/entities/SMP-000001/");
+    expect(title).toHaveAttribute("href", "/entities/SMP-000001/");
+    expect(within(doc).getByText("A record you can’t open").closest("a")).toBeNull();
+    // Its card shows on focus, and Escape puts it away.
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    act(() => {
+      mention.focus();
+    });
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("HEK293 lysate");
+    expect(mention).toHaveAccessibleDescription(/HEK293 lysate/);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+
+    expect(within(doc).getByText(/^Pinned at revision 2,/)).toBeInTheDocument();
+    expect(within(doc).getByText("A newer version exists.")).toBeInTheDocument();
+    expect(within(doc).getByRole("link", { name: "See revision 2, as pinned" })).toHaveAttribute(
+      "href",
+      "/entities/SMP-000001/revisions/2/",
+    );
+    expect(within(doc).getByRole("link", { name: "see HEK293 lysate now" })).toHaveAttribute(
+      "href",
+      "/entities/SMP-000001/",
+    );
+    expect(within(doc).getByText("Volume").nextSibling).toHaveTextContent("1.5 mL");
+  });
+
+  it("lists the entries that mention a record on its page", async () => {
+    onEntry();
+    answer(`GET /api/v1/notebook-references/${ENTRY_ID}/mentioned-in`, {
+      items: [
+        { id: CHILD_ID, hrid: "NBK-000002", title: "Western blot of the lysate", revision: 1 },
+      ],
+      next_cursor: null,
+    });
+    await renderApp("/entities/NBK-000001/");
+    const rail = await screen.findByRole("complementary", { name: "About this record" });
+    const card = await within(rail).findByRole("region", { name: "Mentioned in" });
+    expect(
+      within(card).getByRole("link", { name: "NBK-000002 · Western blot of the lysate" }),
+    ).toHaveAttribute("href", "/entities/NBK-000002/");
   });
 });

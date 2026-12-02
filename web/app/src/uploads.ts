@@ -22,7 +22,6 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 
 import { whileWorking } from "./activity";
 import { iki, queryClient } from "./api";
-import { FILES } from "./files";
 import { FormatError, formatsQuery } from "./media";
 
 export type UploadedFile = Schemas["FileOut"];
@@ -171,9 +170,7 @@ export async function discardDraftUpload(id: string): Promise<void> {
     );
   } catch {
     // Not one Iki takes back (it was there before, or something uses it): it stays.
-    return;
   }
-  void queryClient.invalidateQueries({ queryKey: FILES });
 }
 
 async function uploadNow(

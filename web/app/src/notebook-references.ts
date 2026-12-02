@@ -15,7 +15,7 @@ import { createContext, useContext } from "react";
 
 import { everyPage, iki } from "./api";
 import { NOTEBOOK } from "./entities";
-import { MENTION_TEXT, type Span } from "./notebook";
+import type { Span } from "./notebook";
 import { MIN_TEXT, type SearchAnswer, type SearchResult } from "./search";
 
 export type Reference = Schemas["NotebookReferenceOut"];
@@ -68,14 +68,6 @@ export function mentionedInQuery(recordId: string) {
 
 // --- What a document's references show --------------------------------------------------
 
-/** What a mention shows before Iki has resolved it, from where it was picked. */
-export interface Picked {
-  id: string;
-  title: string;
-  hrid: string | null;
-  kind: Choice["kind"];
-}
-
 export interface References {
   /** Each target as this reader can open it, by its ID: null if they can't. Absent until
    * Iki has said. */
@@ -83,7 +75,9 @@ export interface References {
   /** A record block's target, by the block's ID: its pin is the block's own. */
   blocks: ReadonlyMap<string, Target | null>;
   /** Targets just picked, before a save resolves them. */
-  picked: ReadonlyMap<string, Picked>;
+  picked: ReadonlyMap<string, Choice>;
+  /** Remembers one picked, while the entry is written. */
+  onPick?: (choice: Choice) => void;
   loading: boolean;
 }
 
@@ -97,7 +91,7 @@ export const NO_REFERENCES: References = {
 /** A document's references, read for its blocks and its text's mentions. */
 export function referencesOf(
   found: readonly Reference[],
-  picked: ReadonlyMap<string, Picked> = new Map(),
+  picked: ReadonlyMap<string, Choice> = new Map(),
   loading = false,
 ): References {
   const targets = new Map<string, Target | null>();
@@ -121,7 +115,10 @@ export function useReferences(): References {
 /** Whether a document has anything to resolve: a mention or record block, or a mention in
  * its text. Reading nothing for a document without one saves a request. */
 export function hasReferences(
-  body: readonly { kind: string; prose?: readonly Span[] | undefined }[],
+  body: readonly {
+    kind: string;
+    prose?: readonly Pick<Span, "text" | "mention">[] | null | undefined;
+  }[],
 ): boolean {
   return body.some(
     (b) =>
@@ -162,7 +159,7 @@ export function mentionText(
   if (target === null) return { name: "A record you can’t open", hrid: null, open: false };
   const picked = refs.picked.get(id);
   if (picked) return { name: picked.title, hrid: picked.hrid, open: true };
-  return { name: MENTION_TEXT, hrid: null, open: false };
+  return { name: "@", hrid: null, open: false };
 }
 
 // --- Finding what to mention --------------------------------------------------------------
@@ -253,4 +250,25 @@ export function choiceLabel(choice: Choice): string {
   return [choice.title, choice.hrid !== choice.title ? choice.hrid : null, choice.detail]
     .filter(Boolean)
     .join(", ");
+}
+
+/** What `typed` finds to show as a record block: as `rankChoices` orders them, narrowed by
+ * what's typed while it's too little to search. */
+export function recordChoicesQuery(
+  typed: string,
+  recent: SearchAnswer | undefined,
+  project: string,
+) {
+  const q = typed.trim();
+  const enough = searchable(q);
+  return queryOptions({
+    ...mentionSearchQuery(enough ? q : ""),
+    select: (answer: SearchAnswer): Choice[] => {
+      const ranked = rankChoices(answer, recent, project, 20);
+      const lower = q.toLowerCase();
+      return enough || !lower
+        ? ranked
+        : ranked.filter((c) => `${c.title} ${c.hrid ?? ""}`.toLowerCase().includes(lower));
+    },
+  });
 }
