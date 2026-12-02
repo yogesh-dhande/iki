@@ -1437,7 +1437,7 @@ def registration() -> Build:
     return build
 
 
-def file(suffix: str = "") -> Build:
+def file(suffix: str = "", body: Any = None, *, draft: bool = False) -> Build:
     """An empty file, ready to use after scanning."""
 
     def build(w: World) -> tuple[Any, ...]:
@@ -1451,10 +1451,11 @@ def file(suffix: str = "") -> Build:
             media_type="text/plain",
             size=0,
             sha256=EMPTY_SHA256,
+            draft=draft,
         )
         run_tasks()
         added.refresh_from_db()
-        return f"/files/{added.file_id}{suffix}", None
+        return f"/files/{added.file_id}{suffix}", body
 
     return build
 
@@ -2340,6 +2341,12 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     ("GET", "/files/count", fixed("/files/count"), row(200)),
     ("GET", "/files/formats", fixed("/files/formats"), row(200)),
     ("GET", "/formats", fixed("/formats"), row(200)),
+    (
+        "PUT",
+        "/files/{file_id}/draft-discard",
+        file("/draft-discard", {"discarded": True}, draft=True),
+        editors(204),
+    ),
     ("GET", "/files/{file_id}", file(), readers(200)),
     ("GET", "/files/{file_id}/samples", file("/samples"), readers(200)),
     ("GET", "/files/{file_id}/records", file("/records"), readers(200)),
