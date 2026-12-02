@@ -23,6 +23,7 @@ GROUP_ID = "00000000-0000-4000-8000-000000000002"
 OBJECT_ID = "00000000-0000-4000-8000-000000000003"
 TENANT_ID = "00000000-0000-4000-8000-000000000004"
 CLIENT_ID = "fixture-client"
+PAIRWISE_SUBJECT = "fixture-pairwise-subject"
 EPOCH = 1_800_000_000
 
 # Only protocol vocabulary is emitted verbatim. Names of unknown extensions are
@@ -338,7 +339,7 @@ def record(kind: str, data: Any) -> None:  # noqa: ANN401 - sanitized JSON
         return
 
 
-def claims(value: Any, key: str = "") -> Any:  # noqa: ANN401 - JSON claim structure
+def claims(value: Any, key: str = "", *, pairwise: bool = False) -> Any:  # noqa: ANN401
     if isinstance(value, dict):
         if key == "_claim_names":
             return {"groups": "src1"} if "groups" in value else {}
@@ -351,12 +352,12 @@ def claims(value: Any, key: str = "") -> Any:  # noqa: ANN401 - JSON claim struc
                 if k in {"endpoint", "access_token"} and k != "access_token"
             }
         return {
-            k if k in CLAIMS else f"claim{i}": claims(item, k)
+            k if k in CLAIMS else f"claim{i}": claims(item, k, pairwise=pairwise)
             for i, (k, item) in enumerate(value.items(), 1)
             if k not in {"access_token", "refresh_token", "id_token", "client_secret"}
         }
     if isinstance(value, list):
-        return [claims(item, key) for item in value]
+        return [claims(item, key, pairwise=pairwise) for item in value]
     if value is None or isinstance(value, bool):
         return value
     if isinstance(value, int | float):
@@ -366,6 +367,8 @@ def claims(value: Any, key: str = "") -> Any:  # noqa: ANN401 - JSON claim struc
         return EMAIL
     if key == "tid":
         return TENANT_ID
+    if key == "sub" and pairwise:
+        return PAIRWISE_SUBJECT
     if key in {"oid", "sub", "groups"}:
         return OBJECT_ID
     if key in {"aud", "azp"}:

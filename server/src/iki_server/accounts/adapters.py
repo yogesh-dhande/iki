@@ -185,10 +185,11 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
         identity = _identity(sociallogin)
         if not provider.is_saml and live_capture.armed():
             shape = sociallogin.account.extra_data or {}
+            pairwise = linking.entra_tenant(provider.issuer) is not None
             live_capture.record(
                 "oidc",
                 {
-                    key: live_capture.claims(shape[key])
+                    key: live_capture.claims(shape[key], pairwise=pairwise)
                     for key in ("id_token", "userinfo")
                     if key in shape
                 },

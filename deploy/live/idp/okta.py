@@ -382,6 +382,9 @@ class Okta:
         for app, accounts in zip(apps, (("oidc", "overage"), ("saml",)), strict=True):
             for account in accounts:
                 self.api("POST", f"/api/v1/apps/{app['id']}/users", {"id": users[account]})
+        scim = OktaScim(self, apps[1]["id"], users["scim"], groups[PUSH_GROUP]["id"])
+        scim.assign(False)
+        scim.push_member(False)
         overage = users["overage"]
         memberships = {row["id"] for row in self.rows(f"/api/v1/users/{overage}/groups")}
         for index in range(OKTA_GROUP_LIMIT + 1):
@@ -402,35 +405,32 @@ class Okta:
             fixture.surname("Test")
             fixture.push_member(False)
 
-            # The public Management API can push groups once SCIM has been
-            # enabled in this custom app through the Admin Console.
-            def can_push() -> bool:
-                try:
-                    features = self.api("GET", path + "/features")
-                except OktaApiError as error:
-                    if error.status == 400:
-                        return False
-                    raise
-                return any(item.get("name") == "USER_PROVISIONING" for item in features)
-
-            waited("enable provisioning on the Okta SAML app", can_push, within=600)
-            # A feature can remain enabled from a past run. Require a successful
-            # request with this run's token before treating the connection as ready.
-            # Creating a group mapping calls the configured SCIM endpoint.
+            # The operator may still be saving the provisioning actions after
+            # testing the connection. Wait for the documented Group Push API.
             mappings = path + "/group-push/mappings"
             for row in self.rows(mappings, sourceGroupId=group):
                 if row["status"] == "ACTIVE":
                     self.api("PUT", f"{mappings}/{row['id']}", {"status": "INACTIVE"})
                 self.api("DELETE", f"{mappings}/{row['id']}", deleteTargetGroup="false")
-            self.api(
-                "POST",
-                mappings,
-                {
-                    "sourceGroupId": group,
-                    "targetGroupName": PUSH_GROUP,
-                    "status": "ACTIVE",
-                },
-            )
+
+            def map_group() -> bool:
+                try:
+                    self.api(
+                        "POST",
+                        mappings,
+                        {
+                            "sourceGroupId": group,
+                            "targetGroupName": PUSH_GROUP,
+                            "status": "ACTIVE",
+                        },
+                    )
+                except OktaApiError as error:
+                    if error.status == 400:
+                        return False
+                    raise
+                return True
+
+            waited("enable Group Push on the Okta SAML app", map_group, within=600)
             waited(
                 "connect to this run and push an empty group", Observation(base, token, self).group
             )

@@ -130,7 +130,7 @@ else:
         )
         for shape in json.loads(read.splitlines()[-1]):
             safe = {
-                key: live_capture.claims(shape[key])
+                key: live_capture.claims(shape[key], pairwise="oid" in shape.get("id_token", {}))
                 for key in ("id_token", "userinfo")
                 if key in shape
             }

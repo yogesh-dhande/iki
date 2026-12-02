@@ -290,6 +290,8 @@ def _oidc_evidence(
     audience = claims.get("aud")
     if isinstance(audience, list) and len(audience) > 1 and claims.get("azp") != app.client_id:
         raise services.Failure("invalid", "The ID token is for another app.", counts=True)
+    if live_capture.armed():
+        live_capture.record("oidc_signing", live_capture.claims(claims, pairwise="oid" in claims))
     auth_time = claims.get("auth_time")
     if not isinstance(auth_time, (int, float)) or isinstance(auth_time, bool):
         raise services.Failure(
@@ -304,8 +306,6 @@ def _oidc_evidence(
             "invalid", "The identity provider sent an invalid sign-in time.", counts=True
         ) from None
     context = claims.get("acr")
-    if live_capture.armed():
-        live_capture.record("oidc_signing", live_capture.claims(claims))
     return services.Evidence(
         protocol="oidc",
         issuer=str(claims.get("iss", "")),

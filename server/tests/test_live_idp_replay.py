@@ -108,6 +108,8 @@ def test_oidc_capture_links_the_provisioned_account(
         fake_idp.discovery_overrides["issuer"] = expected
         IdentityProvider.objects.filter(is_enabled=True).update(issuer=expected)
         claims["iss"] = expected
+    if provider == "entra":
+        assert claims["oid"] != claims["sub"]
     external = claims["oid"] if provider == "entra" else claims["sub"]
     user_id = provision(external)
     fake_idp.userinfo_claims = shape.get("userinfo")
@@ -267,6 +269,8 @@ def test_capture_redacts_unknown_claims_wire_secrets_and_identity_values() -> No
             },
         }
     )
+    pairwise = capture.claims({"sub": "private-subject", "oid": "private-object"}, pairwise=True)
+    assert pairwise["sub"] != pairwise["oid"] == OBJECT_ID
     safe_body = capture.scim_body(
         {
             "Operations": [
