@@ -26,6 +26,7 @@ export const NOTEBOOK_FIELDS = new Set([
   "body",
   "part_of",
   "started_from",
+  "started_from_template",
   // Its method and protocol run, which have sections of their own.
   "protocol_id",
   "protocol_revision",

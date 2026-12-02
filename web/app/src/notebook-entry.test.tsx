@@ -52,6 +52,7 @@ const NOTEBOOK_TYPE: Schemas["EntityTypeOut"] = {
     field({ name: "part_of", label: "Part of", type: "ref" }),
     field({ name: "body", label: "Body", type: "list" }),
     field({ name: "started_from", label: "Started from", type: "list" }),
+    field({ name: "started_from_template", label: "Started from template", type: "list" }),
   ],
 };
 
@@ -150,6 +151,34 @@ describe("a notebook entry's page", () => {
     // The document and its place in the notebook have their own sections; Values has the rest.
     expect(screen.getByRole("region", { name: "Values" })).not.toHaveTextContent("Body");
     expect(screen.getByRole("region", { name: "In the notebook" })).toBeInTheDocument();
+  });
+
+  it("says which template edition it started from beside its place, not among its values", async () => {
+    const TEMPLATE = "00000000-0000-7000-8000-00000000eb07";
+    onEntry({
+      values: {
+        title: "HEK293 transfection, pIKI-12",
+        body: BODY,
+        started_from_template: [{ record_id: TEMPLATE, record_revision: 2 }],
+      },
+      refs: {
+        [TEMPLATE]: {
+          hrid: "NBT-000004",
+          title: "Experiment",
+          type: "iki/core.NotebookTemplate",
+          archived: false,
+          purged: false,
+        },
+      },
+    });
+    await renderApp("/entities/NBK-000001/");
+    const place = await screen.findByRole("region", { name: "In the notebook" });
+    expect(
+      within(place).getByRole("link", { name: "NBT-000004 · Experiment, revision 2" }),
+    ).toHaveAttribute("href", "/entities/NBT-000004/revisions/2/");
+    expect(screen.getByRole("region", { name: "Values" })).not.toHaveTextContent(
+      "Started from template",
+    );
   });
 
   it("adds a checklist from the Insert menu and autosaves it from the revision read", async () => {

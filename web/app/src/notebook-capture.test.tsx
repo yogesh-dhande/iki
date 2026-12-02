@@ -310,6 +310,8 @@ describe("a result table in an entry", () => {
       within(dialog).getByRole("button", { name: "Add Sequence" }),
     ).toHaveAccessibleDescription("Sequences are imported from files.");
     await user.click(within(dialog).getByRole("button", { name: "Add Molecular weight" }));
+    // Its button goes with it: focus moves to the one that takes its place.
+    expect(within(dialog).getByRole("button", { name: "Add Sequence" })).toHaveFocus();
     await user.selectOptions(within(dialog).getByRole("combobox", { name: "Unit" }), "ku");
     await user.click(within(dialog).getByRole("button", { name: "Move Molecular weight left" }));
     await user.click(within(dialog).getByRole("button", { name: "Add table" }));

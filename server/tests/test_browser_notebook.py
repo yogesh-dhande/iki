@@ -508,12 +508,12 @@ def test_results_typed_in_a_table_are_checked_and_submitted_as_records(
     page.get_by_role("option", name=re.compile(r"^Sample acme.protein")).click()
     dialog.get_by_role("list", name="Columns, in order").get_by_text("Label").wait_for()
     dialog.get_by_role("button", name="Add Concentration").click()
+    # Its button goes with it; focus moves to the one that took its place.
+    expect(dialog.get_by_role("button", name="Add Tags")).to_be_focused()
     dialog.get_by_role("button", name="Add Purity").click()
     unit = dialog.get_by_role("combobox", name="Unit")
-    micro = next(
-        u for u in unit.locator("option").all_inner_texts() if re.fullmatch(r"[uµ]g/mL", u)
-    )
-    unit.select_option(label=micro)
+    micro = "ug/mL"
+    unit.select_option(value=micro)
     assert_clean(page)
     dialog.get_by_role("button", name="Add table").click()
 
@@ -684,7 +684,7 @@ def test_an_author_writes_publishes_and_runs_a_research_protocol_alone(
     assert_clean(page)
 
     # Shared with every project, and run from the library.
-    page.get_by_role("link", name="HEK293 passage").click()
+    page.get_by_role("region", name="Method").get_by_role("link", name="HEK293 passage").click()
     page.wait_for_url(re.compile(r"/notebook/protocols/NPT-\d+/$"))
     page.get_by_role("button", name="Sharing").click()
     dialog = page.get_by_role("alertdialog", name="Share “HEK293 passage”")

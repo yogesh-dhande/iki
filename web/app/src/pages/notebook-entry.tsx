@@ -311,6 +311,11 @@ function InTheNotebook({ entity, types }: { entity: Entity; types: EntityType[] 
   const refs = entity.refs as Record<string, { hrid: string; title: string } | undefined>;
   const parentRef = parent ? refs[parent] : undefined;
   const originRef = origin ? refs[origin.record_id] : undefined;
+  const template = (
+    entity.values["started_from_template"] as
+      { record_id: string; record_revision: number }[] | undefined
+  )?.[0];
+  const templateRef = template ? refs[template.record_id] : undefined;
   return (
     <section className="card nb-place" aria-labelledby={`${id}-title`}>
       <h2 className="section-title" id={`${id}-title`}>
@@ -351,6 +356,23 @@ function InTheNotebook({ entity, types }: { entity: Entity; types: EntityType[] 
               >
                 {originRef ? `${originRef.hrid} · ${originRef.title}` : "An entry"}, revision{" "}
                 {origin.record_revision}
+              </Link>
+            </dd>
+          </>
+        ) : null}
+        {template ? (
+          <>
+            <dt>From the template</dt>
+            <dd>
+              <Link
+                to="/entities/$ref/revisions/$number/"
+                params={{
+                  ref: templateRef?.hrid ?? template.record_id,
+                  number: String(template.record_revision),
+                }}
+              >
+                {templateRef ? `${templateRef.hrid} · ${templateRef.title}` : "A template"},
+                revision {template.record_revision}
               </Link>
             </dd>
           </>

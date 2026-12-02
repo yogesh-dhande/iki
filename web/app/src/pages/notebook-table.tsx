@@ -106,6 +106,19 @@ export function ColumnPicker({
   const byName = new Map(fields.map((f) => [f.name, f]));
   const chosen = new Set(value.map((c) => c.field));
   const rest = fields.filter((f) => !chosen.has(f.name));
+  // A button that adds or removes a column goes with it: focus moves to the control that
+  // takes its place, never back to the top of the dialog.
+  const root = useRef<HTMLDivElement>(null);
+  const focusTo = useRef<string | null>(null);
+  useEffect(() => {
+    const name = focusTo.current;
+    if (!name) return;
+    focusTo.current = null;
+    const button = root.current?.querySelector<HTMLElement>(
+      `button[aria-label="${CSS.escape(name)}"]`,
+    );
+    (button ?? root.current?.querySelector<HTMLElement>(".nb-columns-title"))?.focus();
+  }, [value]);
   const move = (index: number, by: -1 | 1) => {
     const next = [...value];
     const [moved] = next.splice(index, 1);
@@ -114,8 +127,8 @@ export function ColumnPicker({
     onChange(next);
   };
   return (
-    <div className="nb-columns">
-      <h3 className="nb-columns-title" id={`${id}-chosen`}>
+    <div className="nb-columns" ref={root}>
+      <h3 className="nb-columns-title" id={`${id}-chosen`} tabIndex={-1}>
         Columns, in order
       </h3>
       {value.length ? (
@@ -177,6 +190,7 @@ export function ColumnPicker({
                     label={`Remove ${label}`}
                     onClick={() => {
                       onChange(value.filter((_, i) => i !== index));
+                      focusTo.current = `Add ${label}`;
                     }}
                   >
                     <span aria-hidden="true">×</span>
@@ -195,7 +209,7 @@ export function ColumnPicker({
             Fields to add
           </h3>
           <ul className="nb-columns-list" aria-labelledby={`${id}-more`}>
-            {rest.map((field) => (
+            {rest.map((field, index) => (
               <li key={field.name} className="nb-column">
                 <span className="nb-column-name">
                   {field.label}
@@ -213,6 +227,8 @@ export function ColumnPicker({
                     describedBy={field.why_not ? `${id}-${field.name}-why` : undefined}
                     onClick={() => {
                       onChange([...value, { field: field.name, unit: null }]);
+                      const next = rest[index + 1] ?? rest[index - 1];
+                      focusTo.current = next ? `Add ${next.label}` : `Remove ${field.label}`;
                     }}
                   >
                     Add
