@@ -25,13 +25,13 @@
       "$ref": "https://ikisci.org/schemas/field/v1#/$defs/description"
     },
     "on": {
-      "description": "What fires it: an entity of its type made in a project (`created`), a new registry entry of a type with an identity (`registered`, once for each identity, by the record that registered it: ADR 0115), a record of it edited or set to another state (`changed`), or a list of those; a request of its type arriving at the project as a service (`received`, ADR 0232); or the time coming round (`schedule`, ADR 0081). On a schedule or a request's arrival, its runs are launched as a service account the Admin who turns it on chooses. Changes a triggered run makes never fire a trigger.",
+      "description": "What fires it: an entity of its type made in a project (`created`), a new registry entry of a type with an identity (`registered`, once for each identity, by the record that registered it: ADR 0115), a record of it edited or set to another state (`changed`), or a list of those; a request of its type arriving at the project as a service (`received`, ADR 0232); a matching new project file (`file_added`); or the time coming round (`schedule`, ADR 0081). On a schedule or a request's arrival, its runs are launched as a service account the Admin who turns it on chooses. Changes a triggered run makes never fire a trigger.",
       "type": ["string", "array"],
       "if": {
         "type": "string"
       },
       "then": {
-        "enum": ["created", "registered", "changed", "received", "schedule"]
+        "enum": ["created", "registered", "changed", "received", "schedule", "file_added"]
       },
       "else": {
         "minItems": 1,
@@ -86,85 +86,108 @@
     "if": {
       "properties": {
         "on": {
-          "const": "received"
+          "const": "file_added"
         }
       }
     },
     "then": {
-      "title": "a trigger `on: received`",
+      "title": "a trigger `on: file_added`",
+      "required": ["format", "file_param"],
       "properties": {
-        "type": {
-          "description": "The request type whose requests it fires for, with its subtypes.",
-          "$ref": "https://ikisci.org/schemas/field/v1#/$defs/typeRef"
+        "format": {
+          "description": "The qualified ID of the recognised file format.",
+          "$ref": "https://ikisci.org/schemas/field/v1#/$defs/actionRef"
         },
-        "where": {
-          "$ref": "https://ikisci.org/schemas/field/v1#/$defs/eventWhere"
-        },
-        "input": {
-          "description": "The action's input that takes the entity. It can be left out when only one input takes the trigger's type.",
+        "file_param": {
+          "description": "The action's file parameter that gets the new file.",
           "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
         }
       }
     },
     "else": {
-      "title": "a trigger on a record's events",
-      "properties": {
-        "type": {
-          "description": "The entities it fires for, with their subtypes.",
-          "$ref": "https://ikisci.org/schemas/field/v1#/$defs/typeRef"
-        },
-        "field": {
-          "$ref": "https://ikisci.org/schemas/field/v1#/$defs/eventField"
-        },
-        "to": {
-          "description": "For `changed`, with one `field`: only when it changed to this value, or one of these, such as a state the record entered.",
-          "$ref": "https://ikisci.org/schemas/field/v1#/$defs/eventValues"
-        },
-        "from": {
-          "description": "For `changed`, with one `field`: only when it changed from this value, or one of these, such as a state the record left.",
-          "$ref": "https://ikisci.org/schemas/field/v1#/$defs/eventValues"
-        },
-        "where": {
-          "$ref": "https://ikisci.org/schemas/field/v1#/$defs/eventWhere"
-        },
-        "input": {
-          "description": "The action's input that takes the entity. It can be left out when only one input takes the trigger's type.",
-          "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
-        },
-        "related": {
-          "description": "Other inputs of the action, given the entities related to the one that fired it (ADR 0123): of the input's type, in the project, derived from it (`downstream`) or what it was derived from (`upstream`), through references, runs and the files runs read. Such as `aliquots: { direction: downstream }`, for everything a donor's withdrawn consent touches. Each input takes many; one left with none, when it isn't optional, skips the run.",
-          "type": "object",
-          "minProperties": 1,
-          "maxProperties": 10,
-          "propertyNames": {
+      "if": {
+        "properties": {
+          "on": {
+            "const": "received"
+          }
+        }
+      },
+      "then": {
+        "title": "a trigger `on: received`",
+        "properties": {
+          "type": {
+            "description": "The request type whose requests it fires for, with its subtypes.",
+            "$ref": "https://ikisci.org/schemas/field/v1#/$defs/typeRef"
+          },
+          "where": {
+            "$ref": "https://ikisci.org/schemas/field/v1#/$defs/eventWhere"
+          },
+          "input": {
+            "description": "The action's input that takes the entity. It can be left out when only one input takes the trigger's type.",
+            "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
+          }
+        }
+      },
+      "else": {
+        "title": "a trigger on a record's events",
+        "properties": {
+          "type": {
+            "description": "The entities it fires for, with their subtypes.",
+            "$ref": "https://ikisci.org/schemas/field/v1#/$defs/typeRef"
+          },
+          "field": {
+            "$ref": "https://ikisci.org/schemas/field/v1#/$defs/eventField"
+          },
+          "to": {
+            "description": "For `changed`, with one `field`: only when it changed to this value, or one of these, such as a state the record entered.",
+            "$ref": "https://ikisci.org/schemas/field/v1#/$defs/eventValues"
+          },
+          "from": {
+            "description": "For `changed`, with one `field`: only when it changed from this value, or one of these, such as a state the record left.",
+            "$ref": "https://ikisci.org/schemas/field/v1#/$defs/eventValues"
+          },
+          "where": {
+            "$ref": "https://ikisci.org/schemas/field/v1#/$defs/eventWhere"
+          },
+          "input": {
+            "description": "The action's input that takes the entity. It can be left out when only one input takes the trigger's type.",
             "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
           },
-          "additionalProperties": {
-            "description": "One of the action's other inputs, by name: which way, how far and through what its entities are found from the one that fired the trigger.",
+          "related": {
+            "description": "Other inputs of the action, given the entities related to the one that fired it (ADR 0123): of the input's type, in the project, derived from it (`downstream`) or what it was derived from (`upstream`), through references, runs and the files runs read. Such as `aliquots: { direction: downstream }`, for everything a donor's withdrawn consent touches. Each input takes many; one left with none, when it isn't optional, skips the run.",
             "type": "object",
-            "required": ["direction"],
-            "properties": {
-              "direction": {
-                "description": "`downstream`: what was derived from the entity. `upstream`: what it was derived from.",
-                "enum": ["downstream", "upstream"]
-              },
-              "depth": {
-                "description": "How many edges away, at most. 10 if left out.",
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 30
-              },
-              "edges": {
-                "description": "Only through these: `reference` (a field names it), `run` (a run made it from it), `file` (a run made it from a file it held), `aliquot` (split from it), `transfer` (some of it was moved into it), or `used` (a draw from it was used in the other record). All if left out.",
-                "type": "array",
-                "minItems": 1,
-                "uniqueItems": true,
-                "items": {
-                  "enum": ["reference", "run", "file", "aliquot", "transfer", "used"]
-                }
-              }
+            "minProperties": 1,
+            "maxProperties": 10,
+            "propertyNames": {
+              "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
             },
-            "additionalProperties": false
+            "additionalProperties": {
+              "description": "One of the action's other inputs, by name: which way, how far and through what its entities are found from the one that fired the trigger.",
+              "type": "object",
+              "required": ["direction"],
+              "properties": {
+                "direction": {
+                  "description": "`downstream`: what was derived from the entity. `upstream`: what it was derived from.",
+                  "enum": ["downstream", "upstream"]
+                },
+                "depth": {
+                  "description": "How many edges away, at most. 10 if left out.",
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 30
+                },
+                "edges": {
+                  "description": "Only through these: `reference` (a field names it), `run` (a run made it from it), `file` (a run made it from a file it held), `aliquot` (split from it), `transfer` (some of it was moved into it), or `used` (a draw from it was used in the other record). All if left out.",
+                  "type": "array",
+                  "minItems": 1,
+                  "uniqueItems": true,
+                  "items": {
+                    "enum": ["reference", "run", "file", "aliquot", "transfer", "used"]
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
           }
         }
       }

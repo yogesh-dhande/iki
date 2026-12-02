@@ -152,6 +152,69 @@ describe("a notebook entry's page", () => {
     expect(screen.getByRole("region", { name: "In the notebook" })).toBeInTheDocument();
   });
 
+  it("shows a working table's formula and the difference in its actual column", async () => {
+    onEntry({ locked: true });
+    answer(
+      `GET ${DRAFT}`,
+      draft({
+        body: [
+          { kind: "working_values", working_values: { reactions: { value: 12 } } },
+          {
+            block_id: B1,
+            kind: "working_table",
+            working_table: {
+              columns: [
+                { name: "plan", label: "Planned", unit: "uL", formula: "reactions * 2.5" },
+                { name: "actual", label: "Actual", unit: "uL", planned: "plan" },
+              ],
+              rows: [{ id: B2, cells: { plan: 30, actual: 31 }, differences: { actual: 1 } }],
+            },
+          },
+        ],
+      }),
+    );
+    await renderApp("/entities/NBK-000001/");
+    const table = await screen.findByRole("table", { name: "Working table" });
+    expect(within(table).getByRole("columnheader", { name: /Planned/ })).toHaveTextContent(
+      "reactions * 2.5",
+    );
+    expect(within(table).getByRole("cell", { name: /31/ })).toHaveTextContent("Difference +1");
+    expect(screen.getByText("reactions", { exact: true })).toBeVisible();
+  });
+
+  it("shows imported records above their file and links to the usual run form", async () => {
+    onEntry({ locked: true });
+    const file = "00000000-0000-7000-8000-00000000f001";
+    answer(
+      `GET ${DRAFT}`,
+      draft({ body: [{ block_id: B1, kind: "file", file, caption: "Instrument trace" }] }),
+    );
+    answer(`GET /api/v1/files/${file}`, {
+      id: file,
+      name: "trace.csv",
+      size: 240,
+      media_type: "text/csv",
+      scan: { usable: true },
+    });
+    answer(
+      `GET /api/v1/notebook-entries/${ENTRY_ID}/file-blocks/${B1}/records`,
+      page([
+        { record_id: B2, hrid: "PRT-000001", type: "acme/protein.Protein", record_revision: 2 },
+      ]),
+    );
+    answer(`GET /api/v1/files/${file}/actions`, [
+      { name: "acme/protein.read_trace", label: "Read trace", params: ["trace"] },
+    ]);
+    await renderApp("/entities/NBK-000001/");
+    const result = await screen.findByRole("link", { name: "PRT-000001 · revision 2" });
+    const source = await screen.findByRole("link", { name: "trace.csv" });
+    expect(result.compareDocumentPosition(source) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const action = await screen.findByRole("link", { name: "Read trace" });
+    expect(
+      new URL(action.getAttribute("href") ?? "", window.location.origin).searchParams.get("file"),
+    ).toBe(file);
+  });
+
   it("adds a checklist from the Insert menu and autosaves it from the revision read", async () => {
     onEntry();
     const { user } = await renderApp("/entities/NBK-000001/");

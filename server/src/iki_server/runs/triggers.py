@@ -45,6 +45,7 @@ from iki_server.core import sweeps
 from iki_server.entities import registry, search, selectors
 from iki_server.entities.models import Entity, Revision
 from iki_server.entities.values import Invalid
+from iki_server.files.models import File
 from iki_server.graph import queries
 from iki_server.notifications import kinds
 from iki_server.notifications.services import notify
@@ -182,6 +183,20 @@ def received(request: Entity, service: Project, revision: int) -> int:
     return _made(made)
 
 
+def file_added(file: File) -> int:
+    """Record opted-in format firings in the same transaction that added the file."""
+    fmt = registry.file_formats().by_media_type(file.media_type)
+    if fmt is None:
+        return 0
+    names = [name for name, spec in triggers().items() if spec.file_added and spec.format == fmt.id]
+    if not names:
+        return 0
+    rows = ProjectTrigger.objects.filter(
+        project_id=file.project_id, enabled=True, trigger__in=names
+    )
+    return _made([TriggerFiring(trigger=row, event="file_added", file=file) for row in rows])
+
+
 def _matching(what: selectors.Happened, project: UUID) -> list[tuple[ProjectTrigger, Entity]]:
     """The triggers turned on in ``project`` that ``what`` fires, each with the record it
     fires for: the one it happened to, or one of the project's naming it."""
@@ -218,7 +233,12 @@ def fire(firing_id: str) -> str:
         firing = (
             TriggerFiring.objects.select_for_update(of=("self",), skip_locked=True)
             .select_related(
-                "trigger__project", "trigger__enabled_by", "trigger__run_as", "entity", "source"
+                "trigger__project",
+                "trigger__enabled_by",
+                "trigger__run_as",
+                "entity",
+                "source",
+                "file",
             )
             .filter(pk=firing_id, state=FiringState.PENDING)
             .first()
@@ -324,6 +344,24 @@ def _fire(firing: TriggerFiring) -> None:
                     params,
                     reason=f"Trigger “{spec.label}”: {firing.entity.hrid} arrived"
                     + (f" from {asking.name}." if asking is not None else "."),
+                )
+            elif firing.file is not None:
+                user = authority
+                field = action.params.get(spec.file_param)
+                fmt = registry.file_formats().by_media_type(firing.file.media_type)
+                if not spec.file_added or field is None or fmt is None or fmt.id != spec.format:
+                    _end(firing, FiringState.SKIPPED, "changed", "The file trigger has changed.")
+                    return
+                value = str(firing.file.pk)
+                params[spec.file_param] = [value] if field.type == "list" else value
+                run = services.launch(
+                    user,
+                    action,
+                    project,
+                    {},
+                    params,
+                    reason=f"Trigger “{spec.label}”: a project file was added.",
+                    reuse_results=False,
                 )
             elif firing.entity is None:
                 assert row.run_as is not None and firing.scheduled_for is not None  # noqa: S101
@@ -718,7 +756,7 @@ def firings(project: Project) -> QuerySet[TriggerFiring]:
     """The project's firings, newest first."""
     return (
         TriggerFiring.objects.filter(trigger__project=project)
-        .select_related("trigger", "entity", "source", "run")
+        .select_related("trigger", "entity", "source", "run", "file")
         .order_by("-id")
     )
 

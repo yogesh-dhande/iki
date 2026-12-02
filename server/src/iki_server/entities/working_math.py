@@ -51,7 +51,7 @@ class Quantity:
     def of(cls, amount: int | float | Decimal | Fraction, using: units.Unit) -> Self:
         try:
             value = Fraction(str(amount)) if isinstance(amount, float) else Fraction(amount)
-        except ValueError:
+        except (ValueError, OverflowError):
             raise CalculationError("Use a finite number.") from None
         return cls(bounded(value * using.factor), using.factor, using.dimension, using.arbitrary)
 
@@ -78,6 +78,10 @@ class Quantity:
             dimensions,
             tuple(sorted((name, power) for name, power in powers.items() if power)),
         )
+
+    def expressed(self, using: units.Unit) -> Quantity:
+        self.require_compatible(Quantity.of(0, using))
+        return Quantity(self.base, using.factor, self.dimension, self.arbitrary)
 
     def in_unit(self, using: units.Unit) -> float:
         self.require_compatible(Quantity.of(0, using))

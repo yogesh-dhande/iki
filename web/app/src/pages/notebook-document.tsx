@@ -6,11 +6,12 @@
  * A protocol's step reads as its instruction, whether it's required, and its outcome.
  */
 
+import { unwrap, type Schemas } from "@ikisci/sdk";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 
-import { problemOf } from "../api";
+import { iki, problemOf } from "../api";
 import { formatSize } from "../entities";
 import { downloadHref, fileQuery } from "../files";
 import {
@@ -227,13 +228,172 @@ function ResultTableView({ table }: { table: ResultTable }) {
   );
 }
 
+function WorkingTableView({ table }: { table: Schemas["WorkingTable"] }) {
+  return (
+    <div className="table-scroll">
+      <table className="table">
+        <caption>Working table</caption>
+        <thead>
+          <tr>
+            {table.columns.map((column) => (
+              <th key={column.name} scope="col">
+                {column.label}
+                {column.unit ? ` (${column.unit})` : ""}
+                {column.formula ? (
+                  <div>
+                    <code>{column.formula}</code>
+                  </div>
+                ) : null}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {table.rows.map((row) => (
+            <tr key={row.id}>
+              {table.columns.map(({ name }) => {
+                const value = row.cells[name];
+                const pin = row.pins?.[name];
+                const delta = row.differences?.[name];
+                return (
+                  <td key={name}>
+                    {value && typeof value === "object" ? (
+                      pin ? (
+                        <Link
+                          to="/entities/$ref/revisions/$number/"
+                          params={{ ref: value.record_id, number: String(pin.record_revision) }}
+                        >
+                          Record · revision {pin.record_revision}
+                        </Link>
+                      ) : (
+                        <Link to="/entities/$ref/" params={{ ref: value.record_id }}>
+                          Record
+                        </Link>
+                      )
+                    ) : (
+                      (value ?? "")
+                    )}
+                    {delta ? (
+                      <div className="nb-block-note">
+                        Difference {delta > 0 ? "+" : ""}
+                        {delta}
+                      </div>
+                    ) : null}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export interface NotebookFileContext {
+  entry: string;
+  draft: boolean;
+  project?: { id: string; slug: string } | undefined;
+  revision?: number | undefined;
+}
+
+export function NotebookFileBlockContent({
+  id,
+  block,
+  context,
+}: {
+  id: string;
+  block?: string | null | undefined;
+  context?: NotebookFileContext | undefined;
+}) {
+  const records = useQuery({
+    queryKey: [
+      "notebook-file-records",
+      context?.entry,
+      block,
+      id,
+      context?.revision,
+      context?.draft,
+    ],
+    enabled: Boolean(context?.entry && block),
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await iki.GET("/api/v1/notebook-entries/{ref}/file-blocks/{block_id}/records", {
+          signal,
+          params: {
+            path: { ref: context?.entry ?? "", block_id: block ?? "" },
+            query: context?.draft
+              ? { draft: true }
+              : context?.revision
+                ? { revision: context.revision }
+                : {},
+          },
+        }),
+      ),
+  });
+  const project = context?.project;
+  const offered = useQuery({
+    queryKey: ["notebook-file-actions", project?.id, id],
+    enabled: Boolean(project),
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await iki.GET("/api/v1/files/{file_id}/actions", {
+          signal,
+          params: { path: { file_id: id }, query: { project_id: project?.id ?? "" } },
+        }),
+      ),
+  });
+  return (
+    <>
+      {records.data?.items.length ? (
+        <ul className="value-list" aria-label="Imported records">
+          {records.data.items.map((item) => (
+            <li key={item.record_id}>
+              <Link
+                to="/entities/$ref/revisions/$number/"
+                params={{
+                  ref: item.record_id,
+                  number: String(item.record_revision),
+                }}
+              >
+                {item.hrid} · revision {item.record_revision}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <NotebookFileCard id={id} />
+      {project && offered.data?.length ? (
+        <ul className="value-list" aria-label="File actions">
+          {offered.data.map((action) =>
+            action.params.map((param) => (
+              <li key={`${action.name}:${param}`}>
+                <Link
+                  to="/projects/$slug/runs/new/"
+                  params={{ slug: project.slug }}
+                  search={{ action: action.name, file: id, fileParam: param }}
+                >
+                  {action.label}
+                  {action.params.length > 1 ? ` (${param})` : ""}
+                </Link>
+              </li>
+            )),
+          )}
+        </ul>
+      ) : null}
+    </>
+  );
+}
+
 /** One block, as it reads. */
 export function BlockView({
   block,
   outcome,
+  fileContext,
 }: {
   block: ServerBlock;
   outcome?: Outcome | undefined;
+  fileContext?: NotebookFileContext | undefined;
 }) {
   switch (block.kind) {
     case "section":
@@ -273,7 +433,7 @@ export function BlockView({
     case "file":
       return (
         <figure className="nb-figure nb-figure-file">
-          <NotebookFileCard id={block.file} />
+          <NotebookFileBlockContent id={block.file} block={block.block_id} context={fileContext} />
           <figcaption className="nb-caption-read">{block.caption}</figcaption>
         </figure>
       );
@@ -287,6 +447,22 @@ export function BlockView({
       );
     case "table":
       return <ResultTableView table={block.table} />;
+    case "working_table":
+      return <WorkingTableView table={block.working_table} />;
+    case "working_values":
+      return (
+        <dl>
+          {Object.entries(block.working_values).map(([name, amount]) => (
+            <div key={name}>
+              <dt>{name}</dt>
+              <dd>
+                {amount.value ?? "—"}
+                {amount.unit ? ` ${amount.unit}` : ""}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      );
     case "mention":
     case "record":
       return <p className="muted">Record reference</p>;
@@ -318,8 +494,10 @@ export function NotebookDocument({
   body,
   empty,
   outcomes,
+  fileContext,
 }: {
   body: readonly ServerBlock[];
+  fileContext?: NotebookFileContext | undefined;
   empty?: ReactNode;
   /** Its protocol steps' outcomes, by block ID, where they're known. */
   outcomes?: ReadonlyMap<string, Outcome>;
@@ -335,6 +513,7 @@ export function NotebookDocument({
               <div
                 className="nb-block"
                 key={block.key}
+                id={block.block_id ? `block-${block.block_id}` : undefined}
                 data-kind={block.kind}
                 data-method={methodOf(block) ? "" : undefined}
               >
@@ -342,6 +521,7 @@ export function NotebookDocument({
                 <div className="nb-block-body">
                   <BlockView
                     block={block}
+                    fileContext={fileContext}
                     outcome={block.block_id ? outcomes?.get(block.block_id) : undefined}
                   />
                 </div>
@@ -395,6 +575,10 @@ function blockText(block: ServerBlock): string {
       ].join("\n");
     case "step":
       return `${block.instruction}${block.required ? " (required)" : ""}`;
+    case "working_table":
+      return "Working table";
+    case "working_values":
+      return "Named working values";
     case "mention":
     case "record":
       return "Record reference";

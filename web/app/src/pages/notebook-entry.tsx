@@ -187,6 +187,7 @@ function WritableEntry({ entity, actions }: { entity: Entity; actions: React.Rea
       draft={draft}
       controller={controller}
       projectId={entity.owner_project?.id ?? ""}
+      fileContext={{ entry: entity.id, draft: true, project: entity.owner_project ?? undefined }}
       title={entity.title}
       actions={actions}
       {...(outcomes ? { outcomes } : {})}
@@ -233,6 +234,12 @@ function ReadOnlyEntry({
       {why ? <p className="nb-pending muted">{why}</p> : null}
       <NotebookDocument
         body={body ?? []}
+        fileContext={{
+          entry: entity.id,
+          draft: readsDraft && !entity.locked,
+          revision: entity.revision,
+          project: entity.owner_project ?? undefined,
+        }}
         {...(outcomes ? { outcomes } : {})}
         empty={
           type?.name === "iki/core.NotebookEntry"

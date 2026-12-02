@@ -2025,8 +2025,10 @@ class FileBlock(TypedDict):
     #: Returned by Iki. Preserve it for a kept block and omit it for a new one.
     block_id: NotRequired[str | None]
     caption: str
-    #: An uploaded file ID.
+    #: An existing project file, including an in-place registration.
     file: str
+    #: Import results pinned by Iki.
+    file_records: NotRequired[list[NotebookRecordPin] | None]
     kind: Literal['file']
 
 
@@ -2267,7 +2269,9 @@ class FiringOut(TypedDict):
     #: The visible entity its run takes: the one whose change fired it, or one naming it (`source`).
     entity: FiredEntityOut | None
     error: FiringErrorOut | None
-    event: Literal['created', 'registered', 'changed', 'received', 'schedule']
+    event: Literal['created', 'registered', 'changed', 'received', 'schedule', 'file_added']
+    #: The visible file that fired the trigger.
+    file_id: NotRequired[str | None]
     fired_at: str | None
     id: str
     label: str
@@ -3835,7 +3839,7 @@ class NamedOut(TypedDict):
 
 class NotebookAutosaveIn(TypedDict):
     #: The entire document, in order. Preserve the block IDs you received.
-    body: list[SectionBlock | ProseBlock | ChecklistBlock | ImageBlock | FileBlock | ProtocolStepBlock | PromptBlock | ResultTableBlock | MentionBlock | RecordBlock]
+    body: list[SectionBlock | ProseBlock | ChecklistBlock | ImageBlock | FileBlock | ProtocolStepBlock | PromptBlock | ResultTableBlock | MentionBlock | RecordBlock | WorkingTableBlock | WorkingValuesBlock]
     #: The draft version you read.
     edit: int
     #: Required after an entry's lock is lifted.
@@ -3935,7 +3939,7 @@ class NotebookChildOut(TypedDict):
 
 class NotebookCopyPreview(TypedDict):
     #: Reusable blocks. Starting a run supplies the effective method separately.
-    body: list[SectionBlock | ProseBlock | ChecklistBlock | ImageBlock | FileBlock | ProtocolStepBlock | PromptBlock | ResultTableBlock | MentionBlock | RecordBlock]
+    body: list[SectionBlock | ProseBlock | ChecklistBlock | ImageBlock | FileBlock | ProtocolStepBlock | PromptBlock | ResultTableBlock | MentionBlock | RecordBlock | WorkingTableBlock | WorkingValuesBlock]
     #: Categories of content carried into this new entry.
     included: list[str]
     #: Categories of content excluded by the copy policy.
@@ -3961,7 +3965,7 @@ class NotebookCorrectionOut(TypedDict):
 
 
 class NotebookDraftOut(TypedDict):
-    body: list[SectionBlock | ProseBlock | ChecklistBlock | ImageBlock | FileBlock | ProtocolStepBlock | PromptBlock | ResultTableBlock | MentionBlock | RecordBlock]
+    body: list[SectionBlock | ProseBlock | ChecklistBlock | ImageBlock | FileBlock | ProtocolStepBlock | PromptBlock | ResultTableBlock | MentionBlock | RecordBlock | WorkingTableBlock | WorkingValuesBlock]
     #: Set when the entry has been locked and its lock was lifted, as when review returns it: each autosave and checkpoint then needs a reason (ADR 0120).
     correction: NotebookCorrectionOut | None
     #: The draft version. Send it as edit on autosave and checkpoint.
@@ -4032,6 +4036,42 @@ class NotebookEntrySummaryOut(TypedDict):
     type: str
 
 
+class NotebookFileAction(TypedDict):
+    label: str
+    name: str
+    params: list[str]
+
+
+class NotebookFileAttach(TypedDict):
+    #: Replace the file in this block and keep its caption.
+    block_id: NotRequired[str | None]
+    #: Required when adding a block.
+    caption: NotRequired[str | None]
+    #: The saved draft edit. Use zero for a new entry.
+    edit: int
+    file: str
+    reason: NotRequired[str]
+
+
+class NotebookFileSource(TypedDict):
+    block_id: str
+    edit: int
+    entry_hrid: str
+    entry_id: str
+    file_id: str
+    revision: int | None
+
+
+class NotebookImportedRecord(TypedDict):
+    #: Set by Iki.
+    entry_revision: NotRequired[int | None]
+    hrid: str
+    record_id: str
+    #: Set by Iki.
+    record_revision: int
+    type: str
+
+
 class NotebookLiftOut(TypedDict):
     #: When.
     at: str | None
@@ -4086,6 +4126,14 @@ class NotebookProtocolSelection(TypedDict):
     record_id: str
     record_revision: int
     selection: Literal['current_effective']
+
+
+class NotebookRecordPin(TypedDict):
+    #: Set by Iki.
+    entry_revision: NotRequired[int | None]
+    record_id: str
+    #: Set by Iki.
+    record_revision: int
 
 
 class NotebookReferenceFile(TypedDict):
@@ -4156,7 +4204,7 @@ class NotebookSavedEditOut(TypedDict):
     #: The agent that saved it, acting for user, if one did (ADR 0072).
     agent: AgentOut | None
     base_revision: int
-    body: list[SectionBlock | ProseBlock | ChecklistBlock | ImageBlock | FileBlock | ProtocolStepBlock | PromptBlock | ResultTableBlock | MentionBlock | RecordBlock]
+    body: list[SectionBlock | ProseBlock | ChecklistBlock | ImageBlock | FileBlock | ProtocolStepBlock | PromptBlock | ResultTableBlock | MentionBlock | RecordBlock | WorkingTableBlock | WorkingValuesBlock]
     changes: list[NotebookBlockChangeOut]
     created_at: str
     kind: Literal['autosave', 'checkpoint', 'idle', 'submit', 'sign']
@@ -4255,7 +4303,7 @@ class NotebookStartOut(TypedDict):
 
 
 class NotebookTemplateEdition(TypedDict):
-    body: list[SectionBlock | ProseBlock | ChecklistBlock | PromptBlock | ResultTableBlock]
+    body: list[SectionBlock | ProseBlock | ChecklistBlock | PromptBlock | ResultTableBlock | WorkingTableBlock | WorkingValuesBlock]
     entry_kind: Literal['note', 'experiment']
     id: str
     protocol: str | None
@@ -4266,18 +4314,20 @@ class NotebookTemplateEdition(TypedDict):
 
 class NotebookTemplateIn(TypedDict):
     #: Ordered reusable blocks with blank answers and result rows. Omit to use the stock document for the selected kind.
-    body: NotRequired[list[SectionBlock | ProseBlock | ChecklistBlock | PromptBlock | ResultTableBlock] | None]
+    body: NotRequired[list[SectionBlock | ProseBlock | ChecklistBlock | PromptBlock | ResultTableBlock | WorkingTableBlock | WorkingValuesBlock] | None]
     entry_kind: NotRequired[Literal['note', 'experiment']]
     project: str
     #: An optional protocol catalogue ID. Each start selects its effective version.
     protocol: NotRequired[str | None]
     sharing: NotRequired[NotebookSharing | None]
+    #: Populate a new library template with a stock working table document.
+    starter: NotRequired[Literal['dilution_series', 'pcr_master_mix', 'sample_normalisation'] | None]
     title: str
 
 
 class NotebookTemplateOut(TypedDict):
     archived_at: str | None
-    body: list[SectionBlock | ProseBlock | ChecklistBlock | PromptBlock | ResultTableBlock]
+    body: list[SectionBlock | ProseBlock | ChecklistBlock | PromptBlock | ResultTableBlock | WorkingTableBlock | WorkingValuesBlock]
     can_manage: bool
     entry_kind: Literal['note', 'experiment']
     hrid: str
@@ -4294,7 +4344,7 @@ class NotebookTemplatePatch(TypedDict):
     #: Archive or restore in a separate change.
     archived: NotRequired[bool | None]
     #: Replace the ordered body. Preserve kept block IDs.
-    body: NotRequired[list[SectionBlock | ProseBlock | ChecklistBlock | PromptBlock | ResultTableBlock] | None]
+    body: NotRequired[list[SectionBlock | ProseBlock | ChecklistBlock | PromptBlock | ResultTableBlock | WorkingTableBlock | WorkingValuesBlock] | None]
     entry_kind: NotRequired[Literal['note', 'experiment'] | None]
     #: Replace or clear the optional protocol.
     protocol: NotRequired[str | None]
@@ -4311,6 +4361,11 @@ class NotebookTemplateRevision(TypedDict):
     number: int
 
 
+class NotebookTemplateStarter(TypedDict):
+    id: Literal['dilution_series', 'pcr_master_mix', 'sample_normalisation']
+    title: str
+
+
 class NotebookTemplateSummary(TypedDict):
     archived_at: str | None
     can_manage: bool
@@ -4321,6 +4376,10 @@ class NotebookTemplateSummary(TypedDict):
     protocol: str | None
     revision: int
     title: str
+
+
+class NotebookWorkingPreview(TypedDict):
+    blocks: list[WorkingTableBlock | WorkingValuesBlock]
 
 
 class NotificationActor(TypedDict):
@@ -4906,6 +4965,18 @@ class PageNotebookEditOut(TypedDict):
 
 class PageNotebookEntrySummaryOut(TypedDict):
     items: list[NotebookEntrySummaryOut]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
+class PageNotebookFileSource(TypedDict):
+    items: list[NotebookFileSource]
+    #: Pass as cursor for the next page; null at the end.
+    next_cursor: str | None
+
+
+class PageNotebookImportedRecord(TypedDict):
+    items: list[NotebookImportedRecord]
     #: Pass as cursor for the next page; null at the end.
     next_cursor: str | None
 
@@ -6214,13 +6285,15 @@ ProjectTriggerOut = TypedDict(
         'enabled_at': 'str | None',
         'enabled_by': 'PersonRef | None',
         'field': 'list[str]',
+        'file_param': 'NotRequired[str]',
+        'format': 'NotRequired[str]',
         'from': 'list[str | bool]',
         'input': 'str',
         'label': 'str',
         'last_fired_at': 'str | None',
         'name': 'str',
         'next_run_at': 'str | None',
-        'on': "list[Literal['created', 'registered', 'changed', 'received', 'schedule']]",
+        'on': "list[Literal['created', 'registered', 'changed', 'received', 'schedule', 'file_added']]",
         'params': 'dict[str, Any]',
         'plugin': 'str',
         'related': 'dict[str, RelatedOut]',
@@ -6283,7 +6356,7 @@ class ProtocolRunAddition(TypedDict):
     after_step: str | None
     #: The following published step's ID, if present.
     before_step: str | None
-    block: SectionBlock | ProseBlock | ChecklistBlock | ImageBlock | FileBlock | ProtocolStepBlock | PromptBlock | ResultTableBlock | MentionBlock | RecordBlock
+    block: SectionBlock | ProseBlock | ChecklistBlock | ImageBlock | FileBlock | ProtocolStepBlock | PromptBlock | ResultTableBlock | MentionBlock | RecordBlock | WorkingTableBlock | WorkingValuesBlock
 
 
 class ProtocolRunDifference(TypedDict):
@@ -9516,7 +9589,7 @@ class TriggerFiredOut(TypedDict):
     #: The visible entity it ran on: the one whose change fired it, or one naming it (`source`).
     entity: str | None
     #: What fired it (ADR 0311).
-    event: Literal['created', 'registered', 'changed', 'received', 'schedule']
+    event: Literal['created', 'registered', 'changed', 'received', 'schedule', 'file_added']
     #: Its label, or its name once it's no longer installed.
     label: str
     #: The trigger's qualified name, such as `iki/protein.weigh_new`: its plugin may not be the run's action's (ADR 0298).
@@ -9540,11 +9613,13 @@ TriggerOut = TypedDict(
         'action_label': 'str',
         'description': 'str | None',
         'field': 'list[str]',
+        'file_param': 'NotRequired[str]',
+        'format': 'NotRequired[str]',
         'from': 'list[str | bool]',
         'input': 'str',
         'label': 'str',
         'name': 'str',
-        'on': "list[Literal['created', 'registered', 'changed', 'received', 'schedule']]",
+        'on': "list[Literal['created', 'registered', 'changed', 'received', 'schedule', 'file_added']]",
         'params': 'dict[str, Any]',
         'plugin': 'str',
         'related': 'dict[str, RelatedOut]',
@@ -10329,6 +10404,53 @@ class WorkflowStepRefOut(TypedDict):
     step: str
 
 
+class WorkingColumn(TypedDict):
+    #: Arithmetic over row names, entry values or record fields. Functions are sum, mean, sd (sample standard deviation) and round (half to even).
+    formula: NotRequired[str | None]
+    label: str
+    name: str
+    #: Name of the planned column to compare with this actual column.
+    planned: NotRequired[str | None]
+    unit: NotRequired[str | None]
+
+
+class WorkingRecord(TypedDict):
+    record_id: str
+
+
+class WorkingRow(TypedDict):
+    cells: dict[str, Any]
+    #: Actual minus planned in the actual column's unit.
+    differences: NotRequired[dict[str, Any] | None]
+    #: Client-generated stable row ID.
+    id: str
+    pins: NotRequired[dict[str, Any] | None]
+
+
+class WorkingTable(TypedDict):
+    columns: list[WorkingColumn]
+    rows: list[WorkingRow]
+
+
+class WorkingTableBlock(TypedDict):
+    #: Returned by Iki. Preserve it for a kept block and omit it for a new one.
+    block_id: NotRequired[str | None]
+    kind: Literal['working_table']
+    working_table: WorkingTable
+
+
+class WorkingValue(TypedDict):
+    unit: NotRequired[str | None]
+    value: int | float | None
+
+
+class WorkingValuesBlock(TypedDict):
+    #: Returned by Iki. Preserve it for a kept block and omit it for a new one.
+    block_id: NotRequired[str | None]
+    kind: Literal['working_values']
+    working_values: dict[str, Any]
+
+
 #: An RFC 9457 problem: how every error is described (ADR 0027). `code` is stable, for programs, and says which members it carries (ADR 0290); `detail` is for people.
 Problem = Plain400Problem | Plain401Problem | Plain403Problem | Plain404Problem | Plain405Problem | Plain406Problem | Plain413Problem | Plain415Problem | ValidationFailedProblem | Plain429Problem | Plain500Problem | Plain503Problem | Plain428Problem | StaleProblem | StaleNotebookDraftProblem | Plain409Problem | RefusedProblem | Plain422Problem | ProcedureNotChosenProblem | ProcedureUnfitProblem | ChooseProjectProblem | PurgedProblem | HoldReasonRequiredProblem | ClearReasonRequiredProblem | GuardRefusedProblem | HoldRoleRequiredProblem | SheetProblemsProblem | InputsOutsideProjectProblem | OutsideApiNotApprovedProblem | ConsentRequiredProblem | Plain410Problem | ScanAmbiguousProblem | MovesPlanChangedProblem | CountUnregisteredChoiceProblem | StarterPlanChangedProblem
 
@@ -10397,4 +10519,4 @@ Problem500 = Plain500Problem
 Problem503 = Plain503Problem
 
 
-__all__ = ['AcquiredOut', 'ActionApiOut', 'ActionFilters', 'ActionOut', 'ActionSecretOut', 'AdditionalUnregisteredIn', 'AdjustIn', 'AgentOut', 'AgentReportedOut', 'AlignmentViewerOut', 'AliquotsOut', 'AmountIn', 'AmountMovedOut', 'AmountOut', 'ApiActionOut', 'ApiApprovalIn', 'ApiApprovalOut', 'ApiCallOut', 'ApiCredentialOut', 'ApiPriceOut', 'AppCheckIn', 'AppCheckOut', 'AppComponentOut', 'AppDraftIn', 'AppDraftOut', 'AppGuideOut', 'AppliedMappingOut', 'AppliedStarterOut', 'ApplyIn', 'AppPluginComponentOut', 'ApprovalCan', 'ApprovalOut', 'ApprovalRunOut', 'ApproveIn', 'AssignIn', 'AssignOut', 'AttemptImportOut', 'AttemptLogOut', 'AttemptOut', 'AttemptPackOut', 'AttemptScanWaitOut', 'AttemptSlurmOut', 'AttemptVolumeOut', 'AvailableMapping', 'AwaitingPutAwayOut', 'BatchCan', 'BatchFilters', 'BatchOut', 'BatchRefOut', 'BreachOut', 'BudgetIn', 'BudgetOut', 'BudgetPatch', 'BudgetScopeOut', 'BudgetStatusOut', 'BuildsOut', 'BundleOriginOut', 'CalculationDisableIn', 'CalculationOut', 'CancelIn', 'CancelReceiptIn', 'CancelReconciliationIn', 'CarriedSignatureOut', 'CellReadingOut', 'CertificationIn', 'CertificationOut', 'CertificationState', 'ChangedOut', 'ChangeOut', 'CheckedOutFilters', 'CheckedOutOut', 'CheckedReceiptOut', 'CheckInIn', 'CheckInItemIn', 'ChecklistBlock', 'ChecklistItem', 'CheckOutIn', 'CheckpointOut', 'ChooseProjectProblem', 'ClearReasonRequiredProblem', 'CollectionIn', 'CollectionSearch', 'ColumnReadingOut', 'CompleteReceiptIn', 'CompleteReconciliationIn', 'ComponentEntitiesIn', 'ComponentEntitiesOut', 'ComponentEntityOut', 'ComponentOut', 'ComponentPersonOut', 'ComponentTabOut', 'CompoundExportOut', 'Condition', 'ConditionOut', 'ConsentOut', 'ConsentRequiredProblem', 'ConsentStatementOut', 'ContainerCan', 'ContainerOut', 'ContentUrlOut', 'ContributorParams', 'CostGroupOut', 'CostSummaryOut', 'CostTotalOut', 'CountScanEvidenceOut', 'CountsOut', 'CountUnregisteredChoiceProblem', 'CreatedOut', 'CreatesOut', 'CustodyOut', 'DashboardIn', 'DashboardOut', 'DecisionOut', 'DeclineIn', 'DeclineStepIn', 'DeliveryFilters', 'DeliveryOut', 'DeliverySummary', 'DifferenceOut', 'DisableIn', 'DraftEntityOut', 'DrawIn', 'DrawPurpose', 'EffectCountsOut', 'EffectFilters', 'EffectOut', 'EgressOut', 'EnableIn', 'EndOut', 'EntitiesOut', 'EntityAppOut', 'EntityCan', 'EntityFilters', 'EntityIn', 'EntityOut', 'EntityPatch', 'EntityProjectOut', 'EntityTypeOut', 'EntryCan', 'EntryOut', 'EntryPatch', 'EntryRecordIn', 'EntryRecordOut', 'EntryRefOut', 'EntrySupersededOut', 'EnvironmentImageOut', 'EnvironmentVolumesOut', 'ErrorOut', 'EstimateOut', 'EventFilters', 'EventOut', 'EventsOut', 'EventTypeOut', 'EvidenceOut', 'EvidenceRecordOut', 'ExportCounts', 'ExportIn', 'ExportOut', 'ExportParams', 'ExportSearchIn', 'ExtraReasonIn', 'FacetParams', 'FetchedAgainOut', 'FieldOut', 'FieldTargetOut', 'FileBlock', 'FileCountOut', 'FileDetailOut', 'FileExportOut', 'FileFactsOut', 'FileFilters', 'FileFormatOut', 'FileOriginOut', 'FileOut', 'FilePageOut', 'FileRef', 'FileRowOut', 'FileScanOut', 'FileSignatureOut', 'FinishProtocolStepsIn', 'FiredEntityOut', 'FiredRunOut', 'FiredSourceOut', 'FiringErrorOut', 'FiringOut', 'FlowFieldOut', 'FlowTransitionOut', 'FolderContents', 'FolderContentsParams', 'FolderCrumb', 'FolderFound', 'FolderIn', 'FolderItem', 'FolderMembership', 'FolderMoveIn', 'FolderMoveItem', 'FolderMoveOut', 'FolderOut', 'FolderRecord', 'FolderRecordParams', 'FolderRenameIn', 'FolderSearchParams', 'FormatFacetParams', 'FormatOut', 'FreezeIn', 'GivenOut', 'GivenSignatureOut', 'GraphEdgeOut', 'GraphEntityOut', 'GraphNodeOut', 'GraphOut', 'GraphParams', 'GraphRunOut', 'GuardOut', 'GuardRefusedProblem', 'HandOverIn', 'HeldBecauseOut', 'HeldCopyOut', 'HeldOut', 'HelmGroupMemberOut', 'HelmGroupOut', 'HelmIn', 'HelmLengthOut', 'HelmMonomerOut', 'HelmOut', 'HelmPolymerOut', 'HelmReadingOut', 'HoldCan', 'HoldIn', 'HoldingRecordOut', 'HoldLiftedOut', 'HoldOccurrenceOut', 'HoldOut', 'HoldReasonRequiredProblem', 'HoldReviewIn', 'HoldRoleOut', 'HoldRoleRequiredProblem', 'HoldRuleOut', 'IdentityBasis', 'IkiIdConfirmationIn', 'ImageBindingOut', 'ImageBindingsOut', 'ImageBlock', 'ImportCounts', 'ImportedApprovalOut', 'ImportedInclusionOut', 'ImportedInputOut', 'ImportEntityOut', 'ImportEntityParams', 'ImportFiles', 'ImportIn', 'ImportMemberParams', 'ImportOut', 'ImportOutside', 'ImportPersonOut', 'ImportPlan', 'ImportRunRef', 'ImportSigningKey', 'ImportSource', 'ImportStartedOut', 'ImportType', 'InboxFilters', 'InputOut', 'InputsOutsideProjectProblem', 'InstalledFormatOut', 'IntakeIn', 'IntakeOut', 'InventoryOut', 'JobState', 'KindOut', 'LabelOut', 'LabelsIn', 'LabelSizeOut', 'LabelSizesOut', 'LabelsOut', 'LabRoleGrantOut', 'LabRoleOut', 'LabRolesIn', 'LabRoleUseOut', 'LapseOut', 'LapseSinceOut', 'LastDelivery', 'LiftIn', 'LineageReferenceOut', 'ListCan', 'ListOut', 'ListsParams', 'LocationOut', 'LogParams', 'LookupParams', 'MachinesOut', 'MadeOut', 'MakingOut', 'MakingSourceOut', 'MappingFilters', 'MarkAllIn', 'MarkAllOut', 'MaterialOut', 'MeCan', 'MeDelegationOut', 'MentionBlock', 'MeOut', 'MessageOut', 'MetricOut', 'MovedOut', 'MoveIn', 'MoveItemIn', 'MovementOut', 'MovementsOut', 'MovesIn', 'MovesOut', 'MovesPlanChangedProblem', 'MoveUnregisteredIn', 'MySigningOut', 'NameableFilters', 'NameableOut', 'NamedOut', 'NotebookAutosaveIn', 'NotebookBlockChangeOut', 'NotebookCaptureCheckIn', 'NotebookCapturedRecord', 'NotebookCaptureOut', 'NotebookCaptureProblem', 'NotebookCaptureRowOut', 'NotebookCaptureSource', 'NotebookCaptureSubmitIn', 'NotebookCheckpointIn', 'NotebookChildOut', 'NotebookCopyPreview', 'NotebookCopyProtocol', 'NotebookCorrectionOut', 'NotebookDraftOut', 'NotebookEditOut', 'NotebookEntryFilters', 'NotebookEntrySummaryOut', 'NotebookLiftOut', 'NotebookMentionOut', 'NotebookOriginPin', 'NotebookProtocolIn', 'NotebookProtocolOut', 'NotebookProtocolPatch', 'NotebookProtocolSelection', 'NotebookReferenceFile', 'NotebookReferenceOut', 'NotebookReferenceTarget', 'NotebookReferenceValue', 'NotebookResultColumn', 'NotebookResultColumnsOut', 'NotebookResultRow', 'NotebookResultTable', 'NotebookSavedEditOut', 'NotebookSharing', 'NotebookStartFromIn', 'NotebookStartOut', 'NotebookTemplateEdition', 'NotebookTemplateIn', 'NotebookTemplateOut', 'NotebookTemplatePatch', 'NotebookTemplateRevision', 'NotebookTemplateSummary', 'NotificationActor', 'NotificationAgent', 'NotificationOut', 'NotificationProject', 'NotificationRecordOut', 'ObservationEventOut', 'ObservationEventsOut', 'OccupantOut', 'OnHoldOut', 'OpenOrder', 'OptionFilters', 'OptionIn', 'OptionMovedOut', 'OptionMoveIn', 'OptionOut', 'OptionPatch', 'OptionReplacementOut', 'OptionSupersedeIn', 'OrderIn', 'OrganizationEventOut', 'OrganizationEventParams', 'OrgParams', 'OrgRolesIn', 'OrgRolesOut', 'OriginFileOut', 'OriginOut', 'OutputErrorOut', 'OutsideApiNotApprovedProblem', 'OutsideApiOut', 'OutsideRef', 'OverlapOut', 'OverviewOut', 'PageActionOut', 'PageApiCallOut', 'PageAwaitingPutAwayOut', 'PageBatchOut', 'PageBudgetOut', 'PageBundleOriginOut', 'PageCalculationOut', 'PageCheckedOutOut', 'PageComponentOut', 'PageDeliverySummary', 'PageEffectOut', 'PageEntityAppOut', 'PageEntityOut', 'PageEntityProjectOut', 'PageEntityTypeOut', 'PageEnvironmentVolumesOut', 'PageEventTypeOut', 'PageExportOut', 'PageFiringOut', 'PageFolderFound', 'PageFolderMembership', 'PageFormatOut', 'PageHoldingRecordOut', 'PageImportEntityOut', 'PageImportOut', 'PageImportPersonOut', 'PageInstalledFormatOut', 'PageInventoryOut', 'PageLabRoleOut', 'PageListOut', 'PageMakingOut', 'PageNameableOut', 'PageNotebookChildOut', 'PageNotebookEditOut', 'PageNotebookEntrySummaryOut', 'PageNotebookMentionOut', 'PageNotebookProtocolOut', 'PageNotebookReferenceOut', 'PageNotebookTemplateRevision', 'PageNotebookTemplateSummary', 'PageNotificationOut', 'PageOpenOrder', 'PageOptionOut', 'PageOrganizationEventOut', 'PageOriginOut', 'PageOutsideApiOut', 'PagePlaceOut', 'PagePreviewRowOut', 'PageProcedureOut', 'PageProjectCalculationOut', 'PageProjectChangeOut', 'PageProjectMemberOut', 'PageProjectOut', 'PageProjectRef', 'PageProjectRoleOut', 'PageProjectTriggerOut', 'PageProtocolVersionSummary', 'PageQuarantineOut', 'PageQuotaOut', 'PageQuotaScopeOut', 'PageReconciliationOut', 'PageRecordExportOut', 'PageRegistrationLocationOut', 'PageRegistrationOut', 'PageRegistryEntryOut', 'PageRegistryOut', 'PageRegistryRoleOut', 'PageRevisionOut', 'PageRunArtifactOut', 'PageRunAttemptOut', 'PageRunOut', 'PageSampleOut', 'PageSavedMappingOut', 'PageSavedSearchOut', 'PageServiceAccountOut', 'PageServiceOut', 'PageSetupBuildOut', 'PageSlurmAccountOut', 'PageSlurmClusterOut', 'PageSpreadsheetImportOut', 'PageStarterOut', 'PageStockLot', 'PageStockSummary', 'PageTeamMemberOut', 'PageTeamOut', 'PageTeamRef', 'PageTriggerOut', 'PageUploadOut', 'PageUserOut', 'PageUsingRunOut', 'PageWebhookOut', 'PageWorkerOut', 'PageWorkerRegistrationOut', 'PageWorkflowOut', 'PageWorkflowRunOut', 'PageWorkItemOut', 'PageParams', 'ParamOut', 'ParkOut', 'PartOut', 'PartsIn', 'PeriodParams', 'PersonOut', 'PersonRef', 'PinnedOut', 'PlaceableLineOut', 'PlaceFilters', 'PlacementChangeIn', 'PlacementChangeOut', 'PlaceOut', 'PlaceSearchIn', 'Plain400Problem', 'Plain401Problem', 'Plain403Problem', 'Plain404Problem', 'Plain405Problem', 'Plain406Problem', 'Plain409Problem', 'Plain410Problem', 'Plain413Problem', 'Plain415Problem', 'Plain422Problem', 'Plain428Problem', 'Plain429Problem', 'Plain500Problem', 'Plain503Problem', 'PlannedOut', 'PluginCandidateIn', 'PluginExportOut', 'PluginFindingOut', 'PluginPreflightOut', 'PluginTypePreflightOut', 'PolicyIn', 'PolicyOut', 'PreviewRowOut', 'PreviewRowParams', 'Problem', 'Problem400', 'Problem401', 'Problem403', 'Problem404', 'Problem405', 'Problem406', 'Problem409', 'Problem410', 'Problem412', 'Problem413', 'Problem415', 'Problem422', 'Problem428', 'Problem429', 'Problem500', 'Problem503', 'ProblemError', 'ProcedureFlowOut', 'ProcedureNotChosenProblem', 'ProcedureOut', 'ProcedureReturnOut', 'ProcedureSlotOut', 'ProcedureStateOut', 'ProcedureUnfitProblem', 'ProjectAutomationOut', 'ProjectCalculationCan', 'ProjectCalculationOut', 'ProjectCan', 'ProjectChangeOut', 'ProjectChoiceIn', 'ProjectChoiceOut', 'ProjectCostSummaryOut', 'ProjectFilters', 'ProjectIn', 'ProjectMemberOut', 'ProjectOut', 'ProjectOverviewOut', 'ProjectPageOut', 'ProjectParams', 'ProjectPatch', 'ProjectRecordsOut', 'ProjectRef', 'ProjectRoleOut', 'ProjectScopeOut', 'ProjectTriggerCan', 'ProjectTriggerOut', 'PromptBlock', 'ProseBlock', 'ProseSpan', 'ProteinExportOut', 'ProtocolPublicationIn', 'ProtocolRunAddition', 'ProtocolRunDifference', 'ProtocolRunOut', 'ProtocolSourceOut', 'ProtocolStepBlock', 'ProtocolStepIn', 'ProtocolStepOut', 'ProtocolVersionIn', 'ProtocolVersionOut', 'ProtocolVersionPatch', 'ProtocolVersionSummary', 'PurgedProblem', 'PutAwayIn', 'QuarantineFilters', 'QuarantineOut', 'QuarantineReleaseOut', 'QueryIn', 'QueueOut', 'QuotaIn', 'QuotaOut', 'QuotaPatch', 'QuotaScopeOut', 'ReadGroupOut', 'ReadIn', 'Reason', 'ReassignOut', 'RecalculationOut', 'RecalculationRunOut', 'ReceiptBoxIn', 'ReceiptIn', 'ReceiptLineIn', 'ReceiptLineOut', 'ReceiptOut', 'ReceiptPlacementIn', 'ReceiptScanIn', 'ReceiptScanOut', 'ReceiptsOut', 'ReconciliationLineOut', 'ReconciliationOut', 'RecordBlock', 'RecordExportIn', 'RecordExportOut', 'RecordFilingOut', 'RecordLineageOut', 'RecordOverviewOut', 'RecordPageOut', 'RecordPageParams', 'RefineIn', 'RefOut', 'RefusedProblem', 'RegistrationIn', 'RegistrationLocationOut', 'RegistrationOut', 'RegistrationStatusOut', 'RegistryCan', 'RegistryEntryFilters', 'RegistryEntryOut', 'RegistryFilters', 'RegistryIn', 'RegistryOut', 'RegistryPatch', 'RegistryRef', 'RegistryRoleFilters', 'RegistryRoleIn', 'RegistryRoleOut', 'RelabelledOut', 'RelatedOut', 'ReleaseQuarantineIn', 'ReplacedMappingIn', 'ReproduceIn', 'ReproductionOut', 'RequestOut', 'RequestSidesOut', 'RequestTypeOut', 'RequestTypeRef', 'RerunIn', 'ResolveIn', 'ResultReleaseOut', 'ResultTableBlock', 'ResultTypeOut', 'ReviewChoiceIn', 'ReviewChoiceOut', 'ReviewChoicesOut', 'ReviewClearIn', 'ReviewedCountLine', 'ReviewFlowOut', 'RevisionDetailOut', 'RevisionOut', 'RevisionStateOut', 'RevokeIn', 'RoleIn', 'RowOut', 'RowRoleOut', 'RuleOut', 'RunApiOut', 'RunApprovalOut', 'RunArtifactOut', 'RunAttemptOut', 'RunBatchIn', 'RunBatchOut', 'RunCan', 'RunCostOut', 'RunFileOut', 'RunFilters', 'RunImportedOut', 'RunIn', 'RunInclusionOut', 'RunInputOut', 'RunningOut', 'RunOut', 'RunPageOut', 'RunRef', 'RunRefOut', 'RunScanWaitOut', 'RunStatus', 'SampleOut', 'SavedMappingIn', 'SavedMappingMatch', 'SavedMappingOut', 'SavedSearchCan', 'SavedSearchFilters', 'SavedSearchIn', 'SavedSearchOut', 'SavedSearchPatch', 'ScanAmbiguousProblem', 'ScanCandidateBoxOut', 'ScanCandidateOut', 'ScanCandidateProjectOut', 'ScanIn', 'ScanMatchOut', 'ScanMode', 'ScanOut', 'ScanParams', 'ScanResolveIn', 'ScanResolveOut', 'ScansIn', 'ScanWaitFileOut', 'Scope', 'ScopeOut', 'ScopeSearch', 'SearchCsvParams', 'SearchEverythingOut', 'SearchEverythingParams', 'SearchGroupOut', 'SearchIn', 'SearchResultOut', 'SecretOut', 'SectionBlock', 'SequenceViewerOut', 'ServiceAccountIn', 'ServiceAccountOut', 'ServiceAccountPatch', 'ServiceOut', 'ServicesFilters', 'SettingsIn', 'SettingsOut', 'SetupBuildOut', 'SetupEgressOut', 'SetupErrorOut', 'SetupFilters', 'SetupIn', 'SetupLogOut', 'SetupOut', 'SetupVolumeOut', 'ShapeOut', 'SheetColumnIn', 'SheetColumnOut', 'SheetEditCheckIn', 'SheetEditCheckOut', 'SheetEditCheckRowIn', 'SheetEditLocaleIn', 'SheetEditPlaceIn', 'SheetEditPlaceOut', 'SheetEditProblemOut', 'SheetEditRowOut', 'SheetEditSavedRowOut', 'SheetEditSaveIn', 'SheetEditSaveOut', 'SheetEditSaveRowIn', 'SheetLocaleIn', 'SheetLocaleOut', 'SheetOut', 'SheetProblemOut', 'SheetProblemsProblem', 'SignatureAuthenticationOut', 'SignatureCan', 'SignatureCheckOut', 'SignatureListParams', 'SignatureOut', 'SignaturesOut', 'SignatureVerificationOut', 'SignCan', 'SignedChangeOut', 'SignedOnOut', 'SignedOnRecordOut', 'SignedReportExportOut', 'SigningIn', 'SigningKeyOut', 'SigningKeysOut', 'SigningOut', 'SkippedOut', 'SlotOut', 'SlotSearchOut', 'SlurmAccountIn', 'SlurmAccountOut', 'SlurmClusterOut', 'SlurmTemplateOut', 'SlurmUsageOut', 'SoftwareOut', 'SortIn', 'SpanOut', 'SplitIn', 'SpreadsheetCommitIn', 'SpreadsheetImportChange', 'SpreadsheetImportIn', 'SpreadsheetImportOut', 'SpreadsheetPreviewOut', 'StaleLine', 'StaleNotebookDraftProblem', 'StaleOption', 'StalePlace', 'StaleProblem', 'StaleRecord', 'StaleRow', 'StartedOut', 'StarterApplyIn', 'StarterChoiceOut', 'StarterDefaultClearIn', 'StarterDefaultIn', 'StarterDefaultOut', 'StarterFilters', 'StarterFlowOut', 'StarterOut', 'StarterPlanChangedProblem', 'StarterRoleOut', 'StarterSetupIn', 'StarterSetupOut', 'StarterSlotOut', 'StarterStepOut', 'StateCan', 'StatedOut', 'StateIn', 'StateOut', 'StatusWording', 'StepBatchOut', 'StepCan', 'StepErrorOut', 'StepOut', 'StepRunOut', 'StepState', 'StockFilters', 'StockLot', 'StockSummary', 'StructureViewerOut', 'SubmitIn', 'SummaryOut', 'SupersedeAsOut', 'SupersededOut', 'SupersedeIn', 'TakeIn', 'TeamFilters', 'TeamIn', 'TeamMemberOut', 'TeamOut', 'TeamPatch', 'TeamRef', 'TrackOut', 'TrailFilter', 'TransferIn', 'TriggerFiredOut', 'TriggerOut', 'TriggerRefOut', 'TypeAmountOut', 'TypeCountOut', 'TypeFlowOut', 'TypeGridOut', 'TypeNotificationOut', 'TypeReviewOut', 'TypeStorageOut', 'UnitOption', 'UnlockIn', 'UnusedImageBindingOut', 'UpdatesOut', 'UploadIn', 'UploadOut', 'UploadStatusOut', 'UsedByCountOut', 'UserFilters', 'UserOut', 'UserPatch', 'UsingRunOut', 'ValidationFailedProblem', 'VersionOut', 'VolumeOut', 'WalkFileOut', 'WalkItemOut', 'WalkOut', 'WalkPageParams', 'WalkParams', 'WalkStepOut', 'WantedSignatureOut', 'WatchIn', 'WatchOut', 'WebhookCreated', 'WebhookIn', 'WebhookOut', 'WebhookPatch', 'WhileOut', 'WithdrawalIn', 'WorkbookRef', 'WorkerFilters', 'WorkerOut', 'WorkerPatch', 'WorkerRegistrationCreatedOut', 'WorkerRegistrationIn', 'WorkerRegistrationOut', 'WorkersOut', 'WorkFilters', 'WorkflowErrorOut', 'WorkflowInputOut', 'WorkflowOut', 'WorkflowRunCan', 'WorkflowRunFilters', 'WorkflowRunIn', 'WorkflowRunOut', 'WorkflowRunRef', 'WorkflowRunStepOut', 'WorkflowStatus', 'WorkflowStepOut', 'WorkflowStepRefOut', 'WorkItemOut']
+__all__ = ['AcquiredOut', 'ActionApiOut', 'ActionFilters', 'ActionOut', 'ActionSecretOut', 'AdditionalUnregisteredIn', 'AdjustIn', 'AgentOut', 'AgentReportedOut', 'AlignmentViewerOut', 'AliquotsOut', 'AmountIn', 'AmountMovedOut', 'AmountOut', 'ApiActionOut', 'ApiApprovalIn', 'ApiApprovalOut', 'ApiCallOut', 'ApiCredentialOut', 'ApiPriceOut', 'AppCheckIn', 'AppCheckOut', 'AppComponentOut', 'AppDraftIn', 'AppDraftOut', 'AppGuideOut', 'AppliedMappingOut', 'AppliedStarterOut', 'ApplyIn', 'AppPluginComponentOut', 'ApprovalCan', 'ApprovalOut', 'ApprovalRunOut', 'ApproveIn', 'AssignIn', 'AssignOut', 'AttemptImportOut', 'AttemptLogOut', 'AttemptOut', 'AttemptPackOut', 'AttemptScanWaitOut', 'AttemptSlurmOut', 'AttemptVolumeOut', 'AvailableMapping', 'AwaitingPutAwayOut', 'BatchCan', 'BatchFilters', 'BatchOut', 'BatchRefOut', 'BreachOut', 'BudgetIn', 'BudgetOut', 'BudgetPatch', 'BudgetScopeOut', 'BudgetStatusOut', 'BuildsOut', 'BundleOriginOut', 'CalculationDisableIn', 'CalculationOut', 'CancelIn', 'CancelReceiptIn', 'CancelReconciliationIn', 'CarriedSignatureOut', 'CellReadingOut', 'CertificationIn', 'CertificationOut', 'CertificationState', 'ChangedOut', 'ChangeOut', 'CheckedOutFilters', 'CheckedOutOut', 'CheckedReceiptOut', 'CheckInIn', 'CheckInItemIn', 'ChecklistBlock', 'ChecklistItem', 'CheckOutIn', 'CheckpointOut', 'ChooseProjectProblem', 'ClearReasonRequiredProblem', 'CollectionIn', 'CollectionSearch', 'ColumnReadingOut', 'CompleteReceiptIn', 'CompleteReconciliationIn', 'ComponentEntitiesIn', 'ComponentEntitiesOut', 'ComponentEntityOut', 'ComponentOut', 'ComponentPersonOut', 'ComponentTabOut', 'CompoundExportOut', 'Condition', 'ConditionOut', 'ConsentOut', 'ConsentRequiredProblem', 'ConsentStatementOut', 'ContainerCan', 'ContainerOut', 'ContentUrlOut', 'ContributorParams', 'CostGroupOut', 'CostSummaryOut', 'CostTotalOut', 'CountScanEvidenceOut', 'CountsOut', 'CountUnregisteredChoiceProblem', 'CreatedOut', 'CreatesOut', 'CustodyOut', 'DashboardIn', 'DashboardOut', 'DecisionOut', 'DeclineIn', 'DeclineStepIn', 'DeliveryFilters', 'DeliveryOut', 'DeliverySummary', 'DifferenceOut', 'DisableIn', 'DraftEntityOut', 'DrawIn', 'DrawPurpose', 'EffectCountsOut', 'EffectFilters', 'EffectOut', 'EgressOut', 'EnableIn', 'EndOut', 'EntitiesOut', 'EntityAppOut', 'EntityCan', 'EntityFilters', 'EntityIn', 'EntityOut', 'EntityPatch', 'EntityProjectOut', 'EntityTypeOut', 'EntryCan', 'EntryOut', 'EntryPatch', 'EntryRecordIn', 'EntryRecordOut', 'EntryRefOut', 'EntrySupersededOut', 'EnvironmentImageOut', 'EnvironmentVolumesOut', 'ErrorOut', 'EstimateOut', 'EventFilters', 'EventOut', 'EventsOut', 'EventTypeOut', 'EvidenceOut', 'EvidenceRecordOut', 'ExportCounts', 'ExportIn', 'ExportOut', 'ExportParams', 'ExportSearchIn', 'ExtraReasonIn', 'FacetParams', 'FetchedAgainOut', 'FieldOut', 'FieldTargetOut', 'FileBlock', 'FileCountOut', 'FileDetailOut', 'FileExportOut', 'FileFactsOut', 'FileFilters', 'FileFormatOut', 'FileOriginOut', 'FileOut', 'FilePageOut', 'FileRef', 'FileRowOut', 'FileScanOut', 'FileSignatureOut', 'FinishProtocolStepsIn', 'FiredEntityOut', 'FiredRunOut', 'FiredSourceOut', 'FiringErrorOut', 'FiringOut', 'FlowFieldOut', 'FlowTransitionOut', 'FolderContents', 'FolderContentsParams', 'FolderCrumb', 'FolderFound', 'FolderIn', 'FolderItem', 'FolderMembership', 'FolderMoveIn', 'FolderMoveItem', 'FolderMoveOut', 'FolderOut', 'FolderRecord', 'FolderRecordParams', 'FolderRenameIn', 'FolderSearchParams', 'FormatFacetParams', 'FormatOut', 'FreezeIn', 'GivenOut', 'GivenSignatureOut', 'GraphEdgeOut', 'GraphEntityOut', 'GraphNodeOut', 'GraphOut', 'GraphParams', 'GraphRunOut', 'GuardOut', 'GuardRefusedProblem', 'HandOverIn', 'HeldBecauseOut', 'HeldCopyOut', 'HeldOut', 'HelmGroupMemberOut', 'HelmGroupOut', 'HelmIn', 'HelmLengthOut', 'HelmMonomerOut', 'HelmOut', 'HelmPolymerOut', 'HelmReadingOut', 'HoldCan', 'HoldIn', 'HoldingRecordOut', 'HoldLiftedOut', 'HoldOccurrenceOut', 'HoldOut', 'HoldReasonRequiredProblem', 'HoldReviewIn', 'HoldRoleOut', 'HoldRoleRequiredProblem', 'HoldRuleOut', 'IdentityBasis', 'IkiIdConfirmationIn', 'ImageBindingOut', 'ImageBindingsOut', 'ImageBlock', 'ImportCounts', 'ImportedApprovalOut', 'ImportedInclusionOut', 'ImportedInputOut', 'ImportEntityOut', 'ImportEntityParams', 'ImportFiles', 'ImportIn', 'ImportMemberParams', 'ImportOut', 'ImportOutside', 'ImportPersonOut', 'ImportPlan', 'ImportRunRef', 'ImportSigningKey', 'ImportSource', 'ImportStartedOut', 'ImportType', 'InboxFilters', 'InputOut', 'InputsOutsideProjectProblem', 'InstalledFormatOut', 'IntakeIn', 'IntakeOut', 'InventoryOut', 'JobState', 'KindOut', 'LabelOut', 'LabelsIn', 'LabelSizeOut', 'LabelSizesOut', 'LabelsOut', 'LabRoleGrantOut', 'LabRoleOut', 'LabRolesIn', 'LabRoleUseOut', 'LapseOut', 'LapseSinceOut', 'LastDelivery', 'LiftIn', 'LineageReferenceOut', 'ListCan', 'ListOut', 'ListsParams', 'LocationOut', 'LogParams', 'LookupParams', 'MachinesOut', 'MadeOut', 'MakingOut', 'MakingSourceOut', 'MappingFilters', 'MarkAllIn', 'MarkAllOut', 'MaterialOut', 'MeCan', 'MeDelegationOut', 'MentionBlock', 'MeOut', 'MessageOut', 'MetricOut', 'MovedOut', 'MoveIn', 'MoveItemIn', 'MovementOut', 'MovementsOut', 'MovesIn', 'MovesOut', 'MovesPlanChangedProblem', 'MoveUnregisteredIn', 'MySigningOut', 'NameableFilters', 'NameableOut', 'NamedOut', 'NotebookAutosaveIn', 'NotebookBlockChangeOut', 'NotebookCaptureCheckIn', 'NotebookCapturedRecord', 'NotebookCaptureOut', 'NotebookCaptureProblem', 'NotebookCaptureRowOut', 'NotebookCaptureSource', 'NotebookCaptureSubmitIn', 'NotebookCheckpointIn', 'NotebookChildOut', 'NotebookCopyPreview', 'NotebookCopyProtocol', 'NotebookCorrectionOut', 'NotebookDraftOut', 'NotebookEditOut', 'NotebookEntryFilters', 'NotebookEntrySummaryOut', 'NotebookFileAction', 'NotebookFileAttach', 'NotebookFileSource', 'NotebookImportedRecord', 'NotebookLiftOut', 'NotebookMentionOut', 'NotebookOriginPin', 'NotebookProtocolIn', 'NotebookProtocolOut', 'NotebookProtocolPatch', 'NotebookProtocolSelection', 'NotebookRecordPin', 'NotebookReferenceFile', 'NotebookReferenceOut', 'NotebookReferenceTarget', 'NotebookReferenceValue', 'NotebookResultColumn', 'NotebookResultColumnsOut', 'NotebookResultRow', 'NotebookResultTable', 'NotebookSavedEditOut', 'NotebookSharing', 'NotebookStartFromIn', 'NotebookStartOut', 'NotebookTemplateEdition', 'NotebookTemplateIn', 'NotebookTemplateOut', 'NotebookTemplatePatch', 'NotebookTemplateRevision', 'NotebookTemplateStarter', 'NotebookTemplateSummary', 'NotebookWorkingPreview', 'NotificationActor', 'NotificationAgent', 'NotificationOut', 'NotificationProject', 'NotificationRecordOut', 'ObservationEventOut', 'ObservationEventsOut', 'OccupantOut', 'OnHoldOut', 'OpenOrder', 'OptionFilters', 'OptionIn', 'OptionMovedOut', 'OptionMoveIn', 'OptionOut', 'OptionPatch', 'OptionReplacementOut', 'OptionSupersedeIn', 'OrderIn', 'OrganizationEventOut', 'OrganizationEventParams', 'OrgParams', 'OrgRolesIn', 'OrgRolesOut', 'OriginFileOut', 'OriginOut', 'OutputErrorOut', 'OutsideApiNotApprovedProblem', 'OutsideApiOut', 'OutsideRef', 'OverlapOut', 'OverviewOut', 'PageActionOut', 'PageApiCallOut', 'PageAwaitingPutAwayOut', 'PageBatchOut', 'PageBudgetOut', 'PageBundleOriginOut', 'PageCalculationOut', 'PageCheckedOutOut', 'PageComponentOut', 'PageDeliverySummary', 'PageEffectOut', 'PageEntityAppOut', 'PageEntityOut', 'PageEntityProjectOut', 'PageEntityTypeOut', 'PageEnvironmentVolumesOut', 'PageEventTypeOut', 'PageExportOut', 'PageFiringOut', 'PageFolderFound', 'PageFolderMembership', 'PageFormatOut', 'PageHoldingRecordOut', 'PageImportEntityOut', 'PageImportOut', 'PageImportPersonOut', 'PageInstalledFormatOut', 'PageInventoryOut', 'PageLabRoleOut', 'PageListOut', 'PageMakingOut', 'PageNameableOut', 'PageNotebookChildOut', 'PageNotebookEditOut', 'PageNotebookEntrySummaryOut', 'PageNotebookFileSource', 'PageNotebookImportedRecord', 'PageNotebookMentionOut', 'PageNotebookProtocolOut', 'PageNotebookReferenceOut', 'PageNotebookTemplateRevision', 'PageNotebookTemplateSummary', 'PageNotificationOut', 'PageOpenOrder', 'PageOptionOut', 'PageOrganizationEventOut', 'PageOriginOut', 'PageOutsideApiOut', 'PagePlaceOut', 'PagePreviewRowOut', 'PageProcedureOut', 'PageProjectCalculationOut', 'PageProjectChangeOut', 'PageProjectMemberOut', 'PageProjectOut', 'PageProjectRef', 'PageProjectRoleOut', 'PageProjectTriggerOut', 'PageProtocolVersionSummary', 'PageQuarantineOut', 'PageQuotaOut', 'PageQuotaScopeOut', 'PageReconciliationOut', 'PageRecordExportOut', 'PageRegistrationLocationOut', 'PageRegistrationOut', 'PageRegistryEntryOut', 'PageRegistryOut', 'PageRegistryRoleOut', 'PageRevisionOut', 'PageRunArtifactOut', 'PageRunAttemptOut', 'PageRunOut', 'PageSampleOut', 'PageSavedMappingOut', 'PageSavedSearchOut', 'PageServiceAccountOut', 'PageServiceOut', 'PageSetupBuildOut', 'PageSlurmAccountOut', 'PageSlurmClusterOut', 'PageSpreadsheetImportOut', 'PageStarterOut', 'PageStockLot', 'PageStockSummary', 'PageTeamMemberOut', 'PageTeamOut', 'PageTeamRef', 'PageTriggerOut', 'PageUploadOut', 'PageUserOut', 'PageUsingRunOut', 'PageWebhookOut', 'PageWorkerOut', 'PageWorkerRegistrationOut', 'PageWorkflowOut', 'PageWorkflowRunOut', 'PageWorkItemOut', 'PageParams', 'ParamOut', 'ParkOut', 'PartOut', 'PartsIn', 'PeriodParams', 'PersonOut', 'PersonRef', 'PinnedOut', 'PlaceableLineOut', 'PlaceFilters', 'PlacementChangeIn', 'PlacementChangeOut', 'PlaceOut', 'PlaceSearchIn', 'Plain400Problem', 'Plain401Problem', 'Plain403Problem', 'Plain404Problem', 'Plain405Problem', 'Plain406Problem', 'Plain409Problem', 'Plain410Problem', 'Plain413Problem', 'Plain415Problem', 'Plain422Problem', 'Plain428Problem', 'Plain429Problem', 'Plain500Problem', 'Plain503Problem', 'PlannedOut', 'PluginCandidateIn', 'PluginExportOut', 'PluginFindingOut', 'PluginPreflightOut', 'PluginTypePreflightOut', 'PolicyIn', 'PolicyOut', 'PreviewRowOut', 'PreviewRowParams', 'Problem', 'Problem400', 'Problem401', 'Problem403', 'Problem404', 'Problem405', 'Problem406', 'Problem409', 'Problem410', 'Problem412', 'Problem413', 'Problem415', 'Problem422', 'Problem428', 'Problem429', 'Problem500', 'Problem503', 'ProblemError', 'ProcedureFlowOut', 'ProcedureNotChosenProblem', 'ProcedureOut', 'ProcedureReturnOut', 'ProcedureSlotOut', 'ProcedureStateOut', 'ProcedureUnfitProblem', 'ProjectAutomationOut', 'ProjectCalculationCan', 'ProjectCalculationOut', 'ProjectCan', 'ProjectChangeOut', 'ProjectChoiceIn', 'ProjectChoiceOut', 'ProjectCostSummaryOut', 'ProjectFilters', 'ProjectIn', 'ProjectMemberOut', 'ProjectOut', 'ProjectOverviewOut', 'ProjectPageOut', 'ProjectParams', 'ProjectPatch', 'ProjectRecordsOut', 'ProjectRef', 'ProjectRoleOut', 'ProjectScopeOut', 'ProjectTriggerCan', 'ProjectTriggerOut', 'PromptBlock', 'ProseBlock', 'ProseSpan', 'ProteinExportOut', 'ProtocolPublicationIn', 'ProtocolRunAddition', 'ProtocolRunDifference', 'ProtocolRunOut', 'ProtocolSourceOut', 'ProtocolStepBlock', 'ProtocolStepIn', 'ProtocolStepOut', 'ProtocolVersionIn', 'ProtocolVersionOut', 'ProtocolVersionPatch', 'ProtocolVersionSummary', 'PurgedProblem', 'PutAwayIn', 'QuarantineFilters', 'QuarantineOut', 'QuarantineReleaseOut', 'QueryIn', 'QueueOut', 'QuotaIn', 'QuotaOut', 'QuotaPatch', 'QuotaScopeOut', 'ReadGroupOut', 'ReadIn', 'Reason', 'ReassignOut', 'RecalculationOut', 'RecalculationRunOut', 'ReceiptBoxIn', 'ReceiptIn', 'ReceiptLineIn', 'ReceiptLineOut', 'ReceiptOut', 'ReceiptPlacementIn', 'ReceiptScanIn', 'ReceiptScanOut', 'ReceiptsOut', 'ReconciliationLineOut', 'ReconciliationOut', 'RecordBlock', 'RecordExportIn', 'RecordExportOut', 'RecordFilingOut', 'RecordLineageOut', 'RecordOverviewOut', 'RecordPageOut', 'RecordPageParams', 'RefineIn', 'RefOut', 'RefusedProblem', 'RegistrationIn', 'RegistrationLocationOut', 'RegistrationOut', 'RegistrationStatusOut', 'RegistryCan', 'RegistryEntryFilters', 'RegistryEntryOut', 'RegistryFilters', 'RegistryIn', 'RegistryOut', 'RegistryPatch', 'RegistryRef', 'RegistryRoleFilters', 'RegistryRoleIn', 'RegistryRoleOut', 'RelabelledOut', 'RelatedOut', 'ReleaseQuarantineIn', 'ReplacedMappingIn', 'ReproduceIn', 'ReproductionOut', 'RequestOut', 'RequestSidesOut', 'RequestTypeOut', 'RequestTypeRef', 'RerunIn', 'ResolveIn', 'ResultReleaseOut', 'ResultTableBlock', 'ResultTypeOut', 'ReviewChoiceIn', 'ReviewChoiceOut', 'ReviewChoicesOut', 'ReviewClearIn', 'ReviewedCountLine', 'ReviewFlowOut', 'RevisionDetailOut', 'RevisionOut', 'RevisionStateOut', 'RevokeIn', 'RoleIn', 'RowOut', 'RowRoleOut', 'RuleOut', 'RunApiOut', 'RunApprovalOut', 'RunArtifactOut', 'RunAttemptOut', 'RunBatchIn', 'RunBatchOut', 'RunCan', 'RunCostOut', 'RunFileOut', 'RunFilters', 'RunImportedOut', 'RunIn', 'RunInclusionOut', 'RunInputOut', 'RunningOut', 'RunOut', 'RunPageOut', 'RunRef', 'RunRefOut', 'RunScanWaitOut', 'RunStatus', 'SampleOut', 'SavedMappingIn', 'SavedMappingMatch', 'SavedMappingOut', 'SavedSearchCan', 'SavedSearchFilters', 'SavedSearchIn', 'SavedSearchOut', 'SavedSearchPatch', 'ScanAmbiguousProblem', 'ScanCandidateBoxOut', 'ScanCandidateOut', 'ScanCandidateProjectOut', 'ScanIn', 'ScanMatchOut', 'ScanMode', 'ScanOut', 'ScanParams', 'ScanResolveIn', 'ScanResolveOut', 'ScansIn', 'ScanWaitFileOut', 'Scope', 'ScopeOut', 'ScopeSearch', 'SearchCsvParams', 'SearchEverythingOut', 'SearchEverythingParams', 'SearchGroupOut', 'SearchIn', 'SearchResultOut', 'SecretOut', 'SectionBlock', 'SequenceViewerOut', 'ServiceAccountIn', 'ServiceAccountOut', 'ServiceAccountPatch', 'ServiceOut', 'ServicesFilters', 'SettingsIn', 'SettingsOut', 'SetupBuildOut', 'SetupEgressOut', 'SetupErrorOut', 'SetupFilters', 'SetupIn', 'SetupLogOut', 'SetupOut', 'SetupVolumeOut', 'ShapeOut', 'SheetColumnIn', 'SheetColumnOut', 'SheetEditCheckIn', 'SheetEditCheckOut', 'SheetEditCheckRowIn', 'SheetEditLocaleIn', 'SheetEditPlaceIn', 'SheetEditPlaceOut', 'SheetEditProblemOut', 'SheetEditRowOut', 'SheetEditSavedRowOut', 'SheetEditSaveIn', 'SheetEditSaveOut', 'SheetEditSaveRowIn', 'SheetLocaleIn', 'SheetLocaleOut', 'SheetOut', 'SheetProblemOut', 'SheetProblemsProblem', 'SignatureAuthenticationOut', 'SignatureCan', 'SignatureCheckOut', 'SignatureListParams', 'SignatureOut', 'SignaturesOut', 'SignatureVerificationOut', 'SignCan', 'SignedChangeOut', 'SignedOnOut', 'SignedOnRecordOut', 'SignedReportExportOut', 'SigningIn', 'SigningKeyOut', 'SigningKeysOut', 'SigningOut', 'SkippedOut', 'SlotOut', 'SlotSearchOut', 'SlurmAccountIn', 'SlurmAccountOut', 'SlurmClusterOut', 'SlurmTemplateOut', 'SlurmUsageOut', 'SoftwareOut', 'SortIn', 'SpanOut', 'SplitIn', 'SpreadsheetCommitIn', 'SpreadsheetImportChange', 'SpreadsheetImportIn', 'SpreadsheetImportOut', 'SpreadsheetPreviewOut', 'StaleLine', 'StaleNotebookDraftProblem', 'StaleOption', 'StalePlace', 'StaleProblem', 'StaleRecord', 'StaleRow', 'StartedOut', 'StarterApplyIn', 'StarterChoiceOut', 'StarterDefaultClearIn', 'StarterDefaultIn', 'StarterDefaultOut', 'StarterFilters', 'StarterFlowOut', 'StarterOut', 'StarterPlanChangedProblem', 'StarterRoleOut', 'StarterSetupIn', 'StarterSetupOut', 'StarterSlotOut', 'StarterStepOut', 'StateCan', 'StatedOut', 'StateIn', 'StateOut', 'StatusWording', 'StepBatchOut', 'StepCan', 'StepErrorOut', 'StepOut', 'StepRunOut', 'StepState', 'StockFilters', 'StockLot', 'StockSummary', 'StructureViewerOut', 'SubmitIn', 'SummaryOut', 'SupersedeAsOut', 'SupersededOut', 'SupersedeIn', 'TakeIn', 'TeamFilters', 'TeamIn', 'TeamMemberOut', 'TeamOut', 'TeamPatch', 'TeamRef', 'TrackOut', 'TrailFilter', 'TransferIn', 'TriggerFiredOut', 'TriggerOut', 'TriggerRefOut', 'TypeAmountOut', 'TypeCountOut', 'TypeFlowOut', 'TypeGridOut', 'TypeNotificationOut', 'TypeReviewOut', 'TypeStorageOut', 'UnitOption', 'UnlockIn', 'UnusedImageBindingOut', 'UpdatesOut', 'UploadIn', 'UploadOut', 'UploadStatusOut', 'UsedByCountOut', 'UserFilters', 'UserOut', 'UserPatch', 'UsingRunOut', 'ValidationFailedProblem', 'VersionOut', 'VolumeOut', 'WalkFileOut', 'WalkItemOut', 'WalkOut', 'WalkPageParams', 'WalkParams', 'WalkStepOut', 'WantedSignatureOut', 'WatchIn', 'WatchOut', 'WebhookCreated', 'WebhookIn', 'WebhookOut', 'WebhookPatch', 'WhileOut', 'WithdrawalIn', 'WorkbookRef', 'WorkerFilters', 'WorkerOut', 'WorkerPatch', 'WorkerRegistrationCreatedOut', 'WorkerRegistrationIn', 'WorkerRegistrationOut', 'WorkersOut', 'WorkFilters', 'WorkflowErrorOut', 'WorkflowInputOut', 'WorkflowOut', 'WorkflowRunCan', 'WorkflowRunFilters', 'WorkflowRunIn', 'WorkflowRunOut', 'WorkflowRunRef', 'WorkflowRunStepOut', 'WorkflowStatus', 'WorkflowStepOut', 'WorkflowStepRefOut', 'WorkingColumn', 'WorkingRecord', 'WorkingRow', 'WorkingTable', 'WorkingTableBlock', 'WorkingValue', 'WorkingValuesBlock', 'WorkItemOut']

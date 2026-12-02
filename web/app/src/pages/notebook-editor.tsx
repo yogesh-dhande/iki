@@ -61,7 +61,8 @@ import { UploadStatus } from "../file-upload";
 import {
   BlockView,
   NotebookFigure,
-  NotebookFileCard,
+  NotebookFileBlockContent,
+  type NotebookFileContext,
   ProtocolStep,
   type Outcome,
 } from "./notebook-document";
@@ -194,6 +195,7 @@ export function NotebookEditor({
   draft,
   controller,
   projectId,
+  fileContext,
   title,
   actions,
   outcomes,
@@ -201,6 +203,7 @@ export function NotebookEditor({
   draft: DraftSnapshot;
   controller: DraftController;
   projectId: string;
+  fileContext?: NotebookFileContext | undefined;
   title: string;
   /** More in the bar: history, starting a new entry from this one. */
   actions?: ReactNode;
@@ -726,6 +729,7 @@ export function NotebookEditor({
                 <Fragment key={block.key}>
                   <EditableBlock
                     block={block}
+                    fileContext={fileContext}
                     outcome={block.block_id ? outcomes?.get(block.block_id) : undefined}
                     upload={uploads.get(block.key)}
                     held={draft.held.includes(block.key)}
@@ -907,6 +911,7 @@ function FormatButtons({ onMark, enabled }: { onMark: (mark: Mark) => void; enab
 
 interface EditableProps {
   block: Block;
+  fileContext?: NotebookFileContext | undefined;
   /** A protocol step's outcome, where it's known. */
   outcome?: Outcome | undefined;
   upload: Upload | undefined;
@@ -953,6 +958,7 @@ function EditableBlock(props: EditableProps) {
       data-kind={block.kind}
       data-method={methodical ? "" : undefined}
       data-block={block.key}
+      id={block.block_id ? `block-${block.block_id}` : undefined}
     >
       {block.kind === "step" || block.kind === "table" ? null : <BlockMenu {...props} />}
       {methodical ? (
@@ -1045,6 +1051,8 @@ function BlockInput(props: EditableProps & { describedBy: string | undefined }) 
       return <AttachmentInput {...props} block={block} />;
     case "prompt":
     case "table":
+    case "working_table":
+    case "working_values":
     case "mention":
     case "record":
       return <BlockView block={serialize(block)} />;
@@ -1392,7 +1400,7 @@ function AttachmentInput(
         block.kind === "image" ? (
           <NotebookFigure id={id} caption={block.caption} />
         ) : (
-          <NotebookFileCard id={id} />
+          <NotebookFileBlockContent id={id} block={block.block_id} context={props.fileContext} />
         )
       ) : null}
       <figcaption>

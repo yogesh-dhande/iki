@@ -291,3 +291,51 @@ visible when its target is private, with no resolved target data. The reverse lo
 the notebook entries whose latest numbered revision mentions or embeds the target. It
 requires current access to both the entry and the target. Pending autosaves are available
 to readers of the notebook's owning project through the draft API.
+
+### File blocks and working tables
+
+A notebook file block names an ordinary project file by its immutable ID. The
+file can come from an upload or in-place registration. Replacing it keeps the
+block ID and caption. The earlier draft edit and numbered revisions preserve
+the original ID, and ordinary file evidence binds its checksum when signed.
+File blocks show the records imported from their file. Records link back to
+readable file blocks through that provenance, including earlier versions
+of a replaced block. The signing checkpoint stores the record and registry
+revision pins. An explicit import origin takes precedence. For an action
+with one file parameter value, a creation can also be traced to that single
+file when the action supplied no file origin for the result.
+
+A plugin can declare an opt-in file trigger with `on: file_added`, a qualified
+`format` and the `file_param` that receives the file ID. It uses the project
+Admin's existing trigger authority and the ordinary run, approval and scan
+gates. Ordinary uploads and registrations record eligible firings with creation
+of the project file. Attaching and replacing an existing file reuse its ID.
+Worker uploads use the existing run provenance path, so triggered actions do
+not fire one another through their output files.
+
+Working tables and named working values are blocks in the notebook document.
+The tables keep stable row IDs, named columns, optional UCUM units, and
+actual-minus-planned differences in the actual column's unit. Record cells
+refer to records the project can use. At a signing or submission checkpoint
+Iki resolves their record and registry revision pins and reads those exact
+values for calculation. The author can preview results on the server before
+saving them. A checkpoint refuses missing or different submitted values,
+then stores the results it calculated and the exact formulas the reviewer
+sees alongside them.
+
+Formulas take decimal literals, per-row columns, values named in the same
+entry, and a numeric field of a record named in the row. Arithmetic supports
+linear UCUM quantities. The operations are addition, subtraction,
+multiplication, division, sum, mean, sample standard deviation and
+rounding half to even. The evaluator accepts bounded expressions and
+evaluates only the allowed grammar. It uses exact rational arithmetic
+through linear conversions and computes the standard deviation square root
+with fixed precision before converting each result to a JSON number.
+The browser can use the preview API, which runs the same implementation
+against the server's UCUM catalogue.
+
+The library can save the dilution series, PCR master mix and sample
+normalisation starters as ordinary versioned templates. The table layout and
+named values carry over from a template. Rows and evidence are supplied in
+the entry. Notebook search includes literal prose, captions and attachment
+names, with file names filtered by the caller's current access.

@@ -814,6 +814,9 @@ class NotebookEntry_body(models.Model):
     prompt_hint = models.TextField(null=True)
     prompt_answer = models.TextField(null=True)
     table = models.JSONField(null=True)
+    working_values = models.JSONField(null=True)
+    working_table = models.JSONField(null=True)
+    file_records = models.JSONField(null=True)
     record_id = models.CharField(max_length=36, null=True)
     record_revision = models.BigIntegerField(null=True)
     entry_revision = models.BigIntegerField(null=True)
@@ -838,7 +841,7 @@ class NotebookEntry_body(models.Model):
             ),
             models.CheckConstraint(
                 condition=Q(
-                    kind__in=['section', 'prose', 'checklist', 'image', 'file', 'step', 'table', 'prompt', 'mention', 'record'],
+                    kind__in=['section', 'prose', 'checklist', 'image', 'file', 'step', 'table', 'prompt', 'mention', 'record', 'working_table', 'working_values'],
                 ),
                 name='iki__core_notebookentry__body__kind__values',
             ),
@@ -1291,6 +1294,9 @@ class NotebookProtocolVersion_body(models.Model):
     prompt_hint = models.TextField(null=True)
     prompt_answer = models.TextField(null=True)
     table = models.JSONField(null=True)
+    working_values = models.JSONField(null=True)
+    working_table = models.JSONField(null=True)
+    file_records = models.JSONField(null=True)
     record_id = models.CharField(max_length=36, null=True)
     record_revision = models.BigIntegerField(null=True)
     entry_revision = models.BigIntegerField(null=True)
@@ -1315,7 +1321,7 @@ class NotebookProtocolVersion_body(models.Model):
             ),
             models.CheckConstraint(
                 condition=Q(
-                    kind__in=['section', 'prose', 'checklist', 'image', 'file', 'step', 'table', 'prompt', 'mention', 'record'],
+                    kind__in=['section', 'prose', 'checklist', 'image', 'file', 'step', 'table', 'prompt', 'mention', 'record', 'working_table', 'working_values'],
                 ),
                 name='iki__core_notebookprotocolversion__body__kind__values',
             ),
@@ -1529,6 +1535,9 @@ class NotebookTemplate_body(models.Model):
     prompt_hint = models.TextField(null=True)
     prompt_answer = models.TextField(null=True)
     table = models.JSONField(null=True)
+    working_values = models.JSONField(null=True)
+    working_table = models.JSONField(null=True)
+    file_records = models.JSONField(null=True)
     record_id = models.CharField(max_length=36, null=True)
     record_revision = models.BigIntegerField(null=True)
     entry_revision = models.BigIntegerField(null=True)
@@ -1553,7 +1562,7 @@ class NotebookTemplate_body(models.Model):
             ),
             models.CheckConstraint(
                 condition=Q(
-                    kind__in=['section', 'prose', 'checklist', 'image', 'file', 'step', 'table', 'prompt', 'mention', 'record'],
+                    kind__in=['section', 'prose', 'checklist', 'image', 'file', 'step', 'table', 'prompt', 'mention', 'record', 'working_table', 'working_values'],
                 ),
                 name='iki__core_notebooktemplate__body__kind__values',
             ),

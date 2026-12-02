@@ -306,7 +306,7 @@ function RevisionBody({
           </h2>
           {note}
         </div>
-        <RevisionValues detail={detail} type={type} owner={owner} />
+        <RevisionValues detail={detail} type={type} owner={owner} entryId={entity?.id} />
       </section>
       <section className="card" aria-labelledby={`${ids}-changes`}>
         <h2 className="section-title" id={`${ids}-changes`}>
@@ -323,7 +323,9 @@ function RevisionValues({
   detail,
   type,
   owner,
+  entryId,
 }: {
+  entryId: string | undefined;
   detail: RevisionDetail;
   type: EntityType | undefined;
   owner: { slug: string } | null | undefined;
@@ -377,7 +379,12 @@ function RevisionValues({
       {notebook ? (
         <div className="nb-revision-body">
           <h3 className="section-title">The entry</h3>
-          <NotebookDocument body={(values["body"] ?? []) as ServerBlock[]} />
+          <NotebookDocument
+            body={(values["body"] ?? []) as ServerBlock[]}
+            fileContext={
+              entryId ? { entry: entryId, draft: false, revision: detail.number } : undefined
+            }
+          />
         </div>
       ) : null}
     </>

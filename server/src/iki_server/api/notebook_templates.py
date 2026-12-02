@@ -22,6 +22,8 @@ from iki_server.api.notebooks import (
     ProseBlock,
     ResultTableBlock,
     SectionBlock,
+    WorkingTableBlock,
+    WorkingValuesBlock,
     _blocks,
     _Closed,
     _start_in_folder,
@@ -32,7 +34,14 @@ from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.protocols import _change_errors
 from iki_server.api.schemas import Page
-from iki_server.entities import access, notebook_library, notebook_templates, notebooks, services
+from iki_server.entities import (
+    access,
+    notebook_library,
+    notebook_starters,
+    notebook_templates,
+    notebooks,
+    services,
+)
 from iki_server.entities.models import Revision
 from iki_server.entities.values import Invalid, to_json
 from iki_server.org.permissions import Action
@@ -40,7 +49,13 @@ from iki_server.org.permissions import Action
 router = Router(tags=["notebook entry templates"])
 
 TemplateBlock = Annotated[
-    SectionBlock | ProseBlock | ChecklistBlock | PromptBlock | ResultTableBlock,
+    SectionBlock
+    | ProseBlock
+    | ChecklistBlock
+    | PromptBlock
+    | ResultTableBlock
+    | WorkingTableBlock
+    | WorkingValuesBlock,
     Field(discriminator="kind"),
 ]
 
@@ -54,6 +69,9 @@ class NotebookTemplateIn(_Closed):
         description="An optional protocol catalogue ID. Each start selects its effective version.",
     )
     sharing: NotebookSharing | None = None
+    starter: notebook_starters.Starter | None = Field(
+        None, description="Populate a new library template with a stock working table document."
+    )
     body: list[TemplateBlock] | None = Field(
         None,
         max_length=200,
@@ -192,6 +210,21 @@ def list_notebook_templates(
     return result
 
 
+class NotebookTemplateStarter(Schema):
+    id: notebook_starters.Starter
+    title: str
+
+
+@router.get(
+    "/projects/{project_id}/notebook/template-starters",
+    response=list[NotebookTemplateStarter],
+    summary="List starters for a project's notebook template library",
+)
+def list_notebook_template_starters(request: HttpRequest, project_id: UUID) -> list[dict[str, Any]]:
+    project(caller(request), project_id, Action.PROJECT_READ)
+    return [{"id": key, "title": label} for key, label in notebook_starters.LABELS.items()]
+
+
 @router.post(
     "/notebook-templates",
     response={201: NotebookTemplateOut},
@@ -203,8 +236,12 @@ def create_notebook_template(
     """Save a reusable document in the owning project's library as a Template manager."""
     user = caller(request)
     owner = project(user, payload.project, Action.PROJECT_EDIT)
-    values = payload.model_dump(mode="json", exclude={"project"}, exclude_none=True)
-    if payload.body is None:
+    values = payload.model_dump(mode="json", exclude={"project", "starter"}, exclude_none=True)
+    if payload.starter is not None:
+        if payload.body is not None:
+            raise Problem(422, "Choose a starter or provide a template body.")
+        values["body"] = notebook_starters.document(payload.starter)
+    elif payload.body is None:
         values["body"] = (
             notebook_templates.experiment_body() if payload.entry_kind == "experiment" else []
         )

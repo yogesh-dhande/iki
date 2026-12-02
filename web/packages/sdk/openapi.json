@@ -8928,10 +8928,26 @@
             "type": "string"
           },
           "file": {
-            "description": "An uploaded file ID.",
+            "description": "An existing project file, including an in-place registration.",
             "format": "uuid",
             "title": "File",
             "type": "string"
+          },
+          "file_records": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/NotebookRecordPin"
+                },
+                "maxItems": 10000,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Import results pinned by Iki.",
+            "title": "File Records"
           },
           "kind": {
             "const": "file",
@@ -9984,10 +10000,24 @@
               "registered",
               "changed",
               "received",
-              "schedule"
+              "schedule",
+              "file_added"
             ],
             "title": "Event",
             "type": "string"
+          },
+          "file_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The visible file that fired the trigger.",
+            "title": "File Id"
           },
           "fired_at": {
             "anyOf": [
@@ -16799,7 +16829,9 @@
                   "record": "#/components/schemas/RecordBlock",
                   "section": "#/components/schemas/SectionBlock",
                   "step": "#/components/schemas/ProtocolStepBlock",
-                  "table": "#/components/schemas/ResultTableBlock"
+                  "table": "#/components/schemas/ResultTableBlock",
+                  "working_table": "#/components/schemas/WorkingTableBlock",
+                  "working_values": "#/components/schemas/WorkingValuesBlock"
                 },
                 "propertyName": "kind"
               },
@@ -16833,6 +16865,12 @@
                 },
                 {
                   "$ref": "#/components/schemas/RecordBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/WorkingTableBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/WorkingValuesBlock"
                 }
               ]
             },
@@ -17317,7 +17355,9 @@
                   "record": "#/components/schemas/RecordBlock",
                   "section": "#/components/schemas/SectionBlock",
                   "step": "#/components/schemas/ProtocolStepBlock",
-                  "table": "#/components/schemas/ResultTableBlock"
+                  "table": "#/components/schemas/ResultTableBlock",
+                  "working_table": "#/components/schemas/WorkingTableBlock",
+                  "working_values": "#/components/schemas/WorkingValuesBlock"
                 },
                 "propertyName": "kind"
               },
@@ -17351,6 +17391,12 @@
                 },
                 {
                   "$ref": "#/components/schemas/RecordBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/WorkingTableBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/WorkingValuesBlock"
                 }
               ]
             },
@@ -17476,7 +17522,9 @@
                   "record": "#/components/schemas/RecordBlock",
                   "section": "#/components/schemas/SectionBlock",
                   "step": "#/components/schemas/ProtocolStepBlock",
-                  "table": "#/components/schemas/ResultTableBlock"
+                  "table": "#/components/schemas/ResultTableBlock",
+                  "working_table": "#/components/schemas/WorkingTableBlock",
+                  "working_values": "#/components/schemas/WorkingValuesBlock"
                 },
                 "propertyName": "kind"
               },
@@ -17510,6 +17558,12 @@
                 },
                 {
                   "$ref": "#/components/schemas/RecordBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/WorkingTableBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/WorkingValuesBlock"
                 }
               ]
             },
@@ -17859,6 +17913,182 @@
         "title": "NotebookEntrySummaryOut",
         "type": "object"
       },
+      "NotebookFileAction": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "params": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Params",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "params"
+        ],
+        "title": "NotebookFileAction",
+        "type": "object"
+      },
+      "NotebookFileAttach": {
+        "additionalProperties": false,
+        "properties": {
+          "block_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Replace the file in this block and keep its caption.",
+            "title": "Block Id"
+          },
+          "caption": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required when adding a block.",
+            "title": "Caption"
+          },
+          "edit": {
+            "description": "The saved draft edit. Use zero for a new entry.",
+            "minimum": 0,
+            "title": "Edit",
+            "type": "integer"
+          },
+          "file": {
+            "format": "uuid",
+            "title": "File",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "edit",
+          "file"
+        ],
+        "title": "NotebookFileAttach",
+        "type": "object"
+      },
+      "NotebookFileSource": {
+        "properties": {
+          "block_id": {
+            "format": "uuid",
+            "title": "Block Id",
+            "type": "string"
+          },
+          "edit": {
+            "title": "Edit",
+            "type": "integer"
+          },
+          "entry_hrid": {
+            "title": "Entry Hrid",
+            "type": "string"
+          },
+          "entry_id": {
+            "format": "uuid",
+            "title": "Entry Id",
+            "type": "string"
+          },
+          "file_id": {
+            "format": "uuid",
+            "title": "File Id",
+            "type": "string"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          }
+        },
+        "required": [
+          "entry_id",
+          "entry_hrid",
+          "block_id",
+          "file_id",
+          "revision",
+          "edit"
+        ],
+        "title": "NotebookFileSource",
+        "type": "object"
+      },
+      "NotebookImportedRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "entry_revision": {
+            "anyOf": [
+              {
+                "maximum": 2147483647,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set by Iki.",
+            "title": "Entry Revision"
+          },
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "record_id": {
+            "format": "uuid",
+            "title": "Record Id",
+            "type": "string"
+          },
+          "record_revision": {
+            "description": "Set by Iki.",
+            "maximum": 2147483647,
+            "minimum": 1,
+            "title": "Record Revision",
+            "type": "integer"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "record_id",
+          "record_revision",
+          "hrid",
+          "type"
+        ],
+        "title": "NotebookImportedRecord",
+        "type": "object"
+      },
       "NotebookLiftOut": {
         "properties": {
           "at": {
@@ -18116,6 +18346,43 @@
           "selection"
         ],
         "title": "NotebookProtocolSelection",
+        "type": "object"
+      },
+      "NotebookRecordPin": {
+        "additionalProperties": false,
+        "properties": {
+          "entry_revision": {
+            "anyOf": [
+              {
+                "maximum": 2147483647,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set by Iki.",
+            "title": "Entry Revision"
+          },
+          "record_id": {
+            "format": "uuid",
+            "title": "Record Id",
+            "type": "string"
+          },
+          "record_revision": {
+            "description": "Set by Iki.",
+            "maximum": 2147483647,
+            "minimum": 1,
+            "title": "Record Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "record_id",
+          "record_revision"
+        ],
+        "title": "NotebookRecordPin",
         "type": "object"
       },
       "NotebookReferenceFile": {
@@ -18524,7 +18791,9 @@
                   "record": "#/components/schemas/RecordBlock",
                   "section": "#/components/schemas/SectionBlock",
                   "step": "#/components/schemas/ProtocolStepBlock",
-                  "table": "#/components/schemas/ResultTableBlock"
+                  "table": "#/components/schemas/ResultTableBlock",
+                  "working_table": "#/components/schemas/WorkingTableBlock",
+                  "working_values": "#/components/schemas/WorkingValuesBlock"
                 },
                 "propertyName": "kind"
               },
@@ -18558,6 +18827,12 @@
                 },
                 {
                   "$ref": "#/components/schemas/RecordBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/WorkingTableBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/WorkingValuesBlock"
                 }
               ]
             },
@@ -19056,7 +19331,9 @@
                   "prompt": "#/components/schemas/PromptBlock",
                   "prose": "#/components/schemas/ProseBlock",
                   "section": "#/components/schemas/SectionBlock",
-                  "table": "#/components/schemas/ResultTableBlock"
+                  "table": "#/components/schemas/ResultTableBlock",
+                  "working_table": "#/components/schemas/WorkingTableBlock",
+                  "working_values": "#/components/schemas/WorkingValuesBlock"
                 },
                 "propertyName": "kind"
               },
@@ -19075,6 +19352,12 @@
                 },
                 {
                   "$ref": "#/components/schemas/ResultTableBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/WorkingTableBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/WorkingValuesBlock"
                 }
               ]
             },
@@ -19143,7 +19426,9 @@
                       "prompt": "#/components/schemas/PromptBlock",
                       "prose": "#/components/schemas/ProseBlock",
                       "section": "#/components/schemas/SectionBlock",
-                      "table": "#/components/schemas/ResultTableBlock"
+                      "table": "#/components/schemas/ResultTableBlock",
+                      "working_table": "#/components/schemas/WorkingTableBlock",
+                      "working_values": "#/components/schemas/WorkingValuesBlock"
                     },
                     "propertyName": "kind"
                   },
@@ -19162,6 +19447,12 @@
                     },
                     {
                       "$ref": "#/components/schemas/ResultTableBlock"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorkingTableBlock"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorkingValuesBlock"
                     }
                   ]
                 },
@@ -19212,6 +19503,23 @@
               }
             ]
           },
+          "starter": {
+            "anyOf": [
+              {
+                "enum": [
+                  "dilution_series",
+                  "pcr_master_mix",
+                  "sample_normalisation"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Populate a new library template with a stock working table document.",
+            "title": "Starter"
+          },
           "title": {
             "maxLength": 200,
             "minLength": 1,
@@ -19248,7 +19556,9 @@
                   "prompt": "#/components/schemas/PromptBlock",
                   "prose": "#/components/schemas/ProseBlock",
                   "section": "#/components/schemas/SectionBlock",
-                  "table": "#/components/schemas/ResultTableBlock"
+                  "table": "#/components/schemas/ResultTableBlock",
+                  "working_table": "#/components/schemas/WorkingTableBlock",
+                  "working_values": "#/components/schemas/WorkingValuesBlock"
                 },
                 "propertyName": "kind"
               },
@@ -19267,6 +19577,12 @@
                 },
                 {
                   "$ref": "#/components/schemas/ResultTableBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/WorkingTableBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/WorkingValuesBlock"
                 }
               ]
             },
@@ -19372,7 +19688,9 @@
                       "prompt": "#/components/schemas/PromptBlock",
                       "prose": "#/components/schemas/ProseBlock",
                       "section": "#/components/schemas/SectionBlock",
-                      "table": "#/components/schemas/ResultTableBlock"
+                      "table": "#/components/schemas/ResultTableBlock",
+                      "working_table": "#/components/schemas/WorkingTableBlock",
+                      "working_values": "#/components/schemas/WorkingValuesBlock"
                     },
                     "propertyName": "kind"
                   },
@@ -19391,6 +19709,12 @@
                     },
                     {
                       "$ref": "#/components/schemas/ResultTableBlock"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorkingTableBlock"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorkingValuesBlock"
                     }
                   ]
                 },
@@ -19512,6 +19836,29 @@
         "title": "NotebookTemplateRevision",
         "type": "object"
       },
+      "NotebookTemplateStarter": {
+        "properties": {
+          "id": {
+            "enum": [
+              "dilution_series",
+              "pcr_master_mix",
+              "sample_normalisation"
+            ],
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "NotebookTemplateStarter",
+        "type": "object"
+      },
       "NotebookTemplateSummary": {
         "properties": {
           "archived_at": {
@@ -19585,6 +19932,38 @@
           "can_manage"
         ],
         "title": "NotebookTemplateSummary",
+        "type": "object"
+      },
+      "NotebookWorkingPreview": {
+        "additionalProperties": false,
+        "properties": {
+          "blocks": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "working_table": "#/components/schemas/WorkingTableBlock",
+                  "working_values": "#/components/schemas/WorkingValuesBlock"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/WorkingTableBlock"
+                },
+                {
+                  "$ref": "#/components/schemas/WorkingValuesBlock"
+                }
+              ]
+            },
+            "maxItems": 200,
+            "title": "Blocks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "blocks"
+        ],
+        "title": "NotebookWorkingPreview",
         "type": "object"
       },
       "NotificationActor": {
@@ -22380,6 +22759,64 @@
           "next_cursor"
         ],
         "title": "Page[NotebookEntrySummaryOut]",
+        "type": "object"
+      },
+      "Page_NotebookFileSource_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NotebookFileSource"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as cursor for the next page; null at the end.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[NotebookFileSource]",
+        "type": "object"
+      },
+      "Page_NotebookImportedRecord_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NotebookImportedRecord"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as cursor for the next page; null at the end.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[NotebookImportedRecord]",
         "type": "object"
       },
       "Page_NotebookMentionOut_": {
@@ -28658,6 +29095,16 @@
             "title": "Field",
             "type": "array"
           },
+          "file_param": {
+            "default": "",
+            "title": "File Param",
+            "type": "string"
+          },
+          "format": {
+            "default": "",
+            "title": "Format",
+            "type": "string"
+          },
           "from": {
             "description": "With one field: only when it changed from one of these. Empty for any.",
             "items": {
@@ -28720,7 +29167,8 @@
                 "registered",
                 "changed",
                 "received",
-                "schedule"
+                "schedule",
+                "file_added"
               ],
               "type": "string"
             },
@@ -29123,7 +29571,9 @@
                 "record": "#/components/schemas/RecordBlock",
                 "section": "#/components/schemas/SectionBlock",
                 "step": "#/components/schemas/ProtocolStepBlock",
-                "table": "#/components/schemas/ResultTableBlock"
+                "table": "#/components/schemas/ResultTableBlock",
+                "working_table": "#/components/schemas/WorkingTableBlock",
+                "working_values": "#/components/schemas/WorkingValuesBlock"
               },
               "propertyName": "kind"
             },
@@ -29157,6 +29607,12 @@
               },
               {
                 "$ref": "#/components/schemas/RecordBlock"
+              },
+              {
+                "$ref": "#/components/schemas/WorkingTableBlock"
+              },
+              {
+                "$ref": "#/components/schemas/WorkingValuesBlock"
               }
             ],
             "title": "Block"
@@ -44218,7 +44674,8 @@
               "registered",
               "changed",
               "received",
-              "schedule"
+              "schedule",
+              "file_added"
             ],
             "title": "Event",
             "type": "string"
@@ -44341,6 +44798,16 @@
             "title": "Field",
             "type": "array"
           },
+          "file_param": {
+            "default": "",
+            "title": "File Param",
+            "type": "string"
+          },
+          "format": {
+            "default": "",
+            "title": "Format",
+            "type": "string"
+          },
           "from": {
             "description": "With one field: only when it changed from one of these. Empty for any.",
             "items": {
@@ -44378,7 +44845,8 @@
                 "registered",
                 "changed",
                 "received",
-                "schedule"
+                "schedule",
+                "file_added"
               ],
               "type": "string"
             },
@@ -48149,6 +48617,299 @@
           "step"
         ],
         "title": "WorkflowStepRefOut",
+        "type": "object"
+      },
+      "WorkingColumn": {
+        "additionalProperties": false,
+        "properties": {
+          "formula": {
+            "anyOf": [
+              {
+                "maxLength": 240,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Arithmetic over row names, entry values or record fields. Functions are sum, mean, sd (sample standard deviation) and round (half to even).",
+            "title": "Formula"
+          },
+          "label": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "planned": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Name of the planned column to compare with this actual column.",
+            "title": "Planned"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "name",
+          "label"
+        ],
+        "title": "WorkingColumn",
+        "type": "object"
+      },
+      "WorkingRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "record_id": {
+            "format": "uuid",
+            "title": "Record Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "record_id"
+        ],
+        "title": "WorkingRecord",
+        "type": "object"
+      },
+      "WorkingRow": {
+        "additionalProperties": false,
+        "properties": {
+          "cells": {
+            "maxProperties": 50,
+            "patternProperties": {
+              "^[A-Za-z_][A-Za-z_0-9]{0,63}$": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "$ref": "#/components/schemas/WorkingRecord"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "title": "Cells",
+            "type": "object"
+          },
+          "differences": {
+            "anyOf": [
+              {
+                "maxProperties": 50,
+                "patternProperties": {
+                  "^[A-Za-z_][A-Za-z_0-9]{0,63}$": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ]
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Actual minus planned in the actual column's unit.",
+            "title": "Differences"
+          },
+          "id": {
+            "description": "Client-generated stable row ID.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "pins": {
+            "anyOf": [
+              {
+                "maxProperties": 50,
+                "patternProperties": {
+                  "^[A-Za-z_][A-Za-z_0-9]{0,63}$": {
+                    "$ref": "#/components/schemas/NotebookRecordPin"
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pins"
+          }
+        },
+        "required": [
+          "id",
+          "cells"
+        ],
+        "title": "WorkingRow",
+        "type": "object"
+      },
+      "WorkingTable": {
+        "additionalProperties": false,
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/WorkingColumn"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Columns",
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/WorkingRow"
+            },
+            "maxItems": 100,
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "columns",
+          "rows"
+        ],
+        "title": "WorkingTable",
+        "type": "object"
+      },
+      "WorkingTableBlock": {
+        "additionalProperties": false,
+        "properties": {
+          "block_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Returned by Iki. Preserve it for a kept block and omit it for a new one.",
+            "title": "Block Id"
+          },
+          "kind": {
+            "const": "working_table",
+            "title": "Kind",
+            "type": "string"
+          },
+          "working_table": {
+            "$ref": "#/components/schemas/WorkingTable"
+          }
+        },
+        "required": [
+          "kind",
+          "working_table"
+        ],
+        "title": "WorkingTableBlock",
+        "type": "object"
+      },
+      "WorkingValue": {
+        "additionalProperties": false,
+        "properties": {
+          "unit": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "title": "WorkingValue",
+        "type": "object"
+      },
+      "WorkingValuesBlock": {
+        "additionalProperties": false,
+        "properties": {
+          "block_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Returned by Iki. Preserve it for a kept block and omit it for a new one.",
+            "title": "Block Id"
+          },
+          "kind": {
+            "const": "working_values",
+            "title": "Kind",
+            "type": "string"
+          },
+          "working_values": {
+            "maxProperties": 50,
+            "patternProperties": {
+              "^[A-Za-z_][A-Za-z_0-9]{0,63}$": {
+                "$ref": "#/components/schemas/WorkingValue"
+              }
+            },
+            "title": "Working Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "working_values"
+        ],
+        "title": "WorkingValuesBlock",
         "type": "object"
       }
     },
@@ -59514,6 +60275,147 @@
         ]
       }
     },
+    "/api/v1/entities/{ref}/notebook-file-sources": {
+      "get": {
+        "operationId": "iki_server_api_notebooks_list_notebook_file_sources",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "title": "Ref",
+              "type": "string"
+            }
+          },
+          {
+            "description": "From the previous page's next_cursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From the previous page's next_cursor.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_NotebookFileSource_"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List the notebook file blocks that supplied an imported record",
+        "tags": [
+          "notebooks"
+        ]
+      }
+    },
     "/api/v1/entities/{ref}/notebook-source": {
       "get": {
         "description": "Locate the entry, edit, block and row that produced this record, when the caller\ncan read the source notebook's owning project.",
@@ -66135,6 +67037,131 @@
         ]
       }
     },
+    "/api/v1/files/{file_id}/actions": {
+      "get": {
+        "description": "Return matching file parameters for actions the caller can launch in this project.",
+        "operationId": "iki_server_api_notebooks_list_file_actions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "File Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NotebookFileAction"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List available actions that accept a file",
+        "tags": [
+          "notebooks"
+        ]
+      }
+    },
     "/api/v1/files/{file_id}/content": {
       "get": {
         "description": "Redirects to a signed URL that works for five minutes. It downloads the file under\nits name, rather than opening it in the browser.",
@@ -72066,6 +73093,378 @@
         ]
       }
     },
+    "/api/v1/notebook-entries/{ref}/file-blocks": {
+      "post": {
+        "description": "Attach an existing file ID. To upload new bytes, use the project's normal upload,\nwait for its file ID, then attach it here. Attaching never starts format triggers.",
+        "operationId": "iki_server_api_notebooks_attach_notebook_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "title": "Ref",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotebookFileAttach"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebookDraftOut"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem412"
+                }
+              }
+            },
+            "description": "`stale`: what you read isn't current. Nothing changed. Its current ETag comes with it.",
+            "headers": {
+              "ETag": {
+                "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem428"
+                }
+              }
+            },
+            "description": "`precondition_required`: send the ETag you read as If-Match."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Attach or replace a project file",
+        "tags": [
+          "notebooks"
+        ]
+      }
+    },
+    "/api/v1/notebook-entries/{ref}/file-blocks/{block_id}/records": {
+      "get": {
+        "description": "Read live import results for an open draft or the pins from a numbered revision.",
+        "operationId": "iki_server_api_notebooks_list_notebook_file_records",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "title": "Ref",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "block_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Block Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "From the previous page's next_cursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From the previous page's next_cursor.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            }
+          },
+          {
+            "in": "query",
+            "name": "draft",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Draft",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_NotebookImportedRecord_"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List the records imported from a notebook block's file",
+        "tags": [
+          "notebooks"
+        ]
+      }
+    },
     "/api/v1/notebook-entries/{ref}/protocol-run": {
       "get": {
         "description": "Read the method this entry started from and its outcomes at the current or a given\nentry revision, with deviations, skips and additions around the published steps.\nEach outcome names the pinned and copied block IDs. An experiment without an\nestablished method sets no_established_method_reason in its entity values and\nwrites the method in its body. This endpoint reads that reason at the requested\nrevision. Use the current ETag to record outcomes.",
@@ -73621,6 +75020,145 @@
           }
         ],
         "summary": "Copy reusable content from a notebook entry",
+        "tags": [
+          "notebooks"
+        ]
+      }
+    },
+    "/api/v1/notebook-entries/{ref}/working-tables/preview": {
+      "post": {
+        "description": "Send working tables and named values together. Copy the calculated cells into\nthe draft. A signing checkpoint verifies them again against its own revision pins.",
+        "operationId": "iki_server_api_notebooks_preview_notebook_working_tables",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "title": "Ref",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotebookWorkingPreview"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebookWorkingPreview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Calculate working table values without saving",
         "tags": [
           "notebooks"
         ]
@@ -82607,6 +84145,120 @@
         "summary": "List a project's notebook entries",
         "tags": [
           "notebooks"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/notebook/template-starters": {
+      "get": {
+        "operationId": "iki_server_api_notebook_templates_list_notebook_template_starters",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NotebookTemplateStarter"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List starters for a project's notebook template library",
+        "tags": [
+          "notebook entry templates"
         ]
       }
     },

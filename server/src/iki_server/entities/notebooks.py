@@ -27,7 +27,6 @@ from iki_server.entities.values import (
     shape,
     to_json,
 )
-from iki_server.files.models import File
 from iki_server.org import permissions
 from iki_server.org.permissions import Action
 from iki_server.org.services import Refused
@@ -50,10 +49,12 @@ BLOCK_FIELDS = {
     "prose": ({"prose"}, {"method"}),
     "checklist": ({"steps"}, {"method"}),
     "image": ({"image", "caption"}, set()),
-    "file": ({"file", "caption"}, set()),
+    "file": ({"file", "caption"}, {"file_records"}),
     "step": ({"instruction", "required"}, {"source_block_id"}),
     "prompt": ({"prompt_label"}, {"prompt_hint", "prompt_answer"}),
     "table": ({"table"}, set()),
+    "working_table": ({"working_table"}, set()),
+    "working_values": ({"working_values"}, set()),
     "mention": ({"record_id"}, set()),
     "record": ({"record_id"}, {"record_revision", "entry_revision", "run_snapshot"}),
 }
@@ -239,7 +240,14 @@ def _match(edit: NotebookEdit | None, expected: int) -> None:
 def autosave(
     user: User, entity: Entity, body: list[dict[str, Any]], *, revision: int, edit: int, reason: str
 ) -> None:
-    from iki_server.entities import notebook_capture, notebook_references, protocols, services
+    from iki_server.entities import (
+        notebook_capture,
+        notebook_files,
+        notebook_references,
+        notebook_working,
+        protocols,
+        services,
+    )
 
     locked = _locked(user, entity, revision)
     if locked.has_been_locked and not reason.strip():
@@ -260,19 +268,22 @@ def autosave(
         rows = services._row_ids(field, rows, protocols.restore_ids(previous_rows, protected))
         protocols.protect_body(rows, protected)
         notebook_references.prepare(user, locked.type, rows, previous_rows, entry=locked)
+        notebook_working.prepare(user, project, locked.type, rows, previous_rows)
+        notebook_files.prepare(user, project, locked.type, rows)
         after = to_json(field, rows)
         notebook_capture.validate_document(locked.type, after, before)
     except ValueError as error:
         raise Invalid(problems_of(BODY, error)) from None
     notebook_capture.protect_submitted(locked, before, after)
-    # Draft-only attachments remain accessible to the people who read the project,
-    # including when removed before a checkpoint.
+    # Draft attachments are already in the project or readable via one of its records.
     file_ids = {row[k] for row in rows for k in ("image", "file") if row[k] is not None}
     new_files = file_ids - {
         UUID(block[key]) for block in before for key in ("image", "file") if block.get(key)
     }
-    if File.objects.filter(pk__in=new_files).exclude(project=project).exists():
-        raise Invalid({BODY: ["Upload draft attachments to this entry's project."]})
+    if new_files - set(
+        access.project_files(project).filter(pk__in=new_files).values_list("pk", flat=True)
+    ):
+        raise Invalid({BODY: ["Choose a file in this entry's project."]})
     if not same_document(before, after):
         saved = _record(
             locked, user, previous, after, before, "autosave", revision, reason=reason.strip()
@@ -484,6 +495,23 @@ def reusable_blocks(
                     "kind": kind,
                     "prompt_label": row["prompt_label"],
                     "prompt_hint": row.get("prompt_hint"),
+                }
+            )
+        elif kind == "working_values":
+            blocks.append(
+                {
+                    "kind": kind,
+                    "working_values": {
+                        name: {**amount, "value": amount["value"] if template else None}
+                        for name, amount in row["working_values"].items()
+                    },
+                }
+            )
+        elif kind == "working_table":
+            blocks.append(
+                {
+                    "kind": kind,
+                    "working_table": {"columns": row["working_table"]["columns"], "rows": []},
                 }
             )
         elif kind == "table":

@@ -2932,7 +2932,9 @@
                     "table",
                     "prompt",
                     "mention",
-                    "record"
+                    "record",
+                    "working_table",
+                    "working_values"
                   ],
                   "unit": null,
                   "display_unit": null,
@@ -3835,6 +3837,358 @@
                               }
                             }
                           }
+                        }
+                      }
+                    }
+                  },
+                  "states": {},
+                  "initial": null,
+                  "moved_to": null,
+                  "fields": {},
+                  "identity": [],
+                  "row_id": null,
+                  "by": null,
+                  "roles": {},
+                  "closed": false
+                },
+                "working_values": {
+                  "name": "working_values",
+                  "type": "json",
+                  "label": "Working values",
+                  "description": "Named quantities available to working table formulas in this entry.",
+                  "required": false,
+                  "immutable": false,
+                  "computed": false,
+                  "registry": null,
+                  "indexed": false,
+                  "searchable": true,
+                  "unique": false,
+                  "link": null,
+                  "removed": false,
+                  "has_default": false,
+                  "default": null,
+                  "format": null,
+                  "topology": null,
+                  "strands": null,
+                  "pattern": null,
+                  "pattern_help": null,
+                  "min_length": null,
+                  "max_length": null,
+                  "min": null,
+                  "max": null,
+                  "values": [],
+                  "unit": null,
+                  "display_unit": null,
+                  "media_types": [],
+                  "max_size": null,
+                  "to": [],
+                  "role": null,
+                  "assignment": false,
+                  "assignment_field": null,
+                  "assignment_states": [],
+                  "items": null,
+                  "min_items": null,
+                  "max_items": null,
+                  "schema": {
+                    "type": "object",
+                    "maxProperties": 50,
+                    "propertyNames": {
+                      "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                    },
+                    "additionalProperties": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "value"
+                      ],
+                      "properties": {
+                        "value": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "unit": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "maxLength": 80
+                        }
+                      }
+                    }
+                  },
+                  "states": {},
+                  "initial": null,
+                  "moved_to": null,
+                  "fields": {},
+                  "identity": [],
+                  "row_id": null,
+                  "by": null,
+                  "roles": {},
+                  "closed": false
+                },
+                "working_table": {
+                  "name": "working_table",
+                  "type": "json",
+                  "label": "Working table",
+                  "description": "Bench calculations kept with an entry, with stable row IDs.",
+                  "required": false,
+                  "immutable": false,
+                  "computed": false,
+                  "registry": null,
+                  "indexed": false,
+                  "searchable": true,
+                  "unique": false,
+                  "link": null,
+                  "removed": false,
+                  "has_default": false,
+                  "default": null,
+                  "format": null,
+                  "topology": null,
+                  "strands": null,
+                  "pattern": null,
+                  "pattern_help": null,
+                  "min_length": null,
+                  "max_length": null,
+                  "min": null,
+                  "max": null,
+                  "values": [],
+                  "unit": null,
+                  "display_unit": null,
+                  "media_types": [],
+                  "max_size": null,
+                  "to": [],
+                  "role": null,
+                  "assignment": false,
+                  "assignment_field": null,
+                  "assignment_states": [],
+                  "items": null,
+                  "min_items": null,
+                  "max_items": null,
+                  "schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "columns",
+                      "rows"
+                    ],
+                    "properties": {
+                      "columns": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 50,
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "name",
+                            "label"
+                          ],
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                            },
+                            "label": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "unit": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "maxLength": 80
+                            },
+                            "formula": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "minLength": 1,
+                              "maxLength": 240
+                            },
+                            "planned": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                            }
+                          }
+                        }
+                      },
+                      "rows": {
+                        "type": "array",
+                        "maxItems": 100,
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "id",
+                            "cells"
+                          ],
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                            },
+                            "cells": {
+                              "type": "object",
+                              "maxProperties": 50,
+                              "propertyNames": {
+                                "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                              },
+                              "additionalProperties": {
+                                "anyOf": [
+                                  {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": [
+                                      "record_id"
+                                    ],
+                                    "properties": {
+                                      "record_id": {
+                                        "type": "string",
+                                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                                      }
+                                    }
+                                  }
+                                ]
+                              }
+                            },
+                            "differences": {
+                              "type": "object",
+                              "maxProperties": 50,
+                              "propertyNames": {
+                                "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                              },
+                              "additionalProperties": {
+                                "type": "number"
+                              }
+                            },
+                            "pins": {
+                              "type": "object",
+                              "maxProperties": 50,
+                              "propertyNames": {
+                                "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                              },
+                              "additionalProperties": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "record_id",
+                                  "record_revision"
+                                ],
+                                "properties": {
+                                  "record_id": {
+                                    "type": "string",
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                                  },
+                                  "record_revision": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 2147483647
+                                  },
+                                  "entry_revision": {
+                                    "type": [
+                                      "integer",
+                                      "null"
+                                    ],
+                                    "minimum": 1,
+                                    "maximum": 2147483647
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "states": {},
+                  "initial": null,
+                  "moved_to": null,
+                  "fields": {},
+                  "identity": [],
+                  "row_id": null,
+                  "by": null,
+                  "roles": {},
+                  "closed": false
+                },
+                "file_records": {
+                  "name": "file_records",
+                  "type": "json",
+                  "label": "File records",
+                  "description": "Revisions of imported records pinned by Iki at a signing checkpoint.",
+                  "required": false,
+                  "immutable": false,
+                  "computed": false,
+                  "registry": null,
+                  "indexed": false,
+                  "searchable": true,
+                  "unique": false,
+                  "link": null,
+                  "removed": false,
+                  "has_default": false,
+                  "default": null,
+                  "format": null,
+                  "topology": null,
+                  "strands": null,
+                  "pattern": null,
+                  "pattern_help": null,
+                  "min_length": null,
+                  "max_length": null,
+                  "min": null,
+                  "max": null,
+                  "values": [],
+                  "unit": null,
+                  "display_unit": null,
+                  "media_types": [],
+                  "max_size": null,
+                  "to": [],
+                  "role": null,
+                  "assignment": false,
+                  "assignment_field": null,
+                  "assignment_states": [],
+                  "items": null,
+                  "min_items": null,
+                  "max_items": null,
+                  "schema": {
+                    "type": "array",
+                    "maxItems": 10000,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "record_id",
+                        "record_revision"
+                      ],
+                      "properties": {
+                        "record_id": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "record_revision": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 2147483647
+                        },
+                        "entry_revision": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 1,
+                          "maximum": 2147483647
                         }
                       }
                     }
@@ -5859,7 +6213,7 @@
           "inherited": false
         },
         "includes": {
-          "iki/core.NotebookDocument": 3
+          "iki/core.NotebookDocument": 4
         }
       },
       "iki/core.NotebookProtocol": {
@@ -6191,7 +6545,9 @@
                     "table",
                     "prompt",
                     "mention",
-                    "record"
+                    "record",
+                    "working_table",
+                    "working_values"
                   ],
                   "unit": null,
                   "display_unit": null,
@@ -7094,6 +7450,358 @@
                               }
                             }
                           }
+                        }
+                      }
+                    }
+                  },
+                  "states": {},
+                  "initial": null,
+                  "moved_to": null,
+                  "fields": {},
+                  "identity": [],
+                  "row_id": null,
+                  "by": null,
+                  "roles": {},
+                  "closed": false
+                },
+                "working_values": {
+                  "name": "working_values",
+                  "type": "json",
+                  "label": "Working values",
+                  "description": "Named quantities available to working table formulas in this entry.",
+                  "required": false,
+                  "immutable": false,
+                  "computed": false,
+                  "registry": null,
+                  "indexed": false,
+                  "searchable": true,
+                  "unique": false,
+                  "link": null,
+                  "removed": false,
+                  "has_default": false,
+                  "default": null,
+                  "format": null,
+                  "topology": null,
+                  "strands": null,
+                  "pattern": null,
+                  "pattern_help": null,
+                  "min_length": null,
+                  "max_length": null,
+                  "min": null,
+                  "max": null,
+                  "values": [],
+                  "unit": null,
+                  "display_unit": null,
+                  "media_types": [],
+                  "max_size": null,
+                  "to": [],
+                  "role": null,
+                  "assignment": false,
+                  "assignment_field": null,
+                  "assignment_states": [],
+                  "items": null,
+                  "min_items": null,
+                  "max_items": null,
+                  "schema": {
+                    "type": "object",
+                    "maxProperties": 50,
+                    "propertyNames": {
+                      "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                    },
+                    "additionalProperties": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "value"
+                      ],
+                      "properties": {
+                        "value": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "unit": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "maxLength": 80
+                        }
+                      }
+                    }
+                  },
+                  "states": {},
+                  "initial": null,
+                  "moved_to": null,
+                  "fields": {},
+                  "identity": [],
+                  "row_id": null,
+                  "by": null,
+                  "roles": {},
+                  "closed": false
+                },
+                "working_table": {
+                  "name": "working_table",
+                  "type": "json",
+                  "label": "Working table",
+                  "description": "Bench calculations kept with an entry, with stable row IDs.",
+                  "required": false,
+                  "immutable": false,
+                  "computed": false,
+                  "registry": null,
+                  "indexed": false,
+                  "searchable": true,
+                  "unique": false,
+                  "link": null,
+                  "removed": false,
+                  "has_default": false,
+                  "default": null,
+                  "format": null,
+                  "topology": null,
+                  "strands": null,
+                  "pattern": null,
+                  "pattern_help": null,
+                  "min_length": null,
+                  "max_length": null,
+                  "min": null,
+                  "max": null,
+                  "values": [],
+                  "unit": null,
+                  "display_unit": null,
+                  "media_types": [],
+                  "max_size": null,
+                  "to": [],
+                  "role": null,
+                  "assignment": false,
+                  "assignment_field": null,
+                  "assignment_states": [],
+                  "items": null,
+                  "min_items": null,
+                  "max_items": null,
+                  "schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "columns",
+                      "rows"
+                    ],
+                    "properties": {
+                      "columns": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 50,
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "name",
+                            "label"
+                          ],
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                            },
+                            "label": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "unit": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "maxLength": 80
+                            },
+                            "formula": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "minLength": 1,
+                              "maxLength": 240
+                            },
+                            "planned": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                            }
+                          }
+                        }
+                      },
+                      "rows": {
+                        "type": "array",
+                        "maxItems": 100,
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "id",
+                            "cells"
+                          ],
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                            },
+                            "cells": {
+                              "type": "object",
+                              "maxProperties": 50,
+                              "propertyNames": {
+                                "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                              },
+                              "additionalProperties": {
+                                "anyOf": [
+                                  {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": [
+                                      "record_id"
+                                    ],
+                                    "properties": {
+                                      "record_id": {
+                                        "type": "string",
+                                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                                      }
+                                    }
+                                  }
+                                ]
+                              }
+                            },
+                            "differences": {
+                              "type": "object",
+                              "maxProperties": 50,
+                              "propertyNames": {
+                                "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                              },
+                              "additionalProperties": {
+                                "type": "number"
+                              }
+                            },
+                            "pins": {
+                              "type": "object",
+                              "maxProperties": 50,
+                              "propertyNames": {
+                                "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                              },
+                              "additionalProperties": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "record_id",
+                                  "record_revision"
+                                ],
+                                "properties": {
+                                  "record_id": {
+                                    "type": "string",
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                                  },
+                                  "record_revision": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 2147483647
+                                  },
+                                  "entry_revision": {
+                                    "type": [
+                                      "integer",
+                                      "null"
+                                    ],
+                                    "minimum": 1,
+                                    "maximum": 2147483647
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "states": {},
+                  "initial": null,
+                  "moved_to": null,
+                  "fields": {},
+                  "identity": [],
+                  "row_id": null,
+                  "by": null,
+                  "roles": {},
+                  "closed": false
+                },
+                "file_records": {
+                  "name": "file_records",
+                  "type": "json",
+                  "label": "File records",
+                  "description": "Revisions of imported records pinned by Iki at a signing checkpoint.",
+                  "required": false,
+                  "immutable": false,
+                  "computed": false,
+                  "registry": null,
+                  "indexed": false,
+                  "searchable": true,
+                  "unique": false,
+                  "link": null,
+                  "removed": false,
+                  "has_default": false,
+                  "default": null,
+                  "format": null,
+                  "topology": null,
+                  "strands": null,
+                  "pattern": null,
+                  "pattern_help": null,
+                  "min_length": null,
+                  "max_length": null,
+                  "min": null,
+                  "max": null,
+                  "values": [],
+                  "unit": null,
+                  "display_unit": null,
+                  "media_types": [],
+                  "max_size": null,
+                  "to": [],
+                  "role": null,
+                  "assignment": false,
+                  "assignment_field": null,
+                  "assignment_states": [],
+                  "items": null,
+                  "min_items": null,
+                  "max_items": null,
+                  "schema": {
+                    "type": "array",
+                    "maxItems": 10000,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "record_id",
+                        "record_revision"
+                      ],
+                      "properties": {
+                        "record_id": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "record_revision": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 2147483647
+                        },
+                        "entry_revision": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 1,
+                          "maximum": 2147483647
                         }
                       }
                     }
@@ -7832,7 +8540,7 @@
           "inherited": false
         },
         "includes": {
-          "iki/core.NotebookDocument": 3
+          "iki/core.NotebookDocument": 4
         }
       },
       "iki/core.NotebookTemplate": {
@@ -8010,7 +8718,9 @@
                     "table",
                     "prompt",
                     "mention",
-                    "record"
+                    "record",
+                    "working_table",
+                    "working_values"
                   ],
                   "unit": null,
                   "display_unit": null,
@@ -8927,6 +9637,358 @@
                   "roles": {},
                   "closed": false
                 },
+                "working_values": {
+                  "name": "working_values",
+                  "type": "json",
+                  "label": "Working values",
+                  "description": "Named quantities available to working table formulas in this entry.",
+                  "required": false,
+                  "immutable": false,
+                  "computed": false,
+                  "registry": null,
+                  "indexed": false,
+                  "searchable": true,
+                  "unique": false,
+                  "link": null,
+                  "removed": false,
+                  "has_default": false,
+                  "default": null,
+                  "format": null,
+                  "topology": null,
+                  "strands": null,
+                  "pattern": null,
+                  "pattern_help": null,
+                  "min_length": null,
+                  "max_length": null,
+                  "min": null,
+                  "max": null,
+                  "values": [],
+                  "unit": null,
+                  "display_unit": null,
+                  "media_types": [],
+                  "max_size": null,
+                  "to": [],
+                  "role": null,
+                  "assignment": false,
+                  "assignment_field": null,
+                  "assignment_states": [],
+                  "items": null,
+                  "min_items": null,
+                  "max_items": null,
+                  "schema": {
+                    "type": "object",
+                    "maxProperties": 50,
+                    "propertyNames": {
+                      "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                    },
+                    "additionalProperties": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "value"
+                      ],
+                      "properties": {
+                        "value": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "unit": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "maxLength": 80
+                        }
+                      }
+                    }
+                  },
+                  "states": {},
+                  "initial": null,
+                  "moved_to": null,
+                  "fields": {},
+                  "identity": [],
+                  "row_id": null,
+                  "by": null,
+                  "roles": {},
+                  "closed": false
+                },
+                "working_table": {
+                  "name": "working_table",
+                  "type": "json",
+                  "label": "Working table",
+                  "description": "Bench calculations kept with an entry, with stable row IDs.",
+                  "required": false,
+                  "immutable": false,
+                  "computed": false,
+                  "registry": null,
+                  "indexed": false,
+                  "searchable": true,
+                  "unique": false,
+                  "link": null,
+                  "removed": false,
+                  "has_default": false,
+                  "default": null,
+                  "format": null,
+                  "topology": null,
+                  "strands": null,
+                  "pattern": null,
+                  "pattern_help": null,
+                  "min_length": null,
+                  "max_length": null,
+                  "min": null,
+                  "max": null,
+                  "values": [],
+                  "unit": null,
+                  "display_unit": null,
+                  "media_types": [],
+                  "max_size": null,
+                  "to": [],
+                  "role": null,
+                  "assignment": false,
+                  "assignment_field": null,
+                  "assignment_states": [],
+                  "items": null,
+                  "min_items": null,
+                  "max_items": null,
+                  "schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "columns",
+                      "rows"
+                    ],
+                    "properties": {
+                      "columns": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 50,
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "name",
+                            "label"
+                          ],
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                            },
+                            "label": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "unit": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "maxLength": 80
+                            },
+                            "formula": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "minLength": 1,
+                              "maxLength": 240
+                            },
+                            "planned": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                            }
+                          }
+                        }
+                      },
+                      "rows": {
+                        "type": "array",
+                        "maxItems": 100,
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "id",
+                            "cells"
+                          ],
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                            },
+                            "cells": {
+                              "type": "object",
+                              "maxProperties": 50,
+                              "propertyNames": {
+                                "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                              },
+                              "additionalProperties": {
+                                "anyOf": [
+                                  {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": [
+                                      "record_id"
+                                    ],
+                                    "properties": {
+                                      "record_id": {
+                                        "type": "string",
+                                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                                      }
+                                    }
+                                  }
+                                ]
+                              }
+                            },
+                            "differences": {
+                              "type": "object",
+                              "maxProperties": 50,
+                              "propertyNames": {
+                                "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                              },
+                              "additionalProperties": {
+                                "type": "number"
+                              }
+                            },
+                            "pins": {
+                              "type": "object",
+                              "maxProperties": 50,
+                              "propertyNames": {
+                                "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                              },
+                              "additionalProperties": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "record_id",
+                                  "record_revision"
+                                ],
+                                "properties": {
+                                  "record_id": {
+                                    "type": "string",
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                                  },
+                                  "record_revision": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 2147483647
+                                  },
+                                  "entry_revision": {
+                                    "type": [
+                                      "integer",
+                                      "null"
+                                    ],
+                                    "minimum": 1,
+                                    "maximum": 2147483647
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "states": {},
+                  "initial": null,
+                  "moved_to": null,
+                  "fields": {},
+                  "identity": [],
+                  "row_id": null,
+                  "by": null,
+                  "roles": {},
+                  "closed": false
+                },
+                "file_records": {
+                  "name": "file_records",
+                  "type": "json",
+                  "label": "File records",
+                  "description": "Revisions of imported records pinned by Iki at a signing checkpoint.",
+                  "required": false,
+                  "immutable": false,
+                  "computed": false,
+                  "registry": null,
+                  "indexed": false,
+                  "searchable": true,
+                  "unique": false,
+                  "link": null,
+                  "removed": false,
+                  "has_default": false,
+                  "default": null,
+                  "format": null,
+                  "topology": null,
+                  "strands": null,
+                  "pattern": null,
+                  "pattern_help": null,
+                  "min_length": null,
+                  "max_length": null,
+                  "min": null,
+                  "max": null,
+                  "values": [],
+                  "unit": null,
+                  "display_unit": null,
+                  "media_types": [],
+                  "max_size": null,
+                  "to": [],
+                  "role": null,
+                  "assignment": false,
+                  "assignment_field": null,
+                  "assignment_states": [],
+                  "items": null,
+                  "min_items": null,
+                  "max_items": null,
+                  "schema": {
+                    "type": "array",
+                    "maxItems": 10000,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "record_id",
+                        "record_revision"
+                      ],
+                      "properties": {
+                        "record_id": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "record_revision": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 2147483647
+                        },
+                        "entry_revision": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 1,
+                          "maximum": 2147483647
+                        }
+                      }
+                    }
+                  },
+                  "states": {},
+                  "initial": null,
+                  "moved_to": null,
+                  "fields": {},
+                  "identity": [],
+                  "row_id": null,
+                  "by": null,
+                  "roles": {},
+                  "closed": false
+                },
                 "record_id": {
                   "name": "record_id",
                   "type": "string",
@@ -9383,7 +10445,7 @@
         "refines": {},
         "roles": {},
         "includes": {
-          "iki/core.NotebookDocument": 3,
+          "iki/core.NotebookDocument": 4,
           "iki/core.NotebookLibrarySharing": 1
         }
       },
@@ -12558,7 +13620,7 @@
       "iki/core.NotebookDocument": {
         "plugin": "iki/core",
         "name": "NotebookDocument",
-        "schema_version": 3,
+        "schema_version": 4,
         "label": "Notebook document",
         "description": "The ordered blocks in a notebook entry or protocol method.",
         "fields": {
@@ -12724,7 +13786,9 @@
                     "table",
                     "prompt",
                     "mention",
-                    "record"
+                    "record",
+                    "working_table",
+                    "working_values"
                   ],
                   "unit": null,
                   "display_unit": null,
@@ -13641,6 +14705,358 @@
                   "roles": {},
                   "closed": false
                 },
+                "working_values": {
+                  "name": "working_values",
+                  "type": "json",
+                  "label": "Working values",
+                  "description": "Named quantities available to working table formulas in this entry.",
+                  "required": false,
+                  "immutable": false,
+                  "computed": false,
+                  "registry": null,
+                  "indexed": false,
+                  "searchable": true,
+                  "unique": false,
+                  "link": null,
+                  "removed": false,
+                  "has_default": false,
+                  "default": null,
+                  "format": null,
+                  "topology": null,
+                  "strands": null,
+                  "pattern": null,
+                  "pattern_help": null,
+                  "min_length": null,
+                  "max_length": null,
+                  "min": null,
+                  "max": null,
+                  "values": [],
+                  "unit": null,
+                  "display_unit": null,
+                  "media_types": [],
+                  "max_size": null,
+                  "to": [],
+                  "role": null,
+                  "assignment": false,
+                  "assignment_field": null,
+                  "assignment_states": [],
+                  "items": null,
+                  "min_items": null,
+                  "max_items": null,
+                  "schema": {
+                    "type": "object",
+                    "maxProperties": 50,
+                    "propertyNames": {
+                      "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                    },
+                    "additionalProperties": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "value"
+                      ],
+                      "properties": {
+                        "value": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "unit": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "maxLength": 80
+                        }
+                      }
+                    }
+                  },
+                  "states": {},
+                  "initial": null,
+                  "moved_to": null,
+                  "fields": {},
+                  "identity": [],
+                  "row_id": null,
+                  "by": null,
+                  "roles": {},
+                  "closed": false
+                },
+                "working_table": {
+                  "name": "working_table",
+                  "type": "json",
+                  "label": "Working table",
+                  "description": "Bench calculations kept with an entry, with stable row IDs.",
+                  "required": false,
+                  "immutable": false,
+                  "computed": false,
+                  "registry": null,
+                  "indexed": false,
+                  "searchable": true,
+                  "unique": false,
+                  "link": null,
+                  "removed": false,
+                  "has_default": false,
+                  "default": null,
+                  "format": null,
+                  "topology": null,
+                  "strands": null,
+                  "pattern": null,
+                  "pattern_help": null,
+                  "min_length": null,
+                  "max_length": null,
+                  "min": null,
+                  "max": null,
+                  "values": [],
+                  "unit": null,
+                  "display_unit": null,
+                  "media_types": [],
+                  "max_size": null,
+                  "to": [],
+                  "role": null,
+                  "assignment": false,
+                  "assignment_field": null,
+                  "assignment_states": [],
+                  "items": null,
+                  "min_items": null,
+                  "max_items": null,
+                  "schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "columns",
+                      "rows"
+                    ],
+                    "properties": {
+                      "columns": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 50,
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "name",
+                            "label"
+                          ],
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                            },
+                            "label": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "unit": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "maxLength": 80
+                            },
+                            "formula": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "minLength": 1,
+                              "maxLength": 240
+                            },
+                            "planned": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                            }
+                          }
+                        }
+                      },
+                      "rows": {
+                        "type": "array",
+                        "maxItems": 100,
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "id",
+                            "cells"
+                          ],
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                            },
+                            "cells": {
+                              "type": "object",
+                              "maxProperties": 50,
+                              "propertyNames": {
+                                "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                              },
+                              "additionalProperties": {
+                                "anyOf": [
+                                  {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": [
+                                      "record_id"
+                                    ],
+                                    "properties": {
+                                      "record_id": {
+                                        "type": "string",
+                                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                                      }
+                                    }
+                                  }
+                                ]
+                              }
+                            },
+                            "differences": {
+                              "type": "object",
+                              "maxProperties": 50,
+                              "propertyNames": {
+                                "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                              },
+                              "additionalProperties": {
+                                "type": "number"
+                              }
+                            },
+                            "pins": {
+                              "type": "object",
+                              "maxProperties": 50,
+                              "propertyNames": {
+                                "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                              },
+                              "additionalProperties": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "record_id",
+                                  "record_revision"
+                                ],
+                                "properties": {
+                                  "record_id": {
+                                    "type": "string",
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                                  },
+                                  "record_revision": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 2147483647
+                                  },
+                                  "entry_revision": {
+                                    "type": [
+                                      "integer",
+                                      "null"
+                                    ],
+                                    "minimum": 1,
+                                    "maximum": 2147483647
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "states": {},
+                  "initial": null,
+                  "moved_to": null,
+                  "fields": {},
+                  "identity": [],
+                  "row_id": null,
+                  "by": null,
+                  "roles": {},
+                  "closed": false
+                },
+                "file_records": {
+                  "name": "file_records",
+                  "type": "json",
+                  "label": "File records",
+                  "description": "Revisions of imported records pinned by Iki at a signing checkpoint.",
+                  "required": false,
+                  "immutable": false,
+                  "computed": false,
+                  "registry": null,
+                  "indexed": false,
+                  "searchable": true,
+                  "unique": false,
+                  "link": null,
+                  "removed": false,
+                  "has_default": false,
+                  "default": null,
+                  "format": null,
+                  "topology": null,
+                  "strands": null,
+                  "pattern": null,
+                  "pattern_help": null,
+                  "min_length": null,
+                  "max_length": null,
+                  "min": null,
+                  "max": null,
+                  "values": [],
+                  "unit": null,
+                  "display_unit": null,
+                  "media_types": [],
+                  "max_size": null,
+                  "to": [],
+                  "role": null,
+                  "assignment": false,
+                  "assignment_field": null,
+                  "assignment_states": [],
+                  "items": null,
+                  "min_items": null,
+                  "max_items": null,
+                  "schema": {
+                    "type": "array",
+                    "maxItems": 10000,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "record_id",
+                        "record_revision"
+                      ],
+                      "properties": {
+                        "record_id": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "record_revision": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 2147483647
+                        },
+                        "entry_revision": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 1,
+                          "maximum": 2147483647
+                        }
+                      }
+                    }
+                  },
+                  "states": {},
+                  "initial": null,
+                  "moved_to": null,
+                  "fields": {},
+                  "identity": [],
+                  "row_id": null,
+                  "by": null,
+                  "roles": {},
+                  "closed": false
+                },
                 "record_id": {
                   "name": "record_id",
                   "type": "string",
@@ -13861,7 +15277,7 @@
         },
         "rules": {},
         "includes": {
-          "iki/core.NotebookDocument": 3
+          "iki/core.NotebookDocument": 4
         },
         "file": "groups/notebook_document.yaml"
       },
@@ -16821,7 +18237,9 @@
                   "table",
                   "prompt",
                   "mention",
-                  "record"
+                  "record",
+                  "working_table",
+                  "working_values"
                 ],
                 "unit": null,
                 "display_unit": null,
@@ -17724,6 +19142,358 @@
                             }
                           }
                         }
+                      }
+                    }
+                  }
+                },
+                "states": {},
+                "initial": null,
+                "moved_to": null,
+                "fields": {},
+                "identity": [],
+                "row_id": null,
+                "by": null,
+                "roles": {},
+                "closed": false
+              },
+              "working_values": {
+                "name": "working_values",
+                "type": "json",
+                "label": "Working values",
+                "description": "Named quantities available to working table formulas in this entry.",
+                "required": false,
+                "immutable": false,
+                "computed": false,
+                "registry": null,
+                "indexed": false,
+                "searchable": true,
+                "unique": false,
+                "link": null,
+                "removed": false,
+                "has_default": false,
+                "default": null,
+                "format": null,
+                "topology": null,
+                "strands": null,
+                "pattern": null,
+                "pattern_help": null,
+                "min_length": null,
+                "max_length": null,
+                "min": null,
+                "max": null,
+                "values": [],
+                "unit": null,
+                "display_unit": null,
+                "media_types": [],
+                "max_size": null,
+                "to": [],
+                "role": null,
+                "assignment": false,
+                "assignment_field": null,
+                "assignment_states": [],
+                "items": null,
+                "min_items": null,
+                "max_items": null,
+                "schema": {
+                  "type": "object",
+                  "maxProperties": 50,
+                  "propertyNames": {
+                    "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                  },
+                  "additionalProperties": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "value"
+                    ],
+                    "properties": {
+                      "value": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "unit": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 80
+                      }
+                    }
+                  }
+                },
+                "states": {},
+                "initial": null,
+                "moved_to": null,
+                "fields": {},
+                "identity": [],
+                "row_id": null,
+                "by": null,
+                "roles": {},
+                "closed": false
+              },
+              "working_table": {
+                "name": "working_table",
+                "type": "json",
+                "label": "Working table",
+                "description": "Bench calculations kept with an entry, with stable row IDs.",
+                "required": false,
+                "immutable": false,
+                "computed": false,
+                "registry": null,
+                "indexed": false,
+                "searchable": true,
+                "unique": false,
+                "link": null,
+                "removed": false,
+                "has_default": false,
+                "default": null,
+                "format": null,
+                "topology": null,
+                "strands": null,
+                "pattern": null,
+                "pattern_help": null,
+                "min_length": null,
+                "max_length": null,
+                "min": null,
+                "max": null,
+                "values": [],
+                "unit": null,
+                "display_unit": null,
+                "media_types": [],
+                "max_size": null,
+                "to": [],
+                "role": null,
+                "assignment": false,
+                "assignment_field": null,
+                "assignment_states": [],
+                "items": null,
+                "min_items": null,
+                "max_items": null,
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "columns",
+                    "rows"
+                  ],
+                  "properties": {
+                    "columns": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 50,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "label"
+                        ],
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                          },
+                          "label": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          },
+                          "unit": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "maxLength": 80
+                          },
+                          "formula": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "minLength": 1,
+                            "maxLength": 240
+                          },
+                          "planned": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                          }
+                        }
+                      }
+                    },
+                    "rows": {
+                      "type": "array",
+                      "maxItems": 100,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "id",
+                          "cells"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "cells": {
+                            "type": "object",
+                            "maxProperties": 50,
+                            "propertyNames": {
+                              "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                            },
+                            "additionalProperties": {
+                              "anyOf": [
+                                {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "record_id"
+                                  ],
+                                  "properties": {
+                                    "record_id": {
+                                      "type": "string",
+                                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          },
+                          "differences": {
+                            "type": "object",
+                            "maxProperties": 50,
+                            "propertyNames": {
+                              "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                            },
+                            "additionalProperties": {
+                              "type": "number"
+                            }
+                          },
+                          "pins": {
+                            "type": "object",
+                            "maxProperties": 50,
+                            "propertyNames": {
+                              "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                            },
+                            "additionalProperties": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "record_id",
+                                "record_revision"
+                              ],
+                              "properties": {
+                                "record_id": {
+                                  "type": "string",
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                                },
+                                "record_revision": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 2147483647
+                                },
+                                "entry_revision": {
+                                  "type": [
+                                    "integer",
+                                    "null"
+                                  ],
+                                  "minimum": 1,
+                                  "maximum": 2147483647
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "states": {},
+                "initial": null,
+                "moved_to": null,
+                "fields": {},
+                "identity": [],
+                "row_id": null,
+                "by": null,
+                "roles": {},
+                "closed": false
+              },
+              "file_records": {
+                "name": "file_records",
+                "type": "json",
+                "label": "File records",
+                "description": "Revisions of imported records pinned by Iki at a signing checkpoint.",
+                "required": false,
+                "immutable": false,
+                "computed": false,
+                "registry": null,
+                "indexed": false,
+                "searchable": true,
+                "unique": false,
+                "link": null,
+                "removed": false,
+                "has_default": false,
+                "default": null,
+                "format": null,
+                "topology": null,
+                "strands": null,
+                "pattern": null,
+                "pattern_help": null,
+                "min_length": null,
+                "max_length": null,
+                "min": null,
+                "max": null,
+                "values": [],
+                "unit": null,
+                "display_unit": null,
+                "media_types": [],
+                "max_size": null,
+                "to": [],
+                "role": null,
+                "assignment": false,
+                "assignment_field": null,
+                "assignment_states": [],
+                "items": null,
+                "min_items": null,
+                "max_items": null,
+                "schema": {
+                  "type": "array",
+                  "maxItems": 10000,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "record_id",
+                      "record_revision"
+                    ],
+                    "properties": {
+                      "record_id": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                      },
+                      "record_revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "entry_revision": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "minimum": 1,
+                        "maximum": 2147483647
                       }
                     }
                   }
@@ -19716,7 +21486,7 @@
         "received": "material_draws"
       },
       "includes": {
-        "iki/core.NotebookDocument": 3
+        "iki/core.NotebookDocument": 4
       },
       "sources": {
         "fields.body": "iki/core.NotebookEntry",
@@ -20051,7 +21821,9 @@
                   "table",
                   "prompt",
                   "mention",
-                  "record"
+                  "record",
+                  "working_table",
+                  "working_values"
                 ],
                 "unit": null,
                 "display_unit": null,
@@ -20954,6 +22726,358 @@
                             }
                           }
                         }
+                      }
+                    }
+                  }
+                },
+                "states": {},
+                "initial": null,
+                "moved_to": null,
+                "fields": {},
+                "identity": [],
+                "row_id": null,
+                "by": null,
+                "roles": {},
+                "closed": false
+              },
+              "working_values": {
+                "name": "working_values",
+                "type": "json",
+                "label": "Working values",
+                "description": "Named quantities available to working table formulas in this entry.",
+                "required": false,
+                "immutable": false,
+                "computed": false,
+                "registry": null,
+                "indexed": false,
+                "searchable": true,
+                "unique": false,
+                "link": null,
+                "removed": false,
+                "has_default": false,
+                "default": null,
+                "format": null,
+                "topology": null,
+                "strands": null,
+                "pattern": null,
+                "pattern_help": null,
+                "min_length": null,
+                "max_length": null,
+                "min": null,
+                "max": null,
+                "values": [],
+                "unit": null,
+                "display_unit": null,
+                "media_types": [],
+                "max_size": null,
+                "to": [],
+                "role": null,
+                "assignment": false,
+                "assignment_field": null,
+                "assignment_states": [],
+                "items": null,
+                "min_items": null,
+                "max_items": null,
+                "schema": {
+                  "type": "object",
+                  "maxProperties": 50,
+                  "propertyNames": {
+                    "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                  },
+                  "additionalProperties": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "value"
+                    ],
+                    "properties": {
+                      "value": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "unit": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 80
+                      }
+                    }
+                  }
+                },
+                "states": {},
+                "initial": null,
+                "moved_to": null,
+                "fields": {},
+                "identity": [],
+                "row_id": null,
+                "by": null,
+                "roles": {},
+                "closed": false
+              },
+              "working_table": {
+                "name": "working_table",
+                "type": "json",
+                "label": "Working table",
+                "description": "Bench calculations kept with an entry, with stable row IDs.",
+                "required": false,
+                "immutable": false,
+                "computed": false,
+                "registry": null,
+                "indexed": false,
+                "searchable": true,
+                "unique": false,
+                "link": null,
+                "removed": false,
+                "has_default": false,
+                "default": null,
+                "format": null,
+                "topology": null,
+                "strands": null,
+                "pattern": null,
+                "pattern_help": null,
+                "min_length": null,
+                "max_length": null,
+                "min": null,
+                "max": null,
+                "values": [],
+                "unit": null,
+                "display_unit": null,
+                "media_types": [],
+                "max_size": null,
+                "to": [],
+                "role": null,
+                "assignment": false,
+                "assignment_field": null,
+                "assignment_states": [],
+                "items": null,
+                "min_items": null,
+                "max_items": null,
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "columns",
+                    "rows"
+                  ],
+                  "properties": {
+                    "columns": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 50,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "label"
+                        ],
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                          },
+                          "label": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          },
+                          "unit": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "maxLength": 80
+                          },
+                          "formula": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "minLength": 1,
+                            "maxLength": 240
+                          },
+                          "planned": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                          }
+                        }
+                      }
+                    },
+                    "rows": {
+                      "type": "array",
+                      "maxItems": 100,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "id",
+                          "cells"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "cells": {
+                            "type": "object",
+                            "maxProperties": 50,
+                            "propertyNames": {
+                              "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                            },
+                            "additionalProperties": {
+                              "anyOf": [
+                                {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "record_id"
+                                  ],
+                                  "properties": {
+                                    "record_id": {
+                                      "type": "string",
+                                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          },
+                          "differences": {
+                            "type": "object",
+                            "maxProperties": 50,
+                            "propertyNames": {
+                              "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                            },
+                            "additionalProperties": {
+                              "type": "number"
+                            }
+                          },
+                          "pins": {
+                            "type": "object",
+                            "maxProperties": 50,
+                            "propertyNames": {
+                              "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                            },
+                            "additionalProperties": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "record_id",
+                                "record_revision"
+                              ],
+                              "properties": {
+                                "record_id": {
+                                  "type": "string",
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                                },
+                                "record_revision": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 2147483647
+                                },
+                                "entry_revision": {
+                                  "type": [
+                                    "integer",
+                                    "null"
+                                  ],
+                                  "minimum": 1,
+                                  "maximum": 2147483647
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "states": {},
+                "initial": null,
+                "moved_to": null,
+                "fields": {},
+                "identity": [],
+                "row_id": null,
+                "by": null,
+                "roles": {},
+                "closed": false
+              },
+              "file_records": {
+                "name": "file_records",
+                "type": "json",
+                "label": "File records",
+                "description": "Revisions of imported records pinned by Iki at a signing checkpoint.",
+                "required": false,
+                "immutable": false,
+                "computed": false,
+                "registry": null,
+                "indexed": false,
+                "searchable": true,
+                "unique": false,
+                "link": null,
+                "removed": false,
+                "has_default": false,
+                "default": null,
+                "format": null,
+                "topology": null,
+                "strands": null,
+                "pattern": null,
+                "pattern_help": null,
+                "min_length": null,
+                "max_length": null,
+                "min": null,
+                "max": null,
+                "values": [],
+                "unit": null,
+                "display_unit": null,
+                "media_types": [],
+                "max_size": null,
+                "to": [],
+                "role": null,
+                "assignment": false,
+                "assignment_field": null,
+                "assignment_states": [],
+                "items": null,
+                "min_items": null,
+                "max_items": null,
+                "schema": {
+                  "type": "array",
+                  "maxItems": 10000,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "record_id",
+                      "record_revision"
+                    ],
+                    "properties": {
+                      "record_id": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                      },
+                      "record_revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "entry_revision": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "minimum": 1,
+                        "maximum": 2147483647
                       }
                     }
                   }
@@ -21658,7 +23782,7 @@
         }
       },
       "includes": {
-        "iki/core.NotebookDocument": 3
+        "iki/core.NotebookDocument": 4
       },
       "sources": {
         "fields.body": "iki/core.NotebookProtocolVersion",
@@ -21842,7 +23966,9 @@
                   "table",
                   "prompt",
                   "mention",
-                  "record"
+                  "record",
+                  "working_table",
+                  "working_values"
                 ],
                 "unit": null,
                 "display_unit": null,
@@ -22759,6 +24885,358 @@
                 "roles": {},
                 "closed": false
               },
+              "working_values": {
+                "name": "working_values",
+                "type": "json",
+                "label": "Working values",
+                "description": "Named quantities available to working table formulas in this entry.",
+                "required": false,
+                "immutable": false,
+                "computed": false,
+                "registry": null,
+                "indexed": false,
+                "searchable": true,
+                "unique": false,
+                "link": null,
+                "removed": false,
+                "has_default": false,
+                "default": null,
+                "format": null,
+                "topology": null,
+                "strands": null,
+                "pattern": null,
+                "pattern_help": null,
+                "min_length": null,
+                "max_length": null,
+                "min": null,
+                "max": null,
+                "values": [],
+                "unit": null,
+                "display_unit": null,
+                "media_types": [],
+                "max_size": null,
+                "to": [],
+                "role": null,
+                "assignment": false,
+                "assignment_field": null,
+                "assignment_states": [],
+                "items": null,
+                "min_items": null,
+                "max_items": null,
+                "schema": {
+                  "type": "object",
+                  "maxProperties": 50,
+                  "propertyNames": {
+                    "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                  },
+                  "additionalProperties": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "value"
+                    ],
+                    "properties": {
+                      "value": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "unit": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 80
+                      }
+                    }
+                  }
+                },
+                "states": {},
+                "initial": null,
+                "moved_to": null,
+                "fields": {},
+                "identity": [],
+                "row_id": null,
+                "by": null,
+                "roles": {},
+                "closed": false
+              },
+              "working_table": {
+                "name": "working_table",
+                "type": "json",
+                "label": "Working table",
+                "description": "Bench calculations kept with an entry, with stable row IDs.",
+                "required": false,
+                "immutable": false,
+                "computed": false,
+                "registry": null,
+                "indexed": false,
+                "searchable": true,
+                "unique": false,
+                "link": null,
+                "removed": false,
+                "has_default": false,
+                "default": null,
+                "format": null,
+                "topology": null,
+                "strands": null,
+                "pattern": null,
+                "pattern_help": null,
+                "min_length": null,
+                "max_length": null,
+                "min": null,
+                "max": null,
+                "values": [],
+                "unit": null,
+                "display_unit": null,
+                "media_types": [],
+                "max_size": null,
+                "to": [],
+                "role": null,
+                "assignment": false,
+                "assignment_field": null,
+                "assignment_states": [],
+                "items": null,
+                "min_items": null,
+                "max_items": null,
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "columns",
+                    "rows"
+                  ],
+                  "properties": {
+                    "columns": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 50,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "label"
+                        ],
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                          },
+                          "label": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          },
+                          "unit": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "maxLength": 80
+                          },
+                          "formula": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "minLength": 1,
+                            "maxLength": 240
+                          },
+                          "planned": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                          }
+                        }
+                      }
+                    },
+                    "rows": {
+                      "type": "array",
+                      "maxItems": 100,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "id",
+                          "cells"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "cells": {
+                            "type": "object",
+                            "maxProperties": 50,
+                            "propertyNames": {
+                              "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                            },
+                            "additionalProperties": {
+                              "anyOf": [
+                                {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "record_id"
+                                  ],
+                                  "properties": {
+                                    "record_id": {
+                                      "type": "string",
+                                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          },
+                          "differences": {
+                            "type": "object",
+                            "maxProperties": 50,
+                            "propertyNames": {
+                              "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                            },
+                            "additionalProperties": {
+                              "type": "number"
+                            }
+                          },
+                          "pins": {
+                            "type": "object",
+                            "maxProperties": 50,
+                            "propertyNames": {
+                              "pattern": "^[A-Za-z_][A-Za-z_0-9]{0,63}$"
+                            },
+                            "additionalProperties": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "record_id",
+                                "record_revision"
+                              ],
+                              "properties": {
+                                "record_id": {
+                                  "type": "string",
+                                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                                },
+                                "record_revision": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 2147483647
+                                },
+                                "entry_revision": {
+                                  "type": [
+                                    "integer",
+                                    "null"
+                                  ],
+                                  "minimum": 1,
+                                  "maximum": 2147483647
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "states": {},
+                "initial": null,
+                "moved_to": null,
+                "fields": {},
+                "identity": [],
+                "row_id": null,
+                "by": null,
+                "roles": {},
+                "closed": false
+              },
+              "file_records": {
+                "name": "file_records",
+                "type": "json",
+                "label": "File records",
+                "description": "Revisions of imported records pinned by Iki at a signing checkpoint.",
+                "required": false,
+                "immutable": false,
+                "computed": false,
+                "registry": null,
+                "indexed": false,
+                "searchable": true,
+                "unique": false,
+                "link": null,
+                "removed": false,
+                "has_default": false,
+                "default": null,
+                "format": null,
+                "topology": null,
+                "strands": null,
+                "pattern": null,
+                "pattern_help": null,
+                "min_length": null,
+                "max_length": null,
+                "min": null,
+                "max": null,
+                "values": [],
+                "unit": null,
+                "display_unit": null,
+                "media_types": [],
+                "max_size": null,
+                "to": [],
+                "role": null,
+                "assignment": false,
+                "assignment_field": null,
+                "assignment_states": [],
+                "items": null,
+                "min_items": null,
+                "max_items": null,
+                "schema": {
+                  "type": "array",
+                  "maxItems": 10000,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "record_id",
+                      "record_revision"
+                    ],
+                    "properties": {
+                      "record_id": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                      },
+                      "record_revision": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      },
+                      "entry_revision": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      }
+                    }
+                  }
+                },
+                "states": {},
+                "initial": null,
+                "moved_to": null,
+                "fields": {},
+                "identity": [],
+                "row_id": null,
+                "by": null,
+                "roles": {},
+                "closed": false
+              },
               "record_id": {
                 "name": "record_id",
                 "type": "string",
@@ -23203,7 +25681,7 @@
       },
       "display_title": "{{ title }}",
       "includes": {
-        "iki/core.NotebookDocument": 3,
+        "iki/core.NotebookDocument": 4,
         "iki/core.NotebookLibrarySharing": 1
       },
       "sources": {
