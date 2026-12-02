@@ -18,7 +18,7 @@ _READ_POST = re.compile(
     r"/api/v1/(?:entities/search|components/.+/entities|helm/read|apps/check|"
     r"entity-exports|projects/[^/]+/(?:bundles|inspection-exports|sheet-edits/check)|"
     r"notebook-entries/[^/]+/result-tables/check|storage/scan/resolve|storage/labels|"
-    r"starters/.+/preview|plugins/[^/]+/preflight|teams/[^/]+/members/[^/]+/preview|"
+    r"starters/.+/preview|plugins/.+/preflight|teams/[^/]+/members/[^/]+/preview|"
     r"receipts/[^/]+/put-away/(?:preview|placeable))"
     r"|/worker/v1/(?:watch|jobs/[^/]+/(?:watch|files/[^/]+|checkpoints/[^/]+/download))"
 )
@@ -30,14 +30,15 @@ _TRANSPORT_POST = re.compile(
 )
 # A lease is checked each time a long poll actually tries to claim work.
 _WORKER_LEASE = "/worker/v1/lease"
-_SIGNING_START = re.compile(r"/accounts/signing/[^/]+/")
+# Starting a signature or OAuth consent can write before returning a form.
+_WRITE_GET = re.compile(r"/(?:accounts/signing/[^/]+|oauth/authorize)/")
 
 
 def _requires_write(request: HttpRequest) -> bool:
     path = request.path_info
     method = request.method
     if method in ("GET", "HEAD", "OPTIONS"):
-        return bool(_SIGNING_START.fullmatch(path))
+        return bool(_WRITE_GET.fullmatch(path))
     return not (
         method == "POST"
         and (path == _WORKER_LEASE or _READ_POST.fullmatch(path) or _TRANSPORT_POST.fullmatch(path))

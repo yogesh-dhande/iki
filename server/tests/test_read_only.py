@@ -30,7 +30,8 @@ def enable() -> None:
 
 def test_operator_enables_and_disables_audited_write_fence() -> None:
     world = build_world()
-    api = Api(world.browser("admin"))
+    browser = world.browser("admin")
+    api = Api(browser)
     first = made(world, {"sequence": "MKT", "name": "ABL1"})
     payload = {
         "type": "acme/protein.Protein",
@@ -47,6 +48,7 @@ def test_operator_enables_and_disables_audited_write_fence() -> None:
     )
     assert api.get(f"/entities/{first.hrid}").status_code == 200
     assert api.post("/entities/search", {"type": first.type}).status_code == 200
+    assert browser.get("/oauth/authorize/").status_code == 409
 
     call_command(
         "read_only_mode",
