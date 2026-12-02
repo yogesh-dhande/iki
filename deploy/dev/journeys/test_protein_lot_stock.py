@@ -132,8 +132,8 @@ def test_record_a_protein_lot_put_it_away_in_a_tube_and_draw_from_it(
         toast(page, f"{lot} has 9 mg now.")
         page = alice.record(tube)
         expect(
-            page.get_by_role("region", name="Volume", exact=True).get_by_text("500 μL")
-        ).to_be_visible()
+            page.get_by_role("region", name="Volume", exact=True).locator(".amount-value")
+        ).to_have_text("500 μL")
 
     with step("Alice puts the tube away in the box"):
         where = page.get_by_role("region", name="Where it is")
