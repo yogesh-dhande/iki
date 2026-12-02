@@ -58,7 +58,9 @@ class ProseSpan(_Closed):
     mention: UUID | None = Field(
         None,
         description="A record, worker run or file this span mentions. Its text is @, with no "
-        "marks: readers are shown the target as each can open it.",
+        "marks: readers are shown the target as each can open it. Absent from a span of text.",
+        # Only a mention has one: a document reads back as it was saved.
+        exclude_if=lambda value: value is None,
     )
 
 

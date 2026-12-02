@@ -20041,7 +20041,7 @@ export interface components {
             marks?: ("bold" | "italic" | "underline" | "code" | "subscript" | "superscript")[] | null;
             /**
              * Mention
-             * @description A record, worker run or file this span mentions. Its text is @, with no marks: readers are shown the target as each can open it.
+             * @description A record, worker run or file this span mentions. Its text is @, with no marks: readers are shown the target as each can open it. Absent from a span of text.
              */
             mention?: string | null;
             /**

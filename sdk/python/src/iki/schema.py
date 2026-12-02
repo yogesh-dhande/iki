@@ -6305,7 +6305,7 @@ class ProseBlock(TypedDict):
 
 class ProseSpan(TypedDict):
     marks: NotRequired[list[Literal['bold', 'italic', 'underline', 'code', 'subscript', 'superscript']] | None]
-    #: A record, worker run or file this span mentions. Its text is @, with no marks: readers are shown the target as each can open it.
+    #: A record, worker run or file this span mentions. Its text is @, with no marks: readers are shown the target as each can open it. Absent from a span of text.
     mention: NotRequired[str | None]
     #: Literal text, including line breaks.
     text: str

@@ -29246,7 +29246,7 @@
                 "type": "null"
               }
             ],
-            "description": "A record, worker run or file this span mentions. Its text is @, with no marks: readers are shown the target as each can open it.",
+            "description": "A record, worker run or file this span mentions. Its text is @, with no marks: readers are shown the target as each can open it. Absent from a span of text.",
             "title": "Mention"
           },
           "text": {
