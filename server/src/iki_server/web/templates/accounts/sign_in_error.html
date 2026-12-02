@@ -6,6 +6,10 @@
   <div class="alert alert-error" role="alert">
     {% if reason == "no_email" %}
       <p>Your identity provider didn’t share your email address with Iki. Ask your administrator to release your email address to Iki (the <code>email</code> claim, or an email attribute or NameID for SAML).</p>
+    {% elif reason == "google_workspace_domain" %}
+      <p>Sign in with your organization’s Google Workspace account. If Google already has the right account selected, ask an Iki administrator to check which Workspace domains can sign in.</p>
+    {% elif reason == "entra_tenant_required" %}
+      <p>Ask an Iki administrator to configure sign-in with your organization’s Microsoft Entra tenant.</p>
     {% elif reason == "email_in_use" %}
       <p>Another Iki account already uses your email address, linked to a different identity. Ask an Iki administrator for help.</p>
     {% elif reason == "already_linked" %}
