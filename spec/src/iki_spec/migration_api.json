@@ -22,7 +22,7 @@
         "iki_runs": "0060_recalculation_setting",
         "iki_scim": "0002_token_overlap",
         "iki_searches": "0002_searches_of_every_project",
-        "iki_setup": "0007_remove_starter_application",
+        "iki_setup": "0008_bootstrap_invitation",
         "iki_signatures": "0007_return_for_correction",
         "iki_spreadsheets": "0005_import_headers",
         "iki_storage": "0007_receipt_and_movement_privacy",

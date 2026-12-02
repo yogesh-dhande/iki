@@ -1,6 +1,9 @@
 """Google Workspace sign-in through the wizard and a local OIDC provider."""
 
+import json
 import re
+from io import StringIO
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlsplit
 
@@ -8,6 +11,7 @@ import pytest
 import requests
 from allauth.socialaccount.models import SocialAccount
 from browser import Browser, complete_setup, path_of, setup_link_token, sign_in
+from django.core.management import CommandError, call_command
 from fake_idp import FakeIdP
 from requests import PreparedRequest, Response
 
@@ -85,6 +89,35 @@ def test_a_second_workspace_domain_can_sign_in(
     )
     assert path_of(response) == "/"
     assert SocialAccount.objects.get(uid="bob").user.email == "bob@example.net"
+
+
+def test_operator_bootstrap_requires_and_enforces_workspace_domains(
+    client: Browser, google: FakeIdP, tmp_path: Path
+) -> None:
+    path = tmp_path / "bootstrap.json"
+    config = {
+        "protocol": "oidc",
+        "organization_name": "Example Lab",
+        "display_name": "Google Workspace",
+        "issuer": ISSUER,
+        "provider_id": "example-sso",
+        "client_id": google.client_id,
+        "client_secret": google.client_secret,
+        "admin_subject": "operator-admin",
+    }
+    path.write_text(json.dumps(config))
+    with pytest.raises(CommandError, match="google_workspace_domains"):
+        call_command("operator_bootstrap", "--config", str(path), stdout=StringIO())
+    assert not IdentityProvider.objects.exists()
+
+    path.write_text(json.dumps({**config, "google_workspace_domains": "example.edu"}))
+    call_command("operator_bootstrap", "--config", str(path), stdout=StringIO())
+    assert IdentityProvider.objects.get().google_workspace_domains == ["example.edu"]
+    claims = {**CLAIMS, "sub": "operator-admin"}
+    assert sign_in(Browser(), google, {**claims, "hd": "example.net"}).status_code == 403
+    assert not User.objects.exists()
+    assert path_of(sign_in(client, google, claims)) == "/"
+    assert IdentityProvider.objects.get().is_enabled
 
 
 @pytest.mark.parametrize("hd", [None, "elsewhere.example", "lab.example.org.elsewhere.example"])

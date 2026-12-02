@@ -1,12 +1,16 @@
 """Academic attribute release and federation metadata, through the SAML setup and ACS."""
 
+import json
 from datetime import UTC, datetime, timedelta
+from io import StringIO
+from pathlib import Path
 
 import pytest
 import xmlsec
 from allauth.socialaccount.models import SocialAccount
 from browser import Browser, complete_saml_setup, path_of, post_saml_response, saml_sign_in
 from cryptography.hazmat.primitives.serialization import Encoding
+from django.core.management import call_command
 from fake_saml_idp import EMAIL_FORMAT, FakeSamlIdP, _pem_key, make_key_and_certificate
 from lxml import etree  # type: ignore[import-untyped]
 from test_saml import _metadata_error, start_sign_in
@@ -117,6 +121,33 @@ def test_wizard_selects_the_idp_from_signed_federation_metadata(
     assert provider.issuer == campus.entity_id
     assert provider.saml_certificate == campus.cert.public_bytes(Encoding.PEM).decode()
     assert provider.saml_scopes == [SCOPE]
+
+
+def test_operator_bootstrap_uses_the_scoped_subject_from_verified_metadata(
+    client: Browser, campus: FakeSamlIdP, tmp_path: Path
+) -> None:
+    aggregate, pin = _signed_metadata(campus)
+    config = tmp_path / "bootstrap.json"
+    config.write_text(
+        json.dumps(
+            {
+                "protocol": "saml",
+                "organization_name": "Example Lab",
+                "display_name": "Campus SSO",
+                "admin_subject": f"subject-id:person-1@{SCOPE}",
+                "metadata_xml": aggregate,
+                "aggregate_entity_id": campus.entity_id,
+                "federation_certificate": pin,
+            }
+        )
+    )
+    call_command("operator_bootstrap", "--config", str(config), stdout=StringIO())
+    assert IdentityProvider.objects.get().saml_scopes == [SCOPE]
+    wrong = {**ADA, EPPN: "ada@outside.example.edu"}
+    assert saml_sign_in(Browser(), campus, "different-transient-id", wrong).status_code == 403
+    assert not User.objects.exists()
+    assert path_of(saml_sign_in(client, campus, "unrelated-transient-id", ADA)) == "/"
+    assert IdentityProvider.objects.get().is_enabled
 
 
 @pytest.mark.parametrize("condition", ["tampered", "wrong_pin", "unsigned", "expired", "missing"])

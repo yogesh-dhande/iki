@@ -55,10 +55,14 @@ class AccountAdapter(DefaultAccountAdapter):
 
 def _available_providers(request: HttpRequest | None) -> list[IdentityProvider]:
     """The enabled provider, plus the one being set up if this session holds a setup grant."""
-    from iki_server.setup import grants
+    from iki_server.setup import bootstrap, grants
 
     providers = list(IdentityProvider.objects.filter(is_enabled=True))
-    grant = grants.current(request) if request is not None else None
+    if request is None:
+        return providers
+    if not providers and (invitation := bootstrap.pending(request)) is not None:
+        providers.append(invitation.provider)
+    grant = grants.current(request)
     if grant is not None:
         pending = grant.identity_provider()
         if pending is not None and all(p.pk != pending.pk for p in providers):
@@ -178,7 +182,7 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
 
     def pre_social_login(self, request: HttpRequest, sociallogin: SocialLogin) -> None:
         from iki_server.scim.tokens import scim_enabled
-        from iki_server.setup import grants
+        from iki_server.setup import bootstrap, grants
 
         provider = next(
             (
@@ -201,6 +205,13 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
         if not email:
             academic = provider.saml_scopes or provider.issuer == CILOGON_ISSUER
             raise sign_in_error(request, "academic_no_email" if academic else "no_email")
+        invitation = bootstrap.pending(request) if not provider.is_enabled else None
+        if invitation is not None and invitation.provider_id == provider.pk:
+            refusal = bootstrap.claim(request, invitation, sociallogin, email=email, name=name)
+            if refusal:
+                raise sign_in_error(request, refusal)
+            request.session[LOGIN_PROVIDER_SESSION_KEY] = str(provider.pk)
+            return
         email_owners = User.objects.filter(email=email)
         if sociallogin.is_existing:
             user: User = sociallogin.user
