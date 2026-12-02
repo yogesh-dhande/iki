@@ -48,7 +48,9 @@ verified file list comes from that copy, so newer writes on the live
 database cannot conceal missing files from the selected time. The
 operator keeps cleanup fenced and retains the referenced versions
 through the rollback window. The database migration record and external
-audit stream identify the exact starting point if a migration fails.
+audit stream identify the exact starting point if a migration fails. An unreleased anchor can gain core prerequisites after an
+earlier development deployment applied it. The migrator reads the prior
+schema, then applies the new prerequisites from the full migration graph.
 
 See the [disaster recovery runbook](../disaster-recovery.md) for the
 upgrade, override and rollback procedures.

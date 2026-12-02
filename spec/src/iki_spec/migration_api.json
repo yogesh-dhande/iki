@@ -10,7 +10,7 @@
         "iki_amounts": "0005_amount_revision",
         "iki_audit": "0006_via_calculation",
         "iki_bundles": "0008_hrid_advance_counter",
-        "iki_core": "0001_rate_limit",
+        "iki_core": "0002_backup_health",
         "iki_entities": "0039_notebook_edit_reason",
         "iki_files": "0011_file_scan_results",
         "iki_graph": "0004_used_edges",
