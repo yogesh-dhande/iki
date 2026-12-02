@@ -22,6 +22,7 @@ function draft(over: Partial<Draft> = {}): Draft {
     edit: 1,
     pending: false,
     body: [prose("b1", "Seeded 2e5 HEK293")],
+    correction: null,
     ...over,
   };
 }
@@ -352,5 +353,131 @@ describe("checkpoints", () => {
     expect(calls("POST", `/api/v1/notebook-entries/${ID}/checkpoints`)[0]?.body).toMatchObject({
       kind: "idle",
     });
+  });
+});
+
+describe("after the entry's lock was lifted", () => {
+  const CHECKPOINTS = `/api/v1/notebook-entries/${ID}/checkpoints`;
+  const REVIEWER = {
+    id: "00000000-0000-7000-8000-0000000000d1",
+    email: "dana.okafor@example.com",
+    name: "Dana Okafor",
+    kind: "person" as const,
+    active: true,
+    imported_from: "",
+  };
+  const returned = (reason = "") =>
+    draft({
+      revision: 4,
+      correction: {
+        lifted: {
+          revision: 4,
+          user: REVIEWER,
+          at: "2026-12-01T12:05:00Z",
+          reason: "No positive control in lane 3",
+          state_from: { name: "submitted", label: "Submitted" },
+          state_to: { name: "recorded", label: "Draft" },
+        },
+        reason,
+      },
+    });
+  /** Iki's answer to a save: the entry still asks for a reason. */
+  const savesReturned = () => saves({ revision: 4, correction: returned().correction });
+  const reasonsSent = () => calls("PUT", DRAFT).map((c) => (c.body as { reason: string }).reason);
+
+  it("keeps changes until the person gives a reason, then sends it with each save and checkpoint", async () => {
+    answer(`GET ${DRAFT}`, returned());
+    answer(`PUT ${DRAFT}`, savesReturned());
+    answer(`POST ${CHECKPOINTS}`, draft({ revision: 5, edit: 3 }));
+    const controller = new DraftController(ID, ME);
+    await started(controller);
+    typed(controller, "Lane 3: positive control added, 1.92 at 450 nm");
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().awaitingReason).toBe(true);
+    });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(calls("PUT", DRAFT)).toHaveLength(0);
+    expect(controller.getSnapshot()).toMatchObject({ dirty: true, error: null });
+
+    controller.giveReason("  Added the positive control review asked for  ");
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().dirty).toBe(false);
+    });
+    typed(controller, "Lane 3: positive control added, 1.92 at 450 nm (blank-corrected)");
+    await vi.waitFor(() => {
+      expect(calls("PUT", DRAFT)).toHaveLength(2);
+    });
+    expect(reasonsSent()).toEqual([
+      "Added the positive control review asked for",
+      "Added the positive control review asked for",
+    ]);
+    expect(await controller.checkpoint("submit")).toBe(true);
+    expect(made(nth(calls("POST", CHECKPOINTS), 0))).toMatchObject({
+      kind: "submit",
+      reason: "Added the positive control review asked for",
+    });
+  });
+
+  it("carries on with the reason the person gave earlier in this round", async () => {
+    answer(`GET ${DRAFT}`, returned("Added the positive control review asked for"));
+    answer(`PUT ${DRAFT}`, savesReturned());
+    const controller = new DraftController(ID, ME);
+    await started(controller);
+    typed(controller, "Lane 4: duplicate read 1.89");
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().dirty).toBe(false);
+    });
+    expect(reasonsSent()).toEqual(["Added the positive control review asked for"]);
+  });
+
+  it("asks again when Iki refuses the reason, and never sends the refused save again", async () => {
+    const message = "Give a reason for editing this entry after lifting its lock.";
+    // The lock was lifted after this page read the entry: it doesn't know to ask yet.
+    answer(`GET ${DRAFT}`, draft());
+    let refusing = true;
+    const saved = savesReturned();
+    answer(`PUT ${DRAFT}`, (call: Sent) =>
+      refusing
+        ? problem(422, "validation_failed", "Correcting this entry needs a reason.", [
+            { pointer: "#/reason", detail: message },
+          ])
+        : saved(call),
+    );
+    const controller = new DraftController(ID, ME);
+    await started(controller);
+    typed(controller, "Corrected the dilution to 1:1000");
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().error).toEqual({ kind: "reason", message });
+    });
+    expect(controller.getSnapshot().correction).not.toBeNull();
+    controller.retry();
+    typed(controller, "Corrected the dilution to 1:1000 in PBS");
+    await new Promise((r) => setTimeout(r, 30));
+    expect(reasonsSent()).toEqual([""]);
+
+    refusing = false;
+    controller.giveReason("Dilution was misrecorded");
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().dirty).toBe(false);
+    });
+    expect(reasonsSent()).toEqual(["", "Dilution was misrecorded"]);
+    expect(controller.getSnapshot().error).toBeNull();
+  });
+
+  it("asks for a reason again when a checkpoint is refused for it", async () => {
+    const message = "Give a reason for editing this record after its lock was lifted.";
+    answer(`GET ${DRAFT}`, returned("Added the positive control review asked for"));
+    answer(`PUT ${DRAFT}`, savesReturned());
+    answer(
+      `POST ${CHECKPOINTS}`,
+      problem(422, "validation_failed", "Correcting this entry needs a reason.", [
+        { pointer: "#/reason", detail: message },
+      ]),
+    );
+    const controller = new DraftController(ID, ME);
+    await started(controller);
+    typed(controller, "Lane 4: duplicate read 1.89");
+    expect(await controller.checkpoint()).toBe(false);
+    expect(controller.getSnapshot().error).toEqual({ kind: "reason", message });
   });
 });

@@ -276,6 +276,8 @@ function TimelineGroup({
   }
   const people = [...new Set(saves.map(who))];
   const changed = new Set(saves.flatMap((s) => s.changes.map((c) => c.block_id)));
+  // Saves after the entry's lock was lifted each give a reason (ADR 0120).
+  const reasons = [...new Set(saves.map((s) => s.reason).filter(Boolean))];
   return (
     <li
       className={`nb-timeline-item${checkpoint ? " nb-timeline-checkpoint" : " nb-timeline-draft"}`}
@@ -295,6 +297,9 @@ function TimelineGroup({
             <span className="row-meta">
               {who(checkpoint)}, <Time value={checkpoint.created_at} />
             </span>
+            {checkpoint.reason ? (
+              <span className="row-meta nb-timeline-reason">Reason: “{checkpoint.reason}”</span>
+            ) : null}
           </>
         ) : (
           <>
@@ -308,6 +313,9 @@ function TimelineGroup({
           {saves.length} {saves.length === 1 ? "autosave" : "autosaves"} by {people.join(", ")},
           changing {changed.size} {changed.size === 1 ? "block" : "blocks"}, the last{" "}
           <RelativeTime value={saves[0]?.created_at ?? ""} />.
+          {reasons.length
+            ? ` ${reasons.length === 1 ? "Reason" : "Reasons"}: ${reasons.map((r) => `“${r}”`).join("; ")}`
+            : ""}
         </p>
       ) : null}
       <div className="actions">
@@ -352,6 +360,7 @@ function TimelineGroup({
             <li key={save.sequence}>
               <span className="row-meta">
                 <Time value={save.created_at} /> · {who(save)}
+                {save.reason ? ` · Reason: “${save.reason}”` : ""}
               </span>
               <ul className="nb-save-changes">
                 {save.changes.map((c) => (

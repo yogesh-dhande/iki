@@ -1069,6 +1069,9 @@ class NotebookEdit(models.Model):
     agent = models.ForeignKey("iki_audit.Agent", null=True, on_delete=models.PROTECT)
     body = models.JSONField()
     changes = models.JSONField()
+    #: Why, once the entry has been locked: each save after its lock is lifted has one
+    #: (ADR 0120). A checkpoint's is its revision's.
+    reason = models.TextField(blank=True, default="", db_default="")
     created_at = models.DateTimeField(db_default=Now())
 
     class Meta:

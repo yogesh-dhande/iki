@@ -15,13 +15,13 @@ from pydantic import ConfigDict, StrictBool, StrictFloat, StrictInt, StringConst
 from iki_plugin_iki__core.models import NotebookEntry
 from iki_server.api import preconditions
 from iki_server.api.common import caller, project, require
-from iki_server.api.entities import CreatedOut, _created, _find, _invalid
+from iki_server.api.entities import CreatedOut, NamedOut, _created, _find, _invalid
 from iki_server.api.pagination import PageParams, page, page_by
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import AgentOut, Page, UserOut, agent_out
 from iki_server.api.spreadsheets import FieldTargetOut, field_targets
-from iki_server.entities import access, folders, notebook_capture, notebooks, services
+from iki_server.entities import access, folders, notebook_capture, notebooks, services, states
 from iki_server.entities.models import Entity, NotebookEdit, Revision
 from iki_server.entities.values import Invalid, shape
 from iki_server.org.permissions import Action
@@ -144,6 +144,23 @@ ProtocolBlock = Annotated[MethodBlock, Field(discriminator="kind")]
 NotebookBlock = Annotated[MethodBlock | ResultTableBlock, Field(discriminator="kind")]
 
 
+class NotebookLiftOut(Schema):
+    revision: int = Field(description="The revision whose state change lifted the lock.")
+    user: UserOut | None = Field(description="Who changed its state.")
+    at: datetime | None = Field(description="When.")
+    reason: str = Field(description="The reason they gave.")
+    state_from: NamedOut | None = Field(description="The locking state it left.")
+    state_to: NamedOut = Field(description="The state it was set to.")
+
+
+class NotebookCorrectionOut(Schema):
+    lifted: NotebookLiftOut | None = Field(description="The state change that lifted its lock.")
+    reason: str = Field(
+        description="The reason you gave for your own saves since then, or empty if you haven't "
+        "given one. Send a reason with each autosave and checkpoint: this one, or another."
+    )
+
+
 class NotebookDraftOut(Schema):
     id: UUID
     revision: int = Field(
@@ -152,6 +169,10 @@ class NotebookDraftOut(Schema):
     edit: int = Field(description="The draft version. Send it as edit on autosave and checkpoint.")
     pending: bool = Field(description="Whether autosaves are waiting for a checkpoint.")
     body: list[NotebookBlock]
+    correction: NotebookCorrectionOut | None = Field(
+        description="Set when the entry has been locked and its lock was lifted, as when "
+        "review returns it: each autosave and checkpoint then needs a reason (ADR 0120)."
+    )
 
 
 class NotebookAutosaveIn(_Closed):
@@ -260,6 +281,10 @@ class NotebookEditOut(Schema):
     )
     created_at: datetime
     changes: list[NotebookBlockChangeOut]
+    reason: str = Field(
+        description="Why, for a save after the entry's lock was lifted. A checkpoint's is its "
+        "revision's."
+    )
 
     @staticmethod
     def resolve_agent(edit: NotebookEdit) -> dict[str, Any] | None:
@@ -332,10 +357,30 @@ def _blocks(body: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{k: v for k, v in block.items() if v is not None} for block in body]
 
 
-def _draft(entity: Entity, response: HttpResponse) -> dict[str, Any]:
+def _lift(entity: Entity, revision: Revision) -> dict[str, Any]:
+    state = services.state_change(entity.type, revision)
+    # Its review states are its pinned procedure's (ADR 0301), labelled as that has them.
+    field = states.state_fields_of(entity).get(state["field"]["name"])
+
+    def labelled(named: dict[str, Any] | None) -> dict[str, Any] | None:
+        known = field.states.get(named["name"]) if field is not None and named else None
+        return {**named, "label": known.label} if named and known else named
+
+    return {
+        "revision": revision.number,
+        "user": revision.user,
+        "at": revision.created_at,
+        "reason": revision.reason,
+        "state_from": labelled(state["from"]),
+        "state_to": labelled(state["to"]),
+    }
+
+
+def _draft(request: HttpRequest, entity: Entity, response: HttpResponse) -> dict[str, Any]:
     # Resolve the revision and its editable document under the same row lock.
     locked = Entity.objects.select_for_update(no_key=True).get(pk=entity.pk)
     edit, body, pending = notebooks.draft(locked)
+    correction = notebooks.correction(locked, caller(request))
     response["ETag"] = f'"{locked.revision}"'
     response["Cache-Control"] = "private, no-store"
     return {
@@ -344,6 +389,11 @@ def _draft(entity: Entity, response: HttpResponse) -> dict[str, Any]:
         "edit": edit,
         "body": _blocks(body),
         "pending": pending,
+        "correction": correction
+        and {
+            **correction,
+            "lifted": correction["lifted"] and _lift(locked, correction["lifted"]),
+        },
     }
 
 
@@ -362,8 +412,15 @@ def _change(
     except services.Stale as error:
         raise preconditions.stale_revision(error.current) from None
     except Invalid as error:
+        if "reason" in error.errors:
+            # Its lock was lifted (ADR 0120): the request's own reason, not a value's.
+            raise Problem(
+                422,
+                "Correcting this entry needs a reason.",
+                errors=[{"pointer": "#/reason", "detail": " ".join(error.errors["reason"])}],
+            ) from None
         raise _invalid(error) from None
-    return _draft(entity, response)
+    return _draft(request, entity, response)
 
 
 @router.get(
@@ -384,7 +441,7 @@ def _change(
 def get_notebook_draft(request: HttpRequest, ref: str, response: HttpResponse) -> dict[str, Any]:
     """Read the latest saved draft as a reader of the owning project. Use the entity API
     for the title, project and pinned review procedure. Project folders file the entry."""
-    return _draft(_entry(request, ref, draft=True), response)
+    return _draft(request, _entry(request, ref, draft=True), response)
 
 
 @router.put(

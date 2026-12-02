@@ -62,6 +62,7 @@ import {
   ProtocolStep,
   type Outcome,
 } from "./notebook-document";
+import { CorrectionPanel } from "./notebook-correction";
 import { ProseInput, type ProseHandle, type ProseKeys } from "./notebook-prose";
 
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/tiff", "image/webp", "image/gif"];
@@ -154,6 +155,8 @@ export function saveStatus(
 ): { text: string; tone: "" | "warning" | "error" } {
   if (draft.conflict) return { text: "Not saved: choose which changes to keep", tone: "error" };
   if (draft.error?.kind === "refused") return { text: "Not saved", tone: "error" };
+  if (draft.error?.kind === "reason")
+    return { text: "Not saved: check your reason", tone: "error" };
   if (draft.error?.kind === "offline") {
     const seconds = Math.max(0, Math.ceil((draft.error.retryAt - now) / 1000));
     return {
@@ -162,6 +165,9 @@ export function saveStatus(
         : "Couldn’t save. Trying again…",
       tone: "warning",
     };
+  }
+  if (draft.awaitingReason) {
+    return { text: "Not saved: give a reason for your changes", tone: "warning" };
   }
   if (draft.saving || draft.dirty) return { text: "Saving…", tone: "" };
   const held = draft.held.length;
@@ -652,6 +658,7 @@ export function NotebookEditor({
           {actions}
         </div>
       </div>
+      <CorrectionPanel draft={draft} controller={controller} />
       {draft.pending && !draft.dirty ? (
         <p className="nb-pending muted">
           Autosaved and in the entry’s history. Checkpoint to make it revision{" "}
