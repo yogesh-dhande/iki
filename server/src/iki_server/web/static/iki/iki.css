@@ -8885,6 +8885,40 @@ button.scan-choice:disabled {
   min-width: 0;
 }
 
+.nb-order-note {
+  margin: 0 0 0.4rem;
+  font-size: var(--text-sm);
+}
+
+.nb-order {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.nb-order-item,
+.nb-order-same {
+  display: block;
+  padding: 0.1rem 0.4rem;
+  border-left: 3px solid transparent;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nb-order-same {
+  font-size: var(--text-sm);
+  font-style: italic;
+}
+
+.nb-order-moved {
+  border-left-color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+
 .nb-shortcuts {
   width: 100%;
   border-collapse: collapse;
