@@ -261,3 +261,89 @@ be run at all, and 130 if it was interrupted.
 tests in `server/tests/test_worker_e2e.py` build the binary and run it
 against the real server; `server/tests/test_worker_local.py` runs it with
 `run --local`.
+
+## Collecting instrument files
+
+Build `iki-collector` with `cargo build --locked --release -p iki-collector`
+from this directory. It runs on Linux, Windows, and macOS. On Windows use a
+dedicated service account that can read the instrument output or UNC share and
+owns the collector's state directory. Native filesystem events prompt a scan.
+Periodic scans also detect changes on shares that miss or delay those events.
+
+A Compute Admin makes a self-hosted registration token with
+`collection_only: true` in `POST /api/v1/compute/registration-tokens`. Scope it
+to the instrument's projects and give it the labels its rules select. The
+collector accepts the registration token on standard input.
+
+```text
+iki-collector register https://iki.example.com "Plate reader 12"
+iki-collector start
+```
+
+The default state file is `%APPDATA%\iki\collector.json` on Windows or
+`~/.config/iki/collector.json` on Unix. `IKI_WORKER_STATE` can point to another
+private state file. The adjacent journal directory holds cached assignments,
+observations, and resumable upload copies. Keep it on a durable local disk
+separate from instrument output. Registration, HTTP authentication, and token
+storage share the compute worker's client. A collection credential can only
+report and transfer files under its assigned rules. Revoke it under Compute →
+Workers or revoke the registration and its workers.
+
+A project Admin edits rules through `/api/v1/projects/{project_id}/collection-rules`,
+the Python SDK's `client.files`, or MCP. The Compute Admin approves each new
+source configuration through the rule's `control` endpoint. The collector
+pulls approved rules. Approval requests a dry run while the rule is stopped.
+A project Admin can refresh the dry run, start collection, or stop it. Use a
+worker ID for a folder on one PC and a label for workers that can all see the
+same share. The source is read-only to the collector. Changing a date alone
+keeps the current source approval and activation.
+
+Set the effective date to a UTC instant or `all`. The default is the moment
+the rule starts. **The instrument PC's own filesystem clock determines the
+file's modification time.** A file qualifies when that reported time is at or
+after the effective instant. Moving the date earlier backfills files. Moving it
+later preserves all collected evidence. The dry run reports candidates before
+and on or after the date, with their proposed acquisition groups and links.
+The default cutoff shown during a stopped rule's dry run uses the dry-run
+time. The actual cutoff is set on activation.
+
+Include and exclude globs match slash-separated paths relative to the source.
+Use `**/*.csv` to include CSV files at any depth. Completion uses a stable size
+and modification time over the configured interval, or a regular marker file
+whose timestamp is at least as recent as its source. For a marker suffix of
+`.done`, an export named `plate.csv` is complete when `plate.csv.done` arrives.
+
+Upload mode retains the exact source bytes in Iki with SHA-256 verification.
+In-place mode maps the watched directory to an approved, versioned object
+prefix. The server pins the object's version and verifies it against the
+worker's checksum. Ordinary writable SMB shares use upload mode. An immutable
+bucket version is needed for registration. The collector records modification
+and POSIX change time (Windows creation time), plus first-seen time, as the
+worker reports them. It keeps the raw source in place in either mode.
+
+Use a folder or shared filename prefix to group files from one acquisition.
+A link rule can take a sample ID, plate ID, or run name stated in a CSV export
+header or unambiguous column, and can fall back to a folder or filename
+pattern with one `{id}` capture. The match must identify one record or run in
+the destination project. Entries without a unique match remain in the
+unmatched queue. Readers and opted-in format triggers run on the server
+through the same pipeline as ordinary files.
+
+### Project Files UI handoff
+
+Add **Collection rules** under a project's Files tab for project Admins.
+List the instrument, folder, worker or label, active edition, effective date,
+status, last heartbeat, last collection, backlog, and latest error from the
+rules endpoint. Show Starting, Online, Unresponsive, Folder not found, and
+Stopped. Starting and Unresponsive use a two-minute heartbeat grace period.
+A rule editor submits the current version with the revised configuration and
+gives the administrator a date and time picker, **When turned on**, or
+**All files**. Use the effective-date help text above.
+
+The rule detail needs approval state, Dry run, Start, Stop, and edition
+history. Show the dry run's before and on-or-after totals, candidate paths,
+completion state, acquisition groups, and proposed run or record links.
+Show source flags with both checksum slots and the observation time.
+On collected evidence provide file and acquisition links, original-version
+navigation, and an **Unmatched** filter. A row without a link opens a
+same-project run or record picker and posts to its link endpoint.

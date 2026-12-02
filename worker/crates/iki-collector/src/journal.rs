@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 pub(crate) struct State {
     pub rules: Vec<WorkerRule>,
     pub seen: BTreeMap<String, BTreeMap<String, Seen>>,
+    pub first_seen: BTreeMap<String, BTreeMap<String, String>>,
     pub pending: BTreeMap<u64, Pending>,
     next: u64,
 }

@@ -10,11 +10,13 @@ repository.workspace = true
 homepage.workspace = true
 
 [dependencies]
+base64 = "0.22.1"
 cap-std = "=3.4.5"
+hex = "0.4.3"
 iki-protocol.workspace = true
+iki-worker-client.workspace = true
 jiff = "=0.2.40"
 notify = { version = "=8.2.0", default-features = false, features = ["macos_fsevent"] }
-rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

@@ -5,9 +5,10 @@ from typing import Any, Literal, cast
 from uuid import UUID
 
 from django.http import HttpRequest
+from django.utils import timezone
 from ninja import Field, Query, Router, Schema
 
-from iki_server.api.common import caller, project
+from iki_server.api.common import caller, project, require
 from iki_server.api.pagination import PageParams, page
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page
@@ -15,8 +16,10 @@ from iki_server.files import instrument_collection as collection
 from iki_server.files.collection_config import LinkTarget, RuleConfig
 from iki_server.files.collection_models import (
     Collection,
+    CollectionAcquisition,
     CollectionFlag,
     CollectionLink,
+    CollectionPreviewEntry,
     CollectionRule,
     CollectionRuleVersion,
 )
@@ -51,6 +54,21 @@ class RuleOut(Schema):
     backlog: int
     error: str
     quiet_notified: bool
+    approved_at: datetime | None
+    started_at: datetime | None
+    preview_at: datetime | None
+    effective_from: datetime | None
+    status: Literal["starting", "online", "unresponsive", "folder_not_found", "stopped"]
+
+    @staticmethod
+    def resolve_status(rule: CollectionRule) -> str:
+        return collection.rule_status(rule)
+
+    @staticmethod
+    def resolve_effective_from(rule: CollectionRule) -> datetime | None:
+        return collection.effective_date(
+            rule, RuleConfig.model_validate(collection.edition(rule).config)
+        )
 
     @staticmethod
     def resolve_config(rule: CollectionRule) -> dict[str, Any]:
@@ -75,9 +93,12 @@ class CollectedOut(Schema):
     sha256: str
     size: int
     source_created_at: datetime | None
+    source_changed_at: datetime | None
+    first_seen_at: datetime | None
     source_modified_at: datetime
     observed_at: datetime
     collected_at: datetime
+    acquisition_id: UUID | None
     original_id: UUID | None
     link: CollectionLinkOut | None
 
@@ -105,6 +126,7 @@ class FlagOut(Schema):
 
 class CollectedFilters(PageParams):
     unmatched: bool = False
+    acquisition: UUID | None = None
 
 
 def _rule(project_id: UUID, rule_id: UUID) -> CollectionRule:
@@ -183,6 +205,8 @@ def list_collected_files(
     project(caller(request), project_id, MANAGE)
     rule = _rule(project_id, rule_id)
     found = Collection.objects.filter(source__rule=rule, file__isnull=False)
+    if params.acquisition is not None:
+        found = found.filter(acquisition_id=params.acquisition)
     if params.unmatched:
         found = found.filter(link__isnull=True)
     return page(found.select_related("source", "edition", "link"), params, newest_first=True)
@@ -234,3 +258,94 @@ def link_collected_file(
         return collection.link(target, item_id, payload, actor)
     except LookupError as error:
         raise Problem(404, str(error)) from error
+
+
+class RuleControl(Schema):
+    version: int = Field(ge=1)
+    change: Literal["approve", "preview", "start", "stop"]
+
+
+class PreviewEntryOut(Schema):
+    id: UUID
+    relative_path: str
+    size: int
+    complete: bool
+    modified_at: datetime
+    acquisition: str
+    entity_id: UUID | None
+    run_id: UUID | None
+
+
+class PreviewPage(Page[PreviewEntryOut]):
+    before: int
+    on_or_after: int
+    effective_from: datetime | None
+    completed_at: datetime | None
+
+
+class AcquisitionOut(Schema):
+    id: UUID
+    rule_id: UUID
+    key: str
+    created_at: datetime
+
+
+@router.post("/projects/{project_id}/collection-rules/{rule_id}/control", response=RuleOut)
+def control_collection_rule(
+    request: HttpRequest,
+    project_id: UUID,
+    rule_id: UUID,
+    payload: RuleControl,
+) -> CollectionRule:
+    actor = caller(request)
+    if payload.change == "approve":
+        require(actor, Action.COMPUTE_MANAGE)
+    else:
+        project(actor, project_id, MANAGE)
+    _rule(project_id, rule_id)
+    return collection.set_state(
+        rule_id,
+        payload.version,
+        actor,
+        payload.change,
+    )
+
+
+@router.get("/projects/{project_id}/collection-rules/{rule_id}/preview", response=PreviewPage)
+def list_collection_preview(
+    request: HttpRequest,
+    project_id: UUID,
+    rule_id: UUID,
+    params: Query[PageParams],
+) -> dict[str, Any]:
+    project(caller(request), project_id, MANAGE)
+    rule = _rule(project_id, rule_id)
+    entries = CollectionPreviewEntry.objects.filter(rule=rule)
+    rows = (
+        entries.filter(preview=rule.preview_id) if rule.preview_id is not None else entries.none()
+    )
+    config = RuleConfig.model_validate(collection.edition(rule).config)
+    date = collection.effective_date(rule, config)
+    if date is None and config.effective_from is None:
+        date = rule.preview_at or timezone.now()
+    before = rows.filter(modified_at__lt=date).count() if date is not None else 0
+    return {
+        **page(rows, params),
+        "before": before,
+        "on_or_after": rows.count() - before,
+        "effective_from": date,
+        "completed_at": rule.preview_at,
+    }
+
+
+@router.get(
+    "/projects/{project_id}/collection-rules/{rule_id}/acquisitions", response=Page[AcquisitionOut]
+)
+def list_collection_acquisitions(
+    request: HttpRequest,
+    project_id: UUID,
+    rule_id: UUID,
+    params: Query[PageParams],
+) -> dict[str, Any]:
+    project(caller(request), project_id, MANAGE)
+    return page(CollectionAcquisition.objects.filter(rule=_rule(project_id, rule_id)), params)

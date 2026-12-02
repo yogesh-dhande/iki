@@ -104,6 +104,10 @@ class FileFactsOut(Schema):
         description="The instrument's protocol, such as a plate reader's test."
     )
 
+    sample_id: StatedOut | None = None
+    plate_id: StatedOut | None = None
+    run_name: StatedOut | None = None
+
 
 class HeldCopyOut(Schema):
     """Where held bytes are: a project's file, or a run's or a bundle's own upload."""

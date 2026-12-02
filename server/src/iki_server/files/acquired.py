@@ -52,6 +52,7 @@ from __future__ import annotations
 import csv
 import datetime as dt
 import functools
+import io
 import json
 import re
 import struct
@@ -1336,18 +1337,62 @@ def _mars_header(lines: list[str]) -> dict[str, str] | None:
     return None
 
 
+_CSV_IDS = {"sample id": "sample_id", "plate id": "plate_id", "run name": "run_name"}
+
+
+def _csv_cells(text: str) -> list[list[str]]:
+    # Prefer the separator that produces the most fields in the first two rows.
+    # If none appears, it is a single-column CSV.
+    candidates: list[list[list[str]]] = []
+    for delimiter in _CSV_DELIMITERS:
+        try:
+            candidates.append(list(csv.reader(io.StringIO(text), delimiter=delimiter, strict=True)))
+        except csv.Error:
+            continue
+    return max(candidates, key=lambda rows: sum(map(len, rows[:2])), default=[])
+
+
+def _csv_identifiers(facts: Facts, rows: list[list[str]], *, whole_file: bool) -> None:
+    stated: dict[str, list[str]] = {}
+    for row in rows[:2]:
+        for cell in row:
+            label, colon, value = cell.partition(":")
+            key = _CSV_IDS.get(label.strip().casefold())
+            if colon and key:
+                stated.setdefault(key, []).append(value)
+    for key, values in stated.items():
+        if len(values) == 1:
+            facts.add(key, values[0], "CSV export header")
+    if not whole_file or len(rows) < 2:
+        return
+    header = [cell.strip().casefold().replace("_", " ") for cell in rows[0]]
+    for label, key in _CSV_IDS.items():
+        if header.count(label) != 1 or key in stated:
+            continue
+        column = header.index(label)
+        if any(row and len(row) != len(header) for row in rows[1:]):
+            return
+        values_in_column = {row[column].strip() for row in rows[1:] if row and row[column].strip()}
+        if len(values_in_column) == 1:
+            facts.add(key, next(iter(values_in_column)), f"CSV column {rows[0][column]}")
+
+
 def _csv(file: _File) -> FileMetadata:
-    raw = b"\n".join(file.read(0, _CSV_READ).split(b"\n", 2)[:2])
+    raw = file.read(0, _CSV_READ)
     try:
         text = raw.decode("utf-8-sig")
     except UnicodeDecodeError:
         # MARS on Windows writes Windows-1252.
         text = raw.decode("cp1252")
-    header = _mars_header([line.rstrip("\r") for line in text.split("\n")])
+    lines = text.splitlines()
+    header = _mars_header(lines[:2]) if len(lines) >= 2 else None
     facts = Facts()
     if header is not None:
         facts.add("operator", header.get("User"), "BMG MARS export header, User")
         facts.add("protocol", header.get("Test name"), "BMG MARS export header, Test name")
+    whole_file = file.size <= _CSV_READ
+    candidate = text if whole_file else "\n".join(lines[:2])
+    _csv_identifiers(facts, _csv_cells(candidate), whole_file=whole_file)
     return FileMetadata(facts=facts.found())
 
 

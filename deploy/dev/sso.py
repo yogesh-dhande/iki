@@ -7723,6 +7723,200 @@ def product_scenarios(
     whole_plasmid(alice, project)
 
 
+def instrument_collection(
+    alice: requests.Session, bob: requests.Session, project: dict[str, Any]
+) -> None:
+    """A marker-completed BMG-style export passes through the real collector to a file trigger."""
+    plates = matching_records(
+        alice, project, "iki/plate_assays.AssayPlate", "name", public_plate.PLATE_NAME
+    )
+    if not plates:
+        fail("the product seed did not leave a plate for the instrument collection check")
+    plate = plates[0]
+    me = api_call(bob, "GET", "/me").json()
+    roles = me["org_roles"]
+    roles_path = f"/users/{me['id']}/org-roles"
+    if "compute_admin" not in roles:
+        api_call(bob, "PUT", roles_path, {"roles": [*roles, "compute_admin"]}).raise_for_status()
+    label = f"reader-{secrets.token_hex(5)}"
+    base = f"/projects/{project['id']}"
+    trigger = "fixtures/worker_execution.read_collected_csv"
+    rule_path = ""
+    registration_id = ""
+    scratch = Path("/tmp")  # noqa: S108 - pod-local emptyDir
+    root = str(scratch / "instrument-output")
+    collector_log = str(scratch / "collector.log")
+    config = {
+        "instrument": "Fixture plate reader",
+        "label": label,
+        "folder": root,
+        "marker_suffix": ".done",
+        "effective_from": "all",
+        "include": ["**/*.csv"],
+        "grouping": {"by": "folder"},
+        "linking": {
+            "from_path": "name",
+            "pattern": "{id}.csv",
+            "entity_type": "iki/plate_assays.AssayPlate",
+            "content_field": "plate_id",
+        },
+    }
+    try:
+        token = api_call(
+            bob,
+            "POST",
+            "/compute/registration-tokens",
+            {
+                "label": label,
+                "tier": "self_hosted",
+                "collection_only": True,
+                "teams": [project["team"]["id"]],
+                "projects": [project["id"]],
+                "labels": [label],
+            },
+        )
+        token.raise_for_status()
+        registration = token.json()
+        registration_id = registration["id"]
+        rule = api_call(alice, "POST", f"{base}/collection-rules", config)
+        rule.raise_for_status()
+        rule_path = f"{base}/collection-rules/{rule.json()['id']}"
+        control = f"{rule_path}/control"
+        api_call(bob, "POST", control, {"version": 1, "change": "approve"}).raise_for_status()
+        api_call(alice, "POST", f"{base}/triggers/{trigger}/enable").raise_for_status()
+
+        template = json.loads(kubectl("get", "deploy", "iki-worker", "-o", "json"))["spec"][
+            "template"
+        ]
+        pod = {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "metadata": {"name": label, **template["metadata"]},
+            "spec": template["spec"],
+        }
+        pod["spec"]["restartPolicy"] = "Never"
+        worker = pod["spec"]["containers"][0]
+        worker["command"] = ["sleep", "240"]
+        worker["args"] = []
+        worker["env"] = [
+            setting
+            for setting in worker["env"]
+            if setting["name"] in {"IKI_URL", "IKI_ALLOW_HTTP", "SSL_CERT_FILE"}
+        ]
+        worker["env"] += [
+            {"name": "IKI_WORKER_STATE", "value": str(scratch / "collector.json")},
+        ]
+        kubectl("create", "-f", "-", stdin=json.dumps(pod))
+        kubectl("wait", "--for=condition=Ready", f"pod/{label}", "--timeout=90s")
+        kubectl("exec", label, "--", "mkdir", "-p", f"{root}/run")
+        name = f"{root}/run/export.csv"
+        export = (
+            f"User: Fixture Operator,Path: MARS,Test run no.: 12,Plate ID: {plate['hrid']}\n"
+            "Test name: Fixture plate QC,Date: 03/03/2016,Time: 12:16\n"
+            "Well,Reading\nA1,1.25\n"
+        )
+        kubectl("exec", "-i", label, "--", "sh", "-c", 'cat > "$1"', "sh", name, stdin=export)
+        kubectl(
+            "exec",
+            "-i",
+            label,
+            "--",
+            "sh",
+            "-c",
+            'exec iki-collector register "$IKI_URL" "$1"',
+            "sh",
+            label,
+            stdin=registration["token"],
+        )
+        kubectl(
+            "exec",
+            label,
+            "--",
+            "sh",
+            "-c",
+            'iki-collector start >"$1" 2>&1 </dev/null &',
+            "sh",
+            collector_log,
+        )
+        deadline = time.monotonic() + 130
+        while not api_call(alice, "GET", rule_path).json()["preview_at"]:
+            if time.monotonic() >= deadline:
+                details = kubectl("exec", label, "--", "cat", collector_log)
+                fail(f"collector did not finish its dry run: {details}")
+            time.sleep(1)
+        [preview] = every(alice, f"{rule_path}/preview")
+        summary = api_call(alice, "GET", f"{rule_path}/preview").json()
+        if (
+            preview["entity_id"] != plate["id"]
+            or preview["acquisition"] != "run"
+            or summary["on_or_after"] != 1
+        ):
+            fail("the collection dry run did not resolve the file's plate and acquisition")
+        api_call(
+            alice,
+            "POST",
+            control,
+            {"version": 1, "change": "start"},
+        ).raise_for_status()
+        while api_call(alice, "GET", rule_path).json()["backlog"] == 0:
+            if time.monotonic() >= deadline:
+                fail("the collector did not report the incomplete plate export")
+            time.sleep(1)
+        if every(alice, f"{rule_path}/files"):
+            fail("the incomplete plate export was collected before its marker")
+        kubectl("exec", label, "--", "touch", f"{name}.done")
+        while not (collected := every(alice, f"{rule_path}/files")):
+            if time.monotonic() >= deadline:
+                health = api_call(alice, "GET", rule_path).json()
+                fail(f"the plate export never became a file: {health}")
+            time.sleep(1)
+        [evidence] = collected
+        file_id = evidence["file_id"]
+        file = api_call(alice, "GET", f"/files/{file_id}").json()
+        if (
+            evidence["link"]["entity_id"] != plate["id"]
+            or not evidence["acquisition_id"]
+            or file["sha256"] != hashlib.sha256(export.encode()).hexdigest()
+            or file["facts"]["protocol"]["value"] != "Fixture plate QC"
+            or kubectl("exec", label, "--", "cat", name) != export
+        ):
+            fail(
+                "the collection did not keep the original, its plate link, and its reader metadata"
+            )
+        while True:
+            firings = every(alice, f"{base}/trigger-firings?trigger={quote(trigger, safe='')}")
+            found = [f for f in firings if f["file_id"] == file_id and f["run"] is not None]
+            if found:
+                run = api_call(alice, "GET", f"/runs/{found[0]['run']['id']}").json()
+                if run["status"] == "succeeded":
+                    break
+                if run["status"] in {"failed", "cancelled"}:
+                    fail(f"the file-triggered run ended {run['status']}")
+            if time.monotonic() >= deadline:
+                fail("the collected file did not complete its configured format trigger")
+            time.sleep(1)
+        ok(
+            "the collector preserved the plate export, read its metadata, "
+            "linked it and fired its trigger"
+        )
+    finally:
+        if rule_path:
+            api_call(
+                alice, "PUT", rule_path, {"version": 1, "config": {**config, "enabled": False}}
+            )
+        api_call(alice, "POST", f"{base}/triggers/{trigger}/disable")
+        if registration_id:
+            api_call(
+                bob,
+                "POST",
+                f"/compute/registration-tokens/{registration_id}/revoke",
+                {"workers": True},
+            )
+        if "compute_admin" not in roles:
+            api_call(bob, "PUT", roles_path, {"roles": roles})
+        kubectl("delete", "pod", label, "--ignore-not-found", "--wait=false")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="run the sign-in and product checks")
@@ -7777,6 +7971,7 @@ def main() -> None:
             foldcloud(alice, project)
             containers(alice, project)
             plugin_export(alice, project)
+            instrument_collection(alice, admin, project)
         oauth(admin)
         saml()
 

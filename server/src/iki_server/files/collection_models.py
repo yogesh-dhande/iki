@@ -23,6 +23,12 @@ class CollectionRule(models.Model):
     error = models.TextField(default="", blank=True)
     quiet_notified = models.BooleanField(default=False)
 
+    approved_at = models.DateTimeField(null=True)
+    started_at = models.DateTimeField(null=True)
+    preview_id = models.UUIDField(null=True)
+    preview_at = models.DateTimeField(null=True)
+    folder_missing = models.BooleanField(default=False, db_default=False)
+
     class Meta:
         app_label = "iki_files"
         db_table = "iki_collection_rule"
@@ -79,6 +85,8 @@ class Collection(models.Model):
     sha256 = models.CharField(max_length=64)
     size = models.BigIntegerField()
     source_created_at = models.DateTimeField(null=True)
+    source_changed_at = models.DateTimeField(null=True)
+    first_seen_at = models.DateTimeField(null=True)
     source_modified_at = models.DateTimeField()
     observed_at = models.DateTimeField()
     file = models.OneToOneField(
@@ -93,6 +101,10 @@ class Collection(models.Model):
     )
     registration = models.OneToOneField(
         "iki_files.Registration", null=True, on_delete=models.PROTECT, related_name="collection"
+    )
+
+    acquisition = models.ForeignKey(
+        "CollectionAcquisition", null=True, on_delete=models.PROTECT, related_name="files"
     )
 
     class Meta:
@@ -142,5 +154,50 @@ class CollectionLink(models.Model):
                 condition=Q(entity__isnull=True, run__isnull=False)
                 | Q(entity__isnull=False, run__isnull=True),
                 name="iki_collection_one_target",
+            ),
+        ]
+
+
+class CollectionAcquisition(models.Model):
+    """One instrument acquisition, with its own files and versions."""
+
+    APPEND_ONLY = True
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    rule = models.ForeignKey(CollectionRule, on_delete=models.PROTECT, related_name="acquisitions")
+    folder = models.TextField()
+    key = models.CharField(max_length=255)
+    key_digest = models.CharField(max_length=64)
+    created_at = models.DateTimeField(db_default=Now())
+
+    class Meta:
+        app_label = "iki_files"
+        db_table = "iki_collection_acquisition"
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["rule", "key_digest"], name="iki_collection_acquisition_key"
+            ),
+        ]
+
+
+class CollectionPreviewEntry(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    rule = models.ForeignKey(CollectionRule, on_delete=models.CASCADE, related_name="+")
+    preview = models.UUIDField()
+    path_key = models.CharField(max_length=64)
+    relative_path = models.TextField()
+    size = models.BigIntegerField()
+    complete = models.BooleanField()
+    modified_at = models.DateTimeField()
+    acquisition = models.CharField(max_length=255, blank=True)
+    entity_id = models.UUIDField(null=True)
+    run_id = models.UUIDField(null=True)
+
+    class Meta:
+        app_label = "iki_files"
+        db_table = "iki_collection_preview_entry"
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["rule", "preview", "path_key"], name="iki_collection_preview_key"
             ),
         ]

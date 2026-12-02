@@ -2,17 +2,16 @@
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
-use std::sync::Arc;
 use std::time::Duration;
 
 use iki_protocol::{
-    CollectionPartOut, HealthIn, Observation, Page_TrackedSource_, PartsIn, RegisterIn,
-    RegisteredOut, TrackedSource, TransferIn, TransferOut, WorkerRule, fill, paths,
+    CollectionPartOut, CollectionPartsIn, HealthIn, Observation, PreviewFile, PreviewIn,
+    RegisterIn, RegisteredOut, TrackedSource, TrackedSourcePage, TransferIn, TransferOut,
+    WorkerRule, fill, paths,
 };
-use serde::{Serialize, de::DeserializeOwned};
+use iki_worker_client::{Api as WorkerApi, Error as WorkerError, agent_config};
 use ureq::Agent;
-use ureq::http::{Response, Uri};
-use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
+use ureq::http::Uri;
 
 #[derive(Debug)]
 pub(crate) struct Error {
@@ -35,61 +34,28 @@ impl std::fmt::Display for Error {
     }
 }
 
+impl From<WorkerError> for Error {
+    fn from(error: WorkerError) -> Self {
+        let status = match &error {
+            WorkerError::Refused { status, .. } => Some(*status),
+            WorkerError::Unauthorized(_) => Some(401),
+            WorkerError::Stale(_) => Some(409),
+            WorkerError::Transient(_) => None,
+        };
+        let message = match &error {
+            WorkerError::Refused { body, .. } => body["errors"]
+                .get(0)
+                .and_then(|entry| entry["detail"].as_str())
+                .map_or_else(|| error.to_string(), str::to_owned),
+            _ => error.to_string(),
+        };
+        Self { status, message }
+    }
+}
+
 pub(crate) struct Api {
-    base: String,
-    token: String,
-    server: Agent,
+    server: WorkerApi,
     storage: Agent,
-}
-
-fn agent(timeout: u64) -> Agent {
-    let tls = TlsConfig::builder()
-        .provider(TlsProvider::Rustls)
-        .root_certs(RootCerts::PlatformVerifier)
-        .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
-        .build();
-    Agent::config_builder()
-        .tls_config(tls)
-        .proxy(ureq::Proxy::try_from_env())
-        .timeout_connect(Some(Duration::from_secs(10)))
-        .timeout_global(Some(Duration::from_secs(timeout)))
-        .max_redirects(0)
-        .http_status_as_error(false)
-        .user_agent(concat!("iki-collector/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .new_agent()
-}
-
-fn read<R: DeserializeOwned>(
-    response: Result<Response<ureq::Body>, ureq::Error>,
-) -> Result<Option<R>, Error> {
-    let mut reply = response.map_err(Error::local)?;
-    let status = reply.status().as_u16();
-    if status == 204 {
-        return Ok(None);
-    }
-    if (200..300).contains(&status) {
-        return reply
-            .body_mut()
-            .read_json::<R>()
-            .map(Some)
-            .map_err(Error::local);
-    }
-    let body: serde_json::Value = reply
-        .body_mut()
-        .with_config()
-        .limit(64 * 1024)
-        .read_json()
-        .unwrap_or_default();
-    let detail = body["errors"]
-        .get(0)
-        .and_then(|error| error["detail"].as_str())
-        .or_else(|| body["detail"].as_str())
-        .unwrap_or("Collection request failed.");
-    Err(Error {
-        status: Some(status),
-        message: format!("{detail} ({status})"),
-    })
 }
 
 fn content<R>(value: Option<R>) -> Result<R, Error> {
@@ -97,67 +63,82 @@ fn content<R>(value: Option<R>) -> Result<R, Error> {
 }
 
 pub(crate) fn safe_url(raw: &str) -> Result<String, String> {
-    let base = raw.trim_end_matches('/');
+    let cleartext = std::env::var("IKI_ALLOW_HTTP").as_deref() == Ok("1");
+    let base = iki_worker_client::token::server_url(raw, cleartext)?;
     let uri = base
         .parse::<Uri>()
         .map_err(|_| "Give a valid Iki server URL.")?;
-    let local = matches!(uri.host(), Some("localhost" | "127.0.0.1" | "[::1]"));
-    let cleartext = local || std::env::var("IKI_ALLOW_HTTP").as_deref() == Ok("1");
-    if uri.host().is_none()
-        || uri.path() != "/"
-        || uri.query().is_some()
-        || uri.authority().is_some_and(|a| a.as_str().contains('@'))
-        || !matches!(uri.scheme_str(), Some("https"))
-            && !(cleartext && matches!(uri.scheme_str(), Some("http")))
-    {
+    if uri.host().is_none() || uri.path() != "/" || uri.query().is_some() {
         return Err("Use the Iki server's HTTPS origin.".to_owned());
     }
-    Ok(base.to_owned())
+    Ok(base)
 }
 
 impl Api {
-    pub fn new(base: String, token: String) -> Self {
+    pub fn new(base: &str, token: &str) -> Self {
         Self {
-            base,
-            token,
-            server: agent(20),
-            storage: agent(90),
+            server: WorkerApi::new(base, token),
+            storage: agent_config()
+                .timeout_global(Some(Duration::from_secs(90)))
+                .build()
+                .new_agent(),
         }
     }
 
-    fn post<B: Serialize, R: DeserializeOwned>(
-        &self,
-        path: &str,
-        body: &B,
-    ) -> Result<Option<R>, Error> {
-        read(
-            self.server
-                .post(format!("{}{path}", self.base))
-                .header("Authorization", format!("Bearer {}", self.token))
-                .send_json(body),
-        )
-    }
-
     pub fn register(&self, registration: &RegisterIn) -> Result<RegisteredOut, Error> {
-        content(self.post(paths::REGISTER, registration)?)
+        content(self.server.post(paths::REGISTER, registration)?)
     }
 
     pub fn rules(&self) -> Result<Vec<WorkerRule>, Error> {
-        content(read(
-            self.server
-                .get(format!("{}{}", self.base, paths::COLLECTION_RULES))
-                .header("Authorization", format!("Bearer {}", self.token))
-                .call(),
-        )?)
+        content(self.server.get(paths::COLLECTION_RULES)?)
     }
 
-    pub fn health(&self, rule: &WorkerRule, backlog: usize, error: &str) -> Result<(), Error> {
-        self.post::<_, serde_json::Value>(
+    pub fn health(
+        &self,
+        rule: &WorkerRule,
+        backlog: usize,
+        error: &str,
+        folder_missing: bool,
+    ) -> Result<(), Error> {
+        self.server.post::<_, serde_json::Value>(
             &fill(paths::COLLECTION_RULES_HEALTH, &[&rule.id]),
             &HealthIn {
                 version: rule.version,
                 backlog: Some(i64::try_from(backlog.min(2_147_483_647)).map_err(Error::local)?),
                 error: Some(error.chars().take(2000).collect()),
+                folder_missing: Some(folder_missing),
+            },
+        )?;
+        Ok(())
+    }
+
+    pub fn preview(
+        &self,
+        rule: &WorkerRule,
+        preview_id: &str,
+        files: Vec<PreviewFile>,
+    ) -> Result<(), Error> {
+        let path = fill(paths::COLLECTION_RULES_PREVIEW, &[&rule.id]);
+        for (index, batch) in files.chunks(16).enumerate() {
+            self.server.post::<_, serde_json::Value>(
+                &path,
+                &PreviewIn {
+                    version: rule.version,
+                    preview_id: preview_id.to_owned(),
+                    files: Some(batch.to_vec()),
+                    finished: Some(false),
+                    reset: Some(index == 0),
+                },
+            )?;
+        }
+        self.server.post::<_, serde_json::Value>(
+            &path,
+            &PreviewIn {
+                version: rule.version,
+                preview_id: preview_id.to_owned(),
+                files: None,
+                finished: Some(true),
+                reset: Some(files.is_empty()),
             },
         )?;
         Ok(())
@@ -168,16 +149,12 @@ impl Api {
         let mut cursor = None::<String>;
         let path = fill(paths::COLLECTION_RULES_SOURCES, &[&rule.id]);
         loop {
-            let mut request = self
-                .server
-                .get(format!("{}{path}", self.base))
-                .header("Authorization", format!("Bearer {}", self.token))
-                .query("version", rule.version.to_string())
-                .query("limit", "100");
+            let version = rule.version.to_string();
+            let mut query = vec![("version", version.as_str()), ("limit", "100")];
             if let Some(value) = &cursor {
-                request = request.query("cursor", value);
+                query.push(("cursor", value));
             }
-            let page: Page_TrackedSource_ = content(read(request.call())?)?;
+            let page: TrackedSourcePage = content(self.server.get_query(&path, &query)?)?;
             sources.extend(page.items);
             cursor = page.next_cursor;
             if cursor.is_none() {
@@ -191,7 +168,7 @@ impl Api {
         rule: &WorkerRule,
         observation: &Observation,
     ) -> Result<TransferOut, Error> {
-        content(self.post(
+        content(self.server.post(
             &fill(paths::COLLECTION_RULES_OBSERVE, &[&rule.id]),
             observation,
         )?)
@@ -214,12 +191,12 @@ impl Api {
         let part_count = (size - 1) / part_size + 1;
         let start = start.clamp(1, part_count);
         let end = start;
-        let parts: Vec<CollectionPartOut> = content(self.post(
+        let parts: Vec<CollectionPartOut> = content(self.server.post(
             &fill(
                 paths::COLLECTION_RULES_FILES_PARTS,
                 &[&rule.id, &transfer.id],
             ),
-            &PartsIn {
+            &CollectionPartsIn {
                 version: rule.version,
                 numbers: (start..=end).collect(),
             },
@@ -239,7 +216,7 @@ impl Api {
                 .storage
                 .put(part.url)
                 .header("Content-Length", bytes.to_string())
-                .send(&mut input)
+                .send(ureq::SendBody::from_reader(&mut input))
                 .map_err(|_| Error::local("The upload part could not reach storage."))?;
             if !response.status().is_success() {
                 return Err(Error::local(format!(
@@ -251,7 +228,7 @@ impl Api {
         if end < part_count {
             return Ok(UploadProgress::More(end + 1));
         }
-        self.post::<_, TransferOut>(
+        self.server.post::<_, TransferOut>(
             &fill(
                 paths::COLLECTION_RULES_FILES_COMPLETE,
                 &[&rule.id, &transfer.id],

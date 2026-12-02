@@ -42,10 +42,10 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target,sharing=locked \
     target="$(uname -m)-unknown-linux-musl" \
  && find Cargo.toml Cargo.lock rust-toolchain.toml crates -exec touch {} + \
- && cargo build --release --locked --target "$target" -p iki-worker \
+ && cargo build --release --locked --target "$target" -p iki-worker -p iki-collector \
  && file "target/$target/release/iki-worker" | grep -Eq "static(-pie|ally) linked" \
  && ! file "target/$target/release/iki-worker" | grep -q interpreter \
- && install -m 0755 "target/$target/release/iki-worker" /usr/local/bin/iki-worker
+ && install -m 0755 "target/$target/release/iki-worker" "target/$target/release/iki-collector" /usr/local/bin/
 
 # --- Runtime --------------------------------------------------------------------
 FROM ${DEBIAN_IMAGE} AS runtime
@@ -58,7 +58,7 @@ RUN apt-get $APT_RETRY update \
  && useradd --system --uid 10001 --gid iki --no-create-home --home-dir /nonexistent \
       --shell /usr/sbin/nologin iki \
  && mkdir -p /opt/iki/plugins /opt/iki/envs /opt/iki/python
-COPY --from=build /usr/local/bin/iki-worker /usr/local/bin/iki-worker
+COPY --from=build /usr/local/bin/iki-worker /usr/local/bin/iki-collector /usr/local/bin/
 COPY --from=micromamba /usr/bin/micromamba /usr/local/bin/micromamba
 # Plugin code and environments are root's and read-only to the worker; each
 # job writes only in its own directory under IKI_WORK_DIR.

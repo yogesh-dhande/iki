@@ -519,7 +519,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -577,13 +577,13 @@ dependencies = [
 
 [[package]]
 name = "fs-set-times"
-version = "0.20.4"
+version = "0.20.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7faf4684e58845f735514afb09ff7404ab7c26faf9f4d84dbc783a691256ee07"
+checksum = "94e7099f6313ecacbe1256e8ff9d617b75d1bcb16a6fddef94866d225a01a14a"
 dependencies = [
  "io-lifetimes",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -834,12 +834,14 @@ dependencies = [
 name = "iki-collector"
 version = "0.1.0-dev.0"
 dependencies = [
+ "base64 0.22.1",
  "cap-std",
+ "hex",
  "iki-protocol",
+ "iki-worker-client",
  "jiff",
  "notify",
  "proptest",
- "rustls",
  "serde",
  "serde_json",
  "sha2",
@@ -910,6 +912,7 @@ version = "0.1.0-dev.0"
 dependencies = [
  "flate2",
  "iki-protocol",
+ "iki-worker-client",
  "rustix",
  "rustls",
  "serde",
@@ -918,6 +921,16 @@ dependencies = [
  "signal-hook",
  "sigstore-verify",
  "tar",
+ "ureq",
+]
+
+[[package]]
+name = "iki-worker-client"
+version = "0.1.0-dev.0"
+dependencies = [
+ "rustls",
+ "serde",
+ "serde_json",
  "ureq",
 ]
 
@@ -1604,7 +1617,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -1671,7 +1684,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -2441,7 +2454,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -2670,12 +2683,12 @@ dependencies = [
 
 [[package]]
 name = "winx"
-version = "0.36.5"
+version = "0.36.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "18e241e21bf0690cf99541caedf959c02c24f36f0bafec8f142ed4e6505ba774"
+checksum = "3f3fd376f71958b862e7afb20cfe5a22830e1963462f3a17f49d82a6c1d1f42d"
 dependencies = [
  "bitflags",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]

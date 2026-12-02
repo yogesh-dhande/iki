@@ -732,6 +732,12 @@ pub struct CollectionPartOut {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CollectionPartsIn {
+    pub numbers: Vec<i64>,
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CompleteIn {
     pub lease_token: String,
     /// The command's output.json (`run-output/v1`). Up to 2.5 MB; files come separately.
@@ -830,11 +836,31 @@ pub struct FailOut {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Grouping {
+    pub by: GroupingBy,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub separator: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum GroupingBy {
+    #[serde(rename = "folder")]
+    Folder,
+    #[serde(rename = "prefix")]
+    Prefix,
+    /// A value this version of the protocol doesn't know.
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HealthIn {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backlog: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_missing: Option<bool>,
     pub version: i64,
 }
 
@@ -882,11 +908,28 @@ pub struct LeaseIn {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Linking {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_field: Option<LinkingContentField>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entity_type: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub field: Option<String>,
-    pub from_path: LinkingFromPath,
-    pub pattern: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_path: Option<LinkingFromPath>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LinkingContentField {
+    #[serde(rename = "sample_id")]
+    SampleId,
+    #[serde(rename = "plate_id")]
+    PlateId,
+    #[serde(rename = "run_name")]
+    RunName,
+    /// A value this version of the protocol doesn't know.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -916,7 +959,11 @@ pub struct LogOut {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Observation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_seen_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub modified_at: Option<String>,
     pub observed_at: String,
@@ -946,13 +993,6 @@ pub struct PageParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Page_TrackedSource_ {
-    pub items: Vec<TrackedSource>,
-    /// Pass as cursor for the next page; null at the end.
-    pub next_cursor: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PartOut {
     pub number: i64,
     /// Bytes this part must hold.
@@ -963,8 +1003,10 @@ pub struct PartOut {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PartsIn {
-    pub numbers: Vec<i64>,
-    pub version: i64,
+    pub lease_token: String,
+    /// The parts to sign again; all of them if left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub numbers: Option<Vec<i64>>,
 }
 
 /// Plugin code a worker has. It leases only runs launched with that very code.
@@ -981,6 +1023,28 @@ pub struct PluginCode {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PreviewFile {
+    pub complete: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub csv_prefix: Option<String>,
+    pub modified_at: String,
+    pub relative_path: String,
+    pub size: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PreviewIn {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<Vec<PreviewFile>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished: Option<bool>,
+    pub preview_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset: Option<bool>,
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressIn {
     pub fraction: f64,
     pub lease_token: String,
@@ -991,6 +1055,8 @@ pub struct ProgressIn {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RegisterIn {
     pub capacity: Capacity,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collection_only: Option<bool>,
     /// Its host or pod name, for people to tell it by.
     pub name: String,
     /// All it runs. A worker without plugins leases nothing.
@@ -1014,11 +1080,16 @@ pub struct RegisteredOut {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RuleConfig {
+    /// Include file modification times on or after this UTC instant, according to the instrument PC's own filesystem clock. Omit it to begin when the rule is turned on, or use all to include every file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effective_from: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exclude: Option<Vec<String>>,
     pub folder: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grouping: Option<Grouping>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub include: Option<Vec<String>>,
     pub instrument: String,
@@ -1255,6 +1326,12 @@ pub struct TrackedSource {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TrackedSourcePage {
+    pub items: Vec<TrackedSource>,
+    pub next_cursor: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TransferIn {
     pub version: i64,
 }
@@ -1285,6 +1362,10 @@ pub enum TransferOutState {
     Ready,
     #[serde(rename = "failed")]
     Failed,
+    #[serde(rename = "retry")]
+    Retry,
+    #[serde(rename = "skipped")]
+    Skipped,
     /// A value this version of the protocol doesn't know.
     #[serde(other)]
     Unknown,
@@ -1371,7 +1452,10 @@ pub struct WorkerOut {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WorkerRule {
     pub config: RuleConfig,
+    pub effective_from: Option<String>,
     pub id: String,
+    pub preview_id: Option<String>,
+    pub started_at: Option<String>,
     pub version: i64,
 }
 
@@ -1387,6 +1471,8 @@ pub mod paths {
     pub const COLLECTION_RULES_HEALTH: &str = "/worker/v1/collection/rules/{rule_id}/health";
     /// `/worker/v1/collection/rules/{rule_id}/observe`
     pub const COLLECTION_RULES_OBSERVE: &str = "/worker/v1/collection/rules/{rule_id}/observe";
+    /// `/worker/v1/collection/rules/{rule_id}/preview`
+    pub const COLLECTION_RULES_PREVIEW: &str = "/worker/v1/collection/rules/{rule_id}/preview";
     /// `/worker/v1/collection/rules/{rule_id}/sources`
     pub const COLLECTION_RULES_SOURCES: &str = "/worker/v1/collection/rules/{rule_id}/sources";
     /// `/worker/v1/deregister`

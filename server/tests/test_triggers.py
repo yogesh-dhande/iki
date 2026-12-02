@@ -133,6 +133,8 @@ def test_lists_installed_triggers(world: World) -> None:
         "timezone": "",
         "action": COMPUTE,
         "action_label": "Compute properties",
+        "format": "",
+        "file_param": "",
         "input": "protein",
         "related": {},
         "params": {},

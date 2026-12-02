@@ -6,8 +6,9 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
+use base64::{Engine, engine::general_purpose::STANDARD};
 use cap_std::fs::{Dir, Metadata};
-use iki_protocol::{Observation, RuleConfigMode, WorkerRule, globs};
+use iki_protocol::{Observation, PreviewFile, RuleConfigMode, WorkerRule, globs};
 use jiff::Timestamp;
 use sha2::{Digest, Sha256};
 
@@ -18,17 +19,33 @@ struct Times {
     size: u64,
     modified: SystemTime,
     created: Option<SystemTime>,
+    changed: Option<Timestamp>,
 }
 
 impl Times {
     fn read(metadata: &Metadata) -> io::Result<Self> {
+        #[cfg(unix)]
+        let changed = {
+            use cap_std::fs::MetadataExt;
+            let nanos =
+                i128::from(metadata.ctime()) * 1_000_000_000 + i128::from(metadata.ctime_nsec());
+            Timestamp::from_nanosecond(nanos).ok()
+        };
+        #[cfg(not(unix))]
+        let changed = None;
+        let created = if cfg!(windows) {
+            metadata
+                .created()
+                .ok()
+                .map(cap_std::time::SystemTime::into_std)
+        } else {
+            None
+        };
         Ok(Self {
             size: metadata.len(),
             modified: metadata.modified()?.into_std(),
-            created: metadata
-                .created()
-                .ok()
-                .map(cap_std::time::SystemTime::into_std),
+            created,
+            changed,
         })
     }
 }
@@ -36,6 +53,7 @@ impl Times {
 #[derive(Default)]
 pub(crate) struct Scanner {
     stable: HashMap<String, (Times, Instant)>,
+    checked: HashMap<String, (Times, Instant)>,
 }
 
 fn complete_since(
@@ -77,6 +95,8 @@ pub(crate) fn observation(rule: &WorkerRule, path: String) -> Observation {
         size: None,
         modified_at: None,
         created_at: None,
+        changed_at: None,
+        first_seen_at: None,
     }
 }
 
@@ -148,7 +168,7 @@ fn stream(
     if let Some(result) = destination {
         result.sync_all()?;
     }
-    Ok(Some(format!("{:x}", checksum.finalize())))
+    Ok(Some(hex::encode(checksum.finalize())))
 }
 
 fn marker_ready(dir: &Dir, path: &str, suffix: &str, times: Times) -> io::Result<bool> {
@@ -174,6 +194,27 @@ impl Scanner {
         journal: &mut Journal,
     ) -> io::Result<bool> {
         let times = Times::read(metadata)?;
+        let key = edition_key(rule);
+        let modified = Timestamp::try_from(times.modified).map_err(io::Error::other)?;
+        let cutoff = rule
+            .effective_from
+            .as_deref()
+            .map(str::parse::<Timestamp>)
+            .transpose()
+            .map_err(io::Error::other)?;
+        let previously_seen = journal
+            .state
+            .seen
+            .get(&key)
+            .is_some_and(|known| known.contains_key(path));
+        if cutoff.is_some_and(|date| modified < date) && !previously_seen {
+            return Ok(true);
+        }
+        let first = journal.state.first_seen.entry(key.clone()).or_default();
+        let first_seen_at = first
+            .entry(path.to_owned())
+            .or_insert_with(|| Timestamp::now().to_string())
+            .clone();
         let now = Instant::now();
         let window = Duration::from_secs(
             u64::try_from(rule.config.stable_seconds.unwrap_or(10)).map_err(io::Error::other)?,
@@ -187,6 +228,12 @@ impl Scanner {
         if !ready {
             return Ok(false);
         }
+        if self.checked.get(path).is_some_and(|(before, checked)| {
+            *before == times && now.saturating_duration_since(*checked) < Duration::from_secs(120)
+        }) {
+            first.remove(path);
+            return Ok(true);
+        }
         let Some(hash) = stream(root, path, times, None)? else {
             return Ok(false);
         };
@@ -197,12 +244,16 @@ impl Scanner {
             .and_then(|files| files.get(path))
             .is_some_and(|previous| previous.present && previous.sha256.as_ref() == Some(&hash))
         {
+            self.checked.insert(path.to_owned(), (times, now));
+            first.remove(path);
             return Ok(true);
         }
         let mut report = observation(rule, path.to_owned());
         report.sha256 = Some(hash.clone());
         report.size = Some(i64::try_from(times.size).map_err(io::Error::other)?);
-        report.modified_at = Some(timestamp(times.modified)?);
+        report.modified_at = Some(modified.to_string());
+        report.changed_at = times.changed.map(|value| value.to_string());
+        report.first_seen_at = Some(first_seen_at);
         report.created_at = times.created.map(timestamp).transpose()?;
         let spooled = match rule.config.mode.unwrap_or(RuleConfigMode::Upload) {
             RuleConfigMode::Upload => true,
@@ -222,6 +273,10 @@ impl Scanner {
             }
         }
         journal.record(rule, report, spooled)?;
+        if let Some(first) = journal.state.first_seen.get_mut(&key) {
+            first.remove(path);
+        }
+        self.checked.insert(path.to_owned(), (times, now));
         Ok(true)
     }
 
@@ -257,6 +312,12 @@ impl Scanner {
             }
         }
         self.stable.retain(|path, _| found.contains(path));
+        self.checked.retain(|path, _| found.contains(path));
+        if report.error.is_empty()
+            && let Some(first) = journal.state.first_seen.get_mut(&edition_key(rule))
+        {
+            first.retain(|path, _| found.contains(path));
+        }
         Ok(report)
     }
 
@@ -268,50 +329,165 @@ impl Scanner {
         found: &mut BTreeSet<String>,
         report: &mut ScanReport,
     ) -> io::Result<()> {
-        let mut directories = vec![(root.try_clone()?, PathBuf::new())];
-        while let Some((dir, prefix)) = directories.pop() {
-            for entry in dir.entries()? {
-                let entry = entry?;
-                let name = entry.file_name();
-                let Ok(component) = path_component(&name) else {
-                    report.error = "A filename in the watched folder cannot be represented as a collection path.".to_owned();
-                    continue;
+        walk(root, rule, |relative, metadata| {
+            found.insert(relative.to_owned());
+            match self.capture(root, rule, relative, metadata, journal) {
+                Ok(true) => {}
+                Ok(false) => report.waiting += 1,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => report.waiting += 1,
+                Err(error) => report.error = format!("{relative}: {error}"),
+            }
+            Ok(())
+        })
+    }
+}
+
+fn walk(
+    root: &Dir,
+    rule: &WorkerRule,
+    mut file: impl FnMut(&str, &Metadata) -> io::Result<()>,
+) -> io::Result<()> {
+    let mut directories = vec![(root.try_clone()?, PathBuf::new())];
+    while let Some((dir, prefix)) = directories.pop() {
+        for entry in dir.entries()? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let path = prefix.join(path_component(&name)?);
+            let relative = path
+                .to_str()
+                .ok_or_else(|| io::Error::other("Unrepresentable source path."))?
+                .replace('\\', "/");
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                directories.push((entry.open_dir()?, path));
+            } else if kind.is_file() && included(rule, &relative) {
+                let metadata = match root.symlink_metadata(&relative) {
+                    Ok(metadata) if metadata.is_file() => metadata,
+                    Ok(_) => continue,
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                    Err(error) => return Err(error),
                 };
-                let path = prefix.join(component);
-                let Some(relative) = path.to_str().map(|text| text.replace('\\', "/")) else {
-                    continue;
-                };
-                let kind = entry.file_type()?;
-                if kind.is_dir() {
-                    directories.push((entry.open_dir()?, path));
-                } else if kind.is_file() && included(rule, &relative) {
-                    found.insert(relative.clone());
-                    let result = root.symlink_metadata(&relative).and_then(|metadata| {
-                        if metadata.is_file() {
-                            self.capture(root, rule, &relative, &metadata, journal)
-                        } else {
-                            Ok(false)
-                        }
-                    });
-                    match result {
-                        Ok(true) => {}
-                        Ok(false) => report.waiting += 1,
-                        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                            report.waiting += 1
-                        }
-                        Err(error) => report.error = format!("{relative}: {error}"),
-                    }
-                }
+                file(&relative, &metadata)?;
             }
         }
-        Ok(())
     }
+    Ok(())
+}
+
+pub(crate) fn preview(root: &Dir, rule: &WorkerRule) -> io::Result<Vec<PreviewFile>> {
+    let mut files = Vec::new();
+    let content_linking = rule
+        .config
+        .linking
+        .as_ref()
+        .is_some_and(|link| link.content_field.is_some());
+    walk(root, rule, |relative, metadata| {
+        let times = Times::read(metadata)?;
+        let complete = if let Some(suffix) = rule.config.marker_suffix.as_deref() {
+            marker_ready(root, relative, suffix, times)?
+        } else {
+            // An inventory cannot establish that an earlier mtime was observed twice.
+            false
+        };
+        let csv = relative.to_ascii_lowercase().ends_with(".csv");
+        let csv_prefix = if content_linking && csv {
+            let mut data = Vec::new();
+            root.open(relative)?
+                .take(16 * 1024)
+                .read_to_end(&mut data)?;
+            Some(STANDARD.encode(data))
+        } else {
+            None
+        };
+        files.push(PreviewFile {
+            relative_path: relative.to_owned(),
+            size: i64::try_from(times.size).map_err(io::Error::other)?,
+            complete,
+            modified_at: timestamp(times.modified)?,
+            csv_prefix,
+        });
+        Ok(())
+    })?;
+    Ok(files)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    struct Scratch(PathBuf);
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn marker_capture_is_durable_and_records_changes_and_removal() -> io::Result<()> {
+        use cap_std::ambient_authority;
+        use std::fs;
+
+        let scratch = Scratch(std::env::temp_dir().join(format!(
+            "iki-collector-{}-{}",
+            std::process::id(),
+            Timestamp::now().as_nanosecond()
+        )));
+        let folder = scratch.0.join("instrument");
+        let state = scratch.0.join("private-journal");
+        fs::create_dir_all(folder.join("run"))?;
+        let source = folder.join("run").join("plate.csv");
+        let marker = folder.join("run").join("plate.csv.done");
+        fs::write(&source, b"first chunk")?;
+        let root = Dir::open_ambient_dir(&folder, ambient_authority())?;
+        let rule: WorkerRule = serde_json::from_value(serde_json::json!({
+            "id": "reader",
+            "version": 1,
+            "config": {
+                "folder": folder,
+                "instrument": "Reader",
+                "marker_suffix": ".done",
+                "include": ["**/*.csv"],
+            }
+        }))?;
+        {
+            let mut journal = Journal::open(state.clone())?;
+            let mut scanner = Scanner::default();
+            assert_eq!(scanner.scan(&root, &rule, &mut journal)?.waiting, 1);
+            assert!(journal.state.pending.is_empty());
+            fs::write(&source, b"first chunk and final readings")?;
+            fs::write(&marker, b"")?;
+            assert_eq!(scanner.scan(&root, &rule, &mut journal)?.waiting, 0);
+            assert_eq!(journal.state.pending.len(), 1);
+            assert_eq!(fs::read(journal.spool(0))?, fs::read(&source)?);
+            journal.save()?;
+        }
+        let mut journal = Journal::open(state)?;
+        let mut scanner = Scanner::default();
+        scanner.scan(&root, &rule, &mut journal)?;
+        assert_eq!(journal.state.pending.len(), 1);
+        fs::write(&source, b"corrected raw readings")?;
+        fs::write(&marker, b"")?;
+        scanner.scan(&root, &rule, &mut journal)?;
+        assert_eq!(journal.state.pending.len(), 2);
+        assert_eq!(
+            fs::read(journal.spool(0))?,
+            b"first chunk and final readings"
+        );
+        assert_eq!(fs::read(journal.spool(1))?, b"corrected raw readings");
+        fs::remove_file(&source)?;
+        scanner.scan(&root, &rule, &mut journal)?;
+        assert_eq!(journal.state.pending.len(), 3);
+        assert_eq!(
+            journal.state.pending[&2].observation.relative_path,
+            "run/plate.csv"
+        );
+        assert_eq!(journal.state.pending[&2].observation.sha256, None);
+        scanner.scan(&root, &rule, &mut journal)?;
+        assert_eq!(journal.state.pending.len(), 3);
+        Ok(())
+    }
 
     proptest! {
         #[test]
@@ -323,7 +499,7 @@ mod tests {
             elapsed in 0..7200_u64,
         ) {
             let start = Instant::now();
-            let before = Times { size, created: None, modified: SystemTime::UNIX_EPOCH };
+            let before = Times { size, created: None, changed: None, modified: SystemTime::UNIX_EPOCH };
             let after = Times {
                 size: size + u64::from(change_size),
                 modified: before.modified + Duration::from_secs(u64::from(change_time)),

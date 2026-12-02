@@ -4254,6 +4254,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/collection-rules/{rule_id}/acquisitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Collection Acquisitions */
+        get: operations["iki_server_api_instrument_collection_list_collection_acquisitions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/collection-rules/{rule_id}/control": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Control Collection Rule */
+        post: operations["iki_server_api_instrument_collection_control_collection_rule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/collection-rules/{rule_id}/files": {
         parameters: {
             query?: never;
@@ -4280,6 +4314,23 @@ export interface paths {
         };
         /** List Collection Flags */
         get: operations["iki_server_api_instrument_collection_list_collection_flags"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/collection-rules/{rule_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Collection Preview */
+        get: operations["iki_server_api_instrument_collection_list_collection_preview"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7579,6 +7630,26 @@ export interface components {
              */
             source_label: string;
         };
+        /** AcquisitionOut */
+        AcquisitionOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Key */
+            key: string;
+            /**
+             * Rule Id
+             * Format: uuid
+             */
+            rule_id: string;
+        };
         /** ActionApiOut */
         ActionApiOut: {
             /**
@@ -9447,6 +9518,8 @@ export interface components {
         };
         /** CollectedFilters */
         CollectedFilters: {
+            /** Acquisition */
+            acquisition?: string | null;
             /**
              * Cursor
              * @description From the previous page's next_cursor.
@@ -9466,6 +9539,8 @@ export interface components {
         };
         /** CollectedOut */
         CollectedOut: {
+            /** Acquisition Id */
+            acquisition_id: string | null;
             /**
              * Collected At
              * Format: date-time
@@ -9476,6 +9551,8 @@ export interface components {
              * Format: uuid
              */
             file_id: string;
+            /** First Seen At */
+            first_seen_at: string | null;
             /** Folder */
             folder: string;
             /**
@@ -9506,6 +9583,8 @@ export interface components {
             sha256: string;
             /** Size */
             size: number;
+            /** Source Changed At */
+            source_changed_at: string | null;
             /** Source Created At */
             source_created_at: string | null;
             /**
@@ -12089,8 +12168,11 @@ export interface components {
             manufacturer: components["schemas"]["StatedOut"] | null;
             /** @description Who operated the instrument. */
             operator: components["schemas"]["StatedOut"] | null;
+            plate_id?: components["schemas"]["StatedOut"] | null;
             /** @description The instrument's protocol, such as a plate reader's test. */
             protocol: components["schemas"]["StatedOut"] | null;
+            run_name?: components["schemas"]["StatedOut"] | null;
+            sample_id?: components["schemas"]["StatedOut"] | null;
             /** @description The instrument's serial number. */
             serial: components["schemas"]["StatedOut"] | null;
             /** @description The software that recorded the data, and its version where given. */
@@ -13140,6 +13222,16 @@ export interface components {
             key: string;
             /** @description The run, if you can read its project. */
             run: components["schemas"]["RunRefOut"] | null;
+        };
+        /** Grouping */
+        Grouping: {
+            /**
+             * By
+             * @enum {string}
+             */
+            by: "folder" | "prefix";
+            /** Separator */
+            separator?: string | null;
         };
         /**
          * GuardOut
@@ -15015,17 +15107,16 @@ export interface components {
         };
         /** Linking */
         Linking: {
+            /** Content Field */
+            content_field?: ("sample_id" | "plate_id" | "run_name") | null;
             /** Entity Type */
             entity_type?: string | null;
             /** Field */
             field?: string | null;
-            /**
-             * From Path
-             * @enum {string}
-             */
-            from_path: "name" | "folder";
+            /** From Path */
+            from_path?: ("name" | "folder") | null;
             /** Pattern */
-            pattern: string;
+            pattern?: string | null;
         };
         /** ListCan */
         ListCan: {
@@ -17822,6 +17913,16 @@ export interface components {
              */
             limit: number;
         };
+        /** Page[AcquisitionOut] */
+        Page_AcquisitionOut_: {
+            /** Items */
+            items: components["schemas"]["AcquisitionOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
         /** Page[ActionOut] */
         Page_ActionOut_: {
             /** Items */
@@ -19827,6 +19928,49 @@ export interface components {
              * @description Project Admins may add webhooks to their projects.
              */
             project_webhooks: boolean;
+        };
+        /** PreviewEntryOut */
+        PreviewEntryOut: {
+            /** Acquisition */
+            acquisition: string;
+            /** Complete */
+            complete: boolean;
+            /** Entity Id */
+            entity_id: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Modified At
+             * Format: date-time
+             */
+            modified_at: string;
+            /** Relative Path */
+            relative_path: string;
+            /** Run Id */
+            run_id: string | null;
+            /** Size */
+            size: number;
+        };
+        /** PreviewPage */
+        PreviewPage: {
+            /** Before */
+            before: number;
+            /** Completed At */
+            completed_at: string | null;
+            /** Effective From */
+            effective_from: string | null;
+            /** Items */
+            items: components["schemas"]["PreviewEntryOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+            /** On Or After */
+            on_or_after: number;
         };
         /** PreviewRowOut */
         PreviewRowOut: {
@@ -23215,6 +23359,11 @@ export interface components {
         /** RuleConfig */
         RuleConfig: {
             /**
+             * Effective From
+             * @description Include file modification times on or after this UTC instant, according to the instrument PC's own filesystem clock. Omit it to begin when the rule is turned on, or use all to include every file.
+             */
+            effective_from?: string | "all" | null;
+            /**
              * Enabled
              * @default true
              */
@@ -23223,6 +23372,7 @@ export interface components {
             exclude?: string[];
             /** Folder */
             folder: string;
+            grouping?: components["schemas"]["Grouping"] | null;
             /** Include */
             include?: string[];
             /** Instrument */
@@ -23253,11 +23403,25 @@ export interface components {
             /** Worker Id */
             worker_id?: string | null;
         };
+        /** RuleControl */
+        RuleControl: {
+            /**
+             * Change
+             * @enum {string}
+             */
+            change: "approve" | "preview" | "start" | "stop";
+            /** Version */
+            version: number;
+        };
         /** RuleOut */
         RuleOut: {
+            /** Approved At */
+            approved_at: string | null;
             /** Backlog */
             backlog: number;
             config: components["schemas"]["RuleConfig"];
+            /** Effective From */
+            effective_from: string | null;
             /** Error */
             error: string;
             /** Heartbeat At */
@@ -23269,6 +23433,8 @@ export interface components {
             id: string;
             /** Last Collection At */
             last_collection_at: string | null;
+            /** Preview At */
+            preview_at: string | null;
             /**
              * Project Id
              * Format: uuid
@@ -23276,6 +23442,13 @@ export interface components {
             project_id: string;
             /** Quiet Notified */
             quiet_notified: boolean;
+            /** Started At */
+            started_at: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "starting" | "online" | "unresponsive" | "folder_not_found" | "stopped";
             /** Version */
             version: number;
             /** Worker Id */
@@ -28940,6 +29113,11 @@ export interface components {
             capacity: {
                 [key: string]: unknown;
             };
+            /**
+             * Collection Only
+             * @default false
+             */
+            collection_only: boolean;
             /** Hint */
             hint: string;
             /**
@@ -29031,6 +29209,11 @@ export interface components {
         /** WorkerRegistrationCreatedOut */
         WorkerRegistrationCreatedOut: {
             /**
+             * Collection Only
+             * @default false
+             */
+            collection_only: boolean;
+            /**
              * Created At
              * Format: date-time
              */
@@ -29091,6 +29274,12 @@ export interface components {
         /** WorkerRegistrationIn */
         WorkerRegistrationIn: {
             /**
+             * Collection Only
+             * @description Its workers only collect instrument files.
+             * @default false
+             */
+            collection_only: boolean;
+            /**
              * Expires At
              * @description When it stops working. Workers already registered keep working.
              */
@@ -29129,6 +29318,11 @@ export interface components {
         };
         /** WorkerRegistrationOut */
         WorkerRegistrationOut: {
+            /**
+             * Collection Only
+             * @default false
+             */
+            collection_only: boolean;
             /**
              * Created At
              * Format: date-time
@@ -47916,6 +48110,172 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    iki_server_api_instrument_collection_list_collection_acquisitions: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+                rule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_AcquisitionOut_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_instrument_collection_control_collection_rule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                rule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleControl"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     iki_server_api_instrument_collection_list_collected_files: {
         parameters: {
             query?: {
@@ -47924,6 +48284,7 @@ export interface operations {
                 /** @description Items per page. */
                 limit?: number;
                 unmatched?: boolean;
+                acquisition?: string | null;
             };
             header?: never;
             path: {
@@ -48019,6 +48380,84 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_FlagOut_"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_instrument_collection_list_collection_preview: {
+        parameters: {
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+                rule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewPage"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */

@@ -15,8 +15,8 @@ use std::time::Duration;
 
 use cap_std::{ambient_authority, fs::Dir};
 use iki_protocol::{Capacity, RegisterIn, TransferOutState, WorkerRule};
+use iki_worker_client::token::{self, Saved};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
-use serde::{Deserialize, Serialize};
 
 use crate::api::{Api, Error, UploadProgress};
 use crate::journal::{Journal, Seen, edition_key};
@@ -24,13 +24,6 @@ use crate::scan::Scanner;
 
 const RESCAN: Duration = Duration::from_secs(10);
 const DEBOUNCE: Duration = Duration::from_secs(1);
-
-#[derive(Serialize, Deserialize)]
-struct Registration {
-    url: String,
-    id: String,
-    token: String,
-}
 
 fn state_file() -> Result<PathBuf, String> {
     if let Some(path) = env::var_os("IKI_WORKER_STATE") {
@@ -60,8 +53,9 @@ fn register(state: &Path, server: &str, name: &str) -> Result<(), String> {
         return Err("Pass the self-hosted registration token on standard input.".to_owned());
     }
     let url = api::safe_url(server)?;
-    let registered = Api::new(url.clone(), token.to_owned())
+    let registered = Api::new(&url, token)
         .register(&RegisterIn {
+            collection_only: Some(true),
             capacity: Capacity {
                 cpu: 1.0,
                 memory: 0,
@@ -80,9 +74,9 @@ fn register(state: &Path, server: &str, name: &str) -> Result<(), String> {
     if let Some(parent) = state.parent().filter(|p| !p.as_os_str().is_empty()) {
         journal::private_dir(parent).map_err(|err| err.to_string())?;
     }
-    journal::write_json(
+    token::save(
         state,
-        &Registration {
+        &Saved {
             url,
             id: registered.id,
             token: registered.token,
@@ -99,15 +93,25 @@ fn watcher(sender: SyncSender<()>) -> notify::Result<RecommendedWatcher> {
     })
 }
 
-fn capture(
-    root: &Path,
-    rule: &WorkerRule,
-    scanner: &mut Scanner,
-    journal: &mut Journal,
-) -> io::Result<scan::ScanReport> {
-    // Reopen the authorized root on every pass so an unavailable share can recover.
-    let dir = Dir::open_ambient_dir(root, ambient_authority())?;
-    scanner.scan(&dir, rule, journal)
+fn open_source(folder: &Path, private: &[PathBuf]) -> io::Result<(PathBuf, Dir)> {
+    if !folder.is_absolute() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "This folder is not absolute on this worker.",
+        ));
+    }
+    let canonical = fs::canonicalize(folder)?;
+    if private
+        .iter()
+        .any(|path| path.starts_with(&canonical) || canonical.starts_with(path))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "A watched folder cannot contain the worker's private state.",
+        ));
+    }
+    let dir = Dir::open_ambient_dir(&canonical, ambient_authority())?;
+    Ok((canonical, dir))
 }
 
 fn send_events(
@@ -120,7 +124,11 @@ fn send_events(
         .state
         .pending
         .iter()
-        .filter(|(_, entry)| entry.rule == rule.id && entry.observation.version == rule.version)
+        .filter(|(_, entry)| {
+            entry.rule == rule.id
+                && entry.observation.version == rule.version
+                && entry.failed.is_empty()
+        })
         .map(|(id, _)| *id)
         .collect();
     // Let new folders and the heartbeat make progress even with a large replay.
@@ -147,7 +155,7 @@ fn send_events(
             Err(err) => return Err(err),
         };
         match reply.state {
-            TransferOutState::Ready | TransferOutState::Missing => {
+            TransferOutState::Ready | TransferOutState::Missing | TransferOutState::Skipped => {
                 journal.state.pending.remove(&id);
                 // Save the acknowledgement before deleting the only local copy of a queued file.
                 journal.save().map_err(Error::local)?;
@@ -172,6 +180,11 @@ fn send_events(
                 break;
             }
             TransferOutState::Checking | TransferOutState::Scanning => {}
+            TransferOutState::Retry => {
+                *error = reply
+                    .error
+                    .unwrap_or_else(|| "Iki deferred the transfer.".to_owned());
+            }
             TransferOutState::Failed => {
                 *error = reply
                     .error
@@ -220,47 +233,82 @@ fn reconcile(api: &Api, rule: &WorkerRule, journal: &mut Journal) -> Result<(), 
     Ok(())
 }
 
-fn run(root_paths: &[PathBuf], state: &Path) -> Result<(), String> {
-    if root_paths.is_empty() || root_paths.iter().any(|path| !path.is_absolute()) {
-        return Err(
-            "Set IKI_COLLECTION_ROOTS to the absolute folders this worker may collect.".to_owned(),
-        );
+#[derive(Default)]
+struct Health {
+    backlog: usize,
+    error: String,
+    folder_missing: bool,
+}
+
+fn claim(
+    api: &Api,
+    rule: &WorkerRule,
+    health: &Health,
+    online: bool,
+) -> Result<Option<bool>, Error> {
+    if !online {
+        return Ok(Some(false));
     }
-    let raw = fs::read(state).map_err(|err| format!("Read the collector registration: {err}"))?;
-    let registration: Registration = serde_json::from_slice(&raw).map_err(|err| err.to_string())?;
-    let api = Api::new(api::safe_url(&registration.url)?, registration.token);
+    match api.health(rule, health.backlog, &health.error, health.folder_missing) {
+        Ok(()) => Ok(Some(true)),
+        Err(error) if matches!(error.status, Some(404 | 409)) => Ok(None),
+        Err(error) if error.status == Some(401) => Err(error),
+        Err(_) => Ok(Some(false)),
+    }
+}
+
+fn report_health(health: &mut Health, rule: &WorkerRule, new: Health) {
+    if !new.error.is_empty() && new.error != health.error {
+        eprintln!("Collection rule {}: {}", rule.id, new.error);
+    }
+    *health = new;
+}
+
+fn adopt_rules(journal: &mut Journal, rules: Vec<WorkerRule>) {
+    for next in &rules {
+        let date_edit = journal.state.rules.iter().any(|old| {
+            old.id == next.id
+                && old.version != next.version
+                && next.started_at.is_some()
+                && old.started_at == next.started_at
+        });
+        if date_edit {
+            for pending in journal
+                .state
+                .pending
+                .values_mut()
+                .filter(|entry| entry.rule == next.id)
+            {
+                pending.observation.version = next.version;
+            }
+        }
+    }
+    journal.state.rules = rules;
+}
+
+fn run(state: &Path) -> Result<(), String> {
+    let registration =
+        token::load_any(state).ok_or("The collector's worker registration could not be read.")?;
+    let api = Api::new(&api::safe_url(&registration.url)?, &registration.token);
     let dir = state.with_extension("collection");
-    if root_paths
-        .iter()
-        .any(|root| dir.starts_with(root) || root.starts_with(&dir))
-    {
-        return Err("The collection journal must be outside the watched folders.".to_owned());
-    }
     let mut journal =
-        Journal::open(dir).map_err(|err| format!("Open the collection journal: {err}"))?;
+        Journal::open(dir.clone()).map_err(|err| format!("Open the collection journal: {err}"))?;
+    let private = [state.to_owned(), dir]
+        .into_iter()
+        .map(fs::canonicalize)
+        .collect::<io::Result<Vec<_>>>()
+        .map_err(|error| error.to_string())?;
     let (event, changes) = sync_channel(1);
     let mut watch = watcher(event).ok();
     let mut watching = HashSet::new();
     let mut scanners: HashMap<String, Scanner> = HashMap::new();
     let mut reconciled = HashSet::new();
-    let mut health = HashMap::<String, (usize, String)>::new();
+    let mut health = HashMap::<String, Health>::new();
     loop {
-        if let Some(watch) = &mut watch {
-            for root in root_paths
-                .iter()
-                .filter(|path| !watching.contains(*path))
-                .cloned()
-                .collect::<Vec<_>>()
-            {
-                if watch.watch(&root, RecursiveMode::Recursive).is_ok() {
-                    watching.insert(root);
-                }
-            }
-        }
         let online = match api.rules() {
             Ok(rules) => {
                 if rules != journal.state.rules {
-                    journal.state.rules = rules;
+                    adopt_rules(&mut journal, rules);
                     journal.save().map_err(|err| err.to_string())?;
                 }
                 true
@@ -271,32 +319,67 @@ fn run(root_paths: &[PathBuf], state: &Path) -> Result<(), String> {
                 false
             }
         };
+        let mut active_watches = HashSet::new();
         for rule in journal.state.rules.clone() {
-            let (backlog, error) = health.get(&rule.id).cloned().unwrap_or_default();
-            let leased = if online {
-                match api.health(&rule, backlog, &error) {
-                    Ok(()) => true,
-                    Err(error) if matches!(error.status, Some(404 | 409)) => continue,
-                    Err(error) if error.status == Some(401) => return Err(error.to_string()),
-                    Err(_) => false,
-                }
-            } else {
-                false
+            let last = health.entry(rule.id.clone()).or_default();
+            let Some(leased) =
+                claim(&api, &rule, last, online).map_err(|error| error.to_string())?
+            else {
+                continue;
             };
+            let (path, root) = match open_source(Path::new(&rule.config.folder), &private) {
+                Ok(source) => source,
+                Err(error) => {
+                    let new = Health {
+                        backlog: rule_health(&journal, &rule).0,
+                        folder_missing: matches!(
+                            error.kind(),
+                            io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+                        ),
+                        error: error.to_string(),
+                    };
+                    report_health(last, &rule, new);
+                    continue;
+                }
+            };
+            if let Some(watcher) = &mut watch {
+                if !watching.contains(&path)
+                    && watcher.watch(&path, RecursiveMode::Recursive).is_ok()
+                {
+                    watching.insert(path.clone());
+                }
+                active_watches.insert(path);
+            }
+            if let Some(preview_id) = &rule.preview_id {
+                if leased {
+                    let error = scan::preview(&root, &rule)
+                        .map_err(Error::local)
+                        .and_then(|files| api.preview(&rule, preview_id, files))
+                        .err()
+                        .map_or_else(String::new, |error| error.to_string());
+                    report_health(
+                        last,
+                        &rule,
+                        Health {
+                            error,
+                            ..Health::default()
+                        },
+                    );
+                }
+                continue;
+            }
+            if rule.started_at.is_none() {
+                continue;
+            }
             let key = edition_key(&rule);
             if leased && !reconciled.contains(&key) && reconcile(&api, &rule, &mut journal).is_ok()
             {
                 reconciled.insert(key.clone());
             }
-            let folder = Path::new(&rule.config.folder);
-            let scan = if let Some(root) = root_paths.iter().find(|path| path.as_path() == folder) {
-                capture(root, &rule, scanners.entry(key).or_default(), &mut journal)
-            } else {
-                Err(io::Error::new(
-                    io::ErrorKind::PermissionDenied,
-                    "The folder is outside this worker's configured roots.",
-                ))
-            };
+            let scan = scanners
+                .entry(key)
+                .or_default()
+                .scan(&root, &rule, &mut journal);
             let (waiting, mut error) = match scan {
                 Ok(report) => (report.waiting, report.error),
                 Err(error) => (0, error.to_string()),
@@ -309,10 +392,25 @@ fn run(root_paths: &[PathBuf], state: &Path) -> Result<(), String> {
             if error.is_empty() {
                 error = queued_error;
             }
-            let previous = health.insert(rule.id.clone(), (backlog + waiting, error.clone()));
-            if !error.is_empty() && previous.is_none_or(|(_, before)| before != error) {
-                eprintln!("Collection rule {}: {error}", rule.id);
-            }
+            report_health(
+                last,
+                &rule,
+                Health {
+                    backlog: backlog + waiting,
+                    error,
+                    folder_missing: false,
+                },
+            );
+        }
+        if let Some(watch) = &mut watch {
+            watching.retain(|path| {
+                if active_watches.contains(path) {
+                    true
+                } else {
+                    let _ = watch.unwatch(path);
+                    false
+                }
+            });
         }
         journal.save().map_err(|err| err.to_string())?;
         if changes.recv_timeout(RESCAN).is_ok() {
@@ -325,11 +423,7 @@ fn run(root_paths: &[PathBuf], state: &Path) -> Result<(), String> {
 fn execute(args: &[String]) -> Result<(), String> {
     match args {
         [command, url, name] if command == "register" => register(&state_file()?, url, name),
-        [command] if command == "start" => {
-            let roots = env::var_os("IKI_COLLECTION_ROOTS").unwrap_or_default();
-            let roots: Vec<_> = env::split_paths(&roots).filter(|p| !p.as_os_str().is_empty()).collect();
-            run(&roots, &state_file()?)
-        }
+        [command] if command == "start" => run(&state_file()?),
         [flag] if flag == "--version" => {
             println!("iki-collector {}", env!("CARGO_PKG_VERSION")); // CLI output.
             Ok(())
