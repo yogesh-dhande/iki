@@ -50,10 +50,6 @@ logs, values or Git.
    - client-secret authentication must be supported.
 
    Redirects are not followed and responses are size-capped.
-   [Google Workspace](../guides/google-workspace-sign-in.md) requires one
-   or more Workspace domains. A Google ID token must carry a matching
-   `hd` claim at every sign-in. Microsoft Entra must use a tenant-specific
-   issuer.
 
 3. Sign in through the provider. Until setup finishes, the new provider
    works only for sessions that hold the setup grant.
