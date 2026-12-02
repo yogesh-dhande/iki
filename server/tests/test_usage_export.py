@@ -101,7 +101,9 @@ def test_revisions_and_retractions_preserve_published_pages(stream: UsageJournal
 
 def operator_token(world: World, scope: str, *, operator: bool) -> str:
     admin = world.users["org_admin"]
-    account = service_accounts.create("Usage reader", "", by=admin)
+    scope_label = "usage" if scope == "usage:read" else "general"
+    role_label = "operator" if operator else "member"
+    account = service_accounts.create(f"{scope_label} export {role_label}", "", by=admin)
     if operator:
         set_org_roles(account, {OrgRole.AUDITOR}, by=admin)
     credential = services.create_credential(account, "Usage reader", [scope], by=admin)
