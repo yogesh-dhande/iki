@@ -1043,6 +1043,7 @@ function BlockInput(props: EditableProps & { describedBy: string | undefined }) 
     case "image":
     case "file":
       return <AttachmentInput {...props} block={block} />;
+    case "prompt":
     case "table":
       return <BlockView block={serialize(block)} />;
     case "step":

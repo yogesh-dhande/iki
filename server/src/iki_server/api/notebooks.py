@@ -13,6 +13,7 @@ from ninja import Field, Query, Router, Schema
 from pydantic import ConfigDict, StrictBool, StrictFloat, StrictInt, StringConstraints
 
 from iki_plugin_iki__core.models import NotebookEntry
+from iki_server.accounts.models import User
 from iki_server.api import preconditions
 from iki_server.api.common import caller, project, require
 from iki_server.api.entities import CreatedOut, NamedOut, _created, _find, _invalid
@@ -21,9 +22,18 @@ from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import AgentOut, Page, UserOut, agent_out
 from iki_server.api.spreadsheets import FieldTargetOut, field_targets
-from iki_server.entities import access, folders, notebook_capture, notebooks, services, states
+from iki_server.entities import (
+    access,
+    folders,
+    notebook_capture,
+    notebooks,
+    protocols,
+    services,
+    states,
+)
 from iki_server.entities.models import Entity, NotebookEdit, Revision
 from iki_server.entities.values import Invalid, shape
+from iki_server.org.models import Project
 from iki_server.org.permissions import Action
 from iki_server.reviews import pins
 from iki_server.spreadsheets import mapping
@@ -95,6 +105,16 @@ class ProtocolStepBlock(_Block):
     kind: Literal["step"]
     instruction: str = Field(min_length=1, max_length=4000)
     required: StrictBool = Field(description="A run must record an outcome for this required step.")
+    source_block_id: UUID | None = Field(
+        None, description="The published step ID, populated by Iki for a copied protocol step."
+    )
+
+
+class PromptBlock(_Block):
+    kind: Literal["prompt"]
+    prompt_label: str = Field(min_length=1, max_length=200)
+    prompt_hint: str | None = Field(None, max_length=2000)
+    prompt_answer: str | None = Field(None, max_length=10000)
 
 
 CellText = Annotated[str, StringConstraints(max_length=10000)]
@@ -138,7 +158,13 @@ class ResultTableBlock(_Block):
 
 
 MethodBlock = (
-    SectionBlock | ProseBlock | ChecklistBlock | ImageBlock | FileBlock | ProtocolStepBlock
+    SectionBlock
+    | ProseBlock
+    | ChecklistBlock
+    | ImageBlock
+    | FileBlock
+    | ProtocolStepBlock
+    | PromptBlock
 )
 ProtocolBlock = Annotated[MethodBlock, Field(discriminator="kind")]
 NotebookBlock = Annotated[MethodBlock | ResultTableBlock, Field(discriminator="kind")]
@@ -340,6 +366,54 @@ class NotebookStartFromIn(_Closed):
         None, description="Optionally file the new record in this project folder."
     )
     part_of: str | None = None
+
+    def start(self) -> notebooks.Start:
+        return notebooks.Start(self.title, self.section_date, self.type, self.part_of)
+
+
+class NotebookOriginPin(Schema):
+    record_id: UUID
+    record_revision: int
+
+
+class NotebookProtocolSelection(NotebookOriginPin):
+    selection: Literal["current_effective"]
+
+
+class NotebookStartOut(CreatedOut):
+    template_start: NotebookOriginPin | None = Field(
+        description="The exact edition of the entry template used to start this entry."
+    )
+    protocol_start: NotebookProtocolSelection | None = Field(
+        description="The current effective protocol version selected at creation, when applicable."
+    )
+
+
+@transaction.atomic
+def _start_in_folder(
+    user: User,
+    target: Project,
+    folder: UUID | None,
+    create: Callable[[Project], services.Saved],
+) -> services.Saved:
+    if folder is not None:
+        # Filing takes the organization lock before locking records or creating links.
+        target = folders.lock_for_edit(user, target)
+        folders.get(target, folder)
+    saved = create(target)
+    if folder is not None:
+        folders.change_placements(user, target, [saved.entity.pk], None, folder)
+    return saved
+
+
+def _started(user: User, saved: services.Saved, response: HttpResponse) -> Any:  # noqa: ANN401
+    values = services.current_values(saved.entity)
+    protocol = values.get(protocols.SOURCE) or []
+    template = values.get(notebooks.TEMPLATE_ORIGIN) or []
+    created = _created(user, saved, response)
+    created.value["protocol_start"] = protocol[0] if protocol else None
+    created.value["template_start"] = template[0] if template else None
+    return created
 
 
 def _entry(request: HttpRequest, ref: str, *, draft: bool = False) -> Entity:
@@ -774,10 +848,76 @@ def list_notebook_entries(
     return result
 
 
+class NotebookCopyProtocol(Schema):
+    source_version: UUID
+    effective_version: UUID
+    version: str
+    changed: bool = Field(description="The effective version differs from the source entry's pin.")
+
+
+class NotebookCopyPreview(Schema):
+    source: UUID
+    source_revision: int
+    body: list[NotebookBlock] = Field(
+        description="Reusable blocks. Starting a run supplies the effective method separately."
+    )
+    protocol: NotebookCopyProtocol | None
+    included: list[str] = Field(description="Categories of content carried into this new entry.")
+    omitted: list[str] = Field(description="Categories of content excluded by the copy policy.")
+
+
+@router.get(
+    "/notebook-entries/{ref}/revisions/{number}/copy-preview",
+    response=NotebookCopyPreview,
+    summary="Preview reusable content from a notebook entry",
+)
+def preview_notebook_copy(
+    request: HttpRequest, ref: str, number: int, project_id: UUID, section_date: date
+) -> dict[str, Any]:
+    """Preview the columns, prompts and method layout that carry over, and the effective
+    protocol that would start. Creation checks the effective version again."""
+    user = caller(request)
+    source = _entry(request, ref)
+    target = project(user, project_id, Action.PROJECT_EDIT)
+    copy = notebooks.preview_copy(user, source, number, target, section_date)
+    protocol = None
+    if copy.version is not None:
+        values = services.current_values(copy.version)
+        protocol = {
+            "source_version": copy.original_version,
+            "effective_version": copy.version.pk,
+            "version": values["version"],
+            "changed": copy.version.pk != copy.original_version,
+        }
+    return {
+        "source": source.pk,
+        "source_revision": number,
+        "body": _blocks(copy.body),
+        "protocol": protocol,
+        "included": sorted({row["kind"] for row in copy.body})
+        + (["current_effective_protocol"] if protocol else []),
+        "omitted": [
+            "step_outcomes",
+            "deviations",
+            "results",
+            "table_rows",
+            "linked_samples",
+            "requests",
+            "material_movements",
+            "signatures",
+            "observations",
+            "attachments",
+            "prompt_answers",
+            "review_history",
+            "method_development_reason",
+        ],
+    }
+
+
 @router.post(
     "/notebook-entries/{ref}/revisions/{number}/start-from",
-    response={201: CreatedOut},
-    summary="Start a new notebook entry from a saved revision",
+    response={201: NotebookStartOut},
+    summary="Copy reusable content from a notebook entry",
 )
 def start_notebook_from(
     request: HttpRequest,
@@ -786,30 +926,19 @@ def start_notebook_from(
     payload: NotebookStartFromIn,
     response: HttpResponse,
 ) -> Any:  # noqa: ANN401 - _created's status response
-    """Copy dated section headings and prose or checklist instructions explicitly marked
-    as method. The new entry gets fresh block IDs and unchecked checklists. Its own review
-    procedure is chosen at creation. Source provenance names the exact revision."""
+    """Copy reusable layout and instructions with fresh IDs and empty tables and prompts.
+    A protocol run starts from the current effective version. Provenance records the
+    source entry revision and which protocol version this copy selected."""
     user = caller(request)
     source = _entry(request, ref)
     target = project(user, payload.project, Action.PROJECT_EDIT)
     try:
-        with transaction.atomic():
-            if payload.folder is not None:
-                # Take the organization lock before creating the record and its project link.
-                target = folders.lock_for_edit(user, target)
-                folders.get(target, payload.folder)
-            saved = notebooks.start_from(
-                user,
-                source,
-                number,
-                target,
-                title=payload.title,
-                section_date=payload.section_date,
-                type_name=payload.type,
-                part_of=payload.part_of,
-            )
-            if payload.folder is not None:
-                folders.change_placements(user, target, [saved.entity.pk], None, payload.folder)
+        saved = _start_in_folder(
+            user,
+            target,
+            payload.folder,
+            lambda owner: notebooks.start_from(user, source, number, owner, payload.start()),
+        )
     except Invalid as error:
         raise _invalid(error) from None
-    return _created(user, saved, response)
+    return _started(user, saved, response)

@@ -601,7 +601,7 @@ class Complex_Entry_bonds(models.Model):
 
 
 class NotebookEntry(Entity):
-    """Notebook entry (iki/core.NotebookEntry), schema version 2. A project's notebook entry, with its checkpointed document and review."""
+    """Notebook entry (iki/core.NotebookEntry), schema version 3. A project's notebook entry, with its checkpointed document and review."""
 
     IKI_TYPE = 'iki/core.NotebookEntry'
 
@@ -615,6 +615,7 @@ class NotebookEntry(Entity):
     )
     title = models.CharField(max_length=200)
     part_of = models.ForeignKey('NotebookEntry', models.PROTECT, related_name='+', null=True)
+    no_established_method_reason = models.CharField(max_length=2000, null=True)
     review = models.CharField(
         max_length=50,
         db_comment="A review state (ADR 0301): one of its pinned procedure flow's states.",
@@ -632,6 +633,18 @@ class NotebookEntry(Entity):
             models.CheckConstraint(
                 condition=~Q(title__regex='[\\r\\n]'),
                 name='iki__core_notebookentry__title__one_line',
+            ),
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('no_established_method_reason'), 1),
+                name='iki__core_notebookentry__no_established_method_reas__8e3622157a',
+            ),
+            models.CheckConstraint(
+                condition=~Q(no_established_method_reason__regex='[\\r\\n]'),
+                name='iki__core_notebookentry__no_established_method_reason__one_line',
+            ),
+            models.CheckConstraint(
+                condition=Q(no_established_method_reason__regex='^(?:.*\\S.*)$'),
+                name='iki__core_notebookentry__no_established_method_reason__pattern',
             ),
             models.CheckConstraint(
                 condition=GreaterThanOrEqual(Length('review_procedure'), 1),
@@ -677,6 +690,8 @@ class NotebookEntry_History(models.Model):
     title = models.TextField(null=True)
     part_of = models.UUIDField(db_column='part_of_id', null=True)
     started_from = models.JSONField(null=True)
+    started_from_template = models.JSONField(null=True)
+    no_established_method_reason = models.TextField(null=True)
     protocol_version = models.JSONField(null=True)
     protocol_steps = models.JSONField(null=True)
     review = models.TextField(null=True)
@@ -712,6 +727,10 @@ class NotebookEntry_body(models.Model):
     file = models.ForeignKey(File, models.PROTECT, related_name='+', null=True)
     instruction = models.TextField(null=True)
     required = models.BooleanField(null=True)
+    source_block_id = models.CharField(max_length=36, null=True)
+    prompt_label = models.CharField(max_length=200, null=True)
+    prompt_hint = models.TextField(null=True)
+    prompt_answer = models.TextField(null=True)
     table = models.JSONField(null=True)
 
     class Meta:
@@ -733,7 +752,7 @@ class NotebookEntry_body(models.Model):
             ),
             models.CheckConstraint(
                 condition=Q(
-                    kind__in=['section', 'prose', 'checklist', 'image', 'file', 'step', 'table'],
+                    kind__in=['section', 'prose', 'checklist', 'image', 'file', 'step', 'table', 'prompt'],
                 ),
                 name='iki__core_notebookentry__body__kind__values',
             ),
@@ -760,6 +779,44 @@ class NotebookEntry_body(models.Model):
             models.CheckConstraint(
                 condition=LessThanOrEqual(Length('instruction'), 4000),
                 name='iki__core_notebookentry__body__instruction__max_length',
+            ),
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('source_block_id'), 1),
+                name='iki__core_notebookentry__body__source_block_id__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=~Q(source_block_id__regex='[\\r\\n]'),
+                name='iki__core_notebookentry__body__source_block_id__one_line',
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    source_block_id__regex='^(?:^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$)$',
+                ),
+                name='iki__core_notebookentry__body__source_block_id__pattern',
+            ),
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('prompt_label'), 1),
+                name='iki__core_notebookentry__body__prompt_label__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=~Q(prompt_label__regex='[\\r\\n]'),
+                name='iki__core_notebookentry__body__prompt_label__one_line',
+            ),
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('prompt_hint'), 1),
+                name='iki__core_notebookentry__body__prompt_hint__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=LessThanOrEqual(Length('prompt_hint'), 2000),
+                name='iki__core_notebookentry__body__prompt_hint__max_length',
+            ),
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('prompt_answer'), 1),
+                name='iki__core_notebookentry__body__prompt_answer__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=LessThanOrEqual(Length('prompt_answer'), 10000),
+                name='iki__core_notebookentry__body__prompt_answer__max_length',
             ),
             models.CheckConstraint(
                 condition=Q(position__lt=200),
@@ -802,6 +859,40 @@ class NotebookEntry_started_from(models.Model):
         ]
 
 
+class NotebookEntry_started_from_template(models.Model):
+    """The items of iki/core.NotebookEntry.started_from_template, in order."""
+
+    IKI_LIST_OF = ('NotebookEntry', 'started_from_template')
+
+    pk = models.CompositePrimaryKey('entity', 'position')
+    entity = models.ForeignKey(
+        'NotebookEntry',
+        models.CASCADE,
+        db_column='entity_id',
+        related_name='+',
+    )
+    position = models.PositiveIntegerField()
+    record_id = models.ForeignKey('NotebookTemplate', models.PROTECT, related_name='+')
+    record_revision = models.BigIntegerField()
+
+    class Meta:
+        db_table = 'iki__core_notebookentry__started_from_template'
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(record_revision__gte=1),
+                name='iki__core_notebookentry__started_from_template__rec__2943d8ac1e',
+            ),
+            models.CheckConstraint(
+                condition=Q(record_revision__lte=2147483647),
+                name='iki__core_notebookentry__started_from_template__rec__59693dbd9a',
+            ),
+            models.CheckConstraint(
+                condition=Q(position__lt=1),
+                name='iki__core_notebookentry__started_from_template__pos__b34f1e2b49',
+            ),
+        ]
+
+
 class NotebookEntry_protocol_version(models.Model):
     """The items of iki/core.NotebookEntry.protocol_version, in order."""
 
@@ -817,6 +908,7 @@ class NotebookEntry_protocol_version(models.Model):
     position = models.PositiveIntegerField()
     record_id = models.ForeignKey('NotebookProtocolVersion', models.PROTECT, related_name='+')
     record_revision = models.BigIntegerField()
+    selection = models.TextField(null=True)
 
     class Meta:
         db_table = 'iki__core_notebookentry__protocol_version'
@@ -828,6 +920,10 @@ class NotebookEntry_protocol_version(models.Model):
             models.CheckConstraint(
                 condition=Q(record_revision__lte=2147483647),
                 name='iki__core_notebookentry__protocol_version__record_revision__max',
+            ),
+            models.CheckConstraint(
+                condition=Q(selection__in=['current_effective']),
+                name='iki__core_notebookentry__protocol_version__selection__values',
             ),
             models.CheckConstraint(
                 condition=Q(position__lt=1),
@@ -855,6 +951,7 @@ class NotebookEntry_protocol_steps(models.Model):
     by = models.ForeignKey(User, models.PROTECT, related_name='+', null=True)
     at = models.DateTimeField(null=True)
     reason = models.TextField(null=True)
+    performed = models.TextField(null=True)
 
     class Meta:
         db_table = 'iki__core_notebookentry__protocol_steps'
@@ -868,7 +965,7 @@ class NotebookEntry_protocol_steps(models.Model):
                 name='iki__core_notebookentry__protocol_steps__block_id__one_line',
             ),
             models.CheckConstraint(
-                condition=Q(status__in=['pending', 'done', 'skipped']),
+                condition=Q(status__in=['pending', 'done', 'done_with_deviation', 'skipped']),
                 name='iki__core_notebookentry__protocol_steps__status__values',
             ),
             models.CheckConstraint(
@@ -880,6 +977,14 @@ class NotebookEntry_protocol_steps(models.Model):
                 name='iki__core_notebookentry__protocol_steps__reason__max_length',
             ),
             models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('performed'), 1),
+                name='iki__core_notebookentry__protocol_steps__performed__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=LessThanOrEqual(Length('performed'), 2000),
+                name='iki__core_notebookentry__protocol_steps__performed__max_length',
+            ),
+            models.CheckConstraint(
                 condition=Q(position__lt=200),
                 name='iki__core_notebookentry__protocol_steps__position__max_items',
             ),
@@ -887,7 +992,7 @@ class NotebookEntry_protocol_steps(models.Model):
 
 
 class NotebookProtocol(Entity):
-    """Notebook protocol (iki/core.NotebookProtocol), schema version 1. The project catalogue entry for a method's approved and draft versions."""
+    """Notebook protocol (iki/core.NotebookProtocol), schema version 2. The project catalogue entry for a method's approved and draft versions."""
 
     IKI_TYPE = 'iki/core.NotebookProtocol'
 
@@ -899,6 +1004,7 @@ class NotebookProtocol(Entity):
         db_column='entity_id',
         related_name='+',
     )
+    sharing = models.JSONField(null=True)
     title = models.CharField(max_length=200)
 
     class Meta:
@@ -924,6 +1030,7 @@ class NotebookProtocol_History(models.Model):
     pk = models.CompositePrimaryKey('entity_id', 'revision')
     entity_id = models.UUIDField()
     revision = models.PositiveIntegerField()
+    sharing = models.JSONField(null=True)
     title = models.TextField(null=True)
 
     class Meta:
@@ -931,7 +1038,7 @@ class NotebookProtocol_History(models.Model):
 
 
 class NotebookProtocolVersion(Entity):
-    """Notebook protocol version (iki/core.NotebookProtocolVersion), schema version 1. One version of a notebook method, approved by signature before publication."""
+    """Notebook protocol version (iki/core.NotebookProtocolVersion), schema version 2. One version of a notebook method, signed before publication."""
 
     IKI_TYPE = 'iki/core.NotebookProtocolVersion'
 
@@ -1051,6 +1158,10 @@ class NotebookProtocolVersion_body(models.Model):
     file = models.ForeignKey(File, models.PROTECT, related_name='+', null=True)
     instruction = models.TextField(null=True)
     required = models.BooleanField(null=True)
+    source_block_id = models.CharField(max_length=36, null=True)
+    prompt_label = models.CharField(max_length=200, null=True)
+    prompt_hint = models.TextField(null=True)
+    prompt_answer = models.TextField(null=True)
     table = models.JSONField(null=True)
 
     class Meta:
@@ -1072,7 +1183,7 @@ class NotebookProtocolVersion_body(models.Model):
             ),
             models.CheckConstraint(
                 condition=Q(
-                    kind__in=['section', 'prose', 'checklist', 'image', 'file', 'step', 'table'],
+                    kind__in=['section', 'prose', 'checklist', 'image', 'file', 'step', 'table', 'prompt'],
                 ),
                 name='iki__core_notebookprotocolversion__body__kind__values',
             ),
@@ -1101,8 +1212,232 @@ class NotebookProtocolVersion_body(models.Model):
                 name='iki__core_notebookprotocolversion__body__instructio__e42fb70c4a',
             ),
             models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('source_block_id'), 1),
+                name='iki__core_notebookprotocolversion__body__source_blo__922cab69c4',
+            ),
+            models.CheckConstraint(
+                condition=~Q(source_block_id__regex='[\\r\\n]'),
+                name='iki__core_notebookprotocolversion__body__source_blo__15abbe7b3c',
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    source_block_id__regex='^(?:^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$)$',
+                ),
+                name='iki__core_notebookprotocolversion__body__source_blo__45536db36a',
+            ),
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('prompt_label'), 1),
+                name='iki__core_notebookprotocolversion__body__prompt_lab__10895d77a0',
+            ),
+            models.CheckConstraint(
+                condition=~Q(prompt_label__regex='[\\r\\n]'),
+                name='iki__core_notebookprotocolversion__body__prompt_label__one_line',
+            ),
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('prompt_hint'), 1),
+                name='iki__core_notebookprotocolversion__body__prompt_hint__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=LessThanOrEqual(Length('prompt_hint'), 2000),
+                name='iki__core_notebookprotocolversion__body__prompt_hin__45225dec8b',
+            ),
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('prompt_answer'), 1),
+                name='iki__core_notebookprotocolversion__body__prompt_ans__33bc30916d',
+            ),
+            models.CheckConstraint(
+                condition=LessThanOrEqual(Length('prompt_answer'), 10000),
+                name='iki__core_notebookprotocolversion__body__prompt_ans__37b49d2c40',
+            ),
+            models.CheckConstraint(
                 condition=Q(position__lt=200),
                 name='iki__core_notebookprotocolversion__body__position__max_items',
+            ),
+        ]
+
+
+class NotebookTemplate(Entity):
+    """Notebook entry template (iki/core.NotebookTemplate), schema version 1. A reusable notebook document marked as a template, with ordinary revision history and no signing."""
+
+    IKI_TYPE = 'iki/core.NotebookTemplate'
+
+    entity = models.OneToOneField(
+        Entity,
+        models.PROTECT,
+        parent_link=True,
+        primary_key=True,
+        db_column='entity_id',
+        related_name='+',
+    )
+    sharing = models.JSONField(null=True)
+    title = models.CharField(max_length=200)
+    protocol = models.CharField(max_length=36, null=True)
+
+    class Meta:
+        db_table = 'iki__core_notebooktemplate'
+        constraints = [
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('title'), 1),
+                name='iki__core_notebooktemplate__title__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=~Q(title__regex='[\\r\\n]'),
+                name='iki__core_notebooktemplate__title__one_line',
+            ),
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('protocol'), 1),
+                name='iki__core_notebooktemplate__protocol__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=~Q(protocol__regex='[\\r\\n]'),
+                name='iki__core_notebooktemplate__protocol__one_line',
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    protocol__regex='^(?:^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$)$',
+                ),
+                name='iki__core_notebooktemplate__protocol__pattern',
+            ),
+        ]
+
+
+class NotebookTemplate_History(models.Model):
+    """The history of iki__core_notebooktemplate: its values at each revision of each entity."""
+
+    IKI_HISTORY_OF = 'NotebookTemplate'
+    APPEND_ONLY = True
+
+    pk = models.CompositePrimaryKey('entity_id', 'revision')
+    entity_id = models.UUIDField()
+    revision = models.PositiveIntegerField()
+    body = models.JSONField(null=True)
+    sharing = models.JSONField(null=True)
+    title = models.TextField(null=True)
+    protocol = models.TextField(null=True)
+
+    class Meta:
+        db_table = 'iki__core_notebooktemplate__history'
+
+
+class NotebookTemplate_body(models.Model):
+    """The items of iki/core.NotebookTemplate.body, in order."""
+
+    IKI_LIST_OF = ('NotebookTemplate', 'body')
+
+    pk = models.CompositePrimaryKey('entity', 'position')
+    entity = models.ForeignKey(
+        'NotebookTemplate',
+        models.CASCADE,
+        db_column='entity_id',
+        related_name='+',
+    )
+    position = models.PositiveIntegerField()
+    block_id = models.CharField(max_length=36, null=True)
+    kind = models.TextField()
+    date = models.DateField(null=True)
+    heading = models.CharField(max_length=200, null=True)
+    prose = models.JSONField(null=True)
+    steps = models.JSONField(null=True)
+    method = models.BooleanField(null=True)
+    caption = models.TextField(null=True)
+    image = models.ForeignKey(File, models.PROTECT, related_name='+', null=True)
+    file = models.ForeignKey(File, models.PROTECT, related_name='+', null=True)
+    instruction = models.TextField(null=True)
+    required = models.BooleanField(null=True)
+    source_block_id = models.CharField(max_length=36, null=True)
+    prompt_label = models.CharField(max_length=200, null=True)
+    prompt_hint = models.TextField(null=True)
+    prompt_answer = models.TextField(null=True)
+    table = models.JSONField(null=True)
+
+    class Meta:
+        db_table = 'iki__core_notebooktemplate__body'
+        constraints = [
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('block_id'), 1),
+                name='iki__core_notebooktemplate__body__block_id__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=~Q(block_id__regex='[\\r\\n]'),
+                name='iki__core_notebooktemplate__body__block_id__one_line',
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    block_id__regex='^(?:^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$)$',
+                ),
+                name='iki__core_notebooktemplate__body__block_id__pattern',
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    kind__in=['section', 'prose', 'checklist', 'image', 'file', 'step', 'table', 'prompt'],
+                ),
+                name='iki__core_notebooktemplate__body__kind__values',
+            ),
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('heading'), 1),
+                name='iki__core_notebooktemplate__body__heading__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=~Q(heading__regex='[\\r\\n]'),
+                name='iki__core_notebooktemplate__body__heading__one_line',
+            ),
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('caption'), 1),
+                name='iki__core_notebooktemplate__body__caption__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=LessThanOrEqual(Length('caption'), 2000),
+                name='iki__core_notebooktemplate__body__caption__max_length',
+            ),
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('instruction'), 1),
+                name='iki__core_notebooktemplate__body__instruction__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=LessThanOrEqual(Length('instruction'), 4000),
+                name='iki__core_notebooktemplate__body__instruction__max_length',
+            ),
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('source_block_id'), 1),
+                name='iki__core_notebooktemplate__body__source_block_id__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=~Q(source_block_id__regex='[\\r\\n]'),
+                name='iki__core_notebooktemplate__body__source_block_id__one_line',
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    source_block_id__regex='^(?:^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$)$',
+                ),
+                name='iki__core_notebooktemplate__body__source_block_id__pattern',
+            ),
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('prompt_label'), 1),
+                name='iki__core_notebooktemplate__body__prompt_label__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=~Q(prompt_label__regex='[\\r\\n]'),
+                name='iki__core_notebooktemplate__body__prompt_label__one_line',
+            ),
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('prompt_hint'), 1),
+                name='iki__core_notebooktemplate__body__prompt_hint__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=LessThanOrEqual(Length('prompt_hint'), 2000),
+                name='iki__core_notebooktemplate__body__prompt_hint__max_length',
+            ),
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length('prompt_answer'), 1),
+                name='iki__core_notebooktemplate__body__prompt_answer__not_empty',
+            ),
+            models.CheckConstraint(
+                condition=LessThanOrEqual(Length('prompt_answer'), 10000),
+                name='iki__core_notebooktemplate__body__prompt_answer__max_length',
+            ),
+            models.CheckConstraint(
+                condition=Q(position__lt=200),
+                name='iki__core_notebooktemplate__body__position__max_items',
             ),
         ]
 

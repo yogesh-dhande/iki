@@ -342,7 +342,7 @@ def commit(plan: Plan, checked: Checked | None) -> Committed:
 
 
 def _commit(plan: Plan, checked: Checked | None) -> Committed:
-    from iki_server.entities import notebooks, protocols
+    from iki_server.entities import notebook_templates, notebooks, protocols
 
     entity = plan.entity
     record = getattr(entity, "registry_id", None) is None
@@ -351,6 +351,7 @@ def _commit(plan: Plan, checked: Checked | None) -> Committed:
     was = {} if plan.new or not plan.values else {n: plan.stored.get(n) for n in plan.values}
     if plan.values or plan.kind != RevisionKind.EDITED or plan.notebook_checkpoint:
         notebooks.validate_plan(plan)
+        notebook_templates.validate_plan(plan)
         protocols.validate_plan(plan)
         touched: list[Part] = []
         writing = requests.writing(plan.sides) if plan.sides is not None else nullcontext()

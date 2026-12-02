@@ -5,7 +5,7 @@
       "release": "0.1",
       "migration": "0001_iki_0_1",
       "after": {
-        "iki__core": "0011_notebookentry_body_table_and_more",
+        "iki__core": "0012_notebookentry_started_from_template_notebooktemplate_and_more",
         "iki_accounts": "0006_signing_assurance",
         "iki_amounts": "0005_amount_revision",
         "iki_audit": "0006_via_calculation",

@@ -162,33 +162,39 @@ describe("saving blocks", () => {
 });
 
 describe("a protocol's steps", () => {
-  const outcome = (block_id: string, over: Partial<StepOutcome> = {}): StepOutcome => ({
+  const outcome = (block_id: string, entry_block_id: string): StepOutcome => ({
     block_id,
+    entry_block_id,
     required: true,
     status: "pending",
     by: null,
     at: null,
     reason: null,
-    ...over,
   });
 
-  it("pairs each of the entry's steps with the pinned version's by order and instruction", () => {
-    const pinned: ServerBlock[] = [
-      { block_id: "p1", kind: "step", instruction: "Thaw on ice", required: true },
-      { block_id: "p2", kind: "step", instruction: "Spin 5 min at 300 g", required: true },
-      { block_id: "p3", kind: "step", instruction: "Resuspend in PBS", required: false },
-    ];
-    const done = outcome("p3", { status: "done", by: "u1", at: "2026-12-01T09:00:00Z" });
-    const outcomes = [outcome("p1"), outcome("p2", { status: "skipped", reason: "No spin" }), done];
-    // The entry's copy has IDs of its own, and lost the second step.
+  it("uses the exact link for identical instructions even after an old run lost a step", () => {
+    const skipped = { ...outcome("p2", "e2"), status: "skipped" as const, reason: "Unavailable" };
+    const done = { ...outcome("p3", "e3"), status: "done" as const };
     const entry: ServerBlock[] = [
-      { block_id: "e1", kind: "step", instruction: "Thaw on ice", required: true },
-      prose("e2", "Thawed 3 vials"),
-      { block_id: "e3", kind: "step", instruction: "Resuspend in PBS", required: false },
+      prose("note", "Observation"),
+      {
+        block_id: "e2",
+        source_block_id: "p2",
+        kind: "step",
+        instruction: "Check status",
+        required: true,
+      },
+      {
+        block_id: "e3",
+        source_block_id: "p3",
+        kind: "step",
+        instruction: "Check status",
+        required: true,
+      },
     ];
-    const paired = stepOutcomes(entry, pinned, outcomes);
+    const paired = stepOutcomes(entry, [outcome("p1", "e1"), skipped, done]);
     expect([...paired]).toEqual([
-      ["e1", outcome("p1")],
+      ["e2", skipped],
       ["e3", done],
     ]);
   });
@@ -301,6 +307,27 @@ describe("merging another person's save", () => {
     expect(merged.conflicts).toEqual([]);
     expect(merged.blocks.map(serialize)).toEqual([first, edited, paragraph]);
     expect(merged.taken).toEqual([edited]);
+  });
+
+  it("merges note moves around published steps and keeps the steps' source IDs", () => {
+    const step = (id: string): ServerBlock => ({
+      block_id: id,
+      kind: "step",
+      instruction: "Record the result",
+      required: true,
+      source_block_id: `protocol-${id}`,
+    });
+    const [first, second, third] = [step("a"), step("b"), step("c")] as const;
+    const note = prose("note", "Setup");
+    const observation = prose("observation", "Reading");
+    const original = [first, note, second, observation, third];
+    const local = fromServer([note, first, second, observation, third]);
+    const remote = [first, note, second, third, observation];
+
+    const merged = merge(original, local, remote);
+
+    expect(merged.conflicts).toEqual([]);
+    expect(merged.blocks.map(serialize)).toEqual([note, first, second, third, observation]);
   });
 
   it.each([

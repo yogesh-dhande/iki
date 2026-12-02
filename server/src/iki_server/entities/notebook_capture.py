@@ -14,7 +14,7 @@ from django.http import Http404
 from django.utils import timezone
 
 from iki_server.audit import log
-from iki_server.entities import access, notebooks, services, unique
+from iki_server.entities import access, notebook_library, notebooks, registry, services, unique
 from iki_server.entities.models import Entity, NotebookCapture, NotebookCaptureRow
 from iki_server.entities.values import Invalid, RowProblems, shape
 from iki_server.org import permissions
@@ -93,8 +93,10 @@ def validate_document(
         if block["kind"] != "table":
             continue
         table = block["table"]
-        if not notebooks.is_entry(type_name):
-            problems[str(index)] = ["Result tables belong to notebook entries."]
+        if not (
+            notebooks.is_entry(type_name) or registry.is_a(type_name, notebook_library.TEMPLATE)
+        ):
+            problems[str(index)] = ["Result tables belong to notebook entries and templates."]
             continue
         found = _layout(table)
         if table.get("step_id") is not None and table["step_id"] not in steps:

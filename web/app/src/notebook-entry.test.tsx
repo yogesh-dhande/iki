@@ -563,6 +563,7 @@ describe("a notebook entry's page", () => {
       steps: [
         {
           block_id: "p1",
+          entry_block_id: "e1",
           required: true,
           status: "done",
           by: ME.id,
@@ -571,13 +572,22 @@ describe("a notebook entry's page", () => {
         },
         {
           block_id: "p2",
+          entry_block_id: "e2",
           required: true,
           status: "skipped",
           by: ana.id,
           at: "2026-12-01T09:30:00Z",
           reason: "Counter out of service; seeded by volume",
         },
-        { block_id: "p3", required: false, status: "pending", by: null, at: null, reason: null },
+        {
+          block_id: "p3",
+          entry_block_id: "e3",
+          required: false,
+          status: "pending",
+          by: null,
+          at: null,
+          reason: null,
+        },
       ],
     });
     await renderApp("/entities/NBK-000001/");

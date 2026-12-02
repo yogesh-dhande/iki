@@ -310,19 +310,16 @@ def protocol_entry(world: World) -> NotebookEntry:
     states.set_state(
         admin, version, protocols.PUBLICATION, "published", expected_revision=version.revision
     )
-    started = protocols.start_from(
+    started = protocols.start_run(
         editor,
         version,
         world.project,
-        title="Passage HEK293, P12",
-        section_date=today,
-        type_name=notebooks.ENTRY,
-        part_of=None,
+        notebooks.Start("Passage HEK293, P12", today, notebooks.ENTRY, None),
     )
     entry = NotebookEntry.objects.get(pk=started.entity.pk)
     run = protocols.run_at(editor, entry, entry.revision)
     assert run is not None
-    thaw, count, _image = (UUID(row["block_id"]) for row in run.steps)
+    thaw, count = (UUID(row["block_id"]) for row in run.steps)
     number = protocols.record_step(editor, entry, thaw, "done", "", revision=entry.revision)
     protocols.record_step(admin, entry, count, "skipped", "Counter out of service", revision=number)
     entry.refresh_from_db()
@@ -342,7 +339,7 @@ def test_an_entry_started_from_a_protocol_shows_its_steps_and_keeps_them(
     expect(steps.nth(0)).to_contain_text("RequiredThaw one vial on ice")
     expect(steps.nth(0)).to_contain_text(re.compile(r"Done by you, "))
     expect(steps.nth(1)).to_contain_text(re.compile(r"Skipped by .+: Counter out of service"))
-    expect(steps.nth(2)).to_contain_text("Image at 48 hNot recorded yet.")
+    expect(steps.nth(2)).to_contain_text("Image at 48 h")
     # They're the approved version's: nothing in them is written in, moved or removed.
     expect(steps.get_by_role("textbox")).to_have_count(0)
     expect(steps.get_by_role("button")).to_have_count(0)

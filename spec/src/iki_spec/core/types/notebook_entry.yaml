@@ -3,7 +3,7 @@ kind: EntityType
 name: NotebookEntry
 label: Notebook entry
 label_plural: Notebook entries
-schema_version: 2
+schema_version: 3
 description: A project's notebook entry, with its checkpointed document and review.
 hrid: { prefix: NBK }
 review:
@@ -30,6 +30,24 @@ fields:
         record_id: { type: ref, to: NotebookEntry, required: true }
         record_revision: { type: int, min: 1, max: 2147483647, required: true }
 
+  started_from_template:
+    type: list
+    computed: true
+    immutable: true
+    max_items: 1
+    description: The exact edition of the notebook template used to start this entry.
+    items:
+      type: row
+      fields:
+        record_id: { type: ref, to: NotebookTemplate, required: true }
+        record_revision: { type: int, min: 1, max: 2147483647, required: true }
+
+  no_established_method_reason:
+    type: string
+    label: No established method
+    max_length: 2000
+    pattern: '.*\S.*'
+    description: Why there is no established protocol. Record the method in this entry's body.
   protocol_version:
     type: list
     computed: true
@@ -41,6 +59,10 @@ fields:
       fields:
         record_id: { type: ref, to: NotebookProtocolVersion, required: true }
         record_revision: { type: int, min: 1, max: 2147483647, required: true }
+        selection:
+          type: enum
+          values: [current_effective]
+          description: Iki selected the current effective publication from the protocol library.
   protocol_steps:
     type: list
     computed: true
@@ -51,8 +73,15 @@ fields:
       fields:
         block_id: { type: string, required: true, max_length: 36 }
         required: { type: bool, required: true }
-        status: { type: enum, required: true, values: [pending, done, skipped] }
+        status:
+          { type: enum, required: true, values: [pending, done, done_with_deviation, skipped] }
         by: { type: person, label: Recorded by }
         at: { type: datetime, label: Recorded at }
         reason: { type: text, max_length: 2000 }
+        performed:
+          {
+            type: text,
+            max_length: 2000,
+            description: What was done in place of the published instruction.,
+          }
 display: { title: "{{ title }}" }

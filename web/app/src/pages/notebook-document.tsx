@@ -119,10 +119,11 @@ export function NotebookFileCard({ id }: { id: string }) {
 
 /** A protocol step's outcome as the page shows it: who recorded it named, not their ID. */
 export interface Outcome {
-  status: "pending" | "done" | "skipped";
+  status: "pending" | "done" | "done_with_deviation" | "skipped";
   who: string | null;
   at: string | null;
   reason: string | null;
+  performed: string | null;
 }
 
 function Recorded({ value }: { value: string }) {
@@ -155,15 +156,16 @@ export function ProtocolStep({
         {required ? <span className="nb-protocol-step-required">Required</span> : null}
       </p>
       <p className="nb-protocol-step-text">{instruction}</p>
-      {outcome?.status === "done" ? (
+      {outcome?.status === "done" || outcome?.status === "done_with_deviation" ? (
         <p className="nb-protocol-step-outcome">
-          Done by {by}
+          {outcome.status === "done_with_deviation" ? "Done with a deviation" : "Done"} by {by}
           {outcome.at ? (
             <>
               , <Recorded value={outcome.at} />
             </>
           ) : null}
-          .{outcome.reason ? ` ${outcome.reason}` : ""}
+          .{outcome.performed ? ` ${outcome.performed}` : ""}
+          {outcome.reason ? ` ${outcome.reason}` : ""}
         </p>
       ) : outcome?.status === "skipped" ? (
         <p className="nb-protocol-step-outcome">
@@ -275,6 +277,14 @@ export function BlockView({
           <figcaption className="nb-caption-read">{block.caption}</figcaption>
         </figure>
       );
+    case "prompt":
+      return (
+        <div>
+          <strong>{block.prompt_label}</strong>
+          {block.prompt_hint ? <p className="muted">{block.prompt_hint}</p> : null}
+          {block.prompt_answer ? <p>{block.prompt_answer}</p> : null}
+        </div>
+      );
     case "table":
       return <ResultTableView table={block.table} />;
     case "step":
@@ -370,6 +380,10 @@ function blockText(block: ServerBlock): string {
     case "image":
     case "file":
       return block.caption;
+    case "prompt":
+      return [block.prompt_label, block.prompt_hint, block.prompt_answer]
+        .filter(Boolean)
+        .join("\n");
     case "table":
       return [
         block.table.type,

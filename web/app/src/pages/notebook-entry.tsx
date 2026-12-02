@@ -157,12 +157,13 @@ function useOutcomes(
   for (const r of revisions?.items ?? []) if (r.user) names.set(r.user.id, personName(r.user));
   if (me) names.set(me.id, "you");
   const shown = new Map<string, Outcome>();
-  for (const [block, row] of stepOutcomes(body, run.protocol?.body ?? [], run.steps)) {
+  for (const [block, row] of stepOutcomes(body, run.steps)) {
     shown.set(block, {
       status: row.status,
       who: row.by ? (names.get(row.by) ?? null) : null,
       at: row.at,
       reason: row.reason,
+      performed: row.performed ?? null,
     });
   }
   return shown;

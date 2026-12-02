@@ -65,16 +65,34 @@ if TYPE_CHECKING:
         NotebookCaptureSubmitIn,
         NotebookCheckpointIn,
         NotebookChildOut,
+        NotebookCopyPreview,
         NotebookDraftOut,
         NotebookEditOut,
+        NotebookProtocolIn,
+        NotebookProtocolOut,
+        NotebookProtocolPatch,
         NotebookResultColumnsOut,
         NotebookSavedEditOut,
         NotebookStartFromIn,
+        NotebookStartOut,
+        NotebookTemplateEdition,
+        NotebookTemplateIn,
+        NotebookTemplateOut,
+        NotebookTemplatePatch,
+        NotebookTemplateRevision,
+        NotebookTemplateSummary,
         NotificationOut,
         OriginOut,
         PreviewRowOut,
         ProjectOut,
         ProjectRef,
+        ProtocolPublicationIn,
+        ProtocolRunOut,
+        ProtocolStepIn,
+        ProtocolVersionIn,
+        ProtocolVersionOut,
+        ProtocolVersionPatch,
+        ProtocolVersionSummary,
         RegistrationOut,
         RequestOut,
         RevisionDetailOut,
@@ -1135,10 +1153,27 @@ class Notebooks(_Part):
         """The current child entries and their review status."""
         return _pages(self._client, _path("/notebook-entries/{ref}/children", ref=ref), limit=limit)
 
-    def start_from(self, ref: str, revision: int, payload: NotebookStartFromIn) -> CreatedOut:
-        """Copy layout and explicitly marked method blocks from a chosen revision."""
+    def copy_preview(
+        self, ref: str, revision: int, *, project: str, section_date: str
+    ) -> NotebookCopyPreview:
+        """Preview reusable content and the current effective protocol, if any."""
         return cast(
-            "CreatedOut",
+            "NotebookCopyPreview",
+            self._client.request(
+                "GET",
+                _path(
+                    "/notebook-entries/{ref}/revisions/{number}/copy-preview",
+                    ref=ref,
+                    number=revision,
+                ),
+                params={"project_id": project, "section_date": section_date},
+            ),
+        )
+
+    def start_from(self, ref: str, revision: int, payload: NotebookStartFromIn) -> NotebookStartOut:
+        """Copy reusable content, starting any protocol at its current effective version."""
+        return cast(
+            "NotebookStartOut",
             self._client.request(
                 "POST",
                 _path(
@@ -1147,6 +1182,217 @@ class Notebooks(_Part):
                     number=revision,
                 ),
                 json=payload,
+            ),
+        )
+
+    def protocols(
+        self, project: str, *, limit: int = DEFAULT_LIMIT
+    ) -> Results[NotebookProtocolOut]:
+        """List a project's own and shared protocols."""
+        return _pages(self._client, "/notebook-protocols", {"project_id": project}, limit=limit)
+
+    def protocol(self, ref: str, *, project: str | None = None) -> NotebookProtocolOut:
+        """Read a catalogue protocol. Supply the receiving project when shared."""
+        return cast(
+            "NotebookProtocolOut",
+            self._client.request(
+                "GET",
+                _path("/notebook-protocols/{ref}", ref=ref),
+                params={"project_id": project} if project else None,
+            ),
+        )
+
+    def create_protocol(self, payload: NotebookProtocolIn) -> CreatedOut:
+        """Create a protocol catalogue record in its owning project."""
+        return cast("CreatedOut", self._client.request("POST", "/notebook-protocols", json=payload))
+
+    def edit_protocol(
+        self, ref: str, payload: NotebookProtocolPatch, *, revision: int
+    ) -> NotebookProtocolOut:
+        """Change a protocol's title or sharing in its owning project."""
+        return cast(
+            "NotebookProtocolOut",
+            self._client.request(
+                "PATCH",
+                _path("/notebook-protocols/{ref}", ref=ref),
+                json=payload,
+                headers=if_match(revision),
+            ),
+        )
+
+    def protocol_versions(
+        self, ref: str, *, project: str | None = None, limit: int = DEFAULT_LIMIT
+    ) -> Results[ProtocolVersionSummary]:
+        """List the owning project's versions or the shared current publication."""
+        return _pages(
+            self._client,
+            _path("/notebook-protocols/{ref}/versions", ref=ref),
+            {"project_id": project} if project else None,
+            limit=limit,
+        )
+
+    def protocol_version(self, ref: str, *, project: str | None = None) -> ProtocolVersionOut:
+        """Read a version's document and publication."""
+        return cast(
+            "ProtocolVersionOut",
+            self._client.request(
+                "GET",
+                _path("/notebook-protocol-versions/{ref}", ref=ref),
+                params={"project_id": project} if project else None,
+            ),
+        )
+
+    def draft_protocol_version(self, ref: str, payload: ProtocolVersionIn) -> CreatedOut:
+        """Draft a version under the protocol owner's review procedure."""
+        return cast(
+            "CreatedOut",
+            self._client.request(
+                "POST", _path("/notebook-protocols/{ref}/versions", ref=ref), json=payload
+            ),
+        )
+
+    def edit_protocol_version(
+        self, ref: str, payload: ProtocolVersionPatch, *, revision: int
+    ) -> ProtocolVersionOut:
+        """Revise an unsigned version in its owning project."""
+        return cast(
+            "ProtocolVersionOut",
+            self._client.request(
+                "PATCH",
+                _path("/notebook-protocol-versions/{ref}", ref=ref),
+                json=payload,
+                headers=if_match(revision),
+            ),
+        )
+
+    def set_protocol_publication(
+        self, ref: str, payload: ProtocolPublicationIn, *, revision: int
+    ) -> ProtocolVersionOut:
+        """Publish a signed version, or withdraw a publication with a reason."""
+        return cast(
+            "ProtocolVersionOut",
+            self._client.request(
+                "POST",
+                _path("/notebook-protocol-versions/{ref}/publication", ref=ref),
+                json=payload,
+                headers=if_match(revision),
+            ),
+        )
+
+    def start_from_protocol(self, ref: str, payload: NotebookStartFromIn) -> NotebookStartOut:
+        """Run an available current effective protocol version."""
+        return cast(
+            "NotebookStartOut",
+            self._client.request(
+                "POST", _path("/notebook-protocol-versions/{ref}/start-from", ref=ref), json=payload
+            ),
+        )
+
+    def protocol_run(self, ref: str, *, revision: int | None = None) -> ProtocolRunOut:
+        """Read the immutable method, outcomes and differences at a saved entry revision."""
+        return cast(
+            "ProtocolRunOut",
+            self._client.request(
+                "GET",
+                _path("/notebook-entries/{ref}/protocol-run", ref=ref),
+                params={"revision": revision} if revision is not None else None,
+            ),
+        )
+
+    def record_protocol_step(
+        self, ref: str, step: str, payload: ProtocolStepIn, *, revision: int
+    ) -> ProtocolRunOut:
+        """Record a required step outcome using the published block ID."""
+        return cast(
+            "ProtocolRunOut",
+            self._client.request(
+                "PUT",
+                _path(
+                    "/notebook-entries/{ref}/protocol-run/steps/{block_id}", ref=ref, block_id=step
+                ),
+                json=payload,
+                headers=if_match(revision),
+            ),
+        )
+
+    def finish_protocol_steps(self, ref: str, *, revision: int, reason: str = "") -> ProtocolRunOut:
+        """Mark pending required steps done together."""
+        return cast(
+            "ProtocolRunOut",
+            self._client.request(
+                "POST",
+                _path("/notebook-entries/{ref}/protocol-run/finish-steps", ref=ref),
+                json={"reason": reason},
+                headers=if_match(revision),
+            ),
+        )
+
+    def templates(
+        self, project: str, *, q: str = "", archived: bool = False, limit: int = DEFAULT_LIMIT
+    ) -> Results[NotebookTemplateSummary]:
+        """List the templates the project's members can use."""
+        return _pages(
+            self._client,
+            "/notebook-templates",
+            {"project_id": project, "q": q, "archived": str(archived).lower()},
+            limit=limit,
+        )
+
+    def template(self, ref: str, *, project: str | None = None) -> NotebookTemplateOut:
+        """Read a template. Pass the receiving project when shared."""
+        return cast(
+            "NotebookTemplateOut",
+            self._client.request(
+                "GET",
+                _path("/notebook-templates/{ref}", ref=ref),
+                params={"project_id": project} if project else None,
+            ),
+        )
+
+    def create_template(self, payload: NotebookTemplateIn) -> NotebookTemplateOut:
+        """Create a template as a Template manager."""
+        return cast(
+            "NotebookTemplateOut", self._client.request("POST", "/notebook-templates", json=payload)
+        )
+
+    def edit_template(
+        self, ref: str, payload: NotebookTemplatePatch, *, revision: int
+    ) -> NotebookTemplateOut:
+        """Save a new template revision as a Template manager."""
+        return cast(
+            "NotebookTemplateOut",
+            self._client.request(
+                "PATCH",
+                _path("/notebook-templates/{ref}", ref=ref),
+                json=payload,
+                headers=if_match(revision),
+            ),
+        )
+
+    def template_revisions(
+        self, ref: str, *, limit: int = DEFAULT_LIMIT
+    ) -> Results[NotebookTemplateRevision]:
+        """List the owning project's saved template editions."""
+        return _pages(
+            self._client, _path("/notebook-templates/{ref}/revisions", ref=ref), limit=limit
+        )
+
+    def template_revision(self, ref: str, revision: int) -> NotebookTemplateEdition:
+        """Read a template document at a particular revision."""
+        return cast(
+            "NotebookTemplateEdition",
+            self._client.request(
+                "GET",
+                _path("/notebook-templates/{ref}/revisions/{number}", ref=ref, number=revision),
+            ),
+        )
+
+    def start_from_template(self, ref: str, payload: NotebookStartFromIn) -> NotebookStartOut:
+        """Start a reviewed entry using the active template."""
+        return cast(
+            "NotebookStartOut",
+            self._client.request(
+                "POST", _path("/notebook-templates/{ref}/start-from", ref=ref), json=payload
             ),
         )
 

@@ -2441,11 +2441,11 @@
                       "added_by": null
                     },
                     {
-                      "name": "protocol",
+                      "name": "regulated_method",
                       "description": null,
-                      "check": "size(record.protocol_version) > 0 || (record.protocol_id != null && record.protocol_revision != null)",
+                      "check": "size(record.protocol_version) > 0 || (record.protocol_id != null && record.protocol_revision != null) || (record.no_established_method_reason != null && record.body.exists(block, block.kind in [\"checklist\", \"step\"] || (block.kind == \"prose\" && size(block.prose) > 0) || (block.kind == \"prompt\" && block.prompt_answer != null)))",
                       "when": null,
-                      "message": "Identify the protocol followed and its revision.",
+                      "message": "Cite the protocol and revision, or say why there is no established method and write it in this entry.",
                       "standing": false,
                       "added_by": null
                     }

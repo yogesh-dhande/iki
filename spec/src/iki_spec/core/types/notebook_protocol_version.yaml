@@ -2,12 +2,12 @@ apiVersion: iki/v1
 kind: EntityType
 name: NotebookProtocolVersion
 label: Notebook protocol version
-schema_version: 1
-description: One version of a notebook method, approved by signature before publication.
+schema_version: 2
+description: One version of a notebook method, signed before publication.
 hrid: { prefix: NPV }
 review:
   needs:
-    final: [approved]
+    final: [approved, signed]
     locks: signed
     signed_final: true
 includes: [NotebookDocument]
