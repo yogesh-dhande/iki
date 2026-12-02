@@ -1296,7 +1296,8 @@ def academic_sign_in(ports: tuple[int, int], campus_port: int) -> None:
             page.get_by_role("button", name="Continue with Shibboleth").click()
             at_campus(page, "ada")
             page.get_by_role("button", name="Sign: Authorship", exact=True).click()
-            dialog = page.get_by_role("alertdialog")
+            dialog = page.get_by_role("alertdialog", name=f"Sign {entry['hrid']}: Authorship")
+            dialog.get_by_text("Next, Shibboleth asks you to sign in again.").wait_for()
             agree = dialog.get_by_role("checkbox", name="I agree", exact=True)
             if agree.count():
                 agree.check()
