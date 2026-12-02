@@ -877,6 +877,19 @@ def build() -> MCPServer:
             )
         )
 
+    @server.tool(annotations=READ, title="List inspection exports")
+    async def list_inspection_exports(
+        project: UUID, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
+    ) -> CallToolResult:
+        """Your inspection exports in one project, newest first."""
+        return answer(
+            await call(
+                "GET",
+                path("/projects/{id}/inspection-exports", id=str(project)),
+                query={"limit": limit, "cursor": cursor},
+            )
+        )
+
     @server.tool(annotations=READ, title="Get an inspection export")
     async def get_inspection_export(export_id: UUID) -> CallToolResult:
         """Get the state of your export and, when ready, its checksum and completeness."""

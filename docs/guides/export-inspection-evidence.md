@@ -37,12 +37,14 @@ The POST returns HTTP 202 and the export ID. Poll
 an omission as an incomplete copy. The download endpoint
 `/api/v1/inspection-exports/{id}/content` redirects to the file. Scripts can
 get the expiring URL and checksum from `/content-url` and fetch it without
-their Iki token. Check the download against its SHA-256.
+their Iki token. Check the download against its SHA-256. A GET to the
+project's inspection exports endpoint lists your jobs, newest first.
 
 In Python, use `client.inspections.start(project_id, "pack", records, reason=...)`,
 `client.inspections.get(export_id)`, and `client.inspections.download_link(export_id)`.
+Use `client.inspections.list(project_id)` to find earlier requests.
 The matching MCP tools are `export_inspection`, `get_inspection_export`, and
-`get_inspection_export_download_link`. A copy needs the token's read scope.
+`get_inspection_export_download_link`, and `list_inspection_exports`. A copy needs the token's read scope.
 A pack also requires its admin scope. A ready download stays available for
 seven days unless held under the project's retention policy.
 

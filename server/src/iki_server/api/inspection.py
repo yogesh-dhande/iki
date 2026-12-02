@@ -6,17 +6,19 @@ from uuid import UUID
 
 from django.http import HttpRequest, HttpResponse
 from django.utils import timezone
-from ninja import Field, Router, Schema
+from ninja import Field, Query, Router, Schema
 from ninja.responses import Status
 from pydantic import ConfigDict
 
-from iki_server.api.common import caller, project
+from iki_server.api.common import caller, project, require
 from iki_server.api.files import ContentUrlOut, _invalid, _storage
+from iki_server.api.pagination import PageParams, page
 from iki_server.api.problems import Problem
+from iki_server.api.schemas import Page
 from iki_server.bundles import inspection
 from iki_server.bundles.models import BundleExport
 from iki_server.files import storage
-from iki_server.org.permissions import can
+from iki_server.org.permissions import Action, can
 from iki_server.org.services import Refused
 
 router = Router(tags=["inspection"])
@@ -59,6 +61,7 @@ class InspectionOut(Schema):
     file_name: str
     media_type: str
     size: int | None
+    reason: str
     sha256: str
     error: str
     result: InspectionResult | None
@@ -95,8 +98,10 @@ def _mine(request: HttpRequest, export_id: UUID) -> BundleExport:
         .filter(pk=export_id, requested_by=user, inspection__isnull=False)
         .first()
     )
-    if made is None or not can(
-        user, inspection.action(made.inspection_plan()["kind"]), made.project
+    if (
+        made is None
+        or not can(user, Action.PROJECT_READ, made.project)
+        or not can(user, inspection.action(made.inspection_plan()["kind"]), made.project)
     ):
         raise Problem(404, "No such inspection export, or it isn't yours to see.")
     return made
@@ -112,7 +117,8 @@ def start_inspection(
 ) -> Status[BundleExport]:
     """Queue a PDF or verifiable inspection pack. Revisions are frozen in the request."""
     user = caller(request)
-    target = project(user, project_id, inspection.action(payload.kind))
+    target = project(user, project_id, Action.PROJECT_READ)
+    require(user, inspection.action(payload.kind), target)
     _storage()
     try:
         made = inspection.start(
@@ -126,6 +132,21 @@ def start_inspection(
     except Refused as error:
         raise _invalid(error) from None
     return Status(202, made)
+
+
+@router.get("/projects/{project_id}/inspection-exports", response=Page[InspectionOut])
+def list_inspections(
+    request: HttpRequest, project_id: UUID, params: Query[PageParams]
+) -> dict[str, Any]:
+    """The inspection exports you requested in this project, newest first."""
+    user = caller(request)
+    target = project(user, project_id, Action.PROJECT_READ)
+    rows = BundleExport.objects.filter(
+        project=target, requested_by=user, inspection__isnull=False
+    ).select_related("project")
+    if not can(user, Action.PROJECT_EXPORT, target):
+        rows = rows.filter(inspection__kind="copy")
+    return page(rows, params, newest_first=True)
 
 
 @router.get("/inspection-exports/{export_id}", response=InspectionOut)

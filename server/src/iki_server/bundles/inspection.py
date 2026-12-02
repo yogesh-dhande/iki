@@ -67,7 +67,7 @@ def start(
     linked: bool,
     reason: str,
 ) -> BundleExport:
-    if not can(user, action(kind), project):
+    if not can(user, Action.PROJECT_READ, project) or not can(user, action(kind), project):
         raise Refused("You can't export inspection evidence from this project.")
     if not records or len(records) > MAX_RECORDS:
         raise Refused(f"Pick between 1 and {MAX_RECORDS:,} records.", field="records")
@@ -249,6 +249,17 @@ def _neighbors(
         .order_by("id")
         .values_list("node_id", "on_id", "revision")[: limit + 1]
     )
+    captures = list(
+        NotebookCaptureRow.objects.filter(
+            record_id__in=[uuid.UUID(pk) for pk in frontier],
+            capture__entity_id__in=readable.values("pk"),
+        )
+        .order_by("record_id")
+        .values_list("capture__entity_id", "record_id", "revision")[
+            : max(0, limit + 1 - len(edges))
+        ]
+    )
+    edges.extend(captures)
     if len(edges) > limit:
         raise Refused("This record's linked evidence is too large. Pick a set of records instead.")
     next_ids: set[str] = set()
@@ -351,7 +362,11 @@ def write(context: TaskContext[Any, Any], export_id: str) -> str:
             work = Path(directory)
             out = work / file_name(made)
             with snapshot():
-                if not user.is_active or not can(user, action(plan["kind"]), made.project):
+                if (
+                    not user.is_active
+                    or not can(user, Action.PROJECT_READ, made.project)
+                    or not can(user, action(plan["kind"]), made.project)
+                ):
                     raise export.ExportError("You no longer have access to export this evidence.")
                 evidence = inspection_evidence.collect(
                     user,

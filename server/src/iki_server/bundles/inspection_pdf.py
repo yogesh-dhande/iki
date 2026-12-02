@@ -67,7 +67,7 @@ class Images:
                     io.BytesIO(data), formats=["PNG", "JPEG", "TIFF", "WEBP", "GIF"]
                 ) as original:
                     if original.width * original.height <= MAX_IMAGE_PIXELS:
-                        if getattr(original, "n_frames", 1) > 1:
+                        if getattr(original, "is_animated", False):
                             _note(self.evidence, "image_first_frames")
                         oriented = ImageOps.exif_transpose(original)
                         # New pixels carry no metadata, scripts, original profiles or attachments.
@@ -291,8 +291,20 @@ def _record(
     if not signatures:
         pdf.paragraph("No signatures for this revision or its history.")
     for sig in signatures:
-        pdf.paragraph(proof.manifestation(json.loads(sig["document"])))
+        document = json.loads(sig["document"])
+        pdf.paragraph(proof.manifestation(document))
         pdf.paragraph(f"Signed revision {sig['revision']} · {sig['id']}")
+        if reason := document.get("reason"):
+            pdf.paragraph(reason)
+        for group in document.get("evidence", {}).values():
+            pdf.paragraph(group["label"])
+            for pin in group["records"]:
+                pdf.paragraph(
+                    f"{pin['hrid']} · Revision {pin['revision']}\n"
+                    f"Signed content SHA-256 {pin['content_sha256']}"
+                )
+            if group["unseen"]:
+                pdf.paragraph(f"Withheld when signing: {group['unseen']}.")
         if withdrawn := sig["withdrawn"]:
             who = _person(evidence, withdrawn["by"])
             pdf.paragraph(f"Withdrawn by {who} at {withdrawn['at']}: {withdrawn['reason']}")

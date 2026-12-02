@@ -1710,6 +1710,12 @@ class Inspections(_Part):
             ),
         )
 
+    def list(self, project: str, *, limit: int = DEFAULT_LIMIT) -> Results[InspectionOut]:
+        """Your inspection exports in a project, newest first."""
+        return _pages(
+            self._client, _path("/projects/{id}/inspection-exports", id=project), limit=limit
+        )
+
     def get(self, export_id: str) -> InspectionOut:
         """Poll an inspection export you requested."""
         return cast(

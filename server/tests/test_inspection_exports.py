@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import pytest
 import requests
-from api_client import Api, problem
+from api_client import Api, problem, seen
 from django.conf import settings
 from org_world import World
 from PIL import Image
@@ -20,6 +20,9 @@ from test_bundle_exports import TRUSTED, run_tasks
 from test_notebook_capture import row, submit, table
 from test_notebook_capture import world as world
 from test_notebook_entries import draft_path, make, prose, response, section
+from test_notebook_protocols import approve, family, publish, run_url, start_with, step
+from test_notebook_protocols import draft as protocol_draft
+from test_notebook_protocols import world as protocol_world
 from test_oauth import bearer, signed_in_token
 from test_signatures import signed
 
@@ -33,6 +36,7 @@ from iki_server.org.models import Project, ProjectRole
 from iki_server.signatures import offline, proof
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("s3")]
+__all__ = ["protocol_world", "world"]
 
 
 def start(
@@ -124,9 +128,49 @@ def test_copy_paginates_notebook_content_and_embeds_the_checked_image(
     assert AuditEvent.objects.filter(action="inspection.downloaded").count() == 1
 
 
-def test_pack_and_pdf_agree_at_the_frozen_signed_revision(world: World, tmp_path: Path) -> None:
+def test_copy_matches_a_protocol_outcome_to_the_instruction(protocol_world: World) -> None:
+    world = protocol_world
+    source = protocol_draft(world, family(world), "1", body=[step("Use the primary instrument.")])
+    approve(world, source)
+    response(publish(world, source))
+    entry = response(start_with(world, source), 201)
     author = Api(world.browser("editor"))
-    root = make(world, title="Frozen µL observations", body=[prose("Observed endpoint")])
+    protocol = run_url(entry)
+    run = response(author.get(protocol))
+    [instruction] = run["steps"]
+    response(
+        author.put(
+            f"{protocol}/steps/{instruction['block_id']}",
+            {
+                "status": "done_with_deviation",
+                "reason": "Primary under maintenance.",
+                "performed": "Used backup instrument.",
+            },
+            headers=seen(run["revision"]),
+        )
+    )
+    api, url = start(world, [{"record": entry["id"]}], "copy", user="viewer")
+    content, _ = download(api, url)
+    text = _text(content)
+    assert "Use the primary instrument." in text
+    assert "done with deviation · Editor" in text
+    assert "Used backup instrument." in text and "Primary under maintenance." in text
+    assert "Required outcome not recorded." not in text
+
+
+def test_pack_and_pdf_agree_at_the_frozen_signed_revision(
+    world: World,
+    tmp_path: Path,
+    s3: Any,
+) -> None:
+    author = Api(world.browser("editor"))
+    original_bytes = b"Original endpoint data"
+    original = _file(world, s3, original_bytes, "endpoint.txt", "text/plain")
+    root = make(
+        world,
+        title="Frozen µL observations",
+        body=[prose("Observed endpoint"), {"kind": "file", "file": str(original.pk)}],
+    )
     entry = make(
         world,
         title="Captured result",
@@ -141,6 +185,7 @@ def test_pack_and_pdf_agree_at_the_frozen_signed_revision(world: World, tmp_path
     assert signature is not None
     api, url = start(world, [{"record": root["id"]}], linked=True)
     services.update(world.users["admin"], captured, {"label": "A later edit"}, expected_revision=1)
+    make(world, title="Late linked evidence", part_of=root["id"])
     data, ready = download(api, url)
     archive = tmp_path / "inspection.iki-bundle.tar.gz"
     archive.write_bytes(data)
@@ -155,12 +200,17 @@ def test_pack_and_pdf_agree_at_the_frozen_signed_revision(world: World, tmp_path
     verification = offline.verify(bundle)
     assert verification and all(v.valid for v in verification)
     with tarfile.open(archive) as tar:
+        blob = tar.extractfile(f"blobs/sha256/{original.sha256}")
+        assert blob is not None and blob.read() == original_bytes
         for copy in copies:
             stream = tar.extractfile(copy["path"])
             assert stream is not None
             text = _text(stream.read())
             assert f"Revision {copy['revision']}" in text
             assert "A later edit" not in text
+            if copy["record"] == root["id"]:
+                assert original.sha256 in text
+                assert copy["content"]["files"] == {str(original.pk): original.sha256}
             if copy["record"] == entry["id"]:
                 assert "Original sample" in text and "ug/mL" in text
                 assert proof.manifestation(json.loads(signature.document)) in text
@@ -168,9 +218,9 @@ def test_pack_and_pdf_agree_at_the_frozen_signed_revision(world: World, tmp_path
                 assert "Original sample" in text
     with pytest.raises(reading.BundleError, match="changed"):
         altered = tmp_path / "altered.tar.gz"
-        with tarfile.open(archive) as original, tarfile.open(altered, "w:gz") as modified:
-            for member in original:
-                stream = original.extractfile(member)
+        with tarfile.open(archive) as source, tarfile.open(altered, "w:gz") as modified:
+            for member in source:
+                stream = source.extractfile(member)
                 assert stream is not None
                 payload = stream.read()
                 if member.name == copies[0]["path"]:
@@ -199,6 +249,9 @@ def test_withheld_records_and_post_export_permissions(world: World, tmp_path: Pa
             assert stream is not None
             assert str(private.pk).encode() not in stream.read()
     assert "Sensitive sample" not in str(ready)
+    collection = f"/projects/{world.project.pk}/inspection-exports"
+    assert [row["id"] for row in api.every(collection)] == [ready["id"]]
+    assert not Api(world.browser("viewer")).every(collection)
     problem(Api(world.browser("viewer")).get(url), 404, "not_found")
     problem(api.get(f"/bundles/{ready['id']}"), 404, "not_found")
 
