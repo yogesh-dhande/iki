@@ -153,8 +153,11 @@ def test_another_projects_objects_are_never_reached(
             "/imports",
             "/spreadsheet-imports",
             "/entity-exports",
+            "/inspection-exports",
         )
-    ) or (template.endswith(("/bundles", "/imports", "/spreadsheet-imports"))):
+    ) or (
+        template.endswith(("/bundles", "/imports", "/spreadsheet-imports", "/inspection-exports"))
+    ):
         request.getfixturevalue("s3")
         settings = request.getfixturevalue("settings")
         settings.IKI_FILES_REGISTER_LOCATIONS = ["s3://lab-data/runs/"]

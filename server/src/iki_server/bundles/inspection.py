@@ -18,6 +18,7 @@ from django.tasks import TaskContext
 from django.utils import timezone
 
 from iki_server.accounts.models import User
+from iki_server.api.problems import Problem
 from iki_server.audit import log as audit
 from iki_server.bundles import export, exports
 from iki_server.bundles.models import BundleExport, ExportState
@@ -81,6 +82,8 @@ def start(
     with snapshot():
         frozen_at = timezone.now()
         pins, withheld = _freeze(user, project, records, linked=linked, pack=kind == "pack")
+        if not pins:
+            raise Problem(404, "No selected record can be read in this project.")
         locked_records = [
             str(pk)
             for pk in Entity.objects.filter(
@@ -141,8 +144,6 @@ def _limit_pending(user: User) -> None:
         ).count()
         >= 3
     ):
-        from iki_server.api.problems import Problem
-
         raise Problem(
             429,
             "Wait for an inspection export to finish before starting another.",

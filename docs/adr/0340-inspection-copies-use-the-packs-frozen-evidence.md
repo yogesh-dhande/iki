@@ -35,8 +35,8 @@ The PDF renders that same evidence. Inspection packs verify with
 partial selections and records from more than one project, so importing
 them is refused.
 
-A requested record or a reference that the exporter may discover can be
-withheld. The result records a count without identities. A record whose
+An export request must resolve at least one readable selection. A requested
+record or a reference that the exporter may discover can be withheld. The result records a count without identities. A record whose
 exact history or signature would disclose a hidden reference is withheld in
 full, preserving the meaning of the signature proof. A hidden backlink
 belongs to its unreadable source and is invisible, as on other graph walks

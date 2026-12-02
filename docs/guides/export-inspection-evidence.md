@@ -28,7 +28,9 @@ requests a linked pack for one lot.
 Set `kind` to `copy` for a single PDF. Specify a `revision` alongside a
 record's UUID or HRID to choose a saved revision. A pack without `linked`
 takes the selected records and their explicitly pinned evidence. A linked
-pack also follows the graph from its anchor.
+pack also follows the graph from its anchor. A request needs at least one
+readable selection in the project. When a pack includes a readable
+selection, inaccessible records are counted as withheld.
 
 The POST returns HTTP 202 and the export ID. Poll
 `/api/v1/inspection-exports/{id}` through `queued` and `writing`. When
