@@ -1,4 +1,4 @@
-# 0340. Deployment migrations start from a verified recovery point
+# 0344. Deployment migrations start from a verified recovery point
 
 - Status: Accepted
 - Date: 2026-12-02
