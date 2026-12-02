@@ -6537,6 +6537,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{team_id}/members/{user_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview a proposed roster change
+         * @description Shows changes in the person's effective roles and named open work without saving.
+         */
+        post: operations["iki_server_api_teams_preview_member_change"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{team_id}/members/{user_id}/role": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Appoint or remove a Team Admin
+         * @description Only Org Admins can change the role of an existing team member.
+         */
+        put: operations["iki_server_api_teams_set_member_role"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/triggers": {
         parameters: {
             query?: never;
@@ -26145,6 +26185,46 @@ export interface components {
              */
             reason: string;
         };
+        /** TeamCan */
+        TeamCan: {
+            /**
+             * Manage Admins
+             * @description Appoint and remove Team Admins.
+             */
+            manage_admins: boolean;
+            /**
+             * Manage Roster
+             * @description Preview, add and remove ordinary team members.
+             */
+            manage_roster: boolean;
+        };
+        /** TeamDetailOut */
+        TeamDetailOut: {
+            /** Archived */
+            archived: boolean;
+            can: components["schemas"]["TeamCan"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Description */
+            description: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Linked Groups
+             * @description Identity provider groups that decide the members, if any.
+             */
+            linked_groups: string[];
+            /** Name */
+            name: string;
+            /** Slug */
+            slug: string;
+        };
         /** TeamFilters */
         TeamFilters: {
             /** Archived */
@@ -26183,6 +26263,11 @@ export interface components {
              * Format: date-time
              */
             added_at: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "member" | "admin";
             user: components["schemas"]["UserOut"];
         };
         /** TeamOut */
@@ -26231,6 +26316,80 @@ export interface components {
             name: string;
             /** Slug */
             slug: string;
+        };
+        /** TeamRoleIn */
+        TeamRoleIn: {
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "member" | "admin";
+        };
+        /** TeamRosterAssignmentImpact */
+        TeamRosterAssignmentImpact: {
+            /** Eligible After */
+            eligible_after: boolean;
+            /** Field */
+            field: string;
+            /** Field Label */
+            field_label: string;
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             * @description ID of the assigned record.
+             */
+            id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             * @description The project whose members can do this assignment.
+             */
+            project_id: string;
+            /** Required Lab Role */
+            required_lab_role: string | null;
+            /** Type */
+            type: string;
+        };
+        /** TeamRosterPreviewIn */
+        TeamRosterPreviewIn: {
+            /**
+             * Assignment Cursor
+             * @description The previous preview’s next_assignment_cursor.
+             */
+            assignment_cursor?: string | null;
+            /**
+             * Operation
+             * @enum {string}
+             */
+            operation: "add" | "remove";
+        };
+        /** TeamRosterPreviewOut */
+        TeamRosterPreviewOut: {
+            /**
+             * Assignments
+             * @description Open assignments naming the person whose eligibility would change, among records the caller can read. At most 100.
+             */
+            assignments: components["schemas"]["TeamRosterAssignmentImpact"][];
+            /** Changes Membership */
+            changes_membership: boolean;
+            /** Next Assignment Cursor */
+            next_assignment_cursor: string | null;
+            /** Projects */
+            projects: components["schemas"]["TeamRosterProjectImpact"][];
+        };
+        /** TeamRosterProjectImpact */
+        TeamRosterProjectImpact: {
+            /** Lab Roles Gained */
+            lab_roles_gained: string[];
+            /** Lab Roles Lost */
+            lab_roles_lost: string[];
+            project: components["schemas"]["ProjectRef"];
+            /** Role After */
+            role_after: ("viewer" | "editor" | "runner" | "admin") | null;
+            /** Role Before */
+            role_before: ("viewer" | "editor" | "runner" | "admin") | null;
         };
         /** TrackOut */
         TrackOut: {
@@ -56963,7 +57122,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TeamOut"];
+                    "application/json": components["schemas"]["TeamDetailOut"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -57284,6 +57443,182 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_teams_preview_member_change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamRosterPreviewIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamRosterPreviewOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_teams_set_member_role: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamRoleIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamMemberOut"];
+                };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
             401: {

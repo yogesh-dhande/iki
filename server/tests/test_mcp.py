@@ -146,6 +146,13 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "whoami",
         "list_work_items",
         "list_projects",
+        "list_teams",
+        "get_team",
+        "list_team_members",
+        "preview_team_roster_change",
+        "add_team_member",
+        "remove_team_member",
+        "set_team_member_role",
         "list_lab_roles",
         "list_lab_lists",
         "list_lab_list_options",
@@ -252,6 +259,9 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "rerun_workflow_run",
     ]
     writes = {
+        "add_team_member",
+        "remove_team_member",
+        "set_team_member_role",
         "create_app",
         "create_view",
         "preview_app",
@@ -365,6 +375,46 @@ async def test_a_token_for_the_mcp_server_works_its_tools(world: World) -> None:
 
 
 # --- Reading ------------------------------------------------------------------------------------
+
+
+async def test_team_tools_preview_and_apply_as_the_signed_in_person(world: World) -> None:
+    team = str(world.team.pk)
+    maintainer = str(world.users["team_member"].pk)
+    member = str(world.users["outsider"].pk)
+    admin_token = await token_for(world, "org_admin", scope="read admin")
+    promoted = data(
+        await tool(admin_token, "set_team_member_role", team=team, user=maintainer, role="admin")
+    )
+    assert promoted["role"] == "admin"
+
+    token = await token_for(world, "team_member", scope="read admin")
+    assert data(await tool(token, "get_team", team=team))["can"]["manage_roster"]
+    impact = data(
+        await tool(token, "preview_team_roster_change", team=team, user=member, operation="add")
+    )
+    assert impact == {
+        "changes_membership": True,
+        "projects": [],
+        "assignments": [],
+        "next_assignment_cursor": None,
+    }
+    assert [
+        item["user"]["id"]
+        for item in data(await tool(token, "list_team_members", team=team))["items"]
+    ] == [maintainer]
+    assert data(await tool(token, "add_team_member", team=team, user=member))["role"] == "member"
+    assert data(await tool(token, "remove_team_member", team=team, user=member)) == {
+        "removed": True
+    }
+
+    await ProjectMembership.objects.acreate(
+        project=world.project, user=world.users["team_member"], role=ProjectRole.VIEWER
+    )
+    limited = await token_for(world, "team_member", scope="read admin", projects=[world.project])
+    denied = await tool(
+        limited, "preview_team_roster_change", team=team, user=member, operation="add"
+    )
+    assert denied.get("isError") is True
 
 
 async def test_tools_answer_as_the_api_does(world: World) -> None:

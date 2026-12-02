@@ -49,11 +49,13 @@ from iki_server.api.protocols import (
     ProtocolVersionPatch,
 )
 from iki_server.api.runs import MAX_BATCH
+from iki_server.api.schemas import TeamRoleName
 from iki_server.entities.folders import DeleteMode
 from iki_server.entities.record_exports import MAX_RECORDS
 from iki_server.files.listing import Sort as FileSort
 from iki_server.graph import queries
 from iki_server.mcp.api import Query, call, path, web_url
+from iki_server.org.services import RosterOperation
 from iki_server.runs.models import RunStatus
 
 INSTRUCTIONS = """\
@@ -107,6 +109,8 @@ Cursor = Annotated[
 ]
 Limit = Annotated[int, Field(ge=1, le=MAX_LIMIT, description="Items per page.")]
 FileId = Annotated[UUID, Field(description="The file's ID from find_files or a file field.")]
+TeamId = Annotated[UUID, Field(description="The team's ID from list_teams.")]
+UserId = Annotated[UUID, Field(description="The person's Iki user ID.")]
 Revision = Annotated[
     int,
     Field(
@@ -423,6 +427,74 @@ def build() -> MCPServer:
         projects; tools take a project's ID."""
         query = {"member": member, "archived": archived, "limit": limit, "cursor": cursor}
         return answer(await call("GET", "/projects", query=query))
+
+    @server.tool(annotations=READ, title="List teams")
+    async def list_teams(limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None) -> CallToolResult:
+        """The teams the person can see. Org Admins can see every team."""
+        return answer(await call("GET", "/teams", query={"limit": limit, "cursor": cursor}))
+
+    @server.tool(annotations=READ, title="Get a team")
+    async def get_team(team: TeamId) -> CallToolResult:
+        """A team's identity provider groups and the person's roster permissions."""
+        return answer(await call("GET", path("/teams/{t}", t=str(team))))
+
+    @server.tool(annotations=READ, title="List team members")
+    async def list_team_members(
+        team: TeamId, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
+    ) -> CallToolResult:
+        """The team's members and which of them are Team Admins."""
+        return answer(
+            await call(
+                "GET",
+                path("/teams/{t}/members", t=str(team)),
+                query={"limit": limit, "cursor": cursor},
+            )
+        )
+
+    @server.tool(annotations=READ, title="Preview a team roster change")
+    async def preview_team_roster_change(
+        team: TeamId,
+        user: UserId,
+        operation: RosterOperation,
+        assignment_cursor: Annotated[
+            str | None, Field(description="The previous preview's next_assignment_cursor.")
+        ] = None,
+    ) -> CallToolResult:
+        """Preview a person's effective project roles, lab roles and named open assignments
+        affected by adding or removing them. A roster admin can preview without saving."""
+        return answer(
+            await call(
+                "POST",
+                path("/teams/{t}/members/{u}/preview", t=str(team), u=str(user)),
+                body={"operation": operation, "assignment_cursor": assignment_cursor},
+            )
+        )
+
+    @server.tool(annotations=CHANGE, title="Add a team member")
+    async def add_team_member(team: TeamId, user: UserId) -> CallToolResult:
+        """Add an existing person to the team, giving them its project roles. Use
+        preview_team_roster_change before asking the person to confirm."""
+        return answer(await call("PUT", path("/teams/{t}/members/{u}", t=str(team), u=str(user))))
+
+    @server.tool(annotations=CHANGE, title="Remove a team member")
+    async def remove_team_member(team: TeamId, user: UserId) -> CallToolResult:
+        """Remove someone from the team's roster and take away the access it gives them.
+        Use preview_team_roster_change before asking the person to confirm."""
+        await call("DELETE", path("/teams/{t}/members/{u}", t=str(team), u=str(user)))
+        return answer({"removed": True})
+
+    @server.tool(annotations=CHANGE, title="Set a team member's role")
+    async def set_team_member_role(
+        team: TeamId, user: UserId, role: TeamRoleName
+    ) -> CallToolResult:
+        """An Org Admin appoints (admin) or removes (member) a Team Admin on the roster."""
+        return answer(
+            await call(
+                "PUT",
+                path("/teams/{t}/members/{u}/role", t=str(team), u=str(user)),
+                body={"role": role},
+            )
+        )
 
     @server.tool(annotations=READ, title="List lab roles")
     async def list_lab_roles(limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None) -> CallToolResult:

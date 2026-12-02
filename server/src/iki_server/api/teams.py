@@ -6,15 +6,27 @@ from uuid import UUID
 from django.db import transaction
 from django.db.models import Prefetch
 from django.http import HttpRequest
-from ninja import Field, Query, Router, Status
+from ninja import Field, Query, Router, Schema, Status
 
 from iki_server.api.common import caller, person, require, team
 from iki_server.api.pagination import PageParams, page
 from iki_server.api.problems import Problem
-from iki_server.api.schemas import Page, TeamIn, TeamMemberOut, TeamOut, TeamPatch
-from iki_server.org import permissions, services
-from iki_server.org.models import Team
+from iki_server.api.schemas import (
+    Page,
+    ProjectRef,
+    ProjectRoleName,
+    TeamDetailOut,
+    TeamIn,
+    TeamMemberOut,
+    TeamOut,
+    TeamPatch,
+    TeamRoleName,
+    role_name,
+)
+from iki_server.org import permissions, roster, services
+from iki_server.org.models import Team, TeamMembership, TeamRole
 from iki_server.org.permissions import Action
+from iki_server.org.services import RosterOperation
 
 router = Router(tags=["teams"])
 
@@ -54,7 +66,7 @@ def create_team(request: HttpRequest, payload: TeamIn) -> Status[Team]:
     return Status(201, services.create_team(payload.name.strip(), payload.description, by=me))
 
 
-@router.get("/teams/{team_id}", response=TeamOut, summary="A team")
+@router.get("/teams/{team_id}", response=TeamDetailOut, summary="A team")
 def get_team(request: HttpRequest, team_id: UUID) -> Team:
     return team(caller(request), team_id)
 
@@ -85,13 +97,11 @@ def list_members(request: HttpRequest, team_id: UUID, params: Query[PageParams])
 @router.put(
     "/teams/{team_id}/members/{user_id}", response=TeamMemberOut, summary="Add someone to a team"
 )
-def add_member(request: HttpRequest, team_id: UUID, user_id: UUID) -> Any:  # noqa: ANN401
+def add_member(request: HttpRequest, team_id: UUID, user_id: UUID) -> TeamMembership:
     """Refused while identity provider groups decide the team's members."""
     me = caller(request)
-    found = team(me, team_id, Action.TEAM_MANAGE)
-    subject = person(user_id)
-    services.add_team_member(found, subject, by=me)
-    return found.memberships.select_related("user").get(user=subject)
+    found = team(me, team_id, Action.TEAM_ROSTER_MANAGE)
+    return services.add_team_member(found, person(user_id), by=me)
 
 
 @router.delete(
@@ -99,9 +109,99 @@ def add_member(request: HttpRequest, team_id: UUID, user_id: UUID) -> Any:  # no
 )
 def remove_member(request: HttpRequest, team_id: UUID, user_id: UUID) -> Status[None]:
     me = caller(request)
-    found = team(me, team_id, Action.TEAM_MANAGE)
-    subject = person(user_id)
-    if not found.memberships.filter(user=subject).exists():
+    found = team(me, team_id, Action.TEAM_ROSTER_MANAGE)
+    if not services.remove_team_member(found, person(user_id), by=me):
         raise Problem(404, "That person isn’t in the team.")
-    services.remove_team_member(found, subject, by=me)
     return Status(204, None)
+
+
+class TeamRoleIn(Schema):
+    role: TeamRoleName
+
+
+@router.put(
+    "/teams/{team_id}/members/{user_id}/role",
+    response=TeamMemberOut,
+    summary="Appoint or remove a Team Admin",
+)
+def set_member_role(
+    request: HttpRequest, team_id: UUID, user_id: UUID, payload: TeamRoleIn
+) -> TeamMembership:
+    """Only Org Admins can change the role of an existing team member."""
+    me = caller(request)
+    found = team(me, team_id, Action.TEAM_MANAGE)
+    membership = services.set_team_role(found, person(user_id), TeamRole(payload.role), by=me)
+    if membership is None:
+        raise Problem(404, "That person isn’t in the team.")
+    return membership
+
+
+class TeamRosterPreviewIn(Schema):
+    operation: RosterOperation
+    assignment_cursor: str | None = Field(
+        None, description="The previous preview’s next_assignment_cursor.", max_length=1024
+    )
+
+
+class TeamRosterProjectImpact(Schema):
+    project: ProjectRef
+    role_before: ProjectRoleName | None
+    role_after: ProjectRoleName | None
+    lab_roles_gained: list[str]
+    lab_roles_lost: list[str]
+
+    @staticmethod
+    def resolve_role_before(impact: roster.ProjectImpact) -> ProjectRoleName | None:
+        return role_name(impact.role_before)
+
+    @staticmethod
+    def resolve_role_after(impact: roster.ProjectImpact) -> ProjectRoleName | None:
+        return role_name(impact.role_after)
+
+
+class TeamRosterAssignmentImpact(Schema):
+    id: UUID = Field(description="ID of the assigned record.")
+    hrid: str
+    type: str
+    project_id: UUID = Field(description="The project whose members can do this assignment.")
+    field: str
+    field_label: str
+    required_lab_role: str | None
+    eligible_after: bool
+
+
+class TeamRosterPreviewOut(Schema):
+    changes_membership: bool
+    projects: list[TeamRosterProjectImpact]
+    assignments: list[TeamRosterAssignmentImpact] = Field(
+        description="Open assignments naming the person whose eligibility would change, "
+        "among records the caller can read. At most 100."
+    )
+    next_assignment_cursor: str | None
+
+
+@router.post(
+    "/teams/{team_id}/members/{user_id}/preview",
+    response=TeamRosterPreviewOut,
+    summary="Preview a proposed roster change",
+)
+def preview_member_change(
+    request: HttpRequest, team_id: UUID, user_id: UUID, payload: TeamRosterPreviewIn
+) -> roster.Preview:
+    """Shows changes in the person's effective roles and named open work without saving."""
+    me = caller(request)
+    found = team(me, team_id, Action.TEAM_ROSTER_MANAGE)
+    try:
+        return roster.preview(
+            found,
+            person(user_id),
+            payload.operation,
+            by=me,
+            assignment_cursor=payload.assignment_cursor,
+        )
+    except roster.BadCursor as error:
+        raise Problem(
+            422,
+            "That cursor doesn’t belong to this roster preview.",
+            errors=[{"pointer": "#/assignment_cursor", "detail": "Use this preview’s cursor."}],
+        ) from error

@@ -1,0 +1,140 @@
+"""Preview the access and named work affected by a change to a team roster."""
+
+from collections import defaultdict
+from dataclasses import dataclass
+from uuid import UUID
+
+from django.core import signing
+from django.db import transaction
+from django.db.models import Q
+
+from iki_server.accounts.models import User
+from iki_server.entities import assignments
+from iki_server.org import lab_roles, services
+from iki_server.org.models import Project, ProjectMembership, ProjectRole, Team, TeamMembership
+from iki_server.org.services import RosterOperation
+
+ASSIGNMENT_LIMIT = 100
+_CURSOR_SALT = "iki.org.roster.assignments"
+
+
+@dataclass(frozen=True)
+class ProjectImpact:
+    project: Project
+    role_before: ProjectRole | None
+    role_after: ProjectRole | None
+    lab_roles_gained: list[str]
+    lab_roles_lost: list[str]
+
+
+@dataclass(frozen=True)
+class Preview:
+    changes_membership: bool
+    projects: list[ProjectImpact]
+    assignments: list[assignments.NamedWork]
+    next_assignment_cursor: str | None
+
+
+class BadCursor(ValueError):  # noqa: N818 - reads as "the cursor is bad"
+    """The cursor doesn't belong to this roster preview."""
+
+
+def _roles(grants: list[ProjectMembership]) -> tuple[ProjectRole | None, frozenset[str]]:
+    if not grants:
+        return None, frozenset()
+    declared = lab_roles.declared()
+    return (
+        ProjectRole(max(grant.role for grant in grants)),
+        frozenset(
+            role.role for grant in grants for role in grant.lab_roles.all() if role.role in declared
+        ),
+    )
+
+
+def _project_impacts(team: Team, user: User, *, adding: bool) -> list[ProjectImpact]:
+    if not user.is_active:
+        return []
+    team_grants = ProjectMembership.objects.filter(team=team).values("project_id")
+    other_teams = TeamMembership.objects.filter(user=user).values("team_id")
+    grants = (
+        ProjectMembership.objects.filter(project_id__in=team_grants)
+        .filter(Q(team=team) | Q(user=user) | Q(team_id__in=other_teams))
+        .select_related("project")
+        .prefetch_related("lab_roles")
+        .order_by("project__name", "project_id", "pk")
+    )
+    by_project: dict[UUID, list[ProjectMembership]] = defaultdict(list)
+    for grant in grants:
+        by_project[grant.project_id].append(grant)
+
+    impacts = []
+    for project_grants in by_project.values():
+        project = project_grants[0].project
+        with_team = _roles(project_grants)
+        without = _roles([grant for grant in project_grants if grant.team_id != team.pk])
+        if with_team == without:
+            continue
+        (role_before, labs_before), (role_after, labs_after) = (
+            (without, with_team) if adding else (with_team, without)
+        )
+        impacts.append(
+            ProjectImpact(
+                project,
+                role_before,
+                role_after,
+                sorted(labs_after - labs_before),
+                sorted(labs_before - labs_after),
+            )
+        )
+    return impacts
+
+
+@transaction.atomic
+def preview(
+    team: Team,
+    user: User,
+    operation: RosterOperation,
+    *,
+    by: User,
+    assignment_cursor: str | None = None,
+) -> Preview:
+    locked = Team.objects.select_for_update(no_key=True).get(pk=team.pk)
+    membership = services.roster_membership(locked, user, operation, by=by)
+    signer = signing.Signer(salt=_CURSOR_SALT)
+    context = [str(locked.pk), str(user.pk), str(by.pk), operation]
+    after = None
+    if assignment_cursor:
+        try:
+            cursor_context, type_name, field, record_id = signer.unsign_object(assignment_cursor)
+            if cursor_context != context:
+                raise ValueError
+            after = (type_name, field, UUID(record_id))
+        except (signing.BadSignature, ValueError) as error:
+            raise BadCursor from error
+    adding = operation == "add"
+    if adding == (membership is not None):
+        return Preview(False, [], [], None)
+    projects = _project_impacts(locked, user, adding=adding)
+    named_work: list[assignments.NamedWork] = []
+    if projects and not user.is_placeholder and not user.is_service_account:
+        changed_roles: dict[UUID, frozenset[str | None]] = {}
+        for impact in projects:
+            roles: set[str | None] = set(impact.lab_roles_gained + impact.lab_roles_lost)
+            if impact.role_before is None or impact.role_after is None:
+                roles.add(None)
+            if roles:
+                changed_roles[impact.project.pk] = frozenset(roles)
+        if changed_roles:
+            named_work = assignments.named_open_work(
+                by,
+                user,
+                changed_roles,
+                eligible_after=adding,
+                limit=ASSIGNMENT_LIMIT + 1,
+                after=after,
+            )
+    next_cursor = None
+    if len(named_work) > ASSIGNMENT_LIMIT:
+        last = named_work[ASSIGNMENT_LIMIT - 1]
+        next_cursor = signer.sign_object([context, last.type, last.field, str(last.id)])
+    return Preview(True, projects, named_work[:ASSIGNMENT_LIMIT], next_cursor)

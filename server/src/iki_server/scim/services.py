@@ -18,7 +18,8 @@ from django.utils import timezone
 
 from iki_server.accounts.models import User, claim_placeholder
 from iki_server.audit import log as audit
-from iki_server.org.models import Team, TeamMembership
+from iki_server.org.models import Team, TeamMembership, TeamRole
+from iki_server.org.services import Refused
 from iki_server.scim.models import ScimGroup, ScimGroupMember
 
 #: How many names an audit event lists before only counting the rest.
@@ -211,7 +212,7 @@ def _members(ids: Iterable[UUID]) -> list[User]:
 
 
 def _teams_of_groups(groups: Any) -> list[Team]:  # noqa: ANN401 - a queryset of group IDs
-    return list(Team.objects.filter(scim_groups__in=groups).distinct())
+    return list(Team.objects.filter(scim_groups__in=groups).order_by("pk").distinct())
 
 
 def _people(users: Iterable[User]) -> list[str]:
@@ -373,7 +374,7 @@ def sync_team(team: Team) -> None:
     A team no group is linked to is left alone.
     """
     with transaction.atomic():
-        team = Team.objects.select_for_update().get(pk=team.pk)
+        team = Team.objects.select_for_update(no_key=True).get(pk=team.pk)
         groups = list(ScimGroup.objects.filter(team=team).order_by("display_name"))
         if not groups:
             return
@@ -416,6 +417,11 @@ def link_group(group: ScimGroup, team: Team, *, by: User) -> None:
         if group.team_id == team.pk:
             return
         previous = group.team
+        # Take the same locks as manual roster changes before switching authority.
+        ids = [team.pk] if previous is None else [team.pk, previous.pk]
+        list(Team.objects.filter(pk__in=ids).order_by("pk").select_for_update(no_key=True))
+        if team.memberships.filter(role=TeamRole.ADMIN).exists():
+            raise Refused(f"Remove the Team Admin roles in {team.name} before linking a group.")
         group.team = team
         group.save(update_fields=["team", "updated_at"])
         audit.record(
@@ -437,6 +443,7 @@ def unlink_group(group: ScimGroup, *, by: User) -> None:
         team = group.team
         if team is None:
             return
+        team = Team.objects.select_for_update(no_key=True).get(pk=team.pk)
         group.team = None
         group.save(update_fields=["team", "updated_at"])
         audit.record("scim.group_unlinked", actor=by, target=group, team=team)

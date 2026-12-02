@@ -197,6 +197,17 @@ TEAM_ADDED = register(
 TEAM_REMOVED = register(
     Kind("team.removed", "Removed from a team", "Someone removes you from a team.", group="Teams")
 )
+TEAM_ADMIN_GRANTED = register(
+    Kind("team.admin_granted", "Appointed Team Admin", "You become a Team Admin.", group="Teams")
+)
+TEAM_ADMIN_REVOKED = register(
+    Kind(
+        "team.admin_revoked",
+        "Team Admin role removed",
+        "You stop being a Team Admin.",
+        group="Teams",
+    )
+)
 APP_AWAITING_APPROVAL = register(
     Kind(
         "oauth.app_awaiting_approval",
