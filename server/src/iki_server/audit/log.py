@@ -34,6 +34,8 @@ logger = structlog.get_logger("iki.audit")
 
 #: Every action Iki records, with how the audit page describes it.
 ACTIONS: dict[str, str] = {
+    "deployment.read_only_enabled": "Turned on read-only mode",
+    "deployment.read_only_disabled": "Turned off read-only mode",
     "setup.link_created": "Created a setup link",
     "setup.completed": "Finished setup",
     "identity_provider.enabled": "Turned on an identity provider",

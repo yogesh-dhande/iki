@@ -35,6 +35,7 @@ import h11
 import structlog
 from cryptography.hazmat.primitives import serialization
 
+from iki_server.core import read_only
 from iki_server.runs import egress, outside
 from iki_spec import apis as spec_apis
 
@@ -314,6 +315,11 @@ class Gateway:
             for event in _plain(status, why):
                 _send(client, writer, event)
 
+        if await _db(read_only.reason):
+            refuse(409, "deployment_read_only: Iki is in read-only mode.")
+            if upstream is not None:
+                _close(upstream.writer)
+            return None
         if target.refused or target.api is None:
             refuse(403, target.refused or "Not allowed.")
             await _db(egress.record, tunnel.job_id, tunnel.host, tunnel.port, target.refused[:300])
@@ -497,6 +503,8 @@ class Gateway:
                 await asyncio.wait_for(stop.wait(), POLL_IDLE)
 
     async def _act(self, proxy: Proxy, due: outside.Due) -> None:
+        if await _db(read_only.reason):
+            return
         jobs = due.api.jobs
         assert jobs is not None  # noqa: S101 - only parks on APIs with jobs are due
         cancelling = due.what == "cancel"

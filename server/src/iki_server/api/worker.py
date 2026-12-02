@@ -39,6 +39,7 @@ from pydantic import field_validator
 
 from iki_server.api.problems import Problem, from_validation, response
 from iki_server.api.security import ANONYMOUS_LIMIT, _limit
+from iki_server.core import read_only
 from iki_server.entities import registry
 from iki_server.files import scan_state, storage
 from iki_server.files import services as files
@@ -61,6 +62,7 @@ from iki_server.runs import (
 )
 from iki_server.runs.models import Launch, RegistrationToken, Worker
 from iki_server.web.ratelimit import RateLimiter, client_key
+from iki_server.web.read_only import problem as read_only_problem
 
 #: The longest a lease request waits for a job.
 MAX_WAIT = 30.0
@@ -1015,12 +1017,15 @@ def _authenticate(request: HttpRequest) -> Worker:
 
 
 def _lease(worker: Worker) -> dict[str, Any] | None:
-    # A machine started for a setup build runs that, and nothing else (ADR 0075).
-    if worker.launch_id is not None and worker.launch is not None and worker.launch.setup_id:
-        setup = setups.lease(worker)
-        return setup[1] if setup is not None else None
-    found = queue.lease(worker)
-    return found[1] if found is not None else None
+    with read_only.write_window() as why:
+        if why:
+            raise read_only_problem(why)
+        # A machine started for a setup build runs that, and nothing else (ADR 0075).
+        if worker.launch_id is not None and worker.launch is not None and worker.launch.setup_id:
+            setup = setups.lease(worker)
+            return setup[1] if setup is not None else None
+        found = queue.lease(worker)
+        return found[1] if found is not None else None
 
 
 def _wait(request: HttpRequest) -> float:
@@ -1178,7 +1183,10 @@ async def lease(request: HttpRequest) -> HttpResponseBase:
     loop_time = asyncio.get_running_loop().time
     deadline = loop_time() + wait
     while True:
-        found = await db(_lease, worker)
+        try:
+            found = await db(_lease, worker)
+        except Problem as problem:
+            return response(problem)
         if found is not None:
             reply = HttpResponse(
                 json.dumps(found, separators=(",", ":")), content_type="application/json"

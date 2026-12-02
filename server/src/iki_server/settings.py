@@ -358,6 +358,7 @@ MIDDLEWARE = [
     "iki_server.audit.log.AuditContextMiddleware",
     "allauth.account.middleware.AccountMiddleware",
     "iki_server.accounts.session_policy.SessionPolicyMiddleware",
+    "iki_server.web.read_only.read_only_middleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 

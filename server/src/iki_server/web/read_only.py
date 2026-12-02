@@ -1,0 +1,93 @@
+"""Refuse mutating HTTP requests, with explicit exceptions for reads served by POST."""
+
+import re
+from collections.abc import Awaitable, Callable
+from typing import cast
+
+from asgiref.sync import async_to_sync, iscoroutinefunction, sync_to_async
+from django.http import HttpRequest, HttpResponse, HttpResponseBase
+from django.shortcuts import render
+from django.utils.decorators import sync_and_async_middleware
+
+from iki_server.api import problems
+from iki_server.core import read_only
+
+# These operations read data or create an export of it. Other POST operations
+# need admission, including upload part signing and callbacks from outside APIs.
+_READ_POST = re.compile(
+    r"/api/v1/(?:entities/search|components/.+/entities|helm/read|apps/check|"
+    r"entity-exports|projects/[^/]+/(?:bundles|inspection-exports|sheet-edits/check)|"
+    r"notebook-entries/[^/]+/result-tables/check|storage/scan/resolve|storage/labels|"
+    r"starters/.+/preview|plugins/[^/]+/preflight|teams/[^/]+/members/[^/]+/preview|"
+    r"receipts/[^/]+/put-away/(?:preview|placeable))"
+    r"|/worker/v1/(?:watch|jobs/[^/]+/(?:watch|files/[^/]+|checkpoints/[^/]+/download))"
+)
+# Sign-in and token refresh make it possible to carry on reading. The MCP
+# transport dispatches each tool back through this middleware as an API request.
+_TRANSPORT_POST = re.compile(
+    r"/(?:mcp|csp-report/|logout/|oauth/(?:token|revoke)/|"
+    r"accounts/(?:oidc/[^/]+/login/|saml/sso/(?:login|acs)/))"
+)
+# A lease is checked each time a long poll actually tries to claim work.
+_WORKER_LEASE = "/worker/v1/lease"
+_SIGNING_START = re.compile(r"/accounts/signing/[^/]+/")
+
+
+def _requires_write(request: HttpRequest) -> bool:
+    path = request.path_info
+    method = request.method
+    if method in ("GET", "HEAD", "OPTIONS"):
+        return bool(_SIGNING_START.fullmatch(path))
+    return not (
+        method == "POST"
+        and (path == _WORKER_LEASE or _READ_POST.fullmatch(path) or _TRANSPORT_POST.fullmatch(path))
+    )
+
+
+def problem(why: str) -> problems.Problem:
+    return problems.Problem(
+        409,
+        f"Iki is in read-only mode. {why}",
+        code="deployment_read_only",
+    )
+
+
+def refused(request: HttpRequest, why: str) -> HttpResponse:
+    if request.path_info.startswith(("/api/", "/worker/", "/scim/")):
+        return problems.response(problem(why))
+    return render(request, "web/read_only.html", {"read_only_reason": why}, status=409)
+
+
+def _handle(
+    get_response: Callable[[HttpRequest], HttpResponseBase], request: HttpRequest
+) -> HttpResponseBase:
+    with read_only.background_window() as why:
+        return refused(request, why) if why else get_response(request)
+
+
+SyncView = Callable[[HttpRequest], HttpResponseBase]
+AsyncView = Callable[[HttpRequest], Awaitable[HttpResponseBase]]
+
+
+@sync_and_async_middleware
+def read_only_middleware(get_response: SyncView | AsyncView) -> SyncView | AsyncView:
+    if iscoroutinefunction(get_response):
+        asynchronous_response = cast(AsyncView, get_response)
+        fenced = sync_to_async(_handle, thread_sensitive=True)
+        sync_response = async_to_sync(asynchronous_response)
+
+        async def asynchronous(request: HttpRequest) -> HttpResponseBase:
+            if _requires_write(request):
+                return await fenced(sync_response, request)
+            return await asynchronous_response(request)
+
+        return asynchronous
+
+    synchronous_response = cast(SyncView, get_response)
+
+    def synchronous(request: HttpRequest) -> HttpResponseBase:
+        if _requires_write(request):
+            return _handle(synchronous_response, request)
+        return synchronous_response(request)
+
+    return synchronous

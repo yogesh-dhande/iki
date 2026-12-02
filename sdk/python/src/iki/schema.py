@@ -5750,8 +5750,8 @@ class Plain406Problem(TypedDict):
 
 
 class Plain409Problem(TypedDict):
-    """A 409 problem that carries no more members: `conflict`: It conflicts with what's recorded now.; `review_assignment_changed`: The assignment version is stale. Read it again before changing it.; `reviewer_ineligible`: This person cannot sign the stage. Refresh the eligible reviewer list.; `signatures_required`: The state needs signatures it doesn't have yet.; `already_on_hold`: The record is on hold already (ADR 0321): its hold is lifted before another.; `not_on_hold`: The record isn't on hold, so there's no hold to lift.; `artifact_not_kept`: The artifact didn't finish uploading.; `file_scanning`: The file is being scanned: try again after `Retry-After`.; `file_quarantined`: The scanner found malware in the file, so it's held.; `file_not_scanned`: The scanner couldn't inspect the file, so it's held.; `scan_unavailable`: The scan can't be used here, as `detail` says.; `stale_plan`: The bundle's import plan changed since it was made: plan again.; `preflight_unavailable`: The upgrade's preflight can't run now."""
-    code: Literal['conflict', 'review_assignment_changed', 'reviewer_ineligible', 'signatures_required', 'already_on_hold', 'not_on_hold', 'artifact_not_kept', 'file_scanning', 'file_quarantined', 'file_not_scanned', 'scan_unavailable', 'stale_plan', 'preflight_unavailable']
+    """A 409 problem that carries no more members: `deployment_read_only`: The deployment is in read-only mode.; `conflict`: It conflicts with what's recorded now.; `review_assignment_changed`: The assignment version is stale. Read it again before changing it.; `reviewer_ineligible`: This person cannot sign the stage. Refresh the eligible reviewer list.; `signatures_required`: The state needs signatures it doesn't have yet.; `already_on_hold`: The record is on hold already (ADR 0321): its hold is lifted before another.; `not_on_hold`: The record isn't on hold, so there's no hold to lift.; `artifact_not_kept`: The artifact didn't finish uploading.; `file_scanning`: The file is being scanned: try again after `Retry-After`.; `file_quarantined`: The scanner found malware in the file, so it's held.; `file_not_scanned`: The scanner couldn't inspect the file, so it's held.; `scan_unavailable`: The scan can't be used here, as `detail` says.; `stale_plan`: The bundle's import plan changed since it was made: plan again.; `preflight_unavailable`: The upgrade's preflight can't run now."""
+    code: Literal['deployment_read_only', 'conflict', 'review_assignment_changed', 'reviewer_ineligible', 'signatures_required', 'already_on_hold', 'not_on_hold', 'artifact_not_kept', 'file_scanning', 'file_quarantined', 'file_not_scanned', 'scan_unavailable', 'stale_plan', 'preflight_unavailable']
     #: What went wrong, for people.
     detail: str
     #: What's wrong, and where: a body field or a parameter.
@@ -10601,7 +10601,7 @@ class WorkflowStepRefOut(TypedDict):
 
 
 #: An RFC 9457 problem: how every error is described (ADR 0027). `code` is stable, for programs, and says which members it carries (ADR 0290); `detail` is for people.
-Problem = Plain400Problem | Plain401Problem | Plain403Problem | Plain404Problem | Plain405Problem | Plain406Problem | Plain413Problem | Plain415Problem | ValidationFailedProblem | Plain429Problem | Plain500Problem | Plain503Problem | Plain428Problem | StaleProblem | StaleNotebookDraftProblem | Plain409Problem | RefusedProblem | Plain422Problem | ProcedureNotChosenProblem | ProcedureUnfitProblem | ReviewAssignmentRefusedProblem | ChooseProjectProblem | PurgedProblem | HoldReasonRequiredProblem | ClearReasonRequiredProblem | GuardRefusedProblem | HoldRoleRequiredProblem | SheetProblemsProblem | InputsOutsideProjectProblem | OutsideApiNotApprovedProblem | ConsentRequiredProblem | Plain410Problem | ScanAmbiguousProblem | MovesPlanChangedProblem | CountUnregisteredChoiceProblem | StarterPlanChangedProblem
+Problem = Plain400Problem | Plain401Problem | Plain403Problem | Plain404Problem | Plain409Problem | Plain405Problem | Plain406Problem | Plain413Problem | Plain415Problem | ValidationFailedProblem | Plain429Problem | Plain500Problem | Plain503Problem | Plain428Problem | StaleProblem | StaleNotebookDraftProblem | RefusedProblem | Plain422Problem | ProcedureNotChosenProblem | ProcedureUnfitProblem | ReviewAssignmentRefusedProblem | ChooseProjectProblem | PurgedProblem | HoldReasonRequiredProblem | ClearReasonRequiredProblem | GuardRefusedProblem | HoldRoleRequiredProblem | SheetProblemsProblem | InputsOutsideProjectProblem | OutsideApiNotApprovedProblem | ConsentRequiredProblem | Plain410Problem | ScanAmbiguousProblem | MovesPlanChangedProblem | CountUnregisteredChoiceProblem | StarterPlanChangedProblem
 
 
 #: A 400 problem: one of these codes.
@@ -10629,7 +10629,7 @@ Problem406 = Plain406Problem
 
 
 #: A 409 problem: one of these codes.
-Problem409 = StaleNotebookDraftProblem | Plain409Problem | RefusedProblem | ProcedureNotChosenProblem | ProcedureUnfitProblem | ReviewAssignmentRefusedProblem | ChooseProjectProblem | GuardRefusedProblem | InputsOutsideProjectProblem | OutsideApiNotApprovedProblem | ConsentRequiredProblem | ScanAmbiguousProblem | MovesPlanChangedProblem | CountUnregisteredChoiceProblem | StarterPlanChangedProblem
+Problem409 = Plain409Problem | StaleNotebookDraftProblem | RefusedProblem | ProcedureNotChosenProblem | ProcedureUnfitProblem | ReviewAssignmentRefusedProblem | ChooseProjectProblem | GuardRefusedProblem | InputsOutsideProjectProblem | OutsideApiNotApprovedProblem | ConsentRequiredProblem | ScanAmbiguousProblem | MovesPlanChangedProblem | CountUnregisteredChoiceProblem | StarterPlanChangedProblem
 
 
 #: A 410 problem: one of these codes.

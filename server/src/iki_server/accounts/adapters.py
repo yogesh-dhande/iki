@@ -36,6 +36,7 @@ from iki_server.accounts.models import (
 )
 from iki_server.audit import log as audit
 from iki_server.http import same_origin_redirects
+from iki_server.web.read_only import refused as read_only_refused
 
 logger = structlog.get_logger("iki.accounts")
 
@@ -182,6 +183,13 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
         )
         if provider is None:  # pragma: no cover - allauth only calls us for a listed app
             raise sign_in_error(request, "unknown_provider")
+        why = getattr(request, "iki_read_only_sign_in", "")
+        if why:
+            if not provider.is_enabled or not sociallogin.is_existing:
+                raise ImmediateHttpResponse(read_only_refused(request, why))
+            # Existing people can sign in. Refresh their profile on a later sign-in.
+            request.session[LOGIN_PROVIDER_SESSION_KEY] = str(provider.pk)
+            return
         identity = _identity(sociallogin)
         email, name = identity.email, identity.name
         if not email:

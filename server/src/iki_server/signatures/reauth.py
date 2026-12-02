@@ -54,8 +54,10 @@ from onelogin.saml2.utils import OneLogin_Saml2_Utils
 
 from iki_server.accounts.models import IdentityProvider, SigningAssurance
 from iki_server.accounts.signing import SigningPolicy
+from iki_server.core import read_only
 from iki_server.signatures import services
 from iki_server.signatures.models import Signing
+from iki_server.web.read_only import refused as read_only_refused
 
 logger = structlog.get_logger("iki.signatures")
 
@@ -197,10 +199,15 @@ def oidc_callback(request: HttpRequest, provider_id: str) -> HttpResponse:
         and _waiting(request).get(state, {}).get("protocol") == "oidc"
         and request.user.is_authenticated
     ):
-        entry = _take(request, state)
-        assert entry is not None  # noqa: S101 - just checked
-        return _oidc_finish(request, provider_id, entry)
-    return oidc_views.callback(request, provider_id)  # type: ignore[no-any-return]
+        with read_only.write_window() as why:
+            if why:
+                return read_only_refused(request, why)
+            entry = _take(request, state)
+            assert entry is not None  # noqa: S101 - just checked
+            return _oidc_finish(request, provider_id, entry)
+    with read_only.background_window() as why:
+        request.iki_read_only_sign_in = why  # type: ignore[attr-defined]
+        return oidc_views.callback(request, provider_id)  # type: ignore[no-any-return]
 
 
 def _oidc_finish(request: HttpRequest, provider_id: str, entry: dict[str, Any]) -> HttpResponse:
@@ -395,10 +402,15 @@ def saml_finish(request: HttpRequest, organization_slug: str) -> HttpResponse:
             state = posted.POST.get("RelayState", "")
             entry = _waiting(request).get(state)
             if entry is not None and entry.get("protocol") == "saml":
-                acs.delete()
-                _take(request, state)
-                return _saml_finish(request, posted, entry)
-    return saml_views.finish_acs(request, organization_slug=organization_slug)  # type: ignore[no-any-return]
+                with read_only.write_window() as why:
+                    if why:
+                        return read_only_refused(request, why)
+                    acs.delete()
+                    _take(request, state)
+                    return _saml_finish(request, posted, entry)
+    with read_only.background_window() as why:
+        request.iki_read_only_sign_in = why  # type: ignore[attr-defined]
+        return saml_views.finish_acs(request, organization_slug=organization_slug)  # type: ignore[no-any-return]
 
 
 def _saml_finish(request: HttpRequest, posted: HttpRequest, entry: dict[str, Any]) -> HttpResponse:
