@@ -44773,6 +44773,79 @@
         "title": "TakeIn",
         "type": "object"
       },
+      "TeamCan": {
+        "properties": {
+          "manage_admins": {
+            "description": "Appoint and remove Team Admins.",
+            "title": "Manage Admins",
+            "type": "boolean"
+          },
+          "manage_roster": {
+            "description": "Preview, add and remove ordinary team members.",
+            "title": "Manage Roster",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "manage_roster",
+          "manage_admins"
+        ],
+        "title": "TeamCan",
+        "type": "object"
+      },
+      "TeamDetailOut": {
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "can": {
+            "$ref": "#/components/schemas/TeamCan"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "linked_groups": {
+            "description": "Identity provider groups that decide the members, if any.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Linked Groups",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "description",
+          "archived",
+          "created_at",
+          "linked_groups",
+          "can"
+        ],
+        "title": "TeamDetailOut",
+        "type": "object"
+      },
       "TeamFilters": {
         "properties": {
           "archived": {
@@ -44850,13 +44923,22 @@
             "title": "Added At",
             "type": "string"
           },
+          "role": {
+            "enum": [
+              "member",
+              "admin"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
           "user": {
             "$ref": "#/components/schemas/UserOut"
           }
         },
         "required": [
           "user",
-          "added_at"
+          "added_at",
+          "role"
         ],
         "title": "TeamMemberOut",
         "type": "object"
@@ -44974,6 +45056,243 @@
           "slug"
         ],
         "title": "TeamRef",
+        "type": "object"
+      },
+      "TeamRoleIn": {
+        "properties": {
+          "role": {
+            "enum": [
+              "member",
+              "admin"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "title": "TeamRoleIn",
+        "type": "object"
+      },
+      "TeamRosterAssignmentImpact": {
+        "properties": {
+          "eligible_after": {
+            "title": "Eligible After",
+            "type": "boolean"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "field_label": {
+            "title": "Field Label",
+            "type": "string"
+          },
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "description": "ID of the assigned record.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "project_id": {
+            "description": "The project whose members can do this assignment.",
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "required_lab_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Required Lab Role"
+          },
+          "review_assignment_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ID of the review assignment.",
+            "title": "Review Assignment Id"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pinned stage of a review assignment.",
+            "title": "Stage"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "hrid",
+          "type",
+          "project_id",
+          "field",
+          "field_label",
+          "required_lab_role",
+          "eligible_after"
+        ],
+        "title": "TeamRosterAssignmentImpact",
+        "type": "object"
+      },
+      "TeamRosterPreviewIn": {
+        "properties": {
+          "assignment_cursor": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The previous preview’s next_assignment_cursor.",
+            "title": "Assignment Cursor"
+          },
+          "operation": {
+            "enum": [
+              "add",
+              "remove"
+            ],
+            "title": "Operation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation"
+        ],
+        "title": "TeamRosterPreviewIn",
+        "type": "object"
+      },
+      "TeamRosterPreviewOut": {
+        "properties": {
+          "assignments": {
+            "description": "Open work and pinned review assignments whose eligibility would change, among records the caller can read. At most 100 per page.",
+            "items": {
+              "$ref": "#/components/schemas/TeamRosterAssignmentImpact"
+            },
+            "title": "Assignments",
+            "type": "array"
+          },
+          "changes_membership": {
+            "title": "Changes Membership",
+            "type": "boolean"
+          },
+          "next_assignment_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Assignment Cursor"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/TeamRosterProjectImpact"
+            },
+            "title": "Projects",
+            "type": "array"
+          }
+        },
+        "required": [
+          "changes_membership",
+          "projects",
+          "assignments",
+          "next_assignment_cursor"
+        ],
+        "title": "TeamRosterPreviewOut",
+        "type": "object"
+      },
+      "TeamRosterProjectImpact": {
+        "properties": {
+          "lab_roles_gained": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Lab Roles Gained",
+            "type": "array"
+          },
+          "lab_roles_lost": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Lab Roles Lost",
+            "type": "array"
+          },
+          "project": {
+            "$ref": "#/components/schemas/ProjectRef"
+          },
+          "role_after": {
+            "anyOf": [
+              {
+                "enum": [
+                  "viewer",
+                  "editor",
+                  "runner",
+                  "admin"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role After"
+          },
+          "role_before": {
+            "anyOf": [
+              {
+                "enum": [
+                  "viewer",
+                  "editor",
+                  "runner",
+                  "admin"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role Before"
+          }
+        },
+        "required": [
+          "project",
+          "role_before",
+          "role_after",
+          "lab_roles_gained",
+          "lab_roles_lost"
+        ],
+        "title": "TeamRosterProjectImpact",
         "type": "object"
       },
       "TrackOut": {
@@ -102528,7 +102847,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TeamOut"
+                  "$ref": "#/components/schemas/TeamDetailOut"
                 }
               }
             },
@@ -103162,6 +103481,306 @@
           }
         ],
         "summary": "Add someone to a team",
+        "tags": [
+          "teams"
+        ]
+      }
+    },
+    "/api/v1/teams/{team_id}/members/{user_id}/preview": {
+      "post": {
+        "description": "Shows changes in the person's effective roles and named open work without saving.",
+        "operationId": "iki_server_api_teams_preview_member_change",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "team_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Team Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamRosterPreviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamRosterPreviewOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Preview a proposed roster change",
+        "tags": [
+          "teams"
+        ]
+      }
+    },
+    "/api/v1/teams/{team_id}/members/{user_id}/role": {
+      "put": {
+        "description": "Only Org Admins can change the role of an existing team member.",
+        "operationId": "iki_server_api_teams_set_member_role",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "team_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Team Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamRoleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamMemberOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem409"
+                }
+              }
+            },
+            "description": "Refused by one of Iki's rules, or in conflict with what's recorded.",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before asking again (RFC 9110), with `file_scanning`.",
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Appoint or remove a Team Admin",
         "tags": [
           "teams"
         ]

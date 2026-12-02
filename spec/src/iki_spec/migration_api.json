@@ -16,7 +16,7 @@
         "iki_graph": "0004_used_edges",
         "iki_notifications": "0002_notifications_about_records",
         "iki_oauth": "0005_delegations",
-        "iki_org": "0008_registry_roles",
+        "iki_org": "0009_team_membership_role",
         "iki_plugins": "0007_preflight_baseline",
         "iki_reviews": "0002_review_assignments",
         "iki_runs": "0060_recalculation_setting",

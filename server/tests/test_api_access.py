@@ -1606,6 +1606,24 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         lambda w: (f"/teams/{w.team.pk}/members/{w.users['team_member'].pk}", None),
         row(404, org_admin=204, team_member=403),
     ),
+    (
+        "PUT",
+        "/teams/{team_id}/members/{user_id}/role",
+        lambda w: (
+            f"/teams/{w.team.pk}/members/{w.users['team_member'].pk}/role",
+            {"role": "admin"},
+        ),
+        TEAM_MANAGE,
+    ),
+    (
+        "POST",
+        "/teams/{team_id}/members/{user_id}/preview",
+        lambda w: (
+            f"/teams/{w.team.pk}/members/{w.users['outsider'].pk}/preview",
+            {"operation": "add"},
+        ),
+        TEAM_MANAGE,
+    ),
     ("GET", "/projects", fixed("/projects"), row(200)),
     (
         "POST",

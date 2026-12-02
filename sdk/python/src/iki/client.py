@@ -120,6 +120,10 @@ if TYPE_CHECKING:
         SignaturesOut,
         SignatureVerificationOut,
         SpreadsheetImportOut,
+        TeamDetailOut,
+        TeamMemberOut,
+        TeamOut,
+        TeamRosterPreviewOut,
         WalkItemOut,  # noqa: F401 - Walk's items, named in its base as a string
         WatchOut,
         WorkItemOut,
@@ -285,6 +289,7 @@ class Client:
         self.entries = Entries(self)
         self.types = Types(self)
         self.projects = Projects(self)
+        self.teams = Teams(self)
         self.actions = Actions(self)
         self.runs = Runs(self)
         self.files = Files(self)
@@ -1872,6 +1877,62 @@ class Types(_Part):
         """A type, such as ``iki/protein.Protein``: its fields, units and rules."""
         return cast(
             "EntityTypeOut", self._client.request("GET", _path("/entity-types/{n}", n=_Name(name)))
+        )
+
+
+class Teams(_Part):
+    """Teams and their rosters. Team and user arguments are IDs."""
+
+    def list(self, *, archived: bool | None = None, limit: int = DEFAULT_LIMIT) -> Results[TeamOut]:
+        return _pages(self._client, "/teams", {"archived": archived}, limit=limit)
+
+    def get(self, team: str) -> TeamDetailOut:
+        """A team, its identity provider groups and your roster permissions."""
+        return cast("TeamDetailOut", self._client.request("GET", _path("/teams/{t}", t=team)))
+
+    def members(self, team: str, *, limit: int = DEFAULT_LIMIT) -> Results[TeamMemberOut]:
+        """The team's members and their team roles."""
+        return _pages(self._client, _path("/teams/{t}/members", t=team), limit=limit)
+
+    def preview(
+        self,
+        team: str,
+        user: str,
+        operation: Literal["add", "remove"],
+        *,
+        assignment_cursor: str | None = None,
+    ) -> TeamRosterPreviewOut:
+        """Preview the change to effective project access and named open work."""
+        body: dict[str, str] = {"operation": operation}
+        if assignment_cursor is not None:
+            body["assignment_cursor"] = assignment_cursor
+        return cast(
+            "TeamRosterPreviewOut",
+            self._client.request(
+                "POST",
+                _path("/teams/{t}/members/{u}/preview", t=team, u=user),
+                json=body,
+            ),
+        )
+
+    def add_member(self, team: str, user: str) -> TeamMemberOut:
+        """Add an existing person to the team."""
+        return cast(
+            "TeamMemberOut",
+            self._client.request("PUT", _path("/teams/{t}/members/{u}", t=team, u=user)),
+        )
+
+    def remove_member(self, team: str, user: str) -> None:
+        """Remove someone from the team."""
+        self._client.request("DELETE", _path("/teams/{t}/members/{u}", t=team, u=user))
+
+    def set_role(self, team: str, user: str, role: Literal["member", "admin"]) -> TeamMemberOut:
+        """Appoint or remove a Team Admin. Requires Org Admin."""
+        return cast(
+            "TeamMemberOut",
+            self._client.request(
+                "PUT", _path("/teams/{t}/members/{u}/role", t=team, u=user), json={"role": role}
+            ),
         )
 
 

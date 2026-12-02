@@ -176,6 +176,7 @@ GRANTS: dict[str, tuple[Grant, Grant | None, list[Check]]] = {
             Check("visible_teams", lambda lab, u: permissions.visible_teams(u).exists()),
             _allowed(Action.PROJECT_MEMBERS_MANAGE, _project_target),
             _allowed(Action.TEAM_MANAGE, _team_target),
+            _allowed(Action.TEAM_ROSTER_MANAGE, _team_target),
         ],
     ),
     "compute_admin": (
