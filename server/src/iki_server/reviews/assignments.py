@@ -35,15 +35,13 @@ if TYPE_CHECKING:
 class AssignmentRefused(Refused):
     """A review assignment could not be changed."""
 
-    code = "review_assignment_refused"
-
 
 class StaleAssignment(AssignmentRefused):
-    code = "review_assignment_changed"
+    """The assignment version read by the caller is stale."""
 
 
 class IneligibleReviewer(AssignmentRefused):
-    code = "reviewer_ineligible"
+    """The nominated person does not meet the stage's signer rules."""
 
 
 @dataclass(frozen=True)

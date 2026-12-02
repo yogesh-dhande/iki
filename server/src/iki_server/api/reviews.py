@@ -466,11 +466,15 @@ def put_review_assignment(
         raise Problem(403, str(denied)) from None
     except entity_services.Stale as stale:
         raise preconditions.stale_revision(stale.current) from None
+    except assignments.StaleAssignment as stale_assignment:
+        raise Problem(409, str(stale_assignment), code="review_assignment_changed") from None
+    except assignments.IneligibleReviewer as ineligible:
+        raise Problem(409, str(ineligible), code="reviewer_ineligible") from None
     except assignments.AssignmentRefused as refused:
         raise Problem(
             409,
             str(refused),
-            code=refused.code,
+            code="review_assignment_refused",
             errors=[{"pointer": f"#/{refused.field}", "detail": str(refused)}]
             if refused.field
             else None,

@@ -163,6 +163,45 @@ def review_choice(operation: str, *, project: bool = False) -> Build:
     return build
 
 
+def review_assignment(suffix: str = "", *, nominate: bool = False) -> Build:
+    def build(w: World) -> tuple[Any, ...]:
+        from iki_server.entities import services
+        from iki_server.org.services import set_lab_roles
+        from iki_server.reviews import choices
+
+        choices.choose(
+            w.users["admin"],
+            project=w.project,
+            type_name=PURITY,
+            procedure="iki/core.result_review@1",
+            flow="research",
+            binding={
+                "analyst": "acme/protein.analyst",
+                "reviewer": "acme/protein.reviewer",
+                "qa": "acme/protein.qa",
+            },
+        )
+        person = w.users["viewer"]
+        set_lab_roles(
+            w.project.memberships.get(user=person), {"acme/protein.reviewer"}, by=w.users["admin"]
+        )
+        record = services.create(w.users["editor"], PURITY, w.project, {"purity": 98.2}).entity
+        path = f"/entities/{record.pk}/review-assignments{suffix}"
+        if not nominate:
+            return path, None
+        return (
+            path,
+            {
+                "assignee": str(person.pk),
+                "due_at": "2027-01-15T18:00:00Z",
+                "version": None,
+            },
+            {"If-Match": '"1"'},
+        )
+
+    return build
+
+
 def _webhook(w: World, *, org: bool = False) -> Any:
     from iki_server.webhooks import services as webhooks
 
@@ -1647,6 +1686,25 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         "/review-choices/{name}/clear",
         review_choice("clear", project=True),
         visible(403, admin=200),
+    ),
+    ("GET", "/me/review-assignments", fixed("/me/review-assignments"), row(200)),
+    (
+        "GET",
+        "/entities/{ref}/review-assignments",
+        review_assignment(),
+        readers(200),
+    ),
+    (
+        "GET",
+        "/entities/{ref}/review-assignments/{stage}/eligible",
+        review_assignment("/signed_off/eligible"),
+        readers(403, editor=200),
+    ),
+    (
+        "PUT",
+        "/entities/{ref}/review-assignments/{stage}",
+        review_assignment("/signed_off", nominate=True),
+        readers(403, editor=200),
     ),
     ("GET", "/entity-types", fixed("/entity-types"), row(200)),
     ("GET", "/entity-types/{name}", fixed("/entity-types/acme/dna.DNASequence"), row(200)),
