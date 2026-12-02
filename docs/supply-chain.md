@@ -13,6 +13,7 @@ The policy is set in [ADR 0017](adr/0017-supply-chain-security.md).
 | Protein plugin's structure tools (amd64, arm64) | `ghcr.io/yogesh-dhande/iki-protein-structure-tools` | `publish.yml` |
 | Helm chart                                      | `oci://ghcr.io/yogesh-dhande/charts/iki`            | `release.yml` |
 | `iki-worker` binaries                           | GitHub release assets (Linux musl static, macOS)    | `release.yml` |
+| Release manifest                                | GitHub release asset `iki-release-manifest.json`    | `release.yml` |
 
 They live under `yogesh-dhande`, the GitHub account that hosts the repository,
 until it moves to the `ikisci` organization. `docs/tests/test_release_owner.py`
@@ -59,8 +60,10 @@ Every artifact comes with:
 - **SLSA build provenance**: a signed statement of which repository, commit
   and workflow built it, stored as a GitHub artifact attestation (and, for
   images and charts, in the registry next to the artifact).
-- **A CycloneDX SBOM** (software bill of materials) attestation listing its
-  contents. The chart inventory includes its packaged files and their SHA-256 digests.
+  Images, charts and worker binaries also carry a **CycloneDX SBOM** (software
+  bill of materials). The chart inventory includes its packaged files and their
+  SHA-256 digests. The release manifest inventories the OpenTofu modules and
+  binds the server's migration anchor to the signed image index.
 
 Publishing fails if any image has a high or critical vulnerability that has a
 fix available. Each workflow verifies its own signatures and attestations
@@ -131,6 +134,80 @@ gh attestation verify iki-1.0.0.tgz --repo "$OWNER/iki" --predicate-type https:/
 gh attestation verify "oci://ghcr.io/$OWNER/charts/iki:1.0.0" --repo "$OWNER/iki" --predicate-type https://cyclonedx.org/bom
 ```
 
+### OpenTofu modules and the server migration anchor
+
+Download the manifest and its Sigstore bundle for the tag you plan to deploy.
+The manifest lists Git-tracked files and their SHA-256 digests for the AWS and
+Google Cloud modules, plus local module dependencies. The server's release
+anchor follows [ADR 0296](adr/0296-plugin-migrations-use-ikis-operations-and-depend-on-release-anchors.md).
+Each minor release has one anchor. A patch can add migrations after that anchor.
+Release CI checks the installed migration graph on both server architectures.
+
+Run these commands in Bash with Git, jq, cosign, an authenticated GitHub CLI,
+Docker with Buildx, and uv. Use a fresh checkout before running `tofu init`.
+
+```bash
+set -euo pipefail
+OWNER=yogesh-dhande
+REPO="$OWNER/iki"
+TAG=v0.1.0 # Set this to the release you plan to deploy.
+REF="refs/tags/$TAG"
+WORK=$(mktemp -d)
+FILE="$WORK/iki-release-manifest.json"
+ISSUER=https://token.actions.githubusercontent.com
+RELEASE_ID="https://github.com/$REPO/.github/workflows/release.yml@$REF"
+
+gh release download "$TAG" --repo "$REPO" --dir "$WORK" \
+  --pattern iki-release-manifest.json --pattern iki-release-manifest.json.sigstore.json
+cosign verify-blob "$FILE" --bundle "$FILE.sigstore.json" \
+  --certificate-identity "$RELEASE_ID" --certificate-oidc-issuer "$ISSUER"
+
+git clone --depth 1 --branch "$TAG" "https://github.com/$REPO.git" "$WORK/iki"
+cd "$WORK/iki"
+COMMIT=$(git rev-parse "$REF^{commit}")
+test "$(git rev-parse HEAD)" = "$COMMIT"
+jq -e --arg tag "$TAG" --arg commit "$COMMIT" \
+  '.schema_version == 1 and .tag == $tag and .version == ($tag | ltrimstr("v")) and .commit == $commit' \
+  "$FILE"
+gh attestation verify "$FILE" --repo "$REPO" --cert-identity "$RELEASE_ID" \
+  --source-ref "$REF" --source-digest "$COMMIT" --predicate-type https://slsa.dev/provenance/v1
+```
+
+Verify the pinned server index against the image workflow and the same tag and
+commit. The GitHub CLI's OCI verification uses your Docker registry credentials.
+Use a GitHub token with `read:packages` for the GHCR login.
+[GitHub CLI attestation verification](https://cli.github.com/manual/gh_attestation_verify)
+
+```bash
+gh auth token | docker login ghcr.io -u "$(gh api user --jq .login)" --password-stdin
+DIGEST=$(jq -er '.migration_anchor.server_image_digest | select(test("^sha256:[0-9a-f]{64}$"))' "$FILE")
+IMAGE="ghcr.io/$OWNER/iki-server@$DIGEST"
+PUBLISH_ID="https://github.com/$REPO/.github/workflows/publish.yml@$REF"
+cosign verify "$IMAGE" --certificate-identity "$PUBLISH_ID" --certificate-oidc-issuer "$ISSUER"
+gh attestation verify "oci://$IMAGE" --repo "$REPO" --cert-identity "$PUBLISH_ID" \
+  --source-ref "$REF" --source-digest "$COMMIT" --predicate-type https://slsa.dev/provenance/v1
+docker buildx imagetools inspect --raw "$IMAGE" | jq -e \
+  '([.manifests[].platform | [.os, .architecture]] | sort) == [["linux","amd64"],["linux","arm64"]]'
+```
+
+Read the migration graph from your platform's image and regenerate the
+manifest from the checkout. This checks the migration source in both places
+and compares every tracked module file and local dependency. The checkout check
+also rejects extra files under the module directories before OpenTofu sees them.
+
+```bash
+test -z "$(git ls-files --others -- deploy/aws/modules deploy/gcp/modules)"
+docker pull "$IMAGE"
+scripts/ci/server-release-anchor.sh "$IMAGE" > "$WORK/anchor.json"
+uv run --locked --only-group release-manifest python scripts/ci/release_manifest.py \
+  --tag "$TAG" --server-image-digest "$DIGEST" --built-anchor "$WORK/anchor.json" \
+  --output "$WORK/regenerated.json"
+cmp "$FILE" "$WORK/regenerated.json"
+```
+
+Use the verified checkout for the modules and set Helm's `image.digest` to
+`$DIGEST`.
+
 ## Admitting only signed images
 
 Container-tier runs run plugins' images in the deployment's cluster
@@ -175,9 +252,9 @@ lockfile has, so the plugin's tests run exactly what its environment installs.
 Exceptions live in `osv-scanner.toml` (vulnerabilities expire on a set date),
 `.grype.yaml` and `worker/deny.toml`. Each covers one package and explains why it is safe:
 
-- psycopg, the PostgreSQL driver, and jwcrypto, which django-oauth-toolkit
-  requires, are LGPL-3.0. Iki uses both unmodified as dynamically imported
-  libraries.
+- psycopg (the PostgreSQL driver), jwcrypto (required by django-oauth-toolkit),
+  and fpdf2 (inspection PDFs) use LGPL-3.0. Iki imports the unmodified libraries
+  and ships their license texts in the server image.
 - Biopython, in the protein plugin's environment, is under its own permissive
   license, which has no SPDX identifier.
 - numpy's vendored random-number routines are dedicated to the public domain
