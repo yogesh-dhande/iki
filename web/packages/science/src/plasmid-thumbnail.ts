@@ -154,28 +154,22 @@ export class PlasmidThumbnail extends HTMLElement {
       length.textContent = `${map.length.toLocaleString()} ${map.alphabet === "protein" ? "residues" : "bp"}`;
       picture.append(label, length);
     }
-    // An unrelated page update may draw the same map during a press. Keep the
-    // existing paths so the release still lands on the feature that was pressed.
-    const openLabel = map.openLabel ?? "";
-    if (
-      this.querySelector(":scope > svg")?.isEqualNode(picture) &&
-      (this.querySelector(":scope > button")?.textContent ?? "") === openLabel
-    ) {
-      return;
-    }
-    if (openLabel) {
+    if (map.openLabel) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "button";
       const theme = document.createElement("link");
       theme.rel = "stylesheet";
       theme.href = viewerThemeUrl;
-      button.textContent = openLabel;
+      button.textContent = map.openLabel;
       button.addEventListener("click", () =>
         this.dispatchEvent(new CustomEvent("thumbnail-open", { bubbles: true, composed: true })),
       );
       this.replaceChildren(theme, picture, button);
-    } else this.replaceChildren(picture);
+    } else if (!picture.isEqualNode(this.firstElementChild)) {
+      // Keep the pressed path in place if an unrelated page update draws the same map.
+      this.replaceChildren(picture);
+    }
   }
 }
 
