@@ -29,6 +29,7 @@ export interface FileFilter {
   sample?: string | undefined;
   /** A run's ID or HRID. */
   run?: string | undefined;
+  unused?: true | undefined;
   sort: FileSort;
 }
 
@@ -60,6 +61,7 @@ function query(projectId: string | undefined, filter: FileFilter, takes?: Takes)
     ...(filter.acquiredTo ? { acquired_to: filter.acquiredTo } : {}),
     ...(filter.sample ? { sample: filter.sample } : {}),
     ...(filter.run ? { run: filter.run } : {}),
+    ...(filter.unused ? { unused: true } : {}),
     ...(takes?.accepts.length ? { accepts: [...takes.accepts] } : {}),
     ...(takes?.maxSize != null ? { max_size: takes.maxSize } : {}),
   };
@@ -280,6 +282,7 @@ export function validateFileSearch(search: Record<string, unknown>): {
   acquired_to?: string;
   sample?: string;
   run?: string;
+  unused?: true;
   sort?: FileSort;
   project?: string;
 } {
@@ -297,6 +300,7 @@ export function validateFileSearch(search: Record<string, unknown>): {
     ...day("acquired_to"),
     ...text("sample"),
     ...text("run"),
+    ...(search["unused"] === true || search["unused"] === "true" ? { unused: true } : {}),
     ...text("project"),
     ...(typeof sort === "string" && SORTS.some((s) => s.value === sort)
       ? { sort: sort as FileSort }
@@ -315,6 +319,7 @@ export function filterOf(search: FileSearch): FileFilter {
     acquiredTo: search.acquired_to,
     sample: search.sample,
     run: search.run,
+    ...(search.unused ? { unused: true } : {}),
     sort: search.sort ?? "newest",
   };
 }
@@ -328,6 +333,7 @@ export function searchOf(filter: FileFilter): FileSearch {
     ...(filter.acquiredTo ? { acquired_to: filter.acquiredTo } : {}),
     ...(filter.sample ? { sample: filter.sample } : {}),
     ...(filter.run ? { run: filter.run } : {}),
+    ...(filter.unused ? { unused: true } : {}),
     ...(filter.sort !== "newest" ? { sort: filter.sort } : {}),
   };
 }

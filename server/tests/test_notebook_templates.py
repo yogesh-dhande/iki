@@ -556,3 +556,29 @@ def test_upgrading_a_template_preserves_history_and_installs_the_review_constrai
         "history_title": "Legacy form",
         "library_count": 0,
     }
+
+
+def test_a_template_table_reads_its_columns_from_the_project(world: World) -> None:
+    """A template has no entry to ask, so its result table's columns come from the
+    project that keeps it: the same fields and units an entry's table offers."""
+    ready(world)
+    choose(world, "author_signed")
+    editor = Api(world.browser("editor"))
+    project = world.project.pk
+    url = f"/projects/{project}/notebook/result-columns"
+    columns = response(editor.get(url, type="acme/protein.Sample"))
+    entry = make_entry(world)
+    from_entry = response(
+        editor.get(f"/notebook-entries/{entry}/result-tables/columns", type="acme/protein.Sample")
+    )
+    assert columns == from_entry
+    assert columns["type"] == "acme/protein.Sample"
+    assert "label" in {field["name"] for field in columns["fields"]}
+    problem(editor.get(url, type="iki/core.Entity"), 422, "validation_failed")
+    assert Api(world.browser("viewer")).get(url, type="acme/protein.Sample").status_code == 403
+
+
+def make_entry(world: World) -> str:
+    from test_notebook_entries import make
+
+    return str(make(world, title="Plate 3 readings")["id"])

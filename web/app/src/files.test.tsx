@@ -37,6 +37,7 @@ function file(id: string, name: string, overrides: Partial<Row> = {}): Row {
     scan: CLEAN_SCAN,
     acquired: null,
     facts: NO_FACTS,
+    unused: false,
     used_by: { records: 0, runs: 0 },
     ...overrides,
   };
@@ -301,6 +302,33 @@ describe("a project's Files", () => {
       expect(router.state.location.search).toMatchObject({ run: "RUN-000007" });
     });
     expect(screen.getByRole("button", { name: /Filters/ })).toHaveTextContent("Filters2");
+  });
+
+  it("marks discarded attachments and filters Files to those that are unused", async () => {
+    signedIn();
+    answer("GET /api/v1/projects", page([KINASE]));
+    const unused = { ...B, unused: true, cleanup_after: "2026-12-15T09:00:00Z" };
+    answerFiles([A, unused]);
+    const { user, router } = await renderApp("/projects/kinase-atlas/files/");
+    const table = await screen.findByRole("table", { name: "Files in Kinase Atlas" });
+    expect(within(table).getByRole("row", { name: /2xyz.pdb/ })).toHaveTextContent("Unused");
+    expect(within(table).getByRole("row", { name: /1abc.pdb/ })).not.toHaveTextContent("Unused");
+
+    answerFiles([unused]);
+    await user.click(screen.getByRole("button", { name: "Filters" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Use" }), "Unused");
+    await waitFor(() => {
+      expect(router.state.location.search).toEqual({ unused: true });
+      for (const route of ["/api/v1/files", "/api/v1/files/count", "/api/v1/files/formats"]) {
+        expect(calls("GET", route).at(-1)?.query.get("unused")).toBe("true");
+      }
+      expect(within(table).queryByText("1abc.pdb")).not.toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() => {
+      expect(router.state.location.search).toEqual({});
+    });
   });
 
   it("uploads files to the project, each said to be acquired on the day given", async () => {

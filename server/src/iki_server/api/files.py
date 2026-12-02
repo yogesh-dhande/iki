@@ -39,7 +39,7 @@ from iki_server.entities import access, registry
 from iki_server.entities import services as entity_services
 from iki_server.entities.models import Entity
 from iki_server.entities.values import shape, to_json
-from iki_server.files import acquired, listing, scan_state, services, storage
+from iki_server.files import acquired, drafts, listing, scan_state, services, storage
 from iki_server.files import metadata as stated
 from iki_server.files.models import (
     BlobScan,
@@ -203,6 +203,12 @@ class UsedByCountOut(Schema):
 
 class FileRowOut(FileOut):
     used_by: UsedByCountOut
+    unused: bool = Field(
+        False, description="Discarded from a draft and never used in a revision or run."
+    )
+    cleanup_after: datetime | None = Field(
+        None, description="When maintenance can remove an unused file from Files."
+    )
 
 
 class FilePageOut(Schema):
@@ -377,6 +383,10 @@ class UploadIn(Schema):
         "and time (2026-03-14T09:21, with an offset if known), in ISO 8601. Iki keeps the "
         "file's own instead when its format records one (ADR 0177).",
     )
+    draft: bool | None = Field(
+        None,
+        description="A draft attachment. It can retire after it is discarded.",
+    )
 
 
 class PartsIn(Schema):
@@ -462,11 +472,18 @@ class FileFilters(PageParams):
         description="Only files a field or param takes: its media types, as `format`.",
     )
     max_size: int | None = Field(None, ge=0, description="Only files this many bytes or fewer.")
+    unused: bool | None = Field(
+        None, description="Only unused files when true, or omit them when false."
+    )
     sort: listing.Sort = Field(
         "newest",
         description="newest or oldest added, name (A to Z) or name_desc, or by when acquired: "
         "acquired (latest first) or acquired_oldest, unknown last either way.",
     )
+
+
+class DraftDiscardIn(Schema):
+    discarded: bool = Field(description="Set false to keep a file still within its grace period.")
 
 
 class FacetParams(Schema):
@@ -478,6 +495,7 @@ class FacetParams(Schema):
     run: str | None = Field(None, max_length=64)
     accepts: list[str] = Field(default_factory=list, max_length=50)
     max_size: int | None = Field(None, ge=0)
+    unused: bool | None = None
     format: list[str] = Field(default_factory=list, max_length=50)
 
 
@@ -612,7 +630,7 @@ def _file(user: User, file_id: UUID) -> File:
     )
     if found is None:
         found = (
-            protocols.shared_files(access.readable_projects(user))
+            drafts.available(protocols.shared_files(access.readable_projects(user)))
             .select_related("blob", "created_by", "agent")
             .filter(pk=file_id)
             .first()
@@ -801,6 +819,7 @@ def start_upload(request: HttpRequest, payload: UploadIn) -> Status[dict[str, An
             size=payload.size,
             sha256=payload.sha256,
             acquired_at=payload.acquired_at,
+            draft=payload.draft is True,
         )
     except Refused as error:
         raise _invalid(error) from None
@@ -967,6 +986,7 @@ def _filters(me: User, params: FileFilters | FacetParams) -> listing.Filters:
         run=run,
         accepts=tuple(_media_types(params.accepts, "accepts")),
         max_size=params.max_size,
+        unused=params.unused,
     )
 
 
@@ -1008,8 +1028,14 @@ def _scope(me: User, project_id: UUID | None) -> Any:  # noqa: ANN401 - a Projec
 
 def _rows_out(me: User, files: list[File]) -> list[dict[str, Any]]:
     counts = listing.used_by_counts(me, files)
+    deadlines = drafts.deadlines(f.pk for f in files)
     return [
-        {**out, "used_by": {"records": counts[f.pk][0], "runs": counts[f.pk][1]}}
+        {
+            **out,
+            "used_by": {"records": counts[f.pk][0], "runs": counts[f.pk][1]},
+            "unused": f.pk in deadlines,
+            "cleanup_after": deadlines.get(f.pk),
+        }
         for f, out in zip(files, _file_out(me, files), strict=True)
     ]
 
@@ -1153,6 +1179,24 @@ def _titles(entities: list[Entity]) -> dict[Any, str]:
         )
         out[e.pk] = titles.render(template, shown, e.hrid, fields)
     return out
+
+
+@router.put(
+    "/files/{file_id}/draft-discard",
+    response={204: None},
+    summary="Discard or keep a draft file",
+)
+def set_draft_discard(request: HttpRequest, file_id: UUID, payload: DraftDiscardIn) -> Status[None]:
+    """An editor of the upload's project can mark it as removed from a draft, or keep it
+    again during the grace period. Files held in a notebook draft, revision or run are kept."""
+    me = caller(request)
+    found = _file(me, file_id)
+    project(me, found.project_id, Action.PROJECT_EDIT)
+    try:
+        drafts.set_discarded(found, payload.discarded, me)
+    except drafts.PrunedDraftError:
+        raise Problem(404, "No such file, or you can’t read it.") from None
+    return Status(204, None)
 
 
 @router.get("/files/{file_id}", response=FileDetailOut, summary="A file")

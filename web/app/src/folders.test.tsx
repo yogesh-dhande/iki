@@ -247,8 +247,8 @@ describe("a project's folders", () => {
     const { user, router } = await renderApp(`/projects/kinase-atlas/folders/?folder=${ROUND_2}`);
     await screen.findByRole("table", { name: "Round 2 minipreps" });
     await user.click(await screen.findByRole("button", { name: "New entry" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Blank entry" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "New entry" });
+    await user.click(await screen.findByRole("menuitem", { name: "Blank note" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "New note" });
     expect(dialog).toHaveTextContent("It’s filed in Round 2 minipreps.");
     await user.type(
       within(dialog).getByRole("textbox", { name: /Title/ }),

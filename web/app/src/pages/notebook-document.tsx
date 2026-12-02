@@ -25,8 +25,10 @@ import {
 } from "../notebook";
 import { OPEN_WITH_PAGE, PreviewButton } from "../previews/preview-places";
 import { StoredBytes, readMessage } from "../previews/source";
+import { PROTOCOL_STEP_STATUS } from "../status-words";
 import { buttonClass, Loading } from "../ui";
 import { ProseText } from "./notebook-prose";
+import { ResultTableView } from "./notebook-table";
 
 const INLINE = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 
@@ -149,23 +151,42 @@ export function ProtocolStep({
   actions?: ReactNode;
 }) {
   const by = outcome?.who ?? "someone";
+  // An optional step reads as part of the method: nothing to record.
+  const status = !required
+    ? " nb-protocol-step-optional"
+    : outcome
+      ? ` nb-protocol-step-${outcome.status}`
+      : "";
   return (
-    <div className={`nb-protocol-step${outcome ? ` nb-protocol-step-${outcome.status}` : ""}`}>
+    <div className={`nb-protocol-step${status}`}>
       <p className="nb-protocol-step-head">
         <span className="nb-protocol-step-tag">Protocol step</span>
-        {required ? <span className="nb-protocol-step-required">Required</span> : null}
+        {required ? (
+          <span className="nb-protocol-step-required">Required</span>
+        ) : (
+          <span className="nb-protocol-step-optional-tag">Optional</span>
+        )}
       </p>
       <p className="nb-protocol-step-text">{instruction}</p>
       {outcome?.status === "done" || outcome?.status === "done_with_deviation" ? (
         <p className="nb-protocol-step-outcome">
-          {outcome.status === "done_with_deviation" ? "Done with a deviation" : "Done"} by {by}
+          {PROTOCOL_STEP_STATUS[outcome.status]} by {by}
           {outcome.at ? (
             <>
               , <Recorded value={outcome.at} />
             </>
           ) : null}
-          .{outcome.performed ? ` ${outcome.performed}` : ""}
-          {outcome.reason ? ` ${outcome.reason}` : ""}
+          .
+          {outcome.status === "done_with_deviation" ? (
+            <>
+              {outcome.performed ? ` Instead: ${outcome.performed}` : ""}
+              {outcome.reason ? ` Why: ${outcome.reason}` : ""}
+            </>
+          ) : outcome.reason ? (
+            ` ${outcome.reason}`
+          ) : (
+            ""
+          )}
         </p>
       ) : outcome?.status === "skipped" ? (
         <p className="nb-protocol-step-outcome">
@@ -177,11 +198,9 @@ export function ProtocolStep({
           ) : null}
           {outcome.reason ? `: ${outcome.reason}` : "."}
         </p>
-      ) : outcome ? (
+      ) : outcome && required ? (
         <p className="nb-protocol-step-outcome muted">
-          {required
-            ? "Not recorded yet. It needs an outcome before the entry can be signed."
-            : "Not recorded yet."}
+          Not recorded yet. It needs an outcome before the entry can be signed.
         </p>
       ) : null}
       {actions}
@@ -197,34 +216,6 @@ function cellText(cell: ResultTable["rows"][number]["cells"][number]): string {
 
 function columnText(column: ResultTable["columns"][number]): string {
   return column.unit ? `${column.field} (${column.unit})` : column.field;
-}
-
-function ResultTableView({ table }: { table: ResultTable }) {
-  return (
-    <div className="table-scroll">
-      <table className="table">
-        <caption>Result table · {table.type}</caption>
-        <thead>
-          <tr>
-            {table.columns.map((column) => (
-              <th key={column.field} scope="col">
-                {columnText(column)}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {table.rows.map((row) => (
-            <tr key={row.id}>
-              {table.columns.map((column, index) => (
-                <td key={column.field}>{cellText(row.cells[index] ?? null)}</td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
 }
 
 /** One block, as it reads. */
@@ -286,7 +277,7 @@ export function BlockView({
         </div>
       );
     case "table":
-      return <ResultTableView table={block.table} />;
+      return <ResultTableView table={block.table} blockId={block.block_id} />;
     case "mention":
     case "record":
       return <p className="muted">Record reference</p>;

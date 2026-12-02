@@ -124,3 +124,35 @@ class Choice(models.Model):
 
     def __str__(self) -> str:
         return f"{self.entity_type}: {self.procedure_id} {self.flow}"
+
+
+class Assignment(models.Model):
+    """The named signer for a stage of a record's pinned procedure.
+
+    Routing is separate from record revisions and electronic signatures. The audit log
+    retains each change to this row, including why a substitute was named.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    entity = models.ForeignKey("iki_entities.Entity", on_delete=models.PROTECT, related_name="+")
+    stage = models.CharField(max_length=50)
+    assignee = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    assigned_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    due_at = models.DateTimeField()
+    version = models.PositiveIntegerField(default=1)
+    active = models.BooleanField(default=False)
+    invalid_reason = models.TextField(blank=True)
+    completed_revision = models.PositiveIntegerField(null=True, blank=True)
+
+    class Meta:
+        db_table = "iki_review_assignment"
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["entity", "stage"], name="iki_review_assignment_stage"),
+        ]
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(fields=["assignee", "due_at", "id"], name="iki_review_assignment_inbox"),
+        ]

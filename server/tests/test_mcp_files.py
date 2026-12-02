@@ -27,7 +27,7 @@ from test_runs import launch
 
 from iki_server.audit.models import AuditEvent
 from iki_server.files import scan_state, storage
-from iki_server.files.models import Blob, File
+from iki_server.files.models import Blob, File, Upload, UploadState
 from iki_server.oauth.models import Consent
 from iki_server.org.models import Project
 
@@ -48,6 +48,21 @@ async def test_find_files_matches_the_files_list_and_counts(world: World) -> Non
         add(world.project, "Plate-B.pdb", acquired="2026-03-15")
         add(world.project, "Plate-C.csv", "text/csv", acquired="2026-03-16")
         add(world.project, "control.pdb", acquired="2026-03-14")
+        abandoned = add(world.project, "Draft.pdb")
+        Upload.objects.create(
+            draft=True,
+            state=UploadState.READY,
+            file=abandoned,
+            name=abandoned.name,
+            media_type=abandoned.media_type,
+            sha256=abandoned.sha256,
+            size=abandoned.size,
+            part_size=abandoned.size,
+            project=world.project,
+            created_by=world.users["editor"],
+            expires_at=abandoned.created_at,
+            discarded_at=abandoned.created_at,
+        )
         add(world.project, "Plate-D.pdb", acquired="2026-04-01")
         add(world.project, "Plate-F.pdb", acquired="2026-03-13")
         add(
@@ -141,6 +156,11 @@ async def test_find_files_matches_the_files_list_and_counts(world: World) -> Non
     )
     assert next_records["records"] == {"items": records[1:], "next_cursor": None}
     assert next_records["runs"] == detail["runs"]
+
+    unused = data(await tool(token, "find_files", unused=True))
+    assert unused["items"] == (await browser("/files", unused="true"))["items"]
+    assert [row["name"] for row in unused["items"]] == ["Draft.pdb"]
+    assert unused["total"] == 1 and unused["formats"][0]["count"] == 1
 
     # What a file states is found and read as the browser does (ADR 0224).
     stating = data(await tool(token, "find_files", q="fortessa"))

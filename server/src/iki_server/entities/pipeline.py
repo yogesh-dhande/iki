@@ -65,6 +65,7 @@ from iki_server.entities.values import (
     to_history,
     write_rows,
 )
+from iki_server.files import drafts
 from iki_server.files.models import FileUse
 from iki_server.notifications import declared
 from iki_server.org.services import Refused
@@ -343,6 +344,7 @@ def commit(plan: Plan, checked: Checked | None) -> Committed:
 
 def _commit(plan: Plan, checked: Checked | None) -> Committed:
     from iki_server.entities import notebook_templates, notebooks, protocols
+    from iki_server.reviews import assignments, pins
 
     entity = plan.entity
     record = getattr(entity, "registry_id", None) is None
@@ -384,6 +386,8 @@ def _commit(plan: Plan, checked: Checked | None) -> Committed:
             _tell(plan, revision, was)
             # The standing guards of the records it refers to, and its own (ADR 0320).
             standing.noticed(entity, revision, was)
+            if pins.review_of(entity.type) is not None:
+                assignments.changed(entity, revision)
     if checked is not None and record:
         _keep(plan, checked, revision)
     return Committed(revision)
@@ -819,6 +823,10 @@ def use_files(
             files = [n for n, cell in f.items.fields.items() if cell.type == "file"]
             found.update(row[n] for row in value for n in files if row.get(n) is not None)
     if found:
+        try:
+            drafts.check_available(found)
+        except drafts.PrunedDraftError as error:
+            raise Invalid({"": [str(error)]}) from error
         FileUse.objects.bulk_create(
             [FileUse(file_id=i, entity_id=entity_id, revision=revision) for i in sorted(found)],
             ignore_conflicts=True,

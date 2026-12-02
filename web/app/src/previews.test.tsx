@@ -104,6 +104,7 @@ function detail(overrides: Partial<Detail> = {}): Detail {
     external: false,
     scan: CLEAN_SCAN,
     acquired: null,
+    unused: false,
     used_by: { records: 0, runs: 0 },
     origin: { kind: "upload", run: null, uri: null, version: null },
     facts: NO_FACTS,

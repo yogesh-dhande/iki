@@ -174,6 +174,35 @@ describe("a notebook entry's page", () => {
     const notebook = await screen.findByRole("region", { name: "In the notebook" });
     expect(await within(notebook).findByText("Controlled assay form, revision 4")).toBeVisible();
     expect(calls("GET", path)[0]?.query.get("project_id")).toBe(KINASE.id);
+
+    expect(screen.getByRole("region", { name: "Values" })).not.toHaveTextContent(
+      "Started from template",
+    );
+  });
+
+  it("says which template edition it started from beside its place, not among its values", async () => {
+    const TEMPLATE = "00000000-0000-7000-8000-00000000eb07";
+    onEntry({
+      values: {
+        title: "HEK293 transfection, pIKI-12",
+        body: BODY,
+        started_from_template: [{ record_id: TEMPLATE, record_revision: 2 }],
+      },
+      refs: {
+        [TEMPLATE]: {
+          hrid: "NBT-000004",
+          title: "Experiment",
+          type: "iki/core.NotebookTemplate",
+          archived: false,
+          purged: false,
+        },
+      },
+    });
+    await renderApp("/entities/NBK-000001/");
+    const place = await screen.findByRole("region", { name: "In the notebook" });
+    expect(
+      within(place).getByRole("link", { name: "NBT-000004 · Experiment, revision 2" }),
+    ).toHaveAttribute("href", "/entities/NBT-000004/revisions/2/");
     expect(screen.getByRole("region", { name: "Values" })).not.toHaveTextContent(
       "Started from template",
     );
@@ -616,21 +645,52 @@ describe("a notebook entry's page", () => {
           reason: null,
         },
       ],
+      differences: {
+        deviations: [],
+        skipped: [
+          {
+            block_id: "p2",
+            entry_block_id: "e2",
+            required: true,
+            status: "skipped",
+            by: ana.id,
+            at: "2026-12-01T09:30:00Z",
+            reason: "Counter out of service; seeded by volume",
+          },
+        ],
+        additions: [],
+      },
     });
     await renderApp("/entities/NBK-000001/");
     const doc = await editor();
     const steps = await within(doc).findAllByRole("group", { name: "Protocol step" });
-    expect(steps).toHaveLength(3);
+    expect(steps).toHaveLength(2);
     await waitFor(() => {
       expect(nth(steps, 1)).toHaveTextContent(/Skipped by Ana Ruiz, .*: Counter out of service/);
     });
     expect(nth(steps, 0)).toHaveTextContent(
       /^Protocol stepRequiredThaw one vial of HEK293 on iceDone by you, /,
     );
-    expect(nth(steps, 2)).toHaveTextContent("Image at 48 hNot recorded yet.");
-    // Not written, moved or removed in the entry: no field, no block menu.
+    // Not written, moved or removed in the entry: no field, no block menu; a recorded
+    // outcome can be changed.
     expect(within(nth(steps, 0)).queryByRole("textbox")).not.toBeInTheDocument();
-    expect(within(nth(steps, 0)).queryByRole("button")).not.toBeInTheDocument();
+    expect(
+      within(nth(steps, 0))
+        .getAllByRole("button")
+        .map((b) => b.getAttribute("aria-label")),
+    ).toEqual(["Change the outcome: Thaw one vial of HEK293 on ice"]);
+    // An optional step reads as part of the method, with nothing to record.
+    const optional = within(doc).getByRole("group", { name: "Protocol step, optional" });
+    expect(optional).toHaveTextContent(/^Protocol stepOptionalImage at 48 h$/);
+    expect(within(optional).queryByRole("button")).not.toBeInTheDocument();
+    // The run as a whole: every required step has an outcome, and the skip is a difference.
+    const run = screen.getByRole("region", { name: "Protocol run" });
+    expect(run).toHaveTextContent("2 of 2 required steps have an outcome.");
+    expect(within(run).queryByRole("button", { name: "Mark the rest done" })).toBeNull();
+    const differences = within(run).getByRole("region", { name: "Differences from the protocol" });
+    expect(differences).toHaveTextContent(
+      /SkippedCount with trypan blue Ana Ruiz, .*Why: Counter out of service; seeded by volume/,
+    );
   });
 
   it("asks once why an entry returned by review is being corrected, and saves each change with it", async () => {

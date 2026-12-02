@@ -55,6 +55,8 @@ import {
   type Span,
 } from "../notebook";
 import type { DraftController, DraftSnapshot } from "../notebook-draft";
+import type { ResultTable } from "../notebook-tables";
+import type { EntityType } from "../entities";
 import { Button, useLeaveGuard, useMessages, useNow } from "../ui";
 import { upload, uploadError, type Progress } from "../uploads";
 import { UploadStatus } from "../file-upload";
@@ -65,13 +67,19 @@ import {
   ProtocolStep,
   type Outcome,
 } from "./notebook-document";
+import { EntryContext } from "./notebook-context";
 import { CorrectionPanel } from "./notebook-correction";
+import { NewTableDialog, ResultTableInput } from "./notebook-table";
 import { ProseInput, type ProseHandle, type ProseKeys } from "./notebook-prose";
 
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/tiff", "image/webp", "image/gif"];
 
+/** What the "/" menu and the Insert menu add: a block written here, or a result table,
+ * which asks for its type and columns first. */
+type Addable = WrittenKind | "table";
+
 /** The blocks people add, as the "/" menu and the Insert menu offer them. */
-const KINDS: readonly { kind: WrittenKind; label: string; hint: string; words: string }[] = [
+const KINDS: readonly { kind: Addable; label: string; hint: string; words: string }[] = [
   {
     kind: "section",
     label: "Dated section",
@@ -97,6 +105,12 @@ const KINDS: readonly { kind: WrittenKind; label: string; hint: string; words: s
     hint: "Any file, with a caption",
     words: "file attachment upload data",
   },
+  {
+    kind: "table",
+    label: "Result table",
+    hint: "Rows that become records of a type",
+    words: "table results readings measurements rows capture",
+  },
 ];
 
 function matching(query: string) {
@@ -106,7 +120,7 @@ function matching(query: string) {
 
 /** The shortcuts, as the dialog lists them. "Mod" is ⌘ on a Mac, Ctrl elsewhere. */
 const SHORTCUTS: readonly { keys: string; does: string }[] = [
-  { keys: "/", does: "In an empty line: add a section, text, checklist, image or file" },
+  { keys: "/", does: "In an empty line: add a section, text, checklist, image, file or table" },
   { keys: "Mod+/", does: "Add a block after this one" },
   { keys: "Enter", does: "New paragraph, or new step in a checklist" },
   { keys: "Shift+Enter", does: "Line break within the text" },
@@ -197,6 +211,8 @@ export function NotebookEditor({
   title,
   actions,
   outcomes,
+  types = [],
+  stepActions,
 }: {
   draft: DraftSnapshot;
   controller: DraftController;
@@ -206,6 +222,10 @@ export function NotebookEditor({
   actions?: ReactNode;
   /** Its protocol steps' outcomes, by block ID, where they're known. */
   outcomes?: ReadonlyMap<string, Outcome>;
+  /** The installed types: what a result table can make records of. */
+  types?: readonly EntityType[];
+  /** Where a protocol step's outcome is recorded, by the step's block ID. */
+  stepActions?: (blockId: string) => ReactNode;
 }) {
   const id = useId();
   const { say } = useMessages();
@@ -219,6 +239,8 @@ export function NotebookEditor({
   const [inserting, setInserting] = useState(false);
   const [uploads, setUploads] = useState<ReadonlyMap<string, Upload>>(new Map());
   const [shortcuts, setShortcuts] = useState(false);
+  /** Adding a result table: where it goes, once its type and columns are chosen. */
+  const [tabling, setTabling] = useState<{ after: string | null; replacing?: string } | null>(null);
   const chooser = useRef<HTMLInputElement>(null);
   const chosenKind = useRef<{ kind: "image" | "file"; after: string | null }>({
     kind: "image",
@@ -268,8 +290,9 @@ export function NotebookEditor({
   };
   const remove = (key: string, focusPrevious = true) => {
     const at = blocks.findIndex((b) => b.key === key);
-    const kind = blocks[at]?.kind;
-    if (kind === "step" || kind === "table") return;
+    // A protocol's steps stay; a table is removed from its own controls, before it's
+    // submitted.
+    if (blocks[at]?.kind === "step") return;
     const previous = blocks[at - 1];
     uploads.get(key)?.abort.abort();
     change(blocks.filter((b) => b.key !== key));
@@ -303,7 +326,11 @@ export function NotebookEditor({
 
   /** Adds a block of a kind after `after` (the end, for null); images and files ask for
    * the file first. */
-  const add = (kind: WrittenKind, after: string | null, replacing?: string) => {
+  const add = (kind: Addable, after: string | null, replacing?: string) => {
+    if (kind === "table") {
+      setTabling(replacing ? { after, replacing } : { after });
+      return;
+    }
     if (kind === "image" || kind === "file") {
       chosenKind.current = {
         kind,
@@ -585,227 +612,254 @@ export function NotebookEditor({
   const statusId = `${id}-status`;
 
   return (
-    <section className="card notebook" aria-labelledby={`${id}-title`}>
-      <div className="nb-bar">
-        <h2 className="section-title" id={`${id}-title`}>
-          <span className="visually-hidden">{title}:</span> Entry
-        </h2>
-        <p
-          className={`nb-status${status.tone ? ` nb-status-${status.tone}` : ""}`}
-          id={statusId}
-          role="status"
-        >
-          {status.text}
-        </p>
-        <span className="nb-revision" title="The entry’s current revision">
-          {draft.pending
-            ? `Changes since revision ${String(draft.revision)}`
-            : `Revision ${String(draft.revision)}`}
-        </span>
-        <div className="nb-bar-actions">
-          <FormatButtons
-            onMark={(mark) => {
-              if (current) handles.current.get(current)?.toggle(mark);
-            }}
-            enabled={Boolean(current && blocks.find((b) => b.key === current)?.kind === "prose")}
-          />
-          <MenuTrigger isOpen={inserting} onOpenChange={setInserting}>
-            <AriaButton className="button" isDisabled={full}>
-              Insert
-              <svg className="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                <path d="m6 9 6 6 6-6" />
-              </svg>
-            </AriaButton>
-            <Popover className="menu-popover" placement="bottom end">
-              <Menu
-                className="menu"
-                aria-label="Insert a block"
-                onAction={(key) => {
-                  add(key as WrittenKind, current);
-                }}
-              >
-                {KINDS.map((k) => (
-                  <MenuItem key={k.kind} id={k.kind} className="menu-item" textValue={k.label}>
-                    <span className="nb-menu-label">{k.label}</span>
-                    <span className="nb-menu-hint">{k.hint}</span>
-                  </MenuItem>
-                ))}
-              </Menu>
-            </Popover>
-          </MenuTrigger>
-          <Button
-            busy={draft.checkpointing}
-            busyText="Checkpointing…"
-            disabled={!draft.pending && !draft.dirty}
-            label={
-              draft.pending || draft.dirty
-                ? "Checkpoint now"
-                : "Checkpoint now: nothing new to checkpoint"
-            }
-            onClick={() => void checkpoint()}
+    <EntryContext.Provider value={{ entryId: controller.entityId, types, draft, controller }}>
+      <section className="card notebook" aria-labelledby={`${id}-title`}>
+        <div className="nb-bar">
+          <h2 className="section-title" id={`${id}-title`}>
+            <span className="visually-hidden">{title}:</span> Entry
+          </h2>
+          <p
+            className={`nb-status${status.tone ? ` nb-status-${status.tone}` : ""}`}
+            id={statusId}
+            role="status"
           >
-            Checkpoint now
-          </Button>
-          <Button
-            variant="quiet"
-            label="Keyboard shortcuts"
-            onClick={() => {
-              setShortcuts(true);
-            }}
-          >
-            <svg className="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-              <rect x="3" y="6" width="18" height="12" rx="2" />
-              <path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10" />
-            </svg>
-          </Button>
-          {actions}
-        </div>
-      </div>
-      <CorrectionPanel draft={draft} controller={controller} />
-      {draft.pending && !draft.dirty ? (
-        <p className="nb-pending muted">
-          Autosaved and in the entry’s history. Checkpoint to make it revision{" "}
-          {String(draft.revision + 1)}: signing needs a revision.
-        </p>
-      ) : null}
-      {draft.notice ? (
-        <div className="alert alert-info nb-notice" role="status">
-          <p>{draft.notice}</p>
-          <Button
-            variant="quiet"
-            onClick={() => {
-              controller.dismissNotice();
-            }}
-          >
-            Dismiss
-          </Button>
-        </div>
-      ) : null}
-      {draft.error?.kind === "refused" ? (
-        <div className="alert alert-error" role="alert">
-          <p>
-            {draft.error.message} What you wrote is kept in this browser, and saved once the entry
-            can change again.
+            {status.text}
           </p>
-          <Button
-            onClick={() => {
-              controller.retry();
-            }}
-          >
-            Try again
-          </Button>
+          <span className="nb-revision" title="The entry’s current revision">
+            {draft.pending
+              ? `Changes since revision ${String(draft.revision)}`
+              : `Revision ${String(draft.revision)}`}
+          </span>
+          <div className="nb-bar-actions">
+            <FormatButtons
+              onMark={(mark) => {
+                if (current) handles.current.get(current)?.toggle(mark);
+              }}
+              enabled={Boolean(current && blocks.find((b) => b.key === current)?.kind === "prose")}
+            />
+            <MenuTrigger isOpen={inserting} onOpenChange={setInserting}>
+              <AriaButton className="button" isDisabled={full}>
+                Insert
+                <svg className="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </AriaButton>
+              <Popover className="menu-popover" placement="bottom end">
+                <Menu
+                  className="menu"
+                  aria-label="Insert a block"
+                  onAction={(key) => {
+                    add(key as Addable, current);
+                  }}
+                >
+                  {KINDS.map((k) => (
+                    <MenuItem key={k.kind} id={k.kind} className="menu-item" textValue={k.label}>
+                      <span className="nb-menu-label">{k.label}</span>
+                      <span className="nb-menu-hint">{k.hint}</span>
+                    </MenuItem>
+                  ))}
+                </Menu>
+              </Popover>
+            </MenuTrigger>
+            <Button
+              busy={draft.checkpointing}
+              busyText="Checkpointing…"
+              disabled={!draft.pending && !draft.dirty}
+              label={
+                draft.pending || draft.dirty
+                  ? "Checkpoint now"
+                  : "Checkpoint now: nothing new to checkpoint"
+              }
+              onClick={() => void checkpoint()}
+            >
+              Checkpoint now
+            </Button>
+            <Button
+              variant="quiet"
+              label="Keyboard shortcuts"
+              onClick={() => {
+                setShortcuts(true);
+              }}
+            >
+              <svg className="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <rect x="3" y="6" width="18" height="12" rx="2" />
+                <path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10" />
+              </svg>
+            </Button>
+            {actions}
+          </div>
         </div>
-      ) : null}
-      {draft.conflict ? (
-        <ConflictPanel
-          conflicts={draft.conflict.conflicts}
-          by={draft.conflict.by}
-          blocks={draft.blocks}
-          onResolve={(choices) => {
-            controller.resolve(choices);
+        <CorrectionPanel draft={draft} controller={controller} />
+        {draft.pending && !draft.dirty ? (
+          <p className="nb-pending muted">
+            Autosaved and in the entry’s history. Checkpoint to make it revision{" "}
+            {String(draft.revision + 1)}: signing needs a revision.
+          </p>
+        ) : null}
+        {draft.notice ? (
+          <div className="alert alert-info nb-notice" role="status">
+            <p>{draft.notice}</p>
+            <Button
+              variant="quiet"
+              onClick={() => {
+                controller.dismissNotice();
+              }}
+            >
+              Dismiss
+            </Button>
+          </div>
+        ) : null}
+        {draft.error?.kind === "refused" ? (
+          <div className="alert alert-error" role="alert">
+            <p>
+              {draft.error.message} What you wrote is kept in this browser, and saved once the entry
+              can change again.
+            </p>
+            <Button
+              onClick={() => {
+                controller.retry();
+              }}
+            >
+              Try again
+            </Button>
+          </div>
+        ) : null}
+        {draft.conflict ? (
+          <ConflictPanel
+            conflicts={draft.conflict.conflicts}
+            by={draft.conflict.by}
+            blocks={draft.blocks}
+            onResolve={(choices) => {
+              controller.resolve(choices);
+            }}
+          />
+        ) : null}
+        <div className="nb-doc" aria-describedby={statusId} ref={docRef}>
+          {groups.map((group) => (
+            <div className="nb-group" key={group.section?.key ?? "undated"}>
+              <div className="nb-margin">
+                {group.section ? (
+                  <SectionDate
+                    block={group.section}
+                    onChange={(date) => {
+                      update(group.section?.key ?? "", (b) =>
+                        b.kind === "section" ? { ...b, date } : b,
+                      );
+                    }}
+                  />
+                ) : null}
+              </div>
+              <div className="nb-blocks">
+                {group.blocks.map((block) => (
+                  <Fragment key={block.key}>
+                    <EditableBlock
+                      block={block}
+                      outcome={block.block_id ? outcomes?.get(block.block_id) : undefined}
+                      stepActions={
+                        block.kind === "step" && block.block_id && stepActions
+                          ? stepActions(block.block_id)
+                          : undefined
+                      }
+                      upload={uploads.get(block.key)}
+                      held={draft.held.includes(block.key)}
+                      first={blocks[0]?.key === block.key}
+                      lastBlock={last?.key === block.key}
+                      only={blocks.length === 1}
+                      slash={slash?.key === block.key ? slash.index : null}
+                      registerProse={(handle) => {
+                        if (handle) handles.current.set(block.key, handle);
+                        else handles.current.delete(block.key);
+                      }}
+                      registerFocus={(focus) => {
+                        if (focus) focusers.current.set(block.key, focus);
+                        else focusers.current.delete(block.key);
+                      }}
+                      onChange={(make) => {
+                        update(block.key, make);
+                      }}
+                      onProseChange={(spans) => {
+                        const text = textOf(spans);
+                        setSlash(
+                          /^\/[\p{L} ]{0,20}$/u.test(text) ? { key: block.key, index: 0 } : null,
+                        );
+                        update(block.key, (b) => (b.kind === "prose" ? { ...b, prose: spans } : b));
+                      }}
+                      onProseKeys={(keys) =>
+                        block.kind === "prose" ? proseKeys(block, keys) : false
+                      }
+                      onBlockKeys={(event) => blockKeys(event, block.key)}
+                      onSlashPick={(kind) => {
+                        setSlash(null);
+                        add(kind, block.key, block.key);
+                      }}
+                      onInsertAfter={(made) => {
+                        insertAfter(block.key, made);
+                      }}
+                      onRemove={() => {
+                        remove(block.key);
+                      }}
+                      onMove={(by) => {
+                        move(block.key, by);
+                      }}
+                      onToggleMethod={() => {
+                        toggleMethod(block.key);
+                      }}
+                      onFiles={(files) => {
+                        addFiles(files, block.key);
+                      }}
+                      onCancelUpload={() => {
+                        remove(block.key);
+                        say("Upload cancelled.");
+                      }}
+                      canMoveUp={blocks[0]?.key !== block.key}
+                      canMoveDown={last?.key !== block.key}
+                    />
+                  </Fragment>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+        <input
+          ref={chooser}
+          type="file"
+          multiple
+          hidden
+          aria-hidden="true"
+          tabIndex={-1}
+          onChange={(event) => {
+            const files = [...(event.target.files ?? [])];
+            if (files.length) addFiles(files, chosenKind.current.after, chosenKind.current.kind);
           }}
         />
-      ) : null}
-      <div className="nb-doc" aria-describedby={statusId} ref={docRef}>
-        {groups.map((group) => (
-          <div className="nb-group" key={group.section?.key ?? "undated"}>
-            <div className="nb-margin">
-              {group.section ? (
-                <SectionDate
-                  block={group.section}
-                  onChange={(date) => {
-                    update(group.section?.key ?? "", (b) =>
-                      b.kind === "section" ? { ...b, date } : b,
-                    );
-                  }}
-                />
-              ) : null}
-            </div>
-            <div className="nb-blocks">
-              {group.blocks.map((block) => (
-                <Fragment key={block.key}>
-                  <EditableBlock
-                    block={block}
-                    outcome={block.block_id ? outcomes?.get(block.block_id) : undefined}
-                    upload={uploads.get(block.key)}
-                    held={draft.held.includes(block.key)}
-                    first={blocks[0]?.key === block.key}
-                    lastBlock={last?.key === block.key}
-                    only={blocks.length === 1}
-                    slash={slash?.key === block.key ? slash.index : null}
-                    registerProse={(handle) => {
-                      if (handle) handles.current.set(block.key, handle);
-                      else handles.current.delete(block.key);
-                    }}
-                    registerFocus={(focus) => {
-                      if (focus) focusers.current.set(block.key, focus);
-                      else focusers.current.delete(block.key);
-                    }}
-                    onChange={(make) => {
-                      update(block.key, make);
-                    }}
-                    onProseChange={(spans) => {
-                      const text = textOf(spans);
-                      setSlash(
-                        /^\/[\p{L} ]{0,20}$/u.test(text) ? { key: block.key, index: 0 } : null,
-                      );
-                      update(block.key, (b) => (b.kind === "prose" ? { ...b, prose: spans } : b));
-                    }}
-                    onProseKeys={(keys) =>
-                      block.kind === "prose" ? proseKeys(block, keys) : false
-                    }
-                    onBlockKeys={(event) => blockKeys(event, block.key)}
-                    onSlashPick={(kind) => {
-                      setSlash(null);
-                      add(kind, block.key, block.key);
-                    }}
-                    onInsertAfter={(made) => {
-                      insertAfter(block.key, made);
-                    }}
-                    onRemove={() => {
-                      remove(block.key);
-                    }}
-                    onMove={(by) => {
-                      move(block.key, by);
-                    }}
-                    onToggleMethod={() => {
-                      toggleMethod(block.key);
-                    }}
-                    onFiles={(files) => {
-                      addFiles(files, block.key);
-                    }}
-                    onCancelUpload={() => {
-                      remove(block.key);
-                      say("Upload cancelled.");
-                    }}
-                    canMoveUp={blocks[0]?.key !== block.key}
-                    canMoveDown={last?.key !== block.key}
-                  />
-                </Fragment>
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
-      <input
-        ref={chooser}
-        type="file"
-        multiple
-        hidden
-        aria-hidden="true"
-        tabIndex={-1}
-        onChange={(event) => {
-          const files = [...(event.target.files ?? [])];
-          if (files.length) addFiles(files, chosenKind.current.after, chosenKind.current.kind);
-        }}
-      />
-      <ShortcutsDialog
-        isOpen={shortcuts}
-        onClose={() => {
-          setShortcuts(false);
-        }}
-      />
-    </section>
+        <ShortcutsDialog
+          isOpen={shortcuts}
+          onClose={() => {
+            setShortcuts(false);
+          }}
+        />
+        {tabling ? (
+          <NewTableDialog
+            on={{ entry: controller.entityId }}
+            types={types}
+            onClose={() => {
+              setTabling(null);
+            }}
+            onAdd={(table) => {
+              const block: Block = { key: newKey(), kind: "table", table };
+              if (tabling.replacing) {
+                const replacing = tabling.replacing;
+                change(blocks.map((b) => (b.key === replacing ? { ...block, key: b.key } : b)));
+              } else {
+                insertAfter(tabling.after, block, false);
+              }
+              setTabling(null);
+              say(`Added a result table. Type its first row, then submit it.`);
+            }}
+          />
+        ) : null}
+      </section>
+    </EntryContext.Provider>
   );
 }
 
@@ -909,6 +963,8 @@ interface EditableProps {
   block: Block;
   /** A protocol step's outcome, where it's known. */
   outcome?: Outcome | undefined;
+  /** Where its outcome is recorded, for a protocol step. */
+  stepActions?: ReactNode;
   upload: Upload | undefined;
   held: boolean;
   first: boolean;
@@ -921,7 +977,7 @@ interface EditableProps {
   onProseChange: (spans: Span[]) => void;
   onProseKeys: (keys: ProseKeys) => boolean;
   onBlockKeys: (event: KeyboardEvent) => boolean;
-  onSlashPick: (kind: WrittenKind) => void;
+  onSlashPick: (kind: Addable) => void;
   onInsertAfter: (block: Block) => void;
   onRemove: () => void;
   onMove: (by: -1 | 1) => void;
@@ -945,7 +1001,9 @@ function EditableBlock(props: EditableProps) {
       role="group"
       aria-label={
         block.kind === "step"
-          ? "Protocol step"
+          ? block.required
+            ? "Protocol step"
+            : "Protocol step, optional"
           : block.kind === "table"
             ? "Result table"
             : (KINDS.find((k) => k.kind === block.kind)?.label ?? block.kind)
@@ -1043,18 +1101,30 @@ function BlockInput(props: EditableProps & { describedBy: string | undefined }) 
     case "image":
     case "file":
       return <AttachmentInput {...props} block={block} />;
-    case "prompt":
     case "table":
+      return (
+        <ResultTableInput
+          table={block.table}
+          blockKey={block.key}
+          blockId={block.block_id}
+          onChange={(table: ResultTable) => {
+            props.onChange((b) => (b.kind === "table" ? { ...b, table } : b));
+          }}
+          onRemove={props.onRemove}
+        />
+      );
+    case "prompt":
+      return <PromptInput {...props} block={block} />;
     case "mention":
     case "record":
       return <BlockView block={serialize(block)} />;
     case "step":
-      // Where recording its outcome goes, as `actions`.
       return (
         <ProtocolStep
           instruction={block.instruction}
           required={block.required}
           outcome={props.outcome}
+          actions={props.stepActions}
         />
       );
   }
@@ -1111,6 +1181,63 @@ function SectionInput(
         }
       }}
     />
+  );
+}
+
+/** A template's prompt: what to record, a hint, and the answer written here. */
+function PromptInput(
+  props: EditableProps & {
+    block: Extract<Block, { kind: "prompt" }>;
+    describedBy: string | undefined;
+  },
+) {
+  const { block, registerFocus } = props;
+  const id = useId();
+  const input = useRef<HTMLTextAreaElement | null>(null);
+  useEffect(() => {
+    registerFocus((at) => {
+      const el = input.current;
+      if (!el) return;
+      el.focus();
+      const to = at === "start" ? 0 : el.value.length;
+      el.setSelectionRange(to, to);
+    });
+    return () => {
+      registerFocus(null);
+    };
+  }, [registerFocus]);
+  return (
+    <div className="nb-prompt">
+      <label className="nb-prompt-label" htmlFor={`${id}-answer`}>
+        {block.prompt_label}
+      </label>
+      {block.prompt_hint ? (
+        <p className="nb-prompt-hint muted" id={`${id}-hint`}>
+          {block.prompt_hint}
+        </p>
+      ) : null}
+      <Growing
+        id={`${id}-answer`}
+        className="nb-prompt-answer"
+        value={block.prompt_answer ?? ""}
+        maxLength={10000}
+        placeholder="Write your answer"
+        aria-describedby={
+          [block.prompt_hint ? `${id}-hint` : "", props.describedBy ?? ""]
+            .filter(Boolean)
+            .join(" ") || undefined
+        }
+        inputRef={(el) => {
+          input.current = el;
+        }}
+        onChange={(text) => {
+          props.onChange((b) => (b.kind === "prompt" ? { ...b, prompt_answer: text } : b));
+        }}
+        onKeyDown={(event) => {
+          if (props.onBlockKeys(event)) event.preventDefault();
+        }}
+      />
+    </div>
   );
 }
 
