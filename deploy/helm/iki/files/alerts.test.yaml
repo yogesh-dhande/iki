@@ -135,3 +135,28 @@ tests:
                 Task runners export the queue and worker numbers every minute. None has for 15
                 minutes: they're down, can't reach the database, or can't reach the collector.
                 Background work (email, webhooks, run scheduling) may be stopped too.
+  - name: missing PITR and a missed restore drill are independent alerts
+    interval: 1m
+    input_series:
+      - series: 'iki_backup_health_alert{condition="pitr_disabled",severity="critical",instance="a"}'
+        values: "1+0x11"
+      - series: 'iki_backup_health_alert{condition="restore_drill_due",severity="warning",instance="a"}'
+        values: "1+0x11"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: IkiBackupProtectionCritical
+        exp_alerts:
+          - exp_labels: { condition: pitr_disabled, severity: critical }
+            exp_annotations:
+              summary: "Iki database recovery needs attention"
+              description: "Backup health reports pitr_disabled. See the disaster recovery runbook."
+      - eval_time: 5m
+        alertname: IkiBackupHealthWarning
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: IkiBackupHealthWarning
+        exp_alerts:
+          - exp_labels: { condition: restore_drill_due, severity: warning }
+            exp_annotations:
+              summary: "Iki backup health needs attention"
+              description: "Backup health reports restore_drill_due. See the disaster recovery runbook."

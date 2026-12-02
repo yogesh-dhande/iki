@@ -7,12 +7,14 @@ the three in one transaction (ADR 0134). See :mod:`iki_server.plugins.deploy`.
 
 from typing import Any
 
+from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 
+from iki_server.core import recovery
 from iki_server.core.management.commands.grant_app_privileges import app_role, wait_for
 from iki_server.entities import constraints, narrowings
 from iki_server.plugins import sync
-from iki_server.plugins.deploy import KEPT_NOTHING, DeployError, migrate_deployment
+from iki_server.plugins.deploy import KEPT_NOTHING, DeployError, Report, migrate_deployment
 from iki_spec import naming
 
 
@@ -23,6 +25,11 @@ class Command(BaseCommand):
     )
 
     def add_arguments(self, parser: CommandParser) -> None:
+        parser.add_argument("--require-recovery", action="store_true")
+        parser.add_argument("--recovery-evidence", default="")
+        parser.add_argument("--deployment-image", default="")
+        parser.add_argument("--recovery-override-reason", default="")
+        parser.add_argument("--recovery-override-operator", default="")
         parser.add_argument(
             "--acknowledge-preflight",
             action="append",
@@ -63,12 +70,28 @@ class Command(BaseCommand):
         if analyst and (problem := sync.check_analyst(analyst)):
             raise CommandError(problem)
         try:
-            report = migrate_deployment(
-                self.stdout,
-                app_role=role,
-                analyst_role=analyst,
-                acknowledge_preflight=options["acknowledge_preflight"],
-            )
+            if (
+                settings.IKI_ENVIRONMENT not in {"dev", "test", "build"}
+                or options["require_recovery"]
+                or options["recovery_evidence"]
+                or options["recovery_override_reason"]
+                or options["recovery_override_operator"]
+            ):
+                with recovery.deploy_lock():
+                    attempt = recovery.authorize(
+                        filename=options["recovery_evidence"],
+                        image=options["deployment_image"],
+                        override_reason=options["recovery_override_reason"],
+                        operator=options["recovery_override_operator"],
+                    )
+                    if attempt is not None:
+                        self.stdout.write(f"Deployment audit record {attempt.pk}.")
+                    report = self._migrate(role, analyst, options)
+                    recovery.finish(attempt, options["deployment_image"])
+            else:
+                report = self._migrate(role, analyst, options)
+        except recovery.RecoveryError as error:
+            raise CommandError(str(error)) from error
         except DeployError as error:
             raise CommandError(str(error)) from None
         except (constraints.Clash, narrowings.Unfit) as error:
@@ -90,6 +113,14 @@ class Command(BaseCommand):
         self.stdout.write(
             "The database matches this build: the plugins' migrations, their guards, views "
             "and grants committed in one transaction."
+        )
+
+    def _migrate(self, role: str | None, analyst: str | None, options: dict[str, Any]) -> Report:
+        return migrate_deployment(
+            self.stdout,
+            app_role=role,
+            analyst_role=analyst,
+            acknowledge_preflight=options["acknowledge_preflight"],
         )
 
 

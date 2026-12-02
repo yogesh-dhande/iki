@@ -165,9 +165,9 @@ variable "database_iam_principals" {
 }
 
 variable "turbo_replication" {
-  description = "Turbo replication for the files bucket: every new file in both regions within 15 minutes, for a fee per GB written."
+  description = "Turbo replication for the files bucket: every new file in both regions within 15 minutes, with measurable lag, for a fee per GB written."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "files_prefix" {

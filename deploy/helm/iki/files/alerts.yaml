@@ -71,3 +71,19 @@ groups:
             Task runners export the queue and worker numbers every minute. None has for 15
             minutes: they're down, can't reach the database, or can't reach the collector.
             Background work (email, webhooks, run scheduling) may be stopped too.
+  - name: iki.backups
+    rules:
+      - alert: IkiBackupProtectionCritical
+        expr: max by (condition) (iki_backup_health_alert{severity="critical"}) == 1
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "Iki database recovery needs attention"
+          description: "Backup health reports {{ $labels.condition }}. See the disaster recovery runbook."
+      - alert: IkiBackupHealthWarning
+        expr: max by (condition) (iki_backup_health_alert{severity="warning"}) == 1
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Iki backup health needs attention"
+          description: "Backup health reports {{ $labels.condition }}. See the disaster recovery runbook."

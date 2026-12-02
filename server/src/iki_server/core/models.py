@@ -27,3 +27,19 @@ class RateLimitCounter(models.Model):
 
     def __str__(self) -> str:
         return f"{self.key} @ {self.window_start:%H:%M}: {self.count}"
+
+
+class BackupHealth(models.Model):
+    """The latest provider observations for this deployment's database and file bucket."""
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1)
+    source = models.CharField(max_length=64)
+    configuration = models.CharField(max_length=64)
+    observed_at = models.DateTimeField()
+    pitr = models.CharField(max_length=16)
+    latest_restorable_at = models.DateTimeField(null=True)
+    failed_backups = models.PositiveIntegerField(null=True)
+    file_replication_lag_seconds = models.PositiveIntegerField(null=True)
+
+    class Meta:
+        db_table = "iki_backup_health"

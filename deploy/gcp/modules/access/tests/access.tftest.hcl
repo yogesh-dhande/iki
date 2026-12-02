@@ -167,3 +167,18 @@ run "deletion_is_still_conditional_without_a_deployment_prefix" {
     error_message = "The prefix restriction is also required for a bucket without a deployment prefix."
   }
 }
+
+run "only_the_backup_collector_reads_backup_telemetry" {
+  variables {
+    backup_health = true
+  }
+
+  assert {
+    condition     = google_project_iam_custom_role.backup_health[0].permissions == toset(["cloudsql.instances.get", "cloudsql.backupRuns.list", "monitoring.timeSeries.list"])
+    error_message = "The collector's role should get only read access to its provider's backup data."
+  }
+  assert {
+    condition     = google_service_account_iam_member.backup_health[0].member == "serviceAccount:iki-test-project.svc.id.goog[iki/iki-backup-health]"
+    error_message = "Only the dedicated backup health service account should get the role."
+  }
+}

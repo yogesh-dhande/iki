@@ -223,9 +223,10 @@ module "filestore" {
 }
 
 module "access" {
-  source     = "../modules/access"
-  name       = var.name
-  project_id = var.project_id
+  source        = "../modules/access"
+  backup_health = true
+  name          = var.name
+  project_id    = var.project_id
   files = {
     bucket = module.storage.bucket
     prefix = var.files_prefix
