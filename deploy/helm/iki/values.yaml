@@ -233,6 +233,8 @@ files:
   # The least time any artifact is kept, whatever its action says, such as
   # 3650d where records must be kept ten years. Empty: as the action says.
   artifactMinRetention: ""
+  # How long an unused draft attachment remains in Files once discarded.
+  draftGrace: 30d
   # Where files may be registered in place rather than uploaded, such as
   # s3://lab-data/runs/ (gs:// with backend gcs, where the pods' service
   # account needs storage.buckets.get, storage.objects.get and

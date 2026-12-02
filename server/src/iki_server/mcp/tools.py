@@ -624,6 +624,9 @@ def build() -> MCPServer:
             ),
         ] = None,
         max_size: Annotated[int | None, Field(ge=0, description="Maximum size in bytes.")] = None,
+        unused: Annotated[
+            bool | None, Field(description="Only unused draft files, or exclude them if false.")
+        ] = None,
         sort: Annotated[
             FileSort,
             Field(
@@ -651,6 +654,7 @@ def build() -> MCPServer:
             "run": run,
             "accepts": accepts,
             "max_size": max_size,
+            "unused": unused,
         }
         page = await call(
             "GET", "/files", query={**filters, "sort": sort, "limit": limit, "cursor": cursor}

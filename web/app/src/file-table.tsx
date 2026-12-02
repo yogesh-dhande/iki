@@ -28,7 +28,7 @@ import {
 import { formatsQuery } from "./media";
 import { scanFlag } from "./quarantine";
 import { SearchBox, ToolbarSelect } from "./pages/entity-filters";
-import { Button, Loading, ProblemAlert, RelativeTime } from "./ui";
+import { Badge, Button, Loading, ProblemAlert, RelativeTime } from "./ui";
 
 /** Choosing files from the list, for a picker. */
 export interface Picking {
@@ -115,6 +115,7 @@ export function FileTable({
     Boolean(filter.acquiredFrom ?? filter.acquiredTo),
     Boolean(filter.sample),
     Boolean(filter.run),
+    Boolean(filter.unused),
   ].filter(Boolean).length;
   const narrowed = narrowing > 0;
   const [open, setOpen] = useState(narrowed);
@@ -256,6 +257,19 @@ export function FileTable({
               set({ run });
             }}
           />
+          {pick ? null : (
+            <ToolbarSelect
+              label="Use"
+              value={filter.unused ? "unused" : ""}
+              options={[
+                { value: "", label: "Any" },
+                { value: "unused", label: "Unused" },
+              ]}
+              onChange={(value) => {
+                set({ unused: value === "unused" ? true : undefined });
+              }}
+            />
+          )}
           {narrowed ? (
             <Button
               variant="quiet"
@@ -265,6 +279,7 @@ export function FileTable({
                   acquiredTo: undefined,
                   sample: undefined,
                   run: undefined,
+                  unused: undefined,
                 });
               }}
             >
@@ -434,7 +449,9 @@ function FileRowView({
         {file.created_by ? <span className="cell-meta">by {file.created_by.name}</span> : null}
       </td>
       <td className="list-table-end">
-        {file.used_by.records || file.used_by.runs ? (
+        {file.unused ? (
+          <Badge muted>Unused</Badge>
+        ) : file.used_by.records || file.used_by.runs ? (
           pick ? (
             usedByText(file.used_by)
           ) : (

@@ -2233,6 +2233,7 @@ class Files(_Part):
         run: str | None = None,
         accepts: str | Sequence[str] | None = None,
         max_size: int | None = None,
+        unused: bool | None = None,
     ) -> dict[str, Any]:
         return {
             "project": self._client._project_id(project) if project is not None else None,
@@ -2244,6 +2245,7 @@ class Files(_Part):
             "run": run,
             "accepts": [accepts] if isinstance(accepts, str) else list(accepts or ()),
             "max_size": max_size,
+            "unused": unused,
         }
 
     def list(
@@ -2260,7 +2262,8 @@ class Files(_Part):
         Filter by ``project``, ``format`` (a format ID, media type, family or sequence of these),
         inclusive days ``acquired_from`` and ``acquired_to``, ``sample`` or ``run`` (ID or
         HRID). ``accepts`` and ``max_size`` narrow results to what a file field takes.
-        Sorting by acquisition places unknown dates last.
+        Set ``unused=True`` to find discarded draft files awaiting cleanup, or
+        ``unused=False`` to omit them. Sorting by acquisition places unknown dates last.
         """
         params = {**self._filters(**filters), "sort": sort}
         return _pages(self._client, "/files", params, limit=limit)
@@ -2309,6 +2312,13 @@ class Files(_Part):
                     "GET", path + "/runs", params={"cursor": runs_cursor, "limit": limit}
                 ),
             },
+        )
+
+    def set_draft_discard(self, file_id: str, *, discarded: bool = True) -> None:
+        """Mark a removed draft upload as unused, or keep it again during its grace period.
+        The file is kept if a saved revision, run or current notebook draft holds it."""
+        self._client.request(
+            "PUT", _path("/files/{f}/draft-discard", f=file_id), json={"discarded": discarded}
         )
 
     def register(
@@ -2374,6 +2384,7 @@ class Files(_Part):
         acquired: date | str | None = None,
         timeout: float | None = None,
         poll: float = 2.0,
+        draft: bool = False,
     ) -> FileOut:
         """Upload a path or open binary stream and return the verified file record.
 
@@ -2384,6 +2395,8 @@ class Files(_Part):
         ``acquired`` is when its data was acquired, a date or datetime, or ISO 8601 text such
         as ``"2026-03-14"`` or ``"2026-03-14T09:21"``, for a file whose format doesn't record
         it: where it does, the file's own wins (ADR 0177). Without either, it's unknown.
+        Use ``draft=True`` for a draft attachment that can be discarded with
+        ``set_draft_discard`` if it is removed before any revision uses it.
         Iki waits for a scan decision before returning the file. Check ``file["scan"]["usable"]``
         before using it. A quarantined file keeps its metadata and finding.
         ``timeout`` limits the wait for verification and scanning, in seconds.
@@ -2400,6 +2413,7 @@ class Files(_Part):
             timeout,
             poll,
             given,
+            draft=draft,
         )
 
     def wait(

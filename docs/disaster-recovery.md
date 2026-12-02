@@ -109,6 +109,11 @@ matching version live at the same key. Keep pinned version IDs intact.
   the recorded generation. Coordinate recovery of registered files with
   the owners of their storage.
 
+Retiring a discarded draft upload only changes the file catalog in the
+database. Its append-only metadata and content-addressed object are kept
+at their original IDs and keys. An earlier database recovery point can
+still resolve those bytes. See [ADR 0342](adr/0342-discarded-draft-files-age-out-of-files.md).
+
 ## Verify before resuming writes
 
 For a new recovery cluster, add `--set recoveryMode=true` to the normal
