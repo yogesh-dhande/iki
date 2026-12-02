@@ -965,7 +965,13 @@ def prepare(
     without the plugins' rules (``check_rules=False``): they work a chunk's computed values
     out (ADR 0297) and check its rules at once.
     """
-    from iki_server.entities import notebook_capture, notebook_templates, notebooks, protocols
+    from iki_server.entities import (
+        notebook_capture,
+        notebook_references,
+        notebook_templates,
+        notebooks,
+        protocols,
+    )
 
     if type_name not in registry.types() or type_name == "iki/core.Entity":
         raise Invalid({"type": [f"There's no entity type {type_name}."]})
@@ -1037,6 +1043,7 @@ def prepare(
                     if _protocol_run is None:
                         protocols.protect_body(converted, [])
                     given[name] = _row_ids(f, converted, [])
+                    notebook_references.prepare(user, type_name, given[name])
                     notebook_capture.validate_document(type_name, to_json(f, given[name]))
                 else:
                     given[name] = _row_ids(f, converted)
@@ -1168,7 +1175,13 @@ def update(
     (ADR 0115). The checks reading them have their results cleared and run again, as an
     edit of them would.
     """
-    from iki_server.entities import notebook_capture, notebook_templates, notebooks, protocols
+    from iki_server.entities import (
+        notebook_capture,
+        notebook_references,
+        notebook_templates,
+        notebooks,
+        protocols,
+    )
     from iki_server.runs import calculations
 
     # Its entry's change is worked out once its own revision is saved, with what it cleared.
@@ -1337,6 +1350,14 @@ def update(
                     converted = _row_ids(f, converted, existing)
                     if is_body:
                         protocols.protect_body(converted, protected)
+                        notebook_references.prepare(
+                            user,
+                            locked.type,
+                            converted,
+                            existing or [],
+                            pin=_notebook_checkpoint in notebook_references.SIGNING_CHECKPOINTS,
+                            entry=locked,
+                        )
                         before = to_json(f, existing or [])
                         after = to_json(f, converted)
                         notebook_capture.validate_document(locked.type, after, before)

@@ -1,0 +1,165 @@
+"""A notebook's record blocks keep the evidence a signature reviewed."""
+
+import json
+
+import pytest
+from api_client import Api, problem, seen
+from org_world import World, build_world
+from test_notebook_entries import (
+    AUTHOR,
+    QA,
+    REVIEWER,
+    checkpoint,
+    choose,
+    draft_path,
+    fixture_file,
+    make,
+    response,
+    save,
+)
+from test_signatures import begin, ready, signed
+from test_states import roles
+
+from iki_server.org.models import ProjectMembership, ProjectRole
+from iki_server.org.services import Refused
+from iki_server.runs.models import ActionRun, RunStatus
+from iki_server.signatures import services as signing
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def world() -> World:
+    world = build_world()
+    roles(world, editor=(AUTHOR,), admin=(REVIEWER,), viewer=(QA,))
+    ready(world)
+    choose(world, "author_signed")
+    return world
+
+
+def ref(kind: str, record_id: str) -> dict[str, str]:
+    return {"kind": kind, "record_id": record_id}
+
+
+def test_record_is_live_until_signing_checkpoint_then_signature_covers_the_pin(
+    world: World,
+) -> None:
+    author = Api(world.browser("editor"))
+    file = fixture_file(world, "text/plain", "e")
+    target = make(
+        world,
+        title="Assay run",
+        body=[{"kind": "file", "file": str(file.pk), "caption": "Readings"}],
+    )
+    entry = make(world, title="Analysis", body=[ref("record", target["id"])])
+    url = draft_path(entry)
+    target_url = f"/entities/{target['id']}"
+    initial = response(author.get(url + "/draft"))
+    block = initial["body"][0]
+    assert "record_revision" not in block
+    problem(save(author, url, initial, [{**block, "record_revision": 1}]), 422, "validation_failed")
+    with pytest.raises(Refused, match="Save a notebook checkpoint"):
+        begin(world, "editor", entry["id"], "signed", field="review")
+    response(author.patch(target_url, {"values": {"title": "Updated assay"}}, headers=seen(1)))
+    (live,) = author.get(url + "/references").json()
+    assert live["target"]["title"] == "Updated assay"
+    assert live["target"]["revision"] == 2
+    assert live["target"]["files"][0]["id"] == str(file.pk)
+    assert not live["target"]["pinned"]
+
+    frozen = checkpoint(author, url, initial, "sign")
+    assert frozen["revision"] == 2
+    assert frozen["body"][0]["record_revision"] == 2
+    response(author.patch(target_url, {"values": {"title": "Later assay"}}, headers=seen(2)))
+    signature = signed(world, "editor", entry["id"], "signed", field="review").signature
+    assert signature is not None
+    assert signature.revision == frozen["revision"]
+    evidence = json.loads(signature.content)["values"]["body"]
+    assert evidence[0]["record_id"] == target["id"] and evidence[0]["record_revision"] == 2
+    assert all(check.ok for check in signing.verify(signature))
+
+    (pinned,) = author.get(url + "/references").json()
+    assert pinned["target"]["title"] == "Updated assay"
+    assert pinned["target"]["revision"] == 2
+    assert pinned["target"]["pinned"] and pinned["target"]["newer_version_available"]
+    (old,) = author.get(url + "/references", revision=1).json()
+    assert old["target"]["title"] == "Later assay" and not old["target"]["pinned"]
+
+
+def test_mentions_require_both_records_and_only_backlink_the_checkpoint(world: World) -> None:
+    other = build_world("Private ")
+    choose(other, "author_signed")
+    target = make(other, title="Private record")
+    ProjectMembership.objects.create(
+        project=other.project, user=world.users["editor"], role=ProjectRole.VIEWER
+    )
+    author, reader, target_reader = (
+        Api(world.browser("editor")),
+        Api(world.browser("viewer")),
+        Api(other.browser("editor")),
+    )
+    entry = make(world, title="Shared notebook")
+    url = draft_path(entry)
+    backlinks = f"/notebook-references/{target['id']}/mentioned-in"
+    initial = response(author.get(url + "/draft"))
+    problem(save(reader, url, initial, [ref("mention", target["id"])]), 403, "forbidden")
+    saved = response(save(author, url, initial, [ref("mention", target["id"])]))
+    assert author.every(backlinks) == []
+    assert author.get(url + "/references").json() == []
+    (draft,) = author.get(url + "/references", draft=True).json()
+    assert draft["target"]["title"] == "Private record"
+    current = checkpoint(author, url, saved)
+    (backlink,) = author.every(backlinks)
+    assert backlink["id"] == entry["id"]
+    (hidden,) = reader.get(url + "/references").json()
+    assert hidden == {"block_id": current["body"][0]["block_id"], "kind": "mention", "target": None}
+    problem(reader.get(backlinks), 404, "not_found")
+    assert target_reader.every(backlinks) == []
+    prior = response(save(author, url, current, []))
+    checkpoint(author, url, prior)
+    assert author.every(backlinks) == []
+
+
+def test_file_record_pins_an_immutable_file_without_granting_access(world: World) -> None:
+    other = build_world("Instrument ")
+    file = fixture_file(other, "text/plain", "d")
+    ProjectMembership.objects.create(
+        project=other.project, user=world.users["editor"], role=ProjectRole.VIEWER
+    )
+    author, reader = Api(world.browser("editor")), Api(world.browser("viewer"))
+    entry = make(world, title="File evidence", body=[ref("record", str(file.pk))])
+    url = draft_path(entry)
+    pinned = checkpoint(author, url, response(author.get(url + "/draft")), "sign")
+    assert pinned["body"][0]["record_revision"] == 1
+    (shown,) = author.get(url + "/references").json()
+    assert shown["target"]["files"][0]["id"] == str(file.pk)
+    assert shown["target"]["pinned"] and not shown["target"]["newer_version_available"]
+    (hidden,) = reader.get(url + "/references").json()
+    assert hidden["target"] is None
+    problem(reader.get(f"/files/{file.pk}"), 404, "not_found")
+
+
+def test_running_action_can_be_pinned_before_it_finishes(world: World) -> None:
+    run = ActionRun.objects.create(
+        hrid="RUN-000001",
+        action="acme/tools.analyze",
+        project=world.project,
+        requested_by=world.users["editor"],
+        spec={},
+        timeout=30,
+        max_attempts=1,
+    )
+    author = Api(world.browser("editor"))
+    entry = make(world, title="Worker evidence", body=[ref("record", str(run.pk))])
+    url = draft_path(entry)
+    (live,) = author.get(url + "/references").json()
+    assert live["target"]["values"][0]["value"] == RunStatus.QUEUED
+    pinned = checkpoint(author, url, response(author.get(url + "/draft")), "sign")
+    digest = pinned["body"][0]["run_snapshot"]
+    ActionRun.objects.filter(pk=run.pk).update(status=RunStatus.SUCCEEDED)
+    signature = signed(world, "editor", entry["id"], "signed", field="review").signature
+    assert signature is not None
+    assert json.loads(signature.content)["values"]["body"][0]["run_snapshot"] == digest
+    (frozen,) = author.get(url + "/references").json()
+    assert frozen["target"]["newer_version_available"]
+    assert frozen["target"]["values"][0]["value"] == RunStatus.QUEUED

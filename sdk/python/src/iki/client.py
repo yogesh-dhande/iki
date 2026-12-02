@@ -68,9 +68,11 @@ if TYPE_CHECKING:
         NotebookCopyPreview,
         NotebookDraftOut,
         NotebookEditOut,
+        NotebookMentionOut,
         NotebookProtocolIn,
         NotebookProtocolOut,
         NotebookProtocolPatch,
+        NotebookReferenceOut,
         NotebookResultColumnsOut,
         NotebookSavedEditOut,
         NotebookStartFromIn,
@@ -1061,6 +1063,29 @@ class Notebooks(_Part):
                 json=payload,
                 headers=if_match(revision),
             ),
+        )
+
+    def references(
+        self, ref: str, *, revision: int | None = None, draft: bool = False
+    ) -> list[NotebookReferenceOut]:
+        """Resolve a numbered notebook revision's references or the latest saved draft's."""
+        return cast(
+            "list[NotebookReferenceOut]",
+            self._client.request(
+                "GET",
+                _path("/notebook-entries/{ref}/references", ref=ref),
+                params={"revision": revision, "draft": draft},
+            ),
+        )
+
+    def mentioned_in(
+        self, record_id: str, *, limit: int = DEFAULT_LIMIT
+    ) -> Results[NotebookMentionOut]:
+        """Find readable notebooks that mention or embed a readable record or file."""
+        return _pages(
+            self._client,
+            _path("/notebook-references/{record_id}/mentioned-in", record_id=record_id),
+            limit=limit,
         )
 
     def result_columns(self, ref: str, type: str) -> NotebookResultColumnsOut:

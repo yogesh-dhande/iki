@@ -12,11 +12,11 @@ from django.http import HttpRequest, HttpResponse
 from ninja import Field, Query, Router, Schema
 from pydantic import ConfigDict, StrictBool, StrictFloat, StrictInt, StringConstraints
 
-from iki_plugin_iki__core.models import NotebookEntry
+from iki_plugin_iki__core.models import NotebookEntry, NotebookEntry_body
 from iki_server.accounts.models import User
 from iki_server.api import preconditions
 from iki_server.api.common import caller, project, require
-from iki_server.api.entities import CreatedOut, NamedOut, _created, _find, _invalid
+from iki_server.api.entities import CreatedOut, NamedOut, _created, _find, _invalid, _title
 from iki_server.api.pagination import PageParams, page, page_by
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
@@ -26,16 +26,18 @@ from iki_server.entities import (
     access,
     folders,
     notebook_capture,
+    notebook_references,
     notebooks,
     protocols,
     services,
     states,
 )
-from iki_server.entities.models import Entity, NotebookEdit, Revision
-from iki_server.entities.values import Invalid, shape
+from iki_server.entities.models import Entity, NotebookEdit, NotebookRunSnapshot, Revision
+from iki_server.entities.values import Invalid, ids_in, shape, to_json
 from iki_server.org.models import Project
 from iki_server.org.permissions import Action
 from iki_server.reviews import pins
+from iki_server.runs.services import visible_runs
 from iki_server.spreadsheets import mapping
 
 router = Router(tags=["notebooks"])
@@ -157,6 +159,19 @@ class ResultTableBlock(_Block):
     table: NotebookResultTable
 
 
+class MentionBlock(_Block):
+    kind: Literal["mention"]
+    record_id: UUID
+
+
+class RecordBlock(_Block):
+    kind: Literal["record"]
+    record_id: UUID
+    record_revision: int | None = Field(None, ge=1, le=2147483647, description="Set by Iki.")
+    entry_revision: int | None = Field(None, ge=1, le=2147483647, description="Set by Iki.")
+    run_snapshot: str | None = Field(None, pattern="^[0-9a-f]{64}$", description="Set by Iki.")
+
+
 MethodBlock = (
     SectionBlock
     | ProseBlock
@@ -167,7 +182,53 @@ MethodBlock = (
     | PromptBlock
 )
 ProtocolBlock = Annotated[MethodBlock, Field(discriminator="kind")]
-NotebookBlock = Annotated[MethodBlock | ResultTableBlock, Field(discriminator="kind")]
+NotebookBlock = Annotated[
+    MethodBlock | ResultTableBlock | MentionBlock | RecordBlock, Field(discriminator="kind")
+]
+
+
+class NotebookReferenceFile(Schema):
+    id: UUID
+    artifact: bool = False
+    name: str
+    media_type: str
+    size: int
+
+
+class NotebookReferenceValue(Schema):
+    field: str
+    label: str
+    value: str | int | float | bool
+    unit: str | None
+
+
+class NotebookReferenceTarget(Schema):
+    id: UUID
+    title: str
+    type: str
+    hrid: str | None = None
+    revision: int | None = None
+    entry_revision: int | None = None
+    run_snapshot: str | None = None
+    pinned: bool = False
+    newer_version_available: bool = False
+    values: list[NotebookReferenceValue] = Field(default_factory=list)
+    files: list[NotebookReferenceFile] = Field(default_factory=list)
+
+
+class NotebookReferenceOut(Schema):
+    block_id: UUID
+    kind: Literal["mention", "record"]
+    target: NotebookReferenceTarget | None = Field(
+        description="Null if the target cannot be opened by this caller."
+    )
+
+
+class NotebookMentionOut(Schema):
+    id: UUID
+    hrid: str
+    title: str
+    revision: int
 
 
 class NotebookLiftOut(Schema):
@@ -682,6 +743,194 @@ def checkpoint_notebook(
             reason=payload.reason,
         ),
     )
+
+
+_PREVIEW_FIELDS = frozenset(
+    {"bool", "date", "datetime", "decimal", "enum", "float", "int", "quantity", "string"}
+)
+
+
+def _reference_files(user: User, ids: set[UUID]) -> dict[UUID, dict[str, Any]]:
+    return (
+        {
+            pk: {"id": pk, "name": name, "media_type": media, "size": size}
+            for pk, name, media, size in access.readable_files(user)
+            .filter(pk__in=ids)
+            .values_list("pk", "name", "media_type", "blob__size")
+        }
+        if ids
+        else {}
+    )
+
+
+def _resolve_references(user: User, body: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    blocks = [block for block in body if block["kind"] in notebook_references.KINDS]
+    if not blocks:
+        return []
+    ids = {UUID(block["record_id"]) for block in blocks}
+    records = notebook_references.targets(user, ids)
+    wanted = {}
+    for block in blocks:
+        if record := records.get(UUID(block["record_id"])):
+            revision = block.get("record_revision") or record.revision
+            entry_revision = block.get("entry_revision")
+            if entry_revision is None and record.entry is not None:
+                entry_revision = record.entry.revision
+            wanted[block["block_id"]] = (record, revision, entry_revision)
+    versions = services.values_and_entries_at(list(wanted.values()))
+    values_at = {key: values for key, (values, _) in zip(wanted, versions, strict=True)}
+    attachments = {
+        block["block_id"]: ids_in(
+            shape(wanted[block["block_id"]][0].type).fields(), values_at[block["block_id"]]
+        )["file"]
+        for block in blocks
+        if block["kind"] == "record" and block["block_id"] in wanted
+    }
+    files = _reference_files(
+        user, (ids - records.keys()) | {pk for found in attachments.values() for pk in found}
+    )
+    runs = notebook_references.run_documents(user, ids - records.keys() - files.keys())
+    snapshots = NotebookRunSnapshot.objects.in_bulk(
+        {block["run_snapshot"] for block in blocks if block.get("run_snapshot")}
+    )
+    resolved = []
+    for block in blocks:
+        key, target_id = block["block_id"], UUID(block["record_id"])
+        pinned = block.get("record_revision") is not None
+        target = None
+        if key in wanted:
+            record, revision, entry_revision = wanted[key]
+            fields = shape(record.type).fields()
+            shown = {name: to_json(fields[name], value) for name, value in values_at[key].items()}
+            previews = (
+                [
+                    {
+                        "field": name,
+                        "label": field.label or name,
+                        "value": shown[name],
+                        "unit": field.unit,
+                    }
+                    for name, field in fields.items()
+                    if field.type in _PREVIEW_FIELDS and shown.get(name) is not None
+                ]
+                if block["kind"] == "record"
+                else []
+            )
+            target = {
+                "id": target_id,
+                "hrid": record.hrid,
+                "type": record.type,
+                "title": _title(record, shown),
+                "revision": revision,
+                "entry_revision": entry_revision,
+                "pinned": pinned,
+                "newer_version_available": pinned
+                and (
+                    record.revision > revision
+                    or (
+                        entry_revision is not None
+                        and record.entry is not None
+                        and record.entry.revision > entry_revision
+                    )
+                ),
+                "values": previews[:12],
+                "files": [files[pk] for pk in sorted(attachments.get(key, ())) if pk in files],
+            }
+        elif file := files.get(target_id):
+            target = {
+                "id": target_id,
+                "type": "file",
+                "title": file["name"],
+                "revision": 1,
+                "pinned": pinned,
+                "files": [file] if block["kind"] == "record" else [],
+            }
+        elif run := runs.get(target_id):
+            digest = block.get("run_snapshot")
+            snapshot = snapshots.get(digest)
+            valid = snapshot is not None and (
+                notebook_references.run_digest(snapshot.content) == digest
+                and snapshot.content["pk"] == str(target_id)
+            )
+            if digest is None or valid:
+                shown_run = snapshot.content if valid and snapshot is not None else run
+                record_block = block["kind"] == "record"
+                target = {
+                    "id": target_id,
+                    "hrid": shown_run["hrid"],
+                    "type": "run",
+                    "title": shown_run["action"],
+                    "run_snapshot": digest,
+                    "pinned": valid,
+                    "newer_version_available": valid
+                    and (notebook_references.run_digest(run) != digest),
+                    "values": [
+                        {"field": k, "label": label, "value": shown_run[k], "unit": None}
+                        for k, label in (
+                            ("status", "Status"),
+                            ("started_at", "Started"),
+                            ("finished_at", "Finished"),
+                        )
+                        if record_block and shown_run[k] is not None
+                    ],
+                    "files": [
+                        {**artifact, "artifact": True}
+                        for artifact in shown_run["artifact_metadata"]
+                    ]
+                    if record_block
+                    else [],
+                }
+        resolved.append({"block_id": key, "kind": block["kind"], "target": target})
+    return resolved
+
+
+@router.get(
+    "/notebook-entries/{ref}/references",
+    response=list[NotebookReferenceOut],
+    summary="Resolve the record references in a notebook document",
+)
+def notebook_references_out(
+    request: HttpRequest,
+    ref: str,
+    response: HttpResponse,
+    revision: Annotated[int | None, Field(ge=1)] = None,
+    draft: bool = False,
+) -> list[dict[str, Any]]:
+    """Resolve the latest numbered revision, a specific revision, or the saved draft.
+    Each target and attached file is checked against the caller's current access."""
+    entry = _entry(request, ref, draft=draft)
+    if draft and revision is not None:
+        raise Problem(422, "Choose a revision or the draft.")
+    if draft:
+        _, body, _ = notebooks.draft(entry)
+    else:
+        number = entry.revision if revision is None else revision
+        if number > entry.revision:
+            raise Problem(404, "No such notebook revision.")
+        body = notebook_references.body_at(entry, number)
+    response["Cache-Control"] = "private, no-store"
+    return _resolve_references(caller(request), body)
+
+
+@router.get(
+    "/notebook-references/{record_id}/mentioned-in",
+    response=Page[NotebookMentionOut],
+    summary="List notebook entries mentioning a record or file",
+)
+def list_notebook_mentions(
+    request: HttpRequest, record_id: UUID, params: Query[PageParams]
+) -> dict[str, Any]:
+    """List readable entries whose latest checkpoint mentions or embeds this target."""
+    user = caller(request)
+    if not (
+        access.readable(user).filter(pk=record_id).exists()
+        or access.readable_files(user).filter(pk=record_id).exists()
+        or visible_runs(user).filter(pk=record_id).exists()
+    ):
+        raise Problem(404, "No such record or file.")
+    blocks = NotebookEntry_body.objects.filter(record_id=str(record_id)).values("entity_id")
+    entries = access.visible_of(user, NotebookEntry).filter(pk__in=blocks)
+    return page(entries, params)
 
 
 @router.get(

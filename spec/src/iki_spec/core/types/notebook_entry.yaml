@@ -3,7 +3,7 @@ kind: EntityType
 name: NotebookEntry
 label: Notebook entry
 label_plural: Notebook entries
-schema_version: 3
+schema_version: 4
 description: A project's notebook entry, with its checkpointed document and review.
 hrid: { prefix: NBK }
 review:

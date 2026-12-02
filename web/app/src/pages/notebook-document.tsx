@@ -287,6 +287,9 @@ export function BlockView({
       );
     case "table":
       return <ResultTableView table={block.table} />;
+    case "mention":
+    case "record":
+      return <p className="muted">Record reference</p>;
     case "step":
       return (
         <ProtocolStep instruction={block.instruction} required={block.required} outcome={outcome} />
@@ -392,6 +395,9 @@ function blockText(block: ServerBlock): string {
       ].join("\n");
     case "step":
       return `${block.instruction}${block.required ? " (required)" : ""}`;
+    case "mention":
+    case "record":
+      return "Record reference";
   }
 }
 

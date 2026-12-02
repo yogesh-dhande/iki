@@ -1094,6 +1094,33 @@ def build() -> MCPServer:
             )
         )
 
+    @server.tool(annotations=READ, title="Resolve notebook record references")
+    async def get_notebook_references(
+        ref: Ref, revision: Revision | None = None, draft: bool = False
+    ) -> CallToolResult:
+        """Read mentions and record blocks in a notebook revision or saved draft.
+        Private targets are shown as unresolved. Record blocks report pins and newer versions."""
+        return answer(
+            await call(
+                "GET",
+                path("/notebook-entries/{ref}/references", ref=ref),
+                query={"revision": revision, "draft": str(draft).lower()},
+            )
+        )
+
+    @server.tool(annotations=READ, title="Find notebook entries mentioning a record")
+    async def list_notebook_mentions(
+        record_id: UUID, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
+    ) -> CallToolResult:
+        """List the readable notebook entries that mention or embed a readable record or file."""
+        return answer(
+            await call(
+                "GET",
+                path("/notebook-references/{record_id}/mentioned-in", record_id=str(record_id)),
+                query={"limit": limit, "cursor": cursor},
+            )
+        )
+
     @server.tool(annotations=READ, title="List result table fields and units")
     async def get_notebook_result_columns(ref: Ref, type: str) -> CallToolResult:
         """Show the target type's fields, input units and which fields a table can set."""

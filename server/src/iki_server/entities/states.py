@@ -386,6 +386,7 @@ def conditions_of(
         checking,
         holds,
         notebook_capture,
+        notebook_references,
         notebooks,
         protocols,
         requests,
@@ -434,6 +435,12 @@ def conditions_of(
                 if candidate.signatures or candidate.locks:
                     found[candidate.name] = (notebooks.CHECKPOINT_NEEDED, None)
         for candidate in candidates:
+            if (
+                notebooks.is_entry(entity.type)
+                and (candidate.signatures or candidate.locks)
+                and notebook_references.needs_checkpoint(ask.values.get(notebooks.BODY) or [])
+            ):
+                found[candidate.name] = (notebooks.CHECKPOINT_NEEDED, None)
             if entity.pk in capture_blockers and (candidate.signatures or candidate.locks):
                 found[candidate.name] = (capture_blockers[entity.pk], None)
             why = protocols.state_problem(user, entity, field, candidate, ask.values)

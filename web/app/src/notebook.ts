@@ -77,10 +77,12 @@ export type Block = Keyed &
     | { kind: "step"; instruction: string; required: boolean; source_block_id?: string }
     | { kind: "prompt"; prompt_label: string; prompt_hint?: string; prompt_answer?: string }
     | { kind: "table"; table: Schemas["NotebookResultTable"] }
+    | Omit<Schemas["MentionBlock"], "block_id">
+    | Omit<Schemas["RecordBlock"], "block_id">
   );
 export type BlockKind = Block["kind"];
 /** The kinds this editor inserts into a document. */
-export type WrittenKind = Exclude<BlockKind, "step" | "prompt" | "table">;
+export type WrittenKind = Exclude<BlockKind, "step" | "prompt" | "table" | "mention" | "record">;
 
 let counter = 0;
 /** A key for a block or step the editor made: never a block ID's shape. */
@@ -261,6 +263,18 @@ export function fromServer(body: readonly ServerBlock[]): Block[] {
         };
       case "table":
         return { key, ...id, kind: "table", table: b.table };
+      case "mention":
+        return { key, ...id, kind: "mention", record_id: b.record_id };
+      case "record":
+        return {
+          key,
+          ...id,
+          kind: "record",
+          record_id: b.record_id,
+          ...(b.record_revision != null ? { record_revision: b.record_revision } : {}),
+          ...(b.entry_revision != null ? { entry_revision: b.entry_revision } : {}),
+          ...(b.run_snapshot != null ? { run_snapshot: b.run_snapshot } : {}),
+        };
     }
   });
 }
@@ -298,6 +312,8 @@ export function blockProblem(block: Block): string | null {
     case "step":
     case "prompt":
     case "table":
+    case "mention":
+    case "record":
       return null;
   }
 }
@@ -347,6 +363,17 @@ export function serialize(block: Block): ServerBlock {
       };
     case "table":
       return { ...id, kind: "table", table: block.table };
+    case "mention":
+      return { ...id, kind: "mention", record_id: block.record_id };
+    case "record":
+      return {
+        ...id,
+        kind: "record",
+        record_id: block.record_id,
+        ...(block.record_revision != null ? { record_revision: block.record_revision } : {}),
+        ...(block.entry_revision != null ? { entry_revision: block.entry_revision } : {}),
+        ...(block.run_snapshot != null ? { run_snapshot: block.run_snapshot } : {}),
+      };
   }
 }
 
@@ -421,6 +448,8 @@ const KIND_LABEL: Record<BlockKind, string> = {
   step: "Protocol step",
   prompt: "Prompt",
   table: "Result table",
+  mention: "Record mention",
+  record: "Record",
 };
 
 function clip(text: string, length = 48): string {
@@ -444,7 +473,9 @@ export function blockLabel(block: ServerBlock): string {
               ? block.prompt_label
               : block.kind === "table"
                 ? block.table.type
-                : block.caption;
+                : "caption" in block
+                  ? block.caption
+                  : "";
   const shown = clip(text);
   return shown ? `${kind} “${shown}”` : block.kind === "prose" ? "Empty text" : kind;
 }

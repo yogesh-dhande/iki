@@ -1438,6 +1438,20 @@ def test_every_list_is_read_a_page_of_limit_at_a_time(client: Client) -> None:
     assert checked >= 20
 
 
+def test_notebook_reference_methods(fake: FakeIki, client: Client) -> None:
+    target = "01a1ee10-0000-7000-8000-000000000001"
+    base = "/api/v1/notebook-entries/NBK-000001/references"
+    fake.on("GET", base, [])
+    assert client.notebooks.references("NBK-000001", revision=3) == []
+    assert dict(fake.requests[-1].url.params) == {"revision": "3", "draft": "false"}
+
+    path = f"/api/v1/notebook-references/{target}/mentioned-in"
+    items = [{"id": "entry", "hrid": "NBK-000001", "title": "Assay notes", "revision": 3}]
+    fake.on("GET", path, {"items": items, "next_cursor": None})
+    assert list(client.notebooks.mentioned_in(target, limit=2)) == items
+    assert dict(fake.requests[-1].url.params) == {"limit": "2"}
+
+
 def test_notebook_drafts_keep_both_save_preconditions(fake: FakeIki, client: Client) -> None:
     from iki.schema import NotebookAutosaveIn
 

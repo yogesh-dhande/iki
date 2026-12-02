@@ -53,6 +53,8 @@ BLOCK_FIELDS = {
     "step": ({"instruction", "required"}, {"source_block_id"}),
     "prompt": ({"prompt_label"}, {"prompt_hint", "prompt_answer"}),
     "table": ({"table"}, set()),
+    "mention": ({"record_id"}, set()),
+    "record": ({"record_id"}, {"record_revision", "entry_revision", "run_snapshot"}),
 }
 CHECKPOINT_NEEDED = "Save a notebook checkpoint and review its revision before signing or locking."
 
@@ -256,7 +258,7 @@ def _match(edit: NotebookEdit | None, expected: int) -> None:
 def autosave(
     user: User, entity: Entity, body: list[dict[str, Any]], *, revision: int, edit: int, reason: str
 ) -> None:
-    from iki_server.entities import notebook_capture, protocols, services
+    from iki_server.entities import notebook_capture, notebook_references, protocols, services
 
     locked = _locked(user, entity, revision)
     if locked.has_been_locked and not reason.strip():
@@ -276,6 +278,7 @@ def autosave(
         protected = protocols.protected_steps(locked, values.get(protocols.SOURCE))
         rows = services._row_ids(field, rows, protocols.restore_ids(previous_rows, protected))
         protocols.protect_body(rows, protected)
+        notebook_references.prepare(user, locked.type, rows, previous_rows, entry=locked)
         after = to_json(field, rows)
         notebook_capture.validate_document(locked.type, after, before)
     except ValueError as error:
@@ -306,28 +309,36 @@ def autosave(
 def checkpoint(
     user: User, entity: Entity, kind: str, *, revision: int, edit: int, reason: str
 ) -> None:
-    from iki_server.entities import services
+    from iki_server.entities import notebook_references, services
 
     locked = _locked(user, entity, revision)
     previous = latest(locked)
     _match(previous, edit)
-    if previous is not None and previous.revision is None:
+    pending = previous is not None and previous.revision is None
+    body = previous.body if pending and previous is not None else _current(locked)
+    if pending or (
+        kind in notebook_references.SIGNING_CHECKPOINTS
+        and any(block["kind"] == "record" for block in body)
+    ):
         services.update(
             user,
             locked,
-            {BODY: previous.body},
+            {BODY: body},
             expected_revision=revision,
             reason=reason,
             _notebook_checkpoint=kind,
-            _notebook_draft=previous,
+            _notebook_draft=previous if pending else None,
         )
 
 
 def capture(plan: pipeline.Plan, revision: Revision, was: Mapping[str, Any]) -> None:
     """Record ordinary body writes too, alongside their entity revision."""
     field = body_field()
-    before = to_json(field, was.get(BODY) or [])
-    after = to_json(field, plan.values[BODY]) if BODY in plan.values else before
+    if BODY in plan.values:
+        before = to_json(field, was.get(BODY) or [])
+        after = to_json(field, plan.values[BODY])
+    else:
+        before = after = _current(plan.entity)
     previous = latest(plan.entity)
     _record(
         plan.entity,

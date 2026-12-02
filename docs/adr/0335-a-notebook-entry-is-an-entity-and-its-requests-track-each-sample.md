@@ -273,3 +273,20 @@ A completed table keeps its column order and source rows. Subsequent corrections
 follow the result record's own correction procedure. A notebook's signed or locking
 review requires completed result tables. The review shows the originally captured
 revisions, and its electronic signatures cover their content hashes (ADR 0333).
+
+## Implementation of 62aj
+
+A mention block names a record, worker run or file by ID. A record block also displays
+a preview of the target and its files. The preview follows the target while the entry is
+being written. A signing or submission checkpoint pins each record block to the revision
+Iki read, including the registry entry revision for a registered record. A file is already
+an immutable version. For a worker run, Iki saves an immutable, hash-addressed snapshot
+of the run's status, times and verified artifact metadata. An entry's signature covers
+these pins as part of its document. A later target revision changes the preview's
+`newer_version_available` flag and leaves the signed notebook unchanged.
+
+The references API resolves targets and attached files for the caller. A block remains
+visible when its target is private, with no resolved target data. The reverse lookup lists
+the notebook entries whose latest numbered revision mentions or embeds the target. It
+requires current access to both the entry and the target. Pending autosaves are available
+to readers of the notebook's owning project through the draft API.

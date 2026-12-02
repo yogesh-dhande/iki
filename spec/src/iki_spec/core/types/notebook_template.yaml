@@ -3,7 +3,7 @@ kind: EntityType
 name: NotebookTemplate
 label: Notebook entry template
 label_plural: Notebook entry templates
-schema_version: 1
+schema_version: 2
 description: A reusable notebook document marked as a template, with ordinary revision history and no signing.
 hrid: { prefix: NBT }
 includes: [NotebookDocument, NotebookLibrarySharing]
