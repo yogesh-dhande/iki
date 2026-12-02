@@ -152,20 +152,7 @@ def write(
             paths, blobs, manifest, references, scanned_blobs = _collect(
                 project, list(picked), by, reason, selection, signing, bundle_id, work
             )
-        document = json.dumps(manifest, indent=2, ensure_ascii=False).encode() + b"\n"
-        try:
-            with tarfile.open(out, "w:gz") as tar:
-                for name, path in paths.items():
-                    with path.open("rb") as stream:
-                        tar.addfile(_info(name, path.stat().st_size), stream)
-                for blob in blobs:
-                    _add_blob(tar, blob)
-                tar.addfile(_info("bundle.json", len(document)), io.BytesIO(document))
-                signature = keys.sign(signing, document)
-                tar.addfile(_info("bundle.json.sig", len(signature)), io.BytesIO(signature))
-        except BaseException:
-            out.unlink(missing_ok=True)
-            raise
+        _archive(out, paths, blobs, manifest, signing)
     sha, size = _digest(out)
     exported = Exported(bundle_id, sha, size, manifest["counts"], references, scanned_blobs)
     audit.record(
@@ -184,6 +171,29 @@ def write(
         },
     )
     return exported
+
+
+def _archive(
+    out: Path,
+    paths: dict[str, Path],
+    blobs: Iterable[Blob],
+    manifest: dict[str, Any],
+    signing: Ed25519PrivateKey,
+) -> None:
+    document = json.dumps(manifest, indent=2, ensure_ascii=False).encode() + b"\n"
+    try:
+        with tarfile.open(out, "w:gz") as tar:
+            for name, path in paths.items():
+                with path.open("rb") as stream:
+                    tar.addfile(_info(name, path.stat().st_size), stream)
+            for blob in blobs:
+                _add_blob(tar, blob)
+            tar.addfile(_info("bundle.json", len(document)), io.BytesIO(document))
+            signature = keys.sign(signing, document)
+            tar.addfile(_info("bundle.json.sig", len(signature)), io.BytesIO(signature))
+    except BaseException:
+        out.unlink(missing_ok=True)
+        raise
 
 
 def _collect(
@@ -503,12 +513,15 @@ def _runs(project: Project, found: _Found) -> list[uuid.UUID]:
     return [i for i in read if i not in found.entities and i not in found.outside]
 
 
-def _history(form: Shape, entity: uuid.UUID) -> list[tuple[Part, dict[str, Any]]]:
-    rows = [
-        (part, row)
-        for part in form.parts
-        for row in part.history._default_manager.filter(entity_id=entity).values()
-    ]
+def _history(
+    form: Shape, entity: uuid.UUID, *, through: int | None = None
+) -> list[tuple[Part, dict[str, Any]]]:
+    rows: list[tuple[Part, dict[str, Any]]] = []
+    for part in form.parts:
+        history = part.history._default_manager.filter(entity_id=entity)
+        if through is not None:
+            history = history.filter(revision__lte=through)
+        rows.extend((part, row) for row in history.values())
     return sorted(rows, key=lambda r: r[1]["revision"])
 
 
