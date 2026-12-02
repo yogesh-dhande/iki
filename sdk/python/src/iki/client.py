@@ -42,6 +42,7 @@ if TYPE_CHECKING:
         ApiCallOut,
         AssignOut,
         AttemptLogOut,
+        BackupHealthOut,
         BudgetOut,
         ContentUrlOut,
         CostSummaryOut,
@@ -386,6 +387,10 @@ class Client:
     def me(self) -> MeOut:
         """Who you are, with your organization roles."""
         return cast("MeOut", self.request("GET", "/me"))
+
+    def backup_health(self) -> BackupHealthOut:
+        """The deployment's latest backup observations and alerts, for organization admins."""
+        return cast("BackupHealthOut", self.request("GET", "/backup-health"))
 
     # --- Refs ------------------------------------------------------------------------
 

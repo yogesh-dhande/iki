@@ -170,6 +170,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/backup-health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read deployment backup health
+         * @description Requires an Org Admin. Tokens need read and admin scopes and access to all projects.
+         */
+        get: operations["iki_server_api_recovery_backup_health_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/batches": {
         parameters: {
             query?: never;
@@ -8456,6 +8476,50 @@ export interface components {
             title: string;
             /** Type */
             type: string;
+        };
+        /** BackupAlertOut */
+        BackupAlertOut: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "warning" | "critical";
+        };
+        /** BackupHealthOut */
+        BackupHealthOut: {
+            /** Alerts */
+            alerts: components["schemas"]["BackupAlertOut"][];
+            /**
+             * Failed Backups
+             * @description Provider-reported backup failures in the last 24 hours.
+             */
+            failed_backups: number | null;
+            /**
+             * File Replication
+             * @enum {string}
+             */
+            file_replication: "measured" | "unavailable" | "unknown";
+            /** File Replication Lag Seconds */
+            file_replication_lag_seconds: number | null;
+            /** Last Restore Drill At */
+            last_restore_drill_at: string | null;
+            /** Latest Restorable At */
+            latest_restorable_at: string | null;
+            /** Observed At */
+            observed_at: string | null;
+            /**
+             * Pitr
+             * @enum {string}
+             */
+            pitr: "enabled" | "disabled" | "unknown";
+            /** Restore Drill Age Seconds */
+            restore_drill_age_seconds: number | null;
+            /** Source */
+            source: string;
         };
         /** BatchCan */
         BatchCan: {
@@ -29451,6 +29515,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AppGuideOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_recovery_backup_health_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupHealthOut"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */

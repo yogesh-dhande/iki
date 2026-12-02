@@ -10,6 +10,13 @@
       "key": "iki.ikisci.org/pool"
       "operator": "Equal"
       "value": "runs"
+"backupHealth":
+  "provider": "aws"
+  "database": "iki-test"
+  "region": "eu-west-1"
+  "rule": "everything-to-eu-central-1"
+  "destination": "iki-test-files-dr-123456789012"
+  "replicaRegion": "eu-central-1"
 "bundles":
   "signingKey":
     "existingSecret": "iki-bundle-signing-key"
@@ -43,6 +50,12 @@
   "host": "iki.example.com"
 "networkPolicy":
   "egress":
+    "backupProvider":
+      "to":
+        - "ipBlock": { "cidr": "10.40.0.0/18" }
+        - "ipBlock": { "cidr": "10.40.64.0/18" }
+        - "ipBlock": { "cidr": "10.40.128.0/18" }
+        - "ipBlock": { "cidr": "192.0.2.0/24" }
     "database":
       "to":
         - "ipBlock":

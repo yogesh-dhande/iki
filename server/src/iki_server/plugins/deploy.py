@@ -51,7 +51,8 @@ import hashlib
 import re
 import sys
 import types
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -406,7 +407,6 @@ def _migrate_iki(stdout: Any, installed: Iterable[str]) -> None:  # noqa: ANN401
             out.write(f"  Applying {migration.app_label}.{migration.name}... OK")
 
     executor = MigrationExecutor(connection, progress)
-    executor.loader.check_consistent_history(connection)
     conflicts = {
         app: names
         for app, names in executor.loader.detect_conflicts().items()
@@ -418,17 +418,53 @@ def _migrate_iki(stdout: Any, installed: Iterable[str]) -> None:  # noqa: ANN401
         )
     targets = [key for key in executor.loader.graph.leaf_nodes() if key[0] not in plugins]
     plan = executor.migration_plan(targets)
-    if not plan:
-        return
+    with _recorded_development_anchor(executor):
+        executor.loader.check_consistent_history(connection)
+        if not plan:
+            return
+        # The schema the applied migrations made, as migrate gives its receivers.
+        graph = executor.loader.graph
+        state = executor.loader.project_state(
+            [key for key in executor.loader.applied_migrations or () if key in graph.nodes]
+        )
     out.write("Running Iki's own migrations:")
-    # The schema the applied migrations made, as migrate gives its receivers.
-    graph = executor.loader.graph
-    state = executor.loader.project_state(
-        [key for key in executor.loader.applied_migrations or () if key in graph.nodes]
-    )
     # Its receivers drop the analysts' views, which sync_plugins makes again.
     emit_pre_migrate_signal(1, False, connection.alias, stdout=out, apps=state.apps, plan=plan)
     executor.migrate(targets, plan=plan, state=state)
+
+
+@contextmanager
+def _recorded_development_anchor(executor: MigrationExecutor) -> Iterator[None]:
+    """Read recorded history as it stood when an unreleased anchor was applied.
+
+    That anchor can have gained prerequisites since the last deployment. They still
+    run on this deploy's full graph, before plugin migrations. Released dependencies,
+    prior anchors and dependencies of ordinary migrations are checked as declared.
+    """
+    version = _version()
+    major, minor, patch = releases.release(version)
+    anchor = migration_api.anchors()[-1]
+    applied = executor.loader.applied_migrations or {}
+    if (
+        ".dev" not in version
+        or patch
+        or anchor.release != (major, minor)
+        or anchor.key not in applied
+    ):
+        yield
+        return
+
+    node = executor.loader.graph.node_map[anchor.key]
+    pending = {
+        parent
+        for parent in node.parents
+        if parent.key[0] != migration_api.ANCHORS_APP and parent.key not in applied
+    }
+    node.parents.difference_update(pending)
+    try:
+        yield
+    finally:
+        node.parents.update(pending)
 
 
 def _settle(action: str, migration: Migration | None = None, fake: bool | None = False, /) -> None:

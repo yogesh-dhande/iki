@@ -4,6 +4,14 @@
 
 data "aws_caller_identity" "here" {}
 
+# S3 publishes latency in the replica's region. CloudWatch does not offer a cross-region
+# PrivateLink endpoint or service-specific public prefix list. Only the backup collector
+# can reach this region's published AWS addresses on HTTPS.
+data "aws_ip_ranges" "backup_monitoring" {
+  regions  = [var.dr_region]
+  services = ["amazon"]
+}
+
 locals {
   vm_tier = var.vm_tier != null
   # Recovering from a lost region: the lost deployment's files bucket, and its copy here.
@@ -18,6 +26,7 @@ module "network" {
   cidr               = var.vpc_cidr
   zones              = var.zones
   single_nat_gateway = var.single_nat_gateway
+  backup_endpoint    = true
   tags               = var.tags
 }
 
@@ -53,12 +62,13 @@ module "database" {
 }
 
 module "storage" {
-  source    = "../modules/storage"
-  providers = { aws = aws, aws.dr = aws.dr }
-  name      = var.name
-  prefix    = var.files_prefix
-  adopt     = local.lost == null ? null : { bucket = local.lost.copy, kms_key = local.lost.key }
-  tags      = var.tags
+  source              = "../modules/storage"
+  providers           = { aws = aws, aws.dr = aws.dr }
+  name                = var.name
+  prefix              = var.files_prefix
+  replication_metrics = true
+  adopt               = local.lost == null ? null : { bucket = local.lost.copy, kms_key = local.lost.key }
+  tags                = var.tags
 }
 
 module "secrets" {
@@ -98,10 +108,11 @@ module "fsx" {
 }
 
 module "access" {
-  source       = "../modules/access"
-  name         = var.name
-  cluster_name = module.cluster.name
-  cluster_arn  = module.cluster.arn
+  source        = "../modules/access"
+  name          = var.name
+  cluster_name  = module.cluster.name
+  cluster_arn   = module.cluster.arn
+  backup_health = { database_arn = module.database.arn, replica_region = module.storage.dr_region }
   files = {
     bucket_arn  = module.storage.bucket_arn
     kms_key_arn = module.storage.kms_key_arn

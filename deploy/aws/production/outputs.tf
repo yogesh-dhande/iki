@@ -34,6 +34,14 @@ output "helm_values" {
       # Recovering: records name the lost bucket; its objects are in this one (ADR 0099).
       bucketAliases = local.lost == null ? {} : { (local.lost.files) = module.storage.bucket }
     }
+    backupHealth = {
+      provider      = "aws"
+      database      = var.name
+      region        = var.region
+      destination   = module.storage.dr_bucket
+      replicaRegion = module.storage.dr_region
+      rule          = "everything-to-${module.storage.dr_region}"
+    }
     # An ALB, made by the AWS Load Balancer Controller: HTTPS only, TLS 1.2 or later,
     # sending straight to web pods' addresses, dropping malformed headers.
     ingress = {
@@ -72,7 +80,9 @@ output "helm_values" {
         podIdentity = { to = [{ ipBlock = { cidr = "169.254.170.23/32" } }, { ipBlock = { cidr = "fd00:ec2::23/128" } }] }
         # S3 at its gateway endpoint's ranges alone. Backend workers and run pods reach
         # it too, and may reach no wider block (ADR 0155).
-        objectStorage = { to = [for c in module.network.s3_cidrs : { ipBlock = { cidr = c } }] }
+        # Local RDS PrivateLink and the replica region's CloudWatch public API.
+        backupProvider = { to = [for c in concat(module.network.private_subnet_cidrs, sort(data.aws_ip_ranges.backup_monitoring.cidr_blocks)) : { ipBlock = { cidr = c } }] }
+        objectStorage  = { to = [for c in module.network.s3_cidrs : { ipBlock = { cidr = c } }] }
         }, var.internal ? {
         # Backend workers and run pods reach the server at publicUrl: an internal ALB,
         # whose addresses are in the private subnets (and change). An internet-facing

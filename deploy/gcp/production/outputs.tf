@@ -38,6 +38,15 @@ output "helm_values" {
       bucket  = module.storage.bucket
       prefix  = var.files_prefix
     }
+    backupHealth = {
+      provider = "gcp"
+      project  = var.project_id
+      database = module.database.instance
+      rule     = var.turbo_replication ? "turbo" : ""
+      serviceAccountAnnotations = {
+        "iam.gke.io/gcp-service-account" = module.access.backup_health_service_account
+      }
+    }
     # Web, tasks and maintenance pods' Google identity, through Workload Identity.
     serviceAccount = { annotations = { "iam.gke.io/gcp-service-account" = module.access.server_service_account } }
     # Google's load balancers keep idle connections to pods for 600 seconds: pods must
@@ -73,7 +82,8 @@ output "helm_values" {
         # DNS sends them.
         objectStorage = { to = [{ ipBlock = { cidr = module.network.google_apis_cidr } }] }
         # The provisioner's Compute Engine API, there too (only with the VM tier).
-        cloudApi = { ports = [443], to = [{ ipBlock = { cidr = module.network.google_apis_cidr } }] }
+        backupProvider = { to = [{ ipBlock = { cidr = module.network.google_apis_cidr } }] }
+        cloudApi       = { ports = [443], to = [{ ipBlock = { cidr = module.network.google_apis_cidr } }] }
         # Pods with a Google identity get its tokens from GKE's metadata server, which
         # Dataplane V2 also serves on 988.
         podIdentity = {

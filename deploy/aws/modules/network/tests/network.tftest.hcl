@@ -172,3 +172,13 @@ run "refuses_one_zone_or_the_same_zone_twice" {
   }
   expect_failures = [var.zones]
 }
+
+run "backup_health_reaches_rds_through_the_private_endpoint" {
+  variables {
+    backup_endpoint = true
+  }
+  assert {
+    condition     = aws_vpc_endpoint.interface["rds"].private_dns_enabled
+    error_message = "The collector should call RDS using PrivateLink."
+  }
+}
