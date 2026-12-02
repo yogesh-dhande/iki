@@ -83,6 +83,10 @@ migrate Job reverses the plugin migrations the older image doesn't have.
 If reversing could lose data entered since, it refuses and changes nothing,
 and you restore the database from its backup instead.
 
+For an existing database, arrange the upgrade's one-use evidence Secret
+before reconciliation and reference it through `migrate.recovery.evidenceSecret`.
+See [Prepare a recovery point](../../docs/disaster-recovery.md#prepare-a-recovery-point-for-an-upgrade).
+
 ## Choosing plugin sources
 
 Pin each first-party plugin to `plugins/<name>` in Iki's repository. For a

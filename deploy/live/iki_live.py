@@ -1217,3 +1217,45 @@ def _record(
         f"\nRecorded in deploy/live-runs.json: {d.cloud} at {tree}. Commit it: it's what make "
         "live-due and the release gate read.\n"
     )
+
+
+def check_backup_health(tools: Tools, provider: str) -> None:
+    """Read what the deployment actually collected with its own pod identity."""
+
+    def received() -> bool:
+        output = tools.shell(
+            "from iki_server.core.backup_health import status; "
+            "h = status(); "
+            "print(h.source, h.pitr, h.latest_restorable_at is not None, "
+            "h.failed_backups is not None, h.file_replication)"
+        )
+        lines = output.strip().splitlines()
+        if not lines or not lines[-1].startswith(f"{provider} enabled True True "):
+            return False
+        # Replication metrics can be absent until there are writes. The deployment must
+        # say they are unknown in that case, rather than presenting a zero.
+        return lines[-1].split()[-1] in {"measured", "unknown", "unavailable"}
+
+    until(f"{provider} backup telemetry readable with the collector's identity", received, 900)
+
+
+def check_upgrade_recovery_gate(tools: Tools, chart: tuple[str, ...]) -> None:
+    """Use the real Helm hook, then explicitly override on this disposable deployment."""
+    with pytest.raises(AssertionError, match="pre-upgrade"):
+        tools.helm(*chart, "--timeout", "5m")
+    reason = tools.kubectl("-n", "iki", "logs", "job/iki-migrate", "-c", "migrate")
+    assert "No verified recovery point was supplied" in reason, reason
+    tools.helm(
+        *chart,
+        "--set-string",
+        "migrate.recovery.overrideOperator=live-harness",
+        "--set-string",
+        "migrate.recovery.overrideReason=Configure disposable live test workers",
+        "--timeout",
+        "20m",
+    )
+    audit = tools.shell(
+        "from iki_server.audit.models import AuditEvent; "
+        "print(AuditEvent.objects.get(action='deployment.recovery_overridden').data['operator'])"
+    )
+    assert audit.strip().splitlines()[-1] == "live-harness", audit

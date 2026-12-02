@@ -2,6 +2,9 @@
 # checks that the modules fit together, and what the chart is told.
 
 mock_provider "aws" {
+  mock_data "aws_ip_ranges" {
+    defaults = { cidr_blocks = ["192.0.2.0/24"] }
+  }
   mock_data "aws_region" {
     defaults = { region = "eu-west-1" }
   }
@@ -85,6 +88,14 @@ mock_provider "aws" {
   }
   mock_resource "aws_s3_bucket" {
     defaults = { arn = "arn:aws:s3:::iki-test-files-dr-123456789012" }
+  }
+}
+
+override_resource {
+  target = module.storage.aws_s3_bucket.dr
+  values = {
+    id  = "iki-test-files-dr-123456789012"
+    arn = "arn:aws:s3:::iki-test-files-dr-123456789012"
   }
 }
 

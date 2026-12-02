@@ -144,6 +144,7 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
     listed = (await rpc(token, "tools/list")).json()["result"]["tools"]
     assert [t["name"] for t in listed] == [
         "whoami",
+        "get_backup_health",
         "list_work_items",
         "list_projects",
         "list_lab_roles",
@@ -1790,3 +1791,15 @@ async def test_project_folders_use_the_same_placements_and_audit_events(world: W
         )
     ) == {"deleted": second["id"]}
     assert data(await tool(viewer, "list_record_folders", ref=ref))["items"] == []
+
+
+async def test_backup_health_requires_an_org_admin_with_read_and_admin_scopes(world: World) -> None:
+    admin = await token_for(world, "org_admin", scope="read admin")
+    status = data(await tool(admin, "get_backup_health"))
+    assert status["pitr"] == "unknown"
+    assert "pitr_unknown" in {alert["code"] for alert in status["alerts"]}
+
+    for principal, scopes in [("org_admin", "read"), ("compute_admin", "read admin")]:
+        token = await token_for(world, principal, scope=scopes)
+        refused = await tool(token, "get_backup_health")
+        assert refused.get("isError") is True, refused

@@ -42,6 +42,7 @@ from iki_server.api import (
     protocols,
     record_exports,
     record_pages,
+    recovery,
     registries,
     requests,
     reviews,
@@ -111,6 +112,7 @@ for module in (
     folders,
     record_exports,
     record_pages,
+    recovery,
     # Before entities: its `/entities/assign` would otherwise be read as `/entities/{ref}`.
     work,
     entities,

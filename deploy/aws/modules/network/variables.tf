@@ -52,3 +52,9 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "backup_endpoint" {
+  description = "Provision a private RDS API endpoint for backup health."
+  type        = bool
+  default     = false
+}

@@ -367,6 +367,12 @@ def build() -> MCPServer:
         """The person you act for, with their organization roles."""
         return answer(await call("GET", "/me"))
 
+    @server.tool(annotations=READ, title="Get deployment backup health")
+    async def get_backup_health() -> CallToolResult:
+        """For organization administrators: database recovery time, failed backups, file
+        replication, the last restore drill, and any active backup health alerts."""
+        return answer(await call("GET", "/backup-health"))
+
     @server.tool(annotations=READ, title="List my work items")
     async def list_work_items(
         open_to_my_roles: Annotated[

@@ -187,7 +187,7 @@ def test_migrations_run_as_a_pre_upgrade_hook_that_never_retries() -> None:
     (wait,) = pod["initContainers"]
     assert wait["args"] == ["wait_for_database", "--timeout", "300"]
     (migrate,) = pod["containers"]
-    assert migrate["args"] == ["migrate_deployment"]
+    assert migrate["args"] == ["migrate_deployment", "--require-recovery"]
     env = {e["name"] for e in migrate["env"]}
     assert {"IKI_DATABASE_URL", "IKI_APP_DATABASE_URL"} <= env
     assert "IKI_DB_ANALYST_ROLE" not in env
@@ -199,6 +199,7 @@ def test_migrator_receives_only_the_reviewed_preflight_revisions() -> None:
     (migrate,) = job["spec"]["template"]["spec"]["containers"]
     assert migrate["args"] == [
         "migrate_deployment",
+        "--require-recovery",
         "--acknowledge-preflight",
         revisions[0],
         "--acknowledge-preflight",
@@ -1961,7 +1962,7 @@ def test_the_aws_production_values_render_a_locked_down_deployment() -> None:
         for e in identity["podSelector"]["matchExpressions"]
         if e["key"] == "app.kubernetes.io/component"
     ]
-    assert components == ["web", "tasks", "maintenance"]
+    assert components == ["web", "tasks", "maintenance", "backup-health"]
     assert [p["ipBlock"]["cidr"] for p in identity["egress"][0]["to"]] == [
         "169.254.170.23/32",
         "fd00:ec2::23/128",
@@ -2019,7 +2020,7 @@ def test_the_gcp_production_values_render_a_locked_down_deployment() -> None:
         for e in identity["podSelector"]["matchExpressions"]
         if e["key"] == "app.kubernetes.io/component"
     ]
-    assert components == ["web", "tasks", "maintenance"]
+    assert components == ["web", "tasks", "maintenance", "backup-health"]
     assert [p["ipBlock"]["cidr"] for p in identity["egress"][0]["to"]] == [
         "169.254.169.254/32",
         "169.254.169.252/32",
@@ -2667,3 +2668,55 @@ def test_recovery_mode_keeps_writers_stopped_until_the_operator_resumes() -> Non
     assert named(recovering, "CronJob", "iki-maintenance")["spec"]["suspend"] is True
     assert not by_kind(recovering, "HorizontalPodAutoscaler")
     assert not by_kind(recovering, "Job")
+
+
+def test_migration_evidence_only_reaches_the_migrator() -> None:
+    docs = manifests({"migrate": {"recovery": {"evidenceSecret": "point-20261202"}}})
+    for name, spec in pod_specs(docs):
+        for container in [*spec.get("initContainers", []), *spec["containers"]]:
+            mounts = {mount["name"]: mount for mount in container.get("volumeMounts", [])}
+            if name == "Job/iki-migrate" and container["name"] == "migrate":
+                assert "--require-recovery" in container["args"]
+                assert "/etc/iki-recovery/evidence.json" in container["args"]
+                assert mounts["recovery-evidence"]["readOnly"]
+                volume = next(v for v in spec["volumes"] if v["name"] == "recovery-evidence")
+                assert volume["secret"]["secretName"] == "point-20261202"
+            else:
+                assert "recovery-evidence" not in mounts
+
+
+@pytest.mark.parametrize(
+    "recovery",
+    [
+        {"overrideReason": "Incident"},
+        {"overrideOperator": "on-call"},
+        {"overrideReason": "Incident", "overrideOperator": "on-call", "evidenceSecret": "point"},
+    ],
+)
+def test_migration_rejects_incomplete_or_conflicting_recovery_values(
+    recovery: dict[str, str],
+) -> None:
+    assert "migrate.recovery" in render({"migrate": {"recovery": recovery}}, ok=False)
+
+
+def test_provider_access_is_exclusive_to_the_backup_collector() -> None:
+    docs = manifests(
+        {
+            "backupHealth": {"provider": "aws", "database": "iki-test", "region": "eu-west-1"},
+            "networkPolicy": {
+                "egress": {"backupProvider": {"to": [{"ipBlock": {"cidr": "10.0.0.0/24"}}]}}
+            },
+            "recoveryMode": True,
+        }
+    )
+    collector = named(docs, "CronJob", "iki-backup-health")
+    assert collector["spec"]["suspend"] is True
+    assert collector["spec"]["concurrencyPolicy"] == "Forbid"
+    pod = collector["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    assert pod["serviceAccountName"] == "iki-backup-health"
+    assert pod["containers"][0]["args"] == ["collect_backup_health"]
+    policy = named(docs, "NetworkPolicy", "iki-backup-provider")["spec"]
+    assert policy["podSelector"]["matchLabels"]["app.kubernetes.io/component"] == "backup-health"
+    assert policy["egress"] == [
+        {"to": [{"ipBlock": {"cidr": "10.0.0.0/24"}}], "ports": [{"protocol": "TCP", "port": 443}]}
+    ]

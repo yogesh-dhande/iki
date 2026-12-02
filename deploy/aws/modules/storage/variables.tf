@@ -51,3 +51,9 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "replication_metrics" {
+  description = "Publish S3 replication metrics to CloudWatch, independently of the RTC SLA."
+  type        = bool
+  default     = false
+}

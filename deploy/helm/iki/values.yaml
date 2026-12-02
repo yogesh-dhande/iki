@@ -420,12 +420,35 @@ migrate:
   enabled: true
   # Candidate manifest digests whose blocking findings a reviewer acknowledged (ADR 0181).
   acknowledgePreflight: []
+  recovery:
+    # A pre-created Secret whose evidence.json came from verify_recovery_point.
+    evidenceSecret: ""
+    # An emergency needs both fields. Use a one-time values file and keep the audit ID.
+    overrideReason: ""
+    overrideOperator: ""
+    # Immutable provider secret version IDs, never the key values.
+    keyVersions: {}
   activeDeadlineSeconds: 1800
   # How long to wait for Postgres to accept connections before migrating.
   waitForDatabaseSeconds: 300
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 512Mi }
+
+backupHealth:
+  # aws, gcp, disabled (known to have no PITR), or unknown (protection isn't reported).
+  provider: unknown
+  database: ""
+  region: ""
+  project: ""
+  destination: ""
+  replicaRegion: ""
+  rule: ""
+  serviceAccountAnnotations: {}
+  schedule: "*/2 * * * *"
+  resources:
+    requests: { cpu: 50m, memory: 192Mi }
+    limits: { cpu: 250m, memory: 384Mi }
 
 maintenance:
   # Hourly housekeeping, as a CronJob: deletes expired sessions, tokens and
@@ -757,6 +780,9 @@ networkPolicy:
     # private ones (deploy/gcp: private.googleapis.com). The
     # default allows HTTPS anywhere but link-local addresses (the node's own
     # metadata service), for that pod alone.
+    # HTTPS to the configured backup provider, for the health collector alone.
+    backupProvider:
+      to: []
     cloudApi:
       ports: [443]
       to:

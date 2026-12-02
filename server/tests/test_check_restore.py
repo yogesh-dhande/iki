@@ -232,3 +232,28 @@ def test_restored_elsewhere_it_reads_the_files_replicas_through_an_alias(
     # Downloads go to the replica too.
     url = storage.download_url(blob.storage_uri, "", "r.txt", "text/plain")
     assert storage.bucket() in url and gone not in url
+
+
+def test_recovery_manifest_requires_an_actual_version_and_hashes_that_version(world: World) -> None:
+    file = stored(world)
+    seen: list[tuple[restore.Stored, str]] = []
+    check = restore.files(
+        sample=None, hashes=True, external=True, keep_version=lambda f, v: seen.append((f, v))
+    )
+    assert not check.ok
+    assert "no recoverable object version" in check.problems[0]
+    assert not seen
+
+    client = storage.client()
+    client.put_bucket_versioning(
+        Bucket=storage.bucket(), VersioningConfiguration={"Status": "Enabled"}
+    )
+    key = storage.blob_key(file.blob.sha256)
+    previous = client.put_object(Bucket=storage.bucket(), Key=key, Body=PDB)["VersionId"]
+    client.put_object(Bucket=storage.bucket(), Key=key, Body=b"?" * len(PDB))
+    Blob.objects.filter(pk=file.blob_id).update(object_version=previous)
+    check = restore.files(
+        sample=None, hashes=True, external=True, keep_version=lambda f, v: seen.append((f, v))
+    )
+    assert check.ok, check.problems
+    assert [version for _, version in seen] == [previous]

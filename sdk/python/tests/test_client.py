@@ -1502,3 +1502,11 @@ def test_notebook_capture_submission_sends_the_saved_edit_and_key(
     )
     assert fake.requests[-1].headers["If-Match"] == '"4"'
     assert json.loads(fake.requests[-1].content) == payload
+
+
+def test_backup_health_reads_the_admin_endpoint(fake: FakeIki, client: Client) -> None:
+    health = {"pitr": "disabled", "alerts": [{"code": "pitr_disabled", "severity": "critical"}]}
+    fake.on("GET", "/api/v1/backup-health", health)
+    found = client.backup_health()
+    assert found["pitr"] == "disabled"
+    assert found["alerts"][0]["code"] == "pitr_disabled"
