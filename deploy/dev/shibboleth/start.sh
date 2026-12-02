@@ -30,6 +30,10 @@ XML
 
 JAVA_OPTS="-Xmx448m -Didp.home=/opt/shibboleth-idp -Didp.entityID=$idp/shibboleth"
 JAVA_OPTS+=" -Didp.scope=campus.iki.test -Didp.cookie.secure=false -Didp.session.enabled=true"
+# Use a server-side IdP session so the scripted setup and Chromium both see
+# the same password flow. Keep it available over the fixture's HTTP origin.
+JAVA_OPTS+=" -Didp.storage.htmlLocalStorage=false -Didp.session.StorageService=shibboleth.StorageService"
+JAVA_OPTS+=" -Didp.session.cookieName=shib_idp_session"
 JAVA_OPTS+=" -Didp.authn.flows=Password -Didp.entityID.metadataFile=/tmp/idp-metadata.xml"
 JAVA_OPTS+=" -Didp.signing.key=$credentials/signing-key -Didp.signing.cert=$credentials/signing-cert"
 export JAVA_OPTS
