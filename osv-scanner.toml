@@ -260,6 +260,13 @@ name = "jwcrypto"
 ecosystem = "PyPI"
 license.ignore = true
 
+# fpdf2 (LGPL-3.0-only) generates inspection PDFs. Iki imports the
+# unmodified library and the server image includes the wheel's license text.
+[[PackageOverrides]]
+name = "fpdf2"
+ecosystem = "PyPI"
+license.ignore = true
+
 # Data packages used only by development tools. They are never bundled into
 # the web app or installed in an image, so nothing under these licenses ships.
 # Each exception covers that package alone, not the license in general.

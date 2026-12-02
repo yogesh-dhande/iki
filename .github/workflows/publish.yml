@@ -178,6 +178,15 @@ jobs:
           REF: ${{ steps.name.outputs.image }}@${{ steps.build.outputs.digest }}
           ARCH: ${{ matrix.arch }}
         run: syft "registry:$REF" -o "cyclonedx-json=sbom-$ARCH.cdx.json"
+      - name: Read the release anchor from the native server image
+        if: matrix.image == 'iki-server' && github.ref_type == 'tag'
+        env:
+          REF: ${{ steps.name.outputs.image }}@${{ steps.build.outputs.digest }}
+          PLATFORM: ${{ matrix.platform }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          docker pull --platform "$PLATFORM" "$REF"
+          scripts/ci/server-release-anchor.sh "$REF" > "release-anchor-$ARCH.json"
       - name: Export digest
         env:
           ARCH: ${{ matrix.arch }}
@@ -190,6 +199,8 @@ jobs:
           path: |
             sbom-${{ matrix.arch }}.cdx.json
             digest-${{ matrix.arch }}
+            release-anchor-${{ matrix.arch }}.json
+          overwrite: true
           retention-days: 7
 
   publish:
@@ -307,6 +318,31 @@ jobs:
           gh attestation verify "oci://$IMAGE@$AMD64" --repo "$REPO" \
             --predicate-type https://cyclonedx.org/bom > /dev/null
           echo "CycloneDX SBOM attestation verified"
+      - name: Match the signed server index to both verified platform builds
+        if: matrix.image == 'iki-server' && github.ref_type == 'tag'
+        env:
+          REF: ${{ steps.name.outputs.image }}@${{ steps.index.outputs.digest }}
+          DIGEST: ${{ steps.index.outputs.digest }}
+          AMD64: ${{ steps.built.outputs.amd64 }}
+          ARM64: ${{ steps.built.outputs.arm64 }}
+        run: |
+          docker buildx imagetools inspect --raw "$REF" |
+            jq -e --arg amd64 "$AMD64" --arg arm64 "$ARM64" '
+              ([.manifests[] | [.platform.os, .platform.architecture, .digest]] | sort)
+                == [["linux", "amd64", $amd64], ["linux", "arm64", $arm64]]
+            '
+          cmp release-anchor-amd64.json release-anchor-arm64.json
+          mkdir verified-server-index
+          printf '%s\n' "$DIGEST" > verified-server-index/digest
+          cp release-anchor-amd64.json verified-server-index/anchor.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.image == 'iki-server' && github.ref_type == 'tag'
+        with:
+          name: verified-server-index
+          path: verified-server-index/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
       - name: Summary
         env:
           REF: ${{ steps.name.outputs.image }}@${{ steps.index.outputs.digest }}
