@@ -48,6 +48,11 @@ class ProcedureFlowOut(Schema):
     final: str
 
 
+class ProcedureReturnOut(Schema):
+    to: str = Field(description="The earlier unsigned state a signed return sets.")
+    by: str = Field(description="The procedure slot that may sign the return.")
+
+
 class ProcedureStateOut(Schema):
     id: str
     label: str
@@ -55,6 +60,11 @@ class ProcedureStateOut(Schema):
     set_by: list[str] = Field(description="The slots whose holders set it.")
     locks: bool
     signed: bool
+    returns: ProcedureReturnOut | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="A signed return for correction from this state, if declared.",
+    )
     signer: str | None = Field(
         default=None,
         description="Who may sign it, or who may not, in words: from its `maker` and "
@@ -139,6 +149,7 @@ def _procedure_out(qualified: str) -> dict[str, Any]:
                 "set_by": list(st.set_by),
                 "locks": st.locks,
                 "signed": st.signature is not None,
+                "returns": {"to": st.returns.to, "by": st.returns.by} if st.returns else None,
                 "signer": signer,
             }
         )

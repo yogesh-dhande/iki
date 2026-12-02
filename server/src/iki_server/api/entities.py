@@ -170,7 +170,15 @@ class UnitOption(Schema):
     offset: float | None = None
 
 
-Meaning = Literal["authorship", "review", "approval", "verification", "responsibility", "witness"]
+Meaning = Literal[
+    "authorship",
+    "review",
+    "approval",
+    "verification",
+    "responsibility",
+    "witness",
+    "correction_return",
+]
 
 
 class WantedSignatureOut(Schema):
@@ -4043,7 +4051,7 @@ def set_entity_state(
     not. A state that locks the record may declare a return on a reasoned edit (ADR 0179).
     State fields stay settable. A state that needs electronic signatures
     (ADR 0126) is set only by them, in the web app: this answers 409 `signatures_required`
-    for it. Send If-Match with the ETag you read."""
+    for it, including a declared return for correction. Send If-Match with the ETag you read."""
     me = caller(request)
     entity = _find(me, ref, project)
     expected = preconditions.expected(if_match)
@@ -4642,23 +4650,28 @@ def revision_states(
     revisions: list[Revision], by_type: dict[str, FieldNames] | None = None
 ) -> dict[Any, dict[str, Any]]:
     """What each state change among the revisions did, by revision ID: its field, its
-    states, and the signatures that set it (ADR 0126). Their entities' types and their
-    signatures are found for all of them at once, in two queries however many there are."""
+    states, and the signatures that set it (ADR 0126). Reads the records, procedure pins
+    and signatures in batches."""
     changed = [r for r in revisions if r.kind == RevisionKind.STATE_CHANGED]
     if not changed:
         return {}
-    types = dict(
-        Entity.objects.filter(pk__in={r.entity_id for r in changed}).values_list("pk", "type")
+    from iki_server.reviews import pins
+
+    records = Entity.objects.only("id", "type", "registry_id").in_bulk(
+        {r.entity_id for r in changed}
     )
+    pinned = pins.pins_of(records.values())
     if by_type is None:
-        by_type = {t: FieldNames.for_type(t) for t in set(types.values())}
+        by_type = {t: FieldNames.for_type(t) for t in {e.type for e in records.values()}}
     wanted = {i for r in changed for i in r.signatures or ()}
     carried = (
         {s.pk: s for s in signing_models.Signature.objects.filter(pk__in=wanted)} if wanted else {}
     )
     return {
         r.pk: {
-            **services.state_change(types[r.entity_id], r, by_type[types[r.entity_id]]),
+            **services.state_change(
+                records[r.entity_id], r, by_type[records[r.entity_id].type], pinned=pinned
+            ),
             "signatures": [
                 {
                     "id": i,

@@ -47,7 +47,7 @@ from iki_server.org import lab_roles, permissions
 from iki_server.org.permissions import Action
 from iki_server.org.services import Refused
 from iki_server.signatures import entries
-from iki_spec.model import Field, State, stored_in_list_table
+from iki_spec.model import SIGNATURE_MEANINGS, Field, Signature, State, stored_in_list_table
 
 if TYPE_CHECKING:
     from iki_server.reviews.pins import Pin
@@ -78,6 +78,8 @@ __all__ = [
 TRIGGER_PREFIX = "iki_locked__"
 #: The longest reason a state change keeps.
 MAX_REASON = 2000
+_RETURN = SIGNATURE_MEANINGS["correction_return"]
+_RETURN_SIGNATURE = Signature("correction_return", label=_RETURN.label, statement=_RETURN.statement)
 
 
 def state_fields(type_name: str) -> dict[str, Field]:
@@ -118,7 +120,7 @@ def state_fields_of(
         review = replace(
             placeholder,
             states={
-                n: replace(st, set_by=(), guards={}, signatures=())
+                n: replace(st, set_by=(), guards={}, signatures=(), returns=None)
                 for n, st in placeholder.states.items()
             },
         )
@@ -138,7 +140,21 @@ def transitions(
 ) -> Mapping[str, State]:
     history = entries.for_records([entity]) if history is None else history
     entry = history.get((entity.pk, field.name))
-    return entry.transitions(field, current) if entry else field.states
+    transitions = entry.transitions(field, current) if entry else field.states
+    source = field.states.get(current)
+    if source is None or source.returns is None:
+        return transitions
+    correction = source.returns
+    target = field.states[correction.to]
+    return {
+        **transitions,
+        target.name: replace(
+            target,
+            set_by=(correction.role,) if correction.role is not None else (),
+            signatures=(_RETURN_SIGNATURE,),
+            reason="required",
+        ),
+    }
 
 
 def on_edit(fields: Mapping[str, Field], values: Mapping[str, Any]) -> dict[str, str]:

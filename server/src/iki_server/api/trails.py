@@ -45,6 +45,7 @@ from iki_server.entities.search_exports import text
 from iki_server.entities.values import ids_in, shape, to_json
 from iki_server.org import permissions
 from iki_server.org.permissions import Action
+from iki_server.reviews import pins
 from iki_server.signatures import models as signing_models
 from iki_server.signatures import services as sig_services
 
@@ -324,6 +325,7 @@ class _Trail:
             if entity.registry_id is not None
             else shape(entity.type).fields(removed=True)
         )
+        pinned = pins.pins_of([entity])
         batch: list[Revision] = []
         for revision in (
             revisions.select_related("user", "agent")
@@ -332,10 +334,10 @@ class _Trail:
         ):
             batch.append(revision)
             if len(batch) == self.BATCH:
-                yield from self._rows(entity, batch, fields, told, of)
+                yield from self._rows(entity, batch, fields, told, of, pinned)
                 batch = []
         if batch:
-            yield from self._rows(entity, batch, fields, told, of)
+            yield from self._rows(entity, batch, fields, told, of, pinned)
 
     def _rows(
         self,
@@ -344,6 +346,7 @@ class _Trail:
         fields: Mapping[str, Any],
         told: set[Any] | None,
         of: str,
+        pinned: Mapping[Any, pins.Pin | None],
     ) -> Iterator[list[Any]]:
         runs = _runs_of(self.user, revisions)
         holds = (
@@ -357,7 +360,7 @@ class _Trail:
                 run = runs.get((revision.entity_id, revision.number))
                 head += [
                     _when(revision),
-                    _what(entity, revision),
+                    _what(entity, revision, pinned),
                     revision.user.name if revision.user else "",
                     revision.user.email if revision.user else "",
                     VIA.get(revision.via, revision.via),
@@ -430,10 +433,10 @@ def _when(revision: Revision) -> str:
     return _utc(revision.created_at)
 
 
-def _what(entity: Entity, revision: Revision) -> str:
+def _what(entity: Entity, revision: Revision, pinned: Mapping[Any, pins.Pin | None]) -> str:
     if revision.kind != RevisionKind.STATE_CHANGED:
         return KIND.get(revision.kind, revision.kind)
-    change = services.state_change(entity.type, revision)
+    change = services.state_change(entity, revision, pinned=pinned)
     said = f"{change['field']['label']} set to {(change['to'] or {}).get('label', '')}"
     return f"{said}, from {change['from']['label']}" if change["from"] else said
 

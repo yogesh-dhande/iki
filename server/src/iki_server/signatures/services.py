@@ -433,12 +433,13 @@ def _conditions(
             if signing.values is not None
             else entity_services.current_values(entity_services.specific(signing.entity))
         )
-        asks.append(guards.Ask(signing.entity, change.field, [state], values, given))
+        candidates = [state]
+        if (next_state := change.correction) is not None:
+            candidates.append(next_state)
+        asks.append(guards.Ask(signing.entity, change.field, candidates, values, given))
     out: list[str | None] = []
-    for (_, _, signing, _), ask, found in zip(
-        pending, asks, states.conditions_of(user, asks), strict=True
-    ):
-        why = found.get(ask.states[0].name, (None, None))[0]
+    for (_, _, signing, _), found in zip(pending, states.conditions_of(user, asks), strict=True):
+        why = next(iter(found.values()), (None, None))[0]
         out.append(why if why is not None else _review_condition(signing.entity, signing.change))
     return out
 
@@ -995,14 +996,58 @@ def _sign(s: Signing, evidence: Evidence, assurance_mode: SigningAssurance) -> S
     if all(x.signature is not None for x in after):
         carried = tuple(x.signature.pk for x in after if x.signature is not None)
         try:
-            changes.make(locked, change, user, _joined(after, s), carried)
+            revision = changes.make(locked, change, user, _joined(after, s), carried)
         except Refused as refused:
             raise Failure("refused", str(refused)) from None
+        if change.correction is not None:
+            _notify_correction(locked, revision, change, user)
         if "reviewed" in document and not _carries_content(signature, locked):
             raise Failure(
                 "review", "The released values differ from the review. Nothing was released."
             )
     return signature
+
+
+def _notify_correction(entity: Entity, revision: Revision, change: Change, actor: User) -> None:
+    """Tell the creator and the person who signed authorship in this review cycle."""
+    from iki_server.entities import access
+    from iki_server.notifications import kinds
+    from iki_server.notifications import services as notifications
+
+    changes = Revision.objects.filter(
+        entity=entity, state_field=change.field, number__lt=revision.number
+    )
+    opened = (
+        changes.filter(state_to=change.to)
+        .order_by("-number")
+        .values_list("number", flat=True)
+        .first()
+        or 1
+    )
+    carried = {
+        ref
+        for refs in changes.filter(number__gt=opened).values_list("signatures", flat=True)
+        for ref in refs
+    }
+    author = (
+        Signature.objects.filter(pk__in=carried, meaning="authorship")
+        .order_by("-revision", "-signed_at")
+        .values_list("signer_id", flat=True)
+        .first()
+    )
+    recipients = {pk for pk in (entity.created_by_id, author) if pk is not None}
+    people = list(User.objects.filter(pk__in=recipients))
+    readable = access.readers(entity, people)
+    notifications.notify(
+        (person for person in people if person.pk in readable),
+        kinds.RETURNED_FOR_CORRECTION,
+        title=f"{entity.hrid} was returned for correction",
+        body=f"Returned to {change.to_label}. Reason: {revision.reason}",
+        path=f"/entities/{entity.pk}",
+        project=entity.owner_project,
+        actor=actor,
+        about=[entity],
+    )
 
 
 def _joined(after: list[Slot], s: Signing) -> str:

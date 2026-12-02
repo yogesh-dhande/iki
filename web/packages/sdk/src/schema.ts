@@ -1946,7 +1946,7 @@ export interface paths {
          *     not. A state that locks the record may declare a return on a reasoned edit (ADR 0179).
          *     State fields stay settable. A state that needs electronic signatures
          *     (ADR 0126) is set only by them, in the web app: this answers 409 `signatures_required`
-         *     for it. Send If-Match with the ETag you read.
+         *     for it, including a declared return for correction. Send If-Match with the ETag you read.
          */
         post: operations["iki_server_api_entities_set_entity_state"];
         delete?: never;
@@ -18286,6 +18286,19 @@ export interface components {
             /** States */
             states: components["schemas"]["ProcedureStateOut"][];
         };
+        /** ProcedureReturnOut */
+        ProcedureReturnOut: {
+            /**
+             * By
+             * @description The procedure slot that may sign the return.
+             */
+            by: string;
+            /**
+             * To
+             * @description The earlier unsigned state a signed return sets.
+             */
+            to: string;
+        };
         /** ProcedureSlotOut */
         ProcedureSlotOut: {
             /** Description */
@@ -18305,6 +18318,8 @@ export interface components {
             label: string;
             /** Locks */
             locks: boolean;
+            /** @description A signed return for correction from this state, if declared. */
+            returns?: components["schemas"]["ProcedureReturnOut"] | null;
             /**
              * Set By
              * @description The slots whose holders set it.
@@ -23733,7 +23748,7 @@ export interface components {
              * Meaning
              * @enum {string}
              */
-            meaning: "authorship" | "review" | "approval" | "verification" | "responsibility" | "witness";
+            meaning: "authorship" | "review" | "approval" | "verification" | "responsibility" | "witness" | "correction_return";
             /** Meaning Label */
             meaning_label: string;
             /** Role Labels */
@@ -23835,7 +23850,7 @@ export interface components {
              * Meaning
              * @enum {string}
              */
-            meaning: "authorship" | "review" | "approval" | "verification" | "responsibility" | "witness";
+            meaning: "authorship" | "review" | "approval" | "verification" | "responsibility" | "witness" | "correction_return";
             /** Meaning Label */
             meaning_label: string;
             /**
@@ -26529,7 +26544,7 @@ export interface components {
              * @description What signing means (21 CFR 11.50).
              * @enum {string}
              */
-            meaning: "authorship" | "review" | "approval" | "verification" | "responsibility" | "witness";
+            meaning: "authorship" | "review" | "approval" | "verification" | "responsibility" | "witness" | "correction_return";
             /**
              * Meaning Label
              * @description The meaning as people read it: Approval.

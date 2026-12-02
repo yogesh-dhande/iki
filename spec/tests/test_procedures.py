@@ -222,6 +222,53 @@ def test_a_lab_declares_its_sop_as_a_procedure(tmp_path: Path) -> None:
     assert again.procedures == result.plugin.procedures
 
 
+def test_a_declared_return_adds_a_route_without_a_move(tmp_path: Path) -> None:
+    given = GMP.replace(
+        "    maker: true\n", "    maker: true\n    returns: { to: recorded, by: reviewer }\n"
+    ).replace("    moves: { recorded: [submitted, first_review, second_review] }\n", "")
+    result = make(tmp_path, {"procedures/gmp.yaml": given})
+    assert codes(result) == []
+    assert result.plugin is not None
+    again = plugin_from_dict(plugin_to_dict(result.plugin))
+    procedure = again.procedures["acme/qms.gmp_result_review@2"]
+    compiled = procedures.compile_flow(procedure, "gmp", field="review", binding=BINDING)
+    correction = compiled["submitted"].returns
+    assert correction is not None
+    assert (correction.to, correction.role, correction.next_state) == (
+        "recorded",
+        "iki/lab_roles.reviewer",
+        "first_review",
+    )
+    assert compiled["recorded"].guards["route"].check == 'state.from == "submitted"'
+    derived = procedures.compile_flow(
+        procedure, "gmp", field="review", binding=BINDING, review=ReviewSpec(derived=True)
+    )
+    assert not any(st.returns for st in derived.values())
+
+
+@pytest.mark.parametrize(
+    ("marker", "target", "slot", "code", "wording"),
+    [
+        ("    maker: true", "second_review", "reviewer", "return-destination", "unsigned"),
+        ("    maker: true", "recorded", "qa", "invalid-return", "must sign the next state"),
+        ("    maker: true", "future", "reviewer", "invalid-return", "earlier state"),
+        (
+            "    signature: { meaning: approval }",
+            "recorded",
+            "qa",
+            "return-after-approval",
+            "cannot return",
+        ),
+    ],
+)
+def test_return_declarations_must_fit_the_route_and_decision(
+    tmp_path: Path, marker: str, target: str, slot: str, code: str, wording: str
+) -> None:
+    given = GMP.replace(marker, f"{marker}\n    returns: {{ to: {target}, by: {slot} }}", 1)
+    result = make(tmp_path, {"procedures/gmp.yaml": given})
+    assert any(p.code == code and wording in p.message for p in result.problems)
+
+
 def test_a_procedure_keeps_the_labs_annotations_and_ignores_x_keys(tmp_path: Path) -> None:
     # Its SOP's document control, as the lab records it (ADR 0293).
     notes = "annotations:\n  sop: SOP-QA-012 rev 4\nx-acme-reviewed: 2026-11-01\n"

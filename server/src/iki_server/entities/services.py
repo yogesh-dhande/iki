@@ -1971,13 +1971,21 @@ def disclosing(projects: Iterable[Any]) -> Q:
 
 
 def state_change(
-    type_name: str, revision: Revision, names: FieldNames | None = None
+    entity: Entity,
+    revision: Revision,
+    names: FieldNames | None = None,
+    *,
+    pinned: Mapping[Any, pins.Pin | None] | None = None,
 ) -> dict[str, Any]:
-    """A state change's field and states, each by name and label."""
-    field = (names or FieldNames.for_type(type_name)).current(
+    """A state change's field and states, with labels from the record's pinned procedure."""
+    field = (names or FieldNames.for_type(entity.type)).current(
         revision.state_field, revision.history_seen
     )
-    found = shape(type_name).fields().get(field) if type_name in registry.types() else None
+    found = shape(entity.type).fields().get(field) if entity.type in registry.types() else None
+    if found is not None and found.procedure:
+        pin = pins.pin_of(entity) if pinned is None else pinned.get(entity.pk)
+        if pin is not None:
+            found = pins.flow_field(entity.type, pin)
 
     def state(name: str) -> dict[str, Any] | None:
         if not name:

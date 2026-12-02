@@ -25604,6 +25604,26 @@
         "title": "ProcedureOut",
         "type": "object"
       },
+      "ProcedureReturnOut": {
+        "properties": {
+          "by": {
+            "description": "The procedure slot that may sign the return.",
+            "title": "By",
+            "type": "string"
+          },
+          "to": {
+            "description": "The earlier unsigned state a signed return sets.",
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "to",
+          "by"
+        ],
+        "title": "ProcedureReturnOut",
+        "type": "object"
+      },
       "ProcedureSlotOut": {
         "properties": {
           "description": {
@@ -25657,6 +25677,17 @@
           "locks": {
             "title": "Locks",
             "type": "boolean"
+          },
+          "returns": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProcedureReturnOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A signed return for correction from this state, if declared."
           },
           "set_by": {
             "description": "The slots whose holders set it.",
@@ -38251,7 +38282,8 @@
               "approval",
               "verification",
               "responsibility",
-              "witness"
+              "witness",
+              "correction_return"
             ],
             "title": "Meaning",
             "type": "string"
@@ -38448,7 +38480,8 @@
               "approval",
               "verification",
               "responsibility",
-              "witness"
+              "witness",
+              "correction_return"
             ],
             "title": "Meaning",
             "type": "string"
@@ -44140,7 +44173,8 @@
               "approval",
               "verification",
               "responsibility",
-              "witness"
+              "witness",
+              "correction_return"
             ],
             "title": "Meaning",
             "type": "string"
@@ -59918,7 +59952,7 @@
     },
     "/api/v1/entities/{ref}/states/{field}": {
       "post": {
-        "description": "Sets one of the record's state fields (ADR 0125) to one of its states, from any other,\nas a revision of its own, with your reason. It needs one of the state's lab roles in the\nrecord's project (ADR 0116): `can.states` lists each state with whether you may and why\nnot. A state that locks the record may declare a return on a reasoned edit (ADR 0179).\nState fields stay settable. A state that needs electronic signatures\n(ADR 0126) is set only by them, in the web app: this answers 409 `signatures_required`\nfor it. Send If-Match with the ETag you read.",
+        "description": "Sets one of the record's state fields (ADR 0125) to one of its states, from any other,\nas a revision of its own, with your reason. It needs one of the state's lab roles in the\nrecord's project (ADR 0116): `can.states` lists each state with whether you may and why\nnot. A state that locks the record may declare a return on a reasoned edit (ADR 0179).\nState fields stay settable. A state that needs electronic signatures\n(ADR 0126) is set only by them, in the web app: this answers 409 `signatures_required`\nfor it, including a declared return for correction. Send If-Match with the ETag you read.",
         "operationId": "iki_server_api_entities_set_entity_state",
         "parameters": [
           {

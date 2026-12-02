@@ -489,6 +489,15 @@ def lab_role_name(role: str, plugin: str) -> str:
 
 
 @dataclass(frozen=True)
+class CorrectionReturn:
+    """A compiled return for correction, authorized by the next decision's role."""
+
+    to: str
+    role: str | None
+    next_state: str
+
+
+@dataclass(frozen=True)
 class State:
     """One of the states a state field can hold (ADR 0125)."""
 
@@ -523,6 +532,7 @@ class State:
     #: The records its signatures are given on, by name (ADR 0333): each signature names
     #: them, each at its revision with the SHA-256 of its content then.
     evidence: dict[str, Evidence] = field(default_factory=dict)
+    returns: CorrectionReturn | None = None
 
     @classmethod
     def from_manifest(cls, name: str, data: dict[str, Any], *, plugin: str) -> State:
@@ -610,6 +620,9 @@ SIGNATURE_MEANINGS: dict[str, Meaning] = {
         "Responsibility", "Signed off", "I take responsibility for this decision."
     ),
     "witness": Meaning("Witness", "Witnessed", "I witnessed what this record describes."),
+    "correction_return": Meaning(
+        "Returned for correction", "Returned for correction", "I return this record for correction."
+    ),
 }
 
 
@@ -793,6 +806,14 @@ class Slot:
 
 
 @dataclass(frozen=True)
+class ReviewReturn:
+    """A procedure's destination and decision slot for a signed return for correction."""
+
+    to: str
+    by: str
+
+
+@dataclass(frozen=True)
 class ReviewState:
     """One of a review procedure's states (ADR 0301)."""
 
@@ -806,6 +827,7 @@ class ReviewState:
     on_edit: str | None = None
     #: The signature setting it needs, if any (ADR 0126).
     signature: Signature | None = None
+    returns: ReviewReturn | None = None
     maker: Maker | None = None
     independent_of: tuple[Exclusion, ...] = ()
 
@@ -2902,11 +2924,13 @@ _DATACLASSES = (
     RowRole,
     Refinement,
     State,
+    CorrectionReturn,
     Signature,
     Guard,
     Maker,
     Exclusion,
     Slot,
+    ReviewReturn,
     ReviewState,
     ReviewFlow,
     ReviewProcedure,
@@ -3015,6 +3039,9 @@ def _to_json(value: Any) -> Any:  # noqa: ANN401 - walks dataclasses of JSON-sha
             and not (isinstance(value, EntityType) and f.name == "review" and value.review is None)
             and not (isinstance(value, EntityType) and f.name == "holds" and value.holds is None)
             and not (isinstance(value, State) and f.name == "evidence" and not value.evidence)
+            and not (
+                isinstance(value, ReviewState | State) and f.name == "returns" and not value.returns
+            )
             and not (isinstance(value, Field) and f.name == "procedure" and not value.procedure)
             and not (isinstance(value, Field) and f.name == "group" and value.group is None)
             and not (isinstance(value, Field) and f.name == "made_by" and value.made_by is None)
@@ -3251,6 +3278,7 @@ def _procedure(data: dict[str, Any]) -> ReviewProcedure:
                         **v,
                         "set_by": tuple(v["set_by"]),
                         "signature": Signature(**v["signature"]) if v.get("signature") else None,
+                        "returns": ReviewReturn(**v["returns"]) if v.get("returns") else None,
                         "maker": Maker(**v["maker"]) if v.get("maker") else None,
                         "independent_of": _exclusions(v.get("independent_of")),
                     }
@@ -3565,6 +3593,7 @@ def _field(data: dict[str, Any]) -> Field:
                     **{
                         **st,
                         "set_by": tuple(st["set_by"]),
+                        "returns": CorrectionReturn(**st["returns"]) if st.get("returns") else None,
                         # Plugins built before signatures have none.
                         "signatures": tuple(Signature(**x) for x in st.get("signatures") or ()),
                         # ...or guards.

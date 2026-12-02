@@ -57,6 +57,10 @@ covers every write to the protected values. [ADR 0179](0179-a-corrected-result-g
 Each value revision after a lock is lifted carries a reason. The rules for signing a return or
 reversal apply to every record type. [State locks and signatures amendment](0126-an-electronic-signature-is-bound-to-the-revision-it-signs.md#amendment-to-state-locks-and-signatures)
 
+A review procedure can declare a reasoned, signed return for correction by the person
+whose decision is next. The return lifts the review lock and preserves the signatures
+that established it. [ADR 0126, 2026-12-01 amendment](0126-an-electronic-signature-is-bound-to-the-revision-it-signs.md#amendment-2026-12-01-return-for-correction)
+
 ## Consequences
 
 - A locked record's values are what they were when it locked, whichever

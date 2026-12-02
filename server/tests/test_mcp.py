@@ -1217,6 +1217,40 @@ async def test_agents_set_records_states(world: World) -> None:
     assert "(409" in refused and "is locked by its Status (Reviewed)" in refused
 
 
+async def test_mcp_discloses_a_signed_return_and_cannot_perform_it(world: World) -> None:
+    from test_notebook_entries import AUTHOR, QA, REVIEWER, choose, make
+    from test_signatures import ready, second_factor_provider, signed
+    from test_states import roles
+
+    def submitted() -> str:
+        roles(world, editor=(AUTHOR,), admin=(REVIEWER,), viewer=(QA,))
+        ready(world, second_factor_provider())
+        choose(world, "regulated_qc")
+        ref = str(make(world, title="An entry awaiting review")["id"])
+        signed(world, "editor", ref, "submitted", field="review")
+        return ref
+
+    ref = await sync_to_async(submitted)()
+    token = await token_for(world)
+    entity = data(await tool(token, "get_entity", ref=ref))["entity"]
+    returned = next(change for change in entity["can"]["sign"] if change["to"] == "recorded")
+    assert returned["reason"] == "required"
+    assert returned["signatures"][0]["meaning"] == "correction_return"
+    assert not returned["allowed"]
+    refused = error(
+        await tool(
+            token,
+            "set_entity_state",
+            ref=ref,
+            revision=entity["revision"],
+            field="review",
+            state="recorded",
+            reason="Review asked for a correction",
+        )
+    )
+    assert "signatures_required" in refused
+
+
 async def test_an_agent_can_discover_and_make_a_reasoned_correction(world: World) -> None:
     from test_rules import BATCH, made
     from test_states import ANALYST, REVIEWER, roles, set_

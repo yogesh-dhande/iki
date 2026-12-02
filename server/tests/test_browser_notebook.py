@@ -59,7 +59,9 @@ def notebook(world: World, flow: str = "author_signed") -> None:
         world.users["admin"],
         project=world.project,
         type_name=notebooks.ENTRY,
-        procedure="iki/core.notebook_review@1",
+        procedure="iki/core.notebook_review@2"
+        if flow == "regulated_qc"
+        else "iki/core.notebook_review@1",
         flow=flow,
         binding={"author": AUTHOR, "reviewer": REVIEWER, "qa": QA},
     )
@@ -367,17 +369,8 @@ def test_an_author_corrects_an_entry_review_returned_giving_a_reason_once(
     open_as: Any, world: World
 ) -> None:
     notebook(world, "regulated_qc")
-    # The lab's lead reviews and also writes: as an author, they can sign the reversal that
-    # returns a submitted entry (ADR 0126).
-    LabRoleGrant.objects.create(
-        membership=world.project.memberships.get(user=world.users["admin"]),
-        role=AUTHOR,
-        granted_by=world.users["org_admin"],
-    )
-    permissions.forget(world.users["admin"])
     made = entry(world, "IL-6 ELISA, plate 3", [section("Plate 3"), text("Read 1.92 at 450 nm.")])
     signed(world, "editor", str(made.pk), "submitted", field="review")
-    # The lead returns it to Draft: a signed reversal, with their reason.
     signed(world, "admin", str(made.pk), "recorded", field="review", reason="No positive control")
     made.refresh_from_db()
     returned_at = made.revision

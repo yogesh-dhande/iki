@@ -62,9 +62,9 @@ def _reversals(
             if record and record.entity_id == entity and record.revision + 1 == number
             else {}
         )
-        if doc.get("change", {}).get("reversal"):
-            continue  # This signature returned the record to unsigned work.
         slot = doc.get("signature", {})
+        if doc.get("change", {}).get("reversal") or slot.get("meaning") == "correction_return":
+            continue  # This signature returned the record to unsigned work.
         label = slot.get("label", "unavailable entry signature")
         found.append(
             Reversal(
