@@ -223,6 +223,14 @@ async function recordOverviewFixture(
     makings: await collection("makings"),
     bundles: await collection("bundles"),
     entry_records: entry?.records ?? [],
+    // As the record's own list answers, where a test gives one.
+    mentioned_in: await (async () => {
+      const found = (await fixture({
+        ...call,
+        path: `/api/v1/notebook-references/${record?.id ?? id}/mentioned-in`,
+      })) as Overview["mentioned_in"] | Overview["mentioned_in"]["items"] | undefined;
+      return Array.isArray(found) ? page(found) : found?.items ? found : page([]);
+    })(),
   };
 }
 

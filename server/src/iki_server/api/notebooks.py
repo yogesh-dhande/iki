@@ -55,6 +55,11 @@ class ProseSpan(_Closed):
         min_length=1, max_length=10000, description="Literal text, including line breaks."
     )
     marks: list[Mark] | None = Field(None, max_length=6)
+    mention: UUID | None = Field(
+        None,
+        description="A record, worker run or file this span mentions. Its text is @, with no "
+        "marks: readers are shown the target as each can open it.",
+    )
 
 
 class ChecklistItem(_Closed):
@@ -216,8 +221,11 @@ class NotebookReferenceTarget(Schema):
 
 
 class NotebookReferenceOut(Schema):
-    block_id: UUID
+    block_id: UUID = Field(
+        description="The block that holds it: a text block for a mention in text."
+    )
     kind: Literal["mention", "record"]
+    record_id: UUID = Field(description="The record, worker run or file it names.")
     target: NotebookReferenceTarget | None = Field(
         description="Null if the target cannot be opened by this caller."
     )
@@ -768,22 +776,21 @@ def _resolve_references(user: User, blocks: list[dict[str, Any]]) -> list[dict[s
         return []
     ids = {UUID(block["record_id"]) for block in blocks}
     records = notebook_references.targets(user, ids)
+    # Keyed by position: a text block can mention several targets.
     wanted = {}
-    for block in blocks:
+    for key, block in enumerate(blocks):
         if record := records.get(UUID(block["record_id"])):
             revision = block.get("record_revision") or record.revision
             entry_revision = block.get("entry_revision")
             if entry_revision is None and record.entry is not None:
                 entry_revision = record.entry.revision
-            wanted[block["block_id"]] = (record, revision, entry_revision)
+            wanted[key] = (record, revision, entry_revision)
     versions = services.values_and_entries_at(list(wanted.values()))
     values_at = {key: values for key, (values, _) in zip(wanted, versions, strict=True)}
     attachments = {
-        block["block_id"]: ids_in(
-            shape(wanted[block["block_id"]][0].type).fields(), values_at[block["block_id"]]
-        )["file"]
-        for block in blocks
-        if block["kind"] == "record" and block["block_id"] in wanted
+        key: ids_in(shape(wanted[key][0].type).fields(), values_at[key])["file"]
+        for key, block in enumerate(blocks)
+        if block["kind"] == "record" and key in wanted
     }
     files = _reference_files(
         user, (ids - records.keys()) | {pk for found in attachments.values() for pk in found}
@@ -793,8 +800,8 @@ def _resolve_references(user: User, blocks: list[dict[str, Any]]) -> list[dict[s
         {block["run_snapshot"] for block in blocks if block.get("run_snapshot")}
     )
     resolved = []
-    for block in blocks:
-        key, target_id = block["block_id"], UUID(block["record_id"])
+    for key, block in enumerate(blocks):
+        target_id = UUID(block["record_id"])
         pinned = block.get("record_revision") is not None
         target = None
         if key in wanted:
@@ -879,7 +886,14 @@ def _resolve_references(user: User, blocks: list[dict[str, Any]]) -> list[dict[s
                     if record_block
                     else [],
                 }
-        resolved.append({"block_id": key, "kind": block["kind"], "target": target})
+        resolved.append(
+            {
+                "block_id": block["block_id"],
+                "kind": block["kind"],
+                "record_id": target_id,
+                "target": target,
+            }
+        )
     return resolved
 
 
@@ -926,11 +940,7 @@ def notebook_references_out(
         body = notebook_references.body_at(entry, number)
         document = f"revision:{number}"
     found = page_sorted(
-        (
-            (position, block)
-            for position, block in enumerate(body)
-            if block["kind"] in notebook_references.KINDS
-        ),
+        enumerate(notebook_references.references(body)),
         params,
         by=(f"notebook-references:{entry.pk}:{document}",),
         key=lambda pair: (pair[0],),
@@ -956,7 +966,16 @@ def list_notebook_mentions(
         or visible_runs(user).filter(pk=record_id).exists()
     ):
         raise Problem(404, "No such record or file.")
-    blocks = NotebookEntry_body.objects.filter(record_id=str(record_id)).values("entity_id")
+    return mentioned_in(user, record_id, params)
+
+
+def mentioned_in(user: User, record_id: UUID, params: PageParams) -> dict[str, Any]:
+    """The entries the user can read whose latest checkpoint mentions or embeds a target:
+    in its text, as a mention block or as a record block. The caller checks the target."""
+    # A text block's mentions are found through the prose index (migration 0015).
+    blocks = NotebookEntry_body.objects.filter(
+        Q(record_id=str(record_id)) | Q(kind="prose", prose__contains=[{"mention": str(record_id)}])
+    ).values("entity_id")
     entries = access.visible_of(user, NotebookEntry).filter(pk__in=blocks)
     return page(entries, params)
 

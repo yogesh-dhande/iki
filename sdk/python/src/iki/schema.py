@@ -4129,8 +4129,11 @@ class NotebookReferenceFile(TypedDict):
 
 
 class NotebookReferenceOut(TypedDict):
+    #: The block that holds it: a text block for a mention in text.
     block_id: str
     kind: Literal['mention', 'record']
+    #: The record, worker run or file it names.
+    record_id: str
     #: Null if the target cannot be opened by this caller.
     target: NotebookReferenceTarget | None
 
@@ -6302,6 +6305,8 @@ class ProseBlock(TypedDict):
 
 class ProseSpan(TypedDict):
     marks: NotRequired[list[Literal['bold', 'italic', 'underline', 'code', 'subscript', 'superscript']] | None]
+    #: A record, worker run or file this span mentions. Its text is @, with no marks: readers are shown the target as each can open it.
+    mention: NotRequired[str | None]
     #: Literal text, including line breaks.
     text: str
 
@@ -6851,6 +6856,8 @@ class RecordOverviewOut(TypedDict):
     bundles: PageBundleOriginOut
     entry_records: list[EntryRecordOut]
     makings: PageMakingOut
+    #: The first notebook entries you can read whose latest revision mentions it, or shows it as a record block: as `GET /notebook-references/{id}/mentioned-in`.
+    mentioned_in: PageNotebookMentionOut
     origins: PageOriginOut
     projects: PageEntityProjectOut
     provenance: dict[str, RevisionOut]

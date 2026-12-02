@@ -58,7 +58,7 @@ import type { DraftController, DraftSnapshot } from "../notebook-draft";
 import type { ResultTable } from "../notebook-tables";
 import type { EntityType } from "../entities";
 import { Button, useLeaveGuard, useMessages, useNow } from "../ui";
-import { upload, uploadError, type Progress } from "../uploads";
+import { discardDraftUpload, upload, uploadError, type Progress } from "../uploads";
 import { UploadStatus } from "../file-upload";
 import {
   BlockView,
@@ -294,7 +294,17 @@ export function NotebookEditor({
     // submitted.
     if (blocks[at]?.kind === "step") return;
     const previous = blocks[at - 1];
+    const removing = blocks[at];
     uploads.get(key)?.abort.abort();
+    // An attachment no save has held yet: autosave won't see it go, so it's discarded
+    // here, and ages out of Files (ADR 0342). One a save held, autosave discards itself.
+    const attached =
+      removing?.kind === "image"
+        ? removing.image
+        : removing?.kind === "file"
+          ? removing.file
+          : null;
+    if (attached && !removing?.block_id) void discardDraftUpload(attached);
     change(blocks.filter((b) => b.key !== key));
     if (focusPrevious && previous) setFocusKey({ key: previous.key, at: "end" });
   };
@@ -404,6 +414,8 @@ export function NotebookEditor({
         },
         abort.signal,
         block.kind === "image" ? IMAGE_TYPES : [],
+        "",
+        { draft: true },
       );
       void client.query(fileQuery(uploaded.id)).catch(() => undefined);
       const latest = controller.getSnapshot().blocks;

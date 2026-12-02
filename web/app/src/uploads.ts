@@ -22,6 +22,7 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 
 import { whileWorking } from "./activity";
 import { iki, queryClient } from "./api";
+import { FILES } from "./files";
 import { FormatError, formatsQuery } from "./media";
 
 export type UploadedFile = Schemas["FileOut"];
@@ -134,14 +135,45 @@ export function upload(
   signal?: AbortSignal,
   allowed: readonly string[] = [],
   acquiredAt = "",
+  /** An attachment to a form or a notebook entry not yet saved (ADR 0342): if it's taken
+   * out again before anything uses it, `discardDraftUpload` lets it age out of Files. */
+  { draft = false }: { draft?: boolean } = {},
 ): Promise<UploadedFile> {
   return whileWorking(async () => {
     onProgress({ phase: "hashing", done: 0, total: file.size });
     const media = await queryClient.query(formatsQuery);
     const mediaType = await media.identify(file, allowed);
     aborted(signal);
-    return uploadNow(file, projectId, onProgress, signal, mediaType, acquiredAt);
+    const made = await uploadNow(file, projectId, onProgress, signal, mediaType, acquiredAt, draft);
+    if (draft) drafted.add(made.id);
+    return made;
   });
+}
+
+/** The files this page uploaded as draft attachments. */
+const drafted = new Set<string>();
+
+/**
+ * A draft attachment taken out of what it was uploaded for before that was saved: Files
+ * shows it as unused, and it ages out unless something uses it (ADR 0342). Only a file this
+ * page uploaded as a draft is discarded: one chosen from Files, or one an upload found
+ * already there, is left as it is. Iki keeps any file a record, run or notebook uses.
+ */
+export async function discardDraftUpload(id: string): Promise<void> {
+  if (!drafted.has(id)) return;
+  drafted.delete(id);
+  try {
+    unwrap(
+      await iki.PUT("/api/v1/files/{file_id}/draft-discard", {
+        params: { path: { file_id: id } },
+        body: { discarded: true },
+      }),
+    );
+  } catch {
+    // Not one Iki takes back (it was there before, or something uses it): it stays.
+    return;
+  }
+  void queryClient.invalidateQueries({ queryKey: FILES });
 }
 
 async function uploadNow(
@@ -151,6 +183,7 @@ async function uploadNow(
   signal: AbortSignal | undefined,
   mediaType: string,
   acquiredAt: string,
+  draft: boolean,
 ): Promise<UploadedFile> {
   const hash = await sha256Of(
     file,
@@ -169,6 +202,7 @@ async function uploadNow(
         size: file.size,
         acquired_at: acquiredAt,
         sha256: hash,
+        ...(draft ? { draft: true } : {}),
       },
     }),
   );

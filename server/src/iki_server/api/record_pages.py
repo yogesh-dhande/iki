@@ -8,7 +8,16 @@ from django.http import HttpRequest, HttpResponse
 from ninja import Field, Query, Router, Schema
 
 from iki_server.accounts.models import User
-from iki_server.api import apps, entities, folders, graph, notifications, registries, signatures
+from iki_server.api import (
+    apps,
+    entities,
+    folders,
+    graph,
+    notebooks,
+    notifications,
+    registries,
+    signatures,
+)
 from iki_server.api.common import caller
 from iki_server.api.pagination import PageParams
 from iki_server.api.problems import Problem
@@ -204,6 +213,10 @@ class RecordOverviewOut(Schema):
     makings: Page[entities.MakingOut]
     bundles: Page[entities.BundleOriginOut]
     entry_records: list[registries.EntryRecordOut]
+    mentioned_in: Page[notebooks.NotebookMentionOut] = Field(
+        description="The first notebook entries you can read whose latest revision mentions "
+        "it, or shows it as a record block: as `GET /notebook-references/{id}/mentioned-in`."
+    )
 
 
 @router.get(
@@ -226,4 +239,5 @@ def record_overview(request: HttpRequest, ref: str, response: HttpResponse) -> d
         "makings": entities.record_makings(me, entity, first),
         "bundles": entities.record_bundle_origins(me, entity, first),
         "entry_records": registries.entry_records(me, entity.entry_id) if entity.entry_id else [],
+        "mentioned_in": notebooks.mentioned_in(me, entity.pk, PageParams(cursor=None, limit=20)),
     }

@@ -26,10 +26,70 @@ if TYPE_CHECKING:
 KINDS = frozenset({"mention", "record"})
 PIN_FIELDS = ("record_revision", "entry_revision", "run_snapshot")
 SIGNING_CHECKPOINTS = frozenset({"submit", "sign"})
+MENTION_TEXT = "@"
+
+
+def mentioned(row: Mapping[str, Any]) -> list[UUID]:
+    """The targets a text block mentions in its spans, once each, in reading order."""
+    if row.get("kind") != "prose":
+        return []
+    found = dict.fromkeys(
+        UUID(span["mention"]) for span in row.get("prose") or () if span.get("mention")
+    )
+    return list(found)
+
+
+def references(body: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Each reference in reading order: a mention or record block, and each target a text
+    block mentions. A text block's mentions carry its block ID."""
+    found: list[dict[str, Any]] = []
+    for block in body:
+        if block["kind"] in KINDS:
+            found.append(dict(block))
+        else:
+            found.extend(
+                {"block_id": block["block_id"], "kind": "mention", "record_id": str(target)}
+                for target in mentioned(block)
+            )
+    return found
 
 
 def targets(user: User, ids: set[UUID]) -> dict[UUID, Entity]:
     return access.readable(user).filter(pk__in=ids).select_related("entry").in_bulk(ids)
+
+
+def readable_targets(user: User, ids: set[UUID]) -> set[UUID]:
+    """The records, files and runs among `ids` the user can open."""
+    if not ids:
+        return set()
+    found = set(access.readable(user).filter(pk__in=ids).values_list("pk", flat=True))
+    found |= set(
+        access.readable_files(user).filter(pk__in=ids - found).values_list("pk", flat=True)
+    )
+    found |= set(visible_runs(user).filter(pk__in=ids - found).values_list("pk", flat=True))
+    return found
+
+
+def without_unreadable_mentions(user: User, body: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A copy's text, keeping only the mentions its new writer can open: a link they
+    couldn't follow tells them nothing, and Iki wouldn't let them write it."""
+    ids = {target for row in body for target in mentioned(row)}
+    keep = readable_targets(user, ids)
+    if keep == ids:
+        return body
+    return [
+        {
+            **row,
+            "prose": [
+                span
+                for span in row["prose"]
+                if not span.get("mention") or UUID(span["mention"]) in keep
+            ],
+        }
+        if mentioned(row)
+        else row
+        for row in body
+    ]
 
 
 def run_documents(user: User, ids: set[UUID]) -> dict[UUID, dict[str, Any]]:
@@ -81,11 +141,24 @@ def prepare(
 ) -> None:
     """Allow kept links to survive lost access, and set pins exclusively on the server."""
     refs = [(i, row) for i, row in enumerate(body) if row["kind"] in KINDS]
-    if not refs:
+    texts = [(i, found) for i, row in enumerate(body) if (found := mentioned(row))]
+    if not refs and not texts:
         return
     old = {row["block_id"]: row for row in before}
     errors: dict[str, list[str]] = {}
     required: dict[int, UUID] = {}
+    # A mention typed in text needs a target its writer can read. One the document already
+    # had stays, wherever its text moves, as a block's link does, when its writer can no
+    # longer read it.
+    kept = {target for row in before for target in mentioned(row)}
+    written: dict[int, set[UUID]] = {}
+    for i, named in texts:
+        if not notebooks.is_entry(type_name):
+            errors[str(i)] = ["Record references belong to notebook entries."]
+            continue
+        new = set(named) - kept
+        if new:
+            written[i] = new
     for i, row in refs:
         prior = old.get(row["block_id"], {})
         same_target = (
@@ -103,7 +176,7 @@ def prepare(
     if errors:
         raise RowProblems(errors)
 
-    ids = set(required.values())
+    ids = set(required.values()) | {target for new in written.values() for target in new}
     records = targets(user, ids) if ids else {}
     files = (
         set(
@@ -116,6 +189,9 @@ def prepare(
     )
     runs = run_documents(user, ids - records.keys() - files)
     problems = {}
+    for i, new in written.items():
+        if any(t not in records and t not in files and t not in runs for t in new):
+            problems[f"{i}/prose"] = ["Mention a record, run or file you can read."]
     for i, row in refs:
         target = required.get(i)
         if (

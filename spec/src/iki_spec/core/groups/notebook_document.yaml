@@ -2,7 +2,7 @@ apiVersion: iki/v1
 kind: FieldGroup
 name: NotebookDocument
 label: Notebook document
-schema_version: 3
+schema_version: 4
 description: The ordered blocks in a notebook entry or protocol method.
 fields:
   body:
@@ -27,7 +27,10 @@ fields:
         heading: { type: string, max_length: 200, description: A dated section's heading. }
         prose:
           type: json
-          description: Plain text spans with allowlisted formatting marks. Render the text literally.
+          description: >-
+            Plain text spans with allowlisted formatting marks. Render the text literally. A span
+            with a mention names a record, worker run or file by ID; its text is "@" and it has no
+            marks, and readers show the target as each can open it.
           schema:
             type: array
             maxItems: 1000
@@ -41,6 +44,9 @@ fields:
                   type: array
                   uniqueItems: true
                   items: { enum: [bold, italic, underline, code, subscript, superscript] }
+                mention:
+                  type: string
+                  pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
         steps:
           type: json
           description: A checklist's ordered items and whether each has been checked.

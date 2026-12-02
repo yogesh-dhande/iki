@@ -51,6 +51,22 @@ export type Mark = NonNullable<Schemas["ProseSpan"]["marks"]>[number];
 export interface Span {
   text: string;
   marks?: Mark[] | null;
+  /** A record, run or file mentioned with @: its ID. Its text is MENTION_TEXT, with no
+   * marks, and each reader is shown the target as they can open it. */
+  mention?: string | null;
+}
+
+/** What a mention's span holds as text: one character, where the target's name is shown. */
+export const MENTION_TEXT = "@";
+
+/** A span mentioning a record, run or file. */
+export function mentionSpan(id: string): Span {
+  return { text: MENTION_TEXT, mention: id };
+}
+
+/** The records, runs and files the spans mention, once each, in reading order. */
+export function mentionsOf(spans: readonly Span[]): string[] {
+  return [...new Set(spans.flatMap((s) => (s.mention ? [s.mention] : [])))];
 }
 
 /** The marks in the order they're kept, and how each is named and typed. */
@@ -144,11 +160,16 @@ function sortMarks(marks: Iterable<Mark>): Mark[] {
 export function normalize(spans: readonly Span[]): Span[] {
   const out: Span[] = [];
   for (const span of spans) {
+    // A mention stands alone, whatever's either side of it.
+    if (span.mention) {
+      out.push(mentionSpan(span.mention));
+      continue;
+    }
     const text = span.text.replaceAll("\u0000", "");
     if (!text) continue;
     const marks = sortMarks(span.marks ?? []);
     const last = out[out.length - 1];
-    if (last && sameMarks(last.marks, marks)) {
+    if (last && !last.mention && sameMarks(last.marks, marks)) {
       last.text += text;
     } else {
       out.push(marks.length ? { text, marks } : { text });
@@ -190,7 +211,7 @@ export function marksAt(spans: readonly Span[], offset: number): Mark[] {
 /** Whether every character between the offsets has the mark. */
 export function hasMark(spans: readonly Span[], start: number, end: number, mark: Mark): boolean {
   if (start === end) return marksAt(spans, start).includes(mark);
-  const part = sliceSpans(spans, start, end);
+  const part = sliceSpans(spans, start, end).filter((s) => !s.mention);
   return part.length > 0 && part.every((s) => (s.marks ?? []).includes(mark));
 }
 
@@ -201,6 +222,8 @@ export function toggleMark(spans: readonly Span[], start: number, end: number, m
   const removing = hasMark(spans, start, end, mark);
   const total = textOf(spans).length;
   const middle = sliceSpans(spans, start, end).map((s) => {
+    // A mention keeps its own look: marks are for text.
+    if (s.mention) return s;
     const marks = new Set(s.marks ?? []);
     if (removing) {
       marks.delete(mark);

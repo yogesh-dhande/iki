@@ -87,6 +87,11 @@ def validate_body(rows: list[dict[str, Any]]) -> None:
             text = block.get(key)
             if text is not None and not text.strip():
                 problems[f"{index}/{key}"] = ["needs text."]
+        for at, span in enumerate(block.get("prose") or ()):
+            # A mention's text stands in for its target, which each reader is shown as they
+            # can open it: it never carries the target's name.
+            if span.get("mention") and (span["text"] != "@" or span.get("marks")):
+                problems[f"{index}/prose/{at}"] = ["A mention's text is @, with no marks."]
     if problems:
         raise RowProblems(problems)
     try:
@@ -511,7 +516,7 @@ def reusable_blocks(
 def preview_copy(
     user: User, source: Entity, number: int, target: Project, section_date: date
 ) -> Copy:
-    from iki_server.entities import protocols, services
+    from iki_server.entities import notebook_references, protocols, services
 
     if not (is_entry(source.type) and access.can_read(user, source)):
         raise Http404
@@ -529,9 +534,10 @@ def preview_copy(
         version = protocols.current_for(target, family)
         # Keep the caller's reusable additions. The selected publication supplies its method.
         body = [row for row in body if row["block_id"] not in method_ids]
-    return Copy(
-        reusable_blocks(body, section_date), values.get(ENTRY_KIND) or "note", original, version
+    blocks = notebook_references.without_unreadable_mentions(
+        user, reusable_blocks(body, section_date)
     )
+    return Copy(blocks, values.get(ENTRY_KIND) or "note", original, version)
 
 
 @transaction.atomic
