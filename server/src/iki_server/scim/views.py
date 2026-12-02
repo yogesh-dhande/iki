@@ -19,6 +19,7 @@ from django.shortcuts import get_object_or_404
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 
+from iki_server.accounts import live_capture
 from iki_server.accounts.models import User
 from iki_server.audit import log as audit
 from iki_server.audit.models import Via
@@ -62,7 +63,7 @@ def scim_view(*methods: str) -> Callable[[View], View]:
                 if not unauthorized_limiter.allow(client_key(request)):
                     return _error(429, "Too many requests without a valid token.")
                 logger.warning("scim_unauthorized", path=request.path)
-                response = _error(401, "A valid SCIM bearer token is required.")
+                response: HttpResponse = _error(401, "A valid SCIM bearer token is required.")
                 response["WWW-Authenticate"] = 'Bearer realm="iki-scim"'
                 return response
             if request.method not in methods:
@@ -74,11 +75,13 @@ def scim_view(*methods: str) -> Callable[[View], View]:
             )
             try:
                 with audit.using(context):
-                    return view(request, *args, **kwargs)
+                    response = view(request, *args, **kwargs)
             except ScimError as error:
-                return _error(error.status, error.detail, error.scim_type)
+                response = _error(error.status, error.detail, error.scim_type)
             except Http404:
-                return _error(404, "No such resource.")
+                response = _error(404, "No such resource.")
+            live_capture.scim_request(request, response.status_code)
+            return response
 
         return never_cache(csrf_exempt(wrapper))
 

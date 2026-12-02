@@ -196,6 +196,14 @@ check-slurm: ## iki-worker on a Slurm cluster in a container (deploy/dev/slurm) 
 # refuses a tag without them). A passing run of a clean tree appends to deploy/live-runs.json:
 # commit it.
 
+.PHONY: live-idp-setup
+live-idp-setup: ## Set up real sign-in fixtures with PROVIDER=okta|entra. Use REMOVE=1 to delete them.
+	PYTHONPATH=deploy/live uv run --locked python -u -m idp setup --provider "$(PROVIDER)" $(if $(filter 1,$(REMOVE)),--remove)
+
+.PHONY: live-idp
+live-idp: ## Check real browser sign-in against the dev cluster with PROVIDER=okta|entra.
+	PYTHONPATH=deploy/live uv run --locked python -u -m idp check --provider "$(PROVIDER)"
+
 .PHONY: live-due
 live-due: ## Which clouds' live tests are due: each one's last passing run, and what it tests that changed since (STRICT=1: exit 1 if any is due)
 	python3 deploy/live/live_runs.py due $(if $(STRICT),--strict)

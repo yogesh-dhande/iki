@@ -691,7 +691,9 @@ def wait_for_secrets(tools: Tools, names: tuple[str, ...], within: float = 300) 
         until(f"Secret {name}", lambda n=name: tools.exists("-n", "iki", "secret", n), within)  # type: ignore[misc]
 
 
-def forward_to_web(tools: Tools, forwards: list[subprocess.Popen[bytes]], host: str) -> Iki:
+def forward_to_web(
+    tools: Tools, forwards: list[subprocess.Popen[bytes]], host: str, *, port: int | None = None
+) -> Iki:
     """A port-forward to a ready web pod, with no one signed in."""
     pods = json.loads(
         tools.kubectl(
@@ -705,7 +707,7 @@ def forward_to_web(tools: Tools, forwards: list[subprocess.Popen[bytes]], host: 
         and all(c["ready"] for c in p["status"].get("containerStatuses", [{"ready": False}]))
     ]
     assert ready, "no web pod is ready"
-    port = free_port()
+    port = port if port is not None else free_port()
     forwards.append(
         tools.popen(
             "kubectl",
@@ -1019,6 +1021,7 @@ class Live:
     cost_usd: float | None = None
     forwards: list[subprocess.Popen[bytes]] = field(default_factory=list)
     teardown_errors: list[str] = field(default_factory=list)
+    extra_checks: list[str] = field(default_factory=list)
     #: What tear_down found: its steps' errors, then what's left or gone.
     teardown_problems: list[str] = field(default_factory=list)
     #: The most a run may take before tearing down starts, in seconds (None: no cap). At the
@@ -1210,7 +1213,7 @@ def _record(
         duration_seconds=round(up.total_seconds()),
         cost_usd=None if d.cost_usd is None else round(d.cost_usd, 2),
         suite_version=d.suite_version,
-        checks=sorted(passed),
+        checks=sorted([*passed, *d.extra_checks]),
     )
     live_runs.append(entry, live_runs.RECORD)
     sys.stdout.write(

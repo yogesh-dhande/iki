@@ -73,6 +73,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
@@ -86,6 +87,7 @@ import iki_live
 import pytest
 import requests
 import yaml
+from idp.config import PROVIDERS, LiveIdpError, LiveIdpUnavailableError, https_origin
 from iki_live import REPO, Iki, until
 
 pytestmark = pytest.mark.gcp_live
@@ -125,6 +127,9 @@ class Settings:
     token_command: str
     workdir: Path
     cap_hours: float = 3.0
+    idp_provider: str = ""
+    idp_origin: str = ""
+    idp_relay_port: int = 18081
 
     @classmethod
     def from_env(cls, *, new: bool = False) -> "Settings":
@@ -134,6 +139,14 @@ class Settings:
         name = iki_live.run_name("gcp", env.get("IKI_GCP_NAME", ""), new=new)
         region = env.get("IKI_GCP_REGION", "us-central1")
         zones = env.get("IKI_GCP_ZONES", f"{region}-b,{region}-c")
+        idp_provider = env.get("IKI_LIVE_IDP_PROVIDER", "")
+        idp_origin = ""
+        if idp_provider:
+            if idp_provider not in PROVIDERS:
+                raise LiveIdpError("IKI_LIVE_IDP_PROVIDER must be okta or entra.")
+            idp_origin = https_origin(
+                env.get("IKI_LIVE_IDP_PUBLIC_ORIGIN", ""), "IKI_LIVE_IDP_PUBLIC_ORIGIN"
+            )
         return cls(
             project=env["IKI_GCP_PROJECT"],
             name=name,
@@ -147,6 +160,11 @@ class Settings:
             token_command=env.get("IKI_GCP_TOKEN_COMMAND", "gcloud auth print-access-token"),
             workdir=Path(env.get("IKI_GCP_WORKDIR", REPO / "build" / "gcp-live" / name)).resolve(),
             cap_hours=float(env.get("IKI_GCP_CAP_HOURS", "3")),
+            idp_provider=idp_provider,
+            idp_origin=idp_origin,
+            idp_relay_port=int(env.get("IKI_LIVE_IDP_RELAY_PORT", "18081"))
+            if idp_provider
+            else 18081,
         )
 
     @property
@@ -1323,6 +1341,10 @@ def stand_up(d: Deployment) -> None:
         },
         "vmTier": {"caSecret": {"name": VM_CA_SECRET, "key": "ca.crt"}},
     }
+    if s.idp_origin:
+        # An operator-owned HTTPS route can reach the same Iki service through
+        # a port-forward. Keep the normal private gateway for the rest of the run.
+        live["allowedHosts"] = [s.host, urlsplit(s.idp_origin).hostname]
     (values / "values-live.yaml").write_text(yaml.safe_dump(live))
     chart = (
         "upgrade",
@@ -1827,7 +1849,27 @@ def test_the_collectors_file_replication_lag_is_measured(deployment: Deployment)
 
 
 def test_tearing_down_leaves_only_what_google_cloud_keeps(deployment: Deployment) -> None:
-    """Last: everything goes, and nothing else in the project changed."""
+    """Run the optional provider stage and check that the deployment is fully removed."""
+    settings = deployment.settings
+    if settings.idp_provider:
+        from idp.scim import check_gcp
+
+        try:
+            iki_live.forward_to_web(
+                deployment.gcp, deployment.forwards, settings.host, port=settings.idp_relay_port
+            )
+            check_gcp(
+                settings.idp_provider,
+                settings.idp_origin,
+                deployment.gcp.server,
+                lambda *args: deployment.gcp.kubectl("-n", "iki", *args),
+            )
+        except LiveIdpUnavailableError as error:
+            sys.stdout.write(f"Skipped optional provider SCIM check. {error}\n")
+        except LiveIdpError as error:
+            pytest.fail(str(error), pytrace=False)
+        else:
+            deployment.extra_checks.append(f"scim_live_{settings.idp_provider}")
     problems = deployment.tear_down()
     deployment.torn_down_checked = True
     assert not problems, "\n".join(problems)

@@ -52,6 +52,7 @@ from onelogin.saml2.errors import OneLogin_Saml2_Error
 from onelogin.saml2.response import OneLogin_Saml2_Response
 from onelogin.saml2.utils import OneLogin_Saml2_Utils
 
+from iki_server.accounts import live_capture
 from iki_server.accounts.models import IdentityProvider, SigningAssurance
 from iki_server.accounts.signing import SigningPolicy
 from iki_server.signatures import services
@@ -303,6 +304,8 @@ def _oidc_evidence(
             "invalid", "The identity provider sent an invalid sign-in time.", counts=True
         ) from None
     context = claims.get("acr")
+    if live_capture.armed():
+        live_capture.record("oidc_signing", live_capture.claims(claims))
     return services.Evidence(
         protocol="oidc",
         issuer=str(claims.get("iss", "")),
