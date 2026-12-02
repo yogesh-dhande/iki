@@ -900,7 +900,13 @@ def notebook_references_out(
     Each target and attached file is checked against the caller's current access."""
     entry = _entry(request, ref, draft=draft)
     if draft and revision is not None:
-        raise Problem(422, "Choose a revision or the draft.")
+        raise Problem(
+            422,
+            "Choose a revision or the draft.",
+            errors=[
+                {"parameter": "revision", "detail": "Omit the revision when requesting the draft."}
+            ],
+        )
     if draft:
         _, body, _ = notebooks.draft(entry)
         if (

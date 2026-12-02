@@ -86,7 +86,7 @@ def test_a_bundle_carries_its_records_signatures(world: World, tmp_path: Path) -
 
 
 def test_a_bundle_keeps_the_submission_and_the_signed_return(world: World, tmp_path: Path) -> None:
-    from test_notebook_entries import AUTHOR, choose, make
+    from test_notebook_entries import AUTHOR, choose, make, prose
     from test_notebook_entries import QA as NOTEBOOK_QA
     from test_notebook_entries import REVIEWER as NOTEBOOK_REVIEWER
     from test_signatures import second_factor_provider
@@ -95,7 +95,13 @@ def test_a_bundle_keeps_the_submission_and_the_signed_return(world: World, tmp_p
         ready(world, second_factor_provider())
         roles(world, editor=(AUTHOR,), admin=(NOTEBOOK_REVIEWER,), viewer=(NOTEBOOK_QA,))
         choose(world, "regulated_qc")
-        ref = make(world, title="An entry returned for correction")["id"]
+        ref = make(
+            world,
+            title="An entry returned for correction",
+            protocol_id="SOP-7",
+            protocol_revision="2",
+            body=[prose("Recorded the sample reading.")],
+        )["id"]
         signed(world, "editor", ref, "submitted", field="review")
         signed(world, "admin", ref, "recorded", field="review", reason="Add a control")
         return [Entity.objects.get(pk=ref)]

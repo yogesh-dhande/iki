@@ -58,6 +58,10 @@ def test_record_is_live_until_signing_checkpoint_then_signature_covers_the_pin(
     initial = response(author.get(url + "/draft"))
     block = initial["body"][0]
     assert block["record_revision"] is None
+    invalid = author.get(url + "/references", draft=True, revision=1)
+    assert problem(invalid, 422, "validation_failed")["errors"] == [
+        {"parameter": "revision", "detail": "Omit the revision when requesting the draft."}
+    ]
     problem(save(author, url, initial, [{**block, "record_revision": 1}]), 422, "validation_failed")
     with pytest.raises(Refused, match="Save a notebook checkpoint"):
         begin(world, "editor", entry["id"], "signed", field="review")
