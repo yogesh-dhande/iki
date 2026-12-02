@@ -25,6 +25,8 @@ export interface Sent {
   query: URLSearchParams;
   body: unknown;
   headers: Headers;
+  /** Whether it's sent even if the page is left before it's answered. */
+  keepalive: boolean;
 }
 
 let routes = new Map<string, Answer>();
@@ -404,6 +406,7 @@ export const serverFetch: typeof fetch = async (input, init) => {
     query: url.searchParams,
     body: text ? (JSON.parse(text) as unknown) : undefined,
     headers: request.headers,
+    keepalive: request.keepalive,
   };
   sent.push(call);
   const route = routes.get(`${call.method} ${call.path}`);

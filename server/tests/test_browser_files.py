@@ -498,7 +498,9 @@ def test_a_file_uploaded_to_a_form_and_removed_before_saving_is_shown_as_unused(
         }
     )
     remove = structure.get_by_role("button", name="Remove 4hjo-draft.pdb")
-    remove.click()
+    with page.expect_response(re.compile(r"/draft-discard$")) as discarded:
+        remove.click()
+    assert discarded.value.status == 204
     expect(remove).to_have_count(0)
     # Taken out before the record was saved: Files says nothing uses it, and it ages out.
     page.goto("/projects/kinase-atlas/files/")

@@ -241,9 +241,10 @@ describe("draft attachments", () => {
     expect(calls("PUT")).toEqual([]);
 
     await discardDraftUpload(made.id);
-    expect(calls("PUT", `/api/v1/files/${FILE.id}/draft-discard`).map((c) => c.body)).toEqual([
-      { discarded: true },
-    ]);
+    const discarded = calls("PUT", `/api/v1/files/${FILE.id}/draft-discard`);
+    expect(discarded.map((c) => c.body)).toEqual([{ discarded: true }]);
+    // Taking a file out is often the last thing done before leaving the form.
+    expect(discarded[0]?.keepalive).toBe(true);
     // Once only: it's no longer this page's draft.
     await discardDraftUpload(made.id);
     expect(calls("PUT")).toHaveLength(1);

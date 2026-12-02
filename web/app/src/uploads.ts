@@ -166,6 +166,9 @@ export async function discardDraftUpload(id: string): Promise<void> {
       await iki.PUT("/api/v1/files/{file_id}/draft-discard", {
         params: { path: { file_id: id } },
         body: { discarded: true },
+        // Sent even if the page is left straight after: removing it is often the last thing
+        // done before leaving a form.
+        keepalive: true,
       }),
     );
   } catch {
