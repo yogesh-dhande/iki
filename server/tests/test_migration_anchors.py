@@ -19,6 +19,7 @@ from django.db.migrations.migration import Migration
 from django.db.migrations.recorder import MigrationRecorder
 
 from iki_server import __version__
+from iki_server.anchors import release as release_anchor
 from iki_server.core.models import DeploymentMode
 from iki_server.plugins import migration_writer
 from iki_server.plugins import operations as ops
@@ -62,6 +63,35 @@ def test_the_anchor_of_the_release_in_development_follows_all_of_ikis_migrations
         f'"after" to {json.dumps(dict(sorted(leaves.items())))}, and copy it into the anchors '
         "table in spec/README.md."
     )
+
+
+def test_release_anchor_is_read_from_the_graph() -> None:
+    anchor = migration_api.anchors()[-1]
+    report = release_anchor.inspect_anchor()
+    assert report["version"] == __version__
+    assert report["app_label"] == anchor.key[0]
+    assert report["migration_name"] == anchor.migration
+    assert report["after"] == anchor.after
+
+
+def test_a_stale_anchor_blocks_a_minor_release_but_allows_a_patch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    loader = MigrationLoader(None, ignore_no_migrations=True)
+    anchor = migration_api.anchors()[-1]
+    app, old = next(iter(anchor.after.items()))
+    key = (app, "9999_after_the_anchor")
+    migration = Migration(key[1], key[0])
+    loader.graph.add_node(key, migration)
+    loader.graph.add_dependency(migration, key, (app, old))
+    monkeypatch.setattr(release_anchor, "MigrationLoader", lambda *args, **kwargs: loader)
+
+    monkeypatch.setattr(release_anchor, "__version__", f"{anchor.version}.0")
+    with pytest.raises(ValueError, match=r"migration anchor is stale.*9999_after_the_anchor"):
+        release_anchor.inspect_anchor()
+
+    monkeypatch.setattr(release_anchor, "__version__", f"{anchor.version}.1")
+    assert release_anchor.inspect_anchor()["migration_name"] == anchor.migration
 
 
 @pytest.mark.django_db(transaction=True)
