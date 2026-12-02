@@ -68,6 +68,8 @@ dev = [
   # The plate reader plugin fits four-parameter curves and their confidence intervals.
   "scipy==1.18.1",
   "pytest-xdist>=3.8.0",
+  # Inspect text, pages and embedded images from inspection exports in tests.
+  "pypdf>=6,<7",
 ]
 
 [tool.ruff]
