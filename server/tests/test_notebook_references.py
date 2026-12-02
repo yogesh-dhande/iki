@@ -20,9 +20,10 @@ from test_notebook_entries import (
 from test_signatures import begin, ready, signed
 from test_states import roles
 
+from iki_server.files.models import UploadKind
 from iki_server.org.models import ProjectMembership, ProjectRole
 from iki_server.org.services import Refused
-from iki_server.runs.models import ActionRun, RunStatus
+from iki_server.runs.models import ActionRun, Job, RunArtifact, RunStatus
 from iki_server.signatures import services as signing
 
 pytestmark = pytest.mark.django_db
@@ -141,29 +142,39 @@ def test_file_record_pins_an_immutable_file_without_granting_access(world: World
 
 
 def test_running_action_can_be_pinned_before_it_finishes(world: World) -> None:
-    run = ActionRun.objects.create(
-        hrid="RUN-000001",
-        action="acme/tools.analyze",
-        project=world.project,
-        requested_by=world.users["editor"],
-        spec={},
-        timeout=30,
-        max_attempts=1,
+    from test_scan_consumers import received
+    from test_workers import queued
+
+    run = queued(world)
+    upload = received(world, UploadKind.ARTIFACT)
+    artifact = RunArtifact.objects.create(
+        run_id=run["id"],
+        job=Job.objects.get(run_id=run["id"]),
+        upload=upload,
+        path="readings.csv",
+        expires_at=upload.expires_at,
     )
     author = Api(world.browser("editor"))
-    entry = make(world, title="Worker evidence", body=[ref("record", str(run.pk))])
+    entry = make(world, title="Worker evidence", body=[ref("record", run["id"])])
     url = draft_path(entry)
     (live,) = author.get(url + "/references").json()
     assert live["target"]["values"][0]["value"] == RunStatus.QUEUED
+    (file,) = live["target"]["files"]
+    assert (file["id"], file["name"], file["artifact"]) == (
+        str(artifact.pk),
+        "readings.csv",
+        True,
+    )
     pinned = checkpoint(author, url, response(author.get(url + "/draft")), "sign")
     digest = pinned["body"][0]["run_snapshot"]
-    ActionRun.objects.filter(pk=run.pk).update(status=RunStatus.SUCCEEDED)
+    ActionRun.objects.filter(pk=run["id"]).update(status=RunStatus.SUCCEEDED)
     signature = signed(world, "editor", entry["id"], "signed", field="review").signature
     assert signature is not None
     assert json.loads(signature.content)["values"]["body"][0]["run_snapshot"] == digest
     (frozen,) = author.get(url + "/references").json()
     assert frozen["target"]["newer_version_available"]
     assert frozen["target"]["values"][0]["value"] == RunStatus.QUEUED
+    assert frozen["target"]["files"] == [file]
 
 
 def test_registered_target_pins_both_revisions(world: World) -> None:
@@ -183,7 +194,7 @@ def test_registered_target_pins_both_revisions(world: World) -> None:
     response(
         curator.patch(
             registry,
-            {"values": {"synonyms": ["Current annotation"]}, "reason": "Record annotation"},
+            {"values": {"synonyms": ["Current-annotation"]}, "reason": "Record annotation"},
             headers={"If-Match": curator.get(registry)["ETag"]},
         )
     )
@@ -193,3 +204,27 @@ def test_registered_target_pins_both_revisions(world: World) -> None:
     again = checkpoint(author, url, pinned, "sign")
     assert again["body"][0]["record_revision"] == 1
     assert again["body"][0]["entry_revision"] == 2
+
+
+def test_edit_after_signing_checkpoint_requires_reviewing_a_new_checkpoint(world: World) -> None:
+    author = Api(world.browser("editor"))
+    target = make(world, title="Reading")
+    entry = make(world, title="Assessment", body=[ref("record", target["id"])])
+    url = draft_path(entry)
+    pinned = checkpoint(author, url, response(author.get(url + "/draft")), "sign")
+    response(
+        author.patch(
+            f"/entities/{entry['id']}",
+            {"values": {"title": "Updated assessment"}},
+            headers=seen(pinned["revision"]),
+        )
+    )
+    with pytest.raises(Refused, match="Save a notebook checkpoint"):
+        begin(world, "editor", entry["id"], "signed", field="review")
+    (draft,) = author.get(url + "/references", draft=True).json()
+    assert not draft["target"]["pinned"]
+    refreshed = checkpoint(author, url, response(author.get(url + "/draft")), "sign")
+    assert refreshed["body"] == pinned["body"]
+    saved = response(author.get(f"{url}/edits/{refreshed['edit']}"))
+    assert saved["body"] == pinned["body"]
+    assert refreshed["revision"] > pinned["revision"]
