@@ -48,6 +48,8 @@ from iki_server.runs import workflows as runs_workflows
 from iki_server.spreadsheets import services as spreadsheets
 from iki_server.tasks.backend import CHANNEL, GiveUp, LeaseExpired, Retry, load_task, to_result
 from iki_server.tasks.models import TaskRecord
+from iki_server.usage import attempts as usage_attempts
+from iki_server.usage import storage as usage_storage
 
 logger = structlog.get_logger("iki.tasks")
 tracer = trace.get_tracer("iki.tasks")
@@ -338,6 +340,8 @@ class Runner:
         self._sweep("setups_recovered", runs_setups.recover_expired)
         # Runs whose files' scans are done, that no decision released (ADR 0234).
         self._sweep("scan_waits_ended", runs_scan_waits.recover)
+        self._sweep("usage_attempts_published", usage_attempts.collect)
+        self._sweep("usage_days_published", usage_storage.tick)
         if time.monotonic() - self.last_workflows >= WORKFLOWS_EVERY:
             self.last_workflows = time.monotonic()
             # Workflow runs whose task to move them on was lost (ADR 0079).
@@ -393,6 +397,7 @@ class Runner:
         # which every deployment runs, read only as metrics are exported.
         runs_overview.observe()
         backup_health.observe()
+        usage_attempts.observe()
         targets = [(self._listen, "listen"), (self._housekeep, "housekeep")]
         targets += [(self._work, f"work-{n}") for n in range(self.concurrency)]
         for target, name in targets:

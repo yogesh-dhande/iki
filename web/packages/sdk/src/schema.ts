@@ -6965,6 +6965,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one page of the deployment's usage journal
+         * @description Requires the usage:read scope and a deployment-wide operator role.
+         */
+        get: operations["iki_server_api_usage_usage_page"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users": {
         parameters: {
             query?: never;
@@ -8285,6 +8305,46 @@ export interface components {
              * @description Those left as they were, and why.
              */
             skipped: components["schemas"]["SkippedOut"][];
+        };
+        /** Attempt */
+        Attempt: {
+            /** Cpu Millis */
+            cpu_millis: number;
+            /** End */
+            end: string | null;
+            /** Failure Reason */
+            failure_reason: ("node_loss" | "preemption" | "platform_incident" | "user_exit" | "resource_limit" | "unknown") | null;
+            /** Gpus */
+            gpus: number;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "attempt";
+            /** Memory Bytes */
+            memory_bytes: number;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "succeeded" | "failed" | "cancelled";
+            /**
+             * Pool
+             * @enum {string}
+             */
+            pool: "managed" | "self_hosted";
+            /** Pool Id */
+            pool_id: string;
+            /** Retry Of */
+            retry_of: string | null;
+            /** Revision */
+            revision: number;
+            /** Run Id */
+            run_id: string;
+            /** Start */
+            start: string | null;
         };
         /** AttemptImportOut */
         AttemptImportOut: {
@@ -19185,13 +19245,13 @@ export interface components {
             /** @description `about:blank`. */
             type: string;
         };
-        /** @description A 410 problem that carries no more members: `artifact_deleted`: The artifact was deleted once its retention was over. */
+        /** @description A 410 problem that carries no more members: `usage_cursor_unavailable`: The deployment does not have that usage cursor.; `artifact_deleted`: The artifact was deleted once its retention was over. */
         Plain410Problem: {
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
-            code: "artifact_deleted";
+            code: "artifact_deleted" | "usage_cursor_unavailable";
             /** @description What went wrong, for people. */
             detail: string;
             /** @description What's wrong, and where: a body field or a parameter. */
@@ -27004,6 +27064,24 @@ export interface components {
             /** Unit */
             unit: string;
         };
+        /** Storage */
+        Storage: {
+            /** Bucket Bytes */
+            bucket_bytes: number | null;
+            /** Database Bytes */
+            database_bytes: number | null;
+            /** Day */
+            day: string;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "storage";
+            /** Revision */
+            revision: number;
+        };
         /** StructureViewerOut */
         StructureViewerOut: {
             /**
@@ -27973,6 +28051,22 @@ export interface components {
              */
             state: "pending" | "checking" | "scanning" | "ready" | "failed" | "cancelled" | "expired";
         };
+        /** UsagePageOut */
+        UsagePageOut: {
+            /** Cursor */
+            cursor: string;
+            /** Deployment Id */
+            deployment_id: string;
+            /** Next Cursor */
+            next_cursor: string;
+            /** Records */
+            records: (components["schemas"]["Attempt"] | components["schemas"]["Storage"] | components["schemas"]["Void"])[];
+            /**
+             * Schema
+             * @constant
+             */
+            schema: "iki.usage/v1";
+        };
         /** UsedByCountOut */
         UsedByCountOut: {
             /**
@@ -28109,6 +28203,23 @@ export interface components {
             ready_at: string | null;
             /** Version */
             version: number | null;
+        };
+        /** Void */
+        Void: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "attempt" | "storage";
+            /** Revision */
+            revision: number;
+            /**
+             * Void
+             * @constant
+             */
+            void: true;
         };
         /** VolumeOut */
         VolumeOut: {
@@ -60351,6 +60462,78 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    iki_server_api_usage_usage_page: {
+        parameters: {
+            query?: {
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsagePageOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description The deployment does not have that usage cursor. */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem410"];
                 };
             };
             /** @description Some fields or parameters are invalid: `errors` says which, and why. */

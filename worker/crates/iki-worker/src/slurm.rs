@@ -1438,6 +1438,7 @@ enum Reclaimed {
 fn reclaim(api: &Api, kept: &Kept, interrupted: &AtomicBool) -> Reclaimed {
     let path = fill(paths::JOBS_HEARTBEAT, &[&kept.job]);
     let body = HeartbeatIn {
+        execution: None,
         lease_token: kept.lease_token.clone(),
         state: None,
     };

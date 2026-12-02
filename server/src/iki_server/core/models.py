@@ -1,8 +1,11 @@
 """Shared infrastructure tables."""
 
 from typing import ClassVar
+from uuid import uuid4
 
 from django.db import models
+from django.db.models.functions import Now
+from django.utils import timezone
 
 
 class RateLimitCounter(models.Model):
@@ -43,3 +46,59 @@ class BackupHealth(models.Model):
 
     class Meta:
         db_table = "iki_backup_health"
+
+
+class UsageJournal(models.Model):
+    """The identity and current tail of this deployment's usage journal."""
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    deployment_id = models.UUIDField(default=uuid4, editable=False)
+    opened_on = models.DateField(default=timezone.localdate)
+    storage_through = models.DateField(null=True)
+    tail = models.CharField(max_length=32, default="", blank=True)
+
+    class Meta:
+        db_table = "iki_usage_journal"
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(condition=models.Q(id=1), name="iki_usage_journal_singleton"),
+        ]
+
+
+class UsagePage(models.Model):
+    """One immutable segment of the journal, addressed by its predecessor or its cursor."""
+
+    cursor = models.CharField(primary_key=True, max_length=32)
+    previous = models.CharField(unique=True, max_length=32, blank=True)
+    recorded_at = models.DateTimeField(db_default=Now())
+
+    class Meta:
+        db_table = "iki_usage_page"
+
+
+class UsageRevision(models.Model):
+    source_id = models.CharField(max_length=128)
+    revision = models.PositiveIntegerField()
+    page = models.ForeignKey(UsagePage, on_delete=models.PROTECT, related_name="revisions")
+    position = models.PositiveSmallIntegerField()
+    fact = models.JSONField()
+
+    class Meta:
+        db_table = "iki_usage_revision"
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["source_id", "revision"], name="iki_usage_fact_version"
+            ),
+            models.UniqueConstraint(fields=["page", "position"], name="iki_usage_fact_position"),
+        ]
+
+
+class UsageStorageOpening(models.Model):
+    """One attempt to sample this deployment's storage at the opening of a UTC day."""
+
+    day = models.DateField(primary_key=True)
+    sampled_at = models.DateTimeField(null=True)
+    bucket_bytes = models.PositiveBigIntegerField(null=True)
+    database_bytes = models.PositiveBigIntegerField(null=True)
+
+    class Meta:
+        db_table = "iki_usage_storage_opening"

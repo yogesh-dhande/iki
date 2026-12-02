@@ -1943,3 +1943,15 @@ async def test_backup_health_requires_an_org_admin_with_read_and_admin_scopes(wo
         token = await token_for(world, principal, scope=scopes)
         refused = await tool(token, "get_backup_health")
         assert refused.get("isError") is True, refused
+
+
+async def test_usage_tool_requires_the_deployment_scope(world: World) -> None:
+    from iki_server.core.models import UsageJournal
+
+    await UsageJournal.objects.aget_or_create(pk=1)
+    operator = await token_for(world, "compute_admin", scope="usage:read")
+    page = data(await tool(operator, "get_usage"))
+    assert page["schema"] == "iki.usage/v1"
+    assert page["records"] == []
+    viewer = await token_for(world, "viewer", scope="usage:read")
+    assert (await tool(viewer, "get_usage")).get("isError") is True
