@@ -25,6 +25,8 @@ allow-dependencies-licenses:
   - pkg:pypi/psycopg-c
   - pkg:pypi/psycopg-pool
   - pkg:pypi/wasmtime
+  # fpdf2 is an unmodified LGPL-3.0-only library. See osv-scanner.toml.
+  - pkg:pypi/fpdf2
   # biopython is under the Biopython License Agreement, which has no SPDX identifier, and
   # numpy's expression names CC0-1.0 for two public-domain random-number routines; both
   # have reviewed exceptions in osv-scanner.toml, and a plugin environment that installs
