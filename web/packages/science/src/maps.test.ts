@@ -354,4 +354,29 @@ describe("map thumbnail", () => {
     expect(picked).toEqual([1]);
     map.remove();
   });
+
+  it("keeps the feature's click target when the same map is drawn again", () => {
+    const map = document.createElement("iki-plasmid-thumbnail");
+    const feature = { type: "gene", name: "Origin", start: 2, end: 10 };
+    const data = {
+      title: "Synthetic circle",
+      length: 40,
+      alphabet: "dna" as const,
+      circular: true,
+      features: [feature],
+      pickable: true,
+    };
+    map.data = data;
+    document.body.append(map);
+    const arc = map.querySelector('path[data-feature="0"]');
+    assert(arc);
+
+    map.data = { ...data, features: [{ ...feature }] };
+    expect(map.querySelector('path[data-feature="0"]')).toBe(arc);
+
+    map.data = { ...data, features: [{ ...feature, end: 15 }] };
+    expect(map.querySelector('path[data-feature="0"]')?.getAttribute("d")).not.toBe(
+      arc.getAttribute("d"),
+    );
+  });
 });

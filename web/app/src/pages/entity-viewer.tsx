@@ -55,8 +55,8 @@ export function EntityViewer() {
     entity,
     type,
     viewer?.viewer === "sequence" ? viewer.features : null,
-    (index) => {
-      element.current?.focusFeature(index);
+    (index, action) => {
+      if (action === "remove") element.current?.focusFeature(index);
     },
   );
   const request = editor.editable ? editor.request : null;
