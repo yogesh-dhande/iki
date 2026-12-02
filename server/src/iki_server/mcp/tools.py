@@ -1186,13 +1186,15 @@ def build() -> MCPServer:
         )
 
     @server.tool(annotations=READ, title="List actions that accept a file")
-    async def list_file_actions(file_id: UUID, project: UUID) -> CallToolResult:
+    async def list_file_actions(
+        file_id: UUID, project: UUID, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
+    ) -> CallToolResult:
         """List available actions and the file parameters the caller can use in this project."""
         return answer(
             await call(
                 "GET",
                 path("/files/{file_id}/actions", file_id=str(file_id)),
-                query={"project_id": str(project)},
+                query={"project_id": str(project), "limit": limit, "cursor": cursor},
             )
         )
 
@@ -1239,12 +1241,15 @@ def build() -> MCPServer:
         )
 
     @server.tool(annotations=READ, title="List notebook template starters")
-    async def list_notebook_template_starters(project: UUID) -> CallToolResult:
+    async def list_notebook_template_starters(
+        project: UUID, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
+    ) -> CallToolResult:
         """List stock working table layouts. Give a starter ID to create_notebook_template."""
         return answer(
             await call(
                 "GET",
                 path("/projects/{project_id}/notebook/template-starters", project_id=str(project)),
+                query={"limit": limit, "cursor": cursor},
             )
         )
 

@@ -144,7 +144,7 @@ def test_working_preview_respects_project_permissions_and_rejects_notebook_field
 def test_starters_create_reusable_library_records(world: World) -> None:
     api = Api(world.browser("editor"))
     project = str(world.project.pk)
-    starters = api.get(f"/projects/{project}/notebook/template-starters").json()
+    starters = api.every(f"/projects/{project}/notebook/template-starters")
     assert [starter["id"] for starter in starters] == [
         "dilution_series",
         "pcr_master_mix",

@@ -17577,6 +17577,16 @@ export interface components {
              */
             next_cursor: string | null;
         };
+        /** Page[NotebookFileAction] */
+        Page_NotebookFileAction_: {
+            /** Items */
+            items: components["schemas"]["NotebookFileAction"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
         /** Page[NotebookFileSource] */
         Page_NotebookFileSource_: {
             /** Items */
@@ -17631,6 +17641,16 @@ export interface components {
         Page_NotebookTemplateRevision_: {
             /** Items */
             items: components["schemas"]["NotebookTemplateRevision"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
+        /** Page[NotebookTemplateStarter] */
+        Page_NotebookTemplateStarter_: {
+            /** Items */
+            items: components["schemas"]["NotebookTemplateStarter"][];
             /**
              * Next Cursor
              * @description Pass as cursor for the next page; null at the end.
@@ -38668,6 +38688,10 @@ export interface operations {
         parameters: {
             query: {
                 project_id: string;
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
             };
             header?: never;
             path: {
@@ -38683,7 +38707,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NotebookFileAction"][];
+                    "application/json": components["schemas"]["Page_NotebookFileAction_"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -48193,7 +48217,12 @@ export interface operations {
     };
     iki_server_api_notebook_templates_list_notebook_template_starters: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description From the previous page's next_cursor. */
+                cursor?: string | null;
+                /** @description Items per page. */
+                limit?: number;
+            };
             header?: never;
             path: {
                 project_id: string;
@@ -48208,7 +48237,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NotebookTemplateStarter"][];
+                    "application/json": components["schemas"]["Page_NotebookTemplateStarter_"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */

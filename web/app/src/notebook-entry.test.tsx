@@ -202,9 +202,10 @@ describe("a notebook entry's page", () => {
         { record_id: B2, hrid: "PRT-000001", type: "acme/protein.Protein", record_revision: 2 },
       ]),
     );
-    answer(`GET /api/v1/files/${file}/actions`, [
-      { name: "acme/protein.read_trace", label: "Read trace", params: ["trace"] },
-    ]);
+    answer(
+      `GET /api/v1/files/${file}/actions`,
+      page([{ name: "acme/protein.read_trace", label: "Read trace", params: ["trace"] }]),
+    );
     await renderApp("/entities/NBK-000001/");
     const result = await screen.findByRole("link", { name: "PRT-000001 · revision 2" });
     const source = await screen.findByRole("link", { name: "trace.csv" });

@@ -29,7 +29,7 @@ from iki_server.api.notebooks import (
     _start_in_folder,
     _started,
 )
-from iki_server.api.pagination import PageParams, page
+from iki_server.api.pagination import PageParams, page, page_sorted
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.protocols import _change_errors
@@ -217,12 +217,19 @@ class NotebookTemplateStarter(Schema):
 
 @router.get(
     "/projects/{project_id}/notebook/template-starters",
-    response=list[NotebookTemplateStarter],
+    response=Page[NotebookTemplateStarter],
     summary="List starters for a project's notebook template library",
 )
-def list_notebook_template_starters(request: HttpRequest, project_id: UUID) -> list[dict[str, Any]]:
+def list_notebook_template_starters(
+    request: HttpRequest, project_id: UUID, params: Query[PageParams]
+) -> dict[str, Any]:
     project(caller(request), project_id, Action.PROJECT_READ)
-    return [{"id": key, "title": label} for key, label in notebook_starters.LABELS.items()]
+    return page_sorted(
+        ({"id": key, "title": label} for key, label in notebook_starters.LABELS.items()),
+        params,
+        by=(f"notebook-template-starters:{project_id}",),
+        key=lambda starter: (starter["id"],),
+    )
 
 
 @router.post(
@@ -239,7 +246,11 @@ def create_notebook_template(
     values = payload.model_dump(mode="json", exclude={"project", "starter"}, exclude_none=True)
     if payload.starter is not None:
         if payload.body is not None:
-            raise Problem(422, "Choose a starter or provide a template body.")
+            raise Problem(
+                422,
+                "Choose a starter or provide a template body.",
+                errors=[{"pointer": "#/body", "detail": "Omit body when using a starter."}],
+            )
         values["body"] = notebook_starters.document(payload.starter)
     elif payload.body is None:
         values["body"] = (

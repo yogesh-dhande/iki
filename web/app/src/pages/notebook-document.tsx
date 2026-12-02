@@ -11,7 +11,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 
-import { iki, problemOf } from "../api";
+import { everyPage, iki, problemOf } from "../api";
 import { formatSize } from "../entities";
 import { downloadHref, fileQuery } from "../files";
 import {
@@ -335,12 +335,14 @@ export function NotebookFileBlockContent({
   const offered = useQuery({
     queryKey: ["notebook-file-actions", project?.id, id],
     enabled: Boolean(project),
-    queryFn: async ({ signal }) =>
-      unwrap(
-        await iki.GET("/api/v1/files/{file_id}/actions", {
-          signal,
-          params: { path: { file_id: id }, query: { project_id: project?.id ?? "" } },
-        }),
+    queryFn: ({ signal }) =>
+      everyPage(async (page) =>
+        unwrap(
+          await iki.GET("/api/v1/files/{file_id}/actions", {
+            signal,
+            params: { path: { file_id: id }, query: { ...page, project_id: project?.id ?? "" } },
+          }),
+        ),
       ),
   });
   return (

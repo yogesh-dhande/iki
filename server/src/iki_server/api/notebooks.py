@@ -795,19 +795,24 @@ def attach_notebook_file(
 
 @router.get(
     "/files/{file_id}/actions",
-    response=list[NotebookFileAction],
+    response=Page[NotebookFileAction],
     summary="List available actions that accept a file",
 )
 def list_file_actions(
-    request: HttpRequest, file_id: UUID, project_id: UUID
-) -> list[dict[str, Any]]:
+    request: HttpRequest, file_id: UUID, project_id: UUID, params: Query[PageParams]
+) -> dict[str, Any]:
     """Return matching file parameters for actions the caller can launch in this project."""
     user = caller(request)
     target = project(user, project_id, Action.PROJECT_READ)
     file = access.shareable_files(user, target).select_related("blob").filter(pk=file_id).first()
     if file is None:
         raise Problem(404, "No such file in this project.")
-    return notebook_files.actions(user, target, file)
+    return page_sorted(
+        notebook_files.actions(user, target, file),
+        params,
+        by=(f"file-actions:{target.pk}:{file_id}",),
+        key=lambda action: (action["name"],),
+    )
 
 
 @router.get(
@@ -827,7 +832,13 @@ def list_notebook_file_records(
     user = caller(request)
     entry = _entry(request, ref, draft=draft)
     if draft and revision is not None:
-        raise Problem(422, "Choose a revision or the draft.")
+        raise Problem(
+            422,
+            "Choose a revision or the draft.",
+            errors=[
+                {"parameter": "revision", "detail": "Omit the revision when requesting the draft."}
+            ],
+        )
     if revision is not None and revision > entry.revision:
         raise Problem(404, "No such notebook revision.")
     if draft:

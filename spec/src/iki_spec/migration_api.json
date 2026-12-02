@@ -5,7 +5,7 @@
       "release": "0.1",
       "migration": "0001_iki_0_1",
       "after": {
-        "iki__core": "0014_notebookentry_eln_id_notebookentry_eln_revision_and_more",
+        "iki__core": "0015_notebookentry_body_file_records_and_more",
         "iki_accounts": "0006_signing_assurance",
         "iki_amounts": "0005_amount_revision",
         "iki_audit": "0006_via_calculation",
@@ -19,7 +19,7 @@
         "iki_org": "0008_registry_roles",
         "iki_plugins": "0007_preflight_baseline",
         "iki_reviews": "0001_review_procedures",
-        "iki_runs": "0060_recalculation_setting",
+        "iki_runs": "0061_file_trigger_firing",
         "iki_scim": "0002_token_overlap",
         "iki_searches": "0002_searches_of_every_project",
         "iki_setup": "0007_remove_starter_application",
