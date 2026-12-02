@@ -219,6 +219,29 @@
         "title": "CheckpointIn",
         "type": "object"
       },
+      "CollectionPartOut": {
+        "properties": {
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "size",
+          "url"
+        ],
+        "title": "CollectionPartOut",
+        "type": "object"
+      },
       "CompleteIn": {
         "properties": {
           "lease_token": {
@@ -455,6 +478,33 @@
         "title": "FailOut",
         "type": "object"
       },
+      "HealthIn": {
+        "properties": {
+          "backlog": {
+            "default": 0,
+            "maximum": 2147483647,
+            "minimum": 0,
+            "title": "Backlog",
+            "type": "integer"
+          },
+          "error": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Error",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "HealthIn",
+        "type": "object"
+      },
       "HeartbeatIn": {
         "properties": {
           "lease_token": {
@@ -534,6 +584,54 @@
         "title": "LeaseIn",
         "type": "object"
       },
+      "Linking": {
+        "properties": {
+          "entity_type": {
+            "anyOf": [
+              {
+                "maxLength": 112,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Type"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
+          "from_path": {
+            "enum": [
+              "name",
+              "folder"
+            ],
+            "title": "From Path",
+            "type": "string"
+          },
+          "pattern": {
+            "maxLength": 256,
+            "minLength": 4,
+            "title": "Pattern",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from_path",
+          "pattern"
+        ],
+        "title": "Linking",
+        "type": "object"
+      },
       "LogIn": {
         "properties": {
           "lease_token": {
@@ -574,6 +672,83 @@
         "title": "LogOut",
         "type": "object"
       },
+      "Observation": {
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "modified_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modified At"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "title": "Observed At",
+            "type": "string"
+          },
+          "relative_path": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+            "title": "Relative Path",
+            "type": "string"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "maximum": 9223372036854775807,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size"
+          },
+          "version": {
+            "minimum": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "relative_path",
+          "observed_at"
+        ],
+        "title": "Observation",
+        "type": "object"
+      },
       "OutputErrorOut": {
         "properties": {
           "detail": {
@@ -591,6 +766,61 @@
           "detail"
         ],
         "title": "OutputErrorOut",
+        "type": "object"
+      },
+      "PageParams": {
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From the previous page's next_cursor.",
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 50,
+            "description": "Items per page.",
+            "maximum": 100,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "PageParams",
+        "type": "object"
+      },
+      "Page_TrackedSource_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TrackedSource"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as cursor for the next page; null at the end.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[TrackedSource]",
         "type": "object"
       },
       "PartOut": {
@@ -620,30 +850,24 @@
       },
       "PartsIn": {
         "properties": {
-          "lease_token": {
-            "format": "uuid",
-            "title": "Lease Token",
-            "type": "string"
-          },
           "numbers": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "integer"
-                },
-                "maxItems": 1000,
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The parts to sign again; all of them if left out.",
-            "title": "Numbers"
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 32,
+            "minItems": 1,
+            "title": "Numbers",
+            "type": "array"
+          },
+          "version": {
+            "minimum": 1,
+            "title": "Version",
+            "type": "integer"
           }
         },
         "required": [
-          "lease_token"
+          "version",
+          "numbers"
         ],
         "title": "PartsIn",
         "type": "object"
@@ -819,6 +1043,140 @@
           "heartbeat_every"
         ],
         "title": "RegisteredOut",
+        "type": "object"
+      },
+      "RuleConfig": {
+        "properties": {
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "exclude": {
+            "items": {
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "^[^\\x00-\\x1f\\x7f\\\\]+$",
+              "type": "string"
+            },
+            "maxItems": 30,
+            "title": "Exclude",
+            "type": "array"
+          },
+          "folder": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+            "title": "Folder",
+            "type": "string"
+          },
+          "include": {
+            "items": {
+              "maxLength": 256,
+              "minLength": 1,
+              "pattern": "^[^\\x00-\\x1f\\x7f\\\\]+$",
+              "type": "string"
+            },
+            "maxItems": 30,
+            "minItems": 1,
+            "title": "Include",
+            "type": "array"
+          },
+          "instrument": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Instrument",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "linking": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Linking"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "marker_suffix": {
+            "anyOf": [
+              {
+                "pattern": "^\\.[a-zA-Z0-9_.-]{1,32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Marker Suffix"
+          },
+          "mode": {
+            "default": "upload",
+            "enum": [
+              "upload",
+              "in_place"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "object_prefix": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "minLength": 1,
+                "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Object Prefix"
+          },
+          "quiet_seconds": {
+            "default": 3600,
+            "maximum": 2592000,
+            "minimum": 60,
+            "title": "Quiet Seconds",
+            "type": "integer"
+          },
+          "stable_seconds": {
+            "default": 10,
+            "maximum": 3600,
+            "minimum": 1,
+            "title": "Stable Seconds",
+            "type": "integer"
+          },
+          "worker_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worker Id"
+          }
+        },
+        "required": [
+          "instrument",
+          "folder"
+        ],
+        "title": "RuleConfig",
         "type": "object"
       },
       "SetupFinishIn": {
@@ -1238,6 +1596,81 @@
         "title": "StartedOut",
         "type": "object"
       },
+      "TrackedSource": {
+        "properties": {
+          "observed_at": {
+            "format": "date-time",
+            "title": "Observed At",
+            "type": "string"
+          },
+          "relative_path": {
+            "title": "Relative Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "relative_path",
+          "observed_at"
+        ],
+        "title": "TrackedSource",
+        "type": "object"
+      },
+      "TransferIn": {
+        "properties": {
+          "version": {
+            "minimum": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "TransferIn",
+        "type": "object"
+      },
+      "TransferOut": {
+        "properties": {
+          "error": {
+            "default": "",
+            "title": "Error",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "part_size": {
+            "default": 0,
+            "title": "Part Size",
+            "type": "integer"
+          },
+          "size": {
+            "default": 0,
+            "title": "Size",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "missing",
+              "pending",
+              "checking",
+              "scanning",
+              "ready",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "state"
+        ],
+        "title": "TransferOut",
+        "type": "object"
+      },
       "UpdateOut": {
         "description": "A release of iki-worker to update to (ADR 0060). It checks the release's signature\nbefore running it.",
         "properties": {
@@ -1453,6 +1886,29 @@
         ],
         "title": "WorkerOut",
         "type": "object"
+      },
+      "WorkerRule": {
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/RuleConfig"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "config"
+        ],
+        "title": "WorkerRule",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -1473,6 +1929,307 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/worker/v1/collection/rules": {
+      "get": {
+        "operationId": "iki_server_api_worker_collection_rules",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WorkerRule"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "WorkerAuth": []
+          }
+        ],
+        "summary": "Collection Rules"
+      }
+    },
+    "/worker/v1/collection/rules/{rule_id}/files/{item_id}/complete": {
+      "post": {
+        "operationId": "iki_server_api_worker_collection_complete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Rule Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "WorkerAuth": []
+          }
+        ],
+        "summary": "Collection Complete"
+      }
+    },
+    "/worker/v1/collection/rules/{rule_id}/files/{item_id}/parts": {
+      "post": {
+        "operationId": "iki_server_api_worker_collection_parts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Rule Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CollectionPartOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "WorkerAuth": []
+          }
+        ],
+        "summary": "Collection Parts"
+      }
+    },
+    "/worker/v1/collection/rules/{rule_id}/health": {
+      "post": {
+        "operationId": "iki_server_api_worker_collection_health",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Rule Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HealthIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "security": [
+          {
+            "WorkerAuth": []
+          }
+        ],
+        "summary": "Collection Health"
+      }
+    },
+    "/worker/v1/collection/rules/{rule_id}/observe": {
+      "post": {
+        "operationId": "iki_server_api_worker_collection_observe",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Rule Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Observation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "WorkerAuth": []
+          }
+        ],
+        "summary": "Collection Observe"
+      }
+    },
+    "/worker/v1/collection/rules/{rule_id}/sources": {
+      "get": {
+        "operationId": "iki_server_api_worker_collection_sources",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Rule Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "From the previous page's next_cursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "From the previous page's next_cursor.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_TrackedSource_"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "WorkerAuth": []
+          }
+        ],
+        "summary": "Collection Sources"
+      }
+    },
     "/worker/v1/deregister": {
       "post": {
         "description": "Revokes this worker's token, when it shuts down for good. Jobs it still holds are\ninterrupted, and retried elsewhere if their action allows.",

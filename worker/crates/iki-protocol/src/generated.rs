@@ -725,6 +725,13 @@ pub struct CheckpointIn {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CollectionPartOut {
+    pub number: i64,
+    pub size: i64,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CompleteIn {
     pub lease_token: String,
     /// The command's output.json (`run-output/v1`). Up to 2.5 MB; files come separately.
@@ -823,6 +830,15 @@ pub struct FailOut {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HealthIn {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backlog: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HeartbeatIn {
     pub lease_token: String,
     /// What it's doing now: staging inputs, running, or uploading results.
@@ -864,6 +880,27 @@ pub struct LeaseIn {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Linking {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entity_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
+    pub from_path: LinkingFromPath,
+    pub pattern: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LinkingFromPath {
+    #[serde(rename = "name")]
+    Name,
+    #[serde(rename = "folder")]
+    Folder,
+    /// A value this version of the protocol doesn't know.
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LogIn {
     pub lease_token: String,
     /// Where this chunk starts, in bytes of UTF-8.
@@ -877,10 +914,42 @@ pub struct LogOut {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Observation {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modified_at: Option<String>,
+    pub observed_at: String,
+    pub relative_path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<i64>,
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OutputErrorOut {
     pub detail: String,
     /// Where in the output, as a JSON pointer.
     pub pointer: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PageParams {
+    /// From the previous page's next_cursor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
+    /// Items per page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Page_TrackedSource_ {
+    pub items: Vec<TrackedSource>,
+    /// Pass as cursor for the next page; null at the end.
+    pub next_cursor: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -894,10 +963,8 @@ pub struct PartOut {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PartsIn {
-    pub lease_token: String,
-    /// The parts to sign again; all of them if left out.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub numbers: Option<Vec<i64>>,
+    pub numbers: Vec<i64>,
+    pub version: i64,
 }
 
 /// Plugin code a worker has. It leases only runs launched with that very code.
@@ -943,6 +1010,45 @@ pub struct RegisteredOut {
     pub tier: String,
     /// Its own token, for everything else. Shown once.
     pub token: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RuleConfig {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exclude: Option<Vec<String>>,
+    pub folder: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub include: Option<Vec<String>>,
+    pub instrument: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linking: Option<Linking>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub marker_suffix: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<RuleConfigMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub object_prefix: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quiet_seconds: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stable_seconds: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worker_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum RuleConfigMode {
+    #[serde(rename = "upload")]
+    Upload,
+    #[serde(rename = "in_place")]
+    InPlace,
+    /// A value this version of the protocol doesn't know.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1142,6 +1248,48 @@ pub enum StartedOutState {
     Unknown,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TrackedSource {
+    pub observed_at: String,
+    pub relative_path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TransferIn {
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TransferOut {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part_size: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<i64>,
+    pub state: TransferOutState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum TransferOutState {
+    #[serde(rename = "missing")]
+    Missing,
+    #[serde(rename = "pending")]
+    Pending,
+    #[serde(rename = "checking")]
+    Checking,
+    #[serde(rename = "scanning")]
+    Scanning,
+    #[serde(rename = "ready")]
+    Ready,
+    #[serde(rename = "failed")]
+    Failed,
+    /// A value this version of the protocol doesn't know.
+    #[serde(other)]
+    Unknown,
+}
+
 /// A release of iki-worker to update to (ADR 0060). It checks the release's signature
 /// before running it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1220,8 +1368,27 @@ pub struct WorkerOut {
     pub version: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkerRule {
+    pub config: RuleConfig,
+    pub id: String,
+    pub version: i64,
+}
+
 /// The `/worker/v1` paths, with `{placeholders}` for their parameters.
 pub mod paths {
+    /// `/worker/v1/collection/rules`
+    pub const COLLECTION_RULES: &str = "/worker/v1/collection/rules";
+    /// `/worker/v1/collection/rules/{rule_id}/files/{item_id}/complete`
+    pub const COLLECTION_RULES_FILES_COMPLETE: &str = "/worker/v1/collection/rules/{rule_id}/files/{item_id}/complete";
+    /// `/worker/v1/collection/rules/{rule_id}/files/{item_id}/parts`
+    pub const COLLECTION_RULES_FILES_PARTS: &str = "/worker/v1/collection/rules/{rule_id}/files/{item_id}/parts";
+    /// `/worker/v1/collection/rules/{rule_id}/health`
+    pub const COLLECTION_RULES_HEALTH: &str = "/worker/v1/collection/rules/{rule_id}/health";
+    /// `/worker/v1/collection/rules/{rule_id}/observe`
+    pub const COLLECTION_RULES_OBSERVE: &str = "/worker/v1/collection/rules/{rule_id}/observe";
+    /// `/worker/v1/collection/rules/{rule_id}/sources`
+    pub const COLLECTION_RULES_SOURCES: &str = "/worker/v1/collection/rules/{rule_id}/sources";
     /// `/worker/v1/deregister`
     pub const DEREGISTER: &str = "/worker/v1/deregister";
     /// `/worker/v1/jobs/{job_id}/artifacts`

@@ -1,0 +1,27 @@
+[package]
+name = "iki-collector"
+description = "The Iki self-hosted worker for instrument file collection."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+cap-std = "=3.4.5"
+iki-protocol.workspace = true
+jiff = "=0.2.40"
+notify = { version = "=8.2.0", default-features = false, features = ["macos_fsevent"] }
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+ureq.workspace = true
+
+[dev-dependencies]
+proptest = { version = "=1.9.0", default-features = false, features = ["std"] }
+
+[lints]
+workspace = true

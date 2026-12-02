@@ -613,7 +613,9 @@ def _invalid(error: Refused) -> Exception:
 def _upload(user: User, upload_id: UUID) -> Upload:
     """The caller's own upload of a file. Nobody else's is found, nor a run's artifacts and
     checkpoints, made in its launcher's name: only the run's worker sends their parts."""
-    found = Upload.objects.filter(pk=upload_id, created_by=user, kind=UploadKind.FILE).first()
+    found = Upload.objects.filter(
+        pk=upload_id, created_by=user, kind=UploadKind.FILE, worker_upload=False
+    ).first()
     if found is None:
         raise Problem(404, "No such upload of yours.")
     return found
@@ -833,7 +835,7 @@ def start_upload(request: HttpRequest, payload: UploadIn) -> Status[dict[str, An
 def list_uploads(request: HttpRequest, params: Query[PageParams]) -> dict[str, Any]:
     """Newest first."""
     me = caller(request)
-    mine = Upload.objects.filter(created_by=me, kind=UploadKind.FILE)
+    mine = Upload.objects.filter(created_by=me, kind=UploadKind.FILE, worker_upload=False)
     result = page(mine, params, newest_first=True)
     result["items"] = _job_statuses(me, result["items"])
     return result

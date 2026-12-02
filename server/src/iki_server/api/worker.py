@@ -32,16 +32,28 @@ from django.http import (
     StreamingHttpResponse,
 )
 from django.views.decorators.csrf import csrf_exempt
-from ninja import Field, NinjaAPI, Schema, Status
+from ninja import Field, NinjaAPI, Query, Schema, Status
 from ninja.errors import AuthenticationError, HttpError, ValidationError
 from ninja.security import HttpBearer
 from pydantic import field_validator
 
+from iki_server.api.pagination import PageParams, page
 from iki_server.api.problems import Problem, from_validation, response
+from iki_server.api.schemas import Page
 from iki_server.api.security import ANONYMOUS_LIMIT, _limit
 from iki_server.entities import registry
+from iki_server.files import instrument_collection as collection
 from iki_server.files import scan_state, storage
 from iki_server.files import services as files
+from iki_server.files.collection_config import (
+    HealthIn,
+    Observation,
+    TrackedSource,
+    TransferIn,
+    TransferOut,
+    WorkerRule,
+)
+from iki_server.files.collection_config import PartsIn as CollectionPartsIn
 from iki_server.files.models import Upload, UploadState
 from iki_server.org.services import Refused
 from iki_server.realtime.views import db
@@ -1192,3 +1204,65 @@ async def lease(request: HttpRequest) -> HttpResponseBase:
     reply = HttpResponse(status=204)
     reply["Cache-Control"] = "no-store"
     return reply
+
+
+# --- Instrument file collection ----------------------------------------------------------------
+
+
+class CollectionPartOut(Schema):
+    number: int
+    size: int
+    url: str
+
+
+@api.get("/collection/rules", response=list[WorkerRule])
+def collection_rules(request: HttpRequest) -> list[dict[str, Any]]:
+    return collection.assigned(_worker(request))
+
+
+@api.post("/collection/rules/{rule_id}/health", response={204: None})
+def collection_health(request: HttpRequest, rule_id: UUID, payload: HealthIn) -> Status[None]:
+    collection.heartbeat(_worker(request), rule_id, payload)
+    return Status(204, None)
+
+
+@api.get("/collection/rules/{rule_id}/sources", response=Page[TrackedSource])
+def collection_sources(
+    request: HttpRequest,
+    rule_id: UUID,
+    version: int,
+    params: Query[PageParams],
+) -> dict[str, Any]:
+    return page(collection.tracked(_worker(request), rule_id, version), params)
+
+
+@api.post("/collection/rules/{rule_id}/observe", response=TransferOut)
+def collection_observe(request: HttpRequest, rule_id: UUID, payload: Observation) -> dict[str, Any]:
+    return collection.observe(_worker(request), rule_id, payload)
+
+
+@api.post("/collection/rules/{rule_id}/files/{item_id}/parts", response=list[CollectionPartOut])
+def collection_parts(
+    request: HttpRequest,
+    rule_id: UUID,
+    item_id: UUID,
+    payload: CollectionPartsIn,
+) -> list[dict[str, Any]]:
+    item = collection.uploading(_worker(request), rule_id, item_id, payload.version)
+    if item.upload is None or item.upload.state != UploadState.PENDING:
+        return []
+    return collection.parts(item.upload, payload.numbers)
+
+
+@api.post("/collection/rules/{rule_id}/files/{item_id}/complete", response=TransferOut)
+def collection_complete(
+    request: HttpRequest,
+    rule_id: UUID,
+    item_id: UUID,
+    payload: TransferIn,
+) -> dict[str, Any]:
+    item = collection.uploading(_worker(request), rule_id, item_id, payload.version)
+    if item.upload is not None:
+        item.upload = files.complete(item.upload)
+    item.refresh_from_db()
+    return collection.transfer(item)

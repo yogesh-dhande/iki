@@ -190,6 +190,7 @@ def start(
     kind: UploadKind = UploadKind.FILE,
     acquired_at: str = "",
     draft: bool = False,
+    worker_upload: bool = False,
 ) -> Upload:
     """A new upload. Callers check the user may add files to the project."""
     name, media_type, sha256 = clean_name(name), clean_media_type(media_type), sha256.lower()
@@ -215,6 +216,7 @@ def start(
         sha256=sha256,
         kind=kind,
         draft=draft,
+        worker_upload=worker_upload,
         part_size=storage.part_size_for(size),
         expires_at=timezone.now() + UPLOAD_LIFETIME,
     )
@@ -529,11 +531,18 @@ def _add_file(upload: Upload, blob: Blob, read: _FileFacts) -> None:
     )
     upload.file = file
     # A run's worker uploaded it: the run made it (ADR 0177).
+    from iki_server.runs import triggers
     from iki_server.runs.models import RunFile, RunFileRole, RunUpload
 
     made = RunUpload.objects.filter(upload=upload).values_list("run_id", flat=True).first()
     if made is not None:
         RunFile.objects.create(run_id=made, file=file, role=RunFileRole.MADE)
+    if upload.worker_upload:
+        from iki_server.files import instrument_collection
+
+        instrument_collection.finish(file, upload)
+    if made is None:
+        triggers.file_added(file)
     log.record(
         "file.added",
         actor=upload.created_by,
@@ -716,6 +725,8 @@ def register(
     name: str = "",
     media_type: str = "",
     acquired_at: str = "",
+    expected_sha256: str = "",
+    expected_size: int | None = None,
 ) -> Registration:
     """Registers one version of an object. Callers check the user may add files to the project.
 
@@ -725,6 +736,8 @@ def register(
     acquired_at = clean_acquired(acquired_at)
     found = registration_object(uri, version.strip())
     pinned = found["version"]
+    if expected_size is not None and expected_size != found["size"]:
+        raise Refused("The pinned object has a different size from the instrument file.")
     _, key = storage.split_uri(uri)
     name = clean_name(name or key.rsplit("/", 1)[-1])
     if media_type:
@@ -744,6 +757,7 @@ def register(
             acquired_at=acquired_at,
             storage_uri=uri,
             object_version=pinned,
+            expected_sha256=expected_sha256,
             size=found["size"],
             expires_at=timezone.now() + REGISTRATION_LIFETIME,
         )
@@ -751,6 +765,8 @@ def register(
             registered_external=True, storage_uri=uri, object_version=pinned
         ).first()
         if blob is not None:
+            if expected_sha256 and blob.sha256 != expected_sha256:
+                raise Refused("The pinned object has a different SHA-256 from the instrument file.")
             # A known version saves a hash/scan, but each alias has its own declaration.
             registration.media_type = _registration_media_type(registration)
             status = scan_state.status_for(blob)
@@ -781,7 +797,9 @@ def check_registration(registration_id: str) -> str:
         bucket_name, key = storage.split_uri(registration.storage_uri)
         sha256, size = storage.digest_object(bucket_name, key, registration.object_version)
         reason = ""
-        if size != registration.size:
+        if registration.expected_sha256 and sha256 != registration.expected_sha256:
+            reason = "The pinned object has a different SHA-256 from the instrument file."
+        elif size != registration.size:
             reason = "The object's size changed while Iki read it, so it wasn't registered."
         else:
             try:
@@ -815,6 +833,8 @@ def check_registration(registration_id: str) -> str:
 
 
 def _registered(registration: Registration, blob: Blob, read: _FileFacts) -> None:
+    from iki_server.runs import triggers
+
     file = File.objects.create(
         blob=blob,
         name=registration.name,
@@ -828,7 +848,12 @@ def _registered(registration: Registration, blob: Blob, read: _FileFacts) -> Non
         **read.stated,
     )
     registration.file = file
+    if registration.expected_sha256:
+        from iki_server.files import instrument_collection
+
+        instrument_collection.finish(file, registration)
     _end_registration(registration, RegistrationState.READY)
+    triggers.file_added(file)
     log.record(
         "file.registered",
         actor=registration.created_by,
