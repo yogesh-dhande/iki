@@ -60,6 +60,21 @@ def feature(
     return out
 
 
+def test_whole_number_coordinates_written_with_a_decimal_are_placed() -> None:
+    given = {
+        "type": "CDS",
+        "start": 1.0,
+        "end": 4.0,
+        "parts": [{"start": 1.0, "end": 2.0}, {"start": 4.0, "end": 4.0}],
+    }
+    assert place_feature(given, Placement(offset=5), 6, circular=True) == {
+        "type": "CDS",
+        "start": 2,
+        "end": 5,
+        "parts": [{"start": 2, "end": 3}, {"start": 5, "end": 5}],
+    }
+
+
 SV40 = genome("NC_001669.1")
 SV40_FEATURES = [
     # Across the origin of its numbering, on the plus strand.

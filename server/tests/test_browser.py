@@ -3352,6 +3352,7 @@ def test_a_records_lists_of_objects_and_its_map_from_another_records_sequence(
     plugin's is its DNA sequence's (ADR 0163): its rail draws its own features along that
     sequence, and its features field says how many, with them listed in a Features card.
     A list of objects nothing draws reads as a table, never as JSON."""
+    from iki_server.entities import registry
     from iki_server.entities import services as entities
     from iki_server.entities.models import Entity
 
@@ -3390,8 +3391,8 @@ def test_a_records_lists_of_objects_and_its_map_from_another_records_sequence(
     assert "{" not in values.inner_text()
     assert_clean(page)
 
-    # Features that don't lie along its sequence, as pBR322's TcR doesn't along pUC19c's
-    # 2,686 bp, can't be drawn: they're a table of their own, as any list of objects is.
+    # A legacy annotation outside the sequence still reads as a list of objects. Put
+    # it in storage as an older record would have held it before save-time checks.
     puc, _ = _record(
         world, tmp_path, "L09137.2", Path(__file__).parent / "data" / "plasmids" / "L09137.2.gb"
     )
@@ -3402,11 +3403,13 @@ def test_a_records_lists_of_objects_and_its_map_from_another_records_sequence(
         {
             "name": "pUC19c misannotated",
             "plasmid": str(Entity.objects.get(hrid=puc, owner_project=world.project).entry_id),
-            "annotated_features": [
-                {"type": "CDS", "name": "TcR", "start": 3086, "end": 4276, "strand": "forward"}
-            ],
         },
     ).entity
+    registry.model("acme/dna.Vector")._default_manager.filter(pk=other.pk).update(
+        annotated_features=[
+            {"type": "CDS", "name": "TcR", "start": 3086, "end": 4276, "strand": "forward"}
+        ]
+    )
     page.goto(f"/entities/{Entity.objects.get(pk=other.pk).hrid}/")
     page.locator("h1", has_text="pUC19c misannotated").wait_for()
     own = page.locator("section[aria-labelledby='values-title']")
