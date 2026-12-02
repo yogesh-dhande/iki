@@ -205,6 +205,7 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "create_notebook_template",
         "get_notebook_template",
         "edit_notebook_template",
+        "create_notebook_template_edition",
         "list_notebook_template_revisions",
         "get_notebook_template_revision",
         "start_notebook_from_template",
