@@ -1236,17 +1236,20 @@ def academic_sign_in(ports: tuple[int, int], campus_port: int) -> None:
     """Sign in through the real campus IdP and sign an entry with its existing SSO session."""
     from playwright.sync_api import Page, sync_playwright
 
-    ada = set_up("ada", protocol="saml", campus=True)
-    profile = api_call(ada, "GET", "/me").json()
-    if (profile["name"], profile["email"]) != ("Ada Researcher", "ada@campus.iki.test"):
-        fail("Shibboleth displayName and mail did not reach Ada’s account")
-
     try:
+        ada = set_up("ada", protocol="saml", campus=True)
+        profile = api_call(ada, "GET", "/me").json()
+        if (profile["name"], profile["email"]) != ("Ada Researcher", "ada@campus.iki.test"):
+            fail("Shibboleth displayName and mail did not reach Ada’s account")
         created_team = api_call(ada, "POST", "/teams", {"name": f"Campus {secrets.token_hex(4)}"})
         if created_team.status_code != 201:
             fail(f"creating a campus team answered HTTP {created_team.status_code}")
+        team_id = created_team.json()["id"]
+        membership = api_call(ada, "PUT", f"/teams/{team_id}/members/{profile['id']}")
+        if membership.status_code != 200:
+            fail(f"joining the campus team answered HTTP {membership.status_code}")
         created_project = api_call(
-            ada, "POST", "/projects", {"team": created_team.json()["id"], "name": "Campus notebook"}
+            ada, "POST", "/projects", {"team": team_id, "name": "Campus notebook"}
         )
         if created_project.status_code != 201:
             fail(f"creating a campus project answered HTTP {created_project.status_code}")
