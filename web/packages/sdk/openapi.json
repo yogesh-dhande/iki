@@ -25238,11 +25238,13 @@
         "type": "object"
       },
       "Plain409Problem": {
-        "description": "A 409 problem that carries no more members: `conflict`: It conflicts with what's recorded now.; `signatures_required`: The state needs signatures it doesn't have yet.; `already_on_hold`: The record is on hold already (ADR 0321): its hold is lifted before another.; `not_on_hold`: The record isn't on hold, so there's no hold to lift.; `artifact_not_kept`: The artifact didn't finish uploading.; `file_scanning`: The file is being scanned: try again after `Retry-After`.; `file_quarantined`: The scanner found malware in the file, so it's held.; `file_not_scanned`: The scanner couldn't inspect the file, so it's held.; `scan_unavailable`: The scan can't be used here, as `detail` says.; `stale_plan`: The bundle's import plan changed since it was made: plan again.; `preflight_unavailable`: The upgrade's preflight can't run now.",
+        "description": "A 409 problem that carries no more members: `conflict`: It conflicts with what's recorded now.; `review_assignment_changed`: The assignment version is stale. Read it again before changing it.; `reviewer_ineligible`: This person cannot sign the stage. Refresh the eligible reviewer list.; `signatures_required`: The state needs signatures it doesn't have yet.; `already_on_hold`: The record is on hold already (ADR 0321): its hold is lifted before another.; `not_on_hold`: The record isn't on hold, so there's no hold to lift.; `artifact_not_kept`: The artifact didn't finish uploading.; `file_scanning`: The file is being scanned: try again after `Retry-After`.; `file_quarantined`: The scanner found malware in the file, so it's held.; `file_not_scanned`: The scanner couldn't inspect the file, so it's held.; `scan_unavailable`: The scan can't be used here, as `detail` says.; `stale_plan`: The bundle's import plan changed since it was made: plan again.; `preflight_unavailable`: The upgrade's preflight can't run now.",
         "properties": {
           "code": {
             "enum": [
               "conflict",
+              "review_assignment_changed",
+              "reviewer_ineligible",
               "signatures_required",
               "already_on_hold",
               "not_on_hold",
@@ -26170,6 +26172,9 @@
             "rate_limited": "#/components/schemas/Plain429Problem",
             "refused": "#/components/schemas/RefusedProblem",
             "report_not_issued": "#/components/schemas/Plain404Problem",
+            "review_assignment_changed": "#/components/schemas/Plain409Problem",
+            "review_assignment_refused": "#/components/schemas/ReviewAssignmentRefusedProblem",
+            "reviewer_ineligible": "#/components/schemas/Plain409Problem",
             "sandbox_unavailable": "#/components/schemas/Plain503Problem",
             "scan_ambiguous": "#/components/schemas/ScanAmbiguousProblem",
             "scan_unavailable": "#/components/schemas/Plain409Problem",
@@ -26256,6 +26261,9 @@
           },
           {
             "$ref": "#/components/schemas/ProcedureUnfitProblem"
+          },
+          {
+            "$ref": "#/components/schemas/ReviewAssignmentRefusedProblem"
           },
           {
             "$ref": "#/components/schemas/ChooseProjectProblem"
@@ -26425,6 +26433,9 @@
             "procedure_not_chosen": "#/components/schemas/ProcedureNotChosenProblem",
             "procedure_unfit": "#/components/schemas/ProcedureUnfitProblem",
             "refused": "#/components/schemas/RefusedProblem",
+            "review_assignment_changed": "#/components/schemas/Plain409Problem",
+            "review_assignment_refused": "#/components/schemas/ReviewAssignmentRefusedProblem",
+            "reviewer_ineligible": "#/components/schemas/Plain409Problem",
             "scan_ambiguous": "#/components/schemas/ScanAmbiguousProblem",
             "scan_unavailable": "#/components/schemas/Plain409Problem",
             "signatures_required": "#/components/schemas/Plain409Problem",
@@ -26449,6 +26460,9 @@
           },
           {
             "$ref": "#/components/schemas/ProcedureUnfitProblem"
+          },
+          {
+            "$ref": "#/components/schemas/ReviewAssignmentRefusedProblem"
           },
           {
             "$ref": "#/components/schemas/ChooseProjectProblem"
@@ -33307,6 +33321,54 @@
           "completed_revision"
         ],
         "title": "ReviewAssignmentOut",
+        "type": "object"
+      },
+      "ReviewAssignmentRefusedProblem": {
+        "description": "`review_assignment_refused` (409): The review assignment cannot be changed, as `detail` says.",
+        "properties": {
+          "code": {
+            "enum": [
+              "review_assignment_refused"
+            ],
+            "type": "string"
+          },
+          "detail": {
+            "description": "What went wrong, for people.",
+            "type": "string"
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/ProblemError"
+            },
+            "type": "array"
+          },
+          "request_id": {
+            "description": "The request's ID, which helps an administrator find it.",
+            "type": "string"
+          },
+          "status": {
+            "description": "The HTTP status.",
+            "enum": [
+              409
+            ],
+            "type": "integer"
+          },
+          "title": {
+            "description": "The HTTP status's phrase.",
+            "type": "string"
+          },
+          "type": {
+            "description": "`about:blank`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code",
+          "detail"
+        ],
         "type": "object"
       },
       "ReviewAssignmentsOut": {

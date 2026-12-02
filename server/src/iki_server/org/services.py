@@ -251,10 +251,13 @@ def remove_team_member(team: Team, user: User, *, by: User) -> None:
 
     _require_hand_managed(team)
     with transaction.atomic():
-        assignments.lock_membership_projects(Project.objects.filter(memberships__team=team))
+        projects = Project.objects.filter(memberships__team=team)
+        assignments.lock_membership_projects(projects)
         deleted, _ = TeamMembership.objects.filter(team=team, user=user).delete()
         if deleted:
-            assignments.roles_changed(actor=by, users=User.objects.filter(pk=user.pk))
+            assignments.roles_changed(
+                actor=by, projects=projects, users=User.objects.filter(pk=user.pk)
+            )
             audit.record("team.member_removed", actor=by, target=user, team=team)
             notify(
                 [user],
@@ -434,7 +437,7 @@ def remove_project_membership(membership: ProjectMembership, *, by: User) -> Non
         # Its lab roles go with it (ADR 0116), and the record says which.
         held = sorted(membership.lab_roles.values_list("role", flat=True))
         membership.delete()
-        assignments.roles_changed(actor=by, project=project)
+        assignments.roles_changed(actor=by, projects=Project.objects.filter(pk=project.pk))
         data: dict[str, Any] = {"role": ProjectRole(membership.role).label}
         if held:
             data["lab_roles"] = held
@@ -487,7 +490,7 @@ def set_lab_roles(membership: ProjectMembership, roles: set[str], *, by: User) -
         for role in added:
             LabRoleGrant.objects.create(membership=membership, role=role, granted_by=by)
         if removed:
-            assignments.roles_changed(actor=by, project=project)
+            assignments.roles_changed(actor=by, projects=Project.objects.filter(pk=project.pk))
         holder = membership.user or membership.team
         for action, changed in (
             ("project.lab_role_granted", added),

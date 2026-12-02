@@ -404,12 +404,15 @@ def lock_membership_projects(projects: QuerySet[Project]) -> None:
 
 
 def roles_changed(
-    *, actor: User | None, project: Project | None = None, users: QuerySet[User] | None = None
+    *,
+    actor: User | None,
+    projects: QuerySet[Project] | None = None,
+    users: QuerySet[User] | None = None,
 ) -> None:
     """Record an eligibility loss after a project or team membership change."""
     rows = _rows().filter(completed_revision__isnull=True, invalid_reason="")
-    if project is not None:
-        rows = rows.filter(entity__owner_project=project)
+    if projects is not None:
+        rows = rows.filter(entity__owner_project__in=projects)
     if users is not None:
         rows = rows.filter(assignee__in=users)
     for row in rows.select_for_update(of=("self",)).order_by("pk"):

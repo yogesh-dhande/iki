@@ -237,3 +237,35 @@ def test_correction_keeps_signatures_and_requeues_the_named_reviewer(world: Worl
     entries = {item["id"]: item for item in standing(world, ref)}
     for original in (submission, decision, returned):
         assert entries[str(original.signature_id)]["verification"]["valid"]
+
+
+def test_a_stage_cannot_open_with_a_reviewer_who_signed_an_earlier_stage(world: World) -> None:
+    chosen(world, "regulated_qc")
+    roles(world, editor=(ANALYST,), runner=(REVIEWER, QA), admin=(QA,))
+    ready(world, second_factor_provider())
+    ref = made(world)["id"]
+    assign(world, ref, "reviewed", "runner")
+    release = assign(world, ref, "released", "runner")
+    signed(world, "editor", ref, "submitted", field="review")
+    signed(world, "runner", ref, "reviewed", field="review")
+
+    flagged = assignment(world, ref, "released")
+    assert flagged["status"] == "needs_reassignment"
+    assert flagged["version"] == release["version"] + 1
+    assert inbox(world, "runner") == []
+    assert eligible(world, ref, "released") == {str(world.users["admin"].pk)}
+
+
+def test_deprovisioning_a_reviewer_flags_the_assignment(world: World) -> None:
+    from iki_server.scim import services as scim
+
+    chosen(world, "research")
+    roles(world, viewer=(REVIEWER,))
+    ref = made(world)["id"]
+    assign(world, ref, "signed_off", "viewer")
+    scim.deprovision(world.users["viewer"])
+    row = assignment(world, ref, "signed_off")
+    assert row["status"] == "needs_reassignment"
+    assert AuditEvent.objects.filter(
+        action="review.assignment_invalidated", data__assignment=row["id"]
+    ).exists()

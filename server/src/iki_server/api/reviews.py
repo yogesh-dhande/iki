@@ -449,6 +449,7 @@ def put_review_assignment(
     """Use the record revision as If-Match and the current assignment version in the body.
     Substituting a reviewer or changing a due date requires a reason."""
     me = common.caller(request)
+    common.require_scope(me, "write")
     entity = _find(me, ref, project)
     try:
         row = assignments.assign(

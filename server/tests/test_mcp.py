@@ -1391,6 +1391,42 @@ async def test_agent_reads_request_references_with_its_persons_access(world: Wor
     assert readable["refs"][private["id"]]["hrid"] == private["hrid"]
 
 
+async def test_agents_route_a_review_and_the_named_person_can_find_it(world: World) -> None:
+    from test_review_pins import chosen, made
+    from test_states import REVIEWER, roles
+
+    def record() -> dict[str, Any]:
+        chosen(world, "research")
+        roles(world, viewer=(REVIEWER,))
+        return made(world)
+
+    made_record = await sync_to_async(record)()
+    ref = made_record["id"]
+    token = await token_for(world)
+    stages = data(await tool(token, "get_review_assignments", ref=ref))
+    stage = stages["stages"][0]["id"]
+    candidates = data(await tool(token, "list_eligible_reviewers", ref=ref, stage=stage))
+    reviewer = str(world.users["viewer"].pk)
+    assert [person["id"] for person in candidates["items"]] == [reviewer]
+    row = data(
+        await tool(
+            token,
+            "assign_reviewer",
+            ref=ref,
+            revision=stages["revision"],
+            stage=stage,
+            assignee=reviewer,
+            due_at="2027-01-15T18:00:00Z",
+            version=None,
+            reason="",
+        )
+    )
+    assert row["assignee"]["id"] == reviewer
+    assert data(await tool(token, "list_my_review_assignments"))["items"] == []
+    their_token = await token_for(world, "viewer")
+    assert data(await tool(their_token, "list_my_review_assignments"))["items"] == [row]
+
+
 async def test_agents_read_their_persons_work_and_name_people(world: World) -> None:
     """ADR 0122: list_work_items is the person's own, read-only; records name people by email
     address or ID, and their state fields say whose work they are."""
