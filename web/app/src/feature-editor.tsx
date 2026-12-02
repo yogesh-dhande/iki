@@ -341,41 +341,45 @@ export interface FeatureEditor {
   dialog: ReactNode;
 }
 
+interface SavedFeature {
+  action: "edit" | "remove";
+  index: number;
+  revision: number;
+}
+
 /**
  * Editing `entity`'s features in `field`, saved at once: whether the reader may, and the
- * dialog a request opens. `onRemoved` is told where a removed feature was, once its dialog
- * has closed and `entity` is the revision saved without it, to put focus where its row was.
+ * dialog a request opens. `focusAfterSave` is called after the dialog closes and the saved
+ * revision is drawn, so focus can go back to the edited row or the row after a removal.
  */
 export function useFeatureEditor(
   entity: Entity,
   type: EntityType | undefined,
   field: string | null | undefined,
-  onRemoved?: (index: number) => void,
+  focusAfterSave?: (index: number, action: SavedFeature["action"]) => void,
 ): FeatureEditor {
   const viewer = type ? featuresViewer(type) : null;
   const editable = Boolean(
     type && viewer && field && viewer.features === field && canEditFeatures(entity, type, field),
   );
   const [doing, setDoing] = useState<Doing | null>(null);
-  // A feature removed, by where it was and the revision saved without it: focus goes where
-  // its row was once the page shows that revision, not before, when its row is still there.
-  const [removed, setRemoved] = useState<{ index: number; revision: number } | null>(null);
-  const told = useRef(onRemoved);
+  const [saved, setSaved] = useState<SavedFeature | null>(null);
+  const focus = useRef(focusAfterSave);
   useEffect(() => {
-    told.current = onRemoved;
-  });
-  const shows = removed !== null && entity.revision >= removed.revision;
+    focus.current = focusAfterSave;
+  }, [focusAfterSave]);
+  const shows = saved !== null && entity.revision >= saved.revision;
   useEffect(() => {
     if (!shows) return;
     // Once the dialog has gone and given focus back.
     const frame = requestAnimationFrame(() => {
-      setRemoved(null);
-      told.current?.(removed.index);
+      setSaved(null);
+      focus.current?.(saved.index, saved.action);
     });
     return () => {
       cancelAnimationFrame(frame);
     };
-  }, [shows, removed]);
+  }, [shows, saved]);
   const values = entity.values;
   const request = useCallback(
     (r: FeatureEditRequest) => {
@@ -408,11 +412,18 @@ export function useFeatureEditor(
           doing={doing}
           onRemoved={(revision) => {
             setDoing(null);
-            setRemoved({ index: doing.index, revision });
+            setSaved({ action: "remove", index: doing.index, revision });
           }}
         />
       ) : (
-        <SaveFeature {...shared} doing={doing} />
+        <SaveFeature
+          {...shared}
+          doing={doing}
+          onEdited={(index, revision) => {
+            setDoing(null);
+            setSaved({ action: "edit", index, revision });
+          }}
+        />
       );
   }
   return { editable, request, dialog };
@@ -460,7 +471,11 @@ function SaveFeature({
   bounds,
   doing,
   onClose,
-}: Saving & { doing: Exclude<Doing, { kind: "remove" }> }) {
+  onEdited,
+}: Saving & {
+  doing: Exclude<Doing, { kind: "remove" }>;
+  onEdited: (index: number, revision: number) => void;
+}) {
   const { say } = useMessages();
   const client = useQueryClient();
   const save = useSaveFeatures(entity, field);
@@ -519,7 +534,8 @@ function SaveFeature({
                   entityQuery(saved.hrid, recordSearch(saved).project).queryKey,
                   saved,
                 );
-                onClose();
+                if (editing) onEdited(next.index, saved.revision);
+                else onClose();
                 const label = featureLabel(next.list[next.index], next.index);
                 say(
                   `${editing ? "Saved" : "Added"} ${label}. Saved revision ${String(saved.revision)} of ${saved.hrid}.`,
