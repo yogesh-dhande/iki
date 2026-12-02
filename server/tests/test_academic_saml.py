@@ -65,14 +65,24 @@ def test_sp_metadata_is_public_before_setup(client: Browser) -> None:
     assert b"urn:oasis:names:tc:SAML:profiles:subject-id:req" in response.content
 
 
-def _aggregate(campus: FakeSamlIdP, *, days: int = 1) -> tuple[str, str]:
+def _signed_metadata(
+    campus: FakeSamlIdP, *, days: int = 1, per_entity: bool = False
+) -> tuple[str, str]:
     key, certificate = make_key_and_certificate()
     expiry = datetime.now(UTC) + timedelta(days=days)
-    root = etree.Element(federation.AGGREGATE, ID="_dev_federation", validUntil=expiry.isoformat())
-    nested = etree.SubElement(root, federation.AGGREGATE)
-    etree.SubElement(nested, federation.ENTITY, entityID="https://other.example.edu/idp")
     assert campus.metadata_override is not None
-    nested.append(federation.xml_root(campus.metadata_override))
+    entity = federation.xml_root(campus.metadata_override)
+    if per_entity:
+        root = entity
+        root.set("ID", "_dev_federation")
+        root.set("validUntil", expiry.isoformat())
+    else:
+        root = etree.Element(
+            federation.AGGREGATE, ID="_dev_federation", validUntil=expiry.isoformat()
+        )
+        nested = etree.SubElement(root, federation.AGGREGATE)
+        etree.SubElement(nested, federation.ENTITY, entityID="https://other.example.edu/idp")
+        nested.append(entity)
     signature = xmlsec.template.create(root, xc.TransformExclC14N, xc.TransformRsaSha256)
     root.insert(0, signature)
     reference = xmlsec.template.add_reference(signature, xc.TransformSha256, uri="#_dev_federation")
@@ -85,10 +95,11 @@ def _aggregate(campus: FakeSamlIdP, *, days: int = 1) -> tuple[str, str]:
     return etree.tostring(root, encoding="unicode"), certificate.public_bytes(Encoding.PEM).decode()
 
 
-def test_wizard_selects_the_idp_from_a_signed_aggregate(
-    client: Browser, campus: FakeSamlIdP
+@pytest.mark.parametrize("per_entity", [False, True], ids=["aggregate", "per-entity"])
+def test_wizard_selects_the_idp_from_signed_federation_metadata(
+    client: Browser, campus: FakeSamlIdP, per_entity: bool
 ) -> None:
-    aggregate, pin = _aggregate(campus)
+    aggregate, pin = _signed_metadata(campus, per_entity=per_entity)
     campus.metadata_override = aggregate
     response = complete_saml_setup(
         client,
@@ -112,7 +123,7 @@ def test_wizard_selects_the_idp_from_a_signed_aggregate(
 def test_wizard_refuses_untrusted_aggregate(
     client: Browser, campus: FakeSamlIdP, condition: str
 ) -> None:
-    aggregate, pin = _aggregate(campus, days=-1 if condition == "expired" else 1)
+    aggregate, pin = _signed_metadata(campus, days=-1 if condition == "expired" else 1)
     entity_id = campus.entity_id
     message = "signature did not verify"
     if condition == "tampered":

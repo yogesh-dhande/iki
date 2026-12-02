@@ -303,8 +303,8 @@ def test_single_logout_isnt_offered(set_up: FakeSamlIdP) -> None:
     assert Browser().get("/accounts/saml/sso/sls/").status_code == 404
 
 
-def test_saml_endpoints_404_without_a_saml_provider(client: Browser) -> None:
-    assert client.get("/accounts/saml/sso/metadata/").status_code == 404
+def test_saml_login_404s_without_a_saml_provider(client: Browser) -> None:
+    assert client.get("/accounts/saml/sso/login/").status_code == 404
 
 
 def test_posting_responses_is_rate_limited(set_up: FakeSamlIdP) -> None:
