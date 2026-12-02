@@ -2,6 +2,7 @@
 # All are permissive and compatible with distributing Iki under Apache-2.0.
 # Anything else needs a reviewed exception (see osv-scanner.toml and
 # worker/deny.toml).
+# PyPI's fpdf2 is used unmodified. Its LGPL-3.0-only exception applies only to fpdf2.
 0BSD
 Apache-2.0
 BlueOak-1.0.0
