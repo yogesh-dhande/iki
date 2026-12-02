@@ -366,8 +366,11 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             source = store.generation(found[1], unquote(found[2]), query.get("sourceGeneration"))
             if source is None:
                 raise Refused(404, "No such object.")
-            made = store.write(found[3], unquote(found[4]), source.data, source.content_type)
-            resource = store.resource(found[3], unquote(found[4]), made)
+            target_bucket, target_key = found[3], unquote(found[4])
+            if query.get("ifGenerationMatch") == "0" and store.live(target_bucket, target_key):
+                raise Refused(412, "The destination already exists.")
+            made = store.write(target_bucket, target_key, source.data, source.content_type)
+            resource = store.resource(target_bucket, target_key, made)
             size = str(len(source.data))
             if path.split("/")[-4] == "copyTo":
                 self._send(200, resource)

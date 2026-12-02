@@ -228,26 +228,17 @@ def test_invalid_blocks_fail_on_the_generic_entity_path_and_the_draft_path(
     assert response(editor.get(url + "/draft")) == initial
 
 
-def test_drafts_and_project_tree_enforce_permissions(world: World) -> None:
+def test_drafts_and_entry_tree_enforce_permissions(world: World) -> None:
     editor = Api(world.browser("editor"))
     viewer = Api(world.browser("viewer"))
     outsider = Api(world.browser("outsider"))
-    folder = make(world, type_name=notebooks.FOLDER, name="Run folder")
-    subfolder = make(world, type_name=notebooks.FOLDER, name="Subfolder", parent=folder["id"])
-    parent = make(world, title="Parent", folder=folder["id"])
-    child = make(world, title="Child", folder=subfolder["id"], part_of=parent["id"])
+    parent = make(world, title="Parent")
+    child = make(world, title="Child", part_of=parent["id"])
     url = draft_path(child)
     initial = response(viewer.get(url + "/draft"))
     problem(save(viewer, url, initial, [section()]), 403, "forbidden")
     problem(outsider.get(url + "/draft"), 404, "not_found")
     problem(outsider.get(url + "/edits"), 404, "not_found")
-    problem(
-        editor.patch(
-            f"/entities/{folder['id']}", {"values": {"parent": subfolder["id"]}}, headers=seen(1)
-        ),
-        422,
-        "validation_failed",
-    )
     problem(
         editor.patch(
             f"/entities/{parent['id']}", {"values": {"part_of": child["id"]}}, headers=seen(1)
@@ -260,31 +251,24 @@ def test_drafts_and_project_tree_enforce_permissions(world: World) -> None:
     for who, role in (("editor", ProjectRole.EDITOR), ("admin", ProjectRole.ADMIN)):
         ProjectMembership.objects.create(user=world.users[who], project=other, role=role)
     choose(world, "author_signed", other)
-    for field, ref in (("part_of", parent["id"]), ("folder", folder["id"])):
-        problem(
-            editor.post(
-                "/entities",
-                {
-                    "project": str(other.pk),
-                    "type": notebooks.ENTRY,
-                    "values": {"title": "Cross-project", field: ref},
-                },
-            ),
-            422,
-            "validation_failed",
-        )
-
-    response(
-        editor.patch(
-            f"/entities/{parent['id']}", {"values": {"folder": subfolder["id"]}}, headers=seen(1)
-        )
+    problem(
+        editor.post(
+            "/entities",
+            {
+                "project": str(other.pk),
+                "type": notebooks.ENTRY,
+                "values": {"title": "Cross-project", "part_of": parent["id"]},
+            },
+        ),
+        422,
+        "validation_failed",
     )
-    response(editor.patch(f"/entities/{parent['id']}", {"archived": True}, headers=seen(2)))
+
+    response(editor.patch(f"/entities/{parent['id']}", {"archived": True}, headers=seen(1)))
     children = viewer.every(draft_path(parent) + "/children")
     assert [(row["id"], row["revision"], row["signed"]) for row in children] == [
         (child["id"], 1, False)
     ]
-    assert response(viewer.get(f"/entities/{child['id']}"))["values"]["folder"] == subfolder["id"]
 
 
 def test_start_from_respects_source_project_sharing_policy(world: World) -> None:
@@ -468,7 +452,14 @@ def test_start_from_chosen_revision_only_copies_layout_and_method(world: World) 
     data = {"project": str(world.project.pk), "title": "New", "section_date": "2026-12-01"}
     problem(Api(world.browser("viewer")).post(url, data), 403, "forbidden")
     problem(Api(world.browser("outsider")).post(url, data), 404, "not_found")
-    duplicate = response(editor.post(url, data), 201)
+    prefix = f"/projects/{world.project.pk}"
+    folder = response(editor.post(prefix + "/folders", {"name": "Copies"}), 201)
+    problem(editor.post(url, {**data, "folder": str(uuid4())}), 404, "not_found")
+    duplicate = response(editor.post(url, {**data, "folder": folder["id"]}), 201)
+    assert duplicate["revision"] == 1 and "folder" not in duplicate["values"]
+    assert [
+        item["id"] for item in editor.every(prefix + "/folder-contents", folder=folder["id"])
+    ] == [duplicate["id"]]
     body = duplicate["values"]["body"]
     assert [b["kind"] for b in body] == ["section", "prose", "checklist"]
     assert body[0]["date"] == "2026-12-01" and body[0]["heading"] == "Materials and methods"
@@ -483,23 +474,15 @@ def test_start_from_chosen_revision_only_copies_layout_and_method(world: World) 
     assert not FileUse.objects.filter(entity_id=duplicate["id"]).exists()
 
 
-def test_project_notebook_lists_folders_and_entries_with_their_drafts(world: World) -> None:
+def test_project_notebook_lists_entries_with_their_drafts(world: World) -> None:
     editor = Api(world.browser("editor"))
     viewer = Api(world.browser("viewer"))
     outsider = Api(world.browser("outsider"))
     base = f"/projects/{world.project.pk}/notebook"
-    assays = make(world, type_name=notebooks.FOLDER, name="Assays")
-    elisa = make(world, type_name=notebooks.FOLDER, name="ELISA", parent=assays["id"])
-    filed = make(world, title="Plate coating, day 1", folder=elisa["id"])
+    filed = make(world, title="Plate coating, day 1")
     loose = make(world, title="Weekly meeting notes")
-    archived = make(world, title="Abandoned draft", folder=elisa["id"])
+    archived = make(world, title="Abandoned draft")
     response(editor.patch(f"/entities/{archived['id']}", {"archived": True}, headers=seen(1)))
-
-    folders = viewer.every(base + "/folders")
-    assert [(f["name"], f["parent"], f["entries"]) for f in folders] == [
-        ("Assays", None, 0),
-        ("ELISA", assays["id"], 1),
-    ]
 
     # The other editor's autosave puts the entry first, named as its last save, pending.
     url = draft_path(filed)
@@ -511,15 +494,11 @@ def test_project_notebook_lists_folders_and_entries_with_their_drafts(world: Wor
     first, second = rows
     assert first["pending"] and first["edited_by"]["id"] == str(world.users["via_team"].pk)
     assert first["created_by"]["id"] == str(world.users["editor"].pk)
-    assert first["folder"] == elisa["id"] and first["revision"] == 1
+    assert first["revision"] == 1 and "folder" not in first
     assert (first["review"], first["review_label"], first["signed"]) == ("recorded", "Draft", False)
     assert not second["pending"] and second["edited_by"]["id"] == str(world.users["editor"].pk)
     assert first["edited_at"] > second["edited_at"]
 
-    assert [r["hrid"] for r in viewer.every(base + "/entries", root=True)] == [loose["hrid"]]
-    assert [r["hrid"] for r in viewer.every(base + "/entries", folder=elisa["id"])] == [
-        filed["hrid"]
-    ]
     assert [r["hrid"] for r in viewer.every(base + "/entries", q="meeting")] == [loose["hrid"]]
     assert [r["hrid"] for r in viewer.every(base + "/entries", archived=True)] == [archived["hrid"]]
     # A page at a time, newest edit first, with no entry twice.
@@ -528,7 +507,6 @@ def test_project_notebook_lists_folders_and_entries_with_their_drafts(world: Wor
     assert [paged["items"][0]["hrid"], rest["items"][0]["hrid"]] == [filed["hrid"], loose["hrid"]]
     assert rest["next_cursor"] is None
 
-    problem(outsider.get(base + "/folders"), 404, "not_found")
     problem(outsider.get(base + "/entries"), 404, "not_found")
 
     # Each edit names who saved it, and the children name their review state.

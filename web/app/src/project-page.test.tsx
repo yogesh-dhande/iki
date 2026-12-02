@@ -143,6 +143,7 @@ describe("a project's page", () => {
       "Overview",
       "Entities",
       "Notebook",
+      "Folders",
       "Runs",
       "Files",
       "Automation",
@@ -225,35 +226,21 @@ describe("a project's page", () => {
     ).toHaveAttribute("href", "/entities/?project=kinase-atlas");
     const tabs = await screen.findByRole("navigation", { name: "Project" });
     expect(within(tabs).getByRole("link", { name: "Entities 1252" })).toBeVisible();
-    // The project's, beside the sidebar's of every project.
-    expect(calls("GET", "/api/v1/entities/counts").map((c) => c.query.get("project"))).toContain(
-      PROJECT.id,
-    );
+    expect(calls("GET", "/api/v1/projects/kinase-atlas/page")).toHaveLength(1);
+    expect(
+      calls("GET", "/api/v1/entities/counts").every((call) => !call.query.has("project")),
+    ).toBe(true);
   });
 
-  it("draws its tabs once their counts are in, so none moves once it can be pressed", async () => {
+  it("draws the tab counts with the project header", async () => {
     signedIn();
     onProject();
-    const held: ((counts: unknown) => void)[] = [];
-    answer("GET /api/v1/entities/counts", ({ query }: { query: URLSearchParams }) =>
-      query.get("project")
-        ? new Promise((resolve) => {
-            held.push(resolve);
-          })
-        : { types: [], total: 0 },
-    );
+    answer("GET /api/v1/entities/counts", { types: [], total: 0 });
     await renderApp("/projects/kinase-atlas/");
-    // As tall as the tabs, in their place, with nothing in it to press or to read.
-    await screen.findByText("Kinases · 3 members · you’re an Admin ·", { exact: false });
-    const settling = document.querySelector(".tabs-settling");
-    expect(settling).toHaveAttribute("aria-hidden", "true");
-    expect(settling?.querySelectorAll("a, button")).toHaveLength(0);
-    expect(screen.queryByRole("navigation", { name: "Project" })).toBeNull();
-    expect(held).toHaveLength(1);
-    held[0]?.({ types: [{ type: "iki/dna.Plasmid", label: "Plasmid", count: 0 }], total: 0 });
     const tabs = await screen.findByRole("navigation", { name: "Project" });
-    expect(within(tabs).getByRole("link", { name: "Entities 0" })).toBeVisible();
-    expect(document.querySelector(".tabs-settling")).toBeNull();
+    expect(within(tabs).getByRole("link", { name: /^Entities \d/ })).toBeVisible();
+    expect(within(tabs).getByRole("link", { name: "Members 3" })).toBeVisible();
+    expect(calls("GET", "/api/v1/projects/kinase-atlas/page")).toHaveLength(1);
   });
 
   it("keeps its tabs as they were while one is pressed, and counts afresh once it's let go", async () => {
@@ -265,7 +252,7 @@ describe("a project's page", () => {
     fireEvent.pointerDown(within(tabs).getByRole("link", { name: "Runs" }));
     // A fourth member, counted while the press is on.
     answer(`GET ${BASE}/members`, page(["m1", "m2", "m3", "m4"].map((id) => member(id, ADA))));
-    await queryClient.invalidateQueries({ queryKey: ["projects", PROJECT.id, "members"] });
+    await queryClient.invalidateQueries({ queryKey: ["entities", "project-pages", PROJECT.slug] });
     await screen.findByText("4 members", { exact: false });
     expect(within(tabs).getByRole("link", { name: "Members 3" })).toBeVisible();
     fireEvent.pointerUp(window);
@@ -297,7 +284,7 @@ describe("a project's page", () => {
     );
     await renderApp("/projects/kinase-atlas/");
     const card = await screen.findByRole("region", { name: "Entities in this project" });
-    expect(await within(card).findByText("No such project, or you can’t read it.")).toBeVisible();
+    expect(await within(card).findByText("Couldn’t count its entities.")).toBeVisible();
     const tabs = await screen.findByRole("navigation", { name: "Project" });
     expect(within(tabs).getByRole("link", { name: "Entities" })).toBeVisible();
   });
@@ -342,7 +329,7 @@ describe("a project's page", () => {
       "href",
       `/audit/?project=${PROJECT.id}`,
     );
-    expect(calls("GET", `${BASE}/changes`)[0]?.query.get("limit")).toBe("8");
+    expect(calls("GET", `${BASE}/overview`)).toHaveLength(1);
   });
 
   it("sums up its automation, and only its Admins hear of webhooks", async () => {

@@ -211,6 +211,10 @@ def project_costs(
     found = project(user, project_id)
     if not permissions.can(user, Action.COSTS_READ):
         require(user, Action.PROJECT_READ, found)
+    return project_cost_summary(found, params)
+
+
+def project_cost_summary(found: Project, params: ProjectParams) -> dict[str, Any]:
     since, until, start, end = _period(params)
     records = costs.between(start, end).filter(project=found)
     own = Budget.objects.filter(project=found).first()

@@ -5,7 +5,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("iki_entities", "0037_notebook_capture"),
+        ("iki_entities", "0038_project_folders"),
     ]
 
     operations = [

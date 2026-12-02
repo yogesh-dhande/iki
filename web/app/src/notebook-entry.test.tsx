@@ -49,7 +49,6 @@ const NOTEBOOK_TYPE: Schemas["EntityTypeOut"] = {
   identity: [],
   fields: [
     field({ name: "title", label: "Title", type: "string", required: true }),
-    field({ name: "folder", label: "Folder", type: "ref" }),
     field({ name: "part_of", label: "Part of", type: "ref" }),
     field({ name: "body", label: "Body", type: "list" }),
     field({ name: "started_from", label: "Started from", type: "list" }),
@@ -119,7 +118,6 @@ function onEntry(overrides: Partial<Schemas["EntityOut"]> = {}): void {
   answer(`GET ${DRAFT}`, draft());
   answer(`PUT ${DRAFT}`, saving());
   answer(`GET /api/v1/notebook-entries/${ENTRY_ID}/children`, page([]));
-  answer(`GET /api/v1/projects/${KINASE.id}/notebook/folders`, page([]));
 }
 
 const timing = { ...draftTiming };

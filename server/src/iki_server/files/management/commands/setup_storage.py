@@ -14,6 +14,7 @@
 
 Platform teams that manage the bucket themselves (OpenTofu, for example) can
 run it with ``--check`` to see what's missing without changing anything.
+On S3, ``--managed-lifecycle`` checks the lifecycle rule and lets Iki set CORS.
 
 On Cloud Storage (``IKI_FILES_BACKEND=gcs``) it checks and sets the same, through
 Cloud Storage's own API, and checks too that the bucket encrypts with a
@@ -72,6 +73,11 @@ class Command(BaseCommand):
             "--check", action="store_true", help="Only report what's missing; change nothing."
         )
         parser.add_argument(
+            "--managed-lifecycle",
+            action="store_true",
+            help="On S3, require the bucket owner's lifecycle rule and leave it in place.",
+        )
+        parser.add_argument(
             "--enable-versioning", action="store_true", help="Turn on the bucket's versioning."
         )
 
@@ -112,6 +118,11 @@ class Command(BaseCommand):
         if mine is None or not _same(mine, lifecycle_rule()):
             missing.append("lifecycle rules for abandoned uploads")
             if not options["check"]:
+                if options["managed_lifecycle"]:
+                    raise CommandError(
+                        f"Bucket {bucket} is missing Iki's lifecycle rule for abandoned uploads. "
+                        "Apply the bucket's infrastructure configuration first."
+                    )
                 s3.put_bucket_lifecycle_configuration(
                     Bucket=bucket,
                     LifecycleConfiguration={"Rules": [*others, lifecycle_rule()]},  # type: ignore[list-item]

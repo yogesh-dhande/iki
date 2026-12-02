@@ -39,8 +39,9 @@ import { usePageTitle } from "../layout";
 import { objectList, objectListText } from "../object-lists";
 import { entryRevisionQuery } from "../registries";
 import { DownloadIcon, ExportButton } from "./entity-export";
-import { trailCsvUrl, useEntity } from "./entity-header";
+import { trailCsvUrl, useEntity, useRecordAddress } from "./entity-header";
 import { shownIn, Value } from "./entity-value";
+import { FolderChanges } from "./record-folder-trail";
 import { UtcTime, Via } from "./revision-text";
 import { Button, buttonClass, Loading, ProblemAlert } from "../ui";
 import { ChangesTable } from "./revision-changes";
@@ -48,6 +49,7 @@ import { RevisionFacts, revisionTitle } from "./revision-facts";
 
 export function EntityAudit() {
   const { entity, type } = useEntity();
+  const address = useRecordAddress();
   usePageTitle(`Audit trail of ${entity.title} (${entity.hrid})`);
   const search = useSearch({ from: "/entities/$ref/audit" });
   const navigate = useNavigate();
@@ -56,9 +58,9 @@ export function EntityAudit() {
     const merged = { ...search, ...next };
     void navigate({
       to: "/entities/$ref/audit/",
-      params: { ref: entity.hrid },
+      params: address.params,
       search: {
-        ...recordSearch(entity),
+        ...address.search,
         ...(merged.view ? { view: merged.view } : {}),
         ...(merged.person ? { person: merged.person } : {}),
         ...(merged.field ? { field: merged.field } : {}),
@@ -212,6 +214,8 @@ function Timeline({
         label="the audit trail"
         row={(r) => <TrailRow key={r.number} entity={entity} revision={r} type={type} />}
       />
+      {/* Filing changes no field: narrowed to one, there's none to show (ADR 0337). */}
+      {filter.field ? null : <FolderChanges entity={entity} person={filter.person} />}
       {entry ? <EntryTimeline entity={entity} type={type} filter={filter} /> : null}
     </>
   );

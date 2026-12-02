@@ -463,14 +463,17 @@ def list_signatures(
     where it stands; with `verify=true`, each checked again. `missing` lists any the
     record's states were set with that are gone."""
     me = caller(request)
-    entity = _find(me, ref, project)
+    return record_signatures(me, _find(me, ref, project), verify=params.verify)
+
+
+def record_signatures(me: User, entity: Entity, *, verify: bool = False) -> dict[str, Any]:
     found = list(
         Signature.objects.filter(entity=entity)
         .select_related("signer", "entity")
         .order_by("-signed_at")
     )
     return {
-        "signatures": _out(me, found, verify=params.verify),
+        "signatures": _out(me, found, verify=verify),
         "missing": services.missing(entity),
     }
 

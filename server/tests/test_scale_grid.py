@@ -141,11 +141,15 @@ def _sql(statement: str, params: list[Any] | None = None) -> list[tuple[Any, ...
 
 
 def _secondary(tables: list[str]) -> tuple[list[str], list[str]]:
-    """The tables' indexes and unique constraints, all but primary keys: (drop, create)."""
+    """The tables' indexes and unique constraints, all but primary keys and those another
+    table's foreign key refers to (a folder placement's to its record's project link, say),
+    which stay, as the key can't be dropped without it: (drop, create)."""
     drop, create = [], []
     for table, name, definition in _sql(
-        "SELECT conrelid::regclass::text, conname, pg_get_constraintdef(oid) "
-        "FROM pg_constraint WHERE contype = 'u' AND conrelid::regclass::text = ANY(%s)",
+        "SELECT c.conrelid::regclass::text, c.conname, pg_get_constraintdef(c.oid) "
+        "FROM pg_constraint c WHERE c.contype = 'u' AND c.conrelid::regclass::text = ANY(%s) "
+        "AND NOT EXISTS (SELECT 1 FROM pg_constraint f "
+        "WHERE f.contype = 'f' AND f.conindid = c.conindid)",
         [tables],
     ):
         drop.append(f'ALTER TABLE {table} DROP CONSTRAINT "{name}"')

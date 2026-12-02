@@ -5,8 +5,8 @@
  * such as exporting and archiving, are in its ⋯ menu.
  */
 
-import { unwrap, isStale } from "@ikisci/sdk";
-import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { unwrap, isStale, type Schemas } from "@ikisci/sdk";
+import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useParams, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 import {
@@ -19,28 +19,25 @@ import {
 } from "react-aria-components";
 
 import { iki, problemOf, useApiMutation } from "../api";
-import { useFoundTabs } from "../component-entities";
-import { componentsQuery, entityTabs } from "../components";
 import {
-  apiRef,
   ENTITIES,
   entityQuery,
+  recordPageQuery,
   recordSearch,
   typesQuery,
   type Entity,
   type EntityType,
 } from "../entities";
-import { entityAppsQuery } from "../apps";
+import { type LineageEntity } from "../lineage";
 import { isNotebookType } from "../notebook";
-import { lineageGraphQuery, type LineageEntity, type LineageGraph } from "../lineage";
 import { PhoneActions, TopBar, usePhone } from "../page-top";
 import { changedProblem, useRevisioned, type IfMatch } from "../revisioned";
 import { TabStrip } from "../tab-strip";
 import { ExportDialog, exportFormats } from "./entity-export";
-import { signaturesQuery } from "./entity-signatures";
 import { HoldBadge, HoldDialog } from "./entity-hold";
 import { StateBadges } from "./entity-state";
 import { EntityWatch } from "./entity-watch";
+import { RecordFilingDialog, RecordFolders } from "./record-folders";
 import {
   Badge,
   buttonClass,
@@ -51,20 +48,22 @@ import {
   useMessages,
 } from "../ui";
 
-/** The entity the page is about, from the `$ref` in its address, and `?project=` for a
- * record of a registry entry. */
-export function useEntity(): { entity: Entity; type: EntityType | undefined; types: EntityType[] } {
+/** Its tabs keep the record's address, including any explicit project choice. */
+export function useRecordAddress() {
   const { ref } = useParams({ from: "/entities/$ref" });
   const { project } = useSearch({ from: "/entities/$ref" });
-  const entity = useSuspenseQuery(entityQuery(ref, project)).data;
-  const types = useSuspenseQuery(typesQuery).data;
-  return { entity, type: types.find((t) => t.name === entity.type), types };
+  return { params: { ref }, search: project ? { project } : {} };
 }
 
-/** The records it's directly linked to, either way: what its Lineage tab counts, and its
- * page's rail lists. One step each way, as the graph has them (ADR 0123). */
-export function neighboursQuery(entity: Entity) {
-  return lineageGraphQuery(apiRef(entity), 1, 1, []);
+export function useRecordPage() {
+  const { params, search } = useRecordAddress();
+  return useSuspenseQuery(recordPageQuery(params.ref, search.project)).data;
+}
+
+export function useEntity() {
+  const page = useRecordPage();
+  const types = useSuspenseQuery(typesQuery).data;
+  return { entity: page.record, type: page.type ?? undefined, types, page };
 }
 
 /** A record it's directly linked to, as its rail lists it and its Lineage tab counts it. */
@@ -81,7 +80,7 @@ export interface Neighbour {
  * reference fields between the two link them.
  */
 export function neighboursOf(
-  graph: LineageGraph,
+  graph: Schemas["RecordLineageOut"],
   entity: Pick<Entity, "type" | "owner_project">,
   types: EntityType[],
 ): Neighbour[] {
@@ -103,7 +102,6 @@ export function neighboursOf(
     const ids = new Set(group.map((e) => e.id));
     const via = new Set<string>();
     for (const edge of graph.edges) {
-      if (edge.kind !== "reference" || !edge.field) continue;
       const from = byId.get(edge.node);
       if (edge.node === graph.root && ids.has(edge.on))
         via.add(fieldLabel(entity.type, edge.field));
@@ -125,33 +123,13 @@ export function trailCsvUrl(entity: Entity): string {
   return `/api/v1/entities/${encodeURIComponent(entity.id)}/revisions.csv`;
 }
 
-export function EntityTabs({ entity, type }: { entity: Entity; type: EntityType | undefined }) {
+export function EntityTabs({ page }: { page: Schemas["RecordPageOut"] }) {
+  const { record: entity, linked_count: related, audit_count: trail, apps, components } = page;
+  const type = page.type ?? undefined;
   const tab = { "aria-current": "page" } as const;
-  // What decides which tabs there are and how wide each is. Until each has answered, or
-  // failed, the tabs aren't drawn: one pressed as they arrived would move under the finger.
-  const read = {
-    // The type's viewers, and which plugins' components are about it.
-    types: useQuery(typesQuery),
-    // Plugins' tabs (ADR 0084). If they can't be listed, the page still works without them.
-    components: useQuery(componentsQuery),
-    // Apps about it (ADR 0090), likewise.
-    apps: useQuery(entityAppsQuery(apiRef(entity))),
-    // What its Lineage tab counts.
-    graph: useQuery(neighboursQuery(entity)),
-  };
-  const types = read.types.data ?? [];
-  // A tab on every record shows only where its search finds something for this one.
-  const found = useFoundTabs(entity.id, entityTabs(entity.type, types, read.components.data ?? []));
-  const plugins = found.tabs;
-  const settled = Object.values(read).every((q) => !q.isLoading) && found.settled;
-  const apps = read.apps.data;
-  const graph = read.graph.data;
-  const related = graph ? neighboursOf(graph, entity, types).length : undefined;
-  // The project's record, on every tab: other projects' records have its HRID too.
-  const search = recordSearch(entity);
-  const trail = trailCount(entity);
+  const { params, search } = useRecordAddress();
   const phone = usePhone();
-  const actions = <RecordActions entity={entity} type={type} />;
+  const actions = <RecordActions page={page} />;
   return (
     <>
       {/* Where it is, in the lists of everything the reader can read, across projects, and
@@ -171,7 +149,7 @@ export function EntityTabs({ entity, type }: { entity: Entity; type: EntityType 
         <div className="record-title">
           <PageTitle>{entity.title}</PageTitle>
           {entity.title !== entity.hrid ? <code className="id-chip">{entity.hrid}</code> : null}
-          <StatusPills entity={entity} type={type} />
+          <StatusPills entity={entity} type={type} signatures={page.signatures.signatures} />
         </div>
         <p className="record-meta">
           {type ? (
@@ -192,18 +170,19 @@ export function EntityTabs({ entity, type }: { entity: Entity; type: EntityType 
           {" · changed "}
           <RelativeTime value={entity.updated_at} />
         </p>
+        <RecordFolders entity={entity} filing={page.filing} />
       </div>
       {phone ? <PhoneActions>{actions}</PhoneActions> : null}
       <TabStrip
         label="Record"
         className="record-tabs"
-        settled={settled}
+        settled
         sure={["Overview", "Lineage", "Audit trail"]}
         widths={`${String(related)} ${String(trail)}`}
       >
         <Link
           to="/entities/$ref/"
-          params={{ ref: entity.hrid }}
+          params={params}
           search={search}
           activeOptions={{ exact: true, includeSearch: false }}
           activeProps={tab}
@@ -226,7 +205,7 @@ export function EntityTabs({ entity, type }: { entity: Entity; type: EntityType 
           <Link
             key={v.viewer}
             to="/entities/$ref/viewers/$viewer/"
-            params={{ ref: entity.hrid, viewer: v.viewer }}
+            params={{ ...params, viewer: v.viewer }}
             search={search}
             activeOptions={{ includeSearch: false }}
             activeProps={tab}
@@ -236,17 +215,17 @@ export function EntityTabs({ entity, type }: { entity: Entity; type: EntityType 
         ))}
         <Link
           to="/entities/$ref/lineage/"
-          params={{ ref: entity.hrid }}
+          params={params}
           search={search}
           activeOptions={{ includeSearch: false }}
           activeProps={tab}
         >
           Lineage
-          {related === undefined ? null : <TabCount n={related} what="linked records" />}
+          {related === null ? null : <TabCount n={related} what="linked records" />}
         </Link>
         <Link
           to="/entities/$ref/audit/"
-          params={{ ref: entity.hrid }}
+          params={params}
           search={search}
           activeOptions={{ includeSearch: false }}
           activeProps={tab}
@@ -261,11 +240,11 @@ export function EntityTabs({ entity, type }: { entity: Entity; type: EntityType 
             }
           />
         </Link>
-        {plugins.map(({ component, label }) => (
+        {components.map(({ name, label }) => (
           <Link
-            key={component.name}
+            key={name}
             to="/entities/$ref/components/$/"
-            params={{ ref: entity.hrid, _splat: component.name }}
+            params={{ ...params, _splat: name }}
             search={search}
             activeOptions={{ includeSearch: false }}
             activeProps={tab}
@@ -273,17 +252,17 @@ export function EntityTabs({ entity, type }: { entity: Entity; type: EntityType 
             {label}
           </Link>
         ))}
-        {(apps ?? []).map((app) => (
+        {apps.map((app) => (
           <Link
             key={app.hrid}
             to="/entities/$ref/apps/$app/"
-            params={{ ref: entity.hrid, app: app.hrid }}
+            params={{ ...params, app: app.hrid }}
             search={search}
             activeOptions={{ includeSearch: false }}
             activeProps={tab}
           >
             {/* Two apps of one name are told apart by their IDs. */}
-            {(apps ?? []).filter((a) => a.name === app.name).length > 1
+            {apps.filter((a) => a.name === app.name).length > 1
               ? `${app.name} (${app.hrid})`
               : app.name}
           </Link>
@@ -306,8 +285,15 @@ function TabCount({ n, what }: { n: number; what: string }) {
 }
 
 /** What state it's in: its states, locked, signed, archived, superseded. */
-function StatusPills({ entity, type }: { entity: Entity; type: EntityType | undefined }) {
-  const signatures = useQuery(signaturesQuery(apiRef(entity), false)).data?.signatures ?? [];
+function StatusPills({
+  entity,
+  type,
+  signatures,
+}: {
+  entity: Entity;
+  type: EntityType | undefined;
+  signatures: Schemas["SignatureOut"][];
+}) {
   const signed = signatures.some(
     (s) =>
       s.status === "carried" &&
@@ -328,10 +314,16 @@ function StatusPills({ entity, type }: { entity: Entity; type: EntityType | unde
 
 /** Watch, Run action and Edit, then the ⋯ menu: export, its audit trail, and archive or
  * restore for Editors in its owner project. */
-function RecordActions({ entity, type }: { entity: Entity; type: EntityType | undefined }) {
+function RecordActions({ page }: { page: Schemas["RecordPageOut"] }) {
+  const { record: entity, filing: folders, watch: watching } = page;
+  const type = page.type ?? undefined;
   const [archiving, setArchiving] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [holding, setHolding] = useState(false);
+  const [filing, setFiling] = useState<"add" | "move" | null>(null);
+  // Filed in a project's folders by its Editors (ADR 0337), signed and locked ones too.
+  const files = folders.projects.length > 0;
+  const filed = folders.placements.some((p) => folders.projects.some((q) => q.id === p.project.id));
   const editable = entity.can.edit && type !== undefined;
   // Put on hold (ADR 0321) by those its type lets; its banner lifts it.
   const holdable = !entity.archived && !entity.hold && entity.can.hold?.set === true;
@@ -339,7 +331,7 @@ function RecordActions({ entity, type }: { entity: Entity; type: EntityType | un
   const exports = exportFormats(type, entity.values).length > 0;
   return (
     <div className="actions record-actions">
-      <EntityWatch entity={entity} />
+      <EntityWatch entity={entity} watching={watching} />
       {!entity.archived && entity.owner_project ? (
         <Link
           to="/projects/$slug/runs/new/"
@@ -376,6 +368,8 @@ function RecordActions({ entity, type }: { entity: Entity; type: EntityType | un
               if (key === "export") setExporting(true);
               if (key === "archive") setArchiving(true);
               if (key === "hold") setHolding(true);
+              if (key === "file-add") setFiling("add");
+              if (key === "file-move") setFiling("move");
             }}
           >
             {exports ? (
@@ -386,6 +380,19 @@ function RecordActions({ entity, type }: { entity: Entity; type: EntityType | un
             <MenuItem id="trail" className="menu-item" href={trailCsvUrl(entity)} download>
               Download audit trail (CSV)
             </MenuItem>
+            {files ? (
+              <>
+                <Separator className="menu-separator" />
+                <MenuItem id="file-add" className="menu-item">
+                  Add to folder…
+                </MenuItem>
+                {filed ? (
+                  <MenuItem id="file-move" className="menu-item">
+                    Move to folder…
+                  </MenuItem>
+                ) : null}
+              </>
+            ) : null}
             {holdable ? (
               <>
                 <Separator className="menu-separator" />
@@ -415,6 +422,16 @@ function RecordActions({ entity, type }: { entity: Entity; type: EntityType | un
           isOpen={exporting}
           onClose={() => {
             setExporting(false);
+          }}
+        />
+      ) : null}
+      {filing ? (
+        <RecordFilingDialog
+          entity={entity}
+          filing={folders}
+          mode={filing}
+          onClose={() => {
+            setFiling(null);
           }}
         />
       ) : null}

@@ -16,7 +16,7 @@ import {
 } from "@tanstack/react-router";
 import type { QueryClient } from "@tanstack/react-query";
 
-import { meQuery, projectQuery, projectsQuery, queryClient, rolesQuery, watchQuery } from "./api";
+import { meQuery, projectsQuery, queryClient, rolesQuery } from "./api";
 import { outsideApisQuery } from "./outside-apis";
 import { deploymentStartersQuery } from "./starters";
 import { Frame } from "./admin";
@@ -24,8 +24,7 @@ import { ChooseProject, choicesIn, EntityError, ErrorPage, NotFound } from "./pa
 import { Home } from "./pages/home";
 import { componentsQuery } from "./components";
 import {
-  entityQuery,
-  savedSearchesQuery,
+  recordPageQuery,
   typesQuery,
   validateEntityPageSearch,
   validateEntitySearch,
@@ -44,6 +43,7 @@ import { validateCostsSearch } from "./costs-search";
 import { validateWorkersSearch } from "./compute";
 import { validateQuarantineSearch } from "./quarantine";
 import { fileQuery, validateFileSearch } from "./files";
+import { validateFolderSearch } from "./folders";
 import {
   containerQuery,
   placesQuery,
@@ -57,10 +57,11 @@ import {
   actionsQuery,
   batchQuery,
   validateRunsSearch,
-  runQuery,
   workflowRunQuery,
   type RunStatus,
 } from "./runs";
+import { projectPageQuery, projectRecordsQuery } from "./project";
+
 import { RUN_STATUS } from "./status-words";
 
 // Pages fetched when they're first opened (or a link to one is pointed at), so the first page
@@ -185,15 +186,18 @@ const ProjectWebhooks = lazyRouteComponent(webhookPages, "ProjectWebhooks");
 const ProjectWebhook = lazyRouteComponent(webhookPages, "ProjectWebhook");
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-  // Who's signed in, and the role names every page shows, before the first render.
-  loader: ({ context }) =>
-    Promise.all([context.queryClient.query(meQuery), context.queryClient.query(rolesQuery)]),
+  loader: ({ context }) => context.queryClient.query(meQuery),
   component: Frame,
   notFoundComponent: NotFound,
   errorComponent: ErrorPage,
 });
 
-const homeRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: Home });
+const homeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/",
+  loader: ({ context }) => context.queryClient.query(rolesQuery),
+  component: Home,
+});
 
 const notificationsRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -299,7 +303,7 @@ const projectNewRoute = createRoute({
 const projectRoute = createRoute({
   getParentRoute: () => projectsRoute,
   path: "$slug",
-  loader: ({ context, params }) => context.queryClient.query(projectQuery(params.slug)),
+  loader: ({ context, params }) => context.queryClient.query(projectPageQuery(params.slug)),
   component: () => (
     <>
       <ProjectTabs />
@@ -325,29 +329,29 @@ const projectEntitiesRoute = createRoute({
   path: "entities",
   // ?type=iki/dna.DNASequence: one type and its subtypes; ?show=archived|all.
   validateSearch: validateEntitySearch,
-  // All the toolbar and the rows above the grid show, before they're drawn: nothing there
-  // arrives late and moves what someone is reaching for.
-  loader: ({ context, params }) =>
-    Promise.all([
-      context.queryClient.query(typesQuery),
-      // Plugins' other views of the results, and the project's saved searches: the page
-      // shows without them if they can't be listed.
-      context.queryClient.query(componentsQuery).catch(() => undefined),
-      context.queryClient
-        .query(projectQuery(params.slug))
-        .then((project) => context.queryClient.query(savedSearchesQuery(project.id)))
-        .catch(() => undefined),
-    ]),
+  // Keep the grid's toolbar stable as the first page opens.
+  loader: async ({ context, params }) => {
+    const { project } = await context.queryClient.query(projectPageQuery(params.slug));
+    if (project.can.read) await context.queryClient.query(projectRecordsQuery(project.id));
+  },
   component: ProjectEntities,
 });
 
-// Its notebook (ADR 0335): ?folder= a folder's ID or "root", ?q=, ?show=archived.
+// Its notebook (ADR 0335): ?q=, ?show=archived, ?new=entry.
 const projectNotebookRoute = createRoute({
   getParentRoute: () => projectRoute,
   path: "notebook",
   validateSearch: validateNotebookSearch,
   loader: ({ context }) => context.queryClient.query(typesQuery),
   component: ProjectNotebook,
+});
+
+const projectFoldersRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: "folders",
+  // ?folder=<id>: the folder you're in, the top level without; ?type=, ?sort=updated|newest.
+  validateSearch: validateFolderSearch,
+  component: lazyRouteComponent(() => import("./pages/project-folders"), "ProjectFolders"),
 });
 
 const projectRequestsRoute = createRoute({
@@ -458,7 +462,7 @@ const projectAutomationIndexRoute = createRoute({
   getParentRoute: () => projectAutomationRoute,
   path: "/",
   beforeLoad: async ({ context, params }) => {
-    const project = await context.queryClient.query(projectQuery(params.slug));
+    const { project } = await context.queryClient.query(projectPageQuery(params.slug));
     redirect({
       throw: true,
       to:
@@ -618,15 +622,8 @@ const entityRoute = createRoute({
     const [choices] = await Promise.all([
       // An HRID that several of the reader's projects have a record of: the page asks
       // which, as an answer rather than an error.
-      context.queryClient.query(entityQuery(params.ref, deps.project)).then(
-        // Whether the reader watches it, so its actions are all in place when they show:
-        // a button arriving later would move the others along.
-        async (entity) => {
-          if (entity.owner_project) {
-            await context.queryClient.query(watchQuery(entity.id)).catch(() => undefined);
-          }
-          return null;
-        },
+      context.queryClient.query(recordPageQuery(params.ref, deps.project)).then(
+        () => null,
         (error: unknown) => {
           const records = choicesIn(error);
           if (records) return records;
@@ -634,8 +631,6 @@ const entityRoute = createRoute({
         },
       ),
       context.queryClient.query(typesQuery),
-      // Plugins' tabs: the page shows without them if they can't be listed.
-      context.queryClient.query(componentsQuery).catch(() => undefined),
     ]);
     return { choices };
   },
@@ -808,11 +803,6 @@ const reconcileRoute = createRoute({
 const runRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "runs/$ref",
-  loader: ({ context, params }) =>
-    Promise.all([
-      context.queryClient.query(runQuery(params.ref)),
-      context.queryClient.query(actionsQuery),
-    ]),
   component: RunPage,
 });
 
@@ -898,6 +888,7 @@ const routeTree = rootRoute.addChildren([
       projectMembersRoute,
       projectEntitiesRoute,
       projectNotebookRoute,
+      projectFoldersRoute,
       projectRequestsRoute,
       projectStockRoute,
       projectEntityNewRoute,

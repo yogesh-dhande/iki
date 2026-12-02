@@ -4,7 +4,6 @@
     "APP": "iki/core.App",
     "BAT": "Iki's batches of runs",
     "COL": "iki/core.Collection",
-    "NBF": "iki/core.NotebookFolder",
     "NBK": "iki/core.NotebookEntry",
     "NPT": "iki/core.NotebookProtocol",
     "NPV": "iki/core.NotebookProtocolVersion",

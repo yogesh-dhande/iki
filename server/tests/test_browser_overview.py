@@ -42,7 +42,7 @@ def latest_requests(request: Request) -> bool:
 
 def recent_changes(request: Request) -> bool:
     return request.method == "GET" and bool(
-        re.search(r"/api/v1/projects/[^/]+/changes", request.url)
+        re.search(r"/api/v1/projects/[^/]+/overview$", request.url)
     )
 
 

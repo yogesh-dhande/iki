@@ -9,6 +9,7 @@
  * one the reader can read; one only in a project they aren't in never appears.
  */
 
+import type { Schemas } from "@ikisci/sdk";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -68,6 +69,7 @@ import {
   useReadableProjects,
   type ListSearch,
 } from "../lists";
+import { MAX_FILED } from "../folders";
 import { MAX_BATCH } from "../runs";
 import { TypeDot, TypeWithDot } from "../type-color";
 import { buttonClass, Loading, ProblemAlert, RelativeTime, TypeName } from "../ui";
@@ -82,6 +84,7 @@ import {
 } from "./entity-filters";
 import { PluginPlace } from "./plugin-place";
 import { ReassignDialog } from "./reassign";
+import { RecordsFilingDialog } from "./record-folders";
 import { RecordSheet } from "./record-sheet";
 import { ExportRecords, manyFormats } from "./records-export";
 import { SavedSearches } from "./saved-searches";
@@ -515,6 +518,7 @@ function directionWords(field: FieldDef, descending: boolean): string {
  */
 export function EntityGrid({
   project: fixedProject,
+  projectGrid,
   types,
   search,
   change,
@@ -529,6 +533,11 @@ export function EntityGrid({
   pills = false,
 }: GridScope & {
   project?: Project | undefined;
+  projectGrid?: {
+    views: Schemas["ComponentOut"][];
+    saved: Schemas["SavedSearchOut"][];
+    counts: Schemas["CountsOut"] | null;
+  };
   types: EntityType[];
   search: ListSearch;
   change: (update: (prev: ListSearch) => ListSearch, replace?: boolean) => void;
@@ -544,7 +553,7 @@ export function EntityGrid({
   };
   const across = !fixedProject;
   // Across projects, the project the reader picked, if any: it's then held to it.
-  const { projects: readable, ready: projectsLoaded } = useReadableProjects();
+  const { projects: readable, ready: projectsLoaded } = useReadableProjects(across);
   const chosen = across ? readable.find((p) => p.slug === search.project) : undefined;
   const project = fixedProject ?? chosen;
   // With one type to offer, it's that type's grid.
@@ -604,7 +613,8 @@ export function EntityGrid({
   // the API would answer for it: it isn't searched across every project instead.
   const unknownProject = across && Boolean(search.project) && !chosen;
   // Plugins' components that show this type's results another way (ADR 0117), in a project.
-  const components = useQuery(componentsQuery).data ?? [];
+  const installed = useQuery({ ...componentsQuery, enabled: !projectGrid });
+  const components = projectGrid?.views ?? installed.data ?? [];
   const views = project ? gridViews(type?.name, types, components) : [];
   const shownAs = views.find((v) => v.component.name === search.view);
   const list = useInfiniteQuery({
@@ -614,7 +624,8 @@ export function EntityGrid({
   // How many there are, when the counts know: of the types it shows, current ones, with no
   // search or filter. The sidebar asks the same, so it's usually there already.
   const countable = !unknownProject && !search.collection && !search.run && show === "current";
-  const counts = useQuery({ ...countsQuery(project?.id), enabled: countable });
+  const counted = useQuery({ ...countsQuery(project?.id), enabled: countable && !projectGrid });
+  const counts = projectGrid ? projectGrid.counts : counted.data;
   const applyFilters = (next: Filter[]) => {
     navigate({
       search: (prev) => ({ ...prev, filters: next.length ? next : undefined }),
@@ -683,8 +694,12 @@ export function EntityGrid({
   const pickedRows = rows.filter((e) => picked.has(e.hrid));
   // What's picked runs, or is reassigned (ADR 0122), in a project: the grid's, or across
   // projects, one every picked record is in.
+  const pickedProjects = useReadableProjects(!across && pickedRows.length > 0);
+  const runProjects = across ? readable : pickedProjects.projects;
   const shared = across
-    ? readable.filter((p) => pickedRows.every((e) => (e.projects ?? []).some((q) => q.id === p.id)))
+    ? runProjects.filter((p) =>
+        pickedRows.every((e) => (e.projects ?? []).some((q) => q.id === p.id)),
+      )
     : [];
   const runIn = project?.can.run.length
     ? project
@@ -692,7 +707,7 @@ export function EntityGrid({
       ? shared.find((p) => p.can.run.length && !p.archived)
       : undefined;
   const owners = new Set(pickedRows.map((e) => e.owner_project?.id));
-  const owner = owners.size === 1 ? readable.find((p) => owners.has(p.id)) : undefined;
+  const owner = owners.size === 1 ? runProjects.find((p) => owners.has(p.id)) : undefined;
   const editIn = project ?? owner;
   const assignable = Boolean(type?.fields.some((f) => f.assignment));
   const reassignable = Boolean(assignable && editIn?.can.edit && !editIn.archived);
@@ -701,8 +716,11 @@ export function EntityGrid({
   const acts = across ? readable.some(actsIn) : Boolean(project && actsIn(project));
   // Records of a type that exports a file (ADR 0229) are picked to export, by any reader.
   const shownTypes = type ? [type.name] : [...new Set(rows.map((e) => e.type))];
-  const selectable = acts || manyFormats(shownTypes, types).length > 0;
+  // Filed in the project's folders by its Editors (ADR 0337).
+  const files = Boolean(project?.can.edit && !project.archived);
+  const selectable = acts || files || manyFormats(shownTypes, types).length > 0;
   const [reassigning, setReassigning] = useState(false);
+  const [filing, setFiling] = useState<"add" | "move" | null>(null);
   // The list being edited as a sheet, if one is.
   const [sheet, setSheet] = useState<string | null>(null);
   const allPicked = rows.length > 0 && rows.every((e) => picked.has(e.hrid));
@@ -800,7 +818,7 @@ export function EntityGrid({
       : fixed.length === 0
         ? null
         : new Set(fixed.flatMap((f) => (Array.isArray(f.value) ? f.value.map(String) : [])));
-  const exact = countable && covered !== undefined ? countOf(counts.data, covered) : null;
+  const exact = countable && covered !== undefined ? countOf(counts ?? undefined, covered) : null;
   const loaded = list.hasNextPage ? `${String(rows.length)}+` : String(rows.length);
   // Unnarrowed, the count the counts know, if they do; narrowed, how many of them match.
   const shown = !narrowed && exact !== null ? exact : rows.length;
@@ -835,6 +853,7 @@ export function EntityGrid({
     ) : (
       <RecordSheet
         type={sheetType}
+        types={types}
         project={fixedProject}
         records={rows}
         more={list}
@@ -1023,8 +1042,8 @@ export function EntityGrid({
       </div>
       {pills ? (
         <TypePills
-          counts={counts.data?.types}
-          total={counts.data?.total}
+          counts={counts?.types}
+          total={counts?.total}
           types={types}
           chosen={type}
           onPick={pickType}
@@ -1049,7 +1068,7 @@ export function EntityGrid({
         <CollectionBanner reference={search.collection} project={project} />
       ) : null}
       {!library || !project || search.collection ? null : (
-        <SavedSearches project={project} search={search} />
+        <SavedSearches project={project} search={search} items={projectGrid?.saved} />
       )}
       {shownAs && project ? (
         <ShownAs
@@ -1129,6 +1148,28 @@ export function EntityGrid({
                   Run action{across && !project ? ` in ${runIn.name}` : ""}
                 </Link>
               ) : null}
+              {picked.size && picked.size <= MAX_FILED && files ? (
+                <>
+                  <button
+                    type="button"
+                    className={buttonClass()}
+                    onClick={() => {
+                      setFiling("add");
+                    }}
+                  >
+                    Add to folder…
+                  </button>
+                  <button
+                    type="button"
+                    className={buttonClass()}
+                    onClick={() => {
+                      setFiling("move");
+                    }}
+                  >
+                    Move to folder…
+                  </button>
+                </>
+              ) : null}
               {picked.size ? (
                 <ExportRecords
                   filter={filter}
@@ -1150,6 +1191,17 @@ export function EntityGrid({
                 </button>
               ) : null}
             </div>
+          ) : null}
+          {filing && project ? (
+            <RecordsFilingDialog
+              project={project}
+              records={pickedRows}
+              mode={filing}
+              onClose={(done) => {
+                setFiling(null);
+                if (done) setSelection({ list: listKey, hrids: new Set() });
+              }}
+            />
           ) : null}
           {reassigning && type && editIn ? (
             <ReassignDialog

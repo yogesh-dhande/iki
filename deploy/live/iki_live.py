@@ -935,6 +935,68 @@ def check_setup_storage(tools: Tools) -> None:
     assert checked.returncode == 0, checked.stdout + checked.stderr
 
 
+def check_durable_file_version_is_protected(tools: Tools) -> None:
+    """The app identity may create and read a lab file, but cannot delete its version."""
+    tools.shell(
+        """
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from uuid import uuid4
+
+from iki_server.files import storage
+
+payload = uuid4().bytes
+key = storage.blob_key(sha256(payload).hexdigest())
+name = storage.bucket()
+with TemporaryDirectory() as tmp:
+    path = Path(tmp, "live-file")
+    path.write_bytes(payload)
+    storage.upload_file(path, key, "application/octet-stream")
+before = storage.head(name, key)
+assert before and before["version"], "the durable file must have a version"
+version = before["version"]
+if storage.scheme() == "gs":
+    from google.api_core.exceptions import Forbidden
+    from iki_server.files import gcs
+
+    try:
+        gcs.clients().client.bucket(name).blob(key, generation=int(version)).delete()
+    except Forbidden:
+        pass
+    else:
+        raise AssertionError("the server could delete a durable file generation")
+else:
+    from botocore.exceptions import ClientError
+
+    try:
+        storage.client().delete_object(Bucket=name, Key=key, VersionId=version)
+    except ClientError as error:
+        assert error.response["Error"]["Code"] == "AccessDenied", error
+    else:
+        raise AssertionError("the server could delete a durable file version")
+assert storage.head(name, key, version) == before, "the durable version must remain readable"
+"""
+    )
+
+
+def check_aws_dr_recovery_window(database: Mapping[str, Any], backup: Mapping[str, Any]) -> None:
+    """Read the retention actually applied by RDS in each region."""
+    assert int(database["BackupRetentionPeriod"]) == 35, database
+    assert int(backup["BackupRetentionPeriod"]) >= int(database["BackupRetentionPeriod"]), backup
+
+
+def check_gcp_file_recovery_window(database: Mapping[str, Any], bucket: Mapping[str, Any]) -> None:
+    """The dual-region bucket must keep deleted file generations through Cloud SQL PITR."""
+    config = database["settings"]["backupConfiguration"]
+    assert config["pointInTimeRecoveryEnabled"] and int(config["transactionLogRetentionDays"]) == 35
+    policy = bucket["softDeletePolicy"]
+    assert (
+        int(policy["retentionDurationSeconds"])
+        >= int(config["transactionLogRetentionDays"]) * 86400
+    )
+
+
 # --- The deployment's life -----------------------------------------------------------------
 
 

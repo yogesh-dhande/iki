@@ -142,8 +142,7 @@ describe("tabs", () => {
     await renderApp("/entities/PRT-000001/");
     expect(await screen.findByRole("link", { name: "Residues" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Instrument evidence" })).toBeNull();
-    const [asked] = calls("POST", EVIDENCE_PATH);
-    expect(asked?.body).toEqual({ home: false, entity: PROTEIN_ID, limit: 1 });
+    expect(calls("POST", EVIDENCE_PATH)).toHaveLength(0);
   });
 
   it("on every record show where their search finds something for it", async () => {

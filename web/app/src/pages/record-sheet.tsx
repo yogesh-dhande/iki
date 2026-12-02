@@ -12,7 +12,6 @@
 
 import type { Problem } from "@ikisci/sdk";
 import { ApiError } from "@ikisci/sdk";
-import { useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   useEffect,
@@ -25,7 +24,7 @@ import {
 } from "react";
 
 import { afterRefreshes, iki, problemOf, signInAgain, type Project } from "../api";
-import { inSentence, typesQuery, valueText, type Entity, type EntityType } from "../entities";
+import { inSentence, valueText, type Entity, type EntityType } from "../entities";
 import { listOfItems } from "../lab-lists";
 import {
   AMOUNT,
@@ -166,12 +165,14 @@ const px = (n: number) => `calc(${String(n)}rem / 13)`;
 
 export function RecordSheet({
   type,
+  types,
   project,
   records,
   more,
   onClose,
 }: {
   type: EntityType;
+  types: readonly EntityType[];
   project: Project;
   /** The records the table has loaded, in its order, as it reads them again. */
   records: readonly Entity[];
@@ -228,7 +229,6 @@ export function RecordSheet({
   const setEditing = (next: { text: string; at: Point; typed?: boolean } | null) => {
     setEdit(next && { ...next, at: atOf(next.at) });
   };
-  const types = useQuery(typesQuery).data ?? [];
   /** The lab list (ADR 0270) a column's cells name options of, if they do. */
   const listAt = (column: SheetColumn | undefined) =>
     column?.field && !column.readOnly ? listOfItems(column.field, types) : undefined;

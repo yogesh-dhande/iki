@@ -8,8 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 
 import { problemOf } from "../api";
-import { entityAppsQuery } from "../apps";
-import { apiRef, entityQuery } from "../entities";
+import { entityQuery } from "../entities";
 import { usePageTitle } from "../layout";
 import { Loading, ProblemAlert } from "../ui";
 import { AppPanel } from "./app";
@@ -17,16 +16,13 @@ import { useEntity } from "./entity-header";
 import { NoSuchTab } from "./errors";
 
 export function EntityApp() {
-  const { entity, types } = useEntity();
+  const { entity, types, page } = useEntity();
   const { app: ref } = useParams({ from: "/entities/$ref/apps/$app" });
-  const listed = useQuery(entityAppsQuery(apiRef(entity)));
-  const tab = listed.data?.find((a) => a.hrid === ref.toUpperCase());
+  const tab = page.apps.find((a) => a.hrid === ref.toUpperCase());
   const app = useQuery({ ...entityQuery(ref), enabled: tab !== undefined });
   usePageTitle(tab ? `${tab.name} of ${entity.title} (${entity.hrid})` : undefined);
   let body: React.ReactNode;
-  if (listed.isError) body = <ProblemAlert problem={problemOf(listed.error)} />;
-  else if (!listed.data) body = <Loading label="Finding its apps…" />;
-  else if (!tab) body = <NoSuchTab />;
+  if (!tab) body = <NoSuchTab />;
   else if (app.isError) body = <ProblemAlert problem={problemOf(app.error)} />;
   else if (!app.data) body = <Loading label="Opening the app…" />;
   else {

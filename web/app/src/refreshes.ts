@@ -16,12 +16,14 @@ import type { QueryKey } from "@tanstack/react-query";
 import { NOTIFICATIONS, WEBHOOKS } from "./api";
 import { dashboardKey } from "./apps";
 import { COMPUTE } from "./compute";
-import { ENTITIES, NOTEBOOK, SAVED_SEARCHES } from "./entities";
+import { ENTITIES, NOTEBOOK, RECORD_PAGES, SAVED_SEARCHES } from "./entities";
 import { FILES } from "./files";
+import { FOLDERS } from "./folders";
 import { LAB_LISTS } from "./lab-lists";
 import { OUTSIDE_APIS } from "./outside-apis";
 import { IMPORTS } from "./pages/project-imports";
 import { WORK } from "./people";
+import { PROJECT_OVERVIEWS, PROJECT_PAGES, PROJECT_RECORDS, projectOverviewQuery } from "./project";
 import { QUARANTINE } from "./quarantine";
 import { REGISTRIES } from "./registries";
 import { intakeQuery } from "./requests";
@@ -64,6 +66,7 @@ const ME = ["me"] as const;
 const VIEWS = ["views"] as const;
 const EXPORTS = ["entity-exports"] as const;
 const COSTS = ["costs"] as const;
+const CONTRIBUTORS = [...ENTITIES, "contributors"] as const;
 
 /**
  * Every write the app makes, and what it refreshes. Keys are prefixes: `ENTITIES` refreshes
@@ -103,7 +106,7 @@ export const REFRESHES = {
   "POST /api/v1/signatures/{signature_id}/withdrawal": () => [ENTITIES],
   // A request sent shows in the project it's sent to as well as its own.
   "POST /api/v1/entities/{ref}/submit": () => [ENTITIES, PROJECTS],
-  "PUT /api/v1/entities/{ref}/watch": ({ ref }) => [[...NOTIFICATIONS, "watch", ref]],
+  "PUT /api/v1/entities/{ref}/watch": ({ ref }) => [[...NOTIFICATIONS, "watch", ref], RECORD_PAGES],
   "POST /api/v1/entity-exports": () => [EXPORTS],
   "POST /api/v1/collections": () => [ENTITIES],
   "POST /api/v1/collections/{ref}/freeze": () => [ENTITIES],
@@ -111,6 +114,25 @@ export const REFRESHES = {
   "POST /api/v1/apps/check": NOTHING,
   "POST /api/v1/projects/{project_id}/sheet-edits": () => [ENTITIES],
   "POST /api/v1/projects/{project_id}/sheet-edits/check": NOTHING,
+
+  // Folders (ADR 0337): the tree, the record header's paths, and its audit trail.
+  "POST /api/v1/projects/{project_id}/folders": () => [FOLDERS],
+  "PATCH /api/v1/projects/{project_id}/folders/{folder_id}": () => [
+    FOLDERS,
+    RECORD_PAGES,
+    CONTRIBUTORS,
+  ],
+  "DELETE /api/v1/projects/{project_id}/folders/{folder_id}": () => [
+    FOLDERS,
+    RECORD_PAGES,
+    CONTRIBUTORS,
+  ],
+  "POST /api/v1/projects/{project_id}/folder-moves": () => [FOLDERS, RECORD_PAGES, CONTRIBUTORS],
+  "POST /api/v1/projects/{project_id}/folder-placements": () => [
+    FOLDERS,
+    RECORD_PAGES,
+    CONTRIBUTORS,
+  ],
 
   // Registries and lab lists
   "PATCH /api/v1/entries/{ref}": () => [ENTITIES, REGISTRIES],
@@ -127,15 +149,26 @@ export const REFRESHES = {
 
   // Projects
   "POST /api/v1/projects": () => [PROJECTS, ME],
-  "PATCH /api/v1/projects/{project_id}": () => [PROJECTS],
-  "PUT /api/v1/projects/{project_id}/members/users/{user_id}": () => [PROJECTS, ME],
-  "PUT /api/v1/projects/{project_id}/members/teams/{team_id}": () => [PROJECTS, ME],
-  "DELETE /api/v1/projects/{project_id}/members/{membership_id}": () => [PROJECTS, ME],
-  "PUT /api/v1/projects/{project_id}/members/{membership_id}/lab-roles": () => [PROJECTS, ME],
-  "PUT /api/v1/projects/{project_id}/dashboard": ({ project_id }) => [dashboardKey(project_id)],
-  "DELETE /api/v1/projects/{project_id}/dashboard": ({ project_id }) => [dashboardKey(project_id)],
+  "PATCH /api/v1/projects/{project_id}": () => [ENTITIES, PROJECTS],
+  "PUT /api/v1/projects/{project_id}/members/users/{user_id}": () => [ENTITIES, PROJECTS, ME],
+  "PUT /api/v1/projects/{project_id}/members/teams/{team_id}": () => [ENTITIES, PROJECTS, ME],
+  "DELETE /api/v1/projects/{project_id}/members/{membership_id}": () => [ENTITIES, PROJECTS, ME],
+  "PUT /api/v1/projects/{project_id}/members/{membership_id}/lab-roles": () => [
+    ENTITIES,
+    PROJECTS,
+    ME,
+  ],
+  "PUT /api/v1/projects/{project_id}/dashboard": ({ project_id }) => [
+    dashboardKey(project_id),
+    projectOverviewQuery(project_id).queryKey,
+  ],
+  "DELETE /api/v1/projects/{project_id}/dashboard": ({ project_id }) => [
+    dashboardKey(project_id),
+    projectOverviewQuery(project_id).queryKey,
+  ],
   "PUT /api/v1/projects/{project_id}/intake": ({ project_id }) => [
     intakeQuery(project_id).queryKey,
+    PROJECT_PAGES,
   ],
   "POST /api/v1/projects/{project_id}/bundles": ({ project_id }) => [
     [...PROJECTS, project_id, "bundles"],
@@ -143,10 +176,16 @@ export const REFRESHES = {
   // Turned off or on, a project's records say so where they'd show what it makes.
   "POST /api/v1/projects/{project_id}/calculations/{name}/disable": () => [RUNS, ENTITIES],
   "POST /api/v1/projects/{project_id}/calculations/{name}/enable": () => [RUNS, ENTITIES],
-  "POST /api/v1/projects/{project_id}/triggers/{name}/disable": () => [RUNS],
-  "POST /api/v1/projects/{project_id}/triggers/{name}/enable": () => [RUNS],
+  "POST /api/v1/projects/{project_id}/triggers/{name}/disable": ({ project_id }) => [
+    RUNS,
+    projectOverviewQuery(project_id).queryKey,
+  ],
+  "POST /api/v1/projects/{project_id}/triggers/{name}/enable": ({ project_id }) => [
+    RUNS,
+    projectOverviewQuery(project_id).queryKey,
+  ],
   // Applied, a starter sets the project's people's roles as well as its procedures.
-  "POST /api/v1/starters/{name}/apply": () => [STARTERS, PROJECTS, ME],
+  "POST /api/v1/starters/{name}/apply": () => [STARTERS, PROJECTS, PROJECT_PAGES, ME],
   "POST /api/v1/starters/{name}/preview": NOTHING,
   "POST /api/v1/starters/{name}/default": () => [STARTERS],
   "POST /api/v1/starters/{name}/default/clear": () => [STARTERS],
@@ -222,9 +261,9 @@ export const REFRESHES = {
   "POST /api/v1/reconciliations/{reconciliation_id}/cancel": () => [STORAGE],
 
   // Compute
-  "POST /api/v1/compute/budgets": () => [COSTS],
-  "PATCH /api/v1/compute/budgets/{budget_id}": () => [COSTS],
-  "DELETE /api/v1/compute/budgets/{budget_id}": () => [COSTS],
+  "POST /api/v1/compute/budgets": () => [COSTS, PROJECT_OVERVIEWS],
+  "PATCH /api/v1/compute/budgets/{budget_id}": () => [COSTS, PROJECT_OVERVIEWS],
+  "DELETE /api/v1/compute/budgets/{budget_id}": () => [COSTS, PROJECT_OVERVIEWS],
   "POST /api/v1/compute/quotas": () => [COMPUTE],
   "PATCH /api/v1/compute/quotas/{quota_id}": () => [COMPUTE],
   "DELETE /api/v1/compute/quotas/{quota_id}": () => [COMPUTE],
@@ -246,9 +285,9 @@ export const REFRESHES = {
   "POST /api/v1/notifications/read": () => [NOTIFICATIONS],
   "PATCH /api/v1/me/notification-settings": () => [[...NOTIFICATIONS, "settings"]],
   "POST /api/v1/webhooks": () => [WEBHOOKS],
-  "POST /api/v1/projects/{project_id}/webhooks": () => [WEBHOOKS],
+  "POST /api/v1/projects/{project_id}/webhooks": () => [WEBHOOKS, PROJECT_OVERVIEWS],
   "PATCH /api/v1/webhooks/{webhook_id}": () => [WEBHOOKS],
-  "DELETE /api/v1/webhooks/{webhook_id}": () => [WEBHOOKS],
+  "DELETE /api/v1/webhooks/{webhook_id}": () => [WEBHOOKS, PROJECT_OVERVIEWS],
   "POST /api/v1/webhooks/{webhook_id}/rotate-secret": () => [WEBHOOKS],
   "POST /api/v1/webhooks/{webhook_id}/ping": ({ webhook_id }) => [
     [...WEBHOOKS, "deliveries", webhook_id],
@@ -261,8 +300,8 @@ export const REFRESHES = {
     [...WEBHOOKS, "delivery", delivery_id],
   ],
   "PATCH /api/v1/webhook-policy": () => [WEBHOOKS],
-  "POST /api/v1/saved-searches": () => [SAVED_SEARCHES],
-  "DELETE /api/v1/saved-searches/{saved_id}": () => [SAVED_SEARCHES],
+  "POST /api/v1/saved-searches": () => [SAVED_SEARCHES, PROJECT_RECORDS],
+  "DELETE /api/v1/saved-searches/{saved_id}": () => [SAVED_SEARCHES, PROJECT_RECORDS],
 } satisfies { readonly [W in Write]?: Refreshes<W> };
 
 /** A receipt changed: the receipts awaiting it, and its history. */

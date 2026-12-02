@@ -8,6 +8,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from django.db.models import QuerySet
 from django.http import HttpRequest
 from ninja import Field, Query, Router, Schema, Status
 
@@ -157,8 +158,14 @@ def list_saved_searches(request: HttpRequest, filters: Query[SavedSearchFilters]
         searches = services.visible(me, project(me, filters.project, Action.PROJECT_READ))
         if filters.mine:
             searches = searches.filter(created_by=me)
+    return saved_search_page(me, searches, filters)
+
+
+def saved_search_page(
+    me: User, searches: QuerySet[SavedSearch], params: PageParams
+) -> dict[str, Any]:
     found = page_by(
-        searches.select_related("project__team", "created_by"), filters, by=("name", "pk")
+        searches.select_related("project__team", "created_by"), params, by=("name", "pk")
     )
     return {**found, "items": [_out(me, s) for s in found["items"]]}
 

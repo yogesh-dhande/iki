@@ -8,7 +8,8 @@ import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 
 import type { Project } from "../api";
-import { machineTime, money, monthName, projectCostsQuery, type CostSummary } from "../costs";
+import { machineTime, money, monthName, type CostSummary } from "../costs";
+import { projectOverviewQuery } from "../project";
 import { useSettled } from "../settling";
 import { BudgetMeter, EnforceBadge } from "./budget-meter";
 
@@ -84,7 +85,10 @@ export function CostTable({
 /** This month's cost of the project's runs, and its budget, on its overview; nothing if
  * it has no budget and its runs cost nothing. */
 export function ProjectCosts({ project }: { project: Project }) {
-  const read = useQuery(projectCostsQuery(project.id));
+  const read = useQuery({
+    ...projectOverviewQuery(project.id),
+    select: (overview) => overview.costs,
+  });
   useSettled(!read.isLoading);
   const report = read.data;
   if (!report || (!report.groups.length && !report.budget)) return null;

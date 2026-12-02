@@ -85,6 +85,34 @@ def viewers_notification(w: World) -> tuple[str, Any]:
     return f"/notifications/{note.pk}", {"read": True}
 
 
+def folder_change(operation: str) -> Build:
+    def build(w: World) -> tuple[str, Any]:
+        from iki_server.entities.models import Folder
+
+        folder = Folder.objects.create(project=w.project, name="Results")
+        base = f"/projects/{w.project.pk}"
+        match operation:
+            case "rename":
+                return f"{base}/folders/{folder.pk}", {"name": "Methods"}
+            case "delete":
+                return f"{base}/folders/{folder.pk}", None
+            case "move":
+                return f"{base}/folder-moves", {
+                    "folders": [{"id": str(folder.pk), "position": 1}],
+                    "parent": None,
+                }
+            case "place":
+                return f"{base}/folder-placements", {
+                    "records": [str(_entity(w).pk)],
+                    "from_folder": None,
+                    "to_folder": str(folder.pk),
+                }
+            case _:
+                raise ValueError(operation)
+
+    return build
+
+
 def viewer_grant(w: World) -> tuple[str, Any]:
     membership = w.project.memberships.get(user=w.users["viewer"])
     return f"/projects/{w.project.pk}/members/{membership.pk}", None
@@ -1473,6 +1501,19 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     ),
     ("GET", "/project-roles", fixed("/project-roles"), row(200)),
     ("GET", "/projects/{project_id}/members", project("/members"), visible(200)),
+    (
+        "GET",
+        "/projects/{slug}/page",
+        lambda w: (f"/projects/{w.project.slug}/page", None),
+        visible(200),
+    ),
+    ("GET", "/projects/{project_id}/overview", project("/overview"), visible(200, org_admin=403)),
+    (
+        "GET",
+        "/projects/{project_id}/records-page",
+        project("/records-page"),
+        visible(200, org_admin=403),
+    ),
     ("GET", "/projects/{project_id}/costs", project("/costs"), visible(200)),
     (
         "GET",
@@ -1639,6 +1680,8 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         visible(403, **dict.fromkeys(ENTITY_EDITORS, 201)),
     ),
     ("GET", "/entities/{ref}", entity(), readers(200)),
+    ("GET", "/entities/{ref}/page", entity("/page"), readers(200)),
+    ("GET", "/entities/{ref}/overview", entity("/overview"), readers(200)),
     (
         "PATCH",
         "/entities/{ref}",
@@ -1986,6 +2029,7 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     # A queued run has no results to compare with yet: those who may run it are told so.
     ("POST", "/runs/{ref}/reproduce", run("/reproduce", {}), editors(409)),
     ("GET", "/runs/{ref}/effects", run("/effects"), readers(200)),
+    ("GET", "/runs/{ref}/page", run("/page"), readers(200)),
     ("GET", "/runs/{ref}/attempts", run("/attempts"), readers(200)),
     ("GET", "/runs/{ref}/artifacts", run("/artifacts"), readers(200)),
     # It has none: readers learn that; others, that there's no such run.
@@ -2672,13 +2716,52 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         stock_lots,
         visible(200, org_admin=403),
     ),
-    # A project's notebook: its folders and entries, for whoever reads the project.
+    # Folder organization uses project roles, while record paths need record read access.
     (
         "GET",
-        "/projects/{project_id}/notebook/folders",
-        project("/notebook/folders"),
+        "/projects/{project_id}/folder-contents",
+        project("/folder-contents"),
         visible(200, org_admin=403),
     ),
+    (
+        "GET",
+        "/projects/{project_id}/folders",
+        project("/folders"),
+        visible(200, org_admin=403),
+    ),
+    (
+        "POST",
+        "/projects/{project_id}/folders",
+        project("/folders", {"name": "Results"}),
+        visible(201, viewer=403, org_admin=403),
+    ),
+    (
+        "PATCH",
+        "/projects/{project_id}/folders/{folder_id}",
+        folder_change("rename"),
+        visible(200, viewer=403, org_admin=403),
+    ),
+    (
+        "POST",
+        "/projects/{project_id}/folder-moves",
+        folder_change("move"),
+        visible(200, viewer=403, org_admin=403),
+    ),
+    (
+        "POST",
+        "/projects/{project_id}/folder-placements",
+        folder_change("place"),
+        visible(200, viewer=403, org_admin=403),
+    ),
+    (
+        "DELETE",
+        "/projects/{project_id}/folders/{folder_id}",
+        folder_change("delete"),
+        visible(204, viewer=403, org_admin=403),
+    ),
+    ("GET", "/entities/{ref}/folders", entity("/folders"), readers(200)),
+    ("GET", "/entities/{ref}/organization-events", entity("/organization-events"), readers(200)),
+    # A project's notebook: its entries, for whoever reads the project.
     (
         "GET",
         "/projects/{project_id}/notebook/entries",

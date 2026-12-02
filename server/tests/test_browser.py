@@ -32,6 +32,7 @@ from playwright.sync_api import (
     Locator,
     Page,
     Playwright,
+    Request,
     Route,
     expect,
     sync_playwright,
@@ -1440,20 +1441,10 @@ def test_a_projects_automation_and_tabs_fit_any_screen(
     page.context.close()
 
 
-@pytest.mark.parametrize("press", ["across", "after"])
-def test_a_projects_tabs_stay_put_as_their_counts_and_tabs_arrive(
-    open_as: Any, world: World, press: str
-) -> None:
-    """A tab is where it's first drawn. The Entities count and the installed types (which
-    say whether there's a Requests tab) are held back, then answered, while Runs is pressed
-    on a phone: "across" presses it as soon as it can be pressed, and lets go after they
-    arrive; "after" clicks, once they have, where Runs was first drawn. Either opens Runs.
-    It didn't: drawn before them, Runs moved right as they arrived, so a press that began
-    on it ended on Entities, and Firefox clicked their row instead, which opens nothing;
-    and a click where it had been opened Entities or Requests."""
+def test_a_projects_tabs_stay_put_while_its_records_load(open_as: Any, world: World) -> None:
+    """The complete tab strip stays in place as the selected tab reads its own data."""
     from iki_server.entities import requests
 
-    # A service: it has a Requests tab, which it knows of once the types are answered.
     requests.set_intake(
         world.project,
         types=["acme/protein.AssayRequest"],
@@ -1463,87 +1454,36 @@ def test_a_projects_tabs_stay_put_as_their_counts_and_tabs_arrive(
     )
     page: Page = open_as("admin", f"/projects/{world.project.slug}/")
     page.set_viewport_size({"width": 390, "height": 844})
-    held: list[Route] = []
-    counts = re.compile(rf"/api/v1/entities/counts\?project={world.project.id}$")
-    types = re.compile(r"/api/v1/entity-types(\?[^/]*)?$")
-    page.route(counts, lambda route: held.append(route))
-    page.route(types, lambda route: held.append(route))
-    page.reload()
-    deadline = time.monotonic() + 10
-    while len(held) < 2 and time.monotonic() < deadline:
-        page.wait_for_timeout(50)
-    assert len(held) == 2, [r.request.url for r in held]
-
-    def answer_them() -> None:
-        for route in held:
-            route.continue_()
-        page.unroute(counts)
-        page.unroute(types)
-
     tabs = page.get_by_role("navigation", name="Project")
-    runs = tabs.get_by_role("link", name="Runs", exact=True)
-    page.evaluate(NEXT_FRAMES)
-    # What's in the tabs' place while they're held: as tall as the tabs, where they'll be.
-    holding = page.locator(".tabs.project-tabs:visible").bounding_box()
-    # Where Runs can first be pressed: now, if the tabs can be pressed before they're known.
-    early = runs.is_visible()
-    if not early:
-        answer_them()
-    runs.wait_for()
-    # Past a phone's edge, as the tabs before it are: swiped to, as a person would.
-    runs.scroll_into_view_if_needed()
-    page.evaluate(NEXT_FRAMES)
-    first = runs.bounding_box()
-    assert first
-    x, y = first["x"] + first["width"] / 2, first["y"] + first["height"] / 2
-
-    def answered() -> None:
-        tabs.get_by_role("link", name=re.compile(r"^Entities \d")).wait_for()
-        tabs.get_by_role("link", name=re.compile(r"^Requests\b")).wait_for()
-        page.evaluate(NEXT_FRAMES)
-
-    if press == "across":
-        page.mouse.move(x, y)
-        page.mouse.down()
-        if early:
-            answer_them()
-        answered()
-        settled = runs.bounding_box()
-        page.mouse.up()
-    else:
-        if early:
-            answer_them()
-        answered()
-        settled = runs.bounding_box()
-        page.mouse.click(x, y)
-    try:
-        page.wait_for_url(re.compile(r"/runs/$"), timeout=5000)
-    except PlaywrightTimeoutError as error:
-        raise AssertionError(
-            f"Pressed Runs at {(x, y)}, drawn at {first}, then at {settled}. " + what_happened(page)
-        ) from error
-    assert settled == first
-    assert holding == tabs.bounding_box()
+    tabs.get_by_role("link", name=re.compile(r"^Requests\b")).wait_for()
+    entities = tabs.get_by_role("link", name=re.compile(r"^Entities \d"))
+    notebook = tabs.get_by_role("link", name="Notebook", exact=True)
+    assert notebook.get_attribute("href") == f"/projects/{world.project.slug}/notebook/"
+    strip = tabs.element_handle()
+    geometry = "(tab) => [tab.offsetLeft, tab.offsetTop, tab.offsetWidth]"
+    position = entities.evaluate(geometry)
+    notebook_position = notebook.evaluate(geometry)
+    catalog = re.compile(r"/api/v1/projects/[^/]+/records-page$")
+    held: list[Route] = []
+    page.route(catalog, lambda route: held.append(route))
+    with page.expect_request(catalog):
+        entities.click()
+    assert entities.evaluate(geometry) == position
+    assert notebook.evaluate(geometry) == notebook_position
+    assert strip.evaluate("(nav) => nav.isConnected")
+    for route in held:
+        route.continue_()
+    page.unroute(catalog)
+    page.wait_for_url(re.compile(r"/entities/$"))
+    assert entities.get_attribute("aria-current") == "page"
+    assert strip.evaluate("(nav) => nav.isConnected")
     assert page.evaluate(NO_SIDEWAYS_SCROLL)
     assert_clean(page)
     page.context.close()
 
 
-@pytest.mark.parametrize("press", ["across", "after"])
-def test_a_records_tabs_stay_put_as_its_links_and_apps_arrive(
-    open_as: Any, world: World, press: str
-) -> None:
-    """A record's tab is where it's first drawn, as a project's is. Its links, which its
-    Lineage tab counts, and the apps about it, each a tab of its own, are held back, then
-    answered, while Audit trail is pressed on a phone: "across" presses it as soon as it can
-    be pressed, and lets go after they arrive; "after" clicks, once they have, where it was
-    first drawn. Either opens its audit trail. It didn't: drawn before them, Audit trail
-    moved 31 px right as Lineage's count arrived, so a press near its start that began on
-    it ended on Lineage, and a click there opened Lineage.
-
-    Then the tabs stay as they are while the audit trail opens. Its tab's link carries the
-    record's project, so the record is read again under it, held back here: each tab drew
-    its own strip, so the one pressed was replaced when the audit trail came."""
+def test_a_records_tabs_stay_put_while_the_audit_trail_opens(open_as: Any, world: World) -> None:
+    """Keep the same tab strip under the reader's thumb while the tab's own data arrives."""
     from iki_server.entities import services as entities
 
     made = entities.create(
@@ -1555,88 +1495,40 @@ def test_a_records_tabs_stay_put_as_its_links_and_apps_arrive(
     hrid = Entity.objects.get(pk=made.entity.pk).hrid
     page: Page = open_as("admin", f"/entities/{hrid}/")
     page.set_viewport_size({"width": 390, "height": 844})
-    held: list[Route] = []
-    # By its HRID, or its ID if it's a registry entry's record.
-    graph = re.compile(r"/api/v1/entities/[^/?]+/graph\?up=1&down=1$")
-    apps = re.compile(r"/api/v1/entities/[^/?]+/apps(\?[^/]*)?$")
-    page.route(graph, lambda route: held.append(route))
-    page.route(apps, lambda route: held.append(route))
-    page.reload()
-    deadline = time.monotonic() + 10
-    while len(held) < 2 and time.monotonic() < deadline:
-        page.wait_for_timeout(50)
-    assert sorted(r.request.url.rsplit("/", 1)[-1] for r in held) == [
-        # The tabs' first page of apps (APP_TABS_SHOWN in web/app/src/apps.ts).
-        "apps?limit=20",
-        "graph?up=1&down=1",
-    ], [r.request.url for r in held]
-
-    def answer_them() -> None:
-        for route in held:
-            route.continue_()
-        page.unroute(graph)
-        page.unroute(apps)
-
     tabs = page.get_by_role("navigation", name="Record")
+    tabs.get_by_role("link", name=re.compile(r"^Lineage\W+\d")).wait_for()
     trail = tabs.get_by_role("link", name=re.compile(r"^Audit trail\b"))
-    page.evaluate(NEXT_FRAMES)
-    # What's in the tabs' place while they're held: as tall as the tabs, where they'll be.
-    holding = page.locator(".tabs.record-tabs:visible").bounding_box()
-    # Where Audit trail can first be pressed: now, if the tabs can be pressed before
-    # they're known.
-    early = trail.is_visible()
-    if not early:
-        answer_them()
-    trail.wait_for()
-    first = trail.bounding_box()
-    assert first
-    # Near its start, as a thumb reaching from the left takes it: its count makes it wide
-    # enough that its middle stays on it when it moves.
-    x, y = first["x"] + 8, first["y"] + first["height"] / 2
-
-    def answered() -> None:
-        tabs.get_by_role("link", name=re.compile(r"^Lineage\W+\d")).wait_for()
-        page.evaluate(NEXT_FRAMES)
-
-    # The record, read again under its project once the audit trail is asked for.
-    again = re.compile(rf"/api/v1/entities/{hrid}\?project=")
-    record: list[Route] = []
-    page.route(again, lambda route: record.append(route))
-    if press == "across":
-        page.mouse.move(x, y)
-        page.mouse.down()
-        if early:
-            answer_them()
-        answered()
-        settled = trail.bounding_box()
-        page.mouse.up()
-    else:
-        if early:
-            answer_them()
-        answered()
-        settled = trail.bounding_box()
-        page.mouse.click(x, y)
-    try:
-        page.wait_for_url(re.compile(rf"/entities/{hrid}/audit/"), timeout=5000)
-    except PlaywrightTimeoutError as error:
-        raise AssertionError(
-            f"Pressed Audit trail at {(x, y)}, drawn at {first}, then at {settled}. "
-            + what_happened(page)
-        ) from error
-    assert settled == first
-    # The strip on screen while the record is read again is the one the audit trail has.
-    deadline = time.monotonic() + 10
-    while not record and time.monotonic() < deadline:
-        page.wait_for_timeout(50)
-    assert record
     strip = tabs.element_handle()
-    for route in record:
+    before = trail.bounding_box()
+    assert before
+    # Changing the current tab can scroll the strip horizontally. Check its position
+    # within the strip independently of that scrolling.
+    geometry = "(tab) => [tab.offsetLeft, tab.offsetTop, tab.offsetWidth]"
+    position = trail.evaluate(geometry)
+    revisions = re.compile(r"/api/v1/entities/[^/?]+/revisions(\?|$)")
+    held: list[Route] = []
+    page.route(revisions, lambda route: held.append(route))
+    summary = re.compile(rf"/api/v1/entities/{hrid}/page(\?|$)")
+    repeated: list[str] = []
+
+    def sent(request: Request) -> None:
+        if summary.search(request.url):
+            repeated.append(request.url)
+
+    page.on("request", sent)
+    # A press near the start of the tab used to land on Lineage when the count arrived.
+    with page.expect_request(revisions):
+        page.mouse.click(before["x"] + 8, before["y"] + before["height"] / 2)
+    page.wait_for_url(re.compile(rf"/entities/{hrid}/audit/"))
+    assert trail.evaluate(geometry) == position
+    assert strip.evaluate("(nav) => nav.isConnected")
+    for route in held:
         route.continue_()
-    page.unroute(again)
+    page.unroute(revisions)
     page.get_by_role("group", name="Show").get_by_role("button", name="Timeline").wait_for()
     page.evaluate(NEXT_FRAMES)
     assert strip.evaluate("(nav) => nav.isConnected")
-    assert holding == strip.bounding_box() == tabs.bounding_box()
+    assert repeated == []
     assert page.evaluate(NO_SIDEWAYS_SCROLL)
     assert_clean(page)
     page.context.close()
@@ -3059,18 +2951,23 @@ def test_dna_feature_library_workflow_in_the_sequence_viewer(
 
     def with_library_result(route: Route) -> None:
         response = route.fetch()
-        entity = response.json()
+        answer = response.json()
+        entity = answer["record"]
+        if answer["type"] is not None:
+            fields = answer["type"]["fields"]
+            original = next(field for field in fields if field["name"] == "features")
+            fields.append({**original, "name": "library_features", "computed": True})
         entity["values"].update(
             library_features=result,
             library_annotated_with="Routine cloning-vector features 1.0"
             if result is not None
             else None,
         )
-        route.fulfill(response=response, json=entity)
+        route.fulfill(response=response, json=answer)
 
     page.route(re.compile(r"/api/v1/entity-types(\?[^/]*)?$"), with_library_field)
     page.route(re.compile(r"/api/v1/actions\?takes="), with_library_action)
-    page.route(re.compile(rf"/api/v1/entities/{hrid}(?:\?.*)?$"), with_library_result)
+    page.route(re.compile(rf"/api/v1/entities/{hrid}/page(?:\?.*)?$"), with_library_result)
     page.set_viewport_size({"width": 390, "height": 844})
     viewer = f"/entities/{hrid}/viewers/sequence/?project=kinase-atlas"
     page.goto(viewer)
@@ -3086,12 +2983,14 @@ def test_dna_feature_library_workflow_in_the_sequence_viewer(
     assert action.input_value() == action_name
     page.get_by_role("group", name="Sequence").get_by_text(accession).wait_for()
 
-    # The Lineage tab's count is held back until after the feature is shown, so the record's
-    # tabs settle (and the one you're on is brought into view across them) with the reader
-    # scrolled down to the feature: that mustn't take the page back up to the tabs.
-    lineage: list[Route] = []
-    graph = re.compile(r"/api/v1/entities/[^/]+/graph\?")
-    page.route(graph, lambda route: lineage.append(route))
+    # A viewer has its record header without fetching the Lineage tab's graph.
+    lineage: list[str] = []
+
+    def sent(request: Request) -> None:
+        if re.search(r"/api/v1/entities/[^/]+/graph\?", request.url):
+            lineage.append(request.url)
+
+    page.on("request", sent)
     result = [
         {
             "type": "promoter",
@@ -3120,11 +3019,8 @@ def test_dna_feature_library_workflow_in_the_sequence_viewer(
     page.locator(shown).wait_for()
     assert page.evaluate(IN_VIEW, shown)
     tabs = page.locator("nav.record-tabs")
-    assert lineage and tabs.is_hidden()
-    page.unroute(graph)
-    for held in lineage:
-        held.continue_()
     tabs.wait_for()
+    assert lineage == []
     assert page.evaluate(IN_VIEW, shown)
     assert page.get_by_role("heading", name="Features", exact=True).is_visible()
     assert page.evaluate("() => document.documentElement.scrollWidth - innerWidth <= 1")
@@ -3456,6 +3352,7 @@ def test_a_records_lists_of_objects_and_its_map_from_another_records_sequence(
     plugin's is its DNA sequence's (ADR 0163): its rail draws its own features along that
     sequence, and its features field says how many, with them listed in a Features card.
     A list of objects nothing draws reads as a table, never as JSON."""
+    from iki_server.entities import registry
     from iki_server.entities import services as entities
     from iki_server.entities.models import Entity
 
@@ -3494,8 +3391,8 @@ def test_a_records_lists_of_objects_and_its_map_from_another_records_sequence(
     assert "{" not in values.inner_text()
     assert_clean(page)
 
-    # Features that don't lie along its sequence, as pBR322's TcR doesn't along pUC19c's
-    # 2,686 bp, can't be drawn: they're a table of their own, as any list of objects is.
+    # A legacy annotation outside the sequence still reads as a list of objects. Put
+    # it in storage as an older record would have held it before save-time checks.
     puc, _ = _record(
         world, tmp_path, "L09137.2", Path(__file__).parent / "data" / "plasmids" / "L09137.2.gb"
     )
@@ -3506,11 +3403,13 @@ def test_a_records_lists_of_objects_and_its_map_from_another_records_sequence(
         {
             "name": "pUC19c misannotated",
             "plasmid": str(Entity.objects.get(hrid=puc, owner_project=world.project).entry_id),
-            "annotated_features": [
-                {"type": "CDS", "name": "TcR", "start": 3086, "end": 4276, "strand": "forward"}
-            ],
         },
     ).entity
+    registry.model("acme/dna.Vector")._default_manager.filter(pk=other.pk).update(
+        annotated_features=[
+            {"type": "CDS", "name": "TcR", "start": 3086, "end": 4276, "strand": "forward"}
+        ]
+    )
     page.goto(f"/entities/{Entity.objects.get(pk=other.pk).hrid}/")
     page.locator("h1", has_text="pUC19c misannotated").wait_for()
     own = page.locator("section[aria-labelledby='values-title']")
@@ -4072,11 +3971,11 @@ def test_a_witness_opens_a_pinned_revision_as_iki_shows_it(
     def pinned(route: Route) -> None:
         response = route.fetch()
         body = response.json()
-        body["values"]["evidence"] = [pin]
+        body["record"]["values"]["evidence"] = [pin]
         route.fulfill(response=response, json=body)
 
     page = open_as("viewer", "/", color_scheme)
-    page.route(re.compile(rf"/api/v1/entities/{hrid}(\?.*)?$"), pinned)
+    page.route(re.compile(rf"/api/v1/entities/{hrid}/page(\?.*)?$"), pinned)
     page.goto(f"/entities/{hrid}/components/acme/protein.residues/?project=kinase-atlas")
     tab = page.frame_locator('iframe[title="Residues"]')
     tab.get_by_text(f"{hrid}: 4 residues").wait_for()
@@ -4234,6 +4133,7 @@ def test_a_component_shows_many_entities_in_each_of_its_places(open_as: Any, wor
     # A section of the project's page, of everything there.
     page.context.close()
     page = open_as("viewer", "/projects/kinase-atlas/")
+    page.get_by_text("Plugin panels", exact=True).click()
     section = page.get_by_role("region", name="Protein board")
     section.frame_locator("iframe").get_by_text("Protein board: 3 shown").wait_for()
     assert_clean(page)
@@ -6169,11 +6069,10 @@ def test_an_ended_session_signs_in_again_and_comes_back(open_as: Any, world: Wor
     # Once the overview has what it asked for: had a request of it still been going, its
     # answer would send the page to sign in, coming back to the overview.
     page.get_by_text("Your role").wait_for()
-    # Its costs, and its plugins' sections (the test plugin's board has one, ADR 0117).
     page.wait_for_function(
-        "() => [/\\/costs$/, /^\\/api\\/v1\\/components\\/.+\\/entities$/].every((path) =>"
-        " performance.getEntriesByType('resource')"
-        ".some((e) => path.test(new URL(e.name).pathname) && e.responseEnd > 0))"
+        "() => performance.getEntriesByType('resource').some((e) =>"
+        " /^\\/api\\/v1\\/projects\\/[^/]+\\/overview$/.test(new URL(e.name).pathname)"
+        " && e.responseEnd > 0)"
     )
     quiet()
     # The session ends (signed out elsewhere, or deactivated) while the page is open.

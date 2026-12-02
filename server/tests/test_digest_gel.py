@@ -3,6 +3,7 @@
 
 import re
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 from first_party_dependencies import FIRST_PARTY, PLUGINS
@@ -139,10 +140,20 @@ def _result_records(
 
     def entity_types(route: Route) -> None:
         response = route.fetch()
-        route.fulfill(response=response, json=[*response.json(), *types.values()])
+        body = response.json()
+        body["items"].extend(types.values())
+        route.fulfill(response=response, json=body)
 
     def by_ref(route: Route) -> None:
-        route.fulfill(json=records[route.request.url.split("?")[0].rsplit("/", 1)[1]])
+        path = urlsplit(route.request.url).path
+        record = records[path.removesuffix("/page").rsplit("/", 1)[1]]
+        if path.endswith("/page"):
+            response = route.fetch()
+            header = response.json()
+            header.update(record=record, type=types[record["type"]])
+            route.fulfill(response=response, json=header)
+        else:
+            route.fulfill(json=record)
 
     def find_digests(route: Route) -> None:
         payload = route.request.post_data_json
@@ -152,9 +163,9 @@ def _result_records(
         searches.append(payload)
         route.fulfill(json={"items": [digest, other], "next_cursor": None})
 
-    page.route("**/api/v1/entity-types", entity_types)
+    page.route(re.compile(r"/api/v1/entity-types(?:\?.*)?$"), entity_types)
     refs = "|".join(re.escape(ref) for ref in records)
-    page.route(re.compile(rf"/api/v1/entities/(?:{refs})(?:\?.*)?$"), by_ref)
+    page.route(re.compile(rf"/api/v1/entities/(?:{refs})(?:/page)?(?:\?.*)?$"), by_ref)
     page.route("**/api/v1/entities/search", find_digests)
     return plasmid, digest, other, searches
 

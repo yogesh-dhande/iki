@@ -8,9 +8,8 @@ locals {
   labels  = merge(var.labels, { iki-deployment = var.name })
   adopted = var.adopt != null
   bucket  = local.adopted ? var.adopt.bucket : "${var.name}-files-${var.project_id}"
-  # Iki's own rule, which `iki-server setup_storage` sets on S3: abandoned uploads, and
-  # staging objects older than 2 days, go.
-  staging = var.prefix == "" ? "uploads/" : "${trimsuffix(var.prefix, "/")}/uploads/"
+  # Abandoned uploads and staging objects older than two days go.
+  staging = "${join("/", compact([trim(var.prefix, "/"), "uploads"]))}/"
 }
 
 resource "google_storage_bucket" "files" {

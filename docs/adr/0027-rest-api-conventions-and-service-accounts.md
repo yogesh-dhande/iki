@@ -50,13 +50,28 @@ Items come oldest first. IDs are UUIDv7, so ordering by ID is ordering by
 creation and pages stay stable while rows are added. Cursors are signed,
 so clients can't forge them to skip filters.
 
-**Rate limits are per caller**: 600 requests a minute per account by
-default (`IKI_API_RATE_LIMIT_PER_MINUTE`), and 60 per client address
-without signing in. They are counted in Postgres, so every web pod shares
-them. Responses carry `RateLimit` and `RateLimit-Policy`
-(draft-ietf-httpapi-ratelimit-headers); `429`s add `Retry-After`. The
-other rate limits (sign-in, SAML, SCIM, setup) moved to the same
-Postgres counters, which were previously per process.
+**Rate limits are per account and authentication method.** Browser sessions
+share 1,200 requests per minute (`IKI_API_RATE_LIMIT_PER_MINUTE`). Bearer access
+tokens share a separate 600 per minute for their account
+(`IKI_API_TOKEN_RATE_LIMIT_PER_MINUTE`), including scripts, agents and service
+accounts. Issuing or refreshing a token leaves that account's API allowance
+in place. The OAuth token endpoint has its own request limit.
+Unauthenticated requests share 60 per client address. Postgres counts each
+allowance across web pods. Responses carry `RateLimit` and `RateLimit-Policy`
+(draft-ietf-httpapi-ratelimit-headers). A `429` adds `Retry-After`.
+Sign-in, SAML, SCIM and setup have their own counters.
+
+Fresh signed-in Chromium loads of a registry record, project Overview,
+project Entities and a queued run took 21, 25, 21 and 16 API requests before
+consolidation and 8, 8, 8 and 7 afterward. Size the browser allowance for
+richer pages using the heaviest baseline load. At 30 cold page loads per
+minute, 25 requests each cost 750. Reserve another 120 per minute for writes,
+refreshes and live stream reconnections across tabs. A 1,200 limit leaves 330
+for bursts. Idle streams count when they connect. The token allowance stays
+at 600. Four concurrent jobs at one write and one read-back per second use 480 per minute,
+leaving 120 for discovery, pagination and other requests. The chart exposes
+both settings so deployments can size automation separately. The dev
+cluster keeps its larger browser allowance for accelerated journeys.
 
 **Authentication, for now, is the browser session.** Unsafe methods need
 the CSRF token in `X-CSRFToken`; pages carry it in a `csrf-token` meta tag

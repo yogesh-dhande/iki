@@ -178,6 +178,11 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 100000
+        },
+        "tokenRateLimitPerMinute": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
         }
       }
     },
@@ -542,6 +547,10 @@
           }
         }
       }
+    },
+    "recoveryMode": {
+      "type": "boolean",
+      "description": "Suspend maintenance and stop Iki's writers while verifying a restore."
     },
     "web": {
       "type": "object",

@@ -825,7 +825,7 @@ describe("a project's Requests tab", () => {
     const { router, user } = await renderApp("/projects/protein-core/requests/");
     // Its own tab: the current one, as Entities isn't.
     const tabs = await screen.findByRole("navigation", { name: "Project" });
-    expect(await within(tabs).findByRole("link", { name: "Requests" })).toHaveAttribute(
+    expect(within(tabs).getByRole("link", { name: /^Requests\b/ })).toHaveAttribute(
       "aria-current",
       "page",
     );
@@ -954,15 +954,12 @@ describe("a project's Requests tab", () => {
     on(CORE);
     searching({});
     await renderApp("/projects/protein-core/");
-    await waitFor(() => {
-      expect(calls("GET", `/api/v1/projects/${CORE.id}/sent-to`)).toHaveLength(1);
-    });
-    await waitFor(() => {
-      expect(calls("POST", "/api/v1/entities/search").length).toBeGreaterThan(1);
-    });
     const tabs = await screen.findByRole("navigation", { name: "Project" });
-    expect(within(tabs).queryByRole("link", { name: "Requests" })).toBeNull();
+    expect(within(tabs).queryByRole("link", { name: /^Requests\b/ })).toBeNull();
     expect(screen.queryByRole("region", { name: "Requests" })).toBeNull();
+    expect(calls("GET", `/api/v1/projects/${CORE.slug}/page`)).toHaveLength(1);
+    expect(calls("GET", `/api/v1/projects/${CORE.id}/sent-to`)).toHaveLength(0);
+    expect(calls("POST", "/api/v1/entities/search")).toHaveLength(0);
   });
 
   it("opens from the service's page, which says what it takes", async () => {

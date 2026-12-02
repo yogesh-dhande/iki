@@ -139,10 +139,11 @@ describe("collections", () => {
 
   it("freezes a dynamic collection into a fixed list", async () => {
     onCollection({ search: SEARCH });
-    answer(
-      "POST /api/v1/collections/00000000-0000-7000-8000-00000000c001/freeze",
-      collection({ members: [PROTEIN_ID], search: null }),
-    );
+    answer("POST /api/v1/collections/00000000-0000-7000-8000-00000000c001/freeze", () => {
+      const frozen = collection({ members: [PROTEIN_ID], search: null });
+      answer("GET /api/v1/entities/COL-000001", frozen);
+      return frozen;
+    });
     const { user } = await renderApp("/entities/COL-000001/");
     await user.click(await screen.findByRole("button", { name: "Freeze as a fixed list" }));
     const dialog = screen.getByRole("alertdialog", { name: "Freeze Kinase picks?" });
@@ -176,7 +177,7 @@ describe("collections", () => {
     await user.click(await screen.findByRole("button", { name: "Freeze as a fixed list" }));
     const dialog = screen.getByRole("alertdialog", { name: "Freeze Kinase picks?" });
     await user.type(within(dialog).getByRole("textbox", { name: /Reason/ }), "For the paper");
-    const reads = calls("GET", "/api/v1/entities/COL-000001").length;
+    const reads = calls("GET", "/api/v1/entities/COL-000001/page").length;
     await user.click(within(dialog).getByRole("button", { name: "Freeze" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "Someone changed it while this was open. The page now shows their change: check it, then try again.",
@@ -185,7 +186,7 @@ describe("collections", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Kinase picks (ABL)", hidden: true }),
     ).toBeInTheDocument();
-    expect(calls("GET", "/api/v1/entities/COL-000001").length).toBeGreaterThan(reads);
+    expect(calls("GET", "/api/v1/entities/COL-000001/page").length).toBeGreaterThan(reads);
 
     answer(`POST ${route}`, {
       ...theirs,

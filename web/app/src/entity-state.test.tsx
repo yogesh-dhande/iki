@@ -233,14 +233,14 @@ describe("a record's state fields", () => {
     await user.click(within(states).getByRole("button", { name: "Set Status" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Set Status of SMP-000001" });
     await user.type(within(dialog).getByRole("textbox", { name: "Reason" }), "Wrong lot");
-    const reads = calls("GET", "/api/v1/entities/SMP-000001").length;
+    const reads = calls("GET", "/api/v1/entities/SMP-000001/page").length;
     await user.click(within(dialog).getByRole("button", { name: "Set Status" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "Someone changed it while this was open. The page now shows their change: check it, then try again.",
     );
     // It's read again, so the page behind the dialog shows their change.
     expect(await screen.findByText("Lot 7 (relabelled)")).toBeInTheDocument();
-    expect(calls("GET", "/api/v1/entities/SMP-000001").length).toBeGreaterThan(reads);
+    expect(calls("GET", "/api/v1/entities/SMP-000001/page").length).toBeGreaterThan(reads);
 
     answer(
       POST,

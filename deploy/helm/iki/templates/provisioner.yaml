@@ -42,7 +42,7 @@ metadata:
     {{- include "iki.labels" . | nindent 4 }}
     app.kubernetes.io/component: provisioner
 spec:
-  replicas: 1
+  replicas: {{ ternary 0 1 .Values.recoveryMode }}
   revisionHistoryLimit: 5
   selector:
     matchLabels:

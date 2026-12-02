@@ -47,8 +47,8 @@ function optionsFor(kind: Kind) {
 
 /** The project header's button. Nothing when no type declares a notification. */
 export function ProjectNotifications({ project }: { project: Project }) {
-  const settings = useQuery({ ...notificationSettingsQuery, enabled: project.can.read });
   const [open, setOpen] = useState(false);
+  const settings = useQuery({ ...notificationSettingsQuery, enabled: open });
   const [draft, setDraft] = useState<Record<string, Choice>>({});
   const client = useQueryClient();
   const { say } = useMessages();
@@ -57,19 +57,18 @@ export function ProjectNotifications({ project }: { project: Project }) {
   );
   const found = settings.data;
   const kinds = found?.kinds.filter((k) => k.per_project) ?? [];
-  if (!found || kinds.length === 0) return null;
   const close = () => {
     setOpen(false);
     save.reset();
   };
-  const here = chosenHere(found, project.id);
+  const here = found ? chosenHere(found, project.id) : {};
   return (
     <>
       {/* As GitHub's Watch: how you're told of what happens in the project (ADR 0176). */}
       <Button
         label={`Watch ${project.name}`}
         onClick={() => {
-          setDraft(here);
+          setDraft({});
           setOpen(true);
         }}
       >
@@ -94,12 +93,18 @@ export function ProjectNotifications({ project }: { project: Project }) {
         title={`Notifications in ${project.name}`}
         confirmLabel="Save"
         confirmVariant="primary"
-        busy={save.isPending}
-        problem={save.error ? problemOf(save.error) : undefined}
+        busy={settings.isLoading || save.isPending}
+        problem={
+          save.error
+            ? problemOf(save.error)
+            : settings.error
+              ? problemOf(settings.error)
+              : undefined
+        }
         onCancel={close}
         onConfirm={() => {
           const changed = kinds
-            .filter((k) => (draft[k.kind] ?? "everywhere") !== (here[k.kind] ?? "everywhere"))
+            .filter((k) => k.kind in draft && draft[k.kind] !== (here[k.kind] ?? "everywhere"))
             .map((k) => {
               const choice = draft[k.kind] ?? "everywhere";
               return { kind: k.kind, delivery: choice === "everywhere" ? null : choice };
@@ -126,7 +131,7 @@ export function ProjectNotifications({ project }: { project: Project }) {
           <SelectField
             key={kind.kind}
             label={`${kind.group}: ${kind.label}`}
-            value={draft[kind.kind] ?? "everywhere"}
+            value={draft[kind.kind] ?? here[kind.kind] ?? "everywhere"}
             onChange={(value) => {
               setDraft({ ...draft, [kind.kind]: value });
             }}

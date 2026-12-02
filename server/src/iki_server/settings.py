@@ -518,8 +518,11 @@ LOGIN_REDIRECT_URL = "home"
 LOGOUT_REDIRECT_URL = "signed_out"
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.ScryptPasswordHasher"]
 
-#: API requests one caller may make per minute (ADR 0027).
-IKI_API_RATE_LIMIT_PER_MINUTE: int = env.int("IKI_API_RATE_LIMIT_PER_MINUTE", default=600)
+#: API requests per account's browser sessions or bearer tokens, separately (ADR 0027).
+IKI_API_RATE_LIMIT_PER_MINUTE: int = env.int("IKI_API_RATE_LIMIT_PER_MINUTE", default=1200)
+IKI_API_TOKEN_RATE_LIMIT_PER_MINUTE: int = env.int(
+    "IKI_API_TOKEN_RATE_LIMIT_PER_MINUTE", default=600
+)
 
 # --- OAuth 2.1 server (ADR 0028) ------------------------------------------------
 

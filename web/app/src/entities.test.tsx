@@ -385,7 +385,7 @@ describe("a project's entities", () => {
       await within(pills).findByRole("button", { name: "All types 5 records" }),
     ).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByRole("combobox", { name: "Type" })).not.toBeInTheDocument();
-    expect(calls("GET", "/api/v1/entities/counts").at(-1)?.query.get("project")).toBe(KINASE.id);
+    expect(calls("GET", "/api/v1/projects/kinase-atlas/page")).toHaveLength(1);
     await user.click(within(pills).getByRole("button", { name: "Protein structure 1 record" }));
     // Archived ones are a filter, as the Filter menu offers it.
     await user.click(screen.getByRole("button", { name: "Filter" }));
@@ -490,9 +490,12 @@ describe("a project's entities", () => {
     expect(screen.queryByRole("link", { name: "Run action" })).not.toBeInTheDocument();
   });
 
-  it("offers no picking to those who can't run actions in the project", async () => {
+  it("offers no picking to those who can neither run actions nor file records in the project", async () => {
     withTypes();
-    answer("GET /api/v1/projects", page([project({ can: { ...KINASE.can, run: [] } })]));
+    answer(
+      "GET /api/v1/projects",
+      page([project({ can: { ...KINASE.can, run: [], edit: false } })]),
+    );
     answer("POST /api/v1/entities/search", page([entity()]));
     await renderApp("/projects/kinase-atlas/entities/?type=iki/protein.Protein");
     await screen.findByRole("table", { name: "1 protein" });
@@ -1056,7 +1059,8 @@ describe("an entity's page", () => {
       expect(await screen.findByRole("status", { name: "Calculations" })).toHaveTextContent(
         "Its calculated values are being worked out again from what changed.",
       );
-      const read = calls("GET", "/api/v1/entities/PRT-000001").length;
+      const recordPage = "/api/v1/entities/PRT-000001/page";
+      const read = calls("GET", recordPage).length;
       const stream = await waitFor(() => {
         const open = FakeEventSource.opened.find((s) => s.url === "/api/v1/runs/RUN-000041/events");
         if (!open) throw new Error("Nothing follows RUN-000041");
@@ -1069,7 +1073,7 @@ describe("an entity's page", () => {
       await waitFor(() => {
         expect(screen.queryByRole("status", { name: "Calculations" })).not.toBeInTheDocument();
       });
-      expect(calls("GET", "/api/v1/entities/PRT-000001").length).toBeGreaterThan(read);
+      expect(calls("GET", recordPage).length).toBeGreaterThan(read);
       // Its run ended, so nothing follows it any more.
       expect(stream.readyState).toBe(FakeEventSource.CLOSED);
     } finally {
@@ -1245,12 +1249,21 @@ describe("an entity's page", () => {
       run: null,
       revision: null,
     };
-    answer("GET /api/v1/entities/PRT-000001/origins", page([origin, fromFile]));
-    await renderApp("/entities/PRT-000001/");
+    const origins = "/api/v1/entities/PRT-000001/origins";
+    answer(`GET ${origins}`, ({ query }: { query: URLSearchParams }) =>
+      query.has("cursor") ? page([fromFile]) : { items: [origin], next_cursor: "next" },
+    );
+    const { user } = await renderApp("/entities/PRT-000001/");
     const details = screen.getByRole("region", { name: "Details" });
     const record = await within(details).findByRole("link", { name: "P00519 (2026_04)" });
     expect(record).toHaveAttribute("href", "https://www.uniprot.org/uniprotkb/P00519");
     expect(record).toHaveAttribute("rel", "noreferrer noopener");
+    expect(calls("GET", origins)).toHaveLength(0);
+    await user.click(
+      within(details).getByRole("button", { name: "Show all sources and projects" }),
+    );
+    await within(details).findByRole("link", { name: "kinases.fasta" });
+    expect(calls("GET", origins).map((call) => call.query.get("cursor"))).toEqual(["next"]);
     const [fetched, read] = within(details).getAllByRole("listitem") as [HTMLElement, HTMLElement];
     expect(fetched).toHaveTextContent(
       /^UniProtKB: P00519 \(2026_04\), retrieved .+, by RUN-000007 · SHA-256 ab12ab12ab12…$/,
@@ -1546,7 +1559,11 @@ describe("an entity's page", () => {
     onStructure();
     const watch = "/api/v1/entities/00000000-0000-7000-8000-00000000e002/watch";
     answer(`GET ${watch}`, { mode: "default", can_watch: true, can_mute: true });
-    answer(`PUT ${watch}`, { mode: "muted", can_watch: true, can_mute: true });
+    answer(`PUT ${watch}`, () => {
+      const muted = { mode: "muted", can_watch: true, can_mute: true };
+      answer(`GET ${watch}`, muted);
+      return muted;
+    });
     const { user } = await renderApp("/entities/PST-000001/");
     await user.click(
       await screen.findByRole("button", { name: "Watch: notifications about PST-000001" }),
@@ -1573,11 +1590,7 @@ describe("an entity's page", () => {
     });
     await renderApp("/entities/PST-000001/");
     await screen.findByRole("heading", { level: 1 });
-    await waitFor(() => {
-      expect(
-        calls("GET", "/api/v1/entities/00000000-0000-7000-8000-00000000e002/watch"),
-      ).toHaveLength(1);
-    });
+    expect(calls("GET", "/api/v1/entities/PST-000001/page")).toHaveLength(1);
     expect(screen.queryByRole("button", { name: /notifications about/ })).toBeNull();
   });
 

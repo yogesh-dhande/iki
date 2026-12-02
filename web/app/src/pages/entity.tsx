@@ -31,7 +31,7 @@ import {
   makingQuery,
   bundleOriginsQuery,
   personName,
-  provenanceQuery,
+  recordOverviewQuery,
   recordSearch,
   revisionQuery,
   typeLabel,
@@ -48,7 +48,7 @@ import {
 
 import { useFeatureEditor } from "../feature-editor";
 import { featuresViewer } from "../features";
-import { entryQuery, entryRevisionQuery } from "../registries";
+import { entryRevisionQuery } from "../registries";
 import { usePageTitle } from "../layout";
 import { isServiceField } from "../requests";
 import { APP_TYPE } from "../apps";
@@ -60,13 +60,19 @@ import { DetachedNote } from "./detached-note";
 import { SavedViewPanel } from "./view";
 import { EntityHold } from "./entity-hold";
 import { EntityHolds } from "./entity-holds";
-import { EntitySignatures, signaturesQuery } from "./entity-signatures";
+import { EntitySignatures } from "./entity-signatures";
 import { EntityRequest, ResultNote } from "./entity-request";
 import { EntityAmount } from "./entity-amount";
 import { EntityLocation } from "./entity-location";
 import { EntityState } from "./entity-state";
 import { EntityWork } from "./entity-work";
-import { EntityTabs, neighboursOf, neighboursQuery, trailCount, useEntity } from "./entity-header";
+import {
+  EntityTabs,
+  neighboursOf,
+  useEntity,
+  useRecordAddress,
+  useRecordPage,
+} from "./entity-header";
 import { isOptionRef } from "../lab-lists";
 import {
   drawnBy,
@@ -87,7 +93,7 @@ import {
   type MapOf,
 } from "./record-map";
 import { UtcTime, Via } from "./revision-text";
-import { Button, ConfirmDialog, Loading, RelativeTime, TextField, Time } from "../ui";
+import { Button, ConfirmDialog, Loading, ProblemAlert, RelativeTime, TextField, Time } from "../ui";
 import { refreshFor } from "../refreshed-when";
 
 const EntityGel = lazy(() => import("./entity-gel"));
@@ -138,12 +144,12 @@ export function RecordPages() {
 }
 
 function RecordTabs() {
-  const { entity, type } = useEntity();
+  const page = useRecordPage();
   return (
     <>
-      <EntityTabs entity={entity} type={type} />
+      <EntityTabs page={page} />
       {/* Its calculations' runs, followed on every tab: a map draws itself as one lands. */}
-      <CalculationsWatch entity={entity} />
+      <CalculationsWatch entity={page.record} />
     </>
   );
 }
@@ -566,12 +572,9 @@ function LastChange({
   entity: Entity;
   revision: Revision | undefined;
 }) {
+  const { params, search } = useRecordAddress();
   const trail = (
-    <Link
-      to="/entities/$ref/audit/"
-      params={{ ref: entity.hrid }}
-      search={{ ...recordSearch(entity), field: field.name }}
-    >
+    <Link to="/entities/$ref/audit/" params={params} search={{ ...search, field: field.name }}>
       {field.label} in the audit trail
     </Link>
   );
@@ -766,13 +769,15 @@ function FieldRows({
 }
 
 /** The reader's projects' records of the entry: the one shown, and the others to switch to. */
-function ProjectPicker({ entity }: { entity: Entity }) {
+function ProjectPicker({
+  entity,
+  records,
+}: {
+  entity: Entity;
+  records: Schemas["EntryRecordOut"][] | undefined;
+}) {
   const id = useId();
   const navigate = useNavigate();
-  const records = useQuery({
-    ...entryQuery(entity.entry?.id ?? ""),
-    enabled: Boolean(entity.entry),
-  }).data?.records;
   if (!records || records.length < 2 || !entity.owner_project) return null;
   const sorted = [...records].sort((a, b) => a.project.name.localeCompare(b.project.name));
   return (
@@ -800,16 +805,62 @@ function ProjectPicker({ entity }: { entity: Entity }) {
 }
 
 /** Its details, in the rail: where it is, who made it and when, and where it came from. */
-function Details({ entity, type }: { entity: Entity; type: EntityType | undefined }) {
+function Details({
+  page,
+  overview,
+}: {
+  page: Schemas["RecordPageOut"];
+  overview: Schemas["RecordOverviewOut"] | undefined;
+}) {
+  const { record: entity, type, signatures, audit_count: trail } = page;
+  const { params, search } = useRecordAddress();
+  const [showAll, setShowAll] = useState(false);
   const ref = apiRef(entity);
-  const projects = useQuery(entityProjectsQuery(ref)).data;
-  const origins = useQuery(originsQuery(ref)).data ?? [];
-  const making = useQuery(makingQuery(ref)).data ?? [];
-  const bundles = useQuery(bundleOriginsQuery(ref)).data ?? [];
-  const signatures = useQuery(signaturesQuery(ref, false)).data?.signatures ?? [];
-  const carried = signatures.filter((s) => s.status === "carried");
+  const projectCursor = overview?.projects.next_cursor ?? undefined;
+  const originCursor = overview?.origins.next_cursor ?? undefined;
+  const makingCursor = overview?.makings.next_cursor ?? undefined;
+  const bundleCursor = overview?.bundles.next_cursor ?? undefined;
+  const more = {
+    projects: useQuery({
+      ...entityProjectsQuery(ref, projectCursor),
+      enabled: showAll && Boolean(projectCursor),
+    }),
+    origins: useQuery({
+      ...originsQuery(ref, originCursor),
+      enabled: showAll && Boolean(originCursor),
+    }),
+    makings: useQuery({
+      ...makingQuery(ref, makingCursor),
+      enabled: showAll && Boolean(makingCursor),
+    }),
+    bundles: useQuery({
+      ...bundleOriginsQuery(ref, bundleCursor),
+      enabled: showAll && Boolean(bundleCursor),
+    }),
+  };
+  const moreQueries = Object.values(more);
+  const busy = moreQueries.some((query) => query.isFetching);
+  const failed = moreQueries.find((query) => query.isError);
+  const origins = [
+    ...(overview?.origins.items ?? []),
+    ...(originCursor ? (more.origins.data ?? []) : []),
+  ];
+  const making = [
+    ...(overview?.makings.items ?? []),
+    ...(makingCursor ? (more.makings.data ?? []) : []),
+  ];
+  const bundles = [
+    ...(overview?.bundles.items ?? []),
+    ...(bundleCursor ? (more.bundles.data ?? []) : []),
+  ];
+  const projects = [
+    ...(overview?.projects.items ?? []),
+    ...(projectCursor ? (more.projects.data ?? []) : []),
+  ];
+  const carried = signatures.signatures.filter((s) => s.status === "carried");
   const entry = entity.entry;
-  const also = (projects ?? []).filter((p) => !p.owner);
+  const also = projects.filter((p) => !p.owner);
+  const hasMore = projectCursor ?? originCursor ?? makingCursor ?? bundleCursor;
   return (
     <section className="card rail-card" aria-labelledby="details-title">
       <h2 className="section-title" id="details-title">
@@ -873,18 +924,14 @@ function Details({ entity, type }: { entity: Entity; type: EntityType | undefine
         <dt>Revision</dt>
         <dd>
           {entity.revision} ·{" "}
-          <Link
-            to="/entities/$ref/audit/"
-            params={{ ref: entity.hrid }}
-            search={recordSearch(entity)}
-          >
+          <Link to="/entities/$ref/audit/" params={params} search={search}>
             audit trail
           </Link>
           {/* Its trail counts its entry's revisions too, as its tab does: say so. */}
           {entry ? (
             <span className="cell-meta">
-              Its audit trail has {trailCount(entity).toLocaleString()}: {entity.revision} of this
-              record, {entry.revision} of its entry
+              Its audit trail has {trail.toLocaleString()}: {entity.revision} of this record,{" "}
+              {entry.revision} of its entry
             </span>
           ) : null}
         </dd>
@@ -937,19 +984,36 @@ function Details({ entity, type }: { entity: Entity; type: EntityType | undefine
           </>
         ) : null}
       </dl>
+      {failed?.error ? <ProblemAlert problem={problemOf(failed.error)} /> : null}
+      {hasMore && (!showAll || busy || failed) ? (
+        <Button
+          variant="quiet"
+          busy={busy}
+          onClick={() => {
+            if (!showAll) setShowAll(true);
+            else for (const query of moreQueries) if (query.isError) void query.refetch();
+          }}
+        >
+          Show all sources and projects
+        </Button>
+      ) : null}
     </section>
   );
 }
 
-/** At most this many linked records in the rail; the Lineage tab has the rest. */
-const RAIL_LINKS = 8;
-
 /** What it's linked to, one step either way, in the rail: the Lineage tab has the rest. */
-function LineageCard({ entity }: { entity: Entity }) {
-  const graph = useQuery(neighboursQuery(entity)).data;
-  const types = useQuery(typesQuery).data;
+function LineageCard({
+  entity,
+  graph,
+  types,
+}: {
+  entity: Entity;
+  graph: Schemas["RecordLineageOut"] | null;
+  types: EntityType[];
+}) {
+  const { params, search } = useRecordAddress();
   if (!graph) return null;
-  const linked = neighboursOf(graph, entity, types ?? []);
+  const linked = neighboursOf(graph, entity, types);
   const groups = [
     { label: "Derived from", items: linked.filter((n) => n.node.at < 0) },
     { label: "Used in", items: linked.filter((n) => n.node.at > 0) },
@@ -965,7 +1029,7 @@ function LineageCard({ entity }: { entity: Entity }) {
         <div key={g.label} className="rail-group">
           <h3 className="rail-group-title">{g.label}</h3>
           <ul className="rail-links">
-            {g.items.slice(0, RAIL_LINKS).map(({ node: e, via }) => (
+            {g.items.map(({ node: e, via }) => (
               <li key={e.id}>
                 {/* An option is read by its label, and leads to its list, as its field does. */}
                 {isOptionRef(e) ? (
@@ -986,11 +1050,7 @@ function LineageCard({ entity }: { entity: Entity }) {
           </ul>
         </div>
       ))}
-      <Link
-        to="/entities/$ref/lineage/"
-        params={{ ref: entity.hrid }}
-        search={recordSearch(entity)}
-      >
+      <Link to="/entities/$ref/lineage/" params={params} search={search}>
         Open its lineage
       </Link>
     </section>
@@ -998,10 +1058,10 @@ function LineageCard({ entity }: { entity: Entity }) {
 }
 
 export function EntityOverview() {
-  const { entity, type, types } = useEntity();
+  const { entity, type, types, page } = useEntity();
   usePageTitle(`${entity.title} (${entity.hrid})`);
-  const ref = apiRef(entity);
-  const provenance = useQuery(provenanceQuery(ref)).data;
+  const overview = useQuery(recordOverviewQuery(entity.id));
+  const provenance = overview.data?.provenance;
   const moved = useRouterState({ select: (s) => s.location.state.moved });
   const { signing } = useSearch({ from: "/entities/$ref" });
   const collection = isCollection(type);
@@ -1076,7 +1136,11 @@ export function EntityOverview() {
           <EntityLocation entity={entity} type={type} />
           <EntityAmount entity={entity} type={type} types={types} />
           {!entity.archived && type ? <EntityWork entity={entity} type={type} /> : null}
-          <EntitySignatures entity={entity} {...(signing ? { signing } : {})} />
+          <EntitySignatures
+            entity={entity}
+            summary={page.signatures}
+            {...(signing ? { signing } : {})}
+          />
           {notebook ? (
             <Suspense fallback={<Loading label="Loading the entry…" />}>
               <NotebookEntryPanel entity={entity} type={type} types={types} />
@@ -1123,7 +1187,7 @@ export function EntityOverview() {
                   <p className="muted">
                     {project}’s own record of {entry.hrid}. Other projects with it keep their own.
                   </p>
-                  <ProjectPicker entity={entity} />
+                  <ProjectPicker entity={entity} records={overview.data?.entry_records} />
                 </>
               ) : null}
             </div>
@@ -1176,8 +1240,9 @@ export function EntityOverview() {
               }}
             />
           ) : null}
-          <Details entity={entity} type={type} />
-          <LineageCard entity={entity} />
+          {overview.error ? <ProblemAlert problem={problemOf(overview.error)} /> : null}
+          <Details key={entity.id} page={page} overview={overview.data} />
+          <LineageCard entity={entity} graph={page.lineage_preview} types={types} />
         </aside>
       </div>
     </>

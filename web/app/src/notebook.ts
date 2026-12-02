@@ -21,9 +21,8 @@ import { ENTITIES, isA, NOTEBOOK, type EntityType } from "./entities";
 export { NOTEBOOK };
 
 export const NOTEBOOK_ENTRY = "iki/core.NotebookEntry";
-export const NOTEBOOK_FOLDER = "iki/core.NotebookFolder";
 /** The fields the editor and the notebook's own panels show, not the record's Values. */
-export const NOTEBOOK_FIELDS = new Set(["body", "folder", "part_of", "started_from"]);
+export const NOTEBOOK_FIELDS = new Set(["body", "part_of", "started_from"]);
 /** As many blocks as an entry can have (its type's `max_items`). */
 export const MAX_BLOCKS = 200;
 
@@ -34,7 +33,6 @@ export type Correction = Schemas["NotebookCorrectionOut"];
 export type NotebookEdit = Schemas["NotebookEditOut"];
 export type SavedEdit = Schemas["NotebookSavedEditOut"];
 export type NotebookChild = Schemas["NotebookChildOut"];
-export type NotebookFolder = Schemas["NotebookFolderOut"];
 export type NotebookRow = Schemas["NotebookEntrySummaryOut"];
 export type CheckpointKind = Schemas["NotebookCheckpointIn"]["kind"];
 
@@ -633,7 +631,7 @@ function longestCommon(
 // --- Two people's changes -------------------------------------------------------------
 
 export interface Conflict {
-  /** The editor's key for the block: its block ID. */
+  /** The block ID for a content conflict, or a key for the document's order. */
   key: string;
   /** As it was when this editor last saved. */
   base: ServerBlock | undefined;
@@ -641,6 +639,8 @@ export interface Conflict {
   mine: Block | undefined;
   /** The other person's, or undefined if they removed it. */
   theirs: ServerBlock | undefined;
+  /** The competing orders of the shared blocks. */
+  order?: { mine: string[]; theirs: string[] };
 }
 
 export interface Merged {
@@ -650,73 +650,271 @@ export interface Merged {
   taken: ServerBlock[];
 }
 
-/**
- * This person's document and another's save, from the document they both started from
- * (`base`), block by block: a block only one of them changed takes that change, a block
- * both changed the same way is kept, and one they changed differently is a conflict for
- * the person to settle. The other's order is kept, with this person's new blocks after
- * the block they followed.
- */
+// Block IDs are assigned by Iki and cannot use this key.
+const ORDER_CONFLICT = "$order";
+
+interface Moves {
+  /** The moved blocks using the same tie break as notebook history. */
+  moved: Set<string>;
+  /** Every block that could have moved when there is more than one shortest edit. */
+  possible: Set<string>;
+}
+
+function movedBlocks(base: readonly string[], side: readonly string[]): Moves {
+  const position = new Map(base.map((id, index) => [id, index]));
+  const sideIds = new Set(side);
+  const before = base.filter((id) => sideIds.has(id));
+  const after = side.filter((id) => position.has(id));
+  if (before.every((id, index) => id === after[index])) {
+    return { moved: new Set(), possible: new Set() };
+  }
+  const stayed = longestCommon(before, after);
+  const moved = new Set(after.filter((id) => !stayed.has(id)));
+
+  // In side order, an increasing sequence of base positions can stay in place.
+  // For each block, find the longest such sequences ending and starting there.
+  const blocks = after.map((id) => ({ id, position: position.get(id) ?? -1, left: 1, right: 1 }));
+  for (const [index, block] of blocks.entries()) {
+    for (const earlier of blocks.slice(0, index)) {
+      if (earlier.position < block.position) block.left = Math.max(block.left, earlier.left + 1);
+    }
+  }
+  for (const [index, block] of [...blocks.entries()].reverse()) {
+    for (const later of blocks.slice(index + 1)) {
+      if (block.position < later.position) block.right = Math.max(block.right, later.right + 1);
+    }
+  }
+
+  // A block stayed for certain only if it is the sole candidate at its rank
+  // among all longest sequences. Either block in an adjacent swap could move.
+  const candidates = new Map<number, number>();
+  const possible = new Set<string>();
+  for (const block of blocks) {
+    if (block.left + block.right - 1 === stayed.size) {
+      candidates.set(block.left, (candidates.get(block.left) ?? 0) + 1);
+    } else {
+      possible.add(block.id);
+    }
+  }
+  for (const block of blocks) {
+    if ((candidates.get(block.left) ?? 0) > 1) possible.add(block.id);
+  }
+  return { moved, possible };
+}
+
+/** Each changed pair takes precedence over its base order. Two independent moves can
+ * also change the order between the moved blocks as they settle around their anchors. */
+function mergeOrder(
+  base: readonly string[],
+  mine: readonly string[],
+  theirs: readonly string[],
+  myMoves: Moves,
+  theirMoves: Moves,
+  preferred: "mine" | "theirs" | undefined,
+): string[] | undefined {
+  const myPosition = new Map(mine.map((id, index) => [id, index]));
+  const theirPosition = new Map(theirs.map((id, index) => [id, index]));
+  const moves = (id: string, mine: ReadonlySet<string>, theirs: ReadonlySet<string>) => {
+    if (mine.has(id)) return theirs.has(id) ? "both" : "mine";
+    return theirs.has(id) ? "theirs" : "neither";
+  };
+  interface Node {
+    id: string;
+    mine: number;
+    theirs: number;
+    moves: ReturnType<typeof moves>;
+    possible: ReturnType<typeof moves>;
+    before: Node[];
+    after: Node[];
+    incoming: number;
+  }
+  const nodes = base.map((id): Node => ({
+    id,
+    mine: myPosition.get(id) ?? -1,
+    theirs: theirPosition.get(id) ?? -1,
+    moves: moves(id, myMoves.moved, theirMoves.moved),
+    possible: moves(id, myMoves.possible, theirMoves.possible),
+    before: [],
+    after: [],
+    incoming: 0,
+  }));
+
+  const precedes = (before: Node, after: Node) => {
+    before.after.push(after);
+    after.before.push(before);
+    after.incoming++;
+  };
+  for (const [index, a] of nodes.entries()) {
+    for (const b of nodes.slice(index + 1)) {
+      const myOrder = a.mine < b.mine;
+      const theirOrder = a.theirs < b.theirs;
+      // A shared move has incompatible destinations if it crosses an anchor on
+      // one side only, or if two blocks both people moved disagree on their order.
+      const sharedMove =
+        (a.possible === "both" && (b.possible === "neither" || b.possible === "both")) ||
+        (b.possible === "both" && a.possible === "neither");
+      if (sharedMove && myOrder !== theirOrder) {
+        precedes(a, b);
+        precedes(b, a);
+        continue;
+      }
+
+      const independent =
+        (a.moves === "mine" && b.moves === "theirs") ||
+        (a.moves === "theirs" && b.moves === "mine");
+      if (independent && myOrder && theirOrder) continue;
+
+      // In the base a precedes b, so a reversal on either side supplies the edge.
+      if (myOrder && theirOrder) precedes(a, b);
+      else precedes(b, a);
+    }
+  }
+
+  const ordered: string[] = [];
+  const emit = (node: Node) => {
+    ordered.push(node.id);
+    node.incoming = -1;
+    for (const successor of node.after) {
+      if (successor.incoming >= 0) successor.incoming--;
+    }
+  };
+  while (ordered.length < nodes.length) {
+    const next = nodes.find((node) => node.incoming === 0);
+    if (next) {
+      emit(next);
+      continue;
+    }
+    let last = nodes.find((node) => node.incoming > 0);
+    if (!preferred || !last) return undefined;
+
+    // The last block finished on the forward walk belongs to a cycle with no
+    // outside predecessors left. Walk backwards from it to find that group.
+    // The chosen side supplies the order within the group.
+    const seen = new Set<Node>();
+    const walk = (node: Node, direction: "before" | "after") => {
+      if (node.incoming < 0 || seen.has(node)) return;
+      seen.add(node);
+      for (const neighbor of node[direction]) walk(neighbor, direction);
+      last = node;
+    };
+    for (const node of nodes) walk(node, "after");
+    seen.clear();
+    walk(last, "before");
+    for (const node of [...seen].sort((a, b) => a[preferred] - b[preferred])) {
+      emit(node);
+    }
+  }
+  return ordered;
+}
+
+/** Merge each block's content and the order of the blocks from the common base. */
 export function merge(
   base: readonly ServerBlock[],
   mine: readonly Block[],
   theirs: readonly ServerBlock[],
   resolved: ReadonlyMap<string, "mine" | "theirs"> = new Map(),
 ): Merged {
-  const baseById = new Map(base.map((b) => [b.block_id ?? "", b]));
-  const mineById = new Map(mine.filter((b) => b.block_id).map((b) => [b.block_id ?? "", b]));
-  const theirsById = new Map(theirs.map((b) => [b.block_id ?? "", b]));
+  const baseById = new Map(base.flatMap((b) => (b.block_id ? ([[b.block_id, b]] as const) : [])));
+  const mineById = new Map(mine.map((b) => [b.key, b]));
+  const theirsById = new Map(theirs.map((b) => [b.block_id ?? newKey(), b]));
+  const baseOrder = [...baseById.keys()];
+  const myOrder = [...mineById.keys()];
+  const theirOrder = [...theirsById.keys()];
+  const myMoves = movedBlocks(baseOrder, myOrder);
+  const theirMoves = movedBlocks(baseOrder, theirOrder);
   const conflicts: Conflict[] = [];
   const taken: ServerBlock[] = [];
-  const result: Block[] = [];
-  const placed = new Set<string>();
   const choose = (id: string): Block | undefined => {
     const was = baseById.get(id);
     const my = mineById.get(id);
     const their = theirsById.get(id);
-    const myChanged = !sameContent(was, my ? serialize(my) : undefined);
-    const theirChanged = !sameContent(was, their);
+    const myVersion = my ? serialize(my) : undefined;
+    const myChanged = !sameContent(was, myVersion) || (!their && myMoves.possible.has(id));
+    const theirChanged = !sameContent(was, their) || (!my && theirMoves.possible.has(id));
     const take = (block: ServerBlock | undefined): Block | undefined => {
       if (!block) return undefined;
       taken.push(block);
       const [converted] = fromServer([block]);
-      return converted;
+      return converted && { ...converted, key: id };
     };
     if (!theirChanged) return my;
     if (!myChanged) return take(their);
-    if (sameContent(my ? serialize(my) : undefined, their)) return my;
+    if (sameContent(myVersion, their)) return my;
     const choice = resolved.get(id);
     if (choice === "mine") return my;
     if (choice === "theirs") return take(their);
     conflicts.push({ key: id, base: was, mine: my, theirs: their });
-    return my ?? take(their);
+    // The editor remerges this preview on resolution. Keep our version, including
+    // a local deletion, so it is still available when that choice is applied.
+    return my;
   };
-  for (const block of theirs) {
-    const id = block.block_id ?? "";
-    placed.add(id);
-    const chosen = choose(id);
-    if (chosen) result.push(chosen);
+
+  const chosen = new Map<string, Block>();
+  for (const id of new Set([...theirOrder, ...myOrder])) {
+    const block = choose(id);
+    if (block) chosen.set(id, block);
   }
-  // Blocks they removed, or never had: this person's, where they were.
-  for (const [index, block] of mine.entries()) {
-    const id = block.block_id;
-    if (id && placed.has(id)) continue;
-    if (id) {
-      placed.add(id);
-      const chosen = baseById.has(id) ? choose(id) : block;
-      if (!chosen) continue;
+  const shared = baseOrder.filter((id) => mineById.has(id) && theirsById.has(id));
+  const sharedIds = new Set(shared);
+  const mineShared = myOrder.filter((id) => sharedIds.has(id));
+  const theirsShared = theirOrder.filter((id) => sharedIds.has(id));
+  const order = mergeOrder(
+    shared,
+    mineShared,
+    theirsShared,
+    myMoves,
+    theirMoves,
+    resolved.get(ORDER_CONFLICT),
+  );
+
+  if (!order) {
+    const id =
+      mineShared.find((key) => myMoves.possible.has(key) && theirMoves.possible.has(key)) ??
+      mineShared.find((key) => myMoves.possible.has(key));
+    conflicts.push({
+      key: ORDER_CONFLICT,
+      base: id ? baseById.get(id) : undefined,
+      mine: id ? mineById.get(id) : undefined,
+      theirs: id ? theirsById.get(id) : undefined,
+      order: { mine: mineShared, theirs: theirsShared },
+    });
+  }
+
+  // While a choice is pending, keep the local order for the editor's next merge.
+  const visibleOrder = conflicts.length || !order ? mineShared : order;
+  const theirInserts = new Map<string | undefined, Block[]>();
+  let anchor: string | undefined;
+  for (const id of theirOrder) {
+    if (sharedIds.has(id)) {
+      anchor = id;
+    } else {
+      const block = chosen.get(id);
+      if (!block) continue;
+      const group = theirInserts.get(anchor) ?? [];
+      group.push(block);
+      theirInserts.set(anchor, group);
     }
-    // After the nearest block before it that's in the result.
-    let at = 0;
-    for (let i = index - 1; i >= 0; i--) {
-      const before = mine[i];
-      const found = before ? result.findIndex((b) => b.key === before.key) : -1;
-      if (found >= 0) {
-        at = found + 1;
-        break;
+  }
+  const result = [...(theirInserts.get(undefined) ?? [])];
+  for (const id of visibleOrder) {
+    const block = chosen.get(id);
+    if (block) result.push(block);
+    result.push(...(theirInserts.get(id) ?? []));
+  }
+  // Our inserts go after their nearest retained predecessor, including an insert
+  // already present in the preview. For the same anchor, our inserts come first.
+  let at = 0;
+  for (const id of myOrder) {
+    const placed = result.findIndex((block) => block.key === id);
+    if (placed >= 0) {
+      at = placed + 1;
+    } else {
+      const block = chosen.get(id);
+      if (block) {
+        result.splice(at, 0, block);
+        at++;
       }
     }
-    result.splice(at, 0, block);
   }
   return { blocks: result, conflicts, taken };
 }
@@ -799,24 +997,7 @@ export function childrenQuery(id: string) {
   });
 }
 
-export function foldersQuery(projectId: string) {
-  return queryOptions({
-    queryKey: [...NOTEBOOK, "folders", projectId],
-    queryFn: ({ signal }) =>
-      everyPage(async (page) =>
-        unwrap(
-          await iki.GET("/api/v1/projects/{project_id}/notebook/folders", {
-            params: { path: { project_id: projectId }, query: page },
-            signal,
-          }),
-        ),
-      ),
-  });
-}
-
 export interface EntryFilter {
-  /** A folder's ID, "root" for the entries in none, or "" for any. */
-  folder: string;
   q: string;
   archived: boolean;
 }
@@ -831,11 +1012,6 @@ export function entriesQuery(projectId: string, filter: EntryFilter, limit = 50)
             path: { project_id: projectId },
             query: {
               limit,
-              ...(filter.folder === "root"
-                ? { root: true }
-                : filter.folder
-                  ? { folder: filter.folder }
-                  : {}),
               ...(filter.q.trim() ? { q: filter.q.trim() } : {}),
               ...(filter.archived ? { archived: true } : {}),
             },
@@ -844,75 +1020,6 @@ export function entriesQuery(projectId: string, filter: EntryFilter, limit = 50)
         }),
       ),
   });
-}
-
-// --- Folders ----------------------------------------------------------------------------
-
-export interface FolderNode {
-  folder: NotebookFolder;
-  depth: number;
-  children: FolderNode[];
-}
-
-/** The folders as a tree, each level by name. A folder whose parent isn't listed (it was
- * archived) is at the root. */
-export function folderTree(folders: readonly NotebookFolder[]): FolderNode[] {
-  const ids = new Set(folders.map((f) => f.id));
-  const byParent = new Map<string, NotebookFolder[]>();
-  for (const folder of folders) {
-    const parent = folder.parent && ids.has(folder.parent) ? folder.parent : "";
-    byParent.set(parent, [...(byParent.get(parent) ?? []), folder]);
-  }
-  const build = (parent: string, depth: number, seen: Set<string>): FolderNode[] =>
-    (byParent.get(parent) ?? [])
-      .filter((f) => !seen.has(f.id))
-      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
-      .map((folder) => ({
-        folder,
-        depth,
-        children: build(folder.id, depth + 1, new Set([...seen, folder.id])),
-      }));
-  return build("", 0, new Set());
-}
-
-/** The tree in the order it's shown, each folder with its depth. */
-export function flatTree(nodes: readonly FolderNode[]): FolderNode[] {
-  return nodes.flatMap((n) => [n, ...flatTree(n.children)]);
-}
-
-/** A folder and every folder in it: where it can't be moved into. */
-export function withinFolder(folders: readonly NotebookFolder[], id: string): Set<string> {
-  const out = new Set([id]);
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const f of folders) {
-      if (f.parent && out.has(f.parent) && !out.has(f.id)) {
-        out.add(f.id);
-        grew = true;
-      }
-    }
-  }
-  return out;
-}
-
-/** A folder's path from the notebook's root: ["Assays", "ELISA"]. */
-export function folderPath(
-  folders: readonly NotebookFolder[],
-  id: string | null,
-): NotebookFolder[] {
-  const byId = new Map(folders.map((f) => [f.id, f]));
-  const path: NotebookFolder[] = [];
-  const seen = new Set<string>();
-  for (
-    let at = id ? byId.get(id) : undefined;
-    at && !seen.has(at.id);
-    at = at.parent ? byId.get(at.parent) : undefined
-  ) {
-    seen.add(at.id);
-    path.unshift(at);
-  }
-  return path;
 }
 
 /** An entry's latest revisions, newest first: the ones to start from or compare. */
@@ -988,11 +1095,6 @@ export function entryPagesQuery(projectId: string, filter: EntryFilter) {
             path: { project_id: projectId },
             query: {
               limit: 50,
-              ...(filter.folder === "root"
-                ? { root: true }
-                : filter.folder
-                  ? { folder: filter.folder }
-                  : {}),
               ...(filter.q.trim() ? { q: filter.q.trim() } : {}),
               ...(filter.archived ? { archived: true } : {}),
               ...(pageParam ? { cursor: pageParam } : {}),

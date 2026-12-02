@@ -23,6 +23,8 @@ urlpatterns: list[URLPattern] = [
         app,
         name="project_sheet_import_detail",
     ),
+    # Its folders (ADR 0337), at the top level or ?folder=.
+    path("projects/<slug:slug>/folders/", app, name="project_folders"),
     path("projects/<slug:slug>/requests/", app, name="project_requests"),
     path("projects/<slug:slug>/runs/", app, name="project_runs"),
     path("projects/<slug:slug>/runs/new/", app, name="project_run_new"),

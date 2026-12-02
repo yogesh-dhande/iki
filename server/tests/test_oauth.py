@@ -168,6 +168,26 @@ def basic(client_id: str, secret: str) -> str:
     return "Basic " + base64.b64encode(f"{client_id}:{secret}".encode()).decode()
 
 
+def test_bearer_tokens_share_their_accounts_own_api_allowance(world: World, settings: Any) -> None:
+    settings.IKI_API_RATE_LIMIT_PER_MINUTE = 1
+    settings.IKI_API_TOKEN_RATE_LIMIT_PER_MINUTE = 2
+    _, first = signed_in_token(world, scope="read")
+    _, second = signed_in_token(world, scope="read")
+    session = world.browser("editor")
+
+    assert session.get("/api/v1/me")["RateLimit-Policy"] == '"api";q=1;w=60'
+    assert session.get("/api/v1/me").status_code == 429
+    reply = bearer(first["access_token"], "GET", "/me")
+    assert reply.status_code == 200
+    assert reply["RateLimit-Policy"] == '"api";q=2;w=60'
+    assert reply.json()["unread_notifications"] is None
+    assert bearer(second["access_token"], "GET", "/me").status_code == 200
+    refused = bearer(first["access_token"], "GET", "/me")
+    assert refused.status_code == 429
+    assert refused["RateLimit"].startswith('"api";r=0;')
+    assert int(refused["Retry-After"]) >= 1
+
+
 # --- Metadata ------------------------------------------------------------------
 
 

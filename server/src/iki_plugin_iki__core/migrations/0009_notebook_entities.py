@@ -26,7 +26,6 @@ class Migration(migrations.Migration):
                 ('entity_id', models.UUIDField()),
                 ('revision', models.PositiveIntegerField()),
                 ('title', models.TextField(null=True)),
-                ('folder', models.UUIDField(db_column='folder_id', null=True)),
                 ('part_of', models.UUIDField(db_column='part_of_id', null=True)),
                 ('body', models.JSONField(null=True)),
                 ('started_from', models.JSONField(null=True)),
@@ -42,35 +41,6 @@ class Migration(migrations.Migration):
             model_name='NotebookEntry_History',
         ),
         migrations.CreateModel(
-            name='NotebookFolder_History',
-            fields=[
-                ('pk', models.CompositePrimaryKey('entity_id', 'revision', blank=True, editable=False, primary_key=True, serialize=False)),
-                ('entity_id', models.UUIDField()),
-                ('revision', models.PositiveIntegerField()),
-                ('name', models.TextField(null=True)),
-                ('parent', models.UUIDField(db_column='parent_id', null=True)),
-            ],
-            options={
-                'db_table': 'iki__core_notebookfolder__history',
-            },
-        ),
-        iki_server.plugins.operations.AppendOnly(
-            model_name='NotebookFolder_History',
-        ),
-        migrations.CreateModel(
-            name='NotebookFolder',
-            fields=[
-                ('entity', models.OneToOneField(db_column='entity_id', on_delete=django.db.models.deletion.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki_entities.entity')),
-                ('name', models.CharField(max_length=200)),
-                ('parent', models.ForeignKey(null=True, on_delete=django.db.models.deletion.PROTECT, related_name='+', to='iki__core.notebookfolder')),
-            ],
-            options={
-                'db_table': 'iki__core_notebookfolder',
-                'constraints': [models.CheckConstraint(condition=django.db.models.lookups.GreaterThanOrEqual(django.db.models.functions.text.Length('name'), 1), name='iki__core_notebookfolder__name__not_empty'), models.CheckConstraint(condition=models.Q(('name__regex', '[\\r\\n]'), _negated=True), name='iki__core_notebookfolder__name__one_line')],
-            },
-            bases=('iki_entities.entity',),
-        ),
-        migrations.CreateModel(
             name='NotebookEntry',
             fields=[
                 ('entity', models.OneToOneField(db_column='entity_id', on_delete=django.db.models.deletion.PROTECT, parent_link=True, primary_key=True, related_name='+', serialize=False, to='iki_entities.entity')),
@@ -79,7 +49,6 @@ class Migration(migrations.Migration):
                 ('review_procedure', models.CharField(db_index=True, max_length=160, null=True)),
                 ('review_flow', models.CharField(db_index=True, max_length=50, null=True)),
                 ('part_of', models.ForeignKey(null=True, on_delete=django.db.models.deletion.PROTECT, related_name='+', to='iki__core.notebookentry')),
-                ('folder', models.ForeignKey(null=True, on_delete=django.db.models.deletion.PROTECT, related_name='+', to='iki__core.notebookfolder')),
             ],
             options={
                 'db_table': 'iki__core_notebookentry',

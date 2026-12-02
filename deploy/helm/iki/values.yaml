@@ -91,8 +91,15 @@ sessions:
   maxAgeHours: 24
 
 api:
-  # Requests one caller may make to /api/v1 per minute.
-  rateLimitPerMinute: 600
+  # Browser requests per account per minute. At one cold page every two seconds,
+  # the four measured pages use up to 240/min (8 requests each). Budget for
+  # richer pages at the baseline's 25 requests per load (750/min), plus 120
+  # for writes, stream reconnects and refreshes. That leaves 330 for bursts.
+  rateLimitPerMinute: 1200
+  # Bearer requests per account per minute, shared by its scripts and agents.
+  # Four concurrent jobs doing one write and one read-back each second use
+  # 480/min, with 120 left for discovery, pagination or other traffic.
+  tokenRateLimitPerMinute: 600
 
 # Checkpointable runs (ADR 0069): how often a worker saves a run's progress while its
 # command runs, if anything in its checkpoint directory changed. At least 1m.
@@ -295,6 +302,10 @@ monitoring:
     enabled: false
     # Labels the operator's ruleSelector matches, e.g. release: kube-prometheus-stack.
     labels: {}
+
+# During recovery, keep writers at zero and suspend maintenance while checking
+# the restored data. See docs/disaster-recovery.md before using this.
+recoveryMode: false
 
 web:
   replicas: 2
