@@ -252,9 +252,9 @@ lockfile has, so the plugin's tests run exactly what its environment installs.
 Exceptions live in `osv-scanner.toml` (vulnerabilities expire on a set date),
 `.grype.yaml` and `worker/deny.toml`. Each covers one package and explains why it is safe:
 
-- psycopg, the PostgreSQL driver, and jwcrypto, which django-oauth-toolkit
-  requires, are LGPL-3.0. Iki uses both unmodified as dynamically imported
-  libraries.
+- psycopg (the PostgreSQL driver), jwcrypto (required by django-oauth-toolkit),
+  and fpdf2 (inspection PDFs) use LGPL-3.0. Iki imports the unmodified libraries
+  and ships their license texts in the server image.
 - Biopython, in the protein plugin's environment, is under its own permissive
   license, which has no SPDX identifier.
 - numpy's vendored random-number routines are dedicated to the public domain
